@@ -1,0 +1,37 @@
+# ---- Build output, dependencies, caches -------------------------------------------------------
+build/
+dist/
+node_modules/
+.astro/
+__pycache__/
+tests/sim/run/
+tests/sim/sim
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.log
+
+# ---- Binaries: ship them as GitHub Releases, not in the repo ----------------------------------
+*.asi
+*.dll
+*.exe
+*.lib
+install/
+
+# ---- Never in the repo: the game's files and anything extracted from them ---------------------
+*.rpf
+*.xvd
+*.zmt
+*.ymt
+*.awc
+tools/bin/
+tools/re/cat/
+tools/re/scen/
+tools/re/*.tgz
+
+# ---- Local working files --------------------------------------------------------------------
+.shots/
+vicehook-main/
+scripthook-vi-main/
+*.bak

@@ -1,0 +1,178 @@
+---
+import Base from '../layouts/Base.astro';
+import TocPage from '../components/TocPage.astro';
+import { releases, version, gameBuild } from '../lib/project';
+import { site } from '../site';
+
+const latest = releases[0];
+const knownIssues = latest.sections.find((s) => s.title === 'Known issues');
+
+const toc = [
+  { id: 'first', label: 'Check these first' },
+  { id: 'known', label: 'Known issues' },
+  { id: 'limits', label: 'Not possible yet' },
+  { id: 'faq', label: 'Questions' },
+  { id: 'report', label: 'Reporting a bug' },
+  { id: 'contact', label: 'Where to ask' },
+];
+
+const faq: { q: string; a: string }[] = [
+  {
+    q: 'F7 does nothing.',
+    a: `Check that the load notification appeared ("Kerosene v${version} ready"). If it didn't, ViceHook isn't loading the plugin: is <code>Kerosene.asi</code> in the same folder as <code>ViceHook.dll</code>? If you used <em>Unload Kerosene</em>, F7 is ignored until the game restarts or ViceHook's <kbd>Insert</kbd> reload.`,
+  },
+  {
+    q: "A vehicle doesn't spawn.",
+    a: 'The notification says why, and <code>ViceHook.log</code> has the full sequence (lines starting with <code>spawn</code>). Some names in the list are models the game rejects; turn on <em>Show Rejected Models</em> to see which. Models take up to 5 seconds to stream in, so give it a moment in busy areas.',
+  },
+  {
+    q: 'I changed model and my character vanished.',
+    a: 'Fixed in 0.3.1: peds made by the game\'s async create came out invisible. Update, then use <em>Ped &amp; Clothing › Restore Original Character</em>. Your story character is never deleted, only hidden, and comes back by itself if the borrowed ped dies.',
+  },
+  {
+    q: 'Wardrobe changes don\'t show on my character.',
+    a: 'Known issue. The items change in the game\'s wardrobe inventory (the <em>Wearing Now</em> list updates), but the game only applies clothing through its own closet and shop sequence, which a plugin can\'t drive yet.',
+  },
+  {
+    q: 'The freecam is black or doesn\'t move.',
+    a: 'Detached Freecam is EXP. Kerosene looks for a working script camera and remembers it in <code>settings.ini</code>. If none renders, it falls back to a no-clip camera built on tested natives. <em>Camera Mode</em> in the Creator menu shows which one you have.',
+  },
+  {
+    q: 'Run Speed only goes to 1.5x.',
+    a: 'On purpose. The game drops any move rate above 1.15, and on-foot speed comes from the animation. Kerosene adds a speed-limited push on top. At 1.5x a sprint goes from about 7 m/s to 8.4 m/s.',
+  },
+  {
+    q: 'Can I rebind F7?',
+    a: 'Not yet. Keybinds in <code>settings.ini</code> are on the list. On a pad, the menu opens with RB + d-pad left.',
+  },
+  {
+    q: 'Will my bookmarks and outfits survive an update?',
+    a: 'Yes. They live in <code>bookmarks.txt</code> and <code>outfits.ini</code> in <code>mods\\Kerosene</code>, and the package doesn\'t include those files. Copy the new folder over the old one; don\'t delete the folder first.',
+  },
+  {
+    q: 'Does it work online, or on another game build?',
+    a: `No to online: Kerosene is story mode only and never touches online play. It was built and checked against ${gameBuild}; on other builds it warns you on load and some natives may not line up.`,
+  },
+];
+---
+<Base light title="Support" description="Fix the common Kerosene problems, check known issues, and report a bug with the information that gets it fixed.">
+  <TocPage title="Support" lede="Most problems come down to the same handful of things. Check those first. If it's still broken, send me the log and I can actually fix it." toc={toc}>
+    <p slot="head" class="ask"><a class="btn btn-ink" href={site.discord}>Ask on Discord</a> <a class="btn btn-ghost" href={site.issues}>Report a bug</a></p>
+    <article class="prose">
+      <h2 id="first">Check these first</h2>
+      <ol class="checks">
+        <li>
+          <h3>Right game build</h3>
+          <p>Kerosene is made for <strong>{gameBuild}</strong>. On anything else the load notification says <em>untested game build</em>.</p>
+        </li>
+        <li>
+          <h3>ViceHook is loading</h3>
+          <p><code>ViceHook.dll</code> and <code>Kerosene.asi</code> are in <code>%LOCALAPPDATA%\victory\mods</code>, and the <code>Kerosene</code> data folder sits next to them.</p>
+        </li>
+        <li>
+          <h3>Read the row's badge</h3>
+          <p>A row marked <span class="badge na">N/A</span> can't work in this build; its description says what to use instead. <span class="badge exp">EXP</span> rows may not work yet. If Experimental Options is off, they're locked.</p>
+        </li>
+        <li>
+          <h3>Run Diagnostics</h3>
+          <p><em>Menu Settings › Diagnostics</em> checks every feature's natives live in your game and shows how many models were accepted.</p>
+        </li>
+      </ol>
+
+      <h2 id="known">Known issues</h2>
+      <p class="from">From the {latest.version} release notes.</p>
+      {knownIssues ? <div class="issues" set:html={knownIssues.html} /> : <p>None listed for {latest.version}.</p>}
+
+      <h2 id="limits">Not possible yet</h2>
+      <p>These need a native function that GTA VI {gameBuild} doesn't have, or one nobody has found yet. The rows are in the menu, marked N/A, and wired up for when one turns up.</p>
+      <table>
+        <tbody>
+          <tr><td>Custom RGB vehicle paint</td><td>No vehicle colour setter exists. ScriptHook VI checked every candidate.</td></tr>
+          <tr><td>Vehicle part upgrades</td><td>No mod setter. Engine power x1-x50 and Max Performance cover speed.</td></tr>
+          <tr><td>NPC component editing</td><td>No component natives. Outfit variants work for any ped.</td></tr>
+          <tr><td>Playing a single animation clip</td><td>The native takes a reflection-driven script object. 1,424 scenarios work instead.</td></tr>
+          <tr><td>Direct mission abort, checkpoint skip</td><td>No native. Force Mission Fail runs the game's own fail screen.</td></tr>
+          <tr><td>Hiding the game's own HUD</td><td>No native. F8 hides everything Kerosene draws.</td></tr>
+        </tbody>
+      </table>
+
+      <h2 id="faq">Questions</h2>
+      <div class="faq">
+        {faq.map((f) => (
+          <details>
+            <summary>{f.q}</summary>
+            <p set:html={f.a} />
+          </details>
+        ))}
+      </div>
+
+      <h2 id="report">Reporting a bug</h2>
+      <p>A good report gets fixed in the next build. A report that says "it doesn't work" usually doesn't. Include:</p>
+      <ol>
+        <li><strong>The Kerosene version</strong>, from <em>Menu Settings › About</em> or the banner (this site's current build is v{version}).</li>
+        <li><strong>The menu path and row</strong>, e.g. <em>Main Menu › Vehicle Spawner › Muscle › dominator</em>.</li>
+        <li><strong>What you expected, and what happened</strong>, including any notification text.</li>
+        <li><strong><code>ViceHook.log</code></strong>. Kerosene's lines start with <code>[Kerosene]</code>; send the whole file anyway.</li>
+        <li><strong>Diagnostics</strong>: a screenshot of <em>Menu Settings › Diagnostics</em> if the feature has a badge.</li>
+      </ol>
+      <pre><code>{`Kerosene: v${version}
+Game:    ${gameBuild}
+Row:     Main Menu › … › …
+Expected:
+Happened:
+Log:     ViceHook.log attached`}</code></pre>
+
+      <h2 id="contact">Where to ask</h2>
+      <div class="where">
+        <a href={site.discord}>
+          <h3>Discord</h3>
+          <p>Questions, setups, clips. The fastest answer is usually another player.</p>
+        </a>
+        <a href={site.issues}>
+          <h3>Issue tracker</h3>
+          <p>Bugs with a log attached, and feature requests. One problem per issue.</p>
+        </a>
+      </div>
+    </article>
+  </TocPage>
+</Base>
+
+<style>
+  .ask { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 32px; }
+
+  .checks { list-style: none; padding: 0; counter-reset: c; }
+  .checks li { counter-increment: c; display: grid; grid-template-columns: 52px 1fr; padding: 16px 0; margin: 0; border-top: 2px solid var(--ink); }
+  .checks li::before { content: counter(c); grid-row: span 2; font: 800 40px/0.9 var(--display); color: var(--ink); }
+  .checks h3 { margin: 0 0 4px; }
+  .checks p { margin: 0; }
+
+  .from { font-size: 15px; margin-top: -8px; }
+  .issues { background: color-mix(in srgb, var(--accent) 14%, var(--light)); border-left: 4px solid var(--accent); padding: 20px 24px 8px; }
+  .issues :global(ul) { list-style: none; padding: 0; margin: 0; }
+  .issues :global(li), .issues :global(p) { color: var(--ink); margin: 0 0 12px; }
+
+  .faq { border-top: 2px solid var(--ink); }
+  .faq details { border-bottom: 1.5px solid var(--light-2); }
+  .faq summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 18px 40px 18px 0;
+    position: relative;
+    font-weight: 700;
+    font-size: 18px;
+    color: var(--ink);
+  }
+  .faq summary::-webkit-details-marker { display: none; }
+  .faq summary::after { content: '+'; position: absolute; right: 4px; top: 12px; font: 500 26px var(--sans); }
+  .faq details[open] summary::after { content: '−'; }
+  .faq summary:hover { text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 3px; }
+  .faq details p { padding: 0 40px 22px 0; margin: 0; }
+
+  .where { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .where a { padding: 26px; text-decoration: none; background: var(--black); color: var(--white); transition: background-color 0.12s, color 0.12s; }
+  .where a:hover { background: var(--grad); color: var(--ink); }
+  .where h3 { margin: 0 0 6px; font-family: var(--display); text-transform: uppercase; font-size: 34px; font-weight: 800; }
+  .where p { margin: 0; font-size: 15.5px; color: inherit; opacity: 0.8; }
+  @media (max-width: 640px) { .where { grid-template-columns: 1fr; } }
+</style>
+

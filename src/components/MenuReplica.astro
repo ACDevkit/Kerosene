@@ -1,0 +1,452 @@
+---
+// A working copy of the in-game menu (src/ui.cpp drawMenu): banner, title bar with counter, breadcrumb,
+// 11 visible rows, description and key hints. Same colours, same row types, same strings.
+import { buildMenus, type MenuItem } from '../data/menu';
+import { vehicleCategories, version, gameBuild } from '../lib/project';
+
+const menus = buildMenus(vehicleCategories, version, gameBuild);
+const first = menus.main.items.slice(0, 11);
+
+const right = (it: MenuItem) => {
+  if (it.type === 'link') return '<span class="chev">›</span>';
+  if (it.type === 'toggle') return `<span class="sw${it.on ? ' on' : ''}"><i></i></span>`;
+  if (it.type === 'list') return `<span class="val">‹ ${it.values![it.value ?? 0]} ›</span>`;
+  if (it.type === 'info') return `<span class="inf">${it.info}</span>`;
+  return '';
+};
+---
+<figure class="replica" data-menus={JSON.stringify(menus)} data-version={version}>
+  <div class="toast" aria-live="polite"></div>
+  <div class="menu" tabindex="0" role="application" aria-roledescription="Kerosene menu replica" aria-label="Kerosene menu. Arrow keys move, Enter selects, Backspace goes back.">
+    <div class="banner">
+      <img src="/logo.png" alt="Kerosene" width="766" height="202" />
+      <span class="tag">HOLIDAY EDITION</span>
+      <span class="ver">v{version}</span>
+    </div>
+    <div class="titlebar"><span class="t">MAIN MENU</span><span class="n">1 / 14</span></div>
+    <div class="crumb">Main Menu</div>
+    <ul class="rows">
+      {first.map((it, i) => (
+        <li class:list={[{ sel: i === 0 }]}>
+          <span class="lbl">{it.label}</span><span class="r" set:html={right(it)} />
+        </li>
+      ))}
+    </ul>
+    <div class="scroll"><i></i></div>
+    <div class="desc"><span>{menus.main.items[0].desc}</span></div>
+    <div class="foot">
+      <span>Up/Down: Navigate</span><span class="adj">Left/Right: Adjust</span>
+      <span>Enter: Select</span><span>Backspace: Back</span><span>F7: Close</span>
+    </div>
+  </div>
+  <div class="closed" hidden>
+    <span>Menu closed.</span> <span>Press <kbd>F7</kbd> to open it again.</span>
+  </div>
+  <div class="pad" aria-hidden="true">
+    <button data-k="ArrowUp" tabindex="-1">▲</button>
+    <button data-k="ArrowDown" tabindex="-1">▼</button>
+    <button data-k="ArrowLeft" tabindex="-1">◀</button>
+    <button data-k="ArrowRight" tabindex="-1">▶</button>
+    <button data-k="Enter" tabindex="-1">A</button>
+    <button data-k="Backspace" tabindex="-1">B</button>
+  </div>
+</figure>
+
+<script>
+  type Item = { label: string; desc: string; type: string; to?: string; on?: boolean; values?: string[]; value?: number; info?: string; badge?: 'exp' | 'na' };
+  type Menu = { title: string; items: Item[] };
+
+  const MAX = 11;
+  const ACCENTS: [string, string][] = [
+    ['#a66bff', '#ff5fa8'], ['#ff3ea5', '#2ee6ff'], ['#2ee6ff', '#ff3ea5'],
+    ['#ff8a3d', '#ff3e7e'], ['#3cf5be', '#2ee6ff'], ['#ff3b4e', '#34d67a'],
+  ];
+  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+  for (const fig of document.querySelectorAll<HTMLElement>('.replica')) {
+    const menus: Record<string, Menu> = JSON.parse(fig.dataset.menus!);
+    const el = fig.querySelector<HTMLElement>('.menu')!;
+    const rowsEl = el.querySelector<HTMLUListElement>('.rows')!;
+    const titleEl = el.querySelector<HTMLElement>('.t')!;
+    const countEl = el.querySelector<HTMLElement>('.n')!;
+    const crumbEl = el.querySelector<HTMLElement>('.crumb')!;
+    const descEl = el.querySelector<HTMLElement>('.desc span')!;
+    const thumb = el.querySelector<HTMLElement>('.scroll i')!;
+    const scrollEl = el.querySelector<HTMLElement>('.scroll')!;
+    const adjEl = el.querySelector<HTMLElement>('.foot .adj')!;
+    const toast = fig.querySelector<HTMLElement>('.toast')!;
+    const closed = fig.querySelector<HTMLElement>('.closed')!;
+
+    const nav: { id: string; sel: number; top: number }[] = [{ id: 'main', sel: 0, top: 0 }];
+    let toastTimer = 0;
+
+    const notify = (msg: string) => {
+      toast.innerHTML = `<b>Kerosene</b> ${esc(msg)}`;
+      toast.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = window.setTimeout(() => toast.classList.remove('show'), 1800);
+    };
+
+    const valueHtml = (it: Item, sel: boolean) => {
+      let badge = it.badge === 'exp' ? '<b class="exp">EXP</b>' : it.badge === 'na' ? '<b class="na">N/A</b>' : '';
+      if (it.type === 'link') return badge + '<span class="chev">›</span>';
+      if (it.type === 'toggle') return badge + `<span class="sw${it.on ? ' on' : ''}"><i></i></span>`;
+      if (it.type === 'list') return badge + `<span class="val">${sel ? '‹ ' : ''}${esc(it.values![it.value ?? 0])}${sel ? ' ›' : ''}</span>`;
+      if (it.type === 'info') return badge + `<span class="inf">${esc(it.info ?? '')}</span>`;
+      return badge;
+    };
+
+    const render = () => {
+      const f = nav[nav.length - 1];
+      const m = menus[f.id];
+      const n = m.items.length;
+      f.sel = Math.max(0, Math.min(f.sel, n - 1));
+      const vis = Math.min(n, MAX);
+      if (f.sel < f.top) f.top = f.sel;
+      if (f.sel >= f.top + vis) f.top = f.sel - vis + 1;
+      f.top = Math.max(0, Math.min(f.top, n - vis));
+
+      titleEl.textContent = nav.length === 1 ? 'MAIN MENU' : m.title.toUpperCase();
+      countEl.textContent = `${f.sel + 1} / ${n}`;
+      crumbEl.textContent = nav.map((x) => menus[x.id].title).join('  ›  ');
+
+      let html = '';
+      for (let i = 0; i < vis; i++) {
+        const idx = f.top + i;
+        const it = m.items[idx];
+        const sel = idx === f.sel;
+        const cls = [sel && 'sel', idx % 2 === 1 && 'odd', it.badge === 'na' && 'muted', it.type === 'info' && 'info'].filter(Boolean).join(' ');
+        html += `<li class="${cls}" data-i="${idx}"><span class="lbl">${esc(it.label)}</span><span class="r">${valueHtml(it, sel)}</span></li>`;
+      }
+      rowsEl.innerHTML = html;
+
+      const scroll = n > MAX;
+      scrollEl.hidden = !scroll;
+      el.classList.toggle('scrolls', scroll);
+      el.classList.toggle('more-above', scroll && f.top > 0);
+      el.classList.toggle('more-below', scroll && f.top + vis < n);
+      if (scroll) {
+        const h = Math.max(8, (vis / n) * 100);
+        thumb.style.height = h + '%';
+        thumb.style.top = ((100 - h) * f.top) / (n - vis) + '%';
+      }
+
+      const cur = m.items[f.sel];
+      let d = cur.desc || ' ';
+      if (cur.badge === 'exp') d += '  [EXP: built on natives not yet checked in game]';
+      descEl.textContent = d;
+      const adj = cur.type === 'list';
+      adjEl.textContent = adj ? 'Left/Right: Adjust' : n > MAX ? 'Left/Right: Page' : 'Left/Right: Adjust';
+      adjEl.classList.toggle('on', adj || n > MAX);
+    };
+
+    const applyAccent = (i: number) => {
+      const [a, b] = ACCENTS[i] ?? ACCENTS[0];
+      el.style.setProperty('--acc', a);
+      el.style.setProperty('--acc2', b);
+      el.classList.toggle('xmas', i === 5);
+    };
+
+    const activate = () => {
+      const f = nav[nav.length - 1];
+      const it = menus[f.id].items[f.sel];
+      if (it.type === 'link' && it.to && menus[it.to]) {
+        nav.push({ id: it.to, sel: 0, top: 0 });
+      } else if (it.type === 'toggle') {
+        it.on = !it.on;
+        if (it.label === 'Clean Recording Mode' && it.on) {
+          notify('Clean recording mode: everything Kerosene draws is hidden. F8 brings it back.');
+          el.classList.add('clean');
+          setTimeout(() => { it.on = false; el.classList.remove('clean'); render(); }, 1600);
+        }
+      } else if (it.type === 'list') {
+        adjust(1);
+        return;
+      } else if (it.badge === 'na') {
+        notify('Not possible yet in this game build.');
+      } else if (it.type === 'action') {
+        const inVehicles = f.id.startsWith('veh') && f.sel > 0;
+        notify(inVehicles ? `Spawned ${it.label}` : it.label);
+      }
+      render();
+    };
+
+    const adjust = (d: number) => {
+      const f = nav[nav.length - 1];
+      const m = menus[f.id];
+      const it = m.items[f.sel];
+      if (it.type === 'list' && it.values) {
+        it.value = ((it.value ?? 0) + d + it.values.length) % it.values.length;
+        if (it.label === 'Accent Color') applyAccent(it.value);
+      } else if (m.items.length > MAX) {
+        f.sel = Math.max(0, Math.min(m.items.length - 1, f.sel + d * MAX));
+        f.top = f.sel;
+      }
+      render();
+    };
+
+    const move = (d: number) => {
+      const f = nav[nav.length - 1];
+      const n = menus[f.id].items.length;
+      f.sel = (f.sel + d + n) % n;
+      render();
+    };
+
+    const back = () => {
+      if (nav.length > 1) { nav.pop(); render(); }
+    };
+
+    const setOpen = (open: boolean) => {
+      el.hidden = !open;
+      closed.hidden = open;
+      if (open) el.focus({ preventScroll: true });
+    };
+
+    const handle = (key: string) => {
+      switch (key) {
+        case 'ArrowUp': case 'Numpad8': move(-1); return true;
+        case 'ArrowDown': case 'Numpad2': move(1); return true;
+        case 'ArrowLeft': case 'Numpad4': adjust(-1); return true;
+        case 'ArrowRight': case 'Numpad6': adjust(1); return true;
+        case 'Enter': case 'Numpad5': case ' ': activate(); return true;
+        case 'Backspace': case 'Escape': case 'Numpad0': back(); return true;
+      }
+      return false;
+    };
+
+    el.addEventListener('keydown', (e) => {
+      if (handle(e.key === ' ' ? ' ' : e.code.startsWith('Numpad') ? e.code : e.key)) e.preventDefault();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'F7') return;
+      const t = e.target as HTMLElement;
+      if (t.matches('input, textarea, select, [contenteditable]')) return;
+      e.preventDefault();
+      setOpen(el.hidden);
+    });
+
+    rowsEl.addEventListener('click', (e) => {
+      const li = (e.target as HTMLElement).closest<HTMLElement>('li');
+      if (!li) return;
+      const f = nav[nav.length - 1];
+      const i = Number(li.dataset.i);
+      if (f.sel === i) activate();
+      else { f.sel = i; render(); }
+    });
+    rowsEl.addEventListener('contextmenu', (e) => { e.preventDefault(); back(); });
+
+    for (const b of fig.querySelectorAll<HTMLButtonElement>('.pad button')) {
+      b.addEventListener('click', () => { if (el.hidden) setOpen(true); handle(b.dataset.k!); });
+    }
+
+    fig.classList.add('ready');
+    render();
+  }
+</script>
+
+<style>
+  .replica { margin: 0; position: relative; }
+
+  /* Mirrors the th:: constants in src/ui.cpp. */
+  .menu {
+    --acc: #a66bff;
+    --acc2: #ff5fa8;
+    width: 100%;
+    max-width: 430px;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-weight: 600;
+    color: #e9e4f5;
+    user-select: none;
+    outline: none;
+    box-shadow: 0 40px 80px -24px rgb(0 0 0 / 0.85);
+    transition: box-shadow 0.2s, opacity 0.25s;
+  }
+  .menu:focus-visible { box-shadow: 0 0 0 3px var(--accent), 0 40px 80px -24px rgb(0 0 0 / 0.85); }
+  .menu.clean { opacity: 0; }
+
+  .banner {
+    position: relative;
+    height: 104px;
+    background: linear-gradient(180deg, #2a1450, #0f0a1c);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    overflow: hidden;
+  }
+  .banner::before, .banner::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, var(--acc), var(--acc2));
+  }
+  .banner::before { top: 0; }
+  .banner::after {
+    bottom: 0;
+    box-shadow: 0 -7px 0 -1px color-mix(in srgb, var(--acc2) 20%, transparent), 0 -13px 0 -1px color-mix(in srgb, var(--acc2) 13%, transparent), 0 -19px 0 -1px color-mix(in srgb, var(--acc2) 6%, transparent);
+  }
+  .banner img { height: 70%; width: auto; transform: translateY(-3%); }
+  .ver, .tag { position: absolute; bottom: 9px; font-size: 11px; font-weight: 600; }
+  .ver { right: 9px; color: rgb(165 156 189 / 0.75); }
+  .tag { left: 9px; color: #ffd36b; font-family: var(--display); font-weight: 800; letter-spacing: 0.04em; display: none; }
+  .xmas .banner { background: linear-gradient(180deg, #7a1426, #0d2617); }
+  .xmas .tag { display: block; }
+
+  .titlebar {
+    position: relative;
+    height: 42px;
+    background: #0a0713;
+    display: flex;
+    align-items: center;
+    padding: 0 14px;
+  }
+  .titlebar::before { content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; background: var(--acc2); }
+  .xmas .titlebar::before { background: repeating-linear-gradient(180deg, var(--acc) 0 4px, #fff 4px 8px); }
+  .t {
+    font-family: var(--display);
+    font-weight: 900;
+    font-size: 25px;
+    letter-spacing: 0.02em;
+    color: #fff;
+    text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 2px 3px 0 rgb(0 0 0 / 0.7);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .n { margin-left: auto; font-size: 12.5px; color: #a59cbd; font-variant-numeric: tabular-nums; padding-left: 12px; }
+
+  .crumb {
+    height: 28px;
+    line-height: 28px;
+    padding: 0 14px;
+    background: #140e22;
+    font-size: 12.5px;
+    color: #a59cbd;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .rows { list-style: none; margin: 0; padding: 0; background: rgb(14 10 23 / 0.96); position: relative; }
+  .rows :global(li) {
+    position: relative;
+    height: 39px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+    font-size: 15.5px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .scrolls .rows :global(li) { padding-right: 22px; }
+  .rows :global(li.odd) { background: rgb(255 255 255 / 0.028); }
+  .rows :global(li.sel) {
+    color: #fff;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--acc) 35%, transparent), color-mix(in srgb, var(--acc) 11%, transparent));
+    box-shadow: inset 4px 0 0 var(--acc), inset 6px 0 0 color-mix(in srgb, var(--acc2) 56%, transparent);
+  }
+  .rows :global(li.sel .lbl) { transform: translateX(4px); }
+  .rows :global(li.muted) { color: #6e6585; }
+  .rows :global(li.info:not(.sel)) { color: #a59cbd; }
+  .rows :global(.lbl) { min-width: 0; overflow: hidden; text-overflow: ellipsis; transition: transform 0.08s; }
+  .rows :global(.r) { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none; max-width: 55%; }
+  .rows :global(.chev) { font-size: 20px; line-height: 1; color: #a59cbd; }
+  .rows :global(li.sel .chev) { color: #fff; }
+  .rows :global(.val) {
+    min-width: 108px;
+    text-align: center;
+    font-size: 13.5px;
+    padding: 3px 8px;
+    background: rgb(255 255 255 / 0.06);
+    color: #e9e4f5;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rows :global(.inf) { font-size: 13.5px; color: #a59cbd; overflow: hidden; text-overflow: ellipsis; }
+  .rows :global(.sw) { width: 34px; height: 18px; border-radius: 9px; background: #2c2639; position: relative; }
+  .rows :global(.sw i) { position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: #857c99; transition: left 0.12s; }
+  .rows :global(.sw.on) { background: color-mix(in srgb, #3cf5be 30%, #2c2639); }
+  .rows :global(.sw.on i) { left: 19px; background: #3cf5be; }
+  .rows :global(b.exp), .rows :global(b.na) { font-size: 10.5px; font-weight: 700; padding: 1px 5px; border: 1px solid currentColor; letter-spacing: 0.04em; }
+  .rows :global(b.exp) { color: #ffb547; }
+  .rows :global(b.na) { color: #7a7290; }
+
+  .menu { position: relative; }
+  .scroll { position: absolute; right: 6px; width: 3px; background: rgb(255 255 255 / 0.09); top: calc(104px + 42px + 28px + 5px); height: calc(11 * 39px - 10px); }
+  .scroll i { position: absolute; left: 0; right: 0; background: var(--acc); transition: top 0.08s; }
+  .more-above .rows { box-shadow: inset 0 2px 0 var(--acc2); }
+  .more-below .rows::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--acc2); }
+
+  .desc {
+    position: relative;
+    min-height: 62px;
+    padding: 11px 14px 11px 20px;
+    background: #0a0712;
+    font-size: 13.5px;
+    font-weight: 500;
+    line-height: 1.45;
+    color: #a59cbd;
+    border-top: 1px solid color-mix(in srgb, var(--acc) 60%, transparent);
+  }
+  .desc::before { content: ''; position: absolute; left: 14px; top: 9px; bottom: 9px; width: 2px; background: var(--acc2); }
+
+  .foot {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    padding: 6px 0 8px;
+    background: #07050d;
+    font-size: 11.5px;
+    color: #a59cbd;
+    text-align: center;
+    row-gap: 3px;
+  }
+  .foot span { grid-column: span 2; }
+  .foot span:nth-child(1), .foot span:nth-child(2) { grid-column: span 3; }
+  .foot .adj { color: rgb(110 101 133 / 0.6); }
+  .foot .adj.on { color: #a59cbd; }
+
+  .toast {
+    position: absolute;
+    left: 0;
+    top: -54px;
+    max-width: 430px;
+    padding: 9px 14px;
+    background: #0a0713;
+    border-left: 3px solid var(--acc2);
+    font-family: 'Segoe UI', var(--sans);
+    font-size: 13.5px;
+    color: #e9e4f5;
+    opacity: 0;
+    transform: translateY(6px);
+    transition: opacity 0.18s, transform 0.18s;
+    pointer-events: none;
+  }
+  .toast :global(b) { color: var(--acc2); margin-right: 6px; }
+  .toast.show { opacity: 1; transform: none; }
+
+  .closed {
+    max-width: 430px;
+    height: 200px;
+    border: 2px dashed rgb(255 255 255 / 0.35);
+    background: rgb(0 0 0 / 0.35);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    color: var(--white-2);
+    font-size: 15px;
+  }
+  .closed[hidden] { display: none; }
+
+  .pad { display: none; }
+  @media (hover: none) {
+    .replica.ready .pad { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; max-width: 430px; margin-top: 12px; }
+    .pad button { height: 44px; background: rgb(0 0 0 / 0.6); color: var(--white); border: 1.5px solid rgb(255 255 255 / 0.35); border-bottom-width: 3px; border-radius: 3px; font: 600 15px var(--mono); }
+    .pad button:active { transform: translateY(1px); border-bottom-width: 2px; }
+  }
+</style>

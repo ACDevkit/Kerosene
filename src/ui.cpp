@@ -1,0 +1,1155 @@
+// Kerosene - menu engine: theme, drawing, navigation, input, text entry.
+//
+// Input comes from ViceHook's keyboard handler, not GetAsyncKeyState: while a plugin blocks the game's
+// input, ViceHook's GetAsyncKeyState hook answers "nothing pressed" to every caller except ViceHook
+// itself (vicehook/src/input.cpp), plugins included. The handler is fed from the real key state, only
+// while the game window has focus, once per game frame.
+#include "kerosene.h"
+
+#include <deque>
+#include <fstream>
+#include <map>
+
+namespace ui {
+
+Settings settings;
+
+// ---------------------------------------------------------------------------------------------
+//  Theme
+// ---------------------------------------------------------------------------------------------
+namespace {
+constexpr uint32_t WithA(uint32_t c, uint32_t a) { return (c & 0xFFFFFF00u) | (a & 0xFFu); }
+
+uint32_t LerpColor(uint32_t a, uint32_t b, float t) {
+    uint32_t out = 0;
+    for (int sh = 0; sh <= 24; sh += 8) {
+        float ca = float((a >> sh) & 0xFF), cb = float((b >> sh) & 0xFF);
+        out |= uint32_t(ca + (cb - ca) * t + 0.5f) << sh;
+    }
+    return out;
+}
+
+struct Accent { const char* name; uint32_t primary, secondary; };
+const Accent kAccents[] = {
+    {"Vice Violet", 0xA66BFFFF, 0xFF5FA8FF},
+    {"Neon Pink", 0xFF3EA5FF, 0x2EE6FFFF},
+    {"Ocean Cyan", 0x2EE6FFFF, 0xFF3EA5FF},
+    {"Sunset Drive", 0xFF8A3DFF, 0xFF3E7EFF},
+    {"Miami Mint", 0x3CF5BEFF, 0x2EE6FFFF},
+    {"Christmas (Limited)", 0xFF3B4EFF, 0x34D67AFF},  // holiday edition: banner, snow and lights in drawHoliday()
+};
+
+namespace th {
+constexpr uint32_t BannerTop = 0x2A1450FF, BannerBottom = 0x0F0A1CFF;
+constexpr uint32_t TitleBar = 0x0A0713F5, CrumbBar = 0x140E22F0, Panel = 0x0E0A17E0, RowStripe = 0xFFFFFF07;
+constexpr uint32_t DescBg = 0x0A0712F0, FooterBg = 0x07050DF5, Track = 0xFFFFFF16;
+constexpr uint32_t Text = 0xE9E4F5FF, TextSel = 0xFFFFFFFF, TextDim = 0xA59CBDFF, TextMuted = 0x6E6585FF;
+constexpr uint32_t Shadow = 0x000000B0;
+constexpr uint32_t On = 0x3CF5BEFF, Off = 0x857C99FF, TrackOff = 0x2C2639FF;
+constexpr uint32_t Exp = 0xFFB547FF, NA = 0x7A7290FF;
+
+constexpr float BannerH = 0.088f, TitleH = 0.036f, CrumbH = 0.024f, RowH = 0.0335f;
+constexpr int MaxVisible = 11;
+constexpr float PadX = 0.012f, SliderBoxW = 0.076f, ListBoxW = 0.104f, FooterRowH = 0.021f;
+constexpr float TextTitle = 0.022f, TextRow = 0.0180f, TextDesc = 0.0150f, TextSmall = 0.0135f, TextFooter = 0.0125f;
+constexpr float TitleAspect = 1024.0f / 128.0f;   // Kerosene\titles\*.png canvas
+// Segoe UI (ViceHook's overlay font): baseline 1.079 em below the box top, cap height 0.70 em.
+constexpr float CapCentre = 0.74f;
+constexpr float CharW = 0.56f;  // average advance of Segoe UI Semibold, em
+}  // namespace th
+}  // namespace
+
+const char* const kAccentNames[] = {"Vice Violet", "Neon Pink", "Ocean Cyan", "Sunset Drive", "Miami Mint", "Christmas (Limited)"};
+const int kAccentCount = 6;
+const int kChristmasAccent = 5;
+static bool holiday() { return settings.accent == kChristmasAccent; }
+uint32_t accent() { return kAccents[std::max(0, std::min(settings.accent, kAccentCount - 1))].primary; }
+uint32_t accent2() { return kAccents[std::max(0, std::min(settings.accent, kAccentCount - 1))].secondary; }
+
+// ---------------------------------------------------------------------------------------------
+//  Menu model
+// ---------------------------------------------------------------------------------------------
+namespace {
+std::deque<Menu> g_menus;  // deque: references stay valid while menus are created during building
+struct Frame { int menu; int sel; int top; };
+std::vector<Frame> g_nav;
+bool g_open = false, g_blockLinger = false;
+float g_fade = 0.f, g_hl = 0.f;
+bool g_snap = true;
+
+void clampScroll(Frame& f, int n) {
+    int vis = std::min(n, th::MaxVisible);
+    if (n <= 0) { f.sel = f.top = 0; return; }
+    f.sel = std::max(0, std::min(f.sel, n - 1));
+    if (f.sel < f.top) f.top = f.sel;
+    if (f.sel >= f.top + vis) f.top = f.sel - vis + 1;
+    f.top = std::max(0, std::min(f.top, n - vis));
+}
+}  // namespace
+
+int create(const char* title, const char* image) {
+    g_menus.emplace_back();
+    g_menus.back().title = title ? title : "";
+    g_menus.back().image = image ? image : "";
+    return int(g_menus.size() - 1);
+}
+Menu& get(int id) { return g_menus[size_t(id)]; }
+int currentMenu() { return g_nav.empty() ? -1 : g_nav.back().menu; }
+
+static Item& addItem(Menu& m, Type t, std::string label, std::string desc) {
+    m.items.emplace_back();
+    Item& it = m.items.back();
+    it.type = t;
+    it.label = std::move(label);
+    it.desc = std::move(desc);
+    return it;
+}
+Menu& Menu::action(std::string l, std::string d, std::function<void()> fn) {
+    addItem(*this, Type::Action, std::move(l), std::move(d)).fn = std::move(fn);
+    return *this;
+}
+Menu& Menu::toggle(std::string l, bool* v, std::string d, std::function<void()> c) {
+    Item& it = addItem(*this, Type::Toggle, std::move(l), std::move(d));
+    it.b = v; it.fn = std::move(c);
+    return *this;
+}
+Menu& Menu::integer(std::string l, int* v, int mn, int mx, int step, const char* f, std::string d, std::function<void()> c) {
+    Item& it = addItem(*this, Type::Int, std::move(l), std::move(d));
+    it.i = v; it.imin = mn; it.imax = mx; it.istep = step; it.fmt = f; it.fn = std::move(c);
+    return *this;
+}
+Menu& Menu::real(std::string l, float* v, float mn, float mx, float step, const char* f, std::string d, std::function<void()> c) {
+    Item& it = addItem(*this, Type::Float, std::move(l), std::move(d));
+    it.f = v; it.fmin = mn; it.fmax = mx; it.fstep = step; it.fmt = f; it.fn = std::move(c);
+    return *this;
+}
+Menu& Menu::list(std::string l, int* idx, std::vector<std::string> o, std::string d, std::function<void()> c) {
+    Item& it = addItem(*this, Type::List, std::move(l), std::move(d));
+    it.i = idx; it.opts = std::move(o); it.fn = std::move(c);
+    return *this;
+}
+Menu& Menu::link(std::string l, int target, std::string d, std::function<void()> before) {
+    Item& it = addItem(*this, Type::Link, std::move(l), std::move(d));
+    it.target = target; it.fn = std::move(before);
+    return *this;
+}
+Menu& Menu::info(std::string l, std::string d, std::function<std::string()> v) {
+    addItem(*this, Type::Info, std::move(l), std::move(d)).value = std::move(v);
+    return *this;
+}
+Menu& Menu::exp() { if (!items.empty()) items.back().badge = Badge::Exp; return *this; }
+Menu& Menu::na() { if (!items.empty()) items.back().badge = Badge::NA; return *this; }
+Menu& Menu::val(std::function<std::string()> v) { if (!items.empty()) items.back().value = std::move(v); return *this; }
+
+static void runRebuild(int id) {
+    Menu& m = get(id);
+    if (m.rebuild) {
+        m.items.clear();
+        m.rebuild(m);
+    }
+}
+
+void push(int id) {
+    if (id < 0 || id >= int(g_menus.size())) return;
+    runRebuild(id);
+    g_nav.push_back({id, 0, 0});
+    g_snap = true;
+}
+void pop() {
+    if (g_nav.size() > 1) {
+        g_nav.pop_back();
+        runRebuild(g_nav.back().menu);
+        clampScroll(g_nav.back(), int(get(g_nav.back().menu).items.size()));
+        g_snap = true;
+    } else {
+        close();
+    }
+}
+void refresh() {
+    if (g_nav.empty()) return;
+    runRebuild(g_nav.back().menu);
+    clampScroll(g_nav.back(), int(get(g_nav.back().menu).items.size()));
+}
+void open() {
+    if (g_nav.empty()) push(0);
+    else refresh();
+    g_open = true;
+    g_snap = true;
+}
+void close() { g_open = false; g_blockLinger = true; }
+bool isOpen() { return g_open; }
+bool hidden() { return settings.cleanMode && !g_open; }
+
+// ---------------------------------------------------------------------------------------------
+//  Input
+// ---------------------------------------------------------------------------------------------
+namespace {
+bool g_down[256];
+int g_presses[256];       // presses since last frame (a tap shorter than a frame still counts)
+bool g_pressedNow[256];   // this frame's view
+bool g_usingPad = false;
+
+enum Btn { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_SELECT, B_BACK, B_TOGGLE, B_COUNT };
+struct BtnState { bool down = false, pressed = false, fired = false; double downAt = 0, nextAt = 0; };
+BtnState g_btn[B_COUNT];
+constexpr double kRepeatDelay = 0.32, kRepeatRate = 0.075, kRepeatFast = 0.030, kFastAfter = 1.2;
+
+bool isPadKey(int vk) { return vk >= VK_GAMEPAD_A && vk <= VK_GAMEPAD_RIGHT_THUMBSTICK_LEFT; }
+}  // namespace
+
+// ---- hotkeys ----------------------------------------------------------------------------------
+namespace {
+struct KeyName { int vk; const char* name; };
+// Keys that can be hotkeys: none the menu navigates with (arrows, Enter, Backspace, numpad 0-8), none ViceHook
+// uses (` console, Insert reload), no letters or digits the game is played with.
+const KeyName kKeyNames[] = {
+    {VK_F1, "F1"}, {VK_F2, "F2"}, {VK_F3, "F3"}, {VK_F4, "F4"}, {VK_F5, "F5"}, {VK_F6, "F6"}, {VK_F7, "F7"},
+    {VK_F8, "F8"}, {VK_F9, "F9"}, {VK_F10, "F10"}, {VK_F11, "F11"}, {VK_F12, "F12"}, {VK_HOME, "Home"},
+    {VK_END, "End"}, {VK_PRIOR, "Page Up"}, {VK_NEXT, "Page Down"}, {VK_DELETE, "Delete"}, {VK_MULTIPLY, "Num *"},
+    {VK_DIVIDE, "Num /"}, {VK_SUBTRACT, "Num -"}, {VK_ADD, "Num +"}, {VK_SCROLL, "Scroll Lock"}, {VK_PAUSE, "Pause"},
+};
+const char* const kHotkeyLabels[] = {"Open / Close Menu", "Clean Recording Mode", "Ghost Observer"};
+const char* const kHotkeyIni[] = {"menu_key", "clean_key", "ghost_key"};
+const int kAutoVictory[] = {VK_F7, VK_F8, VK_F9};
+const int kAutoDarner[] = {VK_F6, VK_F10, VK_F9};
+
+std::function<void(int)> g_captureDone;
+bool g_capturing = false;
+int g_captured = -1;        // set by the keyboard handler, handed to g_captureDone on the UI fiber
+double g_captureSince = 0;
+int g_swallowUp = 0;        // the captured key: its release is not a press for the menu
+}  // namespace
+
+bool underDarner() {
+    static int cached = -1;
+    if (cached < 0) {
+        wchar_t path[MAX_PATH] = {};
+        GetModuleFileNameW(nullptr, path, MAX_PATH);
+        const wchar_t* name = wcsrchr(path, L'\\');
+        name = name ? name + 1 : path;
+        cached = _wcsnicmp(name, L"darner", 6) == 0 ? 1 : 0;
+    }
+    return cached == 1;
+}
+std::string keyName(int vk) {
+    for (const KeyName& k : kKeyNames) if (k.vk == vk) return k.name;
+    return "";
+}
+int keyFromName(const std::string& name) {
+    const std::string n = util::lower(util::trim(name));
+    if (n.size() > 2 && n[0] == '0' && n[1] == 'x') {
+        const int vk = int(strtol(n.c_str(), nullptr, 16));
+        return keyName(vk).empty() ? 0 : vk;
+    }
+    for (const KeyName& k : kKeyNames) if (util::lower(k.name) == n) return k.vk;
+    return 0;
+}
+bool reservedKey(int vk, std::string* who) {
+    if (underDarner() && (vk == VK_F1 || vk == VK_F2 || vk == VK_F3 || vk == VK_F7 || vk == VK_F8)) {
+        if (who) *who = vk == VK_F1 ? "darner's settings menu" : vk == VK_F2 ? "darner's what-limits-fps line"
+                      : vk == VK_F3 ? "darner's stats panel" : vk == VK_F7 ? "darner's hard GPU flush" : "darner's soft GPU flush";
+        return true;
+    }
+    return false;
+}
+int autoHotkey(Hotkey h) { return (underDarner() ? kAutoDarner : kAutoVictory)[int(h)]; }
+int hotkey(Hotkey h) {
+    const int k = settings.keys[int(h)];
+    return k && !keyName(k).empty() ? k : autoHotkey(h);
+}
+const char* hotkeyLabel(Hotkey h) { return kHotkeyLabels[int(h)]; }
+const char* hotkeyIniKey(Hotkey h) { return kHotkeyIni[int(h)]; }
+void captureKey(std::function<void(int)> done) {
+    g_captureDone = std::move(done);
+    g_captured = -1;
+    g_captureSince = util::now();
+    g_capturing = true;
+}
+bool capturingKey() { return g_capturing; }
+
+// Keyboard handler (script thread). While a key is being captured, key presses go to the capture, not the menu.
+void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL wasDown, BOOL isUp) {
+    if (key >= 256) return;
+    if (g_capturing && !isUp) {
+        if (wasDown || isPadKey(int(key))) return;  // auto-repeat (the Enter that started it), pad buttons
+        if (key == VK_ESCAPE) g_captured = 0;
+        else if (!keyName(int(key)).empty()) g_captured = int(key), g_swallowUp = int(key);
+        return;  // a key that can't be a hotkey: keep waiting, and don't let it move the menu
+    }
+    if (isUp && int(key) == g_swallowUp) {
+        g_swallowUp = 0;
+        g_down[key] = false;
+        return;
+    }
+    g_down[key] = !isUp;
+    if (!isUp) {
+        ++g_presses[key];
+        g_usingPad = isPadKey(int(key));
+    }
+}
+
+// UI fiber, each frame: finish a capture.
+static void captureTick(double now) {
+    if (!g_capturing) return;
+    int got = g_captured;
+    if (got < 0 && now - g_captureSince > 10.0) got = 0;  // nothing pressed: give up
+    if (got < 0) return;
+    g_capturing = false;
+    g_captured = -1;
+    auto done = std::move(g_captureDone);
+    g_captureDone = nullptr;
+    if (done) done(got);
+}
+
+bool keyDown(int vk) { return vk > 0 && vk < 256 && g_down[vk]; }
+bool keyPressed(int vk) { return vk > 0 && vk < 256 && g_pressedNow[vk]; }
+
+static void updateInput(double now) {
+    for (int k = 0; k < 256; ++k) {
+        g_pressedNow[k] = g_presses[k] > 0;
+        g_presses[k] = 0;
+    }
+    const bool rb = g_down[VK_GAMEPAD_RIGHT_SHOULDER];
+    auto raw = [&](int b) -> std::pair<bool, bool> {  // {held, pressed this frame}
+        auto any = [&](std::initializer_list<int> vks) {
+            bool h = false, p = false;
+            for (int vk : vks) { h = h || g_down[vk]; p = p || g_pressedNow[vk]; }
+            return std::make_pair(h, p);
+        };
+        switch (b) {
+        case B_UP:     return any({VK_UP, VK_NUMPAD8, VK_GAMEPAD_DPAD_UP});
+        case B_DOWN:   return any({VK_DOWN, VK_NUMPAD2, VK_GAMEPAD_DPAD_DOWN});
+        case B_LEFT: {
+            auto r = any({VK_LEFT, VK_NUMPAD4});
+            if (!rb) { r.first = r.first || g_down[VK_GAMEPAD_DPAD_LEFT]; r.second = r.second || g_pressedNow[VK_GAMEPAD_DPAD_LEFT]; }
+            return r;
+        }
+        case B_RIGHT:  return any({VK_RIGHT, VK_NUMPAD6, VK_GAMEPAD_DPAD_RIGHT});
+        case B_SELECT: return any({VK_RETURN, VK_NUMPAD5, VK_GAMEPAD_A});
+        case B_BACK:   return any({VK_BACK, VK_NUMPAD0, VK_GAMEPAD_B});
+        case B_TOGGLE: {
+            // The menu hotkey, or RB + d-pad LEFT on a pad (ViceMenu already uses RB + d-pad right).
+            bool pad = rb && g_down[VK_GAMEPAD_DPAD_LEFT];
+            bool padP = rb && g_pressedNow[VK_GAMEPAD_DPAD_LEFT];
+            const int key = hotkey(Hotkey::Menu);
+            return {g_down[key] || pad, g_pressedNow[key] || padP};
+        }
+        }
+        return {false, false};
+    };
+    for (int b = 0; b < B_COUNT; ++b) {
+        auto [held, pressed] = raw(b);
+        BtnState& s = g_btn[b];
+        s.pressed = pressed;
+        s.fired = false;
+        if (pressed) {
+            s.downAt = now;
+            s.nextAt = now + kRepeatDelay;
+            s.fired = true;
+        } else if (held && s.down && now >= s.nextAt) {
+            s.nextAt = now + ((now - s.downAt) > kFastAfter ? kRepeatFast : kRepeatRate);
+            s.fired = true;  // one step per frame at most: holding never skips a row
+        }
+        s.down = held;
+    }
+}
+
+static bool anyMenuKeyHeld() {
+    for (const BtnState& s : g_btn)
+        if (s.down) return true;
+    return false;
+}
+
+// ---------------------------------------------------------------------------------------------
+//  Text entry
+// ---------------------------------------------------------------------------------------------
+namespace {
+struct TextEntry {
+    bool active = false;
+    std::string prompt, value;
+    std::function<void(const std::string&)> done;
+} g_text;
+
+char charFor(int vk, bool shift) {
+    if (vk >= 'A' && vk <= 'Z') return shift ? char(vk) : char(vk + 32);
+    if (vk >= '0' && vk <= '9' && !shift) return char(vk);
+    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return char('0' + vk - VK_NUMPAD0);
+    switch (vk) {
+    case VK_SPACE: return ' ';
+    case VK_OEM_MINUS: return shift ? '_' : '-';
+    case VK_SUBTRACT: return '-';
+    case VK_OEM_PERIOD: case VK_DECIMAL: return '.';
+    case VK_OEM_COMMA: return ',';
+    case '1': return '!';
+    case '9': return '(';
+    case '0': return ')';
+    case '3': return '#';
+    }
+    return 0;
+}
+
+void textInputFrame() {
+    if (!g_text.active) return;
+    const bool shift = g_down[VK_SHIFT] || g_down[VK_LSHIFT] || g_down[VK_RSHIFT];
+    for (int vk = 1; vk < 256; ++vk) {
+        if (!g_pressedNow[vk]) continue;
+        if (vk == VK_RETURN || vk == VK_GAMEPAD_A) {
+            g_text.active = false;
+            std::string v = util::trim(g_text.value);
+            auto cb = std::move(g_text.done);
+            if (cb) cb(v);
+            return;
+        }
+        if (vk == VK_ESCAPE || vk == VK_GAMEPAD_B) {
+            g_text.active = false;
+            return;
+        }
+        if (vk == VK_BACK) {
+            if (!g_text.value.empty()) g_text.value.pop_back();
+            continue;
+        }
+        char c = charFor(vk, shift);
+        if (c && g_text.value.size() < 40) g_text.value += c;
+    }
+}
+}  // namespace
+
+void textInput(const std::string& prompt, const std::string& initial, std::function<void(const std::string&)> done) {
+    g_text.active = true;
+    g_text.prompt = prompt;
+    g_text.value = initial;
+    g_text.done = std::move(done);
+}
+bool textInputActive() { return g_text.active; }
+
+// ---------------------------------------------------------------------------------------------
+//  Drawing primitives
+// ---------------------------------------------------------------------------------------------
+namespace {
+float g_winW = 1920.f, g_winH = 1080.f, g_alpha = 1.f;
+
+void updateWindowMetrics() {
+    HWND fg = GetForegroundWindow();
+    DWORD pid = 0;
+    if (fg) GetWindowThreadProcessId(fg, &pid);
+    if (!fg || pid != GetCurrentProcessId()) return;
+    RECT rc;
+    if (GetClientRect(fg, &rc)) {
+        float w = float(rc.right - rc.left), h = float(rc.bottom - rc.top);
+        if (w > 64.f && h > 64.f) { g_winW = w; g_winH = h; }
+    }
+}
+uint32_t Faded(uint32_t c) {
+    uint32_t a = uint32_t(float(c & 0xFFu) * g_alpha + 0.5f);
+    return (c & 0xFFFFFF00u) | std::min(a, 255u);
+}
+float SnapX(float x) { return std::round(x * g_winW) / g_winW; }
+float SnapY(float y) { return std::round(y * g_winH) / g_winH; }
+}  // namespace
+
+float PX(float px) { return px / g_winW; }
+float PY(float py) { return py / g_winH; }
+float winAspect() { return g_winW / g_winH; }
+
+void rect(float x, float y, float w, float h, uint32_t c) {
+    c = Faded(c);
+    if ((c & 0xFFu) == 0) return;
+    float x0 = SnapX(x), y0 = SnapY(y), x1 = SnapX(x + w), y1 = SnapY(y + h);
+    if (x1 <= x0) x1 = x0 + PX(1);
+    if (y1 <= y0) y1 = y0 + PY(1);
+    drawRect(x0, y0, x1 - x0, y1 - y0, c);
+}
+
+void text(const std::string& s, float x, float cy, float size, uint32_t c, int align) {
+    c = Faded(c);
+    if ((c & 0xFFu) == 0 || s.empty()) return;
+    drawText(s.c_str(), x, cy - size * (th::CapCentre - settings.textNudge), size, c, align);
+}
+
+namespace {
+void textShadow(const std::string& s, float x, float cy, float size, uint32_t c, int align) {
+    text(s, x + PX(1), cy + PY(1), size, th::Shadow, align);
+    text(s, x, cy, size, c, align);
+}
+void vgrad(float x, float y, float w, float h, uint32_t top, uint32_t bot) {
+    int p0 = int(std::round(y * g_winH)), p1 = int(std::round((y + h) * g_winH));
+    int rows = std::max(1, p1 - p0), steps = std::min(rows, 32);
+    for (int i = 0; i < steps; ++i) {
+        int a = p0 + rows * i / steps, b = p0 + rows * (i + 1) / steps;
+        rect(x, a / g_winH, w, (b - a) / g_winH, LerpColor(top, bot, (i + 0.5f) / steps));
+    }
+}
+void hgrad(float x, float y, float w, float h, uint32_t l, uint32_t r) {
+    int p0 = int(std::round(x * g_winW)), p1 = int(std::round((x + w) * g_winW));
+    int cols = std::max(1, p1 - p0), steps = std::min(cols, 48);
+    for (int i = 0; i < steps; ++i) {
+        int a = p0 + cols * i / steps, b = p0 + cols * (i + 1) / steps;
+        rect(a / g_winW, y, (b - a) / g_winW, h, LerpColor(l, r, (i + 0.5f) / steps));
+    }
+}
+float estW(const std::string& s, float size) { return float(util::utf8Len(s)) * size * th::CharW * (g_winH / g_winW); }
+std::string fit(const std::string& s, float maxW, float size) {
+    if (estW(s, size) <= maxW) return s;
+    float cw = size * th::CharW * (g_winH / g_winW);
+    int n = int(maxW / cw) - 2;
+    return n > 0 ? util::utf8Prefix(s, size_t(n)) + "..." : std::string("...");
+}
+std::vector<std::string> wrap(const std::string& s, float maxW, float size, size_t maxLines) {
+    std::vector<std::string> lines;
+    std::string cur;
+    bool overflow = false;
+    for (const std::string& w : util::split(s, ' ')) {
+        if (w.empty()) continue;
+        std::string trial = cur.empty() ? w : cur + " " + w;
+        if (cur.empty() || estW(trial, size) <= maxW) { cur = trial; continue; }
+        lines.push_back(cur);
+        cur = w;
+        if (lines.size() == maxLines) { overflow = true; break; }
+    }
+    if (!overflow && !cur.empty()) lines.push_back(cur);
+    if (overflow && !lines.empty()) lines.back() = fit(lines.back() + " ...", maxW, size);
+    for (auto& l : lines) l = fit(l, maxW, size);
+    return lines;
+}
+
+// ---- textures ----
+int loadTexture(const std::string& rel) {
+    std::wstring w = util::dataDir() + util::toWide(rel);
+    if (util::fileExists(w)) {
+        int t = createTexture(util::toUtf8(w).c_str());
+        if (t >= 0) return t;
+    }
+    return -1;
+}
+int g_logo = -2;
+float g_logoAspect = 1.f;
+int logoTex() {
+    if (g_logo == -2) {
+        g_logo = loadTexture("banner.png");
+        unsigned char hdr[24] = {};
+        if (FILE* f = _wfopen((util::dataDir() + L"banner.png").c_str(), L"rb")) {
+            fread(hdr, 1, sizeof(hdr), f);
+            fclose(f);
+        }
+        auto be32 = [&](int o) { return float(uint32_t(hdr[o]) << 24 | uint32_t(hdr[o + 1]) << 16 | uint32_t(hdr[o + 2]) << 8 | hdr[o + 3]); };
+        const float pw = be32(16), ph = be32(20);  // PNG IHDR
+        if (pw > 0.f && ph > 0.f) g_logoAspect = pw / ph;
+        else g_logo = -1;
+        util::log(g_logo >= 0 ? "banner.png loaded" : "Kerosene\\banner.png not found: drawing the wordmark");
+    }
+    return g_logo;
+}
+int titleTex(Menu& m) {
+    if (m.tex == -2) m.tex = m.image.empty() ? -1 : loadTexture("titles\\" + m.image + ".png");
+    return m.tex;
+}
+
+// ---- Pricedown headings: one PNG per character from Kerosene\pricedown (tools\make_pricedown_glyphs.py) ----
+namespace pd {
+enum Set { White, Gold };
+struct Glyph { float adv = 0.f, width = 0.f; int tex[2] = {-1, -1}; };
+Glyph g_glyphs[128];
+std::map<int, float> g_kern;  // (a << 8 | b) -> adjust
+float g_cap = 1.f, g_pad = 0.f, g_height = 1.f, g_baseline = 0.f;
+int g_state = 0;  // 0 not loaded, 1 ready, -1 missing
+
+bool ready() {
+    if (!settings.pricedown) return false;
+    if (g_state) return g_state > 0;
+    g_state = -1;
+    std::ifstream in(util::dataDir() + L"pricedown\\metrics.txt");
+    std::string kind;
+    int glyphs = 0;
+    while (in >> kind) {
+        if (kind == "font") {
+            in >> g_cap >> g_pad >> g_height >> g_baseline;
+        } else if (kind == "c") {
+            int code; float adv, width;
+            in >> code >> adv >> width;
+            if (code < 32 || code > 126) continue;
+            Glyph& g = g_glyphs[code];
+            g.adv = adv; g.width = width;
+            if (code == 32) continue;
+            for (int s = 0; s < 2; ++s)
+                g.tex[s] = loadTexture(util::fmt("pricedown\\%c_%03d.png", s ? 'g' : 'w', code));
+            if (g.tex[0] >= 0 && g.tex[1] >= 0) ++glyphs;
+        } else if (kind == "k") {
+            int a, b; float k;
+            in >> a >> b >> k;
+            g_kern[a << 8 | b] = k;
+        } else {
+            std::getline(in, kind);
+        }
+    }
+    if (glyphs >= 90) g_state = 1;
+    else util::log("Kerosene\\pricedown\\ letters missing: headings use the overlay font");
+    return g_state > 0;
+}
+
+float kern(unsigned char a, unsigned char b) {
+    auto it = g_kern.find(int(a) << 8 | int(b));
+    return it == g_kern.end() ? 0.f : it->second;
+}
+
+// Width of s in screen units when its capitals are capH (screen-height units) tall.
+float width(const std::string& s, float capH) {
+    const float sx = capH / g_cap * (g_winH / g_winW);
+    float px = 0.f;
+    for (size_t i = 0; i < s.size(); ++i) {
+        const unsigned char c = (unsigned char)s[i];
+        if (c >= 32 && c <= 126) px += g_glyphs[c].adv + (i + 1 < s.size() ? kern(c, (unsigned char)s[i + 1]) : 0.f);
+    }
+    return px * sx;
+}
+
+// Draws s with its capitals centred on cy; align 0 left, 1 centre, 2 right.
+void draw(const std::string& s, float x, float cy, float capH, Set set, float opacity, int align) {
+    const float sy = capH / g_cap, sx = sy * (g_winH / g_winW);
+    float pen = x - (align == 1 ? width(s, capH) * 0.5f : align == 2 ? width(s, capH) : 0.f);
+    const float top = SnapY(cy - (g_baseline - g_cap * 0.5f) * sy);
+    for (size_t i = 0; i < s.size(); ++i) {
+        const unsigned char c = (unsigned char)s[i];
+        if (c < 32 || c > 126) continue;
+        const Glyph& g = g_glyphs[c];
+        if (g.tex[set] >= 0) drawImage(g.tex[set], pen - g_pad * sx, top, g.width * sx, g_height * sy, opacity * g_alpha);
+        pen += (g.adv + (i + 1 < s.size() ? kern(c, (unsigned char)s[i + 1]) : 0.f)) * sx;
+    }
+}
+}  // namespace pd
+}  // namespace
+
+// ---------------------------------------------------------------------------------------------
+//  Item behaviour
+// ---------------------------------------------------------------------------------------------
+namespace {
+bool gateExperimental(const Item& it) {
+    if (it.badge == Badge::NA) {
+        util::notify("%s: not available in this game build", it.label.c_str());
+        return false;
+    }
+    if (it.badge == Badge::Exp && !settings.experimental) {
+        util::notify("Experimental options are off (Menu Settings > Experimental Options)");
+        return false;
+    }
+    return true;
+}
+
+void adjust(Item& it, int dir) {
+    if (!gateExperimental(it)) return;
+    bool changed = false;
+    switch (it.type) {
+    case Type::Toggle: *it.b = !*it.b; changed = true; break;
+    case Type::Int: {
+        int v = std::max(it.imin, std::min(it.imax, *it.i + dir * it.istep));
+        changed = v != *it.i;
+        *it.i = v;
+        break;
+    }
+    case Type::Float: {
+        float k = std::round((*it.f - it.fmin) / it.fstep) + float(dir);
+        float v = it.fmin + k * it.fstep;
+        if (v >= it.fmax - it.fstep * 0.01f) v = it.fmax;
+        if (v <= it.fmin + it.fstep * 0.01f) v = it.fmin;
+        changed = std::fabs(v - *it.f) > 1e-6f;
+        *it.f = v;
+        break;
+    }
+    case Type::List: {
+        int n = int(it.opts.size());
+        if (n > 0) { *it.i = ((*it.i + dir) % n + n) % n; changed = true; }
+        break;
+    }
+    default: break;
+    }
+    if (changed && it.fn) it.fn();
+}
+
+void activate(Item& it) {
+    switch (it.type) {
+    case Type::Action:
+        if (gateExperimental(it) && it.fn) it.fn();
+        break;
+    case Type::Toggle: adjust(it, +1); break;
+    case Type::Link:
+        if (it.badge == Badge::NA) { gateExperimental(it); break; }
+        if (it.fn) it.fn();
+        push(it.target);
+        break;
+    case Type::Info:
+        if (it.badge == Badge::NA) gateExperimental(it);
+        break;
+    default: break;
+    }
+}
+
+void navigate() {
+    if (g_nav.empty()) return;
+    Frame& f = g_nav.back();
+    std::vector<Item>& items = get(f.menu).items;
+    const int n = int(items.size());
+    if (n > 0) {
+        if (g_btn[B_UP].fired) {
+            if (f.sel > 0) f.sel--;
+            else if (g_btn[B_UP].pressed) { f.sel = n - 1; g_snap = true; }
+        }
+        if (g_btn[B_DOWN].fired) {
+            if (f.sel < n - 1) f.sel++;
+            else if (g_btn[B_DOWN].pressed) { f.sel = 0; g_snap = true; }
+        }
+        clampScroll(f, n);
+        Item& it = items[size_t(f.sel)];
+        if (it.adjustable()) {
+            if (g_btn[B_LEFT].fired) adjust(it, -1);
+            if (g_btn[B_RIGHT].fired) adjust(it, +1);
+        } else if (n > th::MaxVisible) {
+            // Long lists: Left / Right jump a page.
+            int page = th::MaxVisible - 1;
+            if (g_btn[B_LEFT].fired) { f.sel = std::max(0, f.sel - page); g_snap = true; }
+            if (g_btn[B_RIGHT].fired) { f.sel = std::min(n - 1, f.sel + page); g_snap = true; }
+            clampScroll(f, n);
+        }
+        if (g_btn[B_SELECT].pressed) { activate(items[size_t(f.sel)]); return; }  // may push / pop
+    }
+    if (g_btn[B_BACK].pressed) pop();
+}
+
+// ---------------------------------------------------------------------------------------------
+//  Rendering
+// ---------------------------------------------------------------------------------------------
+std::string valueText(const Item& it) {
+    switch (it.type) {
+    case Type::Int: return util::fmt(it.fmt ? it.fmt : "%d", *it.i);
+    case Type::Float: return util::fmt(it.fmt ? it.fmt : "%.2f", *it.f);
+    case Type::List: return it.opts.empty() ? "-" : it.opts[size_t(*it.i) % it.opts.size()];
+    default: return it.value ? it.value() : std::string();
+    }
+}
+float fraction(const Item& it) {
+    if (it.type == Type::Int && it.imax > it.imin) return float(*it.i - it.imin) / float(it.imax - it.imin);
+    if (it.type == Type::Float && it.fmax > it.fmin) return (*it.f - it.fmin) / (it.fmax - it.fmin);
+    return 0.f;
+}
+
+void badge(const char* txt, float right, float cy, uint32_t col) {
+    float w = estW(txt, th::TextSmall) + PX(10), h = PY(16);
+    rect(right - w, cy - h * 0.5f, w, h, WithA(col, 0x30));
+    rect(right - w, cy - h * 0.5f, PX(2), h, col);
+    text(txt, right - w * 0.5f + PX(1), cy, th::TextSmall - 0.001f, col, 1);
+}
+
+// Draws the right side of a row; returns where the label must end.
+float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
+    const uint32_t acc = accent();
+    float end = right;
+    if (it.badge == Badge::NA) {
+        badge("N/A", right, cy, th::NA);
+        return right - PX(52);
+    }
+    switch (it.type) {
+    case Type::Toggle: {
+        bool on = *it.b;
+        float tw = PX(30), tht = PY(14), tx = right - tw, ty = cy - tht * 0.5f;
+        rect(tx, ty, tw, tht, on ? WithA(th::On, 0x48) : th::TrackOff);
+        rect(tx, ty, tw, PY(1), on ? WithA(th::On, 0x90) : 0xFFFFFF18);
+        float kw = PX(12), kh = PY(10);
+        rect(on ? tx + tw - kw - PX(2) : tx + PX(2), cy - kh * 0.5f, kw, kh, on ? th::On : th::Off);
+        text(on ? "ON" : "OFF", tx - PX(8), cy, th::TextSmall, on ? th::On : th::Off, 2);
+        end = tx - PX(8) - estW("OFF", th::TextSmall) - PX(8);
+        break;
+    }
+    case Type::Int:
+    case Type::Float: {
+        float bw = th::SliderBoxW, bx = right - bw, t = fraction(it);
+        uint32_t chev = sel ? acc : th::TextMuted;
+        text("<", bx, cy, th::TextRow, t <= 0.0001f ? WithA(chev, 0x40) : chev, 0);
+        text(">", right, cy, th::TextRow, t >= 0.9999f ? WithA(chev, 0x40) : chev, 2);
+        text(valueText(it), bx + bw * 0.5f, cy, th::TextRow, sel ? th::TextSel : th::Text, 1);
+        float barX = bx + PX(14), barW = bw - PX(28), barY = rowY + th::RowH - PY(5);
+        rect(barX, barY, barW, PY(2), th::Track);
+        rect(barX, barY, std::max(PX(2), barW * t), PY(2), sel ? acc : WithA(acc, 0x70));
+        end = bx - PX(8);
+        break;
+    }
+    case Type::List: {
+        float bw = th::ListBoxW, bx = right - bw;
+        uint32_t chev = sel ? acc : th::TextMuted;
+        text("<", bx, cy, th::TextRow, chev, 0);
+        text(">", right, cy, th::TextRow, chev, 2);
+        text(fit(valueText(it), bw - PX(30), th::TextRow), bx + bw * 0.5f, cy, th::TextRow, sel ? th::TextSel : th::Text, 1);
+        end = bx - PX(8);
+        break;
+    }
+    case Type::Link: {
+        text(">", right, cy, th::TextRow, sel ? acc : th::TextMuted, 2);
+        end = right - PX(18);
+        std::string v = it.value ? it.value() : std::string();
+        if (!v.empty()) {
+            text(v, end, cy, th::TextSmall, th::TextMuted, 2);
+            end -= estW(v, th::TextSmall) + PX(8);
+        }
+        break;
+    }
+    case Type::Action:
+    case Type::Info: {
+        std::string v = it.value ? it.value() : std::string();
+        if (!v.empty()) {
+            v = fit(v, th::ListBoxW + PX(20), th::TextSmall);
+            text(v, right, cy, th::TextSmall, it.type == Type::Info ? th::TextDim : th::TextMuted, 2);
+            end = right - estW(v, th::TextSmall) - PX(8);
+        }
+        break;
+    }
+    }
+    if (it.badge == Badge::Exp) {
+        badge("EXP", end, cy, th::Exp);
+        end -= PX(44);
+    }
+    return end;
+}
+
+std::string breadcrumb(float maxW) {
+    std::vector<std::string> parts;
+    for (size_t i = 0; i < g_nav.size(); ++i) parts.push_back(i == 0 ? std::string("HOME") : util::upper(get(g_nav[i].menu).title));
+    auto join = [&](size_t from) {
+        std::string s = from > 0 ? "... > " : "";
+        for (size_t i = from; i < parts.size(); ++i) s += (i > from ? "  >  " : "") + parts[i];
+        return s;
+    };
+    size_t first = 0;
+    std::string s = join(first);
+    while (first + 1 < parts.size() && estW(s, th::TextSmall) > maxW) s = join(++first);
+    return fit(s, maxW, th::TextSmall);
+}
+
+void footerCell(const char* t, float x, float w, float cy, bool active) {
+    text(t, x + w * 0.5f, cy, th::TextFooter, active ? th::TextDim : WithA(th::TextMuted, 0x70), 1);
+}
+
+// ---- Christmas (Limited) -------------------------------------------------------------------
+namespace xmas {
+constexpr uint32_t BannerTop = 0x7A1426FF, BannerBottom = 0x0D2617FF, Gold = 0xFFD36BFF;
+
+float frac(float v) { return v - std::floor(v); }
+float hash(int i) { return frac(std::sin(float(i) * 12.9898f) * 43758.5453f); }
+
+// Snowflakes drifting down inside a box.
+void snow(float x, float y, float w, float h, int count, uint32_t alpha) {
+    const float t = float(util::now());
+    for (int i = 0; i < count; ++i) {
+        const float speed = 0.10f + hash(i * 3 + 1) * 0.16f;
+        const float fy = frac(hash(i) + t * speed);
+        const float fx = frac(hash(i * 7 + 2) + 0.025f * std::sin(t * (0.8f + hash(i) * 0.9f) + float(i)));
+        const float s = hash(i * 5 + 3) > 0.75f ? 3.f : 2.f;
+        const uint32_t a = uint32_t(float(alpha) * (fy < 0.15f ? fy / 0.15f : fy > 0.85f ? (1.f - fy) / 0.15f : 1.f));
+        rect(x + fx * w, y + fy * (h - PY(s)), PX(s), PY(s), WithA(0xFFFFFFFF, a));
+    }
+}
+
+// Snow lying on the banner's top edge, with a few uneven drifts.
+void snowCap(float x, float y, float w) {
+    rect(x, y, w, PY(3), 0xF4F8FFF0);
+    const int n = std::max(6, int(w / PX(26)));
+    for (int i = 0; i < n; ++i) {
+        const float bw = PX(10.f + hash(i + 40) * 22.f), bh = PY(1.f + hash(i + 80) * 3.f);
+        const float bx = x + (w - bw) * float(i) / float(n - 1);
+        rect(bx, y + PY(3), bw, bh, 0xE8F0FFD8);
+        rect(bx + bw * 0.2f, y + PY(3) + bh, bw * 0.6f, PY(1), 0xE8F0FF70);
+    }
+}
+
+// String lights: sprites from data\xmas (tools\make_xmas_sprites.py). Bulb sprites are square, with the
+// socket end kAnchor of the sprite from its centre, opposite the way the bulb points. Wire sprites are a
+// 128x24 droop with the cord ends 4 px in from one long edge.
+enum Dir { Up, Right, Down, Left };
+constexpr const char* kColourNames[] = {"red", "gold", "green", "blue", "orange"};
+constexpr int kColours = 5;
+constexpr float kAnchor = 34.f / 96.f, kWireEnd = 4.f / 24.f, kWireAspect = 24.f / 128.f;
+int g_bulbTex[kColours][4][2];
+int g_wireTex[3];  // horizontal, right side, left side
+int g_lightsState = 0;  // 0 not loaded, 1 ready, -1 missing
+
+bool loadLights() {
+    if (g_lightsState) return g_lightsState > 0;
+    const char* dirs[] = {"up", "right", "down", "left"};
+    bool ok = true;
+    for (int c = 0; c < kColours; ++c)
+        for (int d = 0; d < 4; ++d)
+            for (int on = 0; on < 2; ++on) {
+                g_bulbTex[c][d][on] = loadTexture(std::string("xmas\\bulb_") + kColourNames[c] + "_" + dirs[d] + (on ? "_on.png" : "_off.png"));
+                ok = ok && g_bulbTex[c][d][on] >= 0;
+            }
+    const char* wires[] = {"xmas\\wire_h.png", "xmas\\wire_r.png", "xmas\\wire_l.png"};
+    for (int k = 0; k < 3; ++k) ok = ok && (g_wireTex[k] = loadTexture(wires[k])) >= 0;
+    g_lightsState = ok ? 1 : -1;
+    if (!ok) util::log("Kerosene\\xmas\\ sprites missing: Christmas lights off");
+    return ok;
+}
+
+// Most bulbs burn steady with a faint warm flicker; some fade out and back on their own slow timers.
+float brightness(int i, float t) {
+    float lit = 0.86f + 0.14f * hash(i + 3);
+    if (hash(i + 17) > 0.55f) {
+        const float period = 4.5f + 7.f * hash(i + 29), ph = frac(t / period + hash(i + 41));
+        if (ph < 0.14f) lit *= 1.f - 0.85f * std::sin(ph / 0.14f * 3.14159f);
+    }
+    return lit * (0.97f + 0.03f * std::sin(t * (6.f + 5.f * hash(i + 53)) + float(i)));
+}
+
+void bulb(float ax, float ay, Dir d, int i, float t) {
+    const float sh = th::RowH * 1.05f, sw = sh * (g_winH / g_winW);
+    float cx = ax, cy = ay;
+    if (d == Up) cy -= sh * kAnchor;
+    else if (d == Down) cy += sh * kAnchor;
+    else if (d == Right) cx += sw * kAnchor;
+    else cx -= sw * kAnchor;
+    const int c = i % kColours;
+    const float x0 = SnapX(cx - sw * 0.5f), y0 = SnapY(cy - sh * 0.5f);
+    drawImage(g_bulbTex[c][d][0], x0, y0, sw, sh, g_alpha);
+    drawImage(g_bulbTex[c][d][1], x0, y0, sw, sh, g_alpha * brightness(i, t));
+}
+
+// A string of lights around the whole menu, bulbs pointing outward, cord drooping between sockets.
+void lights(float x, float top, float w, float bottom) {
+    if (!loadLights()) return;
+    const float t = float(util::now());
+    const float gapX = PX(4), gapY = PY(4), toX = g_winH / g_winW;
+    const float lx = x - gapX, rx = x + w + gapX, ty = top - gapY, by = bottom + gapY;
+    const float spacing = th::RowH * 1.2f;
+    const int nx = std::max(4, int(std::lround((rx - lx) / (spacing * toX))));
+    const int ny = std::max(3, int(std::lround((by - ty) / spacing)));
+    const float sx = (rx - lx) / float(nx), sy = (by - ty) / float(ny);
+
+    const float hh = sx / toX * kWireAspect, vw = sy * toX * kWireAspect;
+    for (int k = 0; k < nx; ++k) {
+        const float ax = lx + sx * float(k);
+        drawImage(g_wireTex[0], ax, ty - hh * kWireEnd, sx, hh, g_alpha);
+        drawImage(g_wireTex[0], ax, by - hh * kWireEnd, sx, hh, g_alpha);
+    }
+    for (int k = 0; k < ny; ++k) {
+        const float ay = ty + sy * float(k);
+        drawImage(g_wireTex[1], rx - vw * kWireEnd, ay, vw, sy, g_alpha);
+        drawImage(g_wireTex[2], lx - vw * (1.f - kWireEnd), ay, vw, sy, g_alpha);
+    }
+
+    int i = 0;
+    for (int k = 1; k < nx; ++k) bulb(lx + sx * float(k), ty, Up, i++, t);
+    for (int k = 1; k < ny; ++k) bulb(rx, ty + sy * float(k), Right, i++, t);
+    for (int k = nx - 1; k >= 1; --k) bulb(lx + sx * float(k), by, Down, i++, t);
+    for (int k = ny - 1; k >= 1; --k) bulb(lx, ty + sy * float(k), Left, i++, t);
+}
+}  // namespace xmas
+
+void drawMenu() {
+    if (g_nav.empty()) return;
+    const uint32_t acc = accent(), acc2 = accent2();
+    const float ease = 1.f - (1.f - g_fade) * (1.f - g_fade);
+    g_alpha = ease;
+    const float x = settings.x - (1.f - ease) * 0.015f, w = settings.width;
+    float y = settings.y;
+    Frame& f = g_nav.back();
+    Menu& m = get(f.menu);
+    const int n = int(m.items.size());
+
+    // 1. Banner
+    const bool xm = holiday();
+    const float menuTop = y;
+    vgrad(x, y, w, th::BannerH, xm ? xmas::BannerTop : th::BannerTop, xm ? xmas::BannerBottom : th::BannerBottom);
+    if (xm) xmas::snow(x, y, w, th::BannerH, 34, 0xC8);
+    for (int i = 0; i < 3; ++i)
+        rect(x, y + th::BannerH - PY(7.f + i * 6.f), w, PY(1), WithA(acc2, uint32_t(0x34 - i * 0x10)));
+    hgrad(x, y, w, PY(2), acc, acc2);
+    int logo = settings.showLogo ? logoTex() : -1;
+    if (logo >= 0) {
+        float lh = th::BannerH * 0.70f, lw = lh * g_logoAspect * (g_winH / g_winW);
+        if (lw > w * 0.80f) { lw = w * 0.80f; lh = lw / (g_logoAspect * (g_winH / g_winW)); }
+        drawImage(logo, SnapX(x + (w - lw) * 0.5f), SnapY(y + (th::BannerH - lh) * 0.45f), lw, lh, g_alpha);
+    } else {
+        float cx = x + w * 0.5f, cy = y + th::BannerH * 0.46f;
+        text("KEROSENE", cx + PX(3), cy + PY(3), 0.044f, WithA(acc2, 0xB0), 1);
+        text("KEROSENE", cx, cy, 0.044f, acc, 1);
+    }
+    text("v" KEROSENE_VERSION_STRING, x + w - PX(8), y + th::BannerH - PY(12), th::TextFooter - 0.001f, WithA(th::TextDim, 0xC0), 2);
+    // kerosene.gg, bottom left opposite the version, on every theme: "kerosene" in soft white, ".gg" in the
+    // accent, under a soft accent glow that breathes. Two-tone without measuring text: the whole name is drawn
+    // in the accent, then "kerosene" over it from the same left edge, which covers the same glyphs exactly.
+    {
+        const char* site = "kerosene.gg";
+        const float sx = SnapX(x + PX(9)), sy = SnapY(y + th::BannerH - PY(12)), sz = th::TextFooter - 0.001f;
+        const float breathe = 0.5f + 0.5f * std::sin(float(util::now()) * 2.0f);
+        const uint32_t glow = WithA(acc, uint32_t(0x22 + 0x30 * breathe));
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int dy = -1; dy <= 1; ++dy)
+                if (dx || dy) text(site, sx + PX(float(dx)), sy + PY(float(dy)), sz, glow, 0);
+        text(site, sx, sy, sz, WithA(acc, 0xFF), 0);
+        text("kerosene", sx, sy, sz, 0xF4EEFFFF, 0);
+    }
+    if (xm) xmas::snowCap(x, y, w);
+    hgrad(x, y + th::BannerH - PY(2), w, PY(2), acc, acc2);
+    y += th::BannerH;
+
+    // 2. Title bar
+    rect(x, y, w, th::TitleH, th::TitleBar);
+    if (xm) {  // candy cane
+        const float bh = th::TitleH - PY(16), seg = PY(4);
+        for (int k = 0; float(k) * seg < bh; ++k)
+            rect(x, y + PY(8) + float(k) * seg, PX(3), std::min(seg, bh - float(k) * seg), (k & 1) ? 0xFFFFFFFF : acc);
+    } else {
+        rect(x, y + PY(8), PX(3), th::TitleH - PY(16), acc2);
+    }
+    float tcy = y + th::TitleH * 0.5f;
+    int tt = titleTex(m);
+    if (tt >= 0) {
+        float h = th::TitleH * 0.66f, tw = h * th::TitleAspect * (g_winH / g_winW);
+        drawImage(tt, SnapX(x + th::PadX), SnapY(tcy - h * 0.5f), tw, h, g_alpha);
+    } else {
+        std::string title = g_nav.size() == 1 ? std::string("MAIN MENU") : util::upper(m.title);
+        if (pd::ready()) {
+            float cap = th::TitleH * 0.50f;
+            const float tw = pd::width(title, cap), room = w * 0.68f;
+            if (tw > room) cap *= room / tw;
+            pd::draw(title, x + th::PadX, tcy, cap, pd::White, 1.f, 0);
+        } else {
+            textShadow(fit(title, w * 0.68f, th::TextTitle), x + th::PadX, tcy, th::TextTitle, th::TextSel, 0);
+        }
+    }
+    text(util::fmt("%d / %d", n > 0 ? f.sel + 1 : 0, n), x + w - th::PadX, tcy, th::TextSmall, th::TextDim, 2);
+    y += th::TitleH;
+
+    // 3. Breadcrumb (+ search filter)
+    rect(x, y, w, th::CrumbH, th::CrumbBar);
+    std::string crumb = breadcrumb(w - th::PadX * 2.f - (m.filter.empty() ? 0.f : 0.08f));
+    text(crumb, x + th::PadX, y + th::CrumbH * 0.5f, th::TextSmall, th::TextDim, 0);
+    if (!m.filter.empty())
+        text("\"" + fit(m.filter, 0.07f, th::TextSmall) + "\"", x + w - th::PadX, y + th::CrumbH * 0.5f, th::TextSmall, acc2, 2);
+    y += th::CrumbH;
+
+    // 4. Rows
+    const int vis = std::min(n, th::MaxVisible);
+    const float listH = float(std::max(vis, 1)) * th::RowH;
+    const bool scroll = n > th::MaxVisible;
+    rect(x, y, w, listH, th::Panel);
+    if (n == 0) {
+        text(m.filter.empty() ? "(empty)" : "(no matches)", x + w * 0.5f, y + th::RowH * 0.5f, th::TextRow, th::TextMuted, 1);
+    } else {
+        float hy = y + g_hl * th::RowH;
+        hgrad(x, hy, w, th::RowH, WithA(acc, 0x58), WithA(acc, 0x1C));
+        rect(x, hy, PX(4), th::RowH, acc);
+        rect(x + PX(4), hy, PX(2), th::RowH, WithA(acc2, 0x90));
+        const float right = x + w - th::PadX - (scroll ? PX(8) : 0.f);
+        for (int i = 0; i < vis; ++i) {
+            int idx = f.top + i;
+            const Item& it = m.items[size_t(idx)];
+            bool sel = idx == f.sel;
+            float rowY = y + float(i) * th::RowH, cy = rowY + th::RowH * 0.5f;
+            if (!sel && (idx & 1)) rect(x, rowY, w, th::RowH, th::RowStripe);
+            float lx = x + th::PadX + (sel ? PX(4) : 0.f);
+            float end = drawValue(it, right, rowY, cy, sel);
+            uint32_t col = it.badge == Badge::NA ? th::TextMuted : sel ? th::TextSel : th::Text;
+            if (it.type == Type::Info && !sel) col = th::TextDim;
+            text(fit(it.label, end - lx, th::TextRow), lx, cy, th::TextRow, col, 0);
+        }
+        if (scroll) {
+            float tx = x + w - PX(7), ty = y + PY(4), tH = listH - PY(8);
+            float thumbH = std::max(PY(16), tH * float(vis) / float(n));
+            float thumbY = ty + (tH - thumbH) * float(f.top) / float(n - vis);
+            rect(tx, ty, PX(3), tH, th::Track);
+            rect(tx, thumbY, PX(3), thumbH, acc);
+            if (f.top > 0) hgrad(x, y, w, PY(2), WithA(acc2, 0), acc2);
+            if (f.top + vis < n) hgrad(x, y + listH - PY(2), w, PY(2), acc2, WithA(acc2, 0));
+        }
+    }
+    y += listH;
+
+    // 5. Description
+    const Item* cur = n > 0 ? &m.items[size_t(f.sel)] : nullptr;
+    std::string desc = cur ? cur->desc : std::string("Nothing here yet.");
+    if (cur && cur->badge == Badge::Exp)
+        desc += settings.experimental ? "  [EXP: built on natives not yet checked in game]" : "  [EXP: locked, see Menu Settings]";
+    if (jobs::busy()) desc = std::string("Working: ") + jobs::current() + "...   " + desc;
+    std::vector<std::string> lines = wrap(desc, w - th::PadX * 2.f - PX(6), th::TextDesc, 3);
+    float lineH = th::TextDesc * 1.38f;
+    float descH = PY(12) + lineH * float(std::max<size_t>(lines.size(), 1));
+    rect(x, y, w, descH, th::DescBg);
+    hgrad(x, y, w, PY(1), WithA(acc, 0xA0), WithA(acc2, 0x40));
+    rect(x, y + PY(6), PX(2), descH - PY(12), acc2);
+    for (size_t i = 0; i < lines.size(); ++i)
+        text(lines[i], x + th::PadX + PX(4), y + PY(6) + lineH * (float(i) + 0.5f), th::TextDesc, th::TextDim, 0);
+    y += descH;
+
+    // 6. Footer
+    if (settings.showHints) {
+        bool adj = cur && cur->adjustable();
+        bool page = !adj && n > th::MaxVisible;
+        float fh = th::FooterRowH;
+        rect(x, y, w, fh * 2.f + PY(4), th::FooterBg);
+        hgrad(x, y + fh * 2.f + PY(2), w, PY(2), acc, acc2);
+        float r1 = y + PY(2) + fh * 0.5f, r2 = r1 + fh;
+        if (!g_usingPad) {
+            footerCell("Up/Down: Navigate", x, w * 0.5f, r1, true);
+            footerCell(page ? "Left/Right: Page" : "Left/Right: Adjust", x + w * 0.5f, w * 0.5f, r1, adj || page);
+            footerCell("Enter: Select", x, w / 3.f, r2, true);
+            footerCell("Backspace: Back", x + w / 3.f, w / 3.f, r2, true);
+            footerCell((keyName(hotkey(Hotkey::Menu)) + ": Close").c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
+        } else {
+            footerCell("D-Pad: Navigate", x, w * 0.5f, r1, true);
+            footerCell(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust", x + w * 0.5f, w * 0.5f, r1, adj || page);
+            footerCell("A: Select", x, w / 3.f, r2, true);
+            footerCell("B: Back", x + w / 3.f, w / 3.f, r2, true);
+            footerCell("RB+Left: Close", x + w * 2.f / 3.f, w / 3.f, r2, true);
+        }
+        y += fh * 2.f + PY(4);
+    } else {
+        hgrad(x, y, w, PY(2), acc, acc2);
+        y += PY(2);
+    }
+
+    // 7. Text entry box over the list
+    if (g_text.active) {
+        float bw = w - PX(24), bh = PY(84), bx = x + PX(12), by = settings.y + th::BannerH + th::TitleH + PY(40);
+        rect(bx - PX(2), by - PY(2), bw + PX(4), bh + PY(4), acc);
+        rect(bx, by, bw, bh, 0x0B0814FA);
+        text(g_text.prompt, bx + PX(12), by + PY(18), th::TextSmall, th::TextDim, 0);
+        rect(bx + PX(12), by + PY(32), bw - PX(24), PY(28), 0x1A1428FF);
+        bool caret = std::fmod(util::now(), 1.0) < 0.55;
+        text(fit(g_text.value, bw - PX(48), th::TextRow) + (caret ? "|" : " "), bx + PX(20), by + PY(46), th::TextRow, th::TextSel, 0);
+        text("Type, Enter to save, Esc to cancel", bx + bw - PX(12), by + PY(74), th::TextFooter, th::TextMuted, 2);
+    }
+    if (xm) xmas::lights(x, menuTop, w, y);
+    g_alpha = 1.f;
+}
+}  // namespace
+
+// ---------------------------------------------------------------------------------------------
+//  Frame
+// ---------------------------------------------------------------------------------------------
+void tick(double now, float dt) {
+    updateInput(now);
+    captureTick(now);
+
+    if (g_text.active) {
+        textInputFrame();
+        blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
+    } else {
+        if (g_btn[B_TOGGLE].pressed) { if (g_open) close(); else open(); }
+        else if (g_open) navigate();
+        if (g_open || (g_blockLinger && anyMenuKeyHeld())) blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
+        else g_blockLinger = false;
+    }
+
+    // Animation
+    float target = g_open ? 1.f : 0.f, step = dt / 0.14f;
+    g_fade = g_fade < target ? std::min(target, g_fade + step) : std::max(target, g_fade - step);
+    if (!g_nav.empty()) {
+        Frame& f = g_nav.back();
+        clampScroll(f, int(get(f.menu).items.size()));
+        float hlT = float(f.sel - f.top);
+        if (g_snap) { g_hl = hlT; g_snap = false; }
+        else g_hl += (hlT - g_hl) * (1.f - std::exp(-dt * 24.f));
+        if (std::fabs(hlT - g_hl) < 0.002f) g_hl = hlT;
+    }
+    static double nextMetrics = 0;
+    if (now >= nextMetrics) { updateWindowMetrics(); nextMetrics = now + 0.5; }
+    if (g_fade > 0.001f) drawMenu();
+}
+
+}  // namespace ui

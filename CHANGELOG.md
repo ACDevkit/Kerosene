@@ -1,0 +1,283 @@
+# Kerosene changelog
+
+Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old names.
+
+Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
+`src/version.h`; bump it and add an entry here for every build you hand out.
+
+## 0.6.8-alpha (2026-12-03)
+
+Added
+- **Runs on darner too.** Kerosene works under darner as well as VIctory/foxhound, through ViceHook 0.3.1
+  (built from `vicehook-main`): it now finds the game under darner and finds the game's script slot itself
+  instead of assuming VIctory's. Install for darner: copy `install\darner-mods` into `%LOCALAPPDATA%\darner\mods`.
+- **kerosene.gg** in the menu header, bottom left: two-tone with a soft glow, on every theme.
+- **Hotkeys you can change.** Menu Settings > Hotkeys: press a row, then the new key (Esc cancels). Also in
+  `settings.ini` as `menu_key`, `clean_key` and `ghost_key` (a key name, or `auto`). Automatic keys are F7 / F8 / F9
+  under VIctory and F6 / F10 / F9 under darner, whose own F7 and F8 flush video memory (a stutter). Two hotkeys
+  can't share a key, and a key darner uses is flagged when you pick it. The footer, the start message and the
+  freecam bar show the keys in use.
+
+Removed
+- The "Holiday Edition" label in the header. The Christmas theme keeps its snow, lights and colours.
+
+## 0.6.7-alpha (2026-12-03)
+
+Changed
+- **Ready for game and hook updates.** Kerosene now has an engine layer between its features and ViceHook.
+  Features ask for things in plain terms (fight this ped, follow me), and one file turns that into ViceHook calls.
+  Numbers that belong to one game build (combat settings, health rules) live in a per-build table that is picked
+  when the game starts. A game update means a new table; a new hook means rewriting one file. Bodyguards is the
+  first feature on it, and plays exactly as in 0.6.6. The rest move over one at a time (`src/ENGINE.md`).
+- `bg state` now shows the game build and whether Kerosene has a table for it.
+
+## 0.6.6-alpha (2026-12-03)
+
+Fixed
+- **Bodyguards running from a fight.** The cause was found in the game's own data: the security outfits use the game's
+  "guard" combat profile, which gives up and flees once it's outnumbered and has a 30% chance to run as the last one
+  standing. The settings meant to turn that off were GTA V's numbers, which point at unrelated settings in this game.
+  The squad now gets this game's real ones: never flee, always fight, no cover, no charging or chasing, no backing
+  away, no flinching from hits. They stand by you and shoot back, whatever arrives.
+- **No more freezing or popping.** The 0.6.5 hold (pinning them in place every frame) and the mid-fight pull-back
+  are gone. If you move off during a fight, a guard runs back to its spot beside you and starts shooting again.
+  Keep Up still brings a guard back after you teleport, but only once the shooting is over.
+
+## 0.6.5-alpha (2026-12-03)
+
+Fixed
+- **Bodyguards bolting when more cops arrive.** The combat task runs once it decides the squad is outnumbered, and putting them back on a timer turned that into a loop. During a fight they are now held in place every frame and keep shooting. They are not pulled back again until the fight is over.
+
+## 0.6.4-alpha (2026-12-03)
+
+Fixed
+- **Bodyguards running off and popping back.** Under fire they were yanked to the slot every couple of seconds, which looked like they were respawning. They now stay and shoot. Invincible guards no longer flinch or ragdoll from the rounds. The squad splits across everyone shooting you, including people farther out, and does not chase them down the street.
+
+## 0.6.3-alpha (2026-12-03)
+
+Changed
+- **Bodyguards stay in formation.** They follow their slot and get put back beside you if they pass 8 m. They shoot anyone on you, but they don't chase, take cover, or flank off down the street. A direct Attack order can take them out to 25 m.
+
+Fixed
+- **Twitching in place during a big fight.** Under heavy fire the game leaves them flagged as fleeing, and the squad was clearing and re-giving their task several times a second. They now keep one task until it actually stops.
+
+## 0.6.2-alpha (2026-12-03)
+
+Added
+- **Ped Spawner**, the first item on the Peds page. Every ped in the list, in the same categories as the model changer (story characters, police, gangs, animals, and the rest), plus search and spawn-by-name. The ped appears on the ground in front of you and stays until you delete it. Despawn Previous, Delete Last Spawned and Delete All Spawned clean up the ones this spawner made.
+
+Changed
+- **Ped & Clothing is now Peds.** Clothing lives in Wardrobe. This page is the spawner, the model changer and the story characters.
+
+## 0.6.1-alpha (2026-12-03)
+
+Changed
+- **Bodyguards stay with you.** They follow in formation until someone shoots or fights you or them. Then the whole squad takes every attacker, and they fall back in when it's over. They no longer run from gunfire, and a downed ped no longer keeps them locked in the fight.
+
+## 0.6.0-alpha (2026-12-03)
+
+Added
+- **Bodyguards** (main menu, after NPC Inspector). Hire up to 7 guards from 10 types (Private Security, SWAT, Elite Coast Guard, Penthouse Security, Bouncers, Guardia, Hitman, and others), pick their weapons and toughness (Normal, Tough, Tank, Invincible), spawn a squad or one at a time, or recruit the ped you aimed at.
+  - They walk in formation behind you, defend you from anyone fighting you (spread across the attackers rather than all on one), and back up your shots.
+  - They ride in your vehicle (truck beds and outside seats included) and get out when you do.
+  - Guards left far behind (a teleport, a long sprint) catch up once you're on the ground.
+  - They survive a plugin reload.
+  - Orders: Attack Aimed Target, Follow Me, Hold Position (experimental), Bring Guards to Me, Dismiss All. Each guard's health and distance shows on the page.
+  - The game sometimes takes away the player's group (seen after a police chase); guards then follow you on their own until it's back.
+- **Undo Last Teleport** (Teleport, right under Teleport to Waypoint). Puts you back where you stood before your last teleport, held in place until the ground loads. It remembers 10 teleports: waypoint, bookmarks, map spots, the teleport gun, Go to Ped and Move Player to Camera. The row shows how far back that is.
+
+Changed
+- **Aimed-ped actions remember your aim.** The menu takes over the controls while it's open, so Select Aimed Ped, Recruit Aimed Ped and Attack Aimed Target use the last ped you aimed at in the past 20 seconds.
+
+## 0.5.1-alpha (2026-12-03)
+
+Removed
+- **Ped & Clothing > Clothing & Hair.** It only cycled numbered ped models and didn't change clothes. Jason and Lucia's clothing, hair and cosmetics stay in Wardrobe. Swapping another ped's outfit variant stays on NPC Inspector > Next / Previous Outfit.
+
+## 0.5.0-alpha (2026-12-02)
+
+Changed
+- **Renamed to Kerosene.** The plugin is now `Kerosene.asi`, its data folder `mods\Kerosene\`, log lines start with `[Kerosene]`, and the menu, notifications, docs and website say Kerosene. On its first load Kerosene renames an existing `mods\ViceVI\` folder to `mods\Kerosene\`, so settings, bookmarks and outfits carry over; delete the old `ViceVI.asi` so the two don't both load.
+- **New banner.** The menu header shows the Kerosene wordmark (`Kerosene\banner.png`); its proportions are read from the file. The drawn fallback says KEROSENE. The website uses the new banner and the Kerosene "K" as its icon. Source art is in `art\`.
+
+## 0.4.2-alpha (2026-12-02)
+
+Added
+- **Christmas (Limited) theme**, the default for the holidays: candy red and pine green accents, a red-to-pine banner with falling snow and a snow cap, a gold "HOLIDAY EDITION" tag, a candy-cane stripe on the title bar, and a string of C9-style bulbs around the whole menu: glass bulbs on green sockets pointing outward, a twisted cord drooping between them, a soft glow per bulb, and a few bulbs fading out and back on their own timers. The light sprites ship in `ViceVI\xmas\` (made by `tools\make_xmas_sprites.py`); without them the menu just skips the lights. Existing installs switch to it once; picking another theme in Menu Settings > Accent Color sticks. All earlier themes are unchanged.
+
+- **Pricedown headings.** Page titles (and the holiday tag) in the GTA Pricedown font with a black outline and drop shadow. ViceHook's overlay only draws Segoe UI, so the letters are images in `ViceVI\pricedown\` (made by `tools\make_pricedown_glyphs.py` from an installed Pricedown); rows stay in Segoe UI for readability. Menu Settings > Pricedown Headings turns it off.
+
+Known issues
+- **Wardrobe changes don't show.** The 0.4.1 rebuild doesn't apply the inventory: the respawn restores the character's saved look and puts them at their current spawn point (a teleport). The game applies clothing through its closet and shop animation sequence, which a plugin can't drive yet.
+
+## 0.4.1-alpha (2026-12-02)
+
+Fixed
+- **Wardrobe equip and remove.** Choosing a piece only flipped the inventory "worn" flag, so the character's look never changed, and anything not already owned was refused. Putting a piece on now adds it when the game accepts the item, takes the previous piece in that category off, clears a mission outfit that was covering the wardrobe (the prison jumpsuit and similar; the first one is kept), and respawns that story character in place so the clothes are actually built. Taking a piece off, Take Off Everything, and saved outfits use the same rebuild. Restore Story Outfit puts the mission outfit back.
+
+## 0.4.0-alpha (2026-12-02)
+
+Added
+- **Weapons menu.** Every weapon in the game by its in-game name (113 real weapons out of 289 entries in the
+  game's weapon text table), sorted into Pistols, Revolvers, SMGs, Assault Rifles, Rifles, Machine Guns,
+  Shotguns, Sniper Rifles, Heavy & Launchers, Throwables, Melee and Tools & Other. You can give one weapon, a whole
+  category or everything. Weapons go into the story character's real inventory through
+  VI_GIVE_ITEM_TO_PED_ASYNC, with full ammo, and the one you pick is equipped. Checked in the game: Klose K17,
+  Kozlov KZ-59 and Arras Bullhead added to Jason.
+  Ammo: Refill All, Infinite Ammo (keeps the weapon in your hands full), No Reload, Remove All Ammo.
+  Bullets & Gun Modes: Explosive rounds (explosion type 0-80, size, sound), Incendiary, Teleport Gun, Delete
+  Gun, Force Gun and One-Hit Kills. Effects land where the crosshair ray hits (checked: an explosion at the aim
+  point). Explosive and incendiary rounds don't go off within 3 m of you.
+  Also: Drop Current Weapon, and a readout of the weapon in your hands.
+- **Wardrobe (Jason & Lucia).** Clothing, hair and cosmetics through the game's own wardrobe. Story characters
+  keep their clothes as inventory items: character, then wardrobe (item 0x350BCC77), then each owned item in its
+  category slot, with a "worn" flag. Vice VI reads that tree, so it knows exactly what the character is wearing
+  (Wearing Now, with real names such as "Hinterland Logo T-Shirt (Faded Black)", "Shaggy Side Fringe" and
+  "Ankle Cushion Logger Boots (Tan Suede)"). You can switch between owned items in 43 categories: 32 clothing
+  categories (tops, shirts, hoodies, jackets, pants, shorts, skirts, dresses, shoes, socks, hats, helmets, masks,
+  glasses, headphones, necklaces, watches, bracelets, rings, gloves, bags, body armor, outfits & uniforms...) and
+  11 hair & body ones (hairstyles, hair colour, facial hair, brow colour, eyebrows, makeup, nails, tattoos,
+  piercings, grills, chest hair). Taking items off works too. Outfits: save up to 5 per character, change back,
+  or return to the original outfit (recorded the first time you open the Wardrobe). The full catalog (6,311
+  items, with names and colours from the game's item database and English text tables) can be browsed with the
+  "Wardrobe Items Only" toggle off. Search works in every category.
+  Checked in the game at the inventory level: putting on and taking off change the worn flags (a top swaps the
+  previous top out). **Not confirmed on screen yet:** in a test with Lucia in her prison jumpsuit, putting on
+  owned outfit items set the worn flags but her look didn't change, so the game may apply wardrobe changes only
+  at certain points (a character switch, a reload) or a story outfit may override them. Items the character
+  doesn't own yet can't be added in this build: the item-giving native only knows weapons and tools, so those
+  items stay listed but marked.
+- **Animations.** 1,424 scenario animations from the game's scenario data, labelled from the clip dictionaries
+  they play and grouped: Stand, Sit, Lean, Lying Down, Dance, Smoke & Drink, Phone & Camera, Workout, Work &
+  Chores, Jason, Lucia, Buddies, Kneel & Squat, Cower, Props & Items, Vehicles, Swim and Animals. Play them on
+  you, the nearest ped or everyone nearby, in place or anchored at your position, with or without the intro.
+  Also Stop, Replay Last, Random and Search. Checked in the game: your ped plays the scenario
+  (IS_PED_USING_ANY_SCENARIO true).
+
+Changed
+- Ped & Clothing > Clothing & Hair: the four "N/A" component sliders are gone; it now points to the Wardrobe for
+  Jason and Lucia (other peds keep outfit variants).
+
+Research notes
+- Item catalog: pack/story000/story000.rpf/data/itemdatabase/catalog_sp.rpf/catalog_sp.zmt (PSIN). 27,114 items;
+  clothing category 0xC2286F01, cosmetics 0xB9B40A57. Display names come from the localisation map (label types
+  0x00DCA6E6 name, 0x73186832 colour/variant, 0x1E32A1BB short name) into text tables 464d680849abc702 and
+  afc6c2d1dc907fec. Gender tags: 0xBA83522E men's, 0x207EC4AF women's.
+- Inventory natives (checked): _INVENTORY_GET_INVENTORY_ID_FROM_PED, INVENTORY_GET_GUID_FROM_ITEMID (a null parent
+  searches below the root), INVENTORY_GET_INVENTORY_ITEM (record: +0 GUID, +0x10 item, +0x14 parent GUID, +0x24
+  slot, +0x28 worn, +0x38 child count), _INVENTORY_GET_INVENTORY_ITEM_CHILD, _INVENTORY_EQUIP_ITEM_WITH_GUID
+  (asynchronous: returns a request id, and the worn flags update a few frames later). GUIDs are 16 bytes.
+- VI_GIVE_ITEM_TO_PED_ASYNC finishes immediately for clothing: the item lookup at game+0x81790 only covers
+  weapon and tool items.
+- Scenario data: data/scenario/info/*.zmt (name hash at +8 of struct 0x4D378A77) and conditionalanims/*.zmt; clip
+  dictionary names resolve from the public name list. PLAY_ENTITY_SCRIPTED_ANIM takes a reflection-driven script
+  object (fields looked up by name hash), so single clips can't be played yet.
+
+## 0.3.1-alpha (2026-12-02)
+
+Checked in the running game with screenshots of the game window (developer lab, below).
+
+Fixed
+- **Model changer: "Jason goes invisible and nothing spawns".** Peds made by the game's async create come out
+  invisible (IS_ENTITY_VISIBLE false until a script shows them). The changer moved your control and the camera
+  into an invisible ped and hid Jason, so it looked like you vanished. Every ped Vice VI creates is now shown
+  (model changer, NPC spawns, clones, outfit swaps), and the changer re-shows the new ped for 2 s in case the game
+  hides it again. Seen on screen: Chester, a cop, Cs Mandy and others visible and walkable, phone camera working.
+- **Model changer is now GTA V-style end to end:** the new ped is created just above you and put exactly where
+  you were (same heading, same vehicle seat if you were driving or riding), at full health. Choosing your own
+  story character's model just restores it. Your hidden story character follows you (25 m below, frozen, no
+  collision) so the story system never parks it and Restore is instant; if the game drops it anyway, Restore
+  gets it back from its persistent-character record (Jason 0x072B3FF4 / Lucia 0xD058819F, saved in state.ini).
+  If the borrowed ped dies you're switched back to your story character after 2.5 s instead of soft-locking the
+  death flow.
+- **Run Speed did nothing.** SET_PED_MOVE_RATE_OVERRIDE drops any value above 1.15 (handler at game+0x4BE35C0),
+  and the slider sent 1.1-3.0. On-foot speed in GTA VI comes from the animation: SET_ENTITY_VELOCITY is
+  overwritten the next frame and warping the ped every frame stops it. Run Speed now sets the rate up to 1.15 and
+  adds a small, speed-limited forward push while you walk, run or sprint on the ground. Measured: sprint peak
+  6.8-7.1 m/s -> 8.0-8.4 m/s at 1.5x. The slider is 1.00-1.50x (older saved values are clamped).
+
+Research notes
+- SET_PLAYER_MODEL (0x895CEAF912BFC7FF) takes the full 64-bit model key in cell 1 and only queues a request
+  (16-entry ring at game+0x6D31698); nothing applies it in free roam.
+- 0xA0A1CFBB9A79C349 is the async story-character switch (persistent-character hash, task token), not a model change.
+- CHANGE_PLAYER_PED (0x0AB768C90340657C) also switches to Lucia (VI_GET_SECONDARY_PLAYER_PED) with the camera; the
+  story system then parks the inactive protagonist at (4000, 4000, 2500).
+
+Added
+- Developer lab (src/lab.cpp): write commands to `mods\ViceVI\lab.run` (state, shot, create, become, restore,
+  run, tp...) and they run in the game; results in ViceHook.log, screenshots in `ViceVI\lab\`. Inert unless that
+  file changes. In-game self test also checks that created peds and the new player ped are visible and that the
+  camera follows.
+
+## 0.3.0-alpha (2026-12-02)
+
+Everything below was checked in the running game (in-game self test: 24 of 25 PASS; the miss is the
+camera facing away during one projection check).
+
+Fixed
+- **Vehicle and ped spawning** ("no vehicle task type in this script program"). ViceHook finds the
+  calling script program through the game's TLS slot 16; on this VIctory build the game's slot is 33, so
+  ViceHook saw no program at all. Vice VI now finds the slot itself (the block whose script context and vtable
+  lie in the game image and whose program has type ranges) and runs ViceHook's own creation sequence through
+  it (src/spawn.cpp). ViceHook's spawn* stays as the fallback.
+- **Model changer.** SET_PLAYER_MODEL is inert in this build. The native next to it in the code layout is
+  CHANGE_PLAYER_PED (0x0AB768C90340657C): Vice VI creates a ped with the chosen model where you stand and
+  moves your control into it. Your story character is hidden and kept, never deleted; "Restore Original
+  Character" brings it back where you are. Its reference is saved in state.ini across reloads.
+- **NPC scan.** GET_PED_NEARBY_PEDS / _VEHICLES write a pointer to the game's own array (references from
+  qword 5, count at qword 2); the scan now reads it (was: ring sampling, at most 9 peds).
+- **Clone and outfit swap** work (they used the broken ViceHook spawn).
+- Outfit cycling also walks the character family (a_m_m_aa_bigshot_*) when there are no numbered siblings.
+
+Changed
+- EXP badges removed from what the game confirmed: vehicle delete / despawn previous, NPC scan, delete,
+  flee, attack, hands up, outfits, freeze traffic & peds, riot, model changer.
+- In-game self test: put an empty `selftest.run` in mods\\ViceVI; results go to ViceHook.log.
+
+## 0.2.1-alpha (2026-12-02)
+
+Fixed
+- Vehicle spawning: the model is now requested and loaded (up to 5 s) before spawnVehicle, as ViceHook's own
+  spawn test does; the SDK call doesn't stream the model itself. Spawns 5 m ahead (never inside the player),
+  retries once, and logs every step ("spawn ..." and ViceHook's "spawnVehicle: ..." lines in ViceHook.log).
+- A failed IS_MODEL_A_VEHICLE no longer blocks the attempt when the model is otherwise valid.
+- NPC clone / outfit swap load the ped model before spawnPed.
+
+Added
+- Spawn by Model Name keeps exactly what you typed and accepts 64-bit keys (0x...).
+- Vehicle Spawner > Add Current Vehicle to List: saves the exact key of the vehicle you're in to vehicles.txt.
+
+## 0.2.0-alpha (2026-12-02)
+
+First feature build, renamed from CustomMenu to **Vice VI** (`ViceVI.asi`, data in `mods\ViceVI\`).
+
+Fixed
+- **Input stopped working once the menu opened (0.1.0).** ViceHook's `blockGameInput` makes `GetAsyncKeyState`
+  report nothing for every caller except ViceHook, plugins included. All input now comes through ViceHook's
+  keyboard handler, which keeps working while the game's input is blocked.
+- Text was drawn ~1.5 px low: centring now uses Segoe UI's real metrics (ViceHook's overlay font).
+- Pad open/close moved to **RB + d-pad left** (ViceMenu already uses RB + d-pad right).
+
+Added
+- Vehicle spawner: all 327 vehicle models in 16 categories, spawn inside, despawn previous, search, spawn by
+  model name. Keys are computed from model names (MurmurHash3, matches all 327 keys of the game's table).
+- Vehicle options: instant repair, auto repair, indestructible, engine power x1-x50, top speed boost (EXP),
+  max performance (EXP), boost / stop / flip, delete. RGB paint and part upgrades listed as N/A (no natives).
+- Ped & Clothing: model changer over 2,319 ped names (each checked in game, rejected ones hidden), story
+  characters (spawn / become), outfit-variant switching. Component sliders listed as N/A (no natives).
+- NPC Inspector: scan, next / previous / aimed selection, on-screen 3D marker, freeze, clone, delete, bring,
+  weapon sets, flee, attack, hands up, cower, jump, wander, stand still, scenarios, outfit swap.
+- World: freeze traffic & peds, riot mode, clear area, densities, peds flee, no police, gravity.
+- Time & Weather: slow-motion presets + fine speed, time-of-day scrubber, 11 weathers, keep weather, rain.
+- Creator & Freecam: Ghost Observer (F9), detached freecam (script camera checked in game, no-clip
+  fallback), flight speed, FOV, move player to camera.
+- Bookmarks: named X/Y/Z spots in `bookmarks.txt`, rename, overwrite, delete, waypoint, go to coordinates.
+- Mission: force mission fail (two presses).
+- Clean recording mode (F8), experimental-feature lock, persistent settings, diagnostics page, version in
+  the header, background job fiber (menu keeps drawing while a spawn waits).
+- `tools/extract_models.py`: rebuild the model lists with exact categories from your own .rpf files.
+- `tests/sim`: runs the plugin source against a simulated game (72 checks).
+
+## 0.1.0 (2026-12-02)
+
+CustomMenu: UI framework only (themed menu, submenus, scrolling, four control types, placeholder sections).
