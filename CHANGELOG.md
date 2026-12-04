@@ -5,7 +5,7 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
-## 0.7.0-alpha (2026-12-06)
+## 0.7.0-alpha (2026-12-04)
 
 The first public alpha. Plays exactly like 0.6.8, which was checked in game under VIctory and darner.
 
