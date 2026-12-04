@@ -115,9 +115,9 @@ bool load(const Ped& p, Contents* out, std::string* why, int want) {
     return true;
 }
 
-int equip(int inv, const uint64_t guid[2], bool on) {
+int equip(int inv, const uint64_t guid[2], bool on, uint32_t reason) {
     alignas(16) uint64_t g[4] = {guid[0], guid[1], 0, 0};
-    return vh::invoke<int>(kEquip, inv, g, on ? TRUE : FALSE, 0u);
+    return vh::invoke<int>(kEquip, inv, g, on ? TRUE : FALSE, reason);
 }
 
 // ============================================================================================

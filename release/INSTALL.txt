@@ -1,0 +1,84 @@
+KEROSENE {VERSION}  -  install guide
+====================================
+
+A story-mode mod menu for GTA VI (Xbox Series 1.0.2.1), for VIctory, foxhound and darner.
+Offline only. It never touches online play.
+
+
+INSTALL (2 minutes)
+-------------------
+
+1. Close the game.
+
+2. Open your emulator's mods folder. Paste the line for your emulator into the
+   address bar of any File Explorer window and press Enter:
+
+      VIctory or foxhound:   %LOCALAPPDATA%\victory\mods
+      darner:                %LOCALAPPDATA%\darner\mods
+
+   No mods folder yet? Create a folder named "mods" there.
+
+3. Open the "mods" folder in this zip and copy EVERYTHING in it into that folder:
+
+      ViceHook.dll        the script hook Kerosene runs on (0.3.1)
+      Kerosene.asi        the menu
+      Kerosene\           its data folder (keep the name)
+
+   If Windows asks, choose "Replace the files in the destination".
+
+4. Start the game. A message says "Kerosene ... ready" and names the key that opens the menu:
+
+      VIctory / foxhound:   F7
+      darner:               F6      (darner uses F7 itself)
+      Controller:           RB + d-pad left
+
+   You can change the keys in Menu Settings > Hotkeys.
+
+
+CONTROLS
+--------
+
+   Move               Up / Down
+   Change a value     Left / Right   (also pages through long lists)
+   Select             Enter          (controller: A)
+   Back               Backspace      (controller: B)
+   Ghost Observer     F9
+   Clean recording    F8  (F10 under darner): hides everything Kerosene draws, for OBS
+
+
+UPDATING
+--------
+
+Copy the new "mods" folder over the old one and replace the files. Your settings, bookmarks
+and saved outfits are not in the zip, so they are kept. Don't delete the Kerosene folder first.
+
+
+UNINSTALL
+---------
+
+Delete Kerosene.asi and the Kerosene folder from your mods folder. Leave ViceHook.dll if
+other mods use it.
+
+
+IF THE MENU DOESN'T OPEN
+------------------------
+
+- No "Kerosene ... ready" message: ViceHook.dll and Kerosene.asi must be in the SAME mods
+  folder, and the Kerosene folder must sit next to them.
+- Under darner, use the ViceHook.dll from this zip. Older ViceHook builds can't find the game there.
+- The message says "untested game build": Kerosene is made for Xbox Series 1.0.2.1. Other
+  builds may not work.
+- Still stuck? ViceHook.log in the mods folder shows what happened. Include it when you report
+  a problem.
+
+
+GOOD TO KNOW
+------------
+
+- Rows marked EXP are experimental. Rows marked N/A can't work in this game build yet; the row
+  says what to use instead. Menu Settings > Diagnostics checks everything live.
+- Not affiliated with Rockstar Games or Take-Two Interactive. This zip contains no game files.
+- Licences for Kerosene, ViceHook and the data they use are in the "licenses" folder.
+
+Website:  https://kerosene.gg
+Source:   https://github.com/ACDevkit/Kerosene

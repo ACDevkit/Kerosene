@@ -1,24 +1,53 @@
-# Kerosene v0.6.8-alpha
+# Kerosene v0.7.0-alpha
 
 <img width="2560" height="1369" alt="darner v2026 12 02 03-test_5KqHjylS3Q" src="https://github.com/user-attachments/assets/9ac82f37-cba7-4ec7-a855-ece45b9c6f97" />
 
-A story-mode menu for **GTA VI** (Xbox Series build **1.0.2.1**) running under **VIctory**, built on the
-**ViceHook** SDK. Offline only.
+A story-mode menu for **GTA VI** (Xbox Series build **1.0.2.1**) running under **VIctory**, **foxhound** or
+**darner**, built on the **ViceHook** SDK. Offline only.
+
+**[Download the latest release](https://github.com/ACDevkit/Kerosene/releases/latest)** · [kerosene.gg](https://kerosene.gg)
 
 ## Install
 
-1. ViceHook must already be installed (`ViceHook.dll` in `%LOCALAPPDATA%\victory\mods`).
-2. Copy the contents of the package's `install` folder into `%LOCALAPPDATA%\victory\mods`:
+1. Download `Kerosene-<version>.zip` from [Releases](https://github.com/ACDevkit/Kerosene/releases/latest).
+2. Open your emulator's mods folder (paste the path into Explorer's address bar):
+   - VIctory or foxhound: `%LOCALAPPDATA%\victory\mods`
+   - darner: `%LOCALAPPDATA%\darner\mods`
+3. Copy everything in the zip's `mods` folder into it, replacing files:
+   - `ViceHook.dll`: ViceHook 0.3.1, the script hook Kerosene runs on (needed for darner; fine for VIctory)
    - `Kerosene.asi`
    - the folder `Kerosene` (`banner.png`, the `.txt` lists, `pricedown\` and `xmas\`)
-3. Start the game. A notification says "Kerosene ... ready" and names the menu key: **F7** under VIctory, **F6** under darner
-   (darner uses F7 itself). Change keys in Menu Settings > Hotkeys.
+4. Start the game. A notification says "Kerosene ... ready" and names the menu key: **F7** under VIctory,
+   **F6** under darner (darner uses F7 itself). Change keys in Menu Settings > Hotkeys.
+
+`INSTALL.txt` in the zip has the same steps, plus updating, uninstalling and what to check if the menu doesn't open.
 
 Upgrading from Vice VI: delete `ViceVI.asi` from the mods folder. On its first load Kerosene renames the old
 `ViceVI` folder to `Kerosene`, so your settings, bookmarks and outfits carry over.
 
-`Kerosene.asi` in this package is cross-compiled with clang (zig, x86_64-windows-gnu) against the real SDK headers.
-To build it yourself with MSVC, run `build.bat` from the *x64 Native Tools Command Prompt* (set `VICEHOOK_SDK`).
+## Building from source
+
+1. Install [Visual Studio](https://visualstudio.microsoft.com) 2022 or newer (Community is free) or the Build
+   Tools, with the **Desktop development with C++** workload.
+2. Double-click `build.bat`. It finds the compiler, builds against the ViceHook SDK in `sdk\vicehook`, and writes
+   `build\Kerosene.asi`.
+
+`release.bat` does the same, then makes the install zip in `dist\` (it expects the `ViceHook.dll` to ship at
+`build\ViceHook.dll`, or `VICEHOOK_DLL`). To build against another ViceHook SDK, set `VICEHOOK_SDK` to the folder
+with `inc\natives.h`. The version lives in `src\version.h`: bump it and add a `CHANGELOG.md` entry for every build
+you hand out.
+
+## Known limits (alpha)
+
+These need a native function GTA VI 1.0.2.1 doesn't have, or one nobody has found yet. The rows are in the menu,
+marked **N/A**, and say what to use instead.
+
+- Custom RGB vehicle paint, and vehicle part upgrades (engine power and top speed work).
+- Ped clothing components (outfit variants work for any ped).
+- Playing a single animation clip (1,424 scenario animations work).
+- Aborting a mission or skipping a checkpoint directly (Force Mission Fail runs the game's own fail screen).
+- Hiding the game's own HUD (Clean Recording Mode hides everything Kerosene draws).
+- Wardrobe: pieces change in the game's wardrobe and outfits save, but the on-screen look doesn't always update.
 
 ## Controls
 
@@ -89,7 +118,8 @@ and **Ped Spawner** (0.6.2, on the Peds page: every ped in the list, spawned in 
 | `bookmarks.txt` | `name|x|y|z|heading` |
 | `scenarios.txt` | `Label|0xHASH` for NPC scenarios |
 | `settings.ini` | menu position, colours, hotkeys (`menu_key`, `clean_key`, `ghost_key`), experimental lock, and the freecam camera hash once found |
-| `logo.png` | header logo; `titles\<menu>.png` (1024x128, transparent) adds per-menu title art |
+| `banner.png` | header logo; `titles\<menu>.png` (1024x128, transparent) adds per-menu title art. `pricedown\` holds the heading letters, `xmas\` the Christmas lights |
+| `outfits.ini` | saved Wardrobe outfits |
 | `state.ini` | runtime state used after a hot reload: the freecam camera and your bodyguards |
 
 ### Exact categories from your game files
@@ -124,9 +154,10 @@ simulated game and checks every native call's cell count against the NativeDB (`
 
 ## Credits
 
-- [ViceHook](https://github.com/0x000NULL/vicehook) (MIT): the script hook Kerosene runs on. Kerosene's darner
-  support needs ViceHook 0.3.1, whose changes (finding the game under darner, and the game's script slot) are
-  offered upstream as a pull request.
+- [ViceHook](https://github.com/0x000NULL/vicehook) (MIT): the script hook Kerosene runs on. Its SDK headers ship in
+  `sdk\vicehook` (with its licence and notices). Kerosene's darner support needs ViceHook 0.3.1, from the
+  [`darner-support`](https://github.com/ACDevkit/vicehook/tree/darner-support) branch, whose changes are offered
+  upstream as [pull request #3](https://github.com/0x000NULL/vicehook/pull/3).
 - ScriptHook VI's GTA VI NativeDB (CC BY 4.0): native names and signatures, through ViceHook's `natives.h`.
 - ViceViewerVI / OpenVI-CE public name list (MIT): model names.
 - vicerpf: archive tool used by the data scripts in `tools/`.
@@ -136,4 +167,4 @@ contains no game files: the scripts in `tools/` read your own copy.
 
 ## Licence
 
-Kerosene is MIT-licensed (`LICENSE`). Third-party parts keep their own licences (above).
+Kerosene is MIT-licensed (`LICENSE`). Third-party parts keep their own licences (above; `release\THIRD-PARTY.txt`).

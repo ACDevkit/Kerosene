@@ -265,11 +265,11 @@ void run(const std::vector<std::string>& lines) {
             if (!acc.empty()) util::log("lab: owned %s", acc.c_str());
             util::log("lab: owned inv %d: %d of %d items", inv, n, k);
         } else if (cmd == "tree") {
-            // tree ITEM: find ITEM anywhere, climb to the root, then write the whole inventory tree to lab\tree.txt
+            // tree ITEM [SLOT]: find ITEM (in SLOT) anywhere, climb to the root, then write the whole inventory tree to lab\tree.txt
             Ped p = game::basePed();
             int inv = vh::invoke<int>(0x5C09919CEC2DCB5Dull, p);
             alignas(16) uint64_t zero[8] = {}, g[8] = {}, d[16] = {};
-            if (!vh::invoke<BOOL>(0xE7A37576779202C1ull, inv, zero, uint32_t(parseU64(arg(1))), 0u, g)) {
+            if (!vh::invoke<BOOL>(0xE7A37576779202C1ull, inv, zero, uint32_t(parseU64(arg(1))), uint32_t(parseU64(arg(2).empty() ? "0" : arg(2))), g)) {
                 util::log("lab: tree: item not found");
                 continue;
             }
@@ -335,7 +335,7 @@ void run(const std::vector<std::string>& lines) {
             if (c) r = vh::invoke<int>(0x7AD89F2F8CBCEE1Dull, inv, it, arg(2) == "0" ? FALSE : TRUE, uint32_t(parseU64(arg(4))));
             util::log("lab: wear %08X char %d wardrobe %d item %d -> %d", item, a ? 1 : 0, b ? 1 : 0, c ? 1 : 0, r);
         } else if (cmd == "wardrobe" || cmd == "put") {
-            // wardrobe: log what the story character owns/wears.  put ITEM [0|1]: (un)equip an owned item
+            // wardrobe: log what the story character owns/wears.  put ITEM [0|1] [MALE] [REASON]: (un)equip an owned item
             wardrobe::Contents c;
             std::string why;
             if (!wardrobe::load(game::basePed(), &c, &why, cmd == "put" ? int(parseU64(arg(3).empty() ? "1" : arg(3))) : (arg(1).empty() ? 1 : int(parseU64(arg(1)))))) { util::log("lab: wardrobe: %s", why.c_str()); continue; }
@@ -348,7 +348,7 @@ void run(const std::vector<std::string>& lines) {
                 bool done = false;
                 for (auto& o : c.items)
                     if (o.item == item) {
-                        int r = wardrobe::equip(c.inv, o.guid, arg(2) != "0");
+                        int r = wardrobe::equip(c.inv, o.guid, arg(2) != "0", uint32_t(parseU64(arg(4).empty() ? "0" : arg(4))));
                         util::log("lab: put %08X slot %08X was %d -> %d", item, o.slot, o.worn ? 1 : 0, r);
                         done = true;
                         break;

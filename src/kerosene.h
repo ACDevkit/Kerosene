@@ -158,7 +158,7 @@ struct Owned { uint32_t item = 0, slot = 0; bool worn = false; uint64_t guid[2] 
 struct Contents { int inv = -1; uint32_t characterSlot = 0; int male = -1; uint64_t wardrobe[2] = {}; std::vector<Owned> items; };
 int inventoryOf(const Ped& p);                                        // -1: not a story character
 bool load(const Ped& p, Contents* out, std::string* why, int who = -1); // what a story character owns and wears (who: 1 Jason, 0 Lucia)
-int equip(int inv, const uint64_t guid[2], bool on);                    // put on / take off an owned item
+int equip(int inv, const uint64_t guid[2], bool on, uint32_t reason = 0);                  // put on / take off an owned item
 int buildMenu();
 void tick(double now);
 void testWear(uint32_t id);  // lab: the menu's wear path

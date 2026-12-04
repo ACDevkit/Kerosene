@@ -1,0 +1,26 @@
+; ViceHook 0.3.1 exports, for building Kerosene without a ViceHook build of your own.
+; build.bat turns this into ViceHook.lib with MSVC's lib.exe.
+LIBRARY ViceHook.dll
+EXPORTS
+    scriptRegister
+    scriptUnregister
+    scriptWait
+    nativeInit
+    nativePush64
+    nativeCall
+    nativeExists
+    keyboardHandlerRegister
+    keyboardHandlerUnregister
+    blockGameInput
+    drawRect
+    drawText
+    createTexture
+    drawImage
+    showNotification
+    spawnObject
+    spawnVehicle
+    spawnPed
+    getGameVersion
+    getHookVersion
+    logLine
+    getGameBase

@@ -35,3 +35,5 @@ tools/re/*.tgz
 vicehook-main/
 scripthook-vi-main/
 *.bak
+# Wardrobe research in progress (reads a local game dump): kept out of the public repo for now
+tools/re/wardrobe/

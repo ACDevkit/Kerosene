@@ -5,6 +5,24 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.7.0-alpha (2026-12-06)
+
+The first public alpha. Plays exactly like 0.6.8, which was checked in game under VIctory and darner.
+
+Added
+- **One zip to install.** `Kerosene-0.7.0-alpha.zip` from GitHub Releases: copy what's in its `mods` folder into
+  your emulator's mods folder. It includes ViceHook 0.3.1 (darner support), so there's nothing else to get.
+  `INSTALL.txt` in the zip walks through it for VIctory, foxhound and darner.
+- **One-click build.** The ViceHook SDK now ships in `sdk\vicehook`, and `build.bat` finds Visual Studio by
+  itself (2022 or newer, or the Build Tools): double-click it and you get `build\Kerosene.asi`. `release.bat`
+  builds and packs the release zip.
+
+Changed
+- README: install for every emulator, building, and what's known not to work yet.
+- Lab (developers only): `tree ITEM [SLOT]`, and `put` takes an equip reason, for the wardrobe research.
+  The menu's own wardrobe calls are unchanged.
+- The data scripts in `tools\re` take their input and output paths instead of fixed ones.
+
 ## 0.6.8-alpha (2026-12-03)
 
 Added
