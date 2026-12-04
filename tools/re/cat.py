@@ -1,6 +1,6 @@
 from psin import load
 import struct,sys,json,os
-d,S,B,secs=load('/mnt/user-data/uploads/ViceVIMenu/tools/re/cat/catalog_sp.zmt')
+d,S,B,secs=load(sys.argv[1] if len(sys.argv) > 1 else 'cat/catalog_sp.zmt')  # usage: cat.py catalog_sp.zmt [items.json]
 def blk(ref):
     if not ref: return None
     bi=(ref&0xFFF)-1; off=ref>>20
@@ -23,5 +23,5 @@ for i,(t,o,n) in enumerate(B):
             a,c=arr82(v+80); it['h80']=[u32(a+4*j) for j in range(c)] if a else []
             items.append(it)
 print(len(items))
-json.dump(items,open('/home/claude/re/psin/items.json','w'))
+json.dump(items,open(sys.argv[2] if len(sys.argv) > 2 else 'items.json','w'))
 for it in items[:8]: print({k:(hex(v) if isinstance(v,int) else v) for k,v in it.items()})

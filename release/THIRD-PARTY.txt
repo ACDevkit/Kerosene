@@ -1,0 +1,20 @@
+Third-party material in Kerosene
+================================
+
+ViceHook (MIT) - https://github.com/0x000NULL/vicehook
+  ViceHook.dll is ViceHook 0.3.1 built from the darner-support branch of
+  https://github.com/ACDevkit/vicehook (adds darner support; offered upstream as pull request #3).
+  Licence: ViceHook-LICENSE.txt. Its own third-party notes: ViceHook-NOTICE.md.
+
+GTA VI NativeDB from ScriptHook VI (CC BY 4.0) - https://github.com/modpapi/scripthook-vi
+  Native names and signatures, through ViceHook's natives.h, compiled into Kerosene.asi.
+  https://creativecommons.org/licenses/by/4.0/
+
+Model names (MIT) - ViceViewerVI / OpenVI-CE public GTA VI name list.
+  Kerosene\vehicles.txt and Kerosene\peds.txt.
+
+MinHook (BSD 2-Clause) - https://github.com/TsudaKageyu/minhook
+  Linked into ViceHook.dll. Copyright (C) 2009-2017 Tsuda Kageyu.
+
+GTA VI, Grand Theft Auto and Vice City are trademarks of Take-Two Interactive. Kerosene is not
+affiliated with or endorsed by Rockstar Games or Take-Two. No game code, data or assets are included.
