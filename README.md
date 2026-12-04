@@ -22,9 +22,6 @@ A story-mode menu for **GTA VI** (Xbox Series build **1.0.2.1**) running under *
 
 `INSTALL.txt` in the zip has the same steps, plus updating, uninstalling and what to check if the menu doesn't open.
 
-Upgrading from Vice VI: delete `ViceVI.asi` from the mods folder. On its first load Kerosene renames the old
-`ViceVI` folder to `Kerosene`, so your settings, bookmarks and outfits carry over.
-
 ## Building from source
 
 1. Install [Visual Studio](https://visualstudio.microsoft.com) 2022 or newer (Community is free) or the Build
