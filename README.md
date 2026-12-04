@@ -1,6 +1,6 @@
 # Kerosene v0.6.8-alpha
 
-Formerly Vice VI.
+<img width="2560" height="1369" alt="darner v2026 12 02 03-test_5KqHjylS3Q" src="https://github.com/user-attachments/assets/9ac82f37-cba7-4ec7-a855-ece45b9c6f97" />
 
 A story-mode menu for **GTA VI** (Xbox Series build **1.0.2.1**) running under **VIctory**, built on the
 **ViceHook** SDK. Offline only.
