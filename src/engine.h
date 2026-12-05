@@ -52,8 +52,21 @@ bool playerShooting();
 Handle aimedEntity();                               // what you're free-aiming at right now
 Handle recentAimedPed(double maxAgeSeconds);        // the ped you aim at, or aimed at within that time
 std::vector<Handle> nearbyPeds(float radius, int max);  // not you, not other players; nearest first
+std::vector<Handle> nearbyVehicles(float radius, int max);  // not the one you're in; nearest first
+std::vector<Handle> pedsNear(Handle ped, int max);       // the game's nearby list of any ped (yours is short, ~16)
+std::vector<Handle> vehiclesNear(Handle ped, int max);   // the vehicles in that ped's nearby list
 bool groundZ(Vec3 at, float* z);
+bool waypoint(Vec3* out);                           // false: no waypoint set (z may be 0: not loaded yet)
+void clock(int* hours, int* minutes);               // the game's time of day
+bool playerAiming();                                // free aiming with a weapon (corroborated, not verified)
 }  // namespace world
+
+// ---- the screen and the camera that renders it ----------------------------------------------
+namespace screen {
+bool project(Vec3 w, float* x, float* y);           // window fractions 0..1 (origin top left); false: off screen
+Vec3 cameraPosition();                              // the camera the game rendered this frame
+float cameraYaw();                                  // radians; forward = (-sin yaw, cos yaw, 0)
+}  // namespace screen
 
 // ---- any entity ------------------------------------------------------------------------------
 namespace entity {
@@ -67,6 +80,7 @@ Vec3 offset(Handle e, float right, float forward, float up);  // a point relativ
 float speed(Handle e);                              // m/s
 bool inAir(Handle e);
 int health(Handle e);
+int maxHealth(Handle e);
 void setHealth(Handle e, int value);                // sets the maximum too
 void setInvincible(Handle e, bool on);              // no damage at all
 void keep(Handle e);                                // never streamed out or cleaned up by the game
@@ -81,6 +95,7 @@ void clearDamage(Handle e);                         // forget who last hurt it
 // ---- peds ------------------------------------------------------------------------------------
 namespace ped {
 bool isPlayer(Handle p);
+bool isHuman(Handle p);                             // false for animals (the Animations page filters on it)
 bool isRagdoll(Handle p);
 bool isFalling(Handle p);
 bool isShooting(Handle p);

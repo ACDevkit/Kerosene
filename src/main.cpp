@@ -18,8 +18,10 @@ void buildMenus() {
     const int npcM = npc::buildMenu();
     const int guardsM = bodyguards::buildMenu();
     const int creator = freecam::buildMenu();
+    const int locs = locations::buildMenu();
     const int marks = bookmarks::buildMenu();
     const int worldM = world::buildWorld();
+    const int visualsM = visuals::buildMenu();
     const int timeM = world::buildTime();
     const int mission = world::buildMission();
     const int settingsM = settingsm::buildMenu();
@@ -31,15 +33,17 @@ void buildMenus() {
         .link("Player", playerM, "God mode, invisibility, wanted level, run speed, vitals.")
         .link("Weapons", weaponsM, "Every weapon by name, loadouts, infinite ammo, explosive rounds and gun modes.")
         .link("Vehicle Spawner", spawner, "Every vehicle in the game by category, spawn inside, despawn previous.")
-        .link("Vehicle Options", vopts, "Repair, performance, indestructible, paint.")
+        .link("Vehicle Options", vopts, "Speedometer, repair, performance, indestructible, paint.")
         .link("Wardrobe", wardrobeM, "Jason's and Lucia's clothing, hair, tattoos and accessories: what they wear now, and every item in the game.")
         .link("Animations", animsM, "Every scenario animation in the game (dance, smoke, sit, lean, phone, workout...), on you or nearby peds.")
         .link("Peds", pedM, "Spawn any ped beside you, or become one. Story, police, gangs, animals and the rest.")
         .link("NPC Inspector", npcM, "Director mode: scan, select, marker, and command nearby peds.")
         .link("Bodyguards", guardsM, "Armed guards that follow you, ride with you and fight anyone who comes for you.")
         .link("Creator & Freecam", creator, "Ghost Observer, detached freecam, saved locations.")
+        .link("Locations", locs, "Teleport to 1,400+ named places: search, nearest, by region or category, interiors.")
         .link("Teleport & Bookmarks", marks, "Waypoint, coordinates and your saved spots.")
         .link("World", worldM, "Freeze traffic and peds, riot mode, clear area, density.")
+        .link("Visuals", visualsM, "ESP for peds and vehicles, waypoint marker, crosshair, radar, info panel, hide from capture.")
         .link("Time & Weather", timeM, "Slow motion, time-of-day scrubber, weather.")
         .link("Mission", mission, "Force a mission fail.")
         .link("Menu Settings", settingsM, "Position, colours, hotkeys, clean recording mode, diagnostics.");
@@ -48,8 +52,11 @@ void buildMenus() {
 void uiMain() {
     srand(GetTickCount());
     settingsm::load();
+    speedometer::load();
+    visuals::load();
     models::load();
     bookmarks::load();
+    locations::load();
     buildMenus();
 
     const uint32_t ver = getGameVersion();
@@ -69,6 +76,7 @@ void uiMain() {
         if (!g_unloaded) {
             if (!recovered && game::me().valid()) {
                 freecam::recoverAfterReload();
+                noclip::recoverAfterReload();
                 recovered = true;
             }
             ui::tick(now, dt);  // input first: features below read this frame's keys
@@ -82,16 +90,22 @@ void uiMain() {
             player::tick(now);
             weapons::tick(now);
             vehicles::tick(now);
+            speedometer::tick(now);
+            visuals::tick(now);
             peds::tick();
             game::transformTick(now);
             npc::tick(now);
             bodyguards::tick(now);
             world::tick(now);
+            noclip::tick(now, dt);
             freecam::tick(now, dt);
             selftest::tick(now);
             lab::tick(now);
             npc::drawHud();
             freecam::drawHud();
+            noclip::drawHud();
+            visuals::draw();
+            speedometer::draw();
         }
         WAIT(0);
     }

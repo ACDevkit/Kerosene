@@ -35,5 +35,12 @@ tools/re/*.tgz
 vicehook-main/
 scripthook-vi-main/
 *.bak
+test_build.cmd
+research/*
+!research/*/
+research/*/*
+!research/*/NOTES.md
 # Wardrobe research in progress (reads a local game dump): kept out of the public repo for now
 tools/re/wardrobe/
+research/vicerpf-src/
+tests/sim/native_db.inc

@@ -20,7 +20,7 @@ INSTALL (2 minutes)
 
 3. Open the "mods" folder in this zip and copy EVERYTHING in it into that folder:
 
-      ViceHook.dll        the script hook Kerosene runs on (0.3.1)
+      ViceHook.dll        the script hook Kerosene runs on (0.3.0, darner-support build)
       Kerosene.asi        the menu
       Kerosene\           its data folder (keep the name)
 

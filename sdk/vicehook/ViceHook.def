@@ -1,4 +1,4 @@
-; ViceHook 0.3.1 exports, for building Kerosene without a ViceHook build of your own.
+; ViceHook (darner-support build) exports, for building Kerosene without a ViceHook build of your own.
 ; build.bat turns this into ViceHook.lib with MSVC's lib.exe.
 LIBRARY ViceHook.dll
 EXPORTS

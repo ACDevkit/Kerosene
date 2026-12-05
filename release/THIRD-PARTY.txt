@@ -2,7 +2,7 @@ Third-party material in Kerosene
 ================================
 
 ViceHook (MIT) - https://github.com/0x000NULL/vicehook
-  ViceHook.dll is ViceHook 0.3.1 built from the darner-support branch of
+  ViceHook.dll is ViceHook 0.3.0 built from the darner-support branch of
   https://github.com/ACDevkit/vicehook (adds darner support; offered upstream as pull request #3).
   Licence: ViceHook-LICENSE.txt. Its own third-party notes: ViceHook-NOTICE.md.
 
@@ -18,3 +18,9 @@ MinHook (BSD 2-Clause) - https://github.com/TsudaKageyu/minhook
 
 GTA VI, Grand Theft Auto and Vice City are trademarks of Take-Two Interactive. Kerosene is not
 affiliated with or endorsed by Rockstar Games or Take-Two. No game code, data or assets are included.
+
+GTA VI Landmarks Data (CC BY 4.0)
+  Copyright (C) 2025-2026 GTADB.ORG and contributors - https://map.gtadb.org
+  Used for: the positions in Kerosene\locations.txt.
+  Changes: reformatted for Kerosene, regions and categories added, only places with a position kept.
+  License: https://creativecommons.org/licenses/by/4.0/

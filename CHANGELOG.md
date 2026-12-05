@@ -5,6 +5,148 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.8.0-alpha (2026-12-05)
+
+Added
+- **Visuals: ESP, waypoint marker, crosshair, radar and info panel.** Main menu > Visuals. You choose what is drawn,
+  never everything at once:
+  - **Ped ESP:** pick the types (police & law, gangs, civilians & workers, animals, story characters, other peds,
+    your bodyguards), only hostile, include dead, include peds in vehicles, a max distance (10-500 m) and a max count
+    (the nearest 1-64). Per element: full or corner box, type and distance on one label, model name, health bar,
+    dotted tracer, head dot. Hostile peds (fighting you) switch to their own colour, and off-screen ones show as a
+    marker at the screen edge pointing toward them. Any ped the game says isn't human counts as an animal, so
+    pigeons and other birds missing from `peds.txt` follow the Animals switch.
+  - **Finding what's around you:** the game keeps only about 16 peds in your own nearby list, so the scan spreads
+    through the nearby lists of the live, human peds it finds (6 a scan, in turn), keeping everything that still
+    exists and is in range. The count and distance settings are what limit the ESP, up to what the game has loaded
+    (a few hundred metres). Visuals wait until you've been in control for 10 seconds after loading, respawning or
+    switching character before they scan or draw.
+  - **Vehicle ESP:** cars, bikes, aircraft, boats, emergency, trailers & trains, each on or off; max distance and
+    count; box (sized by the kind of vehicle and turned with it), name, distance, health bar, tracer.
+  - **Waypoint Marker:** your map waypoint in the world with its distance, and an edge marker when it's off screen.
+  - **Crosshair:** dot, cross, cross + dot, T-shape or square; size, thickness, gap, outline, colour; Only When
+    Aiming (EXP).
+  - **Radar:** a square radar in any corner, three sizes, 50-400 m range, turning with the camera or north up,
+    showing peds and vehicles (with the ESP filters and colours) and the waypoint.
+  - **Info Panel:** coordinates, heading with compass, speed (mph or km/h), game time, FPS, wanted level (EXP),
+    nearby counts; stacks with the radar when they share a corner.
+  - **Colours & Style:** a colour per ped type, hostile, vehicles, waypoint, crosshair and radar (theme accent plus
+    ten colours); text size, line thickness, opacity, outlines, fade with distance, tracer origin.
+  - **Recording & Capture:** **Hide From Capture (EXP)** asks Windows to leave ViceHook's overlay window out of
+    screen capture: you see the menu and visuals, while display capture, screen recordings, screenshots and screen
+    sharing don't (Windows 10 2004 or later; the row shows Hidden / Refused / Waiting). OBS Game Capture never
+    records Kerosene anyway, since ViceHook draws in its own window on top of the game. Visuals hide in Clean
+    Recording Mode like everything else, unless Show In Clean Mode is on.
+  Every setting is kept in `settings.ini` (`vis_*`). Turn Everything Off and Unload switch the visuals and Hide From
+  Capture off. Built on the engine layer (`src/visuals.cpp`, the third feature on it) from calls already proven in
+  game (screen projection, the nearby ped and vehicle scan, health, combat state, the waypoint and the rendered
+  camera). The engine gained `world::nearbyVehicles`, `world::pedsNear`, `world::vehiclesNear`,
+  `world::waypoint`, `world::clock`, `world::playerAiming`,
+  `entity::maxHealth`, `ped::isHuman` and a `screen` part (`project`, `cameraPosition`, `cameraYaw`).
+- **Speedometer.** Vehicle Options > Speedometer: your vehicle's speed on screen while you drive, in mph, km/h or
+  m/s, bottom right, bottom centre or top right, with the peak speed in the current vehicle (Reset Peak Speed starts
+  it again, for testing top speed changes). It shows the game's own speed, lightly smoothed. Speed Check sets it
+  beside the speed measured from how far the vehicle moved, and ViceHook.log gets one averaged comparison per vehicle
+  ("speedometer check"). If the game's speed ever reads 0 while you're moving, it switches to the measured speed.
+  Hidden in clean recording mode. Built on the engine layer (`src/speedometer.cpp`), the second feature after
+  Bodyguards.
+- **Noclip.** Player > Noclip (hotkey F11, changeable in Menu Settings > Hotkeys): fly through walls, ground and
+  everything else, FiveM-style. Unlike the freecam it really moves you: the camera follows as normal, you turn
+  see-through, and switching it off releases you right where you are. In a vehicle the vehicle comes with you and
+  turns see-through too. WASD moves where the camera looks, Space/E up, Ctrl/Q down, Shift fast, Alt slow; pad left
+  stick and triggers. Noclip Speed and Noclip Transparency are remembered in `settings.ini`. You stay invincible until
+  you land after switching it off, so a high exit can't kill you. Teleports and bookmarks work while flying. Turning
+  the freecam or Ghost Observer on switches noclip off, and a hot reload during noclip gives back collision and
+  movement (`src/noclip.cpp`).
+- **Locations: teleport to 1,414 named places.** Main menu > Locations (also on Teleport & Bookmarks): search by
+  name, street or area; Nearest to You (the 40 closest, with distances); Recent; By Region (Vice City and Vice Beach
+  by district, every town, the counties, the keys and islands); By Category (hotels, food & drink, shops, gas
+  stations, transport, emergency & government, entertainment, nature & landmarks, homes, industrial, services);
+  and Interiors (192 buildings with an interior). You're dropped onto the ground once it has loaded, like the
+  waypoint teleport, and Undo Last Teleport takes you back. Positions come from the GTA VI Landmarks Data
+  (CC BY 4.0, gtadb.org and contributors) and are community-placed, so they're approximate: if you land off, go to
+  the right spot and use **Fix Last Location**. That saves the exact spot with its height (`locations_fixes.txt`)
+  and recalibrates every other place (one fix shifts the whole map, two or more far apart also correct scale and
+  rotation). Places the mappers mark as unconfirmed, closed or demolished say so. `locations.txt` is plain text:
+  add your own places in the same format. 36 names from the list have no map position yet and aren't included.
+- **Custom themes, the start of Kerosene's UGC.** Drop a `.ini` file in `Kerosene\themes` and it shows up in Menu
+  Settings > Accent Color under the built-in themes; it's found as soon as you open the menu (or Reload Themes). One
+  file controls every colour of the menu (banner, bars, panel, rows, text, toggles, badges, selection), its sizes
+  (banner, bars, rows, text, rows visible), PNG images (logo, banner, background, selected row, description,
+  footer), a frame and glow around the whole menu, and on/off switches (snow, lights, candy cane, stripes, site and
+  version text, page-title images). Start from a built-in theme with `base =`, set only what you want to change.
+  Saving the file applies it in game within a second. Custom themes are remembered by file name. `themes\README.txt`
+  lists every key; `themes\midnight_gold.ini` is a working example.
+- **Cash display (read only, EXP).** Player > Cash shows your story character's wallet, the cash on the HUD, read
+  from the game's inventory twice a second ("n/a" while it can't be read). Read only: nothing a plugin can call
+  writes the wallet (see Unlimited cash below). Needs Experimental Options on.
+- Menu Settings > Hotkeys now lists four hotkeys (Menu, Clean Recording Mode, Ghost Observer, Noclip). The new one
+  defaults to F11 under both VIctory and darner (`noclip_key` in `settings.ini`); Turn Everything Off and Unload
+  also switch noclip off. Reload Themes sits under Accent Color.
+- Lab (developers only): `native ID veh` pushes your vehicle as the first argument, like `me` does for your ped.
+- Lab (developers only), for the cash research: `tree ITEM [SLOT] [OUT]` writes to a named file, `wallet` reads the
+  story wallet (its GUID and balance, the same reader as Player > Cash), and `money [N]` reads or sets the ped's
+  carried-cash field. `tools\re\invdiff.py` compares two `tree` snapshots (what was added, removed or changed).
+- Lab (developers only), for the map research: `fow HASH [R] [STEP]` sends fog reveals over a square around you on
+  one fog map, `fowreset HASH` resets that map (see Reveal Map below).
+
+Removed
+- **The lab's memory-scan commands are gone.** `walletfind`, `walletfind2`, `walletset`, `walletset2` and `statscan`
+  froze or crashed the game every time. Their code is kept, not built, in `research\cash\lab_memscan_archive.cpp.txt`
+  so the approach and offsets aren't lost.
+
+Fixed
+- **Black screen and crashes on load with visuals on.** `GET_CLOSEST_VEHICLE` faults (0xC0000005) while the world
+  is still loading, and the game stayed on a black screen after the loading screen. The nearby ped and vehicle scans
+  fell back to the `GET_CLOSEST_*` calls whenever the game's own list was empty (as it is during loading), and the
+  first visuals build also probed with them. Now nothing calls them unless the game's list can't be read at all
+  (this also covers World's Freeze Traffic and the NPC Inspector), and visuals wait 10 seconds after loading.
+- **The simulator builds again** (`tests/sim/run_sim.sh`): the Pricedown title loader opened its file with an
+  MSVC-only wide-path stream (now `util::readLines`, same behaviour in game), and the shim was missing `MoveFileW`.
+  13 of its 82 checks fail (bookmarks, waypoint, Mission, Menu Settings navigation); they fail the same way without
+  this release's new rows and are still to be looked at.
+- **Noclip now moves from the menu toggle too.** Movement was only read while the menu was closed, so switching noclip
+  on in Player and then flying with the menu still open did nothing; the F11 hotkey worked. Input is now read
+  whenever you aren't typing into a text box. Movement itself now goes through the game's normal set-position call,
+  which is what lets you actually move (the earlier no-offset call left you stuck, just see-through).
+
+Changed
+- **ViceHook.dll in the zip is the current `darner-support` build** (commit `d5786dc` of
+  [ACDevkit/vicehook](https://github.com/ACDevkit/vicehook), the branch behind upstream pull request #3). After the
+  upstream review it keeps programs with more than 64 imports when it looks for the game's TLS slot, and it reports
+  version 0.3.0 again (the 0.3.1 bump was dropped), so the docs and the website say 0.3.0 now. Same 22 exports;
+  nothing in Kerosene changes.
+- **Top Speed Boost and Max Performance are confirmed in game** and no longer experimental: the EXP badge is gone,
+  and turning Experimental Options off no longer stops Top Speed Boost being applied when you get into a vehicle.
+  Checked with the new speedometer's peak speed.
+- **Custom paint, liveries and part upgrades stay N/A, now with the reason.** Traced and tested in game
+  (the mod shop under VIctory and darner): the game has no GTA V-style colour setter. Paint and parts are
+  item-database items that the shop's own script fits, and a slot / fit / remove call from a plugin runs without a
+  fault but does nothing outside the shop; the paint call takes a data block whose contents aren't known. Wardrobe
+  clothing has the same limit (the game applies it through the closet / shop sequence). The Vehicle Options rows
+  say this. They're blocked until the shop's script can be driven or those natives get names and signatures.
+- **Unlimited cash stays N/A, with what was found.** The balance is easy to read and impossible to set from a plugin.
+  The story wallet is inventory item `7C407083` (slot `F8248DC6`) in the active character's tree; its quantity is
+  the cash (2,959 on screen = 2,959 in the item), and `INVENTORY_GET_INVENTORY_ITEM` reads it. The ped's own money
+  field (`SET_PED_MONEY`) is a separate 16-bit carried-cash value that never reaches the wallet (999999 reads back
+  as 16959). Shop purchases debit the wallet and add the item through the game's own transaction natives
+  (opaque handles and data blocks), not through any named inventory write, so there is no call to copy. The stat
+  natives (`STAT_ID_*`) don't take a plain name hash: the probe faulted and froze the game, so `statscan` was removed.
+  Searching the game's memory for the record found only the probe's own stack copy, and the wider search froze
+  and then crashed the game, so that route is dropped. A register-robbery trace found the loot amounts (the game passes 450, 300, 110 and 15 to one native, which add up to the
+  875 you were paid), but replaying those calls from a plugin paid nothing extra, and a second trace found no call that
+  carries the payout.
+  Details in `research\cash\NOTES.md`. The read-only balance is in this build (Player > Cash).
+- **Reveal Map is N/A, with what was tried.** World > Reveal Map says why. In GTA VI the fog-of-war reveal native
+  (`SET_MINIMAP_FOW_REVEAL_COORDINATE`) takes a fog-map hash as well as the point, and none tried (0, `world`,
+  `leonida`, `MAP_WORLD`, in several fogged places) cleared any of the pause map's fog. A 30-second count of every
+  native the game's scripts call in free roam found no fog native at all, so the game clears the fog itself and its
+  scripts can't tell us the hash. Details and next steps in `research\map\NOTES.md`.
+- **Ped relationships and wanted tuning were looked at and aren't in 0.8.** Their natives are in the table but none
+  is verified in GTA VI, and the same free-roam count showed the game's scripts never call them, while they call the
+  law-incident natives (`IS_LAW_INCIDENT_ACTIVE`, `IS_INCIDENT_VALID`, `_GET_CRIME_DISPATCH_TYPE_FOR_PLAYER`) dozens
+  of times a second. Nothing was built; the first tests to run are in `research\relationships\NOTES.md`.
+
 ## 0.7.0-alpha (2026-12-04)
 
 The first public alpha. Plays exactly like 0.6.8, which was checked in game under VIctory and darner.

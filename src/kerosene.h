@@ -12,8 +12,12 @@
 //   npc.cpp        NPC inspector (director mode)
 //   world.cpp      World, Time & Weather, Mission
 //   freecam.cpp    Detached freecam, Ghost observer
+//   noclip.cpp     Noclip (on foot and in vehicles)
 //   bookmarks.cpp  Coordinate bookmarks, waypoint, undo last teleport
+//   locations.cpp  1,400+ named places to teleport to (locations.txt)
 //   bodyguards.cpp Bodyguards (on the engine: core.h + engine.h, no hook code)
+//   speedometer.cpp Speedometer (on the engine)
+//   visuals.cpp    Visuals: ESP, waypoint marker, crosshair, radar, info panel (on the engine)
 //   engine_vicehook.cpp  engine.h on ViceHook; builds/ holds per-build numbers (see ENGINE.md)
 //   settings.cpp   Menu settings, diagnostics, about
 //   main.cpp       DllMain, the two script fibers, the frame loop
@@ -84,6 +88,8 @@ void trackAim(double now);                     // every frame: remembers the las
 Ped recentAimedPed(double maxAge);             // the ped you're aiming at, or aimed at within maxAge seconds
 std::vector<Ped> nearbyPeds(float radius, int max);
 std::vector<Vehicle> nearbyVehicles(float radius, int max);
+std::vector<Ped> pedsNear(const Ped& who, int max);           // that ped's own nearby list (not you, no players)
+std::vector<Vehicle> vehiclesNear(const Ped& who, int max);   // the vehicles in that ped's nearby list (not yours)
 
 // Camera maths. Rotation units of the camera natives are found out in game (see game.cpp).
 bool worldToScreen(Vector3 w, float* sx, float* sy);
@@ -110,6 +116,7 @@ struct State {
 void runBoost(const Ped& p, float mult);  // Run Speed, every frame
 State& state();
 void applyOffs(const State& before);  // switch off, once, what was on in `before` but is off now
+bool walletRecord(uint64_t guid[2], uint32_t* qty);  // story wallet (read only): its GUID and the cash it holds
 int buildMenu();
 void tick(double now);
 void reset();
@@ -137,6 +144,22 @@ bool ghostOn();
 bool position(Vector3* out);  // camera position while active
 void recoverAfterReload();
 }  // namespace freecam
+// Noclip: fly you (or the vehicle you're in) through everything; really moves you (noclip.cpp).
+namespace noclip {
+void toggleRow(ui::Menu& m);  // Noclip, Noclip Speed, Noclip Transparency rows (Player menu)
+void tick(double now, float dt);
+void drawHud();
+bool active();
+void setActive(bool on);
+void off();                   // switch off at once
+void recoverAfterReload();
+}  // namespace noclip
+// Named places in Leonida from locations.txt: search, region, category, nearest; teleport, fix and calibrate (locations.cpp).
+namespace locations {
+void load();
+int buildMenu();
+int menuId();
+}  // namespace locations
 namespace bookmarks {
 int buildMenu();
 void load();
