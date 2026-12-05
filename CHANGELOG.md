@@ -14,7 +14,8 @@ Added
   `bin\xinput1_4.dll`. `larp.exe` loads that DLL at start, and Windows takes the copy in larp's `bin` folder first;
   it passes every controller call on to Windows' own `xinput1_4.dll` unchanged and loads `ViceHook.dll` from
   `mods` in larp's folder. Install: copy the zip's `bin` and `mods` folders into larp's folder (its `INSTALL.txt`).
-  `Kerosene-0.8.1-alpha.zip` stays as before for VIctory, foxhound and darner. Tested in game: the menu,
+  The other download is now named for who it's for, `Kerosene-0.8.1-alpha-victory-darner.zip` (VIctory, foxhound,
+  darner; contents as before). Tested in game: the menu,
   controller, noclip, Ghost Observer, the freecam, spawning and driving work.
 - **Automatic hotkeys for larp.** Kerosene knows larp by its program's name. larp uses F9 (its performance panel)
   and F10 (its settings menu), so there the automatic keys are F7 menu, F8 clean recording, **F6** Ghost Observer and
@@ -38,7 +39,8 @@ Changed
   reports 0.3.2 (the version is the upstream author's to set). Same exports as before plus `getPadState`, so older
   plugins load unchanged.
 - **`release.bat` makes both zips** from one build, each with its own install guide (`release\INSTALL.txt`,
-  `release\INSTALL-larp.txt`) and `.sha256`.
+  `release\INSTALL-larp.txt`). No `.sha256` files any more: it prints each zip's SHA-256, and GitHub lists it beside
+  every release file.
 - **Known larp issue (not Kerosene):** larp can stop with "GPU device removed" (exit 0x887A0005) after a while.
   Its log shows its own GPU work failing, with nothing from ViceHook or Kerosene at that moment. Apply the crash fix
   posted with larp's download; if larp's F9 panel shows video memory full, lower `stream_budget` in its

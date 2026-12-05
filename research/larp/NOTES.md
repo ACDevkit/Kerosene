@@ -66,7 +66,8 @@ not be run here (Wine does not start in this sandbox).
 
 ## Status in 0.8.1
 
-Shipped in Kerosene 0.8.1-alpha (ViceHook from `larp-support`) as its own download, `Kerosene-0.8.1-alpha-larp.zip`:
+Shipped in Kerosene 0.8.1-alpha (ViceHook from `larp-support`) as its own download, `Kerosene-0.8.1-alpha-larp.zip` (the other one is
+`Kerosene-0.8.1-alpha-victory-darner.zip`):
 the same build laid out like larp's folder (`bin\xinput1_4.dll`, `mods\`), with its own `INSTALL.txt`
 (`release\INSTALL-larp.txt`). Tested in game under larp: the loader, ViceHook,
 Kerosene, the menu with a DualSense (larp reads it through SDL; DS4Windows closed), noclip and the freecam with the
