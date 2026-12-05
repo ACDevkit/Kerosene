@@ -2,7 +2,7 @@ KEROSENE {VERSION}  -  install guide for larp (CNF)
 =================================================
 
 A story-mode mod menu for GTA VI (Xbox Series 1.0.2.1). This zip is for larp, the layer listed as
-CNF. For VIctory, foxhound or darner, download Kerosene-{VERSION}-victory-darner.zip instead.
+CNF, and forks of it such as GIMZZY's larp build. For VIctory, foxhound or darner, download Kerosene-{VERSION}-victory-darner.zip instead.
 Offline only. It never touches online play.
 
 
@@ -11,7 +11,8 @@ INSTALL (1 minute)
 
 1. Close the game.
 
-2. Open larp's folder: the one with series-x.cmd, options.ini and the "bin" folder.
+2. Open larp's folder: the one with series-x.cmd (play.cmd in GIMZZY's build), options.ini and the
+   "bin" folder.
 
 3. Copy EVERYTHING in this zip's "bin" and "mods" folders into larp's folder, so you end up with:
 
@@ -21,14 +22,17 @@ INSTALL (1 minute)
       larp\mods\Kerosene\           its data folder (keep the name)
 
    (Dragging the zip's "bin" and "mods" folders onto larp's folder does exactly that. larp
-   doesn't ship a file of that name, so nothing of larp's is replaced.)
+   doesn't ship a file of that name, so nothing of larp's is replaced. Copy only this zip's files:
+   another larp's "bin" folder copied over GIMZZY's build replaces its own larp.exe and scripts.)
 
-4. Start the game with series-x.cmd as usual. A message says "Kerosene ... ready".
+4. Start the game as usual (series-x.cmd, or play.cmd in GIMZZY's build). A message says
+   "Kerosene ... ready".
 
       Open the menu:   F7
       Controller:      RB + d-pad left   (PlayStation: R1 + left)
 
-   You can change the keys in Menu Settings > Hotkeys. larp uses F9 and F10 itself.
+   You can change the keys in Menu Settings > Hotkeys. larp uses F9 and F10 itself (GIMZZY's
+   build also F2). The keyboard works too in GIMZZY's build with keyboard = on.
 
 
 HOW IT LOADS
@@ -74,9 +78,10 @@ IF THE MENU DOESN'T OPEN
   not in bin.
 - mods\ViceHookLoader.log says whether the loader ran; mods\ViceHook.log what ViceHook found.
   Include both when you report a problem.
-- larp stops with "GPU device removed"? That is larp's own graphics, not Kerosene: apply the
-  crash fix posted with larp's download, and if larp's F9 panel shows video memory full, lower
-  stream_budget in its options.ini.
+- larp stops with "GPU device removed" (exit -2005270523)? That is larp's own graphics, not
+  Kerosene. The fix is the NVIDIA driver setting 0x001abc0f: GIMZZY's play.cmd offers to set it;
+  for plain larp, the CNF announcement has the NVIDIA Profile Inspector steps. If larp's F9
+  panel shows video memory full, also lower stream_budget in its options.ini.
 
 
 GOOD TO KNOW

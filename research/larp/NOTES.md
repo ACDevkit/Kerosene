@@ -64,6 +64,26 @@ not be run here (Wine does not start in this sandbox).
   precautions anyway: ViceHook's overlay now renders in software (a hardware Direct2D target read every repaint
   back from the GPU, 33 MB a frame at 4K), and its SDL gamepads are forgotten once SDL shuts down.
 
+## GIMZZY's larp build (2026-12-05)
+
+A fork of larp by GIMZZY (GPL-3.0; source offered with its download), listed on leaderboards on its own. Its
+package: `play.cmd` (a menu: Series X / S, resolution, the ultrawide mod, the NVIDIA setting 0x001abc0f that fixes
+the "GPU device removed" crash) instead of `series-x.cmd`; extra `options.ini` keys (`recording_threads`,
+`audio_gain`, `audio_reverb`, `keyboard`, `mouse_sensitivity`); saves and logs in `%APPDATA%\GimzzyLarp`; mouse and
+keyboard play ported from darner (F2 frees the mouse, F10 settings); Streamline frame generation; optional
+`bin\dxgi.dll` (VI-Ultrawide) and `bin\mfg\MFGUnlocker.dll`.
+
+What matters for Kerosene, checked in its files before testing: the program is still `bin\larp.exe` (so Kerosene's
+larp detection and hotkeys apply), it still imports `xinput1_4.dll` (so the loader works), it maps the game as
+`larp-image-*`, and it reads pads through SDL 3. Its keyboard comes through raw input (`GetRawInputData`), which
+ViceHook doesn't block, so the menu's arrow keys could have reached the game too; in the test it didn't get in the
+way.
+
+Tested in game with the unchanged 0.8.1 larp zip: the loader, ViceHook, Kerosene, the menu with keyboard and
+controller, and the rest "as expected". One install mistake seen: copying plain larp's whole `bin` over GIMZZY's
+replaced its `larp.exe` and scripts, and its `play.cmd` then stopped with "not an option: recording_threads". Copy
+only the zip's files.
+
 ## Status in 0.8.1
 
 Shipped in Kerosene 0.8.1-alpha (ViceHook from `larp-support`) as its own download, `Kerosene-0.8.1-alpha-larp.zip` (the other one is
