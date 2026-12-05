@@ -83,7 +83,7 @@ void save() {
         ini.set(ui::hotkeyIniKey(ui::Hotkey(i)), s.keys[i] ? ui::keyName(s.keys[i]) : std::string("auto"));
     ini.save(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
                      "# Hotkeys (menu_key, clean_key, ghost_key): F1-F12, Home, End, Page Up, Page Down, Delete,\n"
-                     "# Num *, Num /, Num -, Num +, Scroll Lock, Pause, or auto (F7/F8/F9; F6/F10/F9 under darner)\n");
+                     "# Num *, Num /, Num -, Num +, Scroll Lock, Pause, or auto (F7/F8/F9; F6/F10/F9 under darner; F7/F8/F6 under larp)\n");
 }
 
 int buildMenu() {
@@ -192,7 +192,8 @@ int buildMenu() {
                     return ui::settings.keys[int(h)] ? name : name + " (auto)";
                 });
         }
-        m.action("Reset Hotkeys", "Back to automatic: F7 / F8 / F9 / F11 under VIctory, F6 / F10 / F9 / F11 under darner (it uses F7 and F8).", [] {
+        m.action("Reset Hotkeys", "Back to automatic: F7 / F8 / F9 / F11 under VIctory, F6 / F10 / F9 / F11 under darner (it uses F7 and F8), "
+                 "F7 / F8 / F6 / F11 under larp (it uses F9 and F10).", [] {
                 for (int& k : ui::settings.keys) k = 0;
                 save();
                 util::notify("Hotkeys reset: %s / %s / %s / %s", ui::keyName(ui::hotkey(ui::Hotkey::Menu)).c_str(),
@@ -202,8 +203,8 @@ int buildMenu() {
             })
             .info("Pad", "On a pad the menu opens with RB + d-pad left (R1 + left on PlayStation). Not changeable.",
                   [] { return std::string("RB + Left"); })
-            .info("Emulator", "The automatic keys depend on it: darner uses F1-F3, F7 and F8 for its own menus.",
-                  [] { return std::string(ui::underDarner() ? "darner" : "VIctory"); });
+            .info("Emulator", "The automatic keys depend on it: darner uses F1-F3, F7 and F8 for its own menus, larp F9 and F10.",
+                  [] { return std::string(ui::layerName()); });
     };
 
     ui::get(diag).rebuild = [](ui::Menu& m) {

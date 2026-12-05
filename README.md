@@ -1,9 +1,9 @@
-# Kerosene v0.8.0-alpha
+# Kerosene v0.8.1-alpha
 
 <img width="2560" height="1369" alt="darner v2026 12 02 03-test_5KqHjylS3Q" src="https://github.com/user-attachments/assets/9ac82f37-cba7-4ec7-a855-ece45b9c6f97" />
 
-A story-mode menu for **GTA VI** (Xbox Series build **1.0.2.1**) running under **VIctory**, **foxhound** or
-**darner**, built on the **ViceHook** SDK. Offline only.
+A story-mode menu for **GTA VI** (Xbox Series build **1.0.2.1**) running under **VIctory**, **foxhound**,
+**darner** or **larp** (listed as CNF), built on the **ViceHook** SDK. Offline only.
 
 **[Download the latest release](https://github.com/ACDevkit/Kerosene/releases/latest)** · [kerosene.gg](https://kerosene.gg)
 
@@ -14,11 +14,21 @@ A story-mode menu for **GTA VI** (Xbox Series build **1.0.2.1**) running under *
    - VIctory or foxhound: `%LOCALAPPDATA%\victory\mods`
    - darner: `%LOCALAPPDATA%\darner\mods`
 3. Copy everything in the zip's `mods` folder into it, replacing files:
-   - `ViceHook.dll`: ViceHook 0.3.0 (darner-support build), the script hook Kerosene runs on (needed for darner; fine for VIctory)
+   - `ViceHook.dll`: ViceHook (the `larp-support` build, reports 0.3.2), the script hook Kerosene runs on
    - `Kerosene.asi`
    - the folder `Kerosene` (`banner.png`, the `.txt` lists, `pricedown\`, `xmas\` and `themes\`)
 4. Start the game. A notification says "Kerosene ... ready" and names the menu key: **F7** under VIctory,
-   **F6** under darner (darner uses F7 itself). Change keys in Menu Settings > Hotkeys. Themes: Menu Settings > Accent Color (see `themes\README.txt`).
+   **F6** under darner (darner uses F7 itself), **F7** under larp. Change keys in Menu Settings > Hotkeys. Themes: Menu Settings > Accent Color (see `themes\README.txt`).
+
+**larp (CNF)** has no mods folder of its own, so the zip brings a small loader for it:
+
+1. Copy the zip's whole `mods` folder into larp's folder (the one with `series-x.cmd` and `bin`), so you get
+   `larp\mods\ViceHook.dll`, `larp\mods\Kerosene.asi` and `larp\mods\Kerosene\`.
+2. Copy the zip's `larp\bin\xinput1_4.dll` into larp's `bin` folder, beside `larp.exe`.
+3. Start the game with `series-x.cmd` as usual and press **F7**.
+
+The loader passes every controller call on to Windows' own `xinput1_4.dll` and loads `mods\ViceHook.dll`; it writes
+one line to `mods\ViceHookLoader.log`. To remove Kerosene from larp, delete `bin\xinput1_4.dll` and the `mods` folder.
 
 `INSTALL.txt` in the zip has the same steps, plus updating, uninstalling and what to check if the menu doesn't open.
 
@@ -30,7 +40,7 @@ A story-mode menu for **GTA VI** (Xbox Series build **1.0.2.1**) running under *
    `build\Kerosene.asi`.
 
 `release.bat` does the same, then makes the install zip in `dist\` (it expects the `ViceHook.dll` to ship at
-`build\ViceHook.dll`, or `VICEHOOK_DLL`). To build against another ViceHook SDK, set `VICEHOOK_SDK` to the folder
+`build\ViceHook.dll`, or `VICEHOOK_DLL`, and ViceHook's larp loader at `build\xinput1_4.dll`, or `VICEHOOK_LOADER`). To build against another ViceHook SDK, set `VICEHOOK_SDK` to the folder
 with `inc\natives.h`. The version lives in `src\version.h`: bump it and add a `CHANGELOG.md` entry for every build
 you hand out.
 
@@ -48,6 +58,8 @@ marked **N/A**, and say what to use instead.
 - Wardrobe: pieces change in the game's wardrobe and outfits save, but the on-screen look doesn't always update.
 - Unlimited / set cash: the balance can be read (Player > Cash, read only) but not written from a plugin; shop
   purchases go through transaction natives nobody has documented. See `research\cash\NOTES.md`.
+- larp only: larp itself can stop with "GPU device removed" after a while (its own GPU work fails; apply the crash
+  fix posted with larp's download). See `research\larp\NOTES.md`.
 - Revealing the map (World > Reveal Map): the fog reveal native needs a fog-map hash and none tried works; the game
   clears the fog itself, so its scripts don't show the hash. See `research\map\NOTES.md`.
 - Ped relationship groups (who likes or hates you) and wanted-level tuning: not in the menu yet. Their natives
@@ -55,14 +67,14 @@ marked **N/A**, and say what to use instead.
 
 ## Controls
 
-| | Keyboard | Xbox pad |
+| | Keyboard | Pad (Xbox / PlayStation) |
 |---|---|---|
-| Open / close | F7 (F6 under darner)* | RB + d-pad left |
+| Open / close | F7 (F6 under darner)* | RB + d-pad left (R1 + left) |
 | Move | Up / Down (or Num 8 / 2) | d-pad |
 | Change value / page long lists | Left / Right (Num 4 / 6) | d-pad left / right |
-| Select | Enter (Num 5) | A |
-| Back | Backspace (Num 0) | B |
-| Ghost Observer on / off | F9* | |
+| Select | Enter (Num 5) | A (cross) |
+| Back | Backspace (Num 0) | B (circle) |
+| Ghost Observer on / off | F9 (F6 under larp)* | |
 | Noclip on / off | F11* | |
 | Clean recording mode | F8 (F10 under darner)* | |
 | Noclip | WASD (where the camera looks), Space/E up, Ctrl/Q down, Shift fast, Alt slow | left stick, triggers |
@@ -70,7 +82,9 @@ marked **N/A**, and say what to use instead.
 
 \* Hotkeys can be changed in Menu Settings > Hotkeys (press a row, then the new key) or in `Kerosene\settings.ini`
 (`menu_key`, `clean_key`, `ghost_key`, `noclip_key`: F1-F12, Home, End, Page Up, Page Down, Delete, Num * / - +, Scroll Lock,
-Pause, or `auto`). darner uses F1-F3, F7 and F8 for its own menus; ViceHook uses ` and Insert.
+Pause, or `auto`). darner uses F1-F3, F7 and F8 for its own menus, larp F9 and F10; ViceHook uses ` and Insert.
+Pads: Xbox pads (and anything DS4Windows or Steam shows as one) under every layer; under larp also every pad larp
+reads itself, PlayStation pads included.
 
 Text prompts (bookmark names, searches, coordinates): type, Enter saves, Esc cancels.
 
@@ -115,7 +129,7 @@ Text prompts (bookmark names, searches, coordinates): type, Enter saves, Esc can
 
 Since then: **Bodyguards** (0.6.0, no longer flee from a fight as of 0.6.6), **Undo Last Teleport** (0.6.0),
 **Ped Spawner** (0.6.2, on the Peds page: every ped in the list, spawned in front of you), the **Speedometer**
-(0.8.0, Vehicle Options: speed on screen in mph, km/h or m/s, peak speed, and a check against how far you actually moved), **Noclip** (0.8.0, Player: fly through everything on foot or in a vehicle, see-through, F11), **Locations** (0.8.0: teleport to 1,414 named places, with search, nearest, regions, categories and interiors), **Custom themes** (0.8.0: a `.ini` file in `themes\` themes the whole menu, colours, sizes, images, frame and effects; picked in Menu Settings > Accent Color), a read-only **Cash** display (0.8.0, Player, EXP), and **Visuals** (0.8.0: ped and vehicle ESP filtered by type, distance and count, waypoint marker, crosshair, radar, info panel, colours by type, and Hide From Capture to keep it all off recordings). The old Ped & Clothing page is now **Peds**.
+(0.8.0, Vehicle Options: speed on screen in mph, km/h or m/s, peak speed, and a check against how far you actually moved), **Noclip** (0.8.0, Player: fly through everything on foot or in a vehicle, see-through, F11), **Locations** (0.8.0: teleport to 1,414 named places, with search, nearest, regions, categories and interiors), **Custom themes** (0.8.0: a `.ini` file in `themes\` themes the whole menu, colours, sizes, images, frame and effects; picked in Menu Settings > Accent Color), a read-only **Cash** display (0.8.0, Player, EXP), **Visuals** (0.8.0: ped and vehicle ESP filtered by type, distance and count, waypoint marker, crosshair, radar, info panel, colours by type, and Hide From Capture to keep it all off recordings), and **larp (CNF) support** (0.8.1: a loader for larp's `bin` folder, larp's hotkeys, and PlayStation pads through larp's SDL). The old Ped & Clothing page is now **Peds**.
 
 ## Data files (`mods\Kerosene\`)
 
@@ -164,16 +178,17 @@ simulated game and checks every native call's cell count against the NativeDB (`
 - Probe before building: `trace count 10` in `ViceConsole.run` counts every native the game's scripts call for
   10 s (cheap, safe). If the game never calls a native, test it with one `lab.run` line before writing a feature
   on it. Most native names are carried over from GTA V and only `verified-*` entries in the NativeDB are proven.
-- Research folders: `research\cash` (wallet, read only), `research\map` (fog of war, N/A),
+- Research folders: `research\larp` (running ViceHook and Kerosene under larp / CNF), `research\cash` (wallet, read only), `research\map` (fog of war, N/A),
   `research\relationships` (ped attitudes and wanted tuning, untested), `research\visuals` (how the overlay draws
   and captures, what ESP is built on, what's next).
 
 ## Credits
 
 - [ViceHook](https://github.com/0x000NULL/vicehook) (MIT): the script hook Kerosene runs on. Its SDK headers ship in
-  `sdk\vicehook` (with its licence and notices). Kerosene's darner support needs the ViceHook build (reports 0.3.0), from the
-  [`darner-support`](https://github.com/ACDevkit/vicehook/tree/darner-support) branch, whose changes are offered
-  upstream as [pull request #3](https://github.com/0x000NULL/vicehook/pull/3).
+  `sdk\vicehook` (with its licence and notices). The zip's `ViceHook.dll` and larp loader are built from the
+  [`larp-support`](https://github.com/ACDevkit/vicehook/tree/larp-support) branch: upstream 0.3.2 (which merged the
+  darner support, [pull request #3](https://github.com/0x000NULL/vicehook/pull/3)) plus larp support and SDL 3 pads,
+  offered upstream as a pull request.
 - ScriptHook VI's GTA VI NativeDB (CC BY 4.0): native names and signatures, through ViceHook's `natives.h`.
 - ViceViewerVI / OpenVI-CE public name list (MIT): model names.
 - vicerpf: archive tool used by the data scripts in `tools/`.

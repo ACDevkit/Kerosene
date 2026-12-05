@@ -1,5 +1,9 @@
 // Kerosene - utilities: strings, hashing, paths, ini files, logging.
 #include "kerosene.h"
+#include <xinput.h>
+
+#include <algorithm>
+#include <cstdlib>
 
 extern HMODULE g_module;  // main.cpp
 
@@ -307,3 +311,46 @@ void Ini::setf(const std::string& k, float v) { set(k, fmt("%.4f", v)); }
 void Ini::seti(const std::string& k, int v) { set(k, fmt("%d", v)); }
 
 }  // namespace util
+
+// ---- pads -------------------------------------------------------------------------------------
+// ViceHook newer than 0.3.2 exports getPadState (XInput and, under larp, SDL 3 pads, merged); older builds don't,
+// so it is looked up, not linked, and XInput is read here instead (all four slots, merged the same way).
+namespace {
+typedef BOOL(WINAPI* GetPadStateFn)(util::Pad*);
+typedef DWORD(WINAPI* XInputGetStateFn)(DWORD, XINPUT_STATE*);
+void mergeStick(SHORT& x, SHORT& y, SHORT nx, SHORT ny) {
+    if (std::abs(int(nx)) + std::abs(int(ny)) > std::abs(int(x)) + std::abs(int(y))) x = nx, y = ny;
+}
+}  // namespace
+
+bool util::padState(Pad* out) {
+    static_assert(sizeof(Pad) == sizeof(XINPUT_GAMEPAD), "Pad has XINPUT_GAMEPAD's layout");
+    static GetPadStateFn hook = nullptr;
+    static XInputGetStateFn xinput = nullptr;
+    static bool tried = false;
+    if (!tried) {
+        tried = true;
+        if (HMODULE vh = GetModuleHandleW(L"ViceHook.dll")) hook = reinterpret_cast<GetPadStateFn>(GetProcAddress(vh, "getPadState"));
+        if (!hook) {
+            HMODULE m = GetModuleHandleW(L"xinput1_4.dll");
+            if (!m) m = LoadLibraryW(L"xinput1_4.dll");
+            if (m) xinput = reinterpret_cast<XInputGetStateFn>(GetProcAddress(m, "XInputGetState"));
+        }
+    }
+    *out = Pad{};
+    if (hook) return hook(out) != FALSE;
+    if (!xinput) return false;
+    bool any = false;
+    for (DWORD i = 0; i < 4; ++i) {
+        XINPUT_STATE s{};
+        if (xinput(i, &s) != ERROR_SUCCESS) continue;
+        any = true;
+        const XINPUT_GAMEPAD& g = s.Gamepad;
+        out->buttons |= g.wButtons;
+        out->leftTrigger = std::max(out->leftTrigger, g.bLeftTrigger);
+        out->rightTrigger = std::max(out->rightTrigger, g.bRightTrigger);
+        mergeStick(out->lx, out->ly, g.sThumbLX, g.sThumbLY);
+        mergeStick(out->rx, out->ry, g.sThumbRX, g.sThumbRY);
+    }
+    return any;
+}

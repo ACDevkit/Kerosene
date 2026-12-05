@@ -7,8 +7,6 @@
 // carries on from there. You stay invincible until you land after switching it off, so a high exit can't kill you.
 #include "kerosene.h"
 
-#include <xinput.h>
-
 namespace noclip {
 namespace {
 bool g_want = false;          // the toggle / hotkey
@@ -27,21 +25,6 @@ Ped g_landPed;
 double g_landUntil = 0;
 const wchar_t* kStateFile = L"state.ini";
 
-typedef DWORD(WINAPI* XInputGetStateFn)(DWORD, XINPUT_STATE*);
-bool padState(XINPUT_STATE* s) {
-    static XInputGetStateFn fn = nullptr;
-    static bool tried = false;
-    if (!tried) {
-        tried = true;
-        HMODULE m = GetModuleHandleW(L"xinput1_4.dll");
-        if (!m) m = LoadLibraryW(L"xinput1_4.dll");
-        if (m) fn = reinterpret_cast<XInputGetStateFn>(GetProcAddress(m, "XInputGetState"));
-    }
-    if (!fn) return false;
-    for (DWORD i = 0; i < 4; ++i)
-        if (fn(i, s) == ERROR_SUCCESS) return true;
-    return false;
-}
 float stick(SHORT v) {
     float f = float(v) / 32767.f;
     return std::fabs(f) < 0.18f ? 0.f : f;
@@ -157,11 +140,11 @@ void fly(double now, float dt) {
         side += (ui::keyDown('D') ? 1.f : 0.f) - (ui::keyDown('A') ? 1.f : 0.f);
         up += ((ui::keyDown(VK_SPACE) || ui::keyDown('E')) ? 1.f : 0.f) - ((ui::keyDown(VK_CONTROL) || ui::keyDown('Q')) ? 1.f : 0.f);
     }
-    XINPUT_STATE xs{};
-    if (padState(&xs)) {
-        fwd += stick(xs.Gamepad.sThumbLY);
-        side += stick(xs.Gamepad.sThumbLX);
-        up += float(xs.Gamepad.bRightTrigger) / 255.f - float(xs.Gamepad.bLeftTrigger) / 255.f;
+    util::Pad pad;
+    if (util::padState(&pad)) {
+        fwd += stick(pad.ly);
+        side += stick(pad.lx);
+        up += float(pad.rightTrigger) / 255.f - float(pad.leftTrigger) / 255.f;
     }
     fwd = std::max(-1.f, std::min(1.f, fwd));
     side = std::max(-1.f, std::min(1.f, side));

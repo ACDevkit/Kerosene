@@ -68,6 +68,11 @@ std::wstring dataDir();                        // <mods>\Kerosene\  (created on 
 std::vector<std::string> readLines(const std::wstring& path);
 bool writeFile(const std::wstring& path, const std::string& text);
 double now();                                  // seconds, high resolution
+// Every pad, merged, in XINPUT_GAMEPAD's layout: buttons (XINPUT_GAMEPAD_* bits), triggers 0..255, sticks with up
+// positive. From ViceHook's getPadState when it has one (XInput pads, and under larp the pads larp reads through
+// SDL, PlayStation pads included), else from XInput. False without a pad.
+struct Pad { WORD buttons; BYTE leftTrigger, rightTrigger; SHORT lx, ly, rx, ry; };
+bool padState(Pad* out);
 
 // key=value file with [no sections]; keeps unknown keys when saving.
 struct Ini {
@@ -214,7 +219,8 @@ struct Settings {
 extern Settings settings;
 
 // Hotkeys, set in Menu Settings > Hotkeys or settings.ini (menu_key, clean_key, ghost_key, noclip_key: a key name such as F6,
-// or auto). Automatic: F7 / F8 / F9 / F11, but F6 / F10 / F9 / F11 under darner, which uses F1-F3, F7 and F8 itself.
+// or auto). Automatic: F7 / F8 / F9 / F11, but F6 / F10 / F9 / F11 under darner, which uses F1-F3, F7 and F8 itself,
+// and F7 / F8 / F6 / F11 under larp, which uses F9 and F10.
 enum class Hotkey : uint8_t { Menu, CleanMode, Ghost, Noclip, Count };
 int hotkey(Hotkey h);                       // the key in effect
 int autoHotkey(Hotkey h);                   // the automatic key on this emulator
@@ -223,7 +229,10 @@ const char* hotkeyIniKey(Hotkey h);         // "menu_key"
 std::string keyName(int vk);                // "F6", "Page Up"; "" for a key that can't be a hotkey
 int keyFromName(const std::string& name);   // keyName's inverse (case ignored; also 0x75); 0 if unknown
 bool reservedKey(int vk, std::string* who); // used by the emulator or ViceHook: who says by what
+enum class Layer : uint8_t { Victory, Darner, Larp };
+Layer layer();                              // the layer the game runs in, by its program's name
 bool underDarner();                         // the game runs in darner (not VIctory)
+const char* layerName();                    // "VIctory", "darner", "larp (CNF)"
 // The next key pressed goes to `done` (0: Esc, cancelled), not to the menu. Runs on the UI fiber.
 void captureKey(std::function<void(int)> done);
 bool capturingKey();

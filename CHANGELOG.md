@@ -5,6 +5,42 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.8.1-alpha (2026-12-05)
+
+Added
+- **Runs under larp (listed as CNF on leaderboards).** larp is another Windows layer for the Xbox Series files. It
+  maps the game the same way VIctory does (as `larp-image-*`), but it has no mods folder, so the zip now has a small
+  loader for it: `larp\bin\xinput1_4.dll`. `larp.exe` loads that DLL at start, and Windows takes the copy in larp's
+  `bin` folder first; it passes every controller call on to Windows' own `xinput1_4.dll` unchanged and loads
+  `ViceHook.dll` from a `mods` folder in larp's folder. Install: the zip's `mods` folder into larp's folder, and
+  `larp\bin\xinput1_4.dll` into larp's `bin` folder (`INSTALL.txt`). Tested in game: the menu, controller,
+  noclip, Ghost Observer, the freecam, spawning and driving work.
+- **Automatic hotkeys for larp.** Kerosene knows larp by its program's name. larp uses F9 (its performance panel)
+  and F10 (its settings menu), so there the automatic keys are F7 menu, F8 clean recording, **F6** Ghost Observer and
+  F11 noclip, and F9 / F10 can't be picked as hotkeys. Menu Settings > Hotkeys > Emulator says "larp (CNF)".
+
+Fixed
+- **PlayStation and other pads that the game sees but XInput doesn't now work in the menu, noclip and the
+  freecam.** Under larp a DualSense drove the game but not Kerosene: larp reads controllers through SDL 3, and
+  ViceHook and Kerosene only read XInput. ViceHook now also reads the layer's SDL 3 gamepads, merges them with any
+  XInput pads (cross is A, circle B), keeps the d-pad, A and B from the game while the menu is open, and gives
+  plugins the merged pad (`getPadState`). Noclip and the freecam read sticks and triggers through it, falling back
+  to XInput under an older ViceHook, and now read all four XInput slots instead of only the first connected one.
+  Under VIctory and darner nothing changes for Xbox pads, DS4Windows or Steam Input.
+
+Changed
+- **ViceHook.dll in the zip is built from the `larp-support` branch** of
+  [ACDevkit/vicehook](https://github.com/ACDevkit/vicehook/tree/larp-support): upstream 0.3.2 (which merged the
+  darner support and finds the game by its PDB name), plus larp support, the SDL 3 pads and two precautions: its
+  overlay now draws in software instead of on the GPU (a hardware target read every repaint back from the GPU, 33 MB
+  a frame at 4K while a menu or the ESP is drawn), and it forgets SDL's gamepads once SDL shuts down on exit. It
+  reports 0.3.2 (the version is the upstream author's to set). Same exports as before plus `getPadState`, so older
+  plugins load unchanged.
+- **Known larp issue (not Kerosene):** larp can stop with "GPU device removed" (exit 0x887A0005) after a while.
+  Its log shows its own GPU work failing, with nothing from ViceHook or Kerosene at that moment. Apply the crash fix
+  posted with larp's download; if larp's F9 panel shows video memory full, lower `stream_budget` in its
+  `options.ini`. Details in `research\larp\NOTES.md`.
+
 ## 0.8.0-alpha (2026-12-05)
 
 Added

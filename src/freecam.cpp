@@ -9,10 +9,8 @@
 // player (ViceMenu's no-clip natives, tested in game) and puts you back where you started on exit.
 // Mouse look: the keyboard is blocked from the game while flying but the mouse isn't, so the gameplay
 // camera keeps turning with the mouse; the freecam follows its rotation changes. Pad sticks and triggers
-// are read from XInput (ViceHook only blocks the d-pad, A and B).
+// are read through util::padState (ViceHook only blocks the d-pad, A and B).
 #include "kerosene.h"
-
-#include <xinput.h>
 
 namespace freecam {
 namespace {
@@ -31,22 +29,6 @@ bool g_haveGpRot = false;
 player::State g_preGhost;
 const wchar_t* kStateFile = L"state.ini";
 
-// ---- XInput (sticks + triggers) ----
-typedef DWORD(WINAPI* XInputGetStateFn)(DWORD, XINPUT_STATE*);
-XInputGetStateFn g_xinput = nullptr;
-bool padState(XINPUT_STATE* s) {
-    static bool tried = false;
-    if (!tried) {
-        tried = true;
-        HMODULE m = GetModuleHandleW(L"xinput1_4.dll");
-        if (!m) m = LoadLibraryW(L"xinput1_4.dll");
-        if (m) g_xinput = reinterpret_cast<XInputGetStateFn>(GetProcAddress(m, "XInputGetState"));
-    }
-    if (!g_xinput) return false;
-    for (DWORD i = 0; i < 4; ++i)
-        if (g_xinput(i, s) == ERROR_SUCCESS) return true;
-    return false;
-}
 float stick(SHORT v) {
     float f = float(v) / 32767.f;
     return std::fabs(f) < 0.18f ? 0.f : f;
@@ -179,11 +161,11 @@ void move(float dt) {
         if (ui::keyDown('Z')) g_fov = std::max(10.f, g_fov - 40.f * dt);
         if (ui::keyDown('X')) g_fov = std::min(120.f, g_fov + 40.f * dt);
     }
-    XINPUT_STATE xs{};
-    if (padState(&xs)) {
-        fwd += stick(xs.Gamepad.sThumbLY);
-        side += stick(xs.Gamepad.sThumbLX);
-        up += float(xs.Gamepad.bRightTrigger) / 255.f - float(xs.Gamepad.bLeftTrigger) / 255.f;
+    util::Pad pad;
+    if (util::padState(&pad)) {
+        fwd += stick(pad.ly);
+        side += stick(pad.lx);
+        up += float(pad.rightTrigger) / 255.f - float(pad.leftTrigger) / 255.f;
     }
     float mult = (ui::keyDown(VK_SHIFT) ? 4.f : 1.f) * (ui::keyDown(VK_MENU) ? 0.25f : 1.f);
     float v = 10.f * g_speed * mult * dt;

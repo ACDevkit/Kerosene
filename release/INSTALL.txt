@@ -1,7 +1,7 @@
 KEROSENE {VERSION}  -  install guide
 ====================================
 
-A story-mode mod menu for GTA VI (Xbox Series 1.0.2.1), for VIctory, foxhound and darner.
+A story-mode mod menu for GTA VI (Xbox Series 1.0.2.1), for VIctory, foxhound, darner and larp (CNF).
 Offline only. It never touches online play.
 
 
@@ -20,7 +20,7 @@ INSTALL (2 minutes)
 
 3. Open the "mods" folder in this zip and copy EVERYTHING in it into that folder:
 
-      ViceHook.dll        the script hook Kerosene runs on (0.3.0, darner-support build)
+      ViceHook.dll        the script hook Kerosene runs on (larp-support build, reports 0.3.2)
       Kerosene.asi        the menu
       Kerosene\           its data folder (keep the name)
 
@@ -30,9 +30,27 @@ INSTALL (2 minutes)
 
       VIctory / foxhound:   F7
       darner:               F6      (darner uses F7 itself)
-      Controller:           RB + d-pad left
+      larp (CNF):           F7
+      Controller:           RB + d-pad left   (PlayStation: R1 + left)
 
    You can change the keys in Menu Settings > Hotkeys.
+
+
+INSTALL UNDER LARP (CNF)
+------------------------
+
+larp has no mods folder of its own, so this zip brings a small loader for it.
+
+1. Close the game.
+2. Copy the "mods" folder from this zip into larp's folder (the one with series-x.cmd and bin),
+   so you get  larp\mods\ViceHook.dll,  larp\mods\Kerosene.asi  and  larp\mods\Kerosene\
+3. Copy  larp\bin\xinput1_4.dll  from this zip into larp's "bin" folder, beside larp.exe.
+4. Start the game with series-x.cmd as usual and press F7.
+
+The loader passes every controller call on to Windows' own xinput1_4.dll and loads
+mods\ViceHook.dll; it writes one line to mods\ViceHookLoader.log. Under larp, Ghost Observer is
+F6 (larp uses F9 and F10). If larp stops with "GPU device removed", that is larp's own graphics:
+apply the crash fix posted with larp's download.
 
 
 CONTROLS
@@ -40,9 +58,9 @@ CONTROLS
 
    Move               Up / Down
    Change a value     Left / Right   (also pages through long lists)
-   Select             Enter          (controller: A)
-   Back               Backspace      (controller: B)
-   Ghost Observer     F9
+   Select             Enter          (controller: A / cross)
+   Back               Backspace      (controller: B / circle)
+   Ghost Observer     F9  (F6 under larp)
    Clean recording    F8  (F10 under darner): hides everything Kerosene draws, for OBS
 
 
@@ -57,7 +75,7 @@ UNINSTALL
 ---------
 
 Delete Kerosene.asi and the Kerosene folder from your mods folder. Leave ViceHook.dll if
-other mods use it.
+other mods use it. Under larp: delete bin\xinput1_4.dll and the mods folder.
 
 
 IF THE MENU DOESN'T OPEN
@@ -66,6 +84,8 @@ IF THE MENU DOESN'T OPEN
 - No "Kerosene ... ready" message: ViceHook.dll and Kerosene.asi must be in the SAME mods
   folder, and the Kerosene folder must sit next to them.
 - Under darner, use the ViceHook.dll from this zip. Older ViceHook builds can't find the game there.
+- Under larp: is xinput1_4.dll in larp's bin folder, and ViceHook.dll in larp\mods (not in bin)?
+  mods\ViceHookLoader.log says whether the loader ran.
 - The message says "untested game build": Kerosene is made for Xbox Series 1.0.2.1. Other
   builds may not work.
 - Still stuck? ViceHook.log in the mods folder shows what happened. Include it when you report
