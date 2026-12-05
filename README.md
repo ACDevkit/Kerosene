@@ -9,7 +9,7 @@ A story-mode menu for **GTA VI** (Xbox Series build **1.0.2.1**) running under *
 
 ## Install
 
-1. Download `Kerosene-<version>.zip` from [Releases](https://github.com/ACDevkit/Kerosene/releases/latest)
+1. Download `Kerosene-<version>-victory-darner.zip` from [Releases](https://github.com/ACDevkit/Kerosene/releases/latest)
    (under larp / CNF: `Kerosene-<version>-larp.zip`, see below).
 2. Open your emulator's mods folder (paste the path into Explorer's address bar):
    - VIctory or foxhound: `%LOCALAPPDATA%\victory\mods`
@@ -40,8 +40,8 @@ one line to `mods\ViceHookLoader.log`. To remove Kerosene from larp, delete `bin
 2. Double-click `build.bat`. It finds the compiler, builds against the ViceHook SDK in `sdk\vicehook`, and writes
    `build\Kerosene.asi`.
 
-`release.bat` does the same, then makes the two install zips in `dist\` (`Kerosene-<version>.zip`, and
-`Kerosene-<version>-larp.zip` laid out for larp) (it expects the `ViceHook.dll` to ship at
+`release.bat` does the same, then makes the two install zips in `dist\` (`Kerosene-<version>-victory-darner.zip`, and
+`Kerosene-<version>-larp.zip` laid out for larp; it prints their SHA-256, which GitHub also lists beside each file) (it expects the `ViceHook.dll` to ship at
 `build\ViceHook.dll`, or `VICEHOOK_DLL`, and ViceHook's larp loader at `build\xinput1_4.dll`, or `VICEHOOK_LOADER`). To build against another ViceHook SDK, set `VICEHOOK_SDK` to the folder
 with `inc\natives.h`. The version lives in `src\version.h`: bump it and add a `CHANGELOG.md` entry for every build
 you hand out.
