@@ -434,6 +434,7 @@ const char* const kHotkeyLabels[] = {"Open / Close Menu", "Clean Recording Mode"
 const char* const kHotkeyIni[] = {"menu_key", "clean_key", "ghost_key", "noclip_key"};
 const int kAutoVictory[] = {VK_F7, VK_F8, VK_F9, VK_F11};
 const int kAutoDarner[] = {VK_F6, VK_F10, VK_F9, VK_F11};
+const int kAutoLarp[] = {VK_F7, VK_F8, VK_F6, VK_F11};  // larp uses F9 (performance panel) and F10 (settings)
 
 std::function<void(int)> g_captureDone;
 bool g_capturing = false;
@@ -442,16 +443,26 @@ double g_captureSince = 0;
 int g_swallowUp = 0;        // the captured key: its release is not a press for the menu
 }  // namespace
 
-bool underDarner() {
+// The layer, by the name of the program the game runs in: darner*.exe, larp.exe (listed as CNF), else VIctory.
+Layer layer() {
     static int cached = -1;
     if (cached < 0) {
         wchar_t path[MAX_PATH] = {};
         GetModuleFileNameW(nullptr, path, MAX_PATH);
         const wchar_t* name = wcsrchr(path, L'\\');
         name = name ? name + 1 : path;
-        cached = _wcsnicmp(name, L"darner", 6) == 0 ? 1 : 0;
+        cached = int(_wcsnicmp(name, L"darner", 6) == 0 ? Layer::Darner
+                     : _wcsnicmp(name, L"larp", 4) == 0 ? Layer::Larp : Layer::Victory);
     }
-    return cached == 1;
+    return Layer(cached);
+}
+bool underDarner() { return layer() == Layer::Darner; }
+const char* layerName() {
+    switch (layer()) {
+        case Layer::Darner: return "darner";
+        case Layer::Larp: return "larp (CNF)";
+        default: return "VIctory";
+    }
 }
 std::string keyName(int vk) {
     for (const KeyName& k : kKeyNames) if (k.vk == vk) return k.name;
@@ -472,9 +483,16 @@ bool reservedKey(int vk, std::string* who) {
                       : vk == VK_F3 ? "darner's stats panel" : vk == VK_F7 ? "darner's hard GPU flush" : "darner's soft GPU flush";
         return true;
     }
+    if (layer() == Layer::Larp && (vk == VK_F9 || vk == VK_F10)) {
+        if (who) *who = vk == VK_F9 ? "larp's performance panel" : "larp's settings menu";
+        return true;
+    }
     return false;
 }
-int autoHotkey(Hotkey h) { return (underDarner() ? kAutoDarner : kAutoVictory)[int(h)]; }
+int autoHotkey(Hotkey h) {
+    const Layer l = layer();
+    return (l == Layer::Darner ? kAutoDarner : l == Layer::Larp ? kAutoLarp : kAutoVictory)[int(h)];
+}
 int hotkey(Hotkey h) {
     const int k = settings.keys[int(h)];
     return k && !keyName(k).empty() ? k : autoHotkey(h);

@@ -3,9 +3,10 @@ rem Kerosene - make the ready-to-install release zip: dist\Kerosene-<version>.zi
 rem
 rem   Double-click this file.
 rem
-rem It builds Kerosene.asi (build.bat), then packs it with ViceHook.dll, the data folder, the
-rem install guide and the licences. ViceHook.dll is not built here: put the one you ship at
-rem build\ViceHook.dll, or set VICEHOOK_DLL to its path.
+rem It builds Kerosene.asi (build.bat), then packs it with ViceHook.dll, ViceHook's larp loader
+rem (larp\bin\xinput1_4.dll), the data folder, the install guide and the licences. ViceHook is not
+rem built here: put the files you ship at build\ViceHook.dll and build\xinput1_4.dll, or set
+rem VICEHOOK_DLL and VICEHOOK_LOADER to their paths.
 setlocal EnableExtensions
 cd /d "%~dp0"
 echo %CMDCMDLINE% | findstr /I /C:"/c " >nul && set "PAUSE_AT_END=1"
@@ -28,15 +29,22 @@ if not exist "%VICEHOOK_DLL%" (
   echo Put the ViceHook.dll to ship at build\ViceHook.dll, or set VICEHOOK_DLL.
   goto fail
 )
+if "%VICEHOOK_LOADER%"=="" set "VICEHOOK_LOADER=%~dp0build\xinput1_4.dll"
+if not exist "%VICEHOOK_LOADER%" (
+  echo ViceHook's larp loader not found at %VICEHOOK_LOADER%
+  echo Build ViceHook's ViceHookLoader target and put xinput1_4.dll at build\xinput1_4.dll, or set VICEHOOK_LOADER.
+  goto fail
+)
 
 rem ---- 3. Lay out the package -----------------------------------------------------------------
 set "NAME=Kerosene-%VER%"
 set "STAGE=%~dp0dist\%NAME%"
 if exist "%STAGE%" rmdir /s /q "%STAGE%"
 if exist "dist\%NAME%.zip" del /q "dist\%NAME%.zip"
-mkdir "%STAGE%\mods\Kerosene" "%STAGE%\licenses" || goto fail
+mkdir "%STAGE%\mods\Kerosene" "%STAGE%\licenses" "%STAGE%\larp\bin" || goto fail
 copy /y build\Kerosene.asi "%STAGE%\mods\" >nul || goto fail
 copy /y "%VICEHOOK_DLL%" "%STAGE%\mods\ViceHook.dll" >nul || goto fail
+copy /y "%VICEHOOK_LOADER%" "%STAGE%\larp\bin\xinput1_4.dll" >nul || goto fail
 xcopy /e /i /q /y data "%STAGE%\mods\Kerosene" >nul || goto fail
 copy /y release\INSTALL.txt "%STAGE%\INSTALL.txt" >nul || goto fail
 copy /y CHANGELOG.md "%STAGE%\CHANGELOG.md" >nul || goto fail
@@ -49,7 +57,7 @@ powershell -NoProfile -Command "$p='%STAGE%\INSTALL.txt'; (Get-Content -Raw $p).
 
 rem ---- 4. Zip -----------------------------------------------------------------------------------
 rem Windows 10 and 11 ship tar.exe, which writes a standard zip.
-tar -a -c -f "%~dp0dist\%NAME%.zip" -C "%STAGE%" INSTALL.txt CHANGELOG.md mods licenses || goto fail
+tar -a -c -f "%~dp0dist\%NAME%.zip" -C "%STAGE%" INSTALL.txt CHANGELOG.md mods larp licenses || goto fail
 powershell -NoProfile -Command "(Get-FileHash -Algorithm SHA256 '%~dp0dist\%NAME%.zip').Hash.ToLower() + '  %NAME%.zip' | Set-Content -NoNewline '%~dp0dist\%NAME%.zip.sha256'"
 
 echo.

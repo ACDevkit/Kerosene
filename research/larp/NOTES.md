@@ -1,0 +1,82 @@
+# larp (listed as CNF): running ViceHook and Kerosene under it
+
+larp is a Windows layer for the Xbox Series files of GTA VI (a Rust program, `bin\larp.exe`, started by
+`series-x.cmd` / `series-s.cmd`; the game folder in `game-dir.txt`, settings in `options.ini`). On leaderboards it
+is listed as **CNF** (its author's handle). Looked at 2026-12-05 with the build packed that day (`BUILD.txt`:
+commit 57b0877).
+
+## How it runs the game (from its package, log and cached images)
+
+- Like VIctory, it patches the title and loads it through the Windows loader (`LoadLibraryExW`) as
+  `cache\images\larp-image-<hash>.dll`; the game is `larp-image-b99f876b74d4a77f.dll` (120 MB file, 176 MB
+  mapped). Its other images (the title's DLLs: Bink, the BVH builder, libHttpClient, FidelityFX) are small.
+- The game image keeps everything ViceHook uses (checked offline on the cached file):
+  - PE32+, build stamp 1794606036 (Xbox Series 1.0.2.1);
+  - the CodeView record names `game_scarlett_master.pdb`, so ViceHook 0.3.2's PDB-name check finds it;
+  - the native handler scan finds 6,820 natives (the same as under VIctory), `PLAYER_PED_ID` at +0x4504480 with
+    its prologue unpatched (ViceHook's tick hook goes there);
+  - the game's TLS reads still go through `gs:[0x58]` (about 53,000 sites); larp patches the TLS index
+    ("static TLS: redirected"), which ViceHook's TLS-slot search already handles.
+- The title's threads are normal Windows threads of `larp.exe` (it pins them to the better cores).
+- Controllers are read through SDL3 (`bin\SDL3.dll`), not XInput: DualSense, DualShock 4 and Xbox pads.
+- It uses F9 (performance panel), F10 (its settings menu) and Alt+Enter.
+
+## What was missing: a way in
+
+larp loads no mods folder and documents no plugin hook. `larp.exe` imports `xinput1_4.dll` (not a KnownDLL), so
+Windows looks in `bin\` first. ViceHook's `larp-support` branch adds `loader/xinput1_4.cpp`: built as
+`xinput1_4.dll` and put in `bin\`, it hands every XInput export (names, and the unnamed ordinals 100-104 and 108
+SDL asks for) to the system's DLL, and loads `<larp>\mods\ViceHook.dll`, which then loads the `.asi` plugins beside
+it as usual. It writes `mods\ViceHookLoader.log`. Without `mods\ViceHook.dll` it only passes XInput through.
+
+The loader was built with MinGW to check its export table (names and ordinals match the system DLL). It could
+not be run here (Wine does not start in this sandbox).
+
+## Kerosene
+
+- Knows larp by its program's name (`larp*.exe`): automatic hotkeys F7 / F8 / **F6** / F11 (Ghost Observer moves
+  off F9), and F9 / F10 are reserved as larp's. Menu Settings > Hotkeys > Emulator says "larp (CNF)".
+- Its data folder is `mods\Kerosene` next to `Kerosene.asi`, as everywhere.
+
+## First run in game (2026-12-05)
+
+- Works: the loader loads ViceHook; ViceHook finds `larp-image-b99f876b74d4a77f.dll`, binds 6,820 natives, hooks
+  the tick on PLAYER_PED_ID and loads Kerosene; the overlay draws on larp's window; the menu (keyboard), noclip
+  (keyboard), Ghost Observer / freecam and vehicle spawning work. The game's TLS slot under larp is 14.
+- Broken: no controller in Kerosene. larp saw only a DualSense (DS4Windows closed), through SDL; XInput saw
+  nothing, so the menu's d-pad and noclip's sticks did nothing.
+- Fix (ViceHook `larp-support`, commit "Pads: read the layer's SDL 3 gamepads too"): when SDL3.dll is loaded in
+  the process, ViceHook opens the gamepads SDL sees (larp imports SDL_OpenGamepad, SDL_GetGamepadButton,
+  SDL_GetGamepadAxis, SDL_UpdateGamepads, ...: polled, not events) and merges them with XInput pads; it hooks
+  SDL_GetGamepadButton so the menu's d-pad, A and B don't also reach the game. Kerosene's noclip and freecam read
+  sticks and triggers through ViceHook's new `getPadState` (looked up, so older ViceHook builds still load).
+
+- Second run: crashed at once when ViceHook hooked SDL_GetGamepadButton (larp: "execute 0x0" from
+  ViceHook.dll's detour, called by larp's input thread). The hook helper stored the original only after enabling
+  the hook, so larp's thread, which polls that function all the time, called through a null original in between.
+  Fixed: the original is stored before the hook goes live (other ViceHook hooks already did it that way).
+
+- Third run: menu, pad, noclip, freecam, spawning and driving worked for a few minutes, then larp stopped with
+  exit 0x887A0005 (DXGI_ERROR_DEVICE_REMOVED). larp's log: "host GPU device removed" in its own submission of 32
+  command lists, no breadcrumbs (DRED unsupported); ViceHook's log has nothing at that moment (last line: Max
+  Performance, 20 s before). This is larp's GPU path (its known "CNF keeps crashing on some PCs"; a manual fix is
+  posted with its download), not a fault in ViceHook or Kerosene: neither touches larp's D3D12 device. Two
+  precautions anyway: ViceHook's overlay now renders in software (a hardware Direct2D target read every repaint
+  back from the GPU, 33 MB a frame at 4K), and its SDL gamepads are forgotten once SDL shuts down.
+
+## Status in 0.8.1
+
+Shipped in Kerosene 0.8.1-alpha (ViceHook from `larp-support`). Tested in game under larp: the loader, ViceHook,
+Kerosene, the menu with a DualSense (larp reads it through SDL; DS4Windows closed), noclip and the freecam with the
+sticks and triggers, Ghost Observer, spawning and driving. Not tested yet: Alt+Enter full screen with the overlay,
+the model changer, Xbox pads under larp (they should work through both XInput and SDL).
+
+Ideas for later: read the game's TLS slot from its loader entry (`LDR_DATA_TABLE_ENTRY.TlsIndex`, x64 +0x6E), as
+ViceHook's author suggested on pull request #3, instead of searching for it; ask larp's author for a plugin folder,
+which would make the xinput1_4.dll loader unnecessary.
+
+## Test install
+
+`C:\Projects\vicehook-darner\larp_test.cmd` (local, not committed) builds ViceHook + the loader from the `larp-support`
+branch and Kerosene, and installs them into larp: `bin\xinput1_4.dll`, `mods\ViceHook.dll`, `mods\Kerosene.asi`,
+`mods\Kerosene\`. Undo: delete `bin\xinput1_4.dll` and `mods\`.
