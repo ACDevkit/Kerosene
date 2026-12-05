@@ -9,7 +9,8 @@ A story-mode menu for **GTA VI** (Xbox Series build **1.0.2.1**) running under *
 
 ## Install
 
-1. Download `Kerosene-<version>.zip` from [Releases](https://github.com/ACDevkit/Kerosene/releases/latest).
+1. Download `Kerosene-<version>.zip` from [Releases](https://github.com/ACDevkit/Kerosene/releases/latest)
+   (under larp / CNF: `Kerosene-<version>-larp.zip`, see below).
 2. Open your emulator's mods folder (paste the path into Explorer's address bar):
    - VIctory or foxhound: `%LOCALAPPDATA%\victory\mods`
    - darner: `%LOCALAPPDATA%\darner\mods`
@@ -20,17 +21,17 @@ A story-mode menu for **GTA VI** (Xbox Series build **1.0.2.1**) running under *
 4. Start the game. A notification says "Kerosene ... ready" and names the menu key: **F7** under VIctory,
    **F6** under darner (darner uses F7 itself), **F7** under larp. Change keys in Menu Settings > Hotkeys. Themes: Menu Settings > Accent Color (see `themes\README.txt`).
 
-**larp (CNF)** has no mods folder of its own, so the zip brings a small loader for it:
+**larp (CNF)** has no mods folder of its own, so it has its own download, `Kerosene-<version>-larp.zip`, laid out
+like larp's folder:
 
-1. Copy the zip's whole `mods` folder into larp's folder (the one with `series-x.cmd` and `bin`), so you get
-   `larp\mods\ViceHook.dll`, `larp\mods\Kerosene.asi` and `larp\mods\Kerosene\`.
-2. Copy the zip's `larp\bin\xinput1_4.dll` into larp's `bin` folder, beside `larp.exe`.
-3. Start the game with `series-x.cmd` as usual and press **F7**.
+1. Copy the zip's `bin` and `mods` folders into larp's folder (the one with `series-x.cmd`), so you get
+   `larp\bin\xinput1_4.dll` (a small loader) and `larp\mods\ViceHook.dll`, `Kerosene.asi` and `Kerosene\`.
+2. Start the game with `series-x.cmd` as usual and press **F7**.
 
 The loader passes every controller call on to Windows' own `xinput1_4.dll` and loads `mods\ViceHook.dll`; it writes
 one line to `mods\ViceHookLoader.log`. To remove Kerosene from larp, delete `bin\xinput1_4.dll` and the `mods` folder.
 
-`INSTALL.txt` in the zip has the same steps, plus updating, uninstalling and what to check if the menu doesn't open.
+`INSTALL.txt` in each zip has the same steps, plus updating, uninstalling and what to check if the menu doesn't open.
 
 ## Building from source
 
@@ -39,7 +40,8 @@ one line to `mods\ViceHookLoader.log`. To remove Kerosene from larp, delete `bin
 2. Double-click `build.bat`. It finds the compiler, builds against the ViceHook SDK in `sdk\vicehook`, and writes
    `build\Kerosene.asi`.
 
-`release.bat` does the same, then makes the install zip in `dist\` (it expects the `ViceHook.dll` to ship at
+`release.bat` does the same, then makes the two install zips in `dist\` (`Kerosene-<version>.zip`, and
+`Kerosene-<version>-larp.zip` laid out for larp) (it expects the `ViceHook.dll` to ship at
 `build\ViceHook.dll`, or `VICEHOOK_DLL`, and ViceHook's larp loader at `build\xinput1_4.dll`, or `VICEHOOK_LOADER`). To build against another ViceHook SDK, set `VICEHOOK_SDK` to the folder
 with `inc\natives.h`. The version lives in `src\version.h`: bump it and add a `CHANGELOG.md` entry for every build
 you hand out.

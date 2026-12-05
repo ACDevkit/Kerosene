@@ -1,12 +1,15 @@
 @echo off
-rem Kerosene - make the ready-to-install release zip: dist\Kerosene-<version>.zip
+rem Kerosene - make the ready-to-install release zips: dist\Kerosene-<version>.zip and dist\Kerosene-<version>-larp.zip
 rem
 rem   Double-click this file.
 rem
-rem It builds Kerosene.asi (build.bat), then packs it with ViceHook.dll, ViceHook's larp loader
-rem (larp\bin\xinput1_4.dll), the data folder, the install guide and the licences. ViceHook is not
-rem built here: put the files you ship at build\ViceHook.dll and build\xinput1_4.dll, or set
-rem VICEHOOK_DLL and VICEHOOK_LOADER to their paths.
+rem It builds Kerosene.asi (build.bat), then makes two zips of the same build, same version:
+rem   dist\Kerosene-<version>.zip        VIctory, foxhound, darner: mods\ (ViceHook.dll, Kerosene.asi, Kerosene\)
+rem   dist\Kerosene-<version>-larp.zip   larp (CNF), laid out like larp's own folder: bin\xinput1_4.dll
+rem                                     (ViceHook's loader for larp) and the same mods\
+rem each with its install guide, the changelog, the licences and a .sha256. ViceHook is not built here:
+rem put the files you ship at build\ViceHook.dll and build\xinput1_4.dll, or set VICEHOOK_DLL and
+rem VICEHOOK_LOADER to their paths.
 setlocal EnableExtensions
 cd /d "%~dp0"
 echo %CMDCMDLINE% | findstr /I /C:"/c " >nul && set "PAUSE_AT_END=1"
@@ -36,32 +39,43 @@ if not exist "%VICEHOOK_LOADER%" (
   goto fail
 )
 
-rem ---- 3. Lay out the package -----------------------------------------------------------------
+rem ---- 3. Lay out the packages ----------------------------------------------------------------
 set "NAME=Kerosene-%VER%"
+set "LNAME=Kerosene-%VER%-larp"
 set "STAGE=%~dp0dist\%NAME%"
-if exist "%STAGE%" rmdir /s /q "%STAGE%"
-if exist "dist\%NAME%.zip" del /q "dist\%NAME%.zip"
-mkdir "%STAGE%\mods\Kerosene" "%STAGE%\licenses" "%STAGE%\larp\bin" || goto fail
+set "LSTAGE=%~dp0dist\%LNAME%"
+for %%D in ("%STAGE%" "%LSTAGE%") do if exist "%%~D" rmdir /s /q "%%~D"
+for %%Z in ("dist\%NAME%.zip" "dist\%NAME%.zip.sha256" "dist\%LNAME%.zip" "dist\%LNAME%.zip.sha256") do if exist "%%~Z" del /q "%%~Z"
+mkdir "%STAGE%\mods\Kerosene" "%STAGE%\licenses" || goto fail
 copy /y build\Kerosene.asi "%STAGE%\mods\" >nul || goto fail
 copy /y "%VICEHOOK_DLL%" "%STAGE%\mods\ViceHook.dll" >nul || goto fail
-copy /y "%VICEHOOK_LOADER%" "%STAGE%\larp\bin\xinput1_4.dll" >nul || goto fail
 xcopy /e /i /q /y data "%STAGE%\mods\Kerosene" >nul || goto fail
-copy /y release\INSTALL.txt "%STAGE%\INSTALL.txt" >nul || goto fail
 copy /y CHANGELOG.md "%STAGE%\CHANGELOG.md" >nul || goto fail
 copy /y LICENSE "%STAGE%\licenses\Kerosene-LICENSE.txt" >nul || goto fail
 copy /y sdk\vicehook\LICENSE "%STAGE%\licenses\ViceHook-LICENSE.txt" >nul || goto fail
 copy /y sdk\vicehook\NOTICE.md "%STAGE%\licenses\ViceHook-NOTICE.md" >nul || goto fail
 copy /y release\THIRD-PARTY.txt "%STAGE%\licenses\THIRD-PARTY.txt" >nul || goto fail
-rem The version goes into the install guide's first line.
-powershell -NoProfile -Command "$p='%STAGE%\INSTALL.txt'; (Get-Content -Raw $p).Replace('{VERSION}','%VER%') | Set-Content -NoNewline $p" || goto fail
+rem The larp package: the same mods, changelog and licences, plus bin\xinput1_4.dll.
+xcopy /e /i /q /y "%STAGE%" "%LSTAGE%" >nul || goto fail
+mkdir "%LSTAGE%\bin" || goto fail
+copy /y "%VICEHOOK_LOADER%" "%LSTAGE%\bin\xinput1_4.dll" >nul || goto fail
+copy /y release\INSTALL.txt "%STAGE%\INSTALL.txt" >nul || goto fail
+copy /y release\INSTALL-larp.txt "%LSTAGE%\INSTALL.txt" >nul || goto fail
+rem The version goes into the install guides' first line.
+for %%P in ("%STAGE%\INSTALL.txt" "%LSTAGE%\INSTALL.txt") do (
+  powershell -NoProfile -Command "$p='%%~P'; (Get-Content -Raw $p).Replace('{VERSION}','%VER%') | Set-Content -NoNewline $p" || goto fail
+)
 
 rem ---- 4. Zip -----------------------------------------------------------------------------------
 rem Windows 10 and 11 ship tar.exe, which writes a standard zip.
-tar -a -c -f "%~dp0dist\%NAME%.zip" -C "%STAGE%" INSTALL.txt CHANGELOG.md mods larp licenses || goto fail
-powershell -NoProfile -Command "(Get-FileHash -Algorithm SHA256 '%~dp0dist\%NAME%.zip').Hash.ToLower() + '  %NAME%.zip' | Set-Content -NoNewline '%~dp0dist\%NAME%.zip.sha256'"
+tar -a -c -f "%~dp0dist\%NAME%.zip" -C "%STAGE%" INSTALL.txt CHANGELOG.md mods licenses || goto fail
+tar -a -c -f "%~dp0dist\%LNAME%.zip" -C "%LSTAGE%" INSTALL.txt CHANGELOG.md bin mods licenses || goto fail
+for %%N in ("%NAME%" "%LNAME%") do (
+  powershell -NoProfile -Command "(Get-FileHash -Algorithm SHA256 '%~dp0dist\%%~N.zip').Hash.ToLower() + '  %%~N.zip' | Set-Content -NoNewline '%~dp0dist\%%~N.zip.sha256'" || goto fail
+)
 
 echo.
-echo Made dist\%NAME%.zip
+echo Made dist\%NAME%.zip and dist\%LNAME%.zip
 goto done
 
 :fail
