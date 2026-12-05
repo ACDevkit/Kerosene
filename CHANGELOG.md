@@ -17,6 +17,10 @@ Added
   The other download is now named for who it's for, `Kerosene-0.8.1-alpha-victory-darner.zip` (VIctory, foxhound,
   darner; contents as before). Tested in game: the menu,
   controller, noclip, Ghost Observer, the freecam, spawning and driving work.
+- **Also works on GIMZZY's larp build** (a fork of larp with its own fixes, mouse-and-keyboard play and a `play.cmd`
+  menu), with the same larp zip and nothing changed: it still runs `bin\larp.exe`, imports `xinput1_4.dll` and maps
+  the game as `larp-image-*`. Tested after release: menu, controller and keyboard. Copy only the zip's `bin` and
+  `mods`; another larp's `bin` copied over it replaces GIMZZY's own `larp.exe` and scripts.
 - **Automatic hotkeys for larp.** Kerosene knows larp by its program's name. larp uses F9 (its performance panel)
   and F10 (its settings menu), so there the automatic keys are F7 menu, F8 clean recording, **F6** Ghost Observer and
   F11 noclip, and F9 / F10 can't be picked as hotkeys. Menu Settings > Hotkeys > Emulator says "larp (CNF)".
@@ -42,8 +46,9 @@ Changed
   `release\INSTALL-larp.txt`). No `.sha256` files any more: it prints each zip's SHA-256, and GitHub lists it beside
   every release file.
 - **Known larp issue (not Kerosene):** larp can stop with "GPU device removed" (exit 0x887A0005) after a while.
-  Its log shows its own GPU work failing, with nothing from ViceHook or Kerosene at that moment. Apply the crash fix
-  posted with larp's download; if larp's F9 panel shows video memory full, lower `stream_budget` in its
+  Its log shows its own GPU work failing, with nothing from ViceHook or Kerosene at that moment. The fix is the
+  NVIDIA driver setting 0x001abc0f (GIMZZY's `play.cmd` offers to set it; for plain larp, the CNF announcement has the
+  NVIDIA Profile Inspector steps); if larp's F9 panel shows video memory full, lower `stream_budget` in its
   `options.ini`. Details in `research\larp\NOTES.md`.
 
 ## 0.8.0-alpha (2026-12-05)

@@ -3,14 +3,14 @@
 <img width="2560" height="1369" alt="darner v2026 12 02 03-test_5KqHjylS3Q" src="https://github.com/user-attachments/assets/9ac82f37-cba7-4ec7-a855-ece45b9c6f97" />
 
 A story-mode menu for **GTA VI** (Xbox Series build **1.0.2.1**) running under **VIctory**, **foxhound**,
-**darner** or **larp** (listed as CNF), built on the **ViceHook** SDK. Offline only.
+**darner** or **larp** (listed as CNF, including forks of it such as GIMZZY's build), built on the **ViceHook** SDK. Offline only.
 
 **[Download the latest release](https://github.com/ACDevkit/Kerosene/releases/latest)** · [kerosene.gg](https://kerosene.gg)
 
 ## Install
 
 1. Download `Kerosene-<version>-victory-darner.zip` from [Releases](https://github.com/ACDevkit/Kerosene/releases/latest)
-   (under larp / CNF: `Kerosene-<version>-larp.zip`, see below).
+   (under larp / CNF or GIMZZY's build: `Kerosene-<version>-larp.zip`, see below).
 2. Open your emulator's mods folder (paste the path into Explorer's address bar):
    - VIctory or foxhound: `%LOCALAPPDATA%\victory\mods`
    - darner: `%LOCALAPPDATA%\darner\mods`
@@ -19,14 +19,19 @@ A story-mode menu for **GTA VI** (Xbox Series build **1.0.2.1**) running under *
    - `Kerosene.asi`
    - the folder `Kerosene` (`banner.png`, the `.txt` lists, `pricedown\`, `xmas\` and `themes\`)
 4. Start the game. A notification says "Kerosene ... ready" and names the menu key: **F7** under VIctory,
-   **F6** under darner (darner uses F7 itself), **F7** under larp. Change keys in Menu Settings > Hotkeys. Themes: Menu Settings > Accent Color (see `themes\README.txt`).
+   **F6** under darner (darner uses F7 itself), **F7** under larp and GIMZZY's build. Change keys in Menu Settings > Hotkeys. Themes: Menu Settings > Accent Color (see `themes\README.txt`).
 
 **larp (CNF)** has no mods folder of its own, so it has its own download, `Kerosene-<version>-larp.zip`, laid out
-like larp's folder:
+like larp's folder. The same zip works on **GIMZZY's larp build** (a fork of larp, tested: menu, controller and
+keyboard):
 
-1. Copy the zip's `bin` and `mods` folders into larp's folder (the one with `series-x.cmd`), so you get
+1. Copy the zip's `bin` and `mods` folders into larp's folder (the one with `series-x.cmd`, or `play.cmd` in GIMZZY's
+   build), so you get
    `larp\bin\xinput1_4.dll` (a small loader) and `larp\mods\ViceHook.dll`, `Kerosene.asi` and `Kerosene\`.
-2. Start the game with `series-x.cmd` as usual and press **F7**.
+2. Start the game as usual (`series-x.cmd`, or `play.cmd` in GIMZZY's build) and press **F7**.
+
+Copy only the zip's files into it: copying another larp's `bin` over GIMZZY's build replaces its own `larp.exe` and
+scripts (its `play.cmd` then stops with "not an option: recording_threads").
 
 The loader passes every controller call on to Windows' own `xinput1_4.dll` and loads `mods\ViceHook.dll`; it writes
 one line to `mods\ViceHookLoader.log`. To remove Kerosene from larp, delete `bin\xinput1_4.dll` and the `mods` folder.
@@ -60,8 +65,8 @@ marked **N/A**, and say what to use instead.
 - Wardrobe: pieces change in the game's wardrobe and outfits save, but the on-screen look doesn't always update.
 - Unlimited / set cash: the balance can be read (Player > Cash, read only) but not written from a plugin; shop
   purchases go through transaction natives nobody has documented. See `research\cash\NOTES.md`.
-- larp only: larp itself can stop with "GPU device removed" after a while (its own GPU work fails; apply the crash
-  fix posted with larp's download). See `research\larp\NOTES.md`.
+- larp only: larp itself can stop with "GPU device removed" after a while (its own GPU work fails). The fix is
+  the NVIDIA driver setting 0x001abc0f (GIMZZY's play.cmd offers to set it; for plain larp the CNF announcement has the NVIDIA Profile Inspector steps). See `research\larp\NOTES.md`.
 - Revealing the map (World > Reveal Map): the fog reveal native needs a fog-map hash and none tried works; the game
   clears the fog itself, so its scripts don't show the hash. See `research\map\NOTES.md`.
 - Ped relationship groups (who likes or hates you) and wanted-level tuning: not in the menu yet. Their natives
@@ -76,7 +81,7 @@ marked **N/A**, and say what to use instead.
 | Change value / page long lists | Left / Right (Num 4 / 6) | d-pad left / right |
 | Select | Enter (Num 5) | A (cross) |
 | Back | Backspace (Num 0) | B (circle) |
-| Ghost Observer on / off | F9 (F6 under larp)* | |
+| Ghost Observer on / off | F9 (F6 under larp and GIMZZY's build)* | |
 | Noclip on / off | F11* | |
 | Clean recording mode | F8 (F10 under darner)* | |
 | Noclip | WASD (where the camera looks), Space/E up, Ctrl/Q down, Shift fast, Alt slow | left stick, triggers |
@@ -84,7 +89,7 @@ marked **N/A**, and say what to use instead.
 
 \* Hotkeys can be changed in Menu Settings > Hotkeys (press a row, then the new key) or in `Kerosene\settings.ini`
 (`menu_key`, `clean_key`, `ghost_key`, `noclip_key`: F1-F12, Home, End, Page Up, Page Down, Delete, Num * / - +, Scroll Lock,
-Pause, or `auto`). darner uses F1-F3, F7 and F8 for its own menus, larp F9 and F10; ViceHook uses ` and Insert.
+Pause, or `auto`). darner uses F1-F3, F7 and F8 for its own menus, larp F9 and F10 (GIMZZY's build also F2); ViceHook uses ` and Insert.
 Pads: Xbox pads (and anything DS4Windows or Steam shows as one) under every layer; under larp also every pad larp
 reads itself, PlayStation pads included.
 
