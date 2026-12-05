@@ -185,6 +185,11 @@ bool keyPressed(int vk);  // went down this frame
 
 void tick(double now, float dt);  // input, navigation, menu drawing
 bool hidden();                    // clean recording mode: draw nothing
+// Hide From Capture: ask Windows to leave ViceHook's overlay window (the menu, HUDs and visuals) out of screen
+// capture (OBS display capture, screenshots, screen sharing) while you still see it. Windows 10 2004 or later.
+// Re-applied every 2 s, as ViceHook can recreate the window.
+void hideFromCapture(bool on);
+int captureState();               // 1: hidden from capture, 0: off (or no overlay yet), -1: Windows refused (logged)
 
 // Drawing helpers for HUD elements (fade-free, pixel-snapped).
 float PX(float px);
@@ -204,13 +209,13 @@ struct Settings {
     bool cleanMode = false;     // clean recording: hide all Kerosene drawing and notifications
     bool showHints = true;      // footer key hints
     bool pricedown = true;      // page titles in Pricedown (Kerosene\pricedown letter images)
-    int keys[3] = {0, 0, 0};    // hotkeys by ui::Hotkey; 0: automatic (see hotkey())
+    int keys[4] = {0, 0, 0, 0}; // hotkeys by ui::Hotkey; 0: automatic (see hotkey())
 };
 extern Settings settings;
 
-// Hotkeys, set in Menu Settings > Hotkeys or settings.ini (menu_key, clean_key, ghost_key: a key name such as F6,
-// or auto). Automatic: F7 / F8 / F9, but F6 / F10 / F9 under darner, which uses F1-F3, F7 and F8 itself.
-enum class Hotkey : uint8_t { Menu, CleanMode, Ghost, Count };
+// Hotkeys, set in Menu Settings > Hotkeys or settings.ini (menu_key, clean_key, ghost_key, noclip_key: a key name such as F6,
+// or auto). Automatic: F7 / F8 / F9 / F11, but F6 / F10 / F9 / F11 under darner, which uses F1-F3, F7 and F8 itself.
+enum class Hotkey : uint8_t { Menu, CleanMode, Ghost, Noclip, Count };
 int hotkey(Hotkey h);                       // the key in effect
 int autoHotkey(Hotkey h);                   // the automatic key on this emulator
 const char* hotkeyLabel(Hotkey h);          // "Open / Close Menu"
@@ -222,6 +227,13 @@ bool underDarner();                         // the game runs in darner (not VIct
 // The next key pressed goes to `done` (0: Esc, cancelled), not to the menu. Runs on the UI fiber.
 void captureKey(std::function<void(int)> done);
 bool capturingKey();
+// Themes: the built-in ones (kAccentNames, by settings.accent 0..kAccentCount-1), then every
+// Kerosene\themes\*.ini file, in name order. settings.accent indexes this combined list.
+std::vector<std::string> themeNames();
+int themeCount();
+std::string themeFile(int idx);           // "" for a built-in theme
+int themeByFile(const std::string& file); // -1 if that file isn't there
+int reloadThemes();                       // re-scan themes\ (also done whenever the menu opens); returns how many
 extern const char* const kAccentNames[];
 extern const int kAccentCount;
 extern const int kChristmasAccent;
@@ -241,3 +253,19 @@ void logState();  // lab: each guard's group, relationship, distance, combat sta
 namespace peds {
 std::string nameOf(uint64_t key);  // model name if it's in the lists, else "0x..."
 }  // namespace peds
+// Speedometer: the speed of the vehicle you're in, on screen (speedometer.cpp).
+namespace speedometer {
+void load();       // settings.ini: speedo_on, speedo_units, speedo_pos
+int buildMenu();   // linked from Vehicle Options
+void tick(double now);
+void draw();
+bool enabled();
+}  // namespace speedometer
+// Visuals: ped and vehicle ESP, waypoint marker, crosshair, radar, info panel (visuals.cpp).
+namespace visuals {
+void load();       // settings.ini: vis_*
+int buildMenu();
+void tick(double now);
+void draw();
+void reset();      // Turn Everything Off / Unload: every visual off, Hide From Capture off
+}  // namespace visuals

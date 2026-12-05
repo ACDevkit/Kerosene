@@ -207,8 +207,11 @@ int buildSpawner() {
 
 int buildOptions() {
     int id = ui::create("Vehicle Options", "vehicle_options");
+    const int speedo = speedometer::buildMenu();
     std::vector<std::string> powers(std::begin(kPowerNames), std::end(kPowerNames));
     ui::get(id)
+        .link("Speedometer", speedo, "Your vehicle's speed on screen: units, position, peak speed and an accuracy check.")
+        .val([] { return std::string(speedometer::enabled() ? "On" : "Off"); })
         .action("Instant Repair", "Fix engine, body and fuel tank, and wash it.", [] {
             Vehicle v = needVehicle();
             if (v.valid()) { repair(v); util::notify("Vehicle repaired"); }
@@ -230,10 +233,12 @@ int buildOptions() {
             Vehicle v = game::vehicle();
             if (g_power == 0 && v.valid()) VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE(v, 1.0f);
         })
-        .integer("Top Speed Boost", &g_topSpeed, 0, 100, 5, "+%d%%", "Raises the top speed limit (MODIFY_VEHICLE_TOP_SPEED).", [] {
+        .integer("Top Speed Boost", &g_topSpeed, 0, 100, 5, "+%d%%",
+                 "Raises the top speed by this percentage, in every vehicle you get into (checked in game with the "
+                 "Speedometer's peak speed).", [] {
             Vehicle v = game::vehicle();
             if (v.valid()) VEHICLE::MODIFY_VEHICLE_TOP_SPEED(v, float(g_topSpeed));
-        }).exp()
+        })
         .action("Max Performance", "Engine x5, +40% top speed, indestructible, repaired.", [] {
             Vehicle v = needVehicle();
             if (!v.valid()) return;
@@ -243,7 +248,7 @@ int buildOptions() {
             repair(v);
             VEHICLE::MODIFY_VEHICLE_TOP_SPEED(v, 40.f);
             util::notify("Max performance");
-        }).exp()
+        })
         .action("Speed Boost", "Adds 15 m/s in the direction you're facing.", [] {
             Vehicle v = needVehicle();
             if (v.valid()) VEHICLE::SET_VEHICLE_FORWARD_SPEED(v, ENTITY::GET_ENTITY_SPEED(v) + 15.f, FALSE);
@@ -264,7 +269,7 @@ int buildOptions() {
             TASK::CLEAR_PED_TASKS_IMMEDIATELY(game::me(), FALSE, FALSE);
             util::notify(game::deleteEntity(v) ? "Vehicle deleted" : "Couldn't delete the vehicle");
         })
-        // ---- Paint: no setter exists in this build. Kept wired so it works the day one is found. ----
+        // ---- Paint and parts: N/A. They go through the mod shop's own script (item database), see the Apply Custom Paint text. ----
         .integer("Primary Red", &g_rgb[0], 0, 255, 5, "%d", "Custom primary colour (red).").na()
         .integer("Primary Green", &g_rgb[1], 0, 255, 5, "%d", "Custom primary colour (green).").na()
         .integer("Primary Blue", &g_rgb[2], 0, 255, 5, "%d", "Custom primary colour (blue).").na()
@@ -272,12 +277,13 @@ int buildOptions() {
         .integer("Secondary Green", &g_rgb[4], 0, 255, 5, "%d", "Custom secondary colour (green).").na()
         .integer("Secondary Blue", &g_rgb[5], 0, 255, 5, "%d", "Custom secondary colour (blue).").na()
         .action("Apply Custom Paint",
-                "Not possible yet: GTA VI 1.0.2.1 has no known vehicle colour setter (ScriptHook VI checked every native "
-                "where SetVehicleColour would sort; ViceHook lists vehicle colours as not possible).",
+                "Not possible yet: GTA VI 1.0.2.1 has no GTA V-style colour setter. Paint and parts are item-database items "
+                "that the mod shop's own script fits, and the game ignores the calls from a plugin outside the shop.",
                 {}).na()
         .action("Upgrade Parts (Engine, Brakes, Gearbox)",
-                "Not possible yet: SET_VEHICLE_MOD_KIT exists but no mod setter has been found. Engine Power and Top "
-                "Speed Boost above are the performance options that work.",
+                "Not possible yet: parts are fitted by the mod shop's own script, and the fit / remove calls do nothing "
+                "outside it (checked in 1.0.2.1). Engine Power and Top Speed Boost above are the performance options "
+                "that work.",
                 {}).na();
     return id;
 }
@@ -295,7 +301,7 @@ void tick(double now) {
     }
     if (g_autoRepair) repair(v);
     static Vehicle s_topApplied;
-    if (g_topSpeed > 0 && s_topApplied != v && ui::settings.experimental) {
+    if (g_topSpeed > 0 && s_topApplied != v) {
         VEHICLE::MODIFY_VEHICLE_TOP_SPEED(v, float(g_topSpeed));  // once per vehicle you get into
         s_topApplied = v;
     }

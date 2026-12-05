@@ -18,6 +18,7 @@ const NativeCheck kChecks[] = {
     {"Vehicle", "SET_VEHICLE_FIXED", 0x562E51A9867EED7Dull},
     {"Vehicle", "SET_VEHICLE_CHEAT_POWER_INCREASE", 0xAD41E5E73182066Bull},
     {"Vehicle", "MODIFY_VEHICLE_TOP_SPEED", 0x8B353295CA526C73ull},
+    {"Vehicle", "GET_ENTITY_SPEED (speedometer)", 0x5ACC207E04945AEFull},
     {"Model", "SET_PLAYER_MODEL", 0x895CEAF912BFC7FFull},
     {"Model", "IS_MODEL_A_PED", 0x292E82253C0F6216ull},
     {"Story", "_CREATE_PERSISTENT_CHARACTER", 0x9A7C26AEB0891C98ull},
@@ -42,7 +43,9 @@ void load() {
     s.x = std::max(0.f, std::min(0.75f, ini.getf("menu_x", s.x)));
     s.y = std::max(0.f, std::min(0.40f, ini.getf("menu_y", s.y)));
     s.width = std::max(0.20f, std::min(0.34f, ini.getf("menu_width", s.width)));
-    s.accent = std::max(0, std::min(ui::kAccentCount - 1, ini.geti("accent", s.accent)));
+    ui::reloadThemes();
+    s.accent = std::max(0, std::min(ui::themeCount() - 1, ini.geti("accent", s.accent)));
+    if (int t = ui::themeByFile(ini.get("theme_file")); t >= 0) s.accent = t;  // custom themes are kept by file name
     // The 2026 holiday edition starts in the Christmas theme once; a theme picked after that is kept.
     if (!ini.geti("holiday_2026", 0)) s.accent = ui::kChristmasAccent;
     s.showLogo = ini.geti("show_logo", s.showLogo) != 0;
@@ -69,6 +72,7 @@ void save() {
     ini.setf("menu_y", s.y);
     ini.setf("menu_width", s.width);
     ini.seti("accent", s.accent);
+    ini.set("theme_file", ui::themeFile(s.accent));
     ini.seti("holiday_2026", 1);
     ini.seti("show_logo", s.showLogo);
     ini.seti("show_hints", s.showHints);
@@ -87,7 +91,7 @@ int buildMenu() {
     int diag = ui::create("Diagnostics", "diagnostics");
     int about = ui::create("About", "about");
     int keysM = ui::create("Hotkeys", "hotkeys");
-    std::vector<std::string> accents(ui::kAccentNames, ui::kAccentNames + ui::kAccentCount);
+    std::vector<std::string> accents = ui::themeNames();
     ui::Settings& s = ui::settings;
     auto persist = [] { save(); };
 
@@ -95,7 +99,13 @@ int buildMenu() {
         .real("Position X", &s.x, 0.0f, 0.75f, 0.005f, "%.3f", "Horizontal position (0 = left edge). Saved automatically.", persist)
         .real("Position Y", &s.y, 0.0f, 0.40f, 0.005f, "%.3f", "Vertical position (0 = top edge).", persist)
         .real("Menu Width", &s.width, 0.20f, 0.34f, 0.005f, "%.3f", "Width as a fraction of the screen.", persist)
-        .list("Accent Color", &s.accent, accents, "Neon accent for the selection bar, sliders and gradients. Christmas (Limited) adds snow and twinkling lights.", persist)
+        .list("Accent Color", &s.accent, accents, "Neon accent for the selection bar, sliders and gradients. Christmas (Limited) adds snow and twinkling lights. "
+              "Custom themes: drop a .ini file in Kerosene\\themes and it's listed here (see themes\\README.txt). "
+              "A theme file you're editing is re-read as soon as you save it.", persist)
+        .action("Reload Themes", "Re-scan Kerosene\\themes for theme files (also done every time the menu opens).", [] {
+            int n = ui::reloadThemes();
+            util::notify("%d custom theme%s found", n, n == 1 ? "" : "s");
+        })
         .toggle("Show Logo Banner", &s.showLogo, "The Kerosene banner (Kerosene\\banner.png) in the header, or the drawn wordmark.", persist)
         .toggle("Footer Key Hints", &s.showHints, "Show the controls under the menu.", persist)
         .toggle("Pricedown Headings", &s.pricedown, "Page titles in the GTA Pricedown font. Off: the overlay's Segoe UI.", persist)
@@ -106,16 +116,19 @@ int buildMenu() {
                 "For OBS: while the menu is closed, Kerosene draws nothing (no marker, freecam bar or notifications). Hotkey: see Hotkeys.")
         .link("Hotkeys", keysM, "The keys that open the menu, toggle clean recording and Ghost Observer. Press one, then the new key.")
         .link("Diagnostics", diag, "What this game build supports, checked live.")
-        .action("Reload Data Files", "Re-read vehicles.txt, peds.txt and bookmarks.txt from the Kerosene folder.", [] {
+        .action("Reload Data Files", "Re-read vehicles.txt, peds.txt, bookmarks.txt and locations.txt from the Kerosene folder.", [] {
             models::load();
             bookmarks::load();
+            locations::load();
             util::notify("Data files reloaded");
         })
-        .action("Turn Everything Off", "Switch off every Kerosene effect: player, world, NPC, freecam.", [] {
+        .action("Turn Everything Off", "Switch off every Kerosene effect: player, world, visuals, NPC, freecam, noclip.", [] {
             freecam::ghost(false);
             freecam::setActive(false);
+            noclip::off();
             player::reset();
             world::reset();
+            visuals::reset();
             npc::reset();
             util::notify("All Kerosene effects off");
         })
@@ -130,8 +143,10 @@ int buildMenu() {
         .action("Unload Kerosene", "Turns everything off and ignores the menu key until the game restarts (or ViceHook's Insert reload).", [] {
             freecam::ghost(false);
             freecam::setActive(false);
+            noclip::off();
             player::reset();
             world::reset();
+            visuals::reset();
             npc::reset();
             ui::close();
             g_unloaded = true;
@@ -177,11 +192,12 @@ int buildMenu() {
                     return ui::settings.keys[int(h)] ? name : name + " (auto)";
                 });
         }
-        m.action("Reset Hotkeys", "Back to automatic: F7 / F8 / F9 under VIctory, F6 / F10 / F9 under darner (it uses F7 and F8).", [] {
+        m.action("Reset Hotkeys", "Back to automatic: F7 / F8 / F9 / F11 under VIctory, F6 / F10 / F9 / F11 under darner (it uses F7 and F8).", [] {
                 for (int& k : ui::settings.keys) k = 0;
                 save();
-                util::notify("Hotkeys reset: %s / %s / %s", ui::keyName(ui::hotkey(ui::Hotkey::Menu)).c_str(),
-                             ui::keyName(ui::hotkey(ui::Hotkey::CleanMode)).c_str(), ui::keyName(ui::hotkey(ui::Hotkey::Ghost)).c_str());
+                util::notify("Hotkeys reset: %s / %s / %s / %s", ui::keyName(ui::hotkey(ui::Hotkey::Menu)).c_str(),
+                             ui::keyName(ui::hotkey(ui::Hotkey::CleanMode)).c_str(), ui::keyName(ui::hotkey(ui::Hotkey::Ghost)).c_str(),
+                             ui::keyName(ui::hotkey(ui::Hotkey::Noclip)).c_str());
                 ui::refresh();
             })
             .info("Pad", "On a pad the menu opens with RB + d-pad left (R1 + left on PlayStation). Not changeable.",

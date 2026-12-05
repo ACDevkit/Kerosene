@@ -65,6 +65,7 @@ inline DWORD GetFileAttributesW(const wchar_t* p){ struct stat st; if(stat(simPa
 inline BOOL CreateDirectoryW(const wchar_t* p, void*){ return mkdir(simPath(p).c_str(),0755)==0; }
 inline FILE* _wfopen(const wchar_t* p, const wchar_t* m){ char mm[8]={0}; for(int i=0;m[i]&&i<7;i++) mm[i]=(char)m[i]; return fopen(simPath(p).c_str(),mm); }
 inline BOOL MoveFileExW(const wchar_t* a, const wchar_t* b, DWORD){ return rename(simPath(a).c_str(),simPath(b).c_str())==0; }
+inline BOOL MoveFileW(const wchar_t* a, const wchar_t* b){ return rename(simPath(a).c_str(),simPath(b).c_str())==0; }
 inline BOOL DeleteFileW(const wchar_t* p){ return unlink(simPath(p).c_str())==0; }
 inline int WideCharToMultiByte(unsigned, DWORD, const wchar_t* w, int n, char* out, int, const char*, BOOL*){ if(out) for(int i=0;i<n;i++) out[i]=(char)w[i]; return n; }
 inline int MultiByteToWideChar(unsigned, DWORD, const char* s, int n, wchar_t* out, int){ if(out) for(int i=0;i<n;i++) out[i]=(unsigned char)s[i]; return n; }
@@ -112,3 +113,16 @@ inline int _wcsnicmp(const wchar_t* a, const wchar_t* b, size_t n) {
     }
     return 0;
 }
+
+// ---- theme scanning (ui.cpp): the sim has no themes folder ----
+struct FILETIME { DWORD dwLowDateTime = 0, dwHighDateTime = 0; };
+struct WIN32_FILE_ATTRIBUTE_DATA { DWORD dwFileAttributes; FILETIME ftCreationTime, ftLastAccessTime, ftLastWriteTime; DWORD nFileSizeHigh, nFileSizeLow; };
+enum GET_FILEEX_INFO_LEVELS { GetFileExInfoStandard };
+inline BOOL GetFileAttributesExW(const wchar_t*, GET_FILEEX_INFO_LEVELS, void*) { return 0; }
+inline LONG CompareFileTime(const FILETIME* a, const FILETIME* b) { return a->dwLowDateTime == b->dwLowDateTime && a->dwHighDateTime == b->dwHighDateTime ? 0 : 1; }
+typedef void* HANDLE;
+#define INVALID_HANDLE_VALUE ((HANDLE)(intptr_t)-1)
+struct WIN32_FIND_DATAW { DWORD dwFileAttributes; wchar_t cFileName[260]; };
+inline HANDLE FindFirstFileW(const wchar_t*, WIN32_FIND_DATAW*) { return INVALID_HANDLE_VALUE; }
+inline BOOL FindNextFileW(HANDLE, WIN32_FIND_DATAW*) { return 0; }
+inline BOOL FindClose(HANDLE) { return 1; }

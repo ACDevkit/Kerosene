@@ -541,7 +541,9 @@ std::vector<Ped> nearbyPeds(float radius, int max) {
     };
     bool managed = nativeOk(id::GET_PED_NEARBY_PEDS) &&
                    scanManaged([&](Any buf) { PED::GET_PED_NEARBY_PEDS(self, buf, -1); }, accept);
-    if (!managed || out.empty()) {
+    // Ring sampling only when the game's list can't be read at all. An empty list is an answer, not a failure:
+    // the GET_CLOSEST_* natives fault while the world is still loading (GET_CLOSEST_VEHICLE, 2026-12-05).
+    if (!managed) {
         // Ring sampling: the closest ped to 9 points around the player.
         const float r = radius * 0.6f;
         for (int i = -1; i < 8 && (int)out.size() < max; ++i) {
@@ -573,7 +575,7 @@ std::vector<Vehicle> nearbyVehicles(float radius, int max) {
     };
     bool managed = nativeOk(id::GET_PED_NEARBY_VEHICLES) &&
                    scanManaged([&](Any buf) { PED::GET_PED_NEARBY_VEHICLES(self, buf); }, accept);
-    if (!managed || out.empty()) {
+    if (!managed) {  // see nearbyPeds: GET_CLOSEST_VEHICLE faulted (0xC0000005) on load, 2026-12-05
         const float r = radius * 0.6f;
         for (int i = -1; i < 8 && (int)out.size() < max; ++i) {
             Vector3 p = c;
@@ -585,6 +587,33 @@ std::vector<Vehicle> nearbyVehicles(float radius, int max) {
     return out;
 }
 
+// The game's nearby list of any ped (what its AI knows is around it): the same managed array nearbyPeds reads for
+// you. Every ped has one, so starting from yours and reading the lists of the peds found reaches past the
+// player's own list (often about 16 entries). No radius here: callers filter by distance.
+std::vector<Ped> pedsNear(const Ped& who, int max) {
+    std::vector<Ped> out;
+    if (!exists(who) || !nativeOk(id::GET_PED_NEARBY_PEDS)) return out;
+    Ped self = me();
+    scanManaged([&](Any buf) { PED::GET_PED_NEARBY_PEDS(who, buf, -1); }, [&](const Entity& e) {
+        if ((int)out.size() >= max || e == self || e == who) return false;
+        if (!ENTITY::DOES_ENTITY_EXIST(e) || !ENTITY::IS_ENTITY_A_PED(e) || PED::IS_PED_A_PLAYER(e)) return false;
+        out.push_back(e);
+        return true;
+    });
+    return out;
+}
+std::vector<Vehicle> vehiclesNear(const Ped& who, int max) {
+    std::vector<Vehicle> out;
+    if (!exists(who) || !nativeOk(id::GET_PED_NEARBY_VEHICLES)) return out;
+    Vehicle mine = vehicle();
+    scanManaged([&](Any buf) { PED::GET_PED_NEARBY_VEHICLES(who, buf); }, [&](const Entity& e) {
+        if ((int)out.size() >= max || e == mine) return false;
+        if (!ENTITY::DOES_ENTITY_EXIST(e) || !ENTITY::IS_ENTITY_A_VEHICLE(e)) return false;
+        out.push_back(e);
+        return true;
+    });
+    return out;
+}
 // ---- camera rotation units ---------------------------------------------------------------------------
 namespace {
 int g_degVotes = 0, g_radVotes = 0;

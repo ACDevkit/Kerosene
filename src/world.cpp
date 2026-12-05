@@ -82,7 +82,10 @@ int buildWorld() {
         .list("Pedestrian Density", &g_peds, names(kDensityNames), "Held every frame.")
         .toggle("Peds Flee From You", &g_flee, "Every ambient ped runs from you.")
         .toggle("No Random Police", &g_noCops, "No ambient police are created.", [] { if (!g_noCops) PED::SET_CREATE_RANDOM_COPS(TRUE); })
-        .list("Gravity", &g_gravity, names(kGravity), "World gravity level.", [] { MISC::SET_GRAVITY_LEVEL(g_gravity); });
+        .list("Gravity", &g_gravity, names(kGravity), "World gravity level.", [] { MISC::SET_GRAVITY_LEVEL(g_gravity); })
+        .action("Reveal Map",
+                "Not possible yet: GTA VI's fog reveal native needs a fog-map hash, and none tried clears the pause map. The game "
+                "reveals the fog itself, so its scripts never show which hash it uses.", {}).na();
     return id;
 }
 

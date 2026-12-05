@@ -5,6 +5,7 @@
 // itself (vicehook/src/input.cpp), plugins included. The handler is fed from the real key state, only
 // while the game window has focus, once per game frame.
 #include "kerosene.h"
+#include <sstream>
 
 #include <deque>
 #include <fstream>
@@ -39,19 +40,32 @@ const Accent kAccents[] = {
     {"Christmas (Limited)", 0xFF3B4EFF, 0x34D67AFF},  // holiday edition: banner, snow and lights in drawHoliday()
 };
 
+// Everything a theme file (Kerosene\themes\*.ini) can set. X(variable, default, key in the theme file).
+// The built-in themes use these defaults; a custom theme starts from them and overrides what it lists.
+#define KEROSENE_THEME_COLORS(X) \
+    X(BannerTop, 0x2A1450FF, "banner_top") X(BannerBottom, 0x0F0A1CFF, "banner_bottom") \
+    X(TitleBar, 0x0A0713F5, "title_bar") X(CrumbBar, 0x140E22F0, "breadcrumb") X(Panel, 0x0E0A17E0, "panel") \
+    X(RowStripe, 0xFFFFFF07, "row_stripe") X(DescBg, 0x0A0712F0, "description") X(FooterBg, 0x07050DF5, "footer") \
+    X(Track, 0xFFFFFF16, "scrollbar") X(Text, 0xE9E4F5FF, "text") X(TextSel, 0xFFFFFFFF, "text_selected") \
+    X(TextDim, 0xA59CBDFF, "text_dim") X(TextMuted, 0x6E6585FF, "text_muted") X(Shadow, 0x000000B0, "text_shadow") \
+    X(On, 0x3CF5BEFF, "toggle_on") X(Off, 0x857C99FF, "toggle_off") X(TrackOff, 0x2C2639FF, "toggle_track") \
+    X(Exp, 0xFFB547FF, "badge_exp") X(NA, 0x7A7290FF, "badge_na") X(Border, 0x00000000, "border_color") \
+    X(Sel, 0x00000000, "selection_color") X(Glow, 0x00000000, "glow_color")
+#define KEROSENE_THEME_SIZES(X) \
+    X(BannerH, 0.088f, "banner_height") X(TitleH, 0.036f, "title_height") X(CrumbH, 0.024f, "breadcrumb_height") \
+    X(RowH, 0.0335f, "row_height") X(PadX, 0.012f, "padding") X(FooterRowH, 0.021f, "footer_row_height") \
+    X(TextTitle, 0.022f, "text_title") X(TextRow, 0.0180f, "text_row") X(TextDesc, 0.0150f, "text_description") \
+    X(TextSmall, 0.0135f, "text_small") X(TextFooter, 0.0125f, "text_footer") X(BorderPx, 0.f, "border_width") \
+    X(GlowPx, 0.f, "glow_size")
 namespace th {
-constexpr uint32_t BannerTop = 0x2A1450FF, BannerBottom = 0x0F0A1CFF;
-constexpr uint32_t TitleBar = 0x0A0713F5, CrumbBar = 0x140E22F0, Panel = 0x0E0A17E0, RowStripe = 0xFFFFFF07;
-constexpr uint32_t DescBg = 0x0A0712F0, FooterBg = 0x07050DF5, Track = 0xFFFFFF16;
-constexpr uint32_t Text = 0xE9E4F5FF, TextSel = 0xFFFFFFFF, TextDim = 0xA59CBDFF, TextMuted = 0x6E6585FF;
-constexpr uint32_t Shadow = 0x000000B0;
-constexpr uint32_t On = 0x3CF5BEFF, Off = 0x857C99FF, TrackOff = 0x2C2639FF;
-constexpr uint32_t Exp = 0xFFB547FF, NA = 0x7A7290FF;
-
-constexpr float BannerH = 0.088f, TitleH = 0.036f, CrumbH = 0.024f, RowH = 0.0335f;
-constexpr int MaxVisible = 11;
-constexpr float PadX = 0.012f, SliderBoxW = 0.076f, ListBoxW = 0.104f, FooterRowH = 0.021f;
-constexpr float TextTitle = 0.022f, TextRow = 0.0180f, TextDesc = 0.0150f, TextSmall = 0.0135f, TextFooter = 0.0125f;
+#define X(v, d, k) uint32_t v = d;
+KEROSENE_THEME_COLORS(X)
+#undef X
+#define X(v, d, k) float v = d;
+KEROSENE_THEME_SIZES(X)
+#undef X
+int MaxVisible = 11;
+constexpr float SliderBoxW = 0.076f, ListBoxW = 0.104f;
 constexpr float TitleAspect = 1024.0f / 128.0f;   // Kerosene\titles\*.png canvas
 // Segoe UI (ViceHook's overlay font): baseline 1.079 em below the box top, cap height 0.70 em.
 constexpr float CapCentre = 0.74f;
@@ -62,9 +76,211 @@ constexpr float CharW = 0.56f;  // average advance of Segoe UI Semibold, em
 const char* const kAccentNames[] = {"Vice Violet", "Neon Pink", "Ocean Cyan", "Sunset Drive", "Miami Mint", "Christmas (Limited)"};
 const int kAccentCount = 6;
 const int kChristmasAccent = 5;
-static bool holiday() { return settings.accent == kChristmasAccent; }
-uint32_t accent() { return kAccents[std::max(0, std::min(settings.accent, kAccentCount - 1))].primary; }
-uint32_t accent2() { return kAccents[std::max(0, std::min(settings.accent, kAccentCount - 1))].secondary; }
+
+// ---- custom themes: Kerosene\themes\*.ini (see themes\README.txt) ----
+namespace {
+struct CustomTheme { std::string file, name; };
+std::vector<CustomTheme> g_custom;
+int g_applied = -1;                 // settings.accent the th:: values were last built for
+std::string g_appliedFile;
+FILETIME g_appliedTime{};
+double g_nextWatch = 0;
+uint32_t g_acc = 0, g_acc2 = 0;
+struct ThemeLook {
+    bool snow = false, lights = false, candy = false, stripes = true, bannerLines = true, site = true, version = true,
+         pageTitles = true, selBar = true;
+    int logo = -1, banner = -1, background = -1, selection = -1, description = -1, footer = -1;
+    float logoAspect = 1.f, logoScale = 1.f, bannerAlpha = 1.f, backgroundAlpha = 1.f, selectionAlpha = 1.f;
+};
+ThemeLook g_look;
+std::map<std::string, int> g_texCache;
+std::wstring themesDir() { return util::dataDir() + L"themes\\"; }
+
+bool parseColor(std::string v, uint32_t* out) {
+    v = util::trim(v);
+    if (v.empty()) return false;
+    if (v[0] == '#') {
+        v = v.substr(1);
+        if (v.size() != 6 && v.size() != 8) return false;
+        for (char c : v) if (!isxdigit(uint8_t(c))) return false;
+        uint32_t x = uint32_t(strtoul(v.c_str(), nullptr, 16));
+        *out = v.size() == 6 ? (x << 8 | 0xFF) : x;
+        return true;
+    }
+    int c[4] = {0, 0, 0, 255}, n = 0;  // r, g, b[, a]
+    for (const std::string& part : util::split(v, ','))
+        if (n < 4) c[n++] = std::max(0, std::min(255, atoi(util::trim(part).c_str())));
+    if (n < 3) return false;
+    *out = uint32_t(c[0]) << 24 | uint32_t(c[1]) << 16 | uint32_t(c[2]) << 8 | uint32_t(c[3]);
+    return true;
+}
+float pngAspect(const std::wstring& path) {
+    unsigned char h[24] = {};
+    FILE* f = _wfopen(path.c_str(), L"rb");
+    if (!f) return 0.f;
+    fread(h, 1, sizeof(h), f);
+    fclose(f);
+    auto be = [&](int o) { return float(uint32_t(h[o]) << 24 | uint32_t(h[o + 1]) << 16 | uint32_t(h[o + 2]) << 8 | h[o + 3]); };
+    return be(20) > 0.f ? be(16) / be(20) : 0.f;
+}
+int themeImage(const util::Ini& ini, const char* key, float* aspect = nullptr) {
+    std::string v = util::trim(ini.get(key));
+    if (v.empty()) return -1;
+    std::wstring path = themesDir() + util::toWide(v);
+    if (aspect) *aspect = pngAspect(path);
+    auto it = g_texCache.find(util::toUtf8(path));
+    if (it != g_texCache.end()) return it->second;
+    int t = util::fileExists(path) ? createTexture(util::toUtf8(path).c_str()) : -1;
+    if (t < 0) util::log("theme: image %s not found or not a PNG", v.c_str());
+    g_texCache[util::toUtf8(path)] = t;
+    return t;
+}
+bool fileTime(const std::wstring& p, FILETIME* t) {
+    WIN32_FILE_ATTRIBUTE_DATA d;
+    if (!GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &d)) return false;
+    *t = d.ftLastWriteTime;
+    return true;
+}
+
+// Build th:: and the accents for settings.accent: a built-in theme, or a file in themes\.
+void applyTheme() {
+    const int idx = settings.accent;
+#define X(v, d, k) th::v = d;
+    KEROSENE_THEME_COLORS(X)
+    KEROSENE_THEME_SIZES(X)
+#undef X
+    th::MaxVisible = 11;
+    g_look = ThemeLook{};
+    g_appliedFile.clear();
+    g_applied = idx;
+    if (idx < kAccentCount) {
+        const Accent& a = kAccents[std::max(0, idx)];
+        g_acc = a.primary;
+        g_acc2 = a.secondary;
+        return;
+    }
+    if (idx - kAccentCount >= int(g_custom.size())) {  // the file went away
+        settings.accent = g_applied = 0;
+        g_acc = kAccents[0].primary;
+        g_acc2 = kAccents[0].secondary;
+        return;
+    }
+    const CustomTheme& ct = g_custom[size_t(idx - kAccentCount)];
+    const std::wstring path = themesDir() + util::toWide(ct.file);
+    util::Ini ini;
+    ini.load(path);
+    g_appliedFile = ct.file;
+    fileTime(path, &g_appliedTime);
+    // base: a built-in theme to start from (its accents; Christmas also brings snow, lights and the candy cane)
+    int base = 0;
+    const std::string b = util::lower(util::trim(ini.get("base")));
+    for (int i = 0; i < kAccentCount; ++i)
+        if (!b.empty() && util::lower(kAccents[i].name).find(b) == 0) base = i;
+    g_acc = kAccents[base].primary;
+    g_acc2 = kAccents[base].secondary;
+    if (base == kChristmasAccent) {
+        g_look.snow = g_look.lights = g_look.candy = true;
+        th::BannerTop = 0x7A1426FF;
+        th::BannerBottom = 0x0D2617FF;
+    }
+    parseColor(ini.get("accent"), &g_acc);
+    parseColor(ini.get("accent2"), &g_acc2);
+#define X(v, d, k) parseColor(ini.get(k), &th::v);
+    KEROSENE_THEME_COLORS(X)
+#undef X
+    const float textScale = std::max(0.5f, std::min(2.f, ini.getf("text_scale", 1.f)));
+    const float sizeScale = std::max(0.5f, std::min(2.f, ini.getf("size_scale", 1.f)));
+#define X(v, d, k) th::v = std::max(0.f, std::min(0.3f, ini.getf(k, th::v)));
+    KEROSENE_THEME_SIZES(X)
+#undef X
+    for (float* t : {&th::TextTitle, &th::TextRow, &th::TextDesc, &th::TextSmall, &th::TextFooter}) *t *= textScale;
+    for (float* t : {&th::BannerH, &th::TitleH, &th::CrumbH, &th::RowH, &th::FooterRowH}) *t *= sizeScale;
+    th::MaxVisible = std::max(4, std::min(20, ini.geti("rows_visible", th::MaxVisible)));
+    auto flag = [&](const char* k, bool* v) { *v = ini.geti(k, *v ? 1 : 0) != 0; };
+    flag("snow", &g_look.snow);
+    flag("lights", &g_look.lights);
+    flag("candy_cane", &g_look.candy);
+    flag("row_stripes", &g_look.stripes);
+    flag("banner_lines", &g_look.bannerLines);
+    flag("show_site", &g_look.site);
+    flag("show_version", &g_look.version);
+    flag("page_title_images", &g_look.pageTitles);
+    flag("selection_bar", &g_look.selBar);
+    g_look.logo = themeImage(ini, "logo_image", &g_look.logoAspect);
+    g_look.banner = themeImage(ini, "banner_image");
+    g_look.background = themeImage(ini, "background_image");
+    g_look.selection = themeImage(ini, "selection_image");
+    g_look.description = themeImage(ini, "description_image");
+    g_look.footer = themeImage(ini, "footer_image");
+    g_look.logoScale = std::max(0.2f, std::min(1.5f, ini.getf("logo_scale", 1.f)));
+    g_look.bannerAlpha = std::max(0.f, std::min(1.f, ini.getf("banner_image_opacity", 1.f)));
+    g_look.backgroundAlpha = std::max(0.f, std::min(1.f, ini.getf("background_image_opacity", 1.f)));
+    g_look.selectionAlpha = std::max(0.f, std::min(1.f, ini.getf("selection_image_opacity", 1.f)));
+    util::log("theme: %s (%s) applied", ct.name.c_str(), ct.file.c_str());
+}
+void ensureTheme() {
+    if (g_applied != settings.accent) applyTheme();
+}
+void watchTheme() {  // drawMenu only
+    // Live editing: save the theme file and it's re-read within a second.
+    const double now = util::now();
+    if (g_appliedFile.empty() || now < g_nextWatch) return;
+    g_nextWatch = now + 1.0;
+    FILETIME t;
+    if (fileTime(themesDir() + util::toWide(g_appliedFile), &t) && CompareFileTime(&t, &g_appliedTime) != 0) {
+        g_texCache.clear();  // images may have changed too (the old textures stay with ViceHook)
+        applyTheme();
+    }
+}
+}  // namespace
+
+std::vector<std::string> themeNames() {
+    std::vector<std::string> v(kAccentNames, kAccentNames + kAccentCount);
+    for (const CustomTheme& t : g_custom) v.push_back(t.name);
+    return v;
+}
+int themeCount() { return kAccentCount + int(g_custom.size()); }
+std::string themeFile(int idx) { return idx >= kAccentCount && idx < themeCount() ? g_custom[size_t(idx - kAccentCount)].file : ""; }
+int themeByFile(const std::string& file) {
+    for (size_t i = 0; i < g_custom.size(); ++i)
+        if (util::lower(g_custom[i].file) == util::lower(file)) return kAccentCount + int(i);
+    return -1;
+}
+static void refreshThemeLists(const std::vector<std::string>& names);
+int reloadThemes() {
+    const std::string keep = themeFile(settings.accent);
+    std::vector<CustomTheme> found;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((themesDir() + L"*.ini").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+            CustomTheme t;
+            t.file = util::toUtf8(fd.cFileName);
+            util::Ini ini;
+            ini.load(themesDir() + fd.cFileName);
+            t.name = util::trim(ini.get("name"));
+            if (t.name.empty()) t.name = t.file.substr(0, t.file.size() - 4);
+            found.push_back(t);
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    std::sort(found.begin(), found.end(), [](const CustomTheme& a, const CustomTheme& b) { return util::lower(a.name) < util::lower(b.name); });
+    g_custom = found;
+    // Keep the selected custom theme selected (its index can move); a deleted one falls back to Vice Violet.
+    if (!keep.empty()) {
+        const int i = themeByFile(keep);
+        settings.accent = i >= 0 ? i : 0;
+    }
+    settings.accent = std::max(0, std::min(settings.accent, themeCount() - 1));
+    g_applied = -1;  // re-read the selected file (images stay cached by path: no new textures)
+    // The theme pickers (every list row bound to settings.accent) get the new names.
+    refreshThemeLists(themeNames());
+    return int(g_custom.size());
+}
+static bool holiday() { ensureTheme(); return settings.accent == kChristmasAccent || g_look.snow || g_look.lights; }
+uint32_t accent() { ensureTheme(); return g_acc; }
+uint32_t accent2() { ensureTheme(); return g_acc2; }
 
 // ---------------------------------------------------------------------------------------------
 //  Menu model
@@ -94,6 +310,11 @@ int create(const char* title, const char* image) {
     return int(g_menus.size() - 1);
 }
 Menu& get(int id) { return g_menus[size_t(id)]; }
+static void refreshThemeLists(const std::vector<std::string>& names) {
+    for (Menu& m : g_menus)
+        for (Item& it : m.items)
+            if (it.i == &settings.accent) it.opts = names;
+}
 int currentMenu() { return g_nav.empty() ? -1 : g_nav.back().menu; }
 
 static Item& addItem(Menu& m, Type t, std::string label, std::string desc) {
@@ -174,6 +395,7 @@ void open() {
     if (g_nav.empty()) push(0);
     else refresh();
     g_open = true;
+    reloadThemes();  // pick up theme files added while the menu was closed
     g_snap = true;
 }
 void close() { g_open = false; g_blockLinger = true; }
@@ -208,10 +430,10 @@ const KeyName kKeyNames[] = {
     {VK_END, "End"}, {VK_PRIOR, "Page Up"}, {VK_NEXT, "Page Down"}, {VK_DELETE, "Delete"}, {VK_MULTIPLY, "Num *"},
     {VK_DIVIDE, "Num /"}, {VK_SUBTRACT, "Num -"}, {VK_ADD, "Num +"}, {VK_SCROLL, "Scroll Lock"}, {VK_PAUSE, "Pause"},
 };
-const char* const kHotkeyLabels[] = {"Open / Close Menu", "Clean Recording Mode", "Ghost Observer"};
-const char* const kHotkeyIni[] = {"menu_key", "clean_key", "ghost_key"};
-const int kAutoVictory[] = {VK_F7, VK_F8, VK_F9};
-const int kAutoDarner[] = {VK_F6, VK_F10, VK_F9};
+const char* const kHotkeyLabels[] = {"Open / Close Menu", "Clean Recording Mode", "Ghost Observer", "Noclip"};
+const char* const kHotkeyIni[] = {"menu_key", "clean_key", "ghost_key", "noclip_key"};
+const int kAutoVictory[] = {VK_F7, VK_F8, VK_F9, VK_F11};
+const int kAutoDarner[] = {VK_F6, VK_F10, VK_F9, VK_F11};
 
 std::function<void(int)> g_captureDone;
 bool g_capturing = false;
@@ -557,7 +779,9 @@ bool ready() {
     if (!settings.pricedown) return false;
     if (g_state) return g_state > 0;
     g_state = -1;
-    std::ifstream in(util::dataDir() + L"pricedown\\metrics.txt");
+    std::string text;  // util::readLines, not ifstream(wstring): that constructor is MSVC-only and breaks the simulator
+    for (const std::string& l : util::readLines(util::dataDir() + L"pricedown\\metrics.txt")) text += l + "\n";
+    std::istringstream in(text);
     std::string kind;
     int glyphs = 0;
     while (in >> kind) {
@@ -941,7 +1165,10 @@ void lights(float x, float top, float w, float bottom) {
 
 void drawMenu() {
     if (g_nav.empty()) return;
+    ensureTheme();
+    watchTheme();
     const uint32_t acc = accent(), acc2 = accent2();
+    const uint32_t selc = th::Sel ? th::Sel : acc;
     const float ease = 1.f - (1.f - g_fade) * (1.f - g_fade);
     g_alpha = ease;
     const float x = settings.x - (1.f - ease) * 0.015f, w = settings.width;
@@ -953,26 +1180,41 @@ void drawMenu() {
     // 1. Banner
     const bool xm = holiday();
     const float menuTop = y;
-    vgrad(x, y, w, th::BannerH, xm ? xmas::BannerTop : th::BannerTop, xm ? xmas::BannerBottom : th::BannerBottom);
-    if (xm) xmas::snow(x, y, w, th::BannerH, 34, 0xC8);
-    for (int i = 0; i < 3; ++i)
-        rect(x, y + th::BannerH - PY(7.f + i * 6.f), w, PY(1), WithA(acc2, uint32_t(0x34 - i * 0x10)));
+    const bool builtinXmas = settings.accent == kChristmasAccent;
+    const bool snowOn = builtinXmas || g_look.snow;
+    // Glow and border around the whole menu: drawn first, under everything (its height is known from last frame).
+    static float s_lastH = 0.3f;
+    if (th::GlowPx > 0.f && (th::Glow & 0xFF)) {
+        const uint32_t ga = th::Glow & 0xFF;
+        for (int k = 4; k >= 1; --k) {
+            const float g = PX(th::GlowPx * float(k) / 4.f), gy = PY(th::GlowPx * float(k) / 4.f);
+            rect(x - g, y - gy, w + g * 2.f, s_lastH + gy * 2.f, WithA(th::Glow, uint32_t(ga * g_alpha / 5.f)));
+        }
+    }
+    vgrad(x, y, w, th::BannerH, builtinXmas ? xmas::BannerTop : th::BannerTop, builtinXmas ? xmas::BannerBottom : th::BannerBottom);
+    if (g_look.banner >= 0) drawImage(g_look.banner, x, y, w, th::BannerH, g_alpha * g_look.bannerAlpha);
+    if (snowOn) xmas::snow(x, y, w, th::BannerH, 34, 0xC8);
+    if (g_look.bannerLines)
+        for (int i = 0; i < 3; ++i)
+            rect(x, y + th::BannerH - PY(7.f + i * 6.f), w, PY(1), WithA(acc2, uint32_t(0x34 - i * 0x10)));
     hgrad(x, y, w, PY(2), acc, acc2);
-    int logo = settings.showLogo ? logoTex() : -1;
+    int logo = settings.showLogo ? (g_look.logo >= 0 ? g_look.logo : logoTex()) : -1;
+    const float logoAspect = g_look.logo >= 0 && g_look.logoAspect > 0.f ? g_look.logoAspect : g_logoAspect;
     if (logo >= 0) {
-        float lh = th::BannerH * 0.70f, lw = lh * g_logoAspect * (g_winH / g_winW);
-        if (lw > w * 0.80f) { lw = w * 0.80f; lh = lw / (g_logoAspect * (g_winH / g_winW)); }
+        float lh = th::BannerH * 0.70f * g_look.logoScale, lw = lh * logoAspect * (g_winH / g_winW);
+        if (lw > w * 0.80f) { lw = w * 0.80f; lh = lw / (logoAspect * (g_winH / g_winW)); }
         drawImage(logo, SnapX(x + (w - lw) * 0.5f), SnapY(y + (th::BannerH - lh) * 0.45f), lw, lh, g_alpha);
     } else {
         float cx = x + w * 0.5f, cy = y + th::BannerH * 0.46f;
         text("KEROSENE", cx + PX(3), cy + PY(3), 0.044f, WithA(acc2, 0xB0), 1);
         text("KEROSENE", cx, cy, 0.044f, acc, 1);
     }
-    text("v" KEROSENE_VERSION_STRING, x + w - PX(8), y + th::BannerH - PY(12), th::TextFooter - 0.001f, WithA(th::TextDim, 0xC0), 2);
+    if (g_look.version)
+        text("v" KEROSENE_VERSION_STRING, x + w - PX(8), y + th::BannerH - PY(12), th::TextFooter - 0.001f, WithA(th::TextDim, 0xC0), 2);
     // kerosene.gg, bottom left opposite the version, on every theme: "kerosene" in soft white, ".gg" in the
     // accent, under a soft accent glow that breathes. Two-tone without measuring text: the whole name is drawn
     // in the accent, then "kerosene" over it from the same left edge, which covers the same glyphs exactly.
-    {
+    if (g_look.site) {
         const char* site = "kerosene.gg";
         const float sx = SnapX(x + PX(9)), sy = SnapY(y + th::BannerH - PY(12)), sz = th::TextFooter - 0.001f;
         const float breathe = 0.5f + 0.5f * std::sin(float(util::now()) * 2.0f);
@@ -983,13 +1225,13 @@ void drawMenu() {
         text(site, sx, sy, sz, WithA(acc, 0xFF), 0);
         text("kerosene", sx, sy, sz, 0xF4EEFFFF, 0);
     }
-    if (xm) xmas::snowCap(x, y, w);
+    if (snowOn) xmas::snowCap(x, y, w);
     hgrad(x, y + th::BannerH - PY(2), w, PY(2), acc, acc2);
     y += th::BannerH;
 
     // 2. Title bar
     rect(x, y, w, th::TitleH, th::TitleBar);
-    if (xm) {  // candy cane
+    if (builtinXmas || g_look.candy) {  // candy cane
         const float bh = th::TitleH - PY(16), seg = PY(4);
         for (int k = 0; float(k) * seg < bh; ++k)
             rect(x, y + PY(8) + float(k) * seg, PX(3), std::min(seg, bh - float(k) * seg), (k & 1) ? 0xFFFFFFFF : acc);
@@ -997,7 +1239,7 @@ void drawMenu() {
         rect(x, y + PY(8), PX(3), th::TitleH - PY(16), acc2);
     }
     float tcy = y + th::TitleH * 0.5f;
-    int tt = titleTex(m);
+    int tt = g_look.pageTitles ? titleTex(m) : -1;
     if (tt >= 0) {
         float h = th::TitleH * 0.66f, tw = h * th::TitleAspect * (g_winH / g_winW);
         drawImage(tt, SnapX(x + th::PadX), SnapY(tcy - h * 0.5f), tw, h, g_alpha);
@@ -1028,20 +1270,24 @@ void drawMenu() {
     const float listH = float(std::max(vis, 1)) * th::RowH;
     const bool scroll = n > th::MaxVisible;
     rect(x, y, w, listH, th::Panel);
+    if (g_look.background >= 0) drawImage(g_look.background, x, y, w, listH, g_alpha * g_look.backgroundAlpha);
     if (n == 0) {
         text(m.filter.empty() ? "(empty)" : "(no matches)", x + w * 0.5f, y + th::RowH * 0.5f, th::TextRow, th::TextMuted, 1);
     } else {
         float hy = y + g_hl * th::RowH;
-        hgrad(x, hy, w, th::RowH, WithA(acc, 0x58), WithA(acc, 0x1C));
-        rect(x, hy, PX(4), th::RowH, acc);
-        rect(x + PX(4), hy, PX(2), th::RowH, WithA(acc2, 0x90));
+        if (g_look.selection >= 0) drawImage(g_look.selection, x, hy, w, th::RowH, g_alpha * g_look.selectionAlpha);
+        else hgrad(x, hy, w, th::RowH, WithA(selc, 0x58), WithA(selc, 0x1C));
+        if (g_look.selBar) {
+            rect(x, hy, PX(4), th::RowH, selc);
+            rect(x + PX(4), hy, PX(2), th::RowH, WithA(acc2, 0x90));
+        }
         const float right = x + w - th::PadX - (scroll ? PX(8) : 0.f);
         for (int i = 0; i < vis; ++i) {
             int idx = f.top + i;
             const Item& it = m.items[size_t(idx)];
             bool sel = idx == f.sel;
             float rowY = y + float(i) * th::RowH, cy = rowY + th::RowH * 0.5f;
-            if (!sel && (idx & 1)) rect(x, rowY, w, th::RowH, th::RowStripe);
+            if (!sel && (idx & 1) && g_look.stripes) rect(x, rowY, w, th::RowH, th::RowStripe);
             float lx = x + th::PadX + (sel ? PX(4) : 0.f);
             float end = drawValue(it, right, rowY, cy, sel);
             uint32_t col = it.badge == Badge::NA ? th::TextMuted : sel ? th::TextSel : th::Text;
@@ -1070,6 +1316,7 @@ void drawMenu() {
     float lineH = th::TextDesc * 1.38f;
     float descH = PY(12) + lineH * float(std::max<size_t>(lines.size(), 1));
     rect(x, y, w, descH, th::DescBg);
+    if (g_look.description >= 0) drawImage(g_look.description, x, y, w, descH, g_alpha);
     hgrad(x, y, w, PY(1), WithA(acc, 0xA0), WithA(acc2, 0x40));
     rect(x, y + PY(6), PX(2), descH - PY(12), acc2);
     for (size_t i = 0; i < lines.size(); ++i)
@@ -1082,6 +1329,7 @@ void drawMenu() {
         bool page = !adj && n > th::MaxVisible;
         float fh = th::FooterRowH;
         rect(x, y, w, fh * 2.f + PY(4), th::FooterBg);
+        if (g_look.footer >= 0) drawImage(g_look.footer, x, y, w, fh * 2.f + PY(4), g_alpha);
         hgrad(x, y + fh * 2.f + PY(2), w, PY(2), acc, acc2);
         float r1 = y + PY(2) + fh * 0.5f, r2 = r1 + fh;
         if (!g_usingPad) {
@@ -1102,6 +1350,15 @@ void drawMenu() {
         hgrad(x, y, w, PY(2), acc, acc2);
         y += PY(2);
     }
+    s_lastH = y - menuTop;
+    if (th::BorderPx > 0.f && (th::Border & 0xFF)) {  // frame around the whole menu
+        const float bx = PX(th::BorderPx), by = PY(th::BorderPx), h = y - menuTop;
+        const uint32_t bc = WithA(th::Border, uint32_t(float(th::Border & 0xFF) * g_alpha));
+        rect(x - bx, menuTop - by, w + bx * 2.f, by, bc);
+        rect(x - bx, y, w + bx * 2.f, by, bc);
+        rect(x - bx, menuTop, bx, h, bc);
+        rect(x + w, menuTop, bx, h, bc);
+    }
 
     // 7. Text entry box over the list
     if (g_text.active) {
@@ -1114,7 +1371,7 @@ void drawMenu() {
         text(fit(g_text.value, bw - PX(48), th::TextRow) + (caret ? "|" : " "), bx + PX(20), by + PY(46), th::TextRow, th::TextSel, 0);
         text("Type, Enter to save, Esc to cancel", bx + bw - PX(12), by + PY(74), th::TextFooter, th::TextMuted, 2);
     }
-    if (xm) xmas::lights(x, menuTop, w, y);
+    if (builtinXmas || g_look.lights) xmas::lights(x, menuTop, w, y);
     g_alpha = 1.f;
 }
 }  // namespace
@@ -1122,7 +1379,60 @@ void drawMenu() {
 // ---------------------------------------------------------------------------------------------
 //  Frame
 // ---------------------------------------------------------------------------------------------
+// ---- Hide From Capture -------------------------------------------------------------------------
+namespace {
+bool g_capWant = false;
+int g_capState = 0;
+double g_capNext = 0;
+#ifdef _WIN32
+HWND findOverlay() {
+    HWND found = nullptr;
+    EnumWindows([](HWND h, LPARAM p) -> BOOL {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(h, &pid);
+        if (pid != GetCurrentProcessId()) return TRUE;
+        wchar_t cls[64] = {};
+        GetClassNameW(h, cls, 64);
+        if (wcscmp(cls, L"ViceHookOverlay") != 0) return TRUE;
+        *reinterpret_cast<HWND*>(p) = h;
+        return FALSE;
+    }, reinterpret_cast<LPARAM>(&found));
+    return found;
+}
+#endif
+void displayCaptureTick(double now) {
+    if (now < g_capNext) return;
+    g_capNext = now + 2.0;
+#ifdef _WIN32
+    const DWORD kExclude = 0x00000011;  // WDA_EXCLUDEFROMCAPTURE (Windows 10 2004+)
+    HWND w = findOverlay();
+    if (!w) { g_capState = 0; return; }
+    DWORD cur = 0;
+    GetWindowDisplayAffinity(w, &cur);
+    const DWORD want = g_capWant ? kExclude : 0;  // 0: WDA_NONE
+    if (cur == want) { g_capState = g_capWant ? 1 : 0; return; }
+    if (SetWindowDisplayAffinity(w, want)) {
+        g_capState = g_capWant ? 1 : 0;
+        util::log("capture: overlay %s screen capture", g_capWant ? "hidden from" : "visible to");
+    } else if (g_capWant) {
+        if (g_capState != -1) util::log("capture: Windows refused to hide the overlay from capture (error %lu)", GetLastError());
+        g_capState = -1;
+    }
+#else
+    g_capState = 0;
+#endif
+}
+}  // namespace
+
+void hideFromCapture(bool on) {
+    g_capWant = on;
+    g_capNext = 0;
+    displayCaptureTick(util::now());
+}
+int captureState() { return g_capState; }
+
 void tick(double now, float dt) {
+    displayCaptureTick(now);
     updateInput(now);
     captureTick(now);
 

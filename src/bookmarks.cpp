@@ -124,6 +124,7 @@ int buildMenu() {
     g_markMenu = ui::create("Bookmark", "bookmark");
 
     ui::get(g_listMenu).rebuild = [](ui::Menu& m) {
+        m.link("Locations", locations::menuId(), "1,400+ named places in Leonida: search, nearest, by region or category.");
         m.action("Save Current Location...", "Name it, and it's saved to bookmarks.txt (vehicle position when driving).", [] {
              ui::textInput("Name this location:", util::fmt("Spot %zu", g_marks.size() + 1), [](const std::string& s) {
                  Entity e = game::mover();

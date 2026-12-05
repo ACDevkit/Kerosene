@@ -62,6 +62,41 @@ void runBoost(const Ped& p, float mult) {
     ENTITY::APPLY_FORCE_TO_ENTITY(p, 1, game::vec(0.f, f, 0.f), game::vec(0, 0, 0), 0, TRUE, TRUE, TRUE, FALSE, TRUE);
 }
 
+// The story wallet is inventory item 7C407083 in slot F8248DC6 of your story character; the record's quantity (+0x30) is the
+// cash on the HUD (2480 -> 2447 when 33 was spent, 2026-12). Read only: nothing a plugin can call writes it (research\cash\NOTES.md).
+bool walletRecord(uint64_t guid[2], uint32_t* qty) {
+    constexpr uint32_t kWalletItem = 0x7C407083u, kWalletSlot = 0xF8248DC6u;
+    const int inv = vh::invoke<int>(0x5C09919CEC2DCB5Dull, game::basePed());  // _INVENTORY_GET_INVENTORY_ID_FROM_PED
+    if (inv == -1) return false;
+    alignas(16) uint64_t zero[8] = {}, g[8] = {}, d[16] = {};
+    if (!vh::invoke<BOOL>(0xE7A37576779202C1ull, inv, zero, kWalletItem, kWalletSlot, g)) return false;  // INVENTORY_GET_GUID_FROM_ITEMID
+    if (!vh::invoke<BOOL>(0x3B546F7668FF1710ull, inv, g, d, FALSE)) return false;                        // INVENTORY_GET_INVENTORY_ITEM
+    guid[0] = g[0];
+    guid[1] = g[1];
+    memcpy(qty, reinterpret_cast<const uint8_t*>(d) + 0x30, 4);
+    return true;
+}
+
+namespace {
+// Player > Cash: "$12,345", refreshed at most twice a second while the row is on screen.
+std::string cashText() {
+    static double s_next = 0;
+    static std::string s_text;
+    const double t = util::now();
+    if (t < s_next) return s_text;
+    s_next = t + 0.5;
+    uint64_t g[2] = {};
+    uint32_t q = 0;
+    if (!walletRecord(g, &q)) return s_text = "n/a";
+    std::string digits = std::to_string(q), out;
+    for (size_t i = 0; i < digits.size(); ++i) {
+        if (i && (digits.size() - i) % 3 == 0) out += ',';
+        out += digits[i];
+    }
+    return s_text = "$" + out;
+}
+}  // namespace
+
 State& state() { return S; }
 
 void applyOffs(const State& b) {
@@ -94,7 +129,9 @@ int buildMenu() {
         .toggle("God Mode", &S.god, "Invincible and immune to damage. Re-applied every half second, because the game's scripts reset it.",
                 changed(&State::god))
         .toggle("Invisible", &S.invisible, "Hides your character.", changed(&State::invisible))
-        .toggle("Freeze Player", &S.freeze, "Locks your character in place.", changed(&State::freeze))
+        .toggle("Freeze Player", &S.freeze, "Locks your character in place.", changed(&State::freeze));
+    noclip::toggleRow(ui::get(id));
+    ui::get(id)
         .toggle("Police Ignore You", &S.policeIgnore, "Police won't react to you.", changed(&State::policeIgnore))
         .toggle("Everyone Ignores You", &S.everyoneIgnore, "No ped reacts to you.", changed(&State::everyoneIgnore))
         .toggle("Never Wanted", &S.neverWanted, "Keeps your wanted level at zero and the cap at 0 stars.", changed(&State::neverWanted))
@@ -107,6 +144,8 @@ int buildMenu() {
             setWanted(S.wanted);
             util::notify("Wanted level %d", PLAYER::GET_PLAYER_WANTED_LEVEL(game::me()));
         })
+        .info("Cash", "Read only: your story character's wallet, as the game's inventory reports it (refreshed twice a second). "
+              "Kerosene can't change it: no native writes the wallet. n/a while it can't be read.", cashText).exp()
         .action("Heal & Restore Vitals", "Full health and all six vitals.", [] { heal(); util::notify("Healed"); })
         .real("Run Speed", &S.runSpeed, 1.0f, 1.5f, 0.05f, "%.2fx", "Faster walking, running and sprinting on foot. GTA VI drives on-foot speed from animation and ignores move rates above 1.15, so the gain tops out around +15-20%.",
               [] { if (std::fabs(S.runSpeed - 1.f) <= 0.001f) PED::SET_PED_MOVE_RATE_OVERRIDE(game::me(), 1.0f); })

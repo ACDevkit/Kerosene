@@ -5,6 +5,8 @@
 #include "kerosene.h"
 #include "builds/builds.h"
 
+#include <algorithm>
+
 namespace engine {
 namespace {
 using H = Handle;
@@ -47,8 +49,47 @@ std::vector<H> nearbyPeds(float radius, int max) {
     for (const Ped& p : game::nearbyPeds(radius, max)) out.push_back(Hd(p));
     return out;
 }
+std::vector<H> nearbyVehicles(float radius, int max) {
+    std::vector<H> out;
+    const Vector3 c = game::coords(game::me());
+    std::vector<std::pair<float, H>> byDist;
+    for (const Vehicle& v : game::nearbyVehicles(radius, max)) byDist.push_back({game::dist(game::coords(v), c), Hd(v)});
+    std::sort(byDist.begin(), byDist.end(), [](const std::pair<float, H>& a, const std::pair<float, H>& b) { return a.first < b.first; });
+    for (const auto& d : byDist) out.push_back(d.second);
+    return out;
+}
+std::vector<H> pedsNear(H ped, int max) {
+    std::vector<H> out;
+    for (const Ped& p : game::pedsNear(E(ped), max)) out.push_back(Hd(p));
+    return out;
+}
+std::vector<H> vehiclesNear(H ped, int max) {
+    std::vector<H> out;
+    for (const Vehicle& v : game::vehiclesNear(E(ped), max)) out.push_back(Hd(v));
+    return out;
+}
 bool groundZ(Vec3 at, float* z) { return game::groundZ(toVector3(at), z); }
+bool waypoint(Vec3* out) {
+    if (!HUD::IS_WAYPOINT_ACTIVE()) return false;  // the pair Teleport to Waypoint uses (tested in game)
+    *out = toVec3(MAP::_GET_WAYPOINT_COORDS());
+    return true;
+}
+void clock(int* h, int* m) {
+    *h = CLOCK::GET_CLOCK_HOURS();
+    *m = CLOCK::GET_CLOCK_MINUTES();
+}
+bool playerAiming() { return PLAYER::IS_PLAYER_FREE_AIMING(game::player()) != FALSE; }
 }  // namespace world
+
+// ---- screen ----------------------------------------------------------------------------------
+namespace screen {
+bool project(Vec3 w, float* x, float* y) { return game::worldToScreen(toVector3(w), x, y); }
+Vec3 cameraPosition() { return toVec3(CAM::GET_FINAL_RENDERED_CAM_COORD()); }
+float cameraYaw() {
+    const Vector3 r = CAM::GET_FINAL_RENDERED_CAM_ROT(2);
+    return game::rotIsDegrees() ? r.z * 0.01745329252f : r.z;  // the units game.cpp learns in game
+}
+}  // namespace screen
 
 // ---- entity ----------------------------------------------------------------------------------
 namespace entity {
@@ -62,6 +103,7 @@ Vec3 offset(H e, float r, float f, float u) { return toVec3(game::offset(E(e), r
 float speed(H e) { return ENTITY::GET_ENTITY_SPEED(E(e)); }
 bool inAir(H e) { return ENTITY::IS_ENTITY_IN_AIR(E(e)) != FALSE; }
 int health(H e) { return ENTITY::GET_ENTITY_HEALTH(E(e)); }
+int maxHealth(H e) { return ENTITY::GET_ENTITY_MAX_HEALTH(E(e), FALSE); }
 void setHealth(H e, int v) {
     ENTITY::SET_ENTITY_MAX_HEALTH(E(e), v);
     ENTITY::SET_ENTITY_HEALTH(E(e), v, Entity{}, FALSE, FALSE);
@@ -87,6 +129,7 @@ void clearDamage(H e) { ENTITY::CLEAR_ENTITY_LAST_DAMAGE_ENTITY(E(e)); }
 // ---- ped -------------------------------------------------------------------------------------
 namespace ped {
 bool isPlayer(H p) { return PED::IS_PED_A_PLAYER(E(p)) != FALSE; }
+bool isHuman(H p) { return PED::IS_PED_HUMAN(E(p)) != FALSE; }
 bool isRagdoll(H p) { return PED::IS_PED_RAGDOLL(E(p)) != FALSE; }
 bool isFalling(H p) { return PED::IS_PED_FALLING(E(p)) != FALSE; }
 bool isShooting(H p) { return PED::IS_PED_SHOOTING(E(p)) != FALSE; }

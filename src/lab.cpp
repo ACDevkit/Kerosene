@@ -12,6 +12,15 @@
 //   restore              the menu's restore (game::restoreOriginal)
 //   setmodel MODEL [b]   SET_PLAYER_MODEL with the full 64-bit key, then watch the player's model
 //   switch A:B [b3 b4 b5]  the change-player-ped native on an entity reference (or $ped)
+//   wallet               log the story wallet (item 7C407083) as the inventory natives report it (the Player > Cash row)
+//   (The memory-scan commands walletfind/walletfind2/walletset/walletset2 and statscan froze or crashed the game and are
+//   gone; their code is kept in research\cash\lab_memscan_archive.cpp.txt.)
+//   money [N]            cash research: log GET_PED_MONEY for you and your base ped; with N, SET_PED_MONEY then read back
+//   tree ITEM [SLOT] [OUT]  write the whole inventory tree to lab\OUT (default tree.txt), so two snapshots can be diffed
+//   fow HASH [R] [STEP]  Reveal Map research (N/A, research\map\NOTES.md): SET_MINIMAP_FOW_REVEAL_COORDINATE over a square
+//                        of half-size R m (default 300) around you, STEP m apart (default 25), on fog map HASH (0x..., decimal
+//                        or a name). 0, world, leonida and MAP_WORLD cleared nothing.
+//   fowreset HASH        RESET_MINIMAP_FOW on HASH (fogs that map again, including what you explored)
 #include "kerosene.h"
 
 #ifndef _WIN32
@@ -25,6 +34,7 @@ Ped g_lastPed;
 alignas(16) uint64_t g_last[8] = {};  // the last inventory GUID found
 
 uint64_t g_bufs[4][64];
+uint64_t g_lastResult = 0;  // first result cell of the last `native` call, usable as $r in the next one
 
 uint64_t parseU64(const std::string& s) {
     if (s.empty()) return 0;
@@ -157,6 +167,7 @@ void logState(const char* tag) {
               ENTITY::GET_ENTITY_SPEED(p));
 }
 
+
 void run(const std::vector<std::string>& lines) {
     for (const std::string& raw : lines) {
         std::string line = util::trim(raw);
@@ -265,7 +276,7 @@ void run(const std::vector<std::string>& lines) {
             if (!acc.empty()) util::log("lab: owned %s", acc.c_str());
             util::log("lab: owned inv %d: %d of %d items", inv, n, k);
         } else if (cmd == "tree") {
-            // tree ITEM [SLOT]: find ITEM (in SLOT) anywhere, climb to the root, then write the whole inventory tree to lab\tree.txt
+            // tree ITEM [SLOT] [OUT]: find ITEM (in SLOT) anywhere, climb to the root, then write the whole inventory tree to lab\OUT (default tree.txt)
             Ped p = game::basePed();
             int inv = vh::invoke<int>(0x5C09919CEC2DCB5Dull, p);
             alignas(16) uint64_t zero[8] = {}, g[8] = {}, d[16] = {};
@@ -282,7 +293,7 @@ void run(const std::vector<std::string>& lines) {
                 memset(g, 0, sizeof(g));
                 memcpy(g, par, 16);
             }
-            FILE* f = _wfopen((util::dataDir() + L"lab\\tree.txt").c_str(), L"w");
+            FILE* f = _wfopen((util::dataDir() + L"lab\\" + util::toWide(arg(3).empty() ? "tree.txt" : arg(3))).c_str(), L"w");
             int nodes = 0;
             std::function<void(const uint64_t*, int)> walk = [&](const uint64_t* guid, int depth) {
                 alignas(16) uint64_t dd[16] = {};
@@ -433,15 +444,17 @@ void run(const std::vector<std::string>& lines) {
             if (!acc.empty()) util::log("lab: wlist %s", acc.c_str());
             util::log("lab: wlist char %08X male %d: %zu items", c.characterSlot, c.male, c.items.size());
         } else if (cmd == "native") {
-            // native 0xID args...: raw native call. me = player ped (2 cells), &N = zeroed 256-byte buffer N, -N / 0xN / N = one cell
+            // native 0xID args...: raw native call. me = player ped, veh = your vehicle (2 cells each), $r = the last result, &N = zeroed 256-byte buffer N, -N / 0xN / N = one cell
             nativeInit(parseU64(arg(1)));
             std::string desc;
             for (int i = 2; !arg(i).empty(); ++i) {
                 const std::string a = arg(i);
-                if (a == "me") {
-                    Ped p = game::me();
+                if (a == "me" || a == "veh") {  // veh: the vehicle you're in (two cells, like me)
+                    Entity p = a == "me" ? Entity(game::me()) : Entity(game::vehicle());
                     nativePush64(p.a);
                     nativePush64(p.b);
+                } else if (a == "$r") {  // the previous native's first result cell
+                    nativePush64(g_lastResult);
                 } else if (a[0] == '&' || a[0] == '@') {  // &N zeroed, @N as filled by bset
                     int n = (a[1] - '0') & 3;
                     if (a[0] == '&') memset(g_bufs[n], 0, sizeof g_bufs[n]);
@@ -454,11 +467,51 @@ void run(const std::vector<std::string>& lines) {
                 desc += a + " ";
             }
             uint64_t* r = nativeCall();
+            g_lastResult = r[0];
             util::log("lab: native %s %s-> %016llX %016llX", arg(1).c_str(), desc.c_str(), (unsigned long long)r[0], (unsigned long long)r[1]);
             for (int n = 0; n < 4; ++n)
                 if (g_bufs[n][0] || g_bufs[n][1] || g_bufs[n][2])
                     util::log("lab: native buf%d %016llX %016llX %016llX %016llX %016llX %016llX", n, (unsigned long long)g_bufs[n][0], (unsigned long long)g_bufs[n][1],
                               (unsigned long long)g_bufs[n][2], (unsigned long long)g_bufs[n][3], (unsigned long long)g_bufs[n][4], (unsigned long long)g_bufs[n][5]);
+        } else if (cmd == "fow" || cmd == "fowreset") {
+            const std::string n = arg(1);
+            const bool num = !n.empty() && n.find_first_not_of("0123456789") == std::string::npos;
+            const uint32_t h = (n.size() > 2 && n[0] == '0' && (n[1] == 'x' || n[1] == 'X')) || num ? uint32_t(parseU64(n)) : util::joaat(n.c_str());
+            if (cmd == "fowreset") {
+                MAP::RESET_MINIMAP_FOW(h);
+                util::log("lab: fowreset %08X (%s)", h, n.c_str());
+                continue;
+            }
+            const float r = arg(2).empty() ? 300.f : float(atof(arg(2).c_str()));
+            const float step = std::max(5.f, arg(3).empty() ? 25.f : float(atof(arg(3).c_str())));
+            const Vector3 c = game::coords(game::me());
+            int sent = 0;
+            for (float y = c.y - r; y <= c.y + r; y += step)
+                for (float x = c.x - r; x <= c.x + r; x += step) {
+                    HUD::SET_MINIMAP_FOW_REVEAL_COORDINATE(game::vec(x, y, 0.f), h);
+                    if (++sent % 250 == 0) WAIT(0);
+                }
+            MAP::_SET_MINIMAP_FOW_SHOULD_UPDATE(TRUE, h);
+            util::log("lab: fow %08X (%s): %d reveals over a %.0f m square; open the pause map to look", h, n.c_str(), sent, 2 * r);
+        } else if (cmd == "money") {
+            // money [SET]: log the ped-cash natives for you and your base ped; with SET, write it to both and read it back.
+            // (Cash research: the story wallet is an inventory item, see `wallet` and research\cash\NOTES.md.)
+            Ped me = game::me();
+            Ped base = game::basePed();
+            util::log("lab: money before: me %d base %d", int(PED::GET_PED_MONEY(me)), int(PED::GET_PED_MONEY(base)));
+            if (!arg(1).empty()) {
+                const int v = int(parseU64(arg(1)));
+                PED::SET_PED_MONEY(me, v);
+                if (base.a != me.a || base.b != me.b) PED::SET_PED_MONEY(base, v);
+                WAIT(0);
+                util::log("lab: money after SET %d: me %d base %d", v, int(PED::GET_PED_MONEY(me)), int(PED::GET_PED_MONEY(base)));
+            }
+        } else if (cmd == "wallet") {
+            // wallet: log the story wallet as the inventory natives report it (item 7C407083), to compare with your on-screen cash
+            uint64_t g[2] = {};
+            uint32_t q = 0;
+            if (player::walletRecord(g, &q)) util::log("lab: wallet guid %016llX%016llX quantity %u", (unsigned long long)g[0], (unsigned long long)g[1], q);
+            else util::log("lab: wallet: not found in this character's inventory");
         } else if (cmd == "bset") {
             // bset N clear | bset N OFF VAL...: write 32-bit values into scratch buffer N from byte offset OFF
             int n = int(parseU64(arg(1))) & 3;
