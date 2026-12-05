@@ -2,7 +2,7 @@ Third-party material in Kerosene
 ================================
 
 ViceHook (MIT) - https://github.com/0x000NULL/vicehook
-  ViceHook.dll and larp\bin\xinput1_4.dll (ViceHook's loader for larp) are built from the
+  ViceHook.dll and, in the larp zip, bin\xinput1_4.dll (ViceHook's loader for larp) are built from the
   larp-support branch of https://github.com/ACDevkit/vicehook: ViceHook 0.3.2 plus larp support
   and SDL 3 pads, offered upstream as a pull request.
   Licence: ViceHook-LICENSE.txt. Its own third-party notes: ViceHook-NOTICE.md.

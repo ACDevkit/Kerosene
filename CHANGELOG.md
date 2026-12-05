@@ -9,12 +9,13 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
 
 Added
 - **Runs under larp (listed as CNF on leaderboards).** larp is another Windows layer for the Xbox Series files. It
-  maps the game the same way VIctory does (as `larp-image-*`), but it has no mods folder, so the zip now has a small
-  loader for it: `larp\bin\xinput1_4.dll`. `larp.exe` loads that DLL at start, and Windows takes the copy in larp's
-  `bin` folder first; it passes every controller call on to Windows' own `xinput1_4.dll` unchanged and loads
-  `ViceHook.dll` from a `mods` folder in larp's folder. Install: the zip's `mods` folder into larp's folder, and
-  `larp\bin\xinput1_4.dll` into larp's `bin` folder (`INSTALL.txt`). Tested in game: the menu, controller,
-  noclip, Ghost Observer, the freecam, spawning and driving work.
+  maps the game the same way VIctory does (as `larp-image-*`), but it has no mods folder, so it gets its own
+  download: **`Kerosene-0.8.1-alpha-larp.zip`**, the same build laid out like larp's folder, with a small loader,
+  `bin\xinput1_4.dll`. `larp.exe` loads that DLL at start, and Windows takes the copy in larp's `bin` folder first;
+  it passes every controller call on to Windows' own `xinput1_4.dll` unchanged and loads `ViceHook.dll` from
+  `mods` in larp's folder. Install: copy the zip's `bin` and `mods` folders into larp's folder (its `INSTALL.txt`).
+  `Kerosene-0.8.1-alpha.zip` stays as before for VIctory, foxhound and darner. Tested in game: the menu,
+  controller, noclip, Ghost Observer, the freecam, spawning and driving work.
 - **Automatic hotkeys for larp.** Kerosene knows larp by its program's name. larp uses F9 (its performance panel)
   and F10 (its settings menu), so there the automatic keys are F7 menu, F8 clean recording, **F6** Ghost Observer and
   F11 noclip, and F9 / F10 can't be picked as hotkeys. Menu Settings > Hotkeys > Emulator says "larp (CNF)".
@@ -36,6 +37,8 @@ Changed
   a frame at 4K while a menu or the ESP is drawn), and it forgets SDL's gamepads once SDL shuts down on exit. It
   reports 0.3.2 (the version is the upstream author's to set). Same exports as before plus `getPadState`, so older
   plugins load unchanged.
+- **`release.bat` makes both zips** from one build, each with its own install guide (`release\INSTALL.txt`,
+  `release\INSTALL-larp.txt`) and `.sha256`.
 - **Known larp issue (not Kerosene):** larp can stop with "GPU device removed" (exit 0x887A0005) after a while.
   Its log shows its own GPU work failing, with nothing from ViceHook or Kerosene at that moment. Apply the crash fix
   posted with larp's download; if larp's F9 panel shows video memory full, lower `stream_budget` in its
