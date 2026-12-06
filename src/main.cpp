@@ -30,7 +30,7 @@ void buildMenus() {
     ui::get(pedM).link("Wardrobe (Jason & Lucia)", wardrobeM, "Every piece of clothing, hairstyle, tattoo and accessory in the game.");
     ui::get(pedM).link("Animations", animsM, "Every scenario animation in the game, on you or the peds around you.");
     ui::get(home)
-        .link("Player", playerM, "God mode, invisibility, wanted level, run speed, vitals.")
+        .link("Player", playerM, "God mode, invisibility, noclip, first person, wanted level, cash, vitals.")
         .link("Weapons", weaponsM, "Every weapon by name, loadouts, infinite ammo, explosive rounds and gun modes.")
         .link("Vehicle Spawner", spawner, "Every vehicle in the game by category, spawn inside, despawn previous.")
         .link("Vehicle Options", vopts, "Speedometer, repair, performance, indestructible, paint.")
@@ -99,6 +99,7 @@ void uiMain() {
             world::tick(now);
             noclip::tick(now, dt);
             freecam::tick(now, dt);
+            firstperson::tick(now);
             selftest::tick(now);
             lab::tick(now);
             npc::drawHud();
@@ -122,6 +123,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         keyboardHandlerRegister(ui::onKeyboard);
         break;
     case DLL_PROCESS_DETACH:
+        firstperson::shutdown();  // puts the game's camera call and view request back (no natives)
         keyboardHandlerUnregister(ui::onKeyboard);
         scriptUnregister(module);
         break;

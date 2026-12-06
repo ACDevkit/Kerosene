@@ -103,3 +103,19 @@ which would make the xinput1_4.dll loader unnecessary.
 `C:\Projects\vicehook-darner\larp_test.cmd` (local, not committed) builds ViceHook + the loader from the `larp-support`
 branch and Kerosene, and installs them into larp: `bin\xinput1_4.dll`, `mods\ViceHook.dll`, `mods\Kerosene.asi`,
 `mods\Kerosene\`. Undo: delete `bin\xinput1_4.dll` and `mods\`.
+
+## larp-amd (2026-12-06)
+
+iceboerg00's AMD fork of larp (https://github.com/iceboerg00/larp-amd, GPL-3.0). Looked at with its package packed that
+day (`BUILD.txt`: "larp.exe built 2026-12-05 ... commit f6954fc"), plus the repo's releases page (2026.12.05-amd-4.2 marked
+Latest, 4.3 test 1 as a pre-release).
+
+Checked in its files before testing: the program is `bin\larp.exe` (a second copy sits in the package root); both copies
+import `xinput1_4.dll` and `SDL3.dll`, so the loader and the SDL pad reading apply unchanged; `bin\launch.ps1` starts it
+(`series-x.cmd` / `series-s.cmd`), reads `game-dir.txt` and `options.ini`, and rejects unknown `options.ini` keys; the package
+has no mods folder of its own. The release notes ask to keep the file name `larp.exe` (AMD's driver caches shaders per exe name),
+so Kerosene's `larp*.exe` detection and hotkeys hold. Its 4.3 test notes list a first-person view on F7, which is Kerosene's
+menu key under larp.
+
+Tested in game with the unchanged larp zip (`bin\xinput1_4.dll`, `mods\`): works, on an NVIDIA PC. The fork's AMD-only fixes
+(amdxc64 crashes on RX 6000 / 9000, descriptor heap, wave lanes) were not exercised.

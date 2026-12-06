@@ -37,7 +37,7 @@ const Accent kAccents[] = {
     {"Ocean Cyan", 0x2EE6FFFF, 0xFF3EA5FF},
     {"Sunset Drive", 0xFF8A3DFF, 0xFF3E7EFF},
     {"Miami Mint", 0x3CF5BEFF, 0x2EE6FFFF},
-    {"Christmas (Limited)", 0xFF3B4EFF, 0x34D67AFF},  // holiday edition: banner, snow and lights in drawHoliday()
+    {"Christmas (Limited)", 0xFF3B4EFF, 0x34D67AFF},  // holiday edition: red-green banner, snow, candy-cane title bar
 };
 
 // Everything a theme file (Kerosene\themes\*.ini) can set. X(variable, default, key in the theme file).
@@ -87,7 +87,7 @@ FILETIME g_appliedTime{};
 double g_nextWatch = 0;
 uint32_t g_acc = 0, g_acc2 = 0;
 struct ThemeLook {
-    bool snow = false, lights = false, candy = false, stripes = true, bannerLines = true, site = true, version = true,
+    bool snow = false, candy = false, stripes = true, bannerLines = true, site = true, version = true,
          pageTitles = true, selBar = true;
     int logo = -1, banner = -1, background = -1, selection = -1, description = -1, footer = -1;
     float logoAspect = 1.f, logoScale = 1.f, bannerAlpha = 1.f, backgroundAlpha = 1.f, selectionAlpha = 1.f;
@@ -171,7 +171,7 @@ void applyTheme() {
     ini.load(path);
     g_appliedFile = ct.file;
     fileTime(path, &g_appliedTime);
-    // base: a built-in theme to start from (its accents; Christmas also brings snow, lights and the candy cane)
+    // base: a built-in theme to start from (its accents; Christmas also brings snow and the candy cane)
     int base = 0;
     const std::string b = util::lower(util::trim(ini.get("base")));
     for (int i = 0; i < kAccentCount; ++i)
@@ -179,7 +179,7 @@ void applyTheme() {
     g_acc = kAccents[base].primary;
     g_acc2 = kAccents[base].secondary;
     if (base == kChristmasAccent) {
-        g_look.snow = g_look.lights = g_look.candy = true;
+        g_look.snow = g_look.candy = true;
         th::BannerTop = 0x7A1426FF;
         th::BannerBottom = 0x0D2617FF;
     }
@@ -198,7 +198,6 @@ void applyTheme() {
     th::MaxVisible = std::max(4, std::min(20, ini.geti("rows_visible", th::MaxVisible)));
     auto flag = [&](const char* k, bool* v) { *v = ini.geti(k, *v ? 1 : 0) != 0; };
     flag("snow", &g_look.snow);
-    flag("lights", &g_look.lights);
     flag("candy_cane", &g_look.candy);
     flag("row_stripes", &g_look.stripes);
     flag("banner_lines", &g_look.bannerLines);
@@ -278,7 +277,6 @@ int reloadThemes() {
     refreshThemeLists(themeNames());
     return int(g_custom.size());
 }
-static bool holiday() { ensureTheme(); return settings.accent == kChristmasAccent || g_look.snow || g_look.lights; }
 uint32_t accent() { ensureTheme(); return g_acc; }
 uint32_t accent2() { ensureTheme(); return g_acc2; }
 
@@ -430,11 +428,11 @@ const KeyName kKeyNames[] = {
     {VK_END, "End"}, {VK_PRIOR, "Page Up"}, {VK_NEXT, "Page Down"}, {VK_DELETE, "Delete"}, {VK_MULTIPLY, "Num *"},
     {VK_DIVIDE, "Num /"}, {VK_SUBTRACT, "Num -"}, {VK_ADD, "Num +"}, {VK_SCROLL, "Scroll Lock"}, {VK_PAUSE, "Pause"},
 };
-const char* const kHotkeyLabels[] = {"Open / Close Menu", "Clean Recording Mode", "Ghost Observer", "Noclip"};
-const char* const kHotkeyIni[] = {"menu_key", "clean_key", "ghost_key", "noclip_key"};
-const int kAutoVictory[] = {VK_F7, VK_F8, VK_F9, VK_F11};
-const int kAutoDarner[] = {VK_F6, VK_F10, VK_F9, VK_F11};
-const int kAutoLarp[] = {VK_F7, VK_F8, VK_F6, VK_F11};  // larp uses F9 (performance panel) and F10 (settings)
+const char* const kHotkeyLabels[] = {"Open / Close Menu", "Clean Recording Mode", "Ghost Observer", "Noclip", "First Person"};
+const char* const kHotkeyIni[] = {"menu_key", "clean_key", "ghost_key", "noclip_key", "first_person_key"};
+const int kAutoVictory[] = {VK_F7, VK_F8, VK_F9, VK_F11, VK_F5};
+const int kAutoDarner[] = {VK_F6, VK_F10, VK_F9, VK_F11, VK_F5};
+const int kAutoLarp[] = {VK_F7, VK_F8, VK_F6, VK_F11, VK_F5};  // larp uses F9 (performance panel) and F10 (settings)
 
 std::function<void(int)> g_captureDone;
 bool g_capturing = false;
@@ -711,9 +709,15 @@ void textShadow(const std::string& s, float x, float cy, float size, uint32_t c,
     text(s, x + PX(1), cy + PY(1), size, th::Shadow, align);
     text(s, x, cy, size, c, align);
 }
+// Bands a gradient needs: one per ~3 levels of the largest channel change (a flat colour is one rect).
+int gradSteps(uint32_t a, uint32_t b, int px, int cap) {
+    int d = 0;
+    for (int sh = 0; sh < 32; sh += 8) d = std::max(d, std::abs(int((a >> sh) & 0xFF) - int((b >> sh) & 0xFF)));
+    return std::max(1, std::min({px, cap, (d + 2) / 3}));
+}
 void vgrad(float x, float y, float w, float h, uint32_t top, uint32_t bot) {
     int p0 = int(std::round(y * g_winH)), p1 = int(std::round((y + h) * g_winH));
-    int rows = std::max(1, p1 - p0), steps = std::min(rows, 32);
+    int rows = std::max(1, p1 - p0), steps = gradSteps(top, bot, rows, 32);
     for (int i = 0; i < steps; ++i) {
         int a = p0 + rows * i / steps, b = p0 + rows * (i + 1) / steps;
         rect(x, a / g_winH, w, (b - a) / g_winH, LerpColor(top, bot, (i + 0.5f) / steps));
@@ -721,7 +725,7 @@ void vgrad(float x, float y, float w, float h, uint32_t top, uint32_t bot) {
 }
 void hgrad(float x, float y, float w, float h, uint32_t l, uint32_t r) {
     int p0 = int(std::round(x * g_winW)), p1 = int(std::round((x + w) * g_winW));
-    int cols = std::max(1, p1 - p0), steps = std::min(cols, 48);
+    int cols = std::max(1, p1 - p0), steps = gradSteps(l, r, cols, 40);
     for (int i = 0; i < steps; ++i) {
         int a = p0 + cols * i / steps, b = p0 + cols * (i + 1) / steps;
         rect(a / g_winW, y, (b - a) / g_winW, h, LerpColor(l, r, (i + 0.5f) / steps));
@@ -1074,9 +1078,12 @@ constexpr uint32_t BannerTop = 0x7A1426FF, BannerBottom = 0x0D2617FF, Gold = 0xF
 float frac(float v) { return v - std::floor(v); }
 float hash(int i) { return frac(std::sin(float(i) * 12.9898f) * 43758.5453f); }
 
-// Snowflakes drifting down inside a box.
+// Snowflakes drifting down inside a box. The overlay repaints the whole screen-sized layer whenever the draw
+// list changes, so the snow moves on a 20 Hz clock, not every frame: at most 20 repaints a second for it,
+// and flakes this slow (12-30 px/s) still move about a pixel a step.
+constexpr double kSnowHz = 20.0;
 void snow(float x, float y, float w, float h, int count, uint32_t alpha) {
-    const float t = float(util::now());
+    const float t = float(std::floor(util::now() * kSnowHz) / kSnowHz);
     for (int i = 0; i < count; ++i) {
         const float speed = 0.10f + hash(i * 3 + 1) * 0.16f;
         const float fy = frac(hash(i) + t * speed);
@@ -1099,86 +1106,6 @@ void snowCap(float x, float y, float w) {
     }
 }
 
-// String lights: sprites from data\xmas (tools\make_xmas_sprites.py). Bulb sprites are square, with the
-// socket end kAnchor of the sprite from its centre, opposite the way the bulb points. Wire sprites are a
-// 128x24 droop with the cord ends 4 px in from one long edge.
-enum Dir { Up, Right, Down, Left };
-constexpr const char* kColourNames[] = {"red", "gold", "green", "blue", "orange"};
-constexpr int kColours = 5;
-constexpr float kAnchor = 34.f / 96.f, kWireEnd = 4.f / 24.f, kWireAspect = 24.f / 128.f;
-int g_bulbTex[kColours][4][2];
-int g_wireTex[3];  // horizontal, right side, left side
-int g_lightsState = 0;  // 0 not loaded, 1 ready, -1 missing
-
-bool loadLights() {
-    if (g_lightsState) return g_lightsState > 0;
-    const char* dirs[] = {"up", "right", "down", "left"};
-    bool ok = true;
-    for (int c = 0; c < kColours; ++c)
-        for (int d = 0; d < 4; ++d)
-            for (int on = 0; on < 2; ++on) {
-                g_bulbTex[c][d][on] = loadTexture(std::string("xmas\\bulb_") + kColourNames[c] + "_" + dirs[d] + (on ? "_on.png" : "_off.png"));
-                ok = ok && g_bulbTex[c][d][on] >= 0;
-            }
-    const char* wires[] = {"xmas\\wire_h.png", "xmas\\wire_r.png", "xmas\\wire_l.png"};
-    for (int k = 0; k < 3; ++k) ok = ok && (g_wireTex[k] = loadTexture(wires[k])) >= 0;
-    g_lightsState = ok ? 1 : -1;
-    if (!ok) util::log("Kerosene\\xmas\\ sprites missing: Christmas lights off");
-    return ok;
-}
-
-// Most bulbs burn steady with a faint warm flicker; some fade out and back on their own slow timers.
-float brightness(int i, float t) {
-    float lit = 0.86f + 0.14f * hash(i + 3);
-    if (hash(i + 17) > 0.55f) {
-        const float period = 4.5f + 7.f * hash(i + 29), ph = frac(t / period + hash(i + 41));
-        if (ph < 0.14f) lit *= 1.f - 0.85f * std::sin(ph / 0.14f * 3.14159f);
-    }
-    return lit * (0.97f + 0.03f * std::sin(t * (6.f + 5.f * hash(i + 53)) + float(i)));
-}
-
-void bulb(float ax, float ay, Dir d, int i, float t) {
-    const float sh = th::RowH * 1.05f, sw = sh * (g_winH / g_winW);
-    float cx = ax, cy = ay;
-    if (d == Up) cy -= sh * kAnchor;
-    else if (d == Down) cy += sh * kAnchor;
-    else if (d == Right) cx += sw * kAnchor;
-    else cx -= sw * kAnchor;
-    const int c = i % kColours;
-    const float x0 = SnapX(cx - sw * 0.5f), y0 = SnapY(cy - sh * 0.5f);
-    drawImage(g_bulbTex[c][d][0], x0, y0, sw, sh, g_alpha);
-    drawImage(g_bulbTex[c][d][1], x0, y0, sw, sh, g_alpha * brightness(i, t));
-}
-
-// A string of lights around the whole menu, bulbs pointing outward, cord drooping between sockets.
-void lights(float x, float top, float w, float bottom) {
-    if (!loadLights()) return;
-    const float t = float(util::now());
-    const float gapX = PX(4), gapY = PY(4), toX = g_winH / g_winW;
-    const float lx = x - gapX, rx = x + w + gapX, ty = top - gapY, by = bottom + gapY;
-    const float spacing = th::RowH * 1.2f;
-    const int nx = std::max(4, int(std::lround((rx - lx) / (spacing * toX))));
-    const int ny = std::max(3, int(std::lround((by - ty) / spacing)));
-    const float sx = (rx - lx) / float(nx), sy = (by - ty) / float(ny);
-
-    const float hh = sx / toX * kWireAspect, vw = sy * toX * kWireAspect;
-    for (int k = 0; k < nx; ++k) {
-        const float ax = lx + sx * float(k);
-        drawImage(g_wireTex[0], ax, ty - hh * kWireEnd, sx, hh, g_alpha);
-        drawImage(g_wireTex[0], ax, by - hh * kWireEnd, sx, hh, g_alpha);
-    }
-    for (int k = 0; k < ny; ++k) {
-        const float ay = ty + sy * float(k);
-        drawImage(g_wireTex[1], rx - vw * kWireEnd, ay, vw, sy, g_alpha);
-        drawImage(g_wireTex[2], lx - vw * (1.f - kWireEnd), ay, vw, sy, g_alpha);
-    }
-
-    int i = 0;
-    for (int k = 1; k < nx; ++k) bulb(lx + sx * float(k), ty, Up, i++, t);
-    for (int k = 1; k < ny; ++k) bulb(rx, ty + sy * float(k), Right, i++, t);
-    for (int k = nx - 1; k >= 1; --k) bulb(lx + sx * float(k), by, Down, i++, t);
-    for (int k = ny - 1; k >= 1; --k) bulb(lx, ty + sy * float(k), Left, i++, t);
-}
 }  // namespace xmas
 
 void drawMenu() {
@@ -1196,10 +1123,9 @@ void drawMenu() {
     const int n = int(m.items.size());
 
     // 1. Banner
-    const bool xm = holiday();
     const float menuTop = y;
     const bool builtinXmas = settings.accent == kChristmasAccent;
-    const bool snowOn = builtinXmas || g_look.snow;
+    const bool snowOn = (builtinXmas || g_look.snow) && settings.snow;
     // Glow and border around the whole menu: drawn first, under everything (its height is known from last frame).
     static float s_lastH = 0.3f;
     if (th::GlowPx > 0.f && (th::Glow & 0xFF)) {
@@ -1230,16 +1156,15 @@ void drawMenu() {
     if (g_look.version)
         text("v" KEROSENE_VERSION_STRING, x + w - PX(8), y + th::BannerH - PY(12), th::TextFooter - 0.001f, WithA(th::TextDim, 0xC0), 2);
     // kerosene.gg, bottom left opposite the version, on every theme: "kerosene" in soft white, ".gg" in the
-    // accent, under a soft accent glow that breathes. Two-tone without measuring text: the whole name is drawn
-    // in the accent, then "kerosene" over it from the same left edge, which covers the same glyphs exactly.
+    // accent, under a soft accent glow. Two-tone without measuring text: the whole name is drawn in the accent,
+    // then "kerosene" over it from the same left edge, which covers the same glyphs exactly. The glow is still
+    // (a pulsing one changed the draw list every frame, so the overlay repainted all the time) and four copies.
     if (g_look.site) {
         const char* site = "kerosene.gg";
         const float sx = SnapX(x + PX(9)), sy = SnapY(y + th::BannerH - PY(12)), sz = th::TextFooter - 0.001f;
-        const float breathe = 0.5f + 0.5f * std::sin(float(util::now()) * 2.0f);
-        const uint32_t glow = WithA(acc, uint32_t(0x22 + 0x30 * breathe));
-        for (int dx = -1; dx <= 1; ++dx)
-            for (int dy = -1; dy <= 1; ++dy)
-                if (dx || dy) text(site, sx + PX(float(dx)), sy + PY(float(dy)), sz, glow, 0);
+        const uint32_t glow = WithA(acc, 0x3A);
+        static const int kOff[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+        for (const auto& o : kOff) text(site, sx + PX(float(o[0])), sy + PY(float(o[1])), sz, glow, 0);
         text(site, sx, sy, sz, WithA(acc, 0xFF), 0);
         text("kerosene", sx, sy, sz, 0xF4EEFFFF, 0);
     }
@@ -1330,7 +1255,17 @@ void drawMenu() {
     if (cur && cur->badge == Badge::Exp)
         desc += settings.experimental ? "  [EXP: built on natives not yet checked in game]" : "  [EXP: locked, see Menu Settings]";
     if (jobs::busy()) desc = std::string("Working: ") + jobs::current() + "...   " + desc;
-    std::vector<std::string> lines = wrap(desc, w - th::PadX * 2.f - PX(6), th::TextDesc, 3);
+    // Wrapped once per text and width, not every frame.
+    static std::string s_descKey;
+    static float s_descW = -1.f;
+    static std::vector<std::string> s_lines;
+    const float descW = w - th::PadX * 2.f - PX(6);
+    if (desc != s_descKey || descW != s_descW) {
+        s_lines = wrap(desc, descW, th::TextDesc, 3);
+        s_descKey = desc;
+        s_descW = descW;
+    }
+    const std::vector<std::string>& lines = s_lines;
     float lineH = th::TextDesc * 1.38f;
     float descH = PY(12) + lineH * float(std::max<size_t>(lines.size(), 1));
     rect(x, y, w, descH, th::DescBg);
@@ -1389,7 +1324,6 @@ void drawMenu() {
         text(fit(g_text.value, bw - PX(48), th::TextRow) + (caret ? "|" : " "), bx + PX(20), by + PY(46), th::TextRow, th::TextSel, 0);
         text("Type, Enter to save, Esc to cancel", bx + bw - PX(12), by + PY(74), th::TextFooter, th::TextMuted, 2);
     }
-    if (builtinXmas || g_look.lights) xmas::lights(x, menuTop, w, y);
     g_alpha = 1.f;
 }
 }  // namespace

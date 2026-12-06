@@ -103,6 +103,8 @@ bool isFleeing(Handle p);
 bool inCombatWith(Handle p, Handle target);
 bool isDown(Handle p);                              // dead or out of a fight (this build's rules: builds/)
 Handle vehicleUsing(Handle p);                      // in it, or getting in or out
+bool isKilled(Handle p);                            // dead as this build leaves them: flagged dead, or at or below down health
+bool inAnyVehicle(Handle p);                        // sitting in one now (IS_PED_IN_ANY_VEHICLE, as Freeze World uses it)
 
 // Behaviour
 void ignoreEvents(Handle p);                        // no reacting to fear and shock events; keep our task
@@ -138,6 +140,24 @@ namespace vehicle {
 bool seatFree(Handle v, int seat);
 Handle pedInSeat(Handle v, int seat);
 }  // namespace vehicle
+
+// ---- the game's own map blips (minimap and pause map) ----------------------------------------
+// A blip is an int handle, 0 for none. Styles, icons and modifiers are the game's names as util::joaat hashes
+// (blip_style_enemy, blip_npc, blip_modifier_pulse_forever ...: research/map/BLIPS.md). The game checks every
+// handle, so a stale one is harmless; it removes a blip that follows an entity when that entity goes.
+namespace blips {
+bool available();                                   // every native below is in the running game
+int addAt(Vec3 at, uint32_t style);                 // a blip at a point (tested in game)
+bool attach(int& blip, Handle e);                   // make it follow e (tested); the handle may change
+void setIcon(int blip, uint32_t icon);              // the icon drawn (tested); 0 is ignored
+bool setScale(int blip, float scale);               // 1 = the style's size (not yet tested)
+bool addModifier(int blip, uint32_t modifier);      // pulse, hidden ... (not yet tested)
+void setPriority(int blip, int priority);           // draw order on the map, higher on top (queued by the game; any int)
+bool moveTo(int blip, Vec3 at);                     // SET_BLIP_COORDS (tested): for blips that aren't pinned
+bool exists(int blip);
+Vec3 position(int blip);
+void remove(int& blip);                             // and sets it to 0 (tested)
+}  // namespace blips
 
 // ---- models (worker) -------------------------------------------------------------------------
 namespace assets {

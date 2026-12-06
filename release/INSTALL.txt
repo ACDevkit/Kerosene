@@ -1,10 +1,10 @@
 KEROSENE {VERSION}  -  install guide
 ====================================
 
-A story-mode mod menu for GTA VI (Xbox Series 1.0.2.1), for VIctory, foxhound and darner.
+A story-mode mod menu for GTA VI (Xbox Series 1.0.2.1), for VIctory, foxhound, darner and Ocean Drive.
 Offline only. It never touches online play.
 
-Playing under larp (CNF) or GIMZZY's larp build? Download Kerosene-{VERSION}-larp.zip instead: it is laid out for larp
+Playing under larp (CNF), GIMZZY's larp build or larp-amd? Download Kerosene-{VERSION}-larp.zip instead: it is laid out for larp
 and has its own install guide.
 
 
@@ -16,7 +16,8 @@ INSTALL (2 minutes)
 2. Open your emulator's mods folder. Paste the line for your emulator into the
    address bar of any File Explorer window and press Enter:
 
-      VIctory or foxhound:   %LOCALAPPDATA%\victory\mods
+      VIctory, foxhound or Ocean Drive:   %LOCALAPPDATA%\victory\mods
+                             (Ocean Drive loads mods from there, not from its own folder)
       darner:                %LOCALAPPDATA%\darner\mods
 
    No mods folder yet? Create a folder named "mods" there.
@@ -31,11 +32,14 @@ INSTALL (2 minutes)
 
 4. Start the game. A message says "Kerosene ... ready" and names the key that opens the menu:
 
-      VIctory / foxhound:   F7
+      VIctory / foxhound / Ocean Drive:   F7
       darner:               F6      (darner uses F7 itself)
       Controller:           RB + d-pad left   (PlayStation: R1 + left)
 
    You can change the keys in Menu Settings > Hotkeys.
+
+   Ocean Drive keeps F1 for its own settings. It doesn't pick up a PlayStation pad by itself: start
+   DS4Windows (or Steam Input) before the game, so the pad shows up as an Xbox pad. Xbox pads work as they are.
 
 
 CONTROLS
@@ -46,6 +50,8 @@ CONTROLS
    Select             Enter          (controller: A / cross)
    Back               Backspace      (controller: B / circle)
    Ghost Observer     F9
+   Noclip             F11
+   First Person       F5
    Clean recording    F8  (F10 under darner): hides everything Kerosene draws, for OBS
 
 

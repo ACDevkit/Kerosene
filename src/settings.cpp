@@ -28,6 +28,9 @@ const NativeCheck kChecks[] = {
     {"NPC", "TASK_COMBAT_PED", 0xF8453B7B0E991B7Bull},
     {"NPC", "TASK_FLEE_PED", 0x9202831602BAE8A5ull},
     {"NPC", "_GIVE_WEAPON_COLLECTION_TO_PED", 0x338DA2FB7665FB50ull},
+    {"Weapons", "VI_GIVE_ITEM_TO_PED_ASYNC", 0xF6B90B9A3B4F8493ull},
+    {"Weapons", "IS_PED_CARRYING_WEAPON (loadouts)", 0x2BD74AAD0D65E791ull},
+    {"Weapons", "_REMOVE_PED_WEAPONS_OF_TYPE (loadouts)", 0xEA2BB98924C11E6Cull},
     {"Freecam", "CREATE_CAMERA", 0x15B993B9A8320786ull},
     {"Freecam", "RENDER_SCRIPT_CAMS", 0x1B6BD1B0CCD7EE98ull},
     {"World", "SET_TIME_SCALE", 0xAF7AB7A9697D509Full},
@@ -49,6 +52,7 @@ void load() {
     // The 2026 holiday edition starts in the Christmas theme once; a theme picked after that is kept.
     if (!ini.geti("holiday_2026", 0)) s.accent = ui::kChristmasAccent;
     s.showLogo = ini.geti("show_logo", s.showLogo) != 0;
+    s.snow = ini.geti("snow", s.snow) != 0;
     s.showHints = ini.geti("show_hints", s.showHints) != 0;
     s.pricedown = ini.geti("pricedown_headings", s.pricedown) != 0;
     s.textNudge = std::max(-0.3f, std::min(0.3f, ini.getf("text_nudge", s.textNudge)));
@@ -75,6 +79,7 @@ void save() {
     ini.set("theme_file", ui::themeFile(s.accent));
     ini.seti("holiday_2026", 1);
     ini.seti("show_logo", s.showLogo);
+    ini.seti("snow", s.snow);
     ini.seti("show_hints", s.showHints);
     ini.seti("pricedown_headings", s.pricedown);
     ini.setf("text_nudge", s.textNudge);
@@ -82,8 +87,9 @@ void save() {
     for (int i = 0; i < int(ui::Hotkey::Count); ++i)
         ini.set(ui::hotkeyIniKey(ui::Hotkey(i)), s.keys[i] ? ui::keyName(s.keys[i]) : std::string("auto"));
     ini.save(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
-                     "# Hotkeys (menu_key, clean_key, ghost_key): F1-F12, Home, End, Page Up, Page Down, Delete,\n"
-                     "# Num *, Num /, Num -, Num +, Scroll Lock, Pause, or auto (F7/F8/F9; F6/F10/F9 under darner; F7/F8/F6 under larp)\n");
+                     "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key): F1-F12, Home, End, Page Up, Page Down, Delete,\n"
+                     "# Num *, Num /, Num -, Num +, Scroll Lock, Pause, or auto (F7/F8/F9/F11/F5; F6/F10/F9/F11/F5 under darner;\n"
+                     "# F7/F8/F6/F11/F5 under larp)\n");
 }
 
 int buildMenu() {
@@ -99,7 +105,7 @@ int buildMenu() {
         .real("Position X", &s.x, 0.0f, 0.75f, 0.005f, "%.3f", "Horizontal position (0 = left edge). Saved automatically.", persist)
         .real("Position Y", &s.y, 0.0f, 0.40f, 0.005f, "%.3f", "Vertical position (0 = top edge).", persist)
         .real("Menu Width", &s.width, 0.20f, 0.34f, 0.005f, "%.3f", "Width as a fraction of the screen.", persist)
-        .list("Accent Color", &s.accent, accents, "Neon accent for the selection bar, sliders and gradients. Christmas (Limited) adds snow and twinkling lights. "
+        .list("Accent Color", &s.accent, accents, "Neon accent for the selection bar, sliders and gradients. Christmas (Limited) adds a red and green banner, falling snow and a candy-cane title bar. "
               "Custom themes: drop a .ini file in Kerosene\\themes and it's listed here (see themes\\README.txt). "
               "A theme file you're editing is re-read as soon as you save it.", persist)
         .action("Reload Themes", "Re-scan Kerosene\\themes for theme files (also done every time the menu opens).", [] {
@@ -107,6 +113,7 @@ int buildMenu() {
             util::notify("%d custom theme%s found", n, n == 1 ? "" : "s");
         })
         .toggle("Show Logo Banner", &s.showLogo, "The Kerosene banner (Kerosene\\banner.png) in the header, or the drawn wordmark.", persist)
+        .toggle("Snow", &s.snow, "Falling snow in the banner on the Christmas theme (and custom themes with snow=1). Off: the menu is completely still while you aren't moving through it.", persist)
         .toggle("Footer Key Hints", &s.showHints, "Show the controls under the menu.", persist)
         .toggle("Pricedown Headings", &s.pricedown, "Page titles in the GTA Pricedown font. Off: the overlay's Segoe UI.", persist)
         .real("Text Vertical Nudge", &s.textNudge, -0.30f, 0.30f, 0.02f, "%+.2f", "Raise or lower text inside its rows if it sits off-centre on your setup.", persist)
@@ -114,7 +121,7 @@ int buildMenu() {
                 "EXP options are built on natives whose GTA VI arguments aren't confirmed in game yet. Off: they're locked.", persist)
         .toggle("Clean Recording Mode", &s.cleanMode,
                 "For OBS: while the menu is closed, Kerosene draws nothing (no marker, freecam bar or notifications). Hotkey: see Hotkeys.")
-        .link("Hotkeys", keysM, "The keys that open the menu, toggle clean recording and Ghost Observer. Press one, then the new key.")
+        .link("Hotkeys", keysM, "The keys that open the menu, toggle clean recording, Ghost Observer, Noclip and First Person. Press one, then the new key.")
         .link("Diagnostics", diag, "What this game build supports, checked live.")
         .action("Reload Data Files", "Re-read vehicles.txt, peds.txt, bookmarks.txt and locations.txt from the Kerosene folder.", [] {
             models::load();
@@ -126,6 +133,7 @@ int buildMenu() {
             freecam::ghost(false);
             freecam::setActive(false);
             noclip::off();
+            firstperson::off();
             player::reset();
             world::reset();
             visuals::reset();
@@ -144,6 +152,7 @@ int buildMenu() {
             freecam::ghost(false);
             freecam::setActive(false);
             noclip::off();
+            firstperson::off();
             player::reset();
             world::reset();
             visuals::reset();
@@ -192,13 +201,13 @@ int buildMenu() {
                     return ui::settings.keys[int(h)] ? name : name + " (auto)";
                 });
         }
-        m.action("Reset Hotkeys", "Back to automatic: F7 / F8 / F9 / F11 under VIctory, F6 / F10 / F9 / F11 under darner (it uses F7 and F8), "
-                 "F7 / F8 / F6 / F11 under larp (it uses F9 and F10).", [] {
+        m.action("Reset Hotkeys", "Back to automatic: F7 / F8 / F9 / F11 / F5 under VIctory, F6 / F10 / F9 / F11 / F5 under darner (it uses F7 and F8), "
+                 "F7 / F8 / F6 / F11 / F5 under larp (it uses F9 and F10).", [] {
                 for (int& k : ui::settings.keys) k = 0;
                 save();
-                util::notify("Hotkeys reset: %s / %s / %s / %s", ui::keyName(ui::hotkey(ui::Hotkey::Menu)).c_str(),
+                util::notify("Hotkeys reset: %s / %s / %s / %s / %s", ui::keyName(ui::hotkey(ui::Hotkey::Menu)).c_str(),
                              ui::keyName(ui::hotkey(ui::Hotkey::CleanMode)).c_str(), ui::keyName(ui::hotkey(ui::Hotkey::Ghost)).c_str(),
-                             ui::keyName(ui::hotkey(ui::Hotkey::Noclip)).c_str());
+                             ui::keyName(ui::hotkey(ui::Hotkey::Noclip)).c_str(), ui::keyName(ui::hotkey(ui::Hotkey::FirstPerson)).c_str());
                 ui::refresh();
             })
             .info("Pad", "On a pad the menu opens with RB + d-pad left (R1 + left on PlayStation). Not changeable.",
@@ -224,7 +233,12 @@ int buildMenu() {
                 return util::fmt("%d / %d / %zu", models::accepted(models::PEDS), models::checked(models::PEDS), models::list(models::PEDS).size());
             })
             .info("Camera Rotation Units", "Learned in game from the gameplay camera.", [] { return std::string(game::rotIsDegrees() ? "degrees" : "radians"); })
-            .info("Background Job", "", [] { return jobs::busy() ? std::string(jobs::current()) : std::string("idle"); });
+            .info("Background Job", "", [] { return jobs::busy() ? std::string(jobs::current()) : std::string("idle"); })
+            .info("Weapon Carry Classes", "Loadouts sort weapons into long guns, handguns and melee by the class the game itself reads "
+                  "(game build 1.0.2.1). Without it they go by weapon group.", [] {
+                std::string why;
+                return carry::supported(&why) ? std::string("read from the game") : "by weapon group (" + why + ")";
+            });
         for (const NativeCheck& c : kChecks) {
             bool ok = c.id == 0 || game::nativeOk(c.id);
             m.info(util::fmt("%s: %s", c.feature, c.name), ok ? "Bound in this game build." : "NOT found in this game build: the feature can't work.",

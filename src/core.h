@@ -209,19 +209,20 @@ struct Settings {
     float x = 0.030f, y = 0.070f, width = 0.250f;
     int accent = 5;             // Christmas (Limited), the holiday default
     bool showLogo = true;
+    bool snow = true;           // Christmas (and themes with snow=1): falling snow in the banner
     float textNudge = 0.0f;
     bool experimental = true;   // allow features built on unverified natives
     bool cleanMode = false;     // clean recording: hide all Kerosene drawing and notifications
     bool showHints = true;      // footer key hints
     bool pricedown = true;      // page titles in Pricedown (Kerosene\pricedown letter images)
-    int keys[4] = {0, 0, 0, 0}; // hotkeys by ui::Hotkey; 0: automatic (see hotkey())
+    int keys[5] = {0, 0, 0, 0, 0}; // hotkeys by ui::Hotkey; 0: automatic (see hotkey())
 };
 extern Settings settings;
 
-// Hotkeys, set in Menu Settings > Hotkeys or settings.ini (menu_key, clean_key, ghost_key, noclip_key: a key name such as F6,
-// or auto). Automatic: F7 / F8 / F9 / F11, but F6 / F10 / F9 / F11 under darner, which uses F1-F3, F7 and F8 itself,
-// and F7 / F8 / F6 / F11 under larp, which uses F9 and F10.
-enum class Hotkey : uint8_t { Menu, CleanMode, Ghost, Noclip, Count };
+// Hotkeys, set in Menu Settings > Hotkeys or settings.ini (menu_key, clean_key, ghost_key, noclip_key, first_person_key: a key
+// name such as F6, or auto). Automatic: F7 / F8 / F9 / F11 / F5, but F6 / F10 / F9 / F11 / F5 under darner, which uses F1-F3,
+// F7 and F8 itself, and F7 / F8 / F6 / F11 / F5 under larp, which uses F9 and F10.
+enum class Hotkey : uint8_t { Menu, CleanMode, Ghost, Noclip, FirstPerson, Count };
 int hotkey(Hotkey h);                       // the key in effect
 int autoHotkey(Hotkey h);                   // the automatic key on this emulator
 const char* hotkeyLabel(Hotkey h);          // "Open / Close Menu"
@@ -277,4 +278,5 @@ int buildMenu();
 void tick(double now);
 void draw();
 void reset();      // Turn Everything Off / Unload: every visual off, Hide From Capture off
+void dumpMinimap();  // lab mmdump: what Game Minimap Blips sees (every police ped, and the counts) to ViceHook.log
 }  // namespace visuals

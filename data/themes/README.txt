@@ -12,7 +12,7 @@ Menu Settings > Accent Color, under the built-in themes. That's it.
 GENERAL
   name = My Theme             name shown in the menu (default: the file name)
   base = Neon Pink            built-in theme to start from: Vice Violet, Neon Pink, Ocean Cyan,
-                              Sunset Drive, Miami Mint, Christmas (brings snow, lights, candy cane)
+                              Sunset Drive, Miami Mint, Christmas (brings snow, candy cane)
   accent  = #FF3EA5           main accent (selection, sliders, gradients)
   accent2 = #2EE6FF           second accent (gradients, side bars)
 
@@ -52,7 +52,7 @@ IMAGES  (PNG)
   footer_image                stretched over the footer
 
 ON / OFF  (1 or 0)
-  snow, lights, candy_cane    the Christmas effects (lights need the xmas folder)
+  snow, candy_cane            the Christmas effects (Menu Settings > Snow turns snow off everywhere)
   row_stripes = 1             every-other-row shading
   banner_lines = 1            the accent lines across the bottom of the banner
   show_site = 1               "kerosene.gg" in the banner

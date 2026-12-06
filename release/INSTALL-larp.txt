@@ -2,7 +2,7 @@ KEROSENE {VERSION}  -  install guide for larp (CNF)
 =================================================
 
 A story-mode mod menu for GTA VI (Xbox Series 1.0.2.1). This zip is for larp, the layer listed as
-CNF, and forks of it such as GIMZZY's larp build. For VIctory, foxhound or darner, download Kerosene-{VERSION}-victory-darner.zip instead.
+CNF, and forks of it such as GIMZZY's larp build and larp-amd. For VIctory, foxhound or darner, download Kerosene-{VERSION}-victory-darner.zip instead.
 Offline only. It never touches online play.
 
 
@@ -12,7 +12,7 @@ INSTALL (1 minute)
 1. Close the game.
 
 2. Open larp's folder: the one with series-x.cmd (play.cmd in GIMZZY's build), options.ini and the
-   "bin" folder.
+   "bin" folder. larp-amd: the same folder, with series-x.cmd (run its configure.cmd once first).
 
 3. Copy EVERYTHING in this zip's "bin" and "mods" folders into larp's folder, so you end up with:
 
@@ -53,9 +53,10 @@ CONTROLS
    Back               Backspace      (controller: B / circle)
    Ghost Observer     F6
    Noclip             F11
+   First Person       F5
    Clean recording    F8: hides everything Kerosene draws, for OBS
 
-PlayStation pads work: Kerosene reads every controller larp reads.
+PlayStation pads work: Kerosene reads every controller larp reads (also in GIMZZY's build and larp-amd).
 
 
 UPDATING
@@ -74,6 +75,8 @@ Delete bin\xinput1_4.dll and the mods folder from larp's folder. larp is then as
 IF THE MENU DOESN'T OPEN
 ------------------------
 
+- larp-amd 4.3 test builds use F7 for their own first-person view. If F7 doesn't open Kerosene there, change its
+  key in Menu Settings > Hotkeys (or the menu_key line in mods\Kerosene\settings.ini).
 - xinput1_4.dll must be in larp's bin folder (beside larp.exe), and ViceHook.dll in larp\mods,
   not in bin.
 - mods\ViceHookLoader.log says whether the loader ran; mods\ViceHook.log what ViceHook found.

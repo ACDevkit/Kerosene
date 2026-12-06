@@ -437,21 +437,37 @@ bool deleteEntity(Entity& e) {
 }
 
 // ---- creation ---------------------------------------------------------------------------------------
+// What Kerosene made, so World's Clear Area can tell it from the game's own mission entities (Kerosene makes its
+// spawns mission entities too, so they don't despawn). Pruned of what no longer exists as it grows.
+static std::vector<Entity> g_ours;
+static void remember(const Entity& e) {
+    if (g_ours.size() >= 256)
+        g_ours.erase(std::remove_if(g_ours.begin(), g_ours.end(), [](const Entity& o) { return !exists(o); }), g_ours.end());
+    if (g_ours.size() < 512) g_ours.push_back(e);
+}
+bool spawnedByKerosene(const Entity& e) {
+    for (const Entity& o : g_ours)
+        if (o == e) return true;
+    return false;
+}
+
 bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
     std::string why;
-    if (vspawn::vehicle(key, pos, heading, out, &why)) { show(*out); return true; }
+    if (vspawn::vehicle(key, pos, heading, out, &why)) { show(*out); remember(*out); return true; }
     util::log("create vehicle 0x%016llX: %s; trying ViceHook's spawnVehicle", (unsigned long long)key, why.c_str());
     if (!spawnVehicle(key, pos, heading, out) || !out->valid()) return false;
     show(*out);
+    remember(*out);
     return true;
 }
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out) {
     std::string why;
     // The game's async create leaves new peds invisible until a script shows them.
-    if (vspawn::ped(key, pos, heading, out, &why)) { show(*out); return true; }
+    if (vspawn::ped(key, pos, heading, out, &why)) { show(*out); remember(*out); return true; }
     util::log("create ped 0x%016llX: %s; trying ViceHook's spawnPed", (unsigned long long)key, why.c_str());
     if (!spawnPed(key, pos, heading, out) || !out->valid()) return false;
     show(*out);
+    remember(*out);
     return true;
 }
 

@@ -8,19 +8,46 @@
 //   wait MS              wait
 //   state                log the player ped, its model, position, camera position, visibility
 //   create MODEL         create a ped 3 m in front (name or 0x key); logs its reference as $ped
+//   vcreate MODEL        create a vehicle 6 m in front (name or 0x key, default cheetah2), kept as $veh. Targets also take myveh
 //   become MODEL         the menu's model changer (game::setPlayerModel)
 //   restore              the menu's restore (game::restoreOriginal)
 //   setmodel MODEL [b]   SET_PLAYER_MODEL with the full 64-bit key, then watch the player's model
 //   switch A:B [b3 b4 b5]  the change-player-ped native on an entity reference (or $ped)
-//   wallet               log the story wallet (item 7C407083) as the inventory natives report it (the Player > Cash row)
+//   wallet [bank|stash] [add|set N]   log the story wallet (item 7C407083) as the inventory natives and the game's cash getter report it
+//                        (the Player > Cash row); with add / set, change it through wallet.cpp first and log it again
 //   (The memory-scan commands walletfind/walletfind2/walletset/walletset2 and statscan froze or crashed the game and are
 //   gone; their code is kept in research\cash\lab_memscan_archive.cpp.txt.)
 //   money [N]            cash research: log GET_PED_MONEY for you and your base ped; with N, SET_PED_MONEY then read back
 //   tree ITEM [SLOT] [OUT]  write the whole inventory tree to lab\OUT (default tree.txt), so two snapshots can be diffed
+//   carry [on|off]       weapon carry limits (carry.cpp): log long guns / handguns / the third kind; on raises them to 50, off writes 2 / 2 / 1 back (research only: raising them adds no places to carry)
+//   wfit HASH MODE       give a weapon with an explicit landing mode: 0 keep (no swap), 1 swap (the game's pickup way, drops
+//                        the replaced one), 2 store, 3 swap removing the replaced one (what the menu uses)
+//   loadout              log every weapon on your body with its loadout kind and the game's carry class
+//   vmod [add|remove ITEM]  vehicle parts research (research\paint\NOTES.md): does your car have a mod component, what is in each slot
+//                        (read through the game's own functions and through the native); add / remove calls the fit / remove natives
 //   fow HASH [R] [STEP]  Reveal Map research (N/A, research\map\NOTES.md): SET_MINIMAP_FOW_REVEAL_COORDINATE over a square
 //                        of half-size R m (default 300) around you, STEP m apart (default 25), on fog map HASH (0x..., decimal
 //                        or a name). 0, world, leonida and MAP_WORLD cleared nothing.
 //   fowreset HASH        RESET_MINIMAP_FOW on HASH (fogs that map again, including what you explored)
+//   Minimap blips research (research\map\BLIPS.md): can a plugin put the radar's peds and vehicles on the game's own minimap?
+//   blip TARGET [STYLE] [P2] [P3]  BLIP_ADD_FOR_ENTITY on TARGET: ped / veh (the nearest), me, $ped or A:B; or BLIP_ADD_FOR_COORDS
+//                        for here / ahead (25 m in front). STYLE is the blip hash (0x..., decimal or a name, joaat); P2 / P3 are the
+//                        entity native's next two cells (unknown, 0 by default). Logs the id and where the game says the blip is.
+//   blipset sprite HASH [1] | scale F | scale2d F | mod HASH | unmod HASH | style HASH   change the last blip, then log it again
+//   blipset attach TARGET [STYLE] [P3] [P4]   _BLIP_SET_ATTACHED_ENTITY (0x62918CED7CBC0752): pin the last blip to ped / veh / me /
+//                        $ped / A:B. The game's scripts pass (blip, entity, 0x48C76438, 0, 1), the defaults here (openrage's NativeDB)
+//   blipmove here|ahead|X Y Z   SET_BLIP_COORDS on the last blip, then log it again
+//   blipfollow ped|veh|$ped|A:B SECONDS [STYLE]   a coords blip moved onto the entity every frame for SECONDS (default 10): the fallback
+//                        if BLIP_ADD_FOR_ENTITY won't make blips for a plugin. Logs the drift at the end; the blip stays (blipclear)
+//   blipgrid styles [ICON]   every blip style in two rows ahead of you (left to right, logged), each with ICON (default
+//                        blip_car): one screenshot shows what each style looks like
+//   blipgrid custom ICON STYLE[:PRIO] ...   a blip per style (0x... works), with SET_BLIP_PRIORITY PRIO when given
+//   blipgrid colours STYLE ICON C1 C2 ...   one blip per C with _BLIP_OVERRIDE_COLOUR(blip, 1, C) (0xB8122E322D15FD34);
+//                        C is a colour name from the game's main_colortable (color_blue ...), 0x... or a number
+//   blipset colour N | nocolour | flash 0/1   the colour override / _BLIP_OVERRIDE_FLASHING on the last blip
+//   mmdump               Game Minimap Blips: every known police ped (found, killed, in a vehicle, fighting, its blip) and the counts
+//   blipcheck            log every lab blip: does it exist, and how far is it from its entity (does it follow?)
+//   blipclear [clear]    REMOVE_BLIP every lab blip, by pointer as in GTA V and RDR2 (or _CLEAR_BLIP by id with "clear")
 #include "kerosene.h"
 
 #ifndef _WIN32
@@ -31,6 +58,7 @@ namespace {
 FILETIME g_stamp{};
 double g_nextCheck = 0;
 Ped g_lastPed;
+Vehicle g_lastVeh;  // vcreate
 alignas(16) uint64_t g_last[8] = {};  // the last inventory GUID found
 
 uint64_t g_bufs[4][64];
@@ -46,6 +74,8 @@ uint64_t modelArg(const std::string& s) {
 }
 Entity entityArg(const std::string& s) {
     if (s == "$ped") return g_lastPed;
+    if (s == "$veh") return g_lastVeh;
+    if (s == "myveh") return game::vehicle();
     if (s == "me") return game::me();
     auto c = s.find(':');
     if (c == std::string::npos) return Entity{};
@@ -53,6 +83,38 @@ Entity entityArg(const std::string& s) {
     e.a = strtoull(s.substr(0, c).c_str(), nullptr, 16);
     e.b = strtoull(s.substr(c + 1).c_str(), nullptr, 16);
     return e;
+}
+
+// ---- minimap blips research ----
+struct LabBlip { int id = 0; Entity e; bool coords = false; Vector3 at; };
+std::vector<LabBlip> g_blips;  // every blip the lab made, so blipclear can take them all away
+constexpr size_t kMaxLabBlips = 64;
+
+uint32_t hashArg(const std::string& n) {  // 0x..., decimal, or a name (joaat); empty is 0
+    if (n.empty()) return 0;
+    const bool num = n.find_first_not_of("0123456789") == std::string::npos;
+    const bool hex = n.size() > 2 && n[0] == '0' && (n[1] == 'x' || n[1] == 'X');
+    return num || hex ? uint32_t(parseU64(n)) : util::joaat(n.c_str());
+}
+Entity nearestOf(const std::vector<Entity>& v) {
+    const Vector3 me = game::coords(game::me());
+    Entity best;
+    float bestD = 1e9f;
+    for (const Entity& e : v) {
+        if (!game::exists(e)) continue;
+        const float d = game::dist(game::coords(e), me);
+        if (d < bestD) { bestD = d; best = e; }
+    }
+    return best;
+}
+void logBlip(const char* tag, const LabBlip& b) {
+    const BOOL there = HUD::DOES_BLIP_EXIST(b.id);
+    const Vector3 bc = HUD::GET_BLIP_COORDS(b.id);
+    const bool alive = b.coords || game::exists(b.e);
+    const Vector3 ec = b.coords ? b.at : (alive ? game::coords(b.e) : Vector3{});
+    util::log("lab: %s blip %d exists %d at (%.1f, %.1f, %.1f); %s (%.1f, %.1f, %.1f), %.1f m apart (2D)", tag, b.id, there ? 1 : 0,
+              bc.x, bc.y, bc.z, b.coords ? "coords" : (alive ? "entity" : "entity gone"), ec.x, ec.y, ec.z,
+              std::sqrt((bc.x - ec.x) * (bc.x - ec.x) + (bc.y - ec.y) * (bc.y - ec.y)));
 }
 
 HWND g_wnd = nullptr;
@@ -184,6 +246,16 @@ void run(const std::vector<std::string>& lines) {
             const double end = util::now() + parseU64(arg(1)) / 1000.0;
             while (util::now() < end) WAIT(0);
         } else if (cmd == "state") logState(arg(1).empty() ? "state" : arg(1).c_str());
+        else if (cmd == "vcreate") {  // vcreate MODEL: a vehicle 6 m ahead, kept as $veh (name or 0x key)
+            const uint64_t key = modelArg(arg(1).empty() ? "cheetah2" : arg(1));
+            const bool loaded = game::loadModel(key, 5000);
+            Vehicle v;
+            const bool ok = game::createVehicle(key, game::offset(game::me(), 0.f, 6.f, 0.5f), game::heading(game::me()), &v);
+            game::releaseModel(key);
+            if (ok) g_lastVeh = v;
+            util::log("lab: vcreate %016llX loaded %d -> %s %llX:%llX", (unsigned long long)key, loaded ? 1 : 0, ok ? "ok" : "FAILED",
+                      (unsigned long long)v.a, (unsigned long long)v.b);
+        }
         else if (cmd == "pspawn") peds::spawnNamed(arg(1));  // Ped Spawner: model name or 0x key
         else if (cmd == "create") {
             uint64_t k = modelArg(arg(1));
@@ -237,6 +309,14 @@ void run(const std::vector<std::string>& lines) {
             util::log("lab: impact %s done", arg(1).c_str());
         } else if (cmd == "wgive") {
             util::log("lab: wgive -> %s", vspawn::giveItem(game::me(), uint32_t(parseU64(arg(1))), 1, nullptr) ? "ok" : "FAILED");
+        } else if (cmd == "wfit") {
+            // wfit HASH MODE: give a weapon landing 0 keep (equip if there's room) / 1 swap (the pickup way) / 2 store
+            util::log("lab: wfit %s %s -> %s", arg(1).c_str(), arg(2).c_str(),
+                      weapons::giveWithFit(uint32_t(parseU64(arg(1))), int(parseU64(arg(2)))).c_str());
+        } else if (cmd == "loadout") {
+            util::log("lab: %s", weapons::loadoutState().c_str());
+        } else if (cmd == "carry") {
+            util::log("lab: %s", weapons::carryState(arg(1)).c_str());
         } else if (cmd == "inv") {
             util::log("lab: inventory %s", weapons::inventory(arg(1).empty() ? game::me() : entityArg(arg(1))).c_str());
         } else if (cmd == "coll") {
@@ -443,6 +523,46 @@ void run(const std::vector<std::string>& lines) {
             }
             if (!acc.empty()) util::log("lab: wlist %s", acc.c_str());
             util::log("lab: wlist char %08X male %d: %zu items", c.characterSlot, c.male, c.items.size());
+        } else if (cmd == "vmod") {
+            // vmod [add ITEM | remove ITEM]: does your vehicle have a mod component, what sits in each slot (read through
+            // the game's own functions AND through the native), and with add / remove: the fit / remove natives called the way VISE
+            // calls them (vehicle = 2 cells, item, false), then the slots again. Sit in the car first.
+            const Entity v = Entity(game::vehicle());
+            vmods::Info in;
+            const bool ok = vmods::inspect(v, &in);
+            util::log("lab: vmod vehicle %llX:%llX image %s entity %llX CVehicle %llX ecs %08X modComp %llX modCompC1E %llX", (unsigned long long)v.a,
+                      (unsigned long long)v.b, ok ? "ok" : "NOT 1.0.2.1", (unsigned long long)in.entity, (unsigned long long)in.vehicle, in.ecs,
+                      (unsigned long long)in.comp, (unsigned long long)in.compC1E);
+            struct SlotName { const char* name; uint32_t hash; };
+            static const SlotName kSlots[] = {{"BOOST", 0xCF237743u}, {"TRACKER", 0x8C570222u}, {"PAINT1", 0xFDB508CBu}, {"PAINT2", 0x96853611u},
+                                              {"PAINT3", 0x5A3D8325u}, {"PAINT_SEC", 0x32A87BF6u}};
+            auto report = [&](const char* tag) {
+                for (const SlotName& sn : kSlots) {
+                    uint32_t raw = 0;
+                    const bool rawOk = vmods::slot(in, sn.hash, &raw);
+                    nativeInit(0x5F92584040AFFA8Bull);
+                    nativePush64(v.a);
+                    nativePush64(v.b);
+                    nativePush64(sn.hash);
+                    uint64_t* r = nativeCall();
+                    util::log("lab: vmod %s %-9s %08X: game fn %s %08X | native %016llX %016llX", tag, sn.name, sn.hash, rawOk ? "ok" : "--", raw,
+                              (unsigned long long)r[0], (unsigned long long)r[1]);
+                }
+            };
+            report("slots");
+            if (arg(1) == "add" || arg(1) == "remove") {
+                const uint32_t item = uint32_t(parseU64(arg(2)));
+                const bool add = arg(1) == "add";
+                nativeInit(add ? 0xF8D9720AB9633C40ull : 0xBAF45734DD937C4Eull);
+                nativePush64(v.a);
+                nativePush64(v.b);
+                nativePush64(item);
+                if (add) nativePush64(0);
+                uint64_t* r = nativeCall();
+                util::log("lab: vmod %s %08X -> %016llX %016llX", arg(1).c_str(), item, (unsigned long long)r[0], (unsigned long long)r[1]);
+                WAIT(500);
+                report("after");
+            }
         } else if (cmd == "native") {
             // native 0xID args...: raw native call. me = player ped, veh = your vehicle (2 cells each), $r = the last result, &N = zeroed 256-byte buffer N, -N / 0xN / N = one cell
             nativeInit(parseU64(arg(1)));
@@ -473,6 +593,9 @@ void run(const std::vector<std::string>& lines) {
                 if (g_bufs[n][0] || g_bufs[n][1] || g_bufs[n][2])
                     util::log("lab: native buf%d %016llX %016llX %016llX %016llX %016llX %016llX", n, (unsigned long long)g_bufs[n][0], (unsigned long long)g_bufs[n][1],
                               (unsigned long long)g_bufs[n][2], (unsigned long long)g_bufs[n][3], (unsigned long long)g_bufs[n][4], (unsigned long long)g_bufs[n][5]);
+        } else if (cmd == "area") {  // area R [FLAGS]: the game's CLEAR_AREA alone, logs how much of what was there went
+            const float r = arg(1).empty() ? 50.f : float(parseU64(arg(1)));
+            world::labArea(std::max(5.f, std::min(300.f, r)), arg(2).empty() ? 0x0B5C0583u : uint32_t(parseU64(arg(2))));
         } else if (cmd == "fow" || cmd == "fowreset") {
             const std::string n = arg(1);
             const bool num = !n.empty() && n.find_first_not_of("0123456789") == std::string::npos;
@@ -493,6 +616,184 @@ void run(const std::vector<std::string>& lines) {
                 }
             MAP::_SET_MINIMAP_FOW_SHOULD_UPDATE(TRUE, h);
             util::log("lab: fow %08X (%s): %d reveals over a %.0f m square; open the pause map to look", h, n.c_str(), sent, 2 * r);
+        } else if (cmd == "blip") {
+            const std::string what = util::lower(arg(1));
+            const uint32_t style = hashArg(arg(2));
+            if (g_blips.size() >= kMaxLabBlips) { util::log("lab: blip: %zu lab blips already, run blipclear first", g_blips.size()); continue; }
+            LabBlip b;
+            if (what == "here" || what == "ahead") {
+                b.coords = true;
+                b.at = what == "here" ? game::coords(game::me()) : game::offset(game::me(), 0.f, 25.f, 0.f);
+                b.id = MAP::BLIP_ADD_FOR_COORDS(style, b.at);
+            } else {
+                if (what == "ped") b.e = nearestOf(game::pedsNear(game::me(), 16));
+                else if (what == "veh") b.e = nearestOf(game::vehiclesNear(game::me(), 16));
+                else b.e = entityArg(arg(1));
+                if (!b.e.valid() || !game::exists(b.e)) { util::log("lab: blip: no %s found", what.empty() ? "target" : what.c_str()); continue; }
+                const int had = HUD::GET_BLIP_FROM_ENTITY(b.e, style);
+                b.id = MAP::BLIP_ADD_FOR_ENTITY(style, b.e, hashArg(arg(3)), int(parseU64(arg(4))), game::vec(0.f, 0.f, 0.f), FALSE);
+                util::log("lab: blip: %s %llX:%llX model %016llX, %.1f m away, GET_BLIP_FROM_ENTITY before: %d", what.c_str(),
+                          (unsigned long long)b.e.a, (unsigned long long)b.e.b, (unsigned long long)game::modelOf(b.e),
+                          game::dist(game::coords(b.e), game::coords(game::me())), had);
+            }
+            util::log("lab: blip %s style %08X (%s) -> id %d", what.c_str(), style, arg(2).empty() ? "0" : arg(2).c_str(), b.id);
+            if (b.id == 0 || b.id == -1) { util::log("lab: blip: the game made no blip (id %d)", b.id); continue; }
+            g_blips.push_back(b);
+            logBlip("new", b);
+            if (!b.coords) util::log("lab: blip: GET_BLIP_FROM_ENTITY after: %d", HUD::GET_BLIP_FROM_ENTITY(b.e, style));
+        } else if (cmd == "blipset") {
+            if (g_blips.empty()) { util::log("lab: blipset: no lab blip, run blip first"); continue; }
+            LabBlip& b = g_blips.back();
+            const std::string k = util::lower(arg(1));
+            const uint32_t h = hashArg(arg(2));
+            if (k == "attach") {
+                const std::string what = util::lower(arg(2));
+                Entity e;
+                if (what == "ped") e = nearestOf(game::pedsNear(game::me(), 16));
+                else if (what == "veh") e = nearestOf(game::vehiclesNear(game::me(), 16));
+                else e = entityArg(arg(2));
+                if (!e.valid() || !game::exists(e)) { util::log("lab: blipset attach: no %s found", what.empty() ? "target" : what.c_str()); continue; }
+                const uint32_t style = arg(3).empty() ? 0x48C76438u : hashArg(arg(3));
+                const int p3 = arg(4).empty() ? 0 : int(parseU64(arg(4)));
+                const BOOL p4 = arg(5).empty() ? TRUE : (arg(5) != "0");
+                const int got = _UNNAMED::_0x62918CED7CBC0752(b.id, e, int(style), p3, p4);
+                util::log("lab: blipset %d attach %s %llX:%llX style %08X p3 %d p4 %d -> %d", b.id, what.c_str(), (unsigned long long)e.a,
+                          (unsigned long long)e.b, style, p3, p4 ? 1 : 0, got);
+                if (got != 0 && got != -1) b.id = got;  // it may hand back a new handle
+                b.e = e;
+                b.coords = false;
+            } else if (k == "colour" || k == "nocolour") {
+                const int n = int(parseU64(arg(2)));
+                util::log("lab: blipset %d %s %d -> %d", b.id, k.c_str(), n,
+                          MAP::_0xB8122E322D15FD34(b.id, k == "colour" ? TRUE : FALSE, n) ? 1 : 0);
+            } else if (k == "flash") {
+                const BOOL on = arg(2) != "0";
+                util::log("lab: blipset %d flash %d -> %d", b.id, on ? 1 : 0, MAP::_0x432C7F795B63E048(b.id, on, on) ? 1 : 0);
+            } else if (k == "scale2d") {
+                const float f = float(atof(arg(2).c_str()));
+                util::log("lab: blipset %d scale2d %.2f -> %d", b.id, f, _UNNAMED::_0xD46FFD61197283D9(b.id, f, f) ? 1 : 0);
+            } else if (k == "sprite") {
+                HUD::SET_BLIP_SPRITE(b.id, h, arg(3) == "1" ? TRUE : FALSE);
+                util::log("lab: blipset %d sprite %08X (%s)", b.id, h, arg(2).c_str());
+            } else if (k == "scale") {
+                const float f = float(atof(arg(2).c_str()));
+                util::log("lab: blipset %d scale %.2f -> %d", b.id, f, HUD::SET_BLIP_SCALE(b.id, f) ? 1 : 0);
+            } else if (k == "mod" || k == "unmod") {
+                const BOOL ok = k == "mod" ? MAP::BLIP_ADD_MODIFIER(b.id, h) : MAP::BLIP_REMOVE_MODIFIER(b.id, h);
+                util::log("lab: blipset %d %s %08X (%s) -> %d", b.id, k.c_str(), h, arg(2).c_str(), ok ? 1 : 0);
+            } else if (k == "style") {
+                util::log("lab: blipset %d style %08X (%s) -> %d", b.id, h, arg(2).c_str(), MAP::_BLIP_SET_STYLE(b.id, h) ? 1 : 0);
+            } else {
+                util::log("lab: blipset: sprite HASH [1] | scale F | scale2d F | mod HASH | unmod HASH | style HASH | attach TARGET [STYLE] [P3] [P4]");
+                continue;
+            }
+            logBlip("set", b);
+        } else if (cmd == "blipmove") {
+            if (g_blips.empty()) { util::log("lab: blipmove: no lab blip, run blip first"); continue; }
+            LabBlip& b = g_blips.back();
+            const std::string w = util::lower(arg(1));
+            Vector3 to = w == "ahead" ? game::offset(game::me(), 0.f, 25.f, 0.f) : game::coords(game::me());
+            if (w != "here" && w != "ahead" && !arg(3).empty())
+                to = game::vec(float(atof(arg(1).c_str())), float(atof(arg(2).c_str())), float(atof(arg(3).c_str())));
+            const BOOL ok = HUD::SET_BLIP_COORDS(b.id, to);
+            if (b.coords) b.at = to;
+            util::log("lab: blipmove %d to (%.1f, %.1f, %.1f) -> %d", b.id, to.x, to.y, to.z, ok ? 1 : 0);
+            logBlip("moved", b);
+        } else if (cmd == "blipfollow") {
+            const std::string what = util::lower(arg(1));
+            Entity e;
+            if (what == "ped") e = nearestOf(game::pedsNear(game::me(), 16));
+            else if (what == "veh") e = nearestOf(game::vehiclesNear(game::me(), 16));
+            else e = entityArg(arg(1));
+            if (!e.valid() || !game::exists(e)) { util::log("lab: blipfollow: no %s found", what.empty() ? "target" : what.c_str()); continue; }
+            if (g_blips.size() >= kMaxLabBlips) { util::log("lab: blipfollow: %zu lab blips already, run blipclear first", g_blips.size()); continue; }
+            const double secs = arg(2).empty() ? 10.0 : std::max(1.0, std::min(120.0, atof(arg(2).c_str())));
+            LabBlip b;
+            b.e = e;  // logBlip compares with the entity
+            b.id = MAP::BLIP_ADD_FOR_COORDS(hashArg(arg(3)), game::coords(e));
+            util::log("lab: blipfollow %s %llX:%llX -> id %d, following for %.0f s", what.c_str(), (unsigned long long)e.a,
+                      (unsigned long long)e.b, b.id, secs);
+            if (b.id == 0 || b.id == -1) continue;
+            g_blips.push_back(b);
+            const Vector3 start = game::coords(e);
+            int frames = 0, fails = 0;
+            const double end = util::now() + secs;
+            while (util::now() < end && game::exists(e) && HUD::DOES_BLIP_EXIST(b.id)) {
+                if (!HUD::SET_BLIP_COORDS(b.id, game::coords(e))) ++fails;
+                ++frames;
+                WAIT(0);
+            }
+            const Vector3 now = game::exists(e) ? game::coords(e) : start;
+            util::log("lab: blipfollow %d: %d frames, %d SET_BLIP_COORDS returned 0, entity moved %.1f m%s", b.id, frames, fails,
+                      game::dist(start, now), game::exists(e) ? "" : " (then despawned)");
+            logBlip("followed", b);
+        } else if (cmd == "blipgrid") {
+            // Two rows, 25 m and 45 m ahead, 10 m apart, left to right as the minimap shows them (it turns with you).
+            static const char* const kStyles[] = {
+                "blip_style_enemy", "blip_style_friendly", "blip_style_neutral", "blip_style_companion", "blip_style_cop",
+                "blip_style_objective", "blip_style_objective_minor", "blip_style_mission", "blip_style_pickup_object",
+                "blip_style_personal_vehicle", "blip_style_temporary_vehicle", "blip_style_cop_persistent",
+                "blip_style_race_finish", "blip_style_loot_objective", "blip_style_pickup_weapon", "blip_style_safehouse",
+                "blip_style_heat_vehicle", "blip_style_parking_spot"};
+            const bool colours = util::lower(arg(1)) == "colours", custom = util::lower(arg(1)) == "custom";
+            std::vector<int> prio;  // custom: STYLE[:PRIORITY] each
+            std::vector<std::pair<uint32_t, int>> items;  // style, colour value (-1: none)
+            std::vector<std::string> what;
+            uint32_t icon;
+            if (custom) {  // blipgrid custom ICON STYLE[:PRIO] ...: a style per blip, with SET_BLIP_PRIORITY when given
+                icon = hashArg(arg(2).empty() ? "blip_npc" : arg(2));
+                for (size_t i = 3; !arg(i).empty(); ++i) {
+                    const std::string a = arg(i);
+                    const size_t c = a.find(':');
+                    items.push_back({hashArg(a.substr(0, c)), -1});
+                    prio.push_back(c == std::string::npos ? -1 : atoi(a.substr(c + 1).c_str()));
+                    what.push_back(a);
+                }
+            } else if (colours) {
+                const uint32_t style = hashArg(arg(2).empty() ? "blip_style_neutral" : arg(2));
+                icon = hashArg(arg(3).empty() ? "blip_car" : arg(3));
+                for (size_t i = 4; !arg(i).empty(); ++i) { items.push_back({style, int(hashArg(arg(i)))}); what.push_back(arg(i)); }  // color_blue, 0x..., or a number
+            } else {
+                icon = hashArg(arg(2).empty() ? "blip_car" : arg(2));
+                for (const char* st : kStyles) { items.push_back({util::joaat(st), -1}); what.push_back(st); }
+            }
+            const int perRow = 9;
+            for (size_t i = 0; i < items.size() && g_blips.size() < kMaxLabBlips; ++i) {
+                const int row = int(i) / perRow, col = int(i) % perRow;
+                const int inRow = std::min(perRow, int(items.size()) - row * perRow);
+                const float x = (float(col) - float(inRow - 1) * 0.5f) * 10.f, y = 25.f + 20.f * float(row);
+                LabBlip b;
+                b.coords = true;
+                b.at = game::offset(game::me(), x, y, 0.f);
+                b.id = MAP::BLIP_ADD_FOR_COORDS(items[i].first, b.at);
+                if (!b.id) { util::log("lab: blipgrid %s: no blip", what[i].c_str()); continue; }
+                HUD::SET_BLIP_SPRITE(b.id, icon, FALSE);
+                if (i < prio.size() && prio[i] >= 0) TASK::_0x028F05B3DB4CB0FA(b.id, prio[i]);
+                int ok = -1;
+                if (items[i].second >= 0) ok = MAP::_0xB8122E322D15FD34(b.id, TRUE, items[i].second) ? 1 : 0;
+                g_blips.push_back(b);
+                util::log("lab: blipgrid row %d, %d from the left: %s%s -> id %d", row + 1, col + 1, what[i].c_str(),
+                          ok < 0 ? "" : ok ? " (colour set)" : " (colour refused)", b.id);
+            }
+        } else if (cmd == "mmdump") {
+            visuals::dumpMinimap();
+        } else if (cmd == "blipcheck") {
+            if (g_blips.empty()) util::log("lab: blipcheck: no lab blips");
+            for (const LabBlip& b : g_blips) logBlip("check", b);
+        } else if (cmd == "blipclear") {
+            // REMOVE_BLIP takes the blip by pointer in GTA V and RDR2 (it zeroes it), so it gets the address of a cell holding the
+            // id: given a bare id, a native that wants a pointer would read a small number as an address and crash the game.
+            const bool byId = util::lower(arg(1)) == "clear";
+            for (const LabBlip& b : g_blips) {
+                alignas(16) uint64_t cell[2] = {uint64_t(uint32_t(b.id)), 0};
+                BOOL ok = TRUE;
+                if (byId) ok = MAP::_CLEAR_BLIP(b.id);
+                else HUD::REMOVE_BLIP(Any(reinterpret_cast<uintptr_t>(cell)));
+                util::log("lab: blipclear %d via %s -> %d, cell now %lld, exists %d", b.id, byId ? "_CLEAR_BLIP" : "REMOVE_BLIP(&id)", ok ? 1 : 0,
+                          (long long)int32_t(uint32_t(cell[0])), HUD::DOES_BLIP_EXIST(b.id) ? 1 : 0);
+            }
+            util::log("lab: blipclear: %zu lab blips handled", g_blips.size());
+            g_blips.clear();
         } else if (cmd == "money") {
             // money [SET]: log the ped-cash natives for you and your base ped; with SET, write it to both and read it back.
             // (Cash research: the story wallet is an inventory item, see `wallet` and research\cash\NOTES.md.)
@@ -506,12 +807,43 @@ void run(const std::vector<std::string>& lines) {
                 WAIT(0);
                 util::log("lab: money after SET %d: me %d base %d", v, int(PED::GET_PED_MONEY(me)), int(PED::GET_PED_MONEY(base)));
             }
+        } else if (cmd == "fp") {
+            // fp [on|off|catch]: First Person state, the camera component's view-mode fields and flags (firstperson.cpp)
+            firstperson::lab(arg(1));
         } else if (cmd == "wallet") {
             // wallet: log the story wallet as the inventory natives report it (item 7C407083), to compare with your on-screen cash
+            // wallet add N | wallet set N: change it through the game's own inventory code (wallet.cpp), then log both reads
             uint64_t g[2] = {};
             uint32_t q = 0;
             if (player::walletRecord(g, &q)) util::log("lab: wallet guid %016llX%016llX quantity %u", (unsigned long long)g[0], (unsigned long long)g[1], q);
             else util::log("lab: wallet: not found in this character's inventory");
+            int64_t cash = -1;
+            const wallet::Result rr = wallet::read(&cash);
+            util::log("lab: wallet game getter: %s, cash %lld", wallet::text(rr), (long long)cash);
+            int64_t all[4] = {};
+            if (wallet::balances(all) == wallet::Result::Ok)
+                util::log("lab: wallet game balances: cash %lld, bank %lld, stash %lld, total %lld", (long long)all[0], (long long)all[1], (long long)all[2], (long long)all[3]);
+            for (wallet::Bucket b : {wallet::Bucket::Bank, wallet::Bucket::Stash}) {
+                int64_t q1 = 0;
+                int n1 = 0;
+                const wallet::Result rb = wallet::readBucket(b, &q1, &n1);
+                util::log("lab: wallet %s: %s, %d stack(s), first stack %lld", b == wallet::Bucket::Bank ? "bank (BuckMe = first stack)" : "stash", wallet::text(rb), n1, (long long)q1);
+            }
+            // wallet [bank|stash] add|set N: bank / stash change the game's other two money containers (BuckMe is the first Bank stack)
+            int ai = 1;
+            wallet::Bucket bk = wallet::Bucket::Wallet;
+            if (arg(1) == "bank" || arg(1) == "stash") {
+                bk = arg(1) == "bank" ? wallet::Bucket::Bank : wallet::Bucket::Stash;
+                ai = 2;
+            }
+            if (arg(ai) == "add" || arg(ai) == "set") {
+                int64_t b = 0, a = 0;
+                const int64_t n = int64_t(parseU64(arg(ai + 1)));
+                const wallet::Result r = arg(ai) == "add" ? wallet::add(n, &b, &a, bk) : wallet::set(n, &b, &a, bk);
+                WAIT(0);
+                util::log("lab: wallet %s %s %lld: %s, %lld -> %lld", ai == 2 ? arg(1).c_str() : "wallet", arg(ai).c_str(), (long long)n, wallet::text(r), (long long)b, (long long)a);
+                if (player::walletRecord(g, &q)) util::log("lab: wallet after, as the inventory natives report it: %u", q);
+            }
         } else if (cmd == "bset") {
             // bset N clear | bset N OFF VAL...: write 32-bit values into scratch buffer N from byte offset OFF
             int n = int(parseU64(arg(1))) & 3;

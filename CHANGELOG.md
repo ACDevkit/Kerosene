@@ -5,6 +5,215 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.9.0-alpha (2026-12-06)
+
+Added
+- **Verified support: larp-amd and Ocean Drive.** Both were tested in game with this build and work; no new download is needed.
+  - **larp-amd** (iceboerg00's AMD fork of larp, https://github.com/iceboerg00/larp-amd; tested with its package built from
+    commit f6954fc): use the existing `Kerosene-<version>-larp.zip`. It keeps `bin\larp.exe`, which imports `xinput1_4.dll`
+    and `SDL3.dll`, so the same loader and the same larp keys apply (menu F7). Copy the zip's `bin` and `mods` folders into
+    larp-amd's folder (the one with `series-x.cmd`). Tested on an NVIDIA PC; the AMD-specific fixes of that fork were not
+    exercised. Its 4.3 test builds list a first-person view on F7: if the menu doesn't open, move Kerosene's key in Menu
+    Settings > Hotkeys.
+  - **Ocean Drive** (SpaYco's launcher and runtime for VIctory, https://oceanport.site; tested with 0.1.5): use the existing
+    `Kerosene-<version>-victory-darner.zip`. Ocean Drive's `victory.exe` loads every DLL in `%LOCALAPPDATA%\victory\mods`,
+    the same folder as VIctory, so the install is the VIctory one (menu F7; Kerosene sees `victory.exe` and shows
+    "VIctory" under Menu Settings > Hotkeys > Emulator). Ocean Drive keeps F1 for its own settings.
+  - **Controllers under Ocean Drive:** a PlayStation pad was not picked up by itself. It worked once **DS4Windows** was
+    running, which presents it as an Xbox pad. Like under VIctory, Kerosene reads Xbox pads and anything DS4Windows or
+    Steam Input shows as one. (larp, larp-amd and GIMZZY's build read PlayStation pads on their own through SDL.)
+  - Notes: `research\larp\NOTES.md` (larp-amd), `research\oceandrive\NOTES.md`.
+- **First Person (Player menu, hotkey F5).** The game's own first-person view, which GTA VI has built in but
+  doesn't offer: your character's eyes, with the game's own head hiding, aiming and controls. Tested in game.
+  **First Person In Vehicles** (off by default) keeps it while you drive; off, vehicles use the normal camera and
+  first person comes back when you get out. **First Person View** shows what the camera is doing. It pauses in the
+  freecam and Ghost Observer, and Off goes back to the view you had.
+  - How: the game keeps the view mode in a camera component and switches it itself when the requested mode
+    changes. Kerosene asks for first person every frame while it's on. The component has no global pointer, so
+    Kerosene catches it by pointing the one call that passes it at a tiny stub for a single camera frame, then
+    puts the call back (and checks again every 3 s while it's on, for a new character or a loaded save).
+    ChuangHoward902's first-person-native (MIT) found the fields and the call; the addresses were checked against
+    the game exe (`research\camera\NOTES.md`).
+  - Safety: game build 1.0.2.1 only, and only when the game's code at the call, the switch and the class match;
+    a call another first-person mod already changed is left alone (the row says so). Every game memory access is
+    guarded, a fault turns it off for the session, and Off, Unload and a hot reload put the game back.
+  - Menu Settings > Hotkeys has a fifth key, **First Person** (`first_person_key`, automatic F5 everywhere).
+  - Lab: `fp`, `fp on`, `fp off`, `fp catch` log the camera component's view-mode fields and flags.
+- **Add Cash and Set Cash (Player menu, EXP).** Pick an amount in **Cash Amount** ($1,000 up to $20,000), then **Add Cash** adds it
+  to your wallet or **Set Cash** sets the wallet to exactly that.
+  GTA VI has no cash native, so this reaches the wallet the way two open projects found (KillianG's gta6-mod-sdk and
+  letilav0's VISE, both MIT): it asks the game's own inventory code for your cash item and changes its one number, then
+  re-reads the game's balance and posts the HUD's "wallet updated" message. Nothing is scanned or hooked, and nothing runs
+  until you press a row. Tested in game (larp and GIMZZY's build): the balance, the Player > Cash row and the shops all follow.
+  How it behaves, so it isn't a surprise:
+  - **The wallet holds at most $20,000.** That is GTA VI's own pocket-cash limit per character. Kerosene stops there
+    because above it the shops reject your purchases (tested in game: $20,000 buys fine, $100,000 doesn't). Stores take
+    cash for purchases up to about $1,000; bigger ones are charged to BuckMe, the bank account (see Add BuckMe below).
+  - **The game's own cash display catches up later.** The Player > Cash row shows the new amount at once; the cash the game
+    draws on screen updates after your next purchase or when you open a shop. Kerosene's notification says so.
+  - **You need at least $1 in your wallet.** The game removes an empty cash item, and then there is nothing to change. Get
+    money any normal way (ATM, a sale, a pickup) and it works again. Set Cash and `wallet set` refuse 0 for the same reason.
+  - It only runs on game build 1.0.2.1, and only when the first bytes of every game function it uses match what the two
+    projects recorded; on another build the rows show N/A with the reason. Any fault turns it off for the session.
+  - It is an EXP row: it works while Menu Settings > Experimental Options is on (the default).
+- **BuckMe row and Add BuckMe (Player menu, EXP).** The same idea for your bank, whose first account is BuckMe, the
+  one purchases over $1,000 are charged to. **BuckMe Amount** goes from $1,000 to $999,999,999, which is also the most Kerosene
+  puts there. The **BuckMe** row shows your bank balance the way the game counts it (BuckMe plus any savings account),
+  refreshed once a second. **Add BuckMe** raises BuckMe. **Set BuckMe** is shown greyed out: after it the game's balance getters were right, but the bank screens
+  showed about double (1.9 billion after setting 999,999,999), so it's switched off until that is understood. Same safety rules as cash: game build
+  1.0.2.1 only, signature checks, a fault switches it off, and a balance can't be set to $0. Tested in game: Add BuckMe raised the bank balance and an expensive
+  purchase worked afterwards. The game's stash container
+  has no cash item in this save, so there is nothing to change there.
+- **Game Minimap Blips (Visuals > Radar, EXP).** The peds and vehicles around you as the game's own blips on its
+  minimap and pause map, each pinned to its ped or vehicle so the game moves it. Visuals > Radar is now the home of
+  both radars: **Game Minimap Blips** and Kerosene's **Overlay Radar** (the old radar, settings unchanged).
+  - What gets a blip: peds and / or vehicles that pass the Ped ESP and Vehicle ESP type filters, within 50-400 m,
+    the nearest 1-40 peds and 1-30 vehicles (not your own vehicle). Only Hostile Peds if you like.
+  - Nine kinds, each with its own look: People, Police, Hostile, Bodyguards, **Dead** (the game's black X, as on
+    dead animals), Vehicles, **Police Vehicles** (police driver or a police model), **Hostile Vehicles** (driver
+    fighting you) and **Wrecked Vehicles**. A killed ped counts as dead the way Bodyguards already tells (this
+    build often leaves them at 6-10 health without flagging them dead), also when killed inside a vehicle; the X
+    is a point blip kept on the body until it despawns, you leave range, or nearer peds take its place. A ped who gets out of a vehicle gets their own blip again; while
+    Vehicles is on, people inside a vehicle are shown by its blip.
+  - Blip Look, per kind: a **style** (the game's own; the menu says its colour: Friendly light blue, Police dark
+    blue, Enemy red, Companion teal, Dead black, Investigation grey...), an **icon** (Person, X, Car / Boat / Plane
+    by type, Van, Wrecked Car, Target, Wanted Star, Skull...), and **Pulse** (EXP). Blip Size is EXP too. (No free
+    colour: the game's colour override only writes to blips that already carry its override component.) Defaults: people light blue, police dark blue,
+    hostile red, bodyguards teal, dead a black X, vehicles teal (the game's Personal Vehicle style; grey faded
+    out on the daytime map), police vehicles dark blue, hostile vehicles red.
+  - Police and hostile blips use styles that always draw: the game's own Police and Enemy styles fall under its
+    police / threat rules (the blip_law category and timed fades in blip_data), which hid Kerosene's cop blips and
+    made hostile ones flash up and fade. Police use Cop Persistent (the same dark blue), hostile and hostile vehicles
+    Heat Vehicle (dark red): both seen drawing in game. A car whose driver is dead isn't blipped, so the driver's X
+    shows on its own. The people in nearby vehicles are found too, so a cop who gets out of a car is already known.
+  - Steady: a ped stays "hostile" for 4 s after it last fought you (the combat check flickers in a chase), so blips
+    don't flash between colours; hostile peds, police and bodyguards take the Max Ped Blips places first. When the
+    game won't keep a pinned blip on someone (police under the wanted system), Kerosene puts a point blip on them
+    straight away and moves it every frame instead of dropping them.
+  - Light on the game: it runs with the Visuals scan (4 a second), makes at most 6 new blips a scan, checks the
+    blips each scan, keeps each vehicle's driver check for a second, and reuses its lists. At most
+    70 blips. Off in Clean Recording Mode (Hide From Capture can't hide game blips). Turning it off, Turn All
+    Visuals Off and Unload take every Kerosene blip off the map; the next load clears any a hot reload (Insert) left
+    behind (`Kerosene\minimap_blips.txt`, written at most every 5 s).
+  - How: GTA VI scripts call natives by handler address, which is why script files show no native ids; openrage's
+    NativeDB and name lists for 1.0.2.1 named the blip natives, and the game's own `blip_data.zmt` and
+    `main_colortable.zmt` (decoded by `tools/re/blips/blip_styles.py`) give every style's icon, colour and size
+    (`research/map/blip_styles.txt`). New engine calls: `engine::blips`, `engine::ped::inAnyVehicle`.
+- Visuals: "Include Peds In Vehicles" off now hides a ped only while they sit in a vehicle (IS_PED_IN_ANY_VEHICLE);
+  before, a ped who had got out could stay hidden.
+- Lab (developers only): `wallet add N` / `wallet set N` run the same code and log the inventory natives and the game's own
+  cash getter before and after (`wallet bank add N` / `wallet bank set N` change BuckMe, the first Bank stack; `wallet stash` is the empty third container, and the
+  log lists every stack); `vmod [add|remove ITEM]` is the vehicle-parts probe (does your car have a mod component, what
+  is in each slot, what the fit / remove natives do), see `research\paint\NOTES.md`.
+  Blip research: `blip`, `blipset` (sprite, scale, scale2d, mod, style, attach), `blipmove`, `blipfollow`,
+  `blipcheck`, `blipclear`, and `vcreate MODEL` (a vehicle as `$veh`; `myveh` is the one you're in); `mmdump` logs what
+  Game Minimap Blips sees (every police ped, and the counts).
+- **Loadouts (Weapons menu).** Choose what your character carries: GTA VI carries 2 long guns, 2 handguns, a
+  melee weapon and a throwable, each on a fixed place on the body, and the weapon wheel shows only those. Loadouts
+  swap them for you with nothing dropped and no swap animations:
+  - **Four presets:** Assault, Close Quarters, Marksman and Heavy (each row lists its weapons; a weapon a game
+    build lacks is skipped).
+  - **Your own:** Save What I Carry... keeps your current weapons under a name; each saved loadout can be equipped,
+    edited in the builder, overwritten with what you carry, renamed or deleted (`Kerosene\loadouts.txt`,
+    `name|hash,hash,...`).
+  - **Build a Loadout:** a row per place (Long Gun 1 and 2, Handgun 1 and 2, Melee, Throwable), each listing every
+    weapon the game carries there. Keep leaves that place as it is. Equip it, or save it as a loadout.
+  - The top rows show what you carry now, by kind.
+  - How equipping works: for each kind the loadout names, what you carry of that kind is removed through the
+    game's own remove (`_REMOVE_PED_WEAPONS_OF_TYPE`, by the game's carry class), then the new weapons go into
+    the freed places. Nothing is dropped, nothing piles up in your inventory, and only weapons on your body are
+    touched. If a removal ever takes a weapon of another kind, it's given straight back. Full ammo, and the first
+    long gun goes in your hands. Each weapon is sorted into its place by the carry class the game reads for it.
+  - Tested in game: the presets, saved loadouts and the builder all equip as listed, with nothing on the ground.
+  - Lab: `loadout` lists what you carry with each weapon's kind and carry class.
+  - Menu Settings > Diagnostics shows **Weapon Carry Classes** (read from the game, or by weapon group on another
+    build) and checks the three natives Loadouts and Give Weapons use.
+
+Fixed
+- **Clear Area works (World).** It did nothing: GTA VI's `CLEAR_AREA` takes a set of flags as its last argument (as in
+  RDR2), and Kerosene passed 0. It now clears the area itself: it finds the peds and vehicles around you the way
+  Visuals does (your nearby list, the lists of the peds it finds and the people in the vehicles it finds; yours alone
+  holds about 16), and removes them with the same deletion the spawner uses (tested). The notification says how many
+  went and how many were kept. Kept: you (and your story character while you're another ped), your bodyguards, anyone
+  riding with you and your current and last vehicle. What you spawned with Kerosene is cleared too.
+  - **Spare Story Missions** (EXP, on): also keeps a story mission's own peds and vehicles, told by the game's
+    population type (GTA V's 7 = mission), so Clear Area can't break a mission. The "mission entity" flag can't be
+    used for that: in game it was true for all 18 ordinary peds and vehicles around you, which is also why the game's
+    own clear removed nothing. If Clear Area still keeps everything, switch it off; each Clear Area logs a census of
+    the population types it found (`world: clear ... population types ...`) to settle it. With Experimental Options on, Everything also runs the game's own `CLEAR_AREA` with flags
+  `0x0B5C0583` (the value gta6master passes; it carries RDR2's ambient-population and projectile bits) plus
+  `STOP_FIRE_IN_RANGE` and `REMOVE_DECALS_IN_RANGE`, for fires, projectiles and debris.
+  - New: **Clear What** (Everything, Peds, or Vehicles with their drivers) and **Keep Area Clear** (clears again every
+    1.5 s, silently). Clear Radius, Clear What and Clear Area are now at the top of World.
+  - Lab: `area R [FLAGS]` runs only the game's `CLEAR_AREA` and logs how much of what was within R it removed, to
+    settle what its flags do.
+- **World, the rest of the page, checked:**
+  - **Freeze Traffic & Peds** and **Riot Mode** (tested in game in 0.3.0) now reach past your own short nearby list
+    the same way, so they catch the whole 80 m / 60 m. They leave your bodyguards and anyone in your vehicle alone
+    (Riot used to arm your bodyguards and set them on people).
+  - **Turn Everything Off** (and Unload) now also puts back World's densities, Peds Flee, No Random Police (it was
+    left on) and Gravity (left at the level you picked).
+  - **Pedestrian Density** also holds the game's ambient ped density (`0x1DF591DA54F2AAC0`, as gta6master does).
+    **No Random Police** is held every 0.75 s instead of every frame (it's a switch).
+  - **Traffic Density, Pedestrian Density, Peds Flee From You, No Random Police and Gravity are now marked EXP**:
+    none of them was ever checked in game (only Freeze and Riot were, in 0.3.0), and their natives are carried over
+    from GTA V. Their descriptions say what to expect: densities change how many new cars and people the game makes
+    (what is already there stays: use Clear Area), and above Normal the game may cap them.
+- **No more melee weapons thrown out in a loop.** Give All Weapons handed every weapon over equipped, the way a
+  pickup lands. With one melee place, each new melee played the game's "take the new one, throw the old one"
+  animation, and about 30 gives in a row queued up about 30 of them. Each weapon also waited up to a second after
+  the game had answered. **Give All Weapons and Give All <category> are gone**: the body only has 2 + 2 + 1 places,
+  so "all weapons" never fitted on the wheel (raising the game's carry-limit numbers was tried and tested: still 2
+  rifles and 2 pistols). Loadouts replace them.
+- **Picking one weapon in Give Weapons no longer drops the one it replaces.** When that kind is full, the game
+  replaces one of them and now removes it instead of dropping it on the ground (the give's no-room cell set to
+  remove, found in the game's code: `research\weapons\NOTES.md`). A weapon that fits is added without any swap.
+- The carry-limit code (`src/carry.cpp`) stays for research: lab `carry`, `carry on`, `carry off`. `wfit HASH 0|1|2|3`
+  gives one weapon with an explicit landing (0 equip if there's room, 1 the pickup swap, 2 store, 3 swap removing).
+
+Changed
+- **A smoother menu.** The overlay ViceHook draws on repaints the whole screen-sized layer whenever anything in the
+  menu changes, so anything that moved every frame made it repaint every frame, even with the menu just sitting
+  open. Now the open menu is completely still unless you move through it:
+  - The "kerosene.gg" glow in the banner no longer pulses (it did on every theme), and draws half as many copies.
+  - Christmas snow moves on a steady 20 Hz clock instead of every frame: at most 20 repaints a second, and it
+    still drifts smoothly. **Menu Settings > Snow** turns it off (saved as `snow` in `settings.ini`).
+  - Gradients use only as many colour bands as the colours need (a flat line was 48 rectangles, now 1), so every
+    repaint has less to draw.
+  - The description box is wrapped once per text instead of every frame.
+- **Licence:** the copyright line in `LICENSE` now names ACDevkit and the Kerosene contributors, with the official source
+  (github.com/ACDevkit/Kerosene) and site (kerosene.gg). The README's Licence section says forks are welcome under the MIT
+  terms as long as they keep that notice and the third-party credits.
+- The README's Credits now list every project credited in `licenses\THIRD-PARTY.txt` (the wallet, weapon, first-person,
+  blip and Clear Area findings were only in the latter).
+- The install guides' control lists include First Person (F5) and Noclip (F11).
+- The Cash row's description no longer says the wallet is read only.
+- The `wallet hud T C S B` lab probe (post the HUD's "wallet updated" message with chosen numbers) is removed: it ran without a fault but
+  changed nothing on screen. The HUD message Add and Set Cash post after a write stays.
+- The cash research notes now cover writing the wallet (`research\cash\NOTES.md`), the paint notes what VISE found, and
+  `research\wardrobe\NOTES.md` is new. The third-party list credits KillianG's and VISE's wallet findings.
+
+Removed
+- **Give All Weapons** (Weapons and Give Weapons) and **Give All <category>**: see Fixed. Weapons > Loadouts
+  replaces them.
+- **The Christmas lights around the menu**, with their 43 sprites (`Kerosene\xmas\`), the sprite generator
+  (`tools\make_xmas_sprites.py`) and the `lights` theme key. They redrew about 80 images every frame. The
+  Christmas theme keeps its banner, snow and candy-cane title bar. An old `xmas` folder left in your mods folder
+  does nothing and can be deleted.
+
+Not done
+- **Set BuckMe** is greyed out in the menu (see above). The lab command `wallet bank set N` still works for investigating it.
+- Whether the game's bank screens and shops accept a BuckMe balance above the account's own limit ($15,000 at the start, more
+  by chapter) isn't fully tested: the game's balances accepted $999,999,999 and a $100,000 balance bought an expensive tattoo, but purchases and bank screens at the maximum weren't checked; the cap is VISE's figure. If something misbehaves at a big balance, use Set BuckMe with a smaller amount.
+- A way to force the game's own cash display to refresh without a purchase: no cash-display native exists, the HUD message
+  Kerosene posts isn't enough, and giving the cash item (`VI_GIVE_ITEM_TO_PED_ASYNC`) adds nothing. Taking you to a shop and
+  back was rejected as unsafe. Notes in `research\cash\NOTES.md`.
+- Vehicle parts and paint stay N/A until the `vmod` probe says whether the fit natives can work outside the shop.
+- **Clear Area's mission check isn't confirmed in game yet.** Spare Story Missions goes by the population type (GTA V's 7 =
+  mission); whether GTA VI uses the same number is settled by the census line each Clear Area writes to `ViceHook.log`.
+  In the first test the game's own `CLEAR_AREA` (flags `0x0B5C0583`) removed nothing; Kerosene's own clearing doesn't
+  depend on it. Densities, Peds Flee, No Random Police and Gravity are EXP: not checked in game.
+
 ## 0.8.1-alpha (2026-12-05)
 
 Added

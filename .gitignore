@@ -36,6 +36,8 @@ vicehook-main/
 scripthook-vi-main/
 *.bak
 test_build.cmd
+test_build.cmd.*
+release_*.cmd
 research/*
 !research/*/
 research/*/*

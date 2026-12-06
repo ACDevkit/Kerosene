@@ -64,3 +64,28 @@ FREEZE_ENTITY_POSITION, SET_ENTITY_VISIBLE, GET_PLAYERS_LAST_VEHICLE, _IS_TRACKE
 Conclusion: the shop starts its own script, which owns the customization state. Next step if resumed: trace
 START_NEW_SCRIPT_WITH_NAME_HASH with arguments (script name hash), then try launching that script. Stopped 2026-12-04.
 Scripts and logs removed; changelog/README/menu text updated to say why paint/parts/wardrobe are N/A.
+
+## What VISE and others found (2026-12-05) and the `vmod` probe
+Sources: letilav0/VISE `docs/re-deep/vehicle-paints-cosmetics-1.0.2.1.md`, `docs/re-shards/vehicles-customization-1.0.2.1.md`,
+`plugins/vise-menu/src/scarlett_runtime.cpp` and `trainer.cpp`.
+- Agrees with our notes: the GTA V colour / mod setters are gone (58 confirmed absent); paint, liveries, tints, wheels,
+  plates and parts are mod items from the item database, fitted with 0xF8D9720AB9633C40 and removed with
+  0xBAF45734DD937C4E; 0x5F92584040AFFA8B reads the item in a slot.
+- New: the argument layout is Vehicle (two cells), u32 item hash, and for the fit a BOOL (false): four cells. The shop's trace
+  shows (vehicle, item), and our session-3 plugin test most likely sent three cells for the fit (not recorded). The slot hashes: PAINT1_COLOUR 0xFDB508CB, PAINT2_COLOUR 0x96853611,
+  PAINT3_COLOUR 0x5A3D8325, 0x32A87BF6 (secondary), BOOST 0xCF237743, TRACKER 0x8C570222. Paint items carry component
+  trait 0x03 (type 0xC679DB7E) pointing at a paint hash in the paint catalog (0x0A922F70); 0xCC9674C536710C5C
+  (_GET_PURCHASABLE_PAINT_RGB, item hash, r*, g*, b*) turns a paint item into its colour. 0x6641A3E95C5A9BCF applies a
+  whole preset. Item hashes known to work as mod items: NITROUS_BOOST_BASIC 0x587B20F4, trackers 0x8BC8BE8D, 0x3A402C7E,
+  0xBCD8A25F, 0x2147F71C, 0x6CFDDD3E. No paint item hash has been published.
+- Caution: VISE's trainer only implements nitrous and trackers (its README says "paints" but no paint code exists) and
+  gives no in-game proof that the fit works from a plugin. Our session 3 saw the natives do nothing outside the shop.
+- Their reader of the slot is not the native: the game's own functions 0x007BA630 (entity from guid) / 0x00D35050 (vehicle
+  from guid), +0x9C = ecs handle, 0x04E681D0 (mod component from ecs handle) and 0x01244DC0 (out*, ecs handle, slot hash).
+  If the component is missing the natives silently do nothing, which is what we saw.
+Probe, `src/vehmods.cpp` + lab `vmod` (read only unless you pass add / remove): logs whether the car has a mod component
+and each slot read through the game's function and through the native. Run it sitting in (1) Jason's own car and (2) a
+car spawned from Kerosene. If the component pointer is 0 for a car, the natives can't work on that car (then the fix is
+getting the game to create the component, e.g. `SET_VEHICLE_MOD_KIT`, 0x3A33F4F946FA55EE, vehicle, kit id). If it exists,
+`vmod add 0x587B20F4` (nitrous) is the first fit to try; the log shows the slot before and after.
+Parts and paint stay N/A in the menu until that probe passes.

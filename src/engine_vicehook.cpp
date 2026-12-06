@@ -145,6 +145,15 @@ bool isDown(H p) {
     return hp <= t.downRagdollHealth && isRagdoll(p);
 }
 H vehicleUsing(H p) { return Hd(PED::GET_VEHICLE_PED_IS_USING(E(p), FALSE)); }
+// Killed peds are often left at 6-10 health and not flagged dead (see isDown); no ragdoll rule here, so a ped
+// knocked over but alive isn't counted.
+bool isKilled(H p) {
+    const int down = table().downHealth;
+    // Health only for peds that have plenty to lose: a small animal's full health can be under the line.
+    if (entity::health(p) <= down && entity::maxHealth(p) > down * 3) return true;
+    return entity::isDead(p);
+}
+bool inAnyVehicle(H p) { return PED::IS_PED_IN_ANY_VEHICLE(E(p), FALSE, FALSE, FALSE) != FALSE; }
 
 void ignoreEvents(H p) {
     PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(E(p), TRUE);
@@ -198,6 +207,48 @@ namespace vehicle {
 bool seatFree(H v, int seat) { return VEHICLE::IS_VEHICLE_SEAT_FREE(E(v), seat) != FALSE; }
 H pedInSeat(H v, int seat) { return Hd(VEHICLE::GET_PED_IN_VEHICLE_SEAT(E(v), seat)); }
 }  // namespace vehicle
+
+// ---- map blips -------------------------------------------------------------------------------
+// GTA VI's blip natives are RDR2-style (a style hash first). Arguments as the game's own scripts pass them,
+// from openrage's NativeDB for 1.0.2.1 (research/map/BLIPS.md); tested with the lab's blip commands.
+namespace blips {
+namespace {
+constexpr uint64_t kAddForCoords = 0x09692FFDAAB262ACull, kSetAttached = 0x62918CED7CBC0752ull,
+                   kSetSprite = 0xF812ADA38B08B2CDull, kRemove = 0xB8555AB50D3C3625ull, kExists = 0xBF7F4C4E327D05E8ull;
+constexpr uint32_t kAttachHash = 0x48C76438u;  // the hash the game's scripts pass to _BLIP_SET_ATTACHED_ENTITY
+}  // namespace
+bool available() {
+    for (uint64_t id : {kAddForCoords, kSetAttached, kSetSprite, kRemove, kExists})
+        if (!game::nativeOk(id)) return false;
+    return true;
+}
+int addAt(Vec3 at, uint32_t style) { return MAP::BLIP_ADD_FOR_COORDS(style, toVector3(at)); }
+bool attach(int& blip, H e) {
+    if (!blip || !entity::exists(e)) return false;
+    const int got = _UNNAMED::_0x62918CED7CBC0752(blip, E(e), int(kAttachHash), 0, TRUE);
+    if (got != 0 && got != -1) blip = got;
+    return HUD::DOES_BLIP_EXIST(blip) != FALSE;
+}
+void setIcon(int blip, uint32_t icon) {
+    if (blip && icon) HUD::SET_BLIP_SPRITE(blip, icon, FALSE);
+}
+bool setScale(int blip, float scale) { return blip && HUD::SET_BLIP_SCALE(blip, scale) != FALSE; }
+bool addModifier(int blip, uint32_t modifier) { return blip && modifier && MAP::BLIP_ADD_MODIFIER(blip, modifier) != FALSE; }
+// SET_BLIP_PRIORITY (0x028F05B3DB4CB0FA, 169 script calls): the handler only queues {blip, priority} for the map.
+void setPriority(int blip, int priority) {
+    if (blip) TASK::_0x028F05B3DB4CB0FA(blip, priority);
+}
+bool moveTo(int blip, Vec3 at) { return blip && HUD::SET_BLIP_COORDS(blip, toVector3(at)) != FALSE; }
+bool exists(int blip) { return blip && HUD::DOES_BLIP_EXIST(blip) != FALSE; }
+Vec3 position(int blip) { return blip ? toVec3(HUD::GET_BLIP_COORDS(blip)) : Vec3{}; }
+void remove(int& blip) {
+    if (!blip) return;
+    // By pointer, as GTA V and RDR2 take it (a bare id read as an address would crash); a 16-byte cell.
+    alignas(16) uint64_t cell[2] = {uint64_t(uint32_t(blip)), 0};
+    HUD::REMOVE_BLIP(Any(reinterpret_cast<uintptr_t>(cell)));
+    blip = 0;
+}
+}  // namespace blips
 
 // ---- assets ----------------------------------------------------------------------------------
 namespace assets {

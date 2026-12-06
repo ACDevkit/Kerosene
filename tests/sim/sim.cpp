@@ -52,7 +52,7 @@ static uint64_t mkey(std::string s) {
 static uint32_t joaat(const char* s) { uint32_t h = 0; for (; *s; ++s) { char c = *s; if (c >= 'A' && c <= 'Z') c += 32; h += uint8_t(c); h += h << 10; h ^= h >> 6; } h += h << 3; h ^= h >> 11; h += h << 15; return h; }
 
 // ------------------------------------------------------------------ fake world
-struct Ent { int kind = 0; uint64_t model = 0; float x = 0, y = 0, z = 0, h = 0; bool frozen = false, visible = true, deleted = false, mission = false, collision = true; };
+struct Ent { int kind = 0; uint64_t model = 0; float x = 0, y = 0, z = 0, h = 0; bool frozen = false, visible = true, deleted = false, mission = false, collision = true; uint32_t pop = 0; };
 static std::map<uint64_t, Ent> W;
 static uint64_t g_nextId = 0x3000;
 static const uint64_t PLAYER = 0x1000, PLAYER_KEY = 0x6B13B6B43F959856ull;
@@ -165,6 +165,8 @@ uint64_t* nativeCall() {
     else if (n == "SET_PLAYER_MODEL") { if (g_pedOk.count(E(1))) W[PLAYER].model = E(1); }
     else if (n == "SET_PED_INTO_VEHICLE") { if (E(0) == PLAYER) g_playerVeh = E(2); }
     else if (n == "SET_ENTITY_AS_MISSION_ENTITY") { Ent* e = ent(0); if (e) e->mission = true; }
+    else if (n == "IS_ENTITY_A_MISSION_ENTITY") g_ret[0] = 1;  // as in game: GTA VI says yes for ambient peds too
+    else if (n == "GET_ENTITY_POPULATION_TYPE") { Ent* e = ent(0); g_ret[0] = e && e->pop ? e->pop : 5; }  // 5: random ambient
     else if (n == "DELETE_PED" || n == "DELETE_VEHICLE" || n == "DELETE_ENTITY") {
         uint64_t* ref = (uint64_t*)E(0); if (ref && alive(ref[0]) && ref[0] != PLAYER) { W[ref[0]].deleted = true; ref[0] = ref[1] = 0; } }
     else if (n == "FREEZE_ENTITY_POSITION") { Ent* e = ent(0); if (e) e->frozen = E(2) != 0; }
@@ -356,12 +358,28 @@ int main() {
     printf("== world, time\n");
     tap(VK_BACK); frames(3);
     CHECK(open("World"), "opened World");
+    CHECK(selectRow("Freeze Traffic & Peds"), "found Freeze Traffic & Peds");
     tap(VK_RETURN); frames(70);  // Freeze Traffic & Peds on
     int frozenAll = 0; for (auto& [id, e] : W) frozenAll += e.frozen && id != PLAYER && !e.deleted;
     CHECK(frozenAll >= 6, "freeze traffic & peds froze %d entities", frozenAll);
     tap(VK_RETURN); frames(3);
     int still = 0; for (auto& [id, e] : W) still += e.frozen && id != PLAYER && !e.deleted;
     CHECK(still == 0, "switching it off unfroze everything (%d still frozen)", still);
+    {   // Clear Area (50 m, Everything): ambient peds and vehicles go, story / script entities and you stay
+        uint64_t story = newEnt(0, someKit, 104.f, 199.f, 30.f, 0.f); W[story].mission = true; W[story].pop = 7;  // a story mission's ped
+        uint64_t far = newEnt(1, mkey("banshee"), 300.f, 200.f, 30.f, 0.f);
+        // Everything but the story ped, you, your vehicle and the far car: ambient ones and what Kerosene spawned
+        auto ambientOne = [&](uint64_t id, const Ent& e) { return id != PLAYER && id != g_playerVeh && id != far && id != story && !e.deleted; };
+        int ambient = 0; for (auto& [id, e] : W) ambient += ambientOne(id, e);
+        CHECK(selectRow("Clear Area"), "found Clear Area");
+        size_t notes = g_notes.size();
+        tap(VK_RETURN); frames(3);
+        int left = 0; for (auto& [id, e] : W) left += ambientOne(id, e);
+        CHECK(ambient > 0 && left == 0, "Clear Area removed the %d ambient entities within 50 m (%d left)", ambient, left);
+        CHECK(alive(story) && alive(PLAYER) && alive(far) && (!g_playerVeh || alive(g_playerVeh)), "kept the story ped, you, your vehicle and the car 200 m away");
+        CHECK(g_notes.size() > notes && g_notes.back().find("Cleared 50 m") == 0, "notified: %s", g_notes.size() > notes ? g_notes.back().c_str() : "(none)");
+        CHECK(lastCall("CLEAR_AREA") && int32_t(lastCall("CLEAR_AREA")->cells[3]) == 0x0B5C0583, "the game's CLEAR_AREA ran with its flags");
+    }
     tap(VK_BACK); frames(3);
     CHECK(open("Time & Weather"), "opened Time & Weather");
     tap(VK_RIGHT); frames(10);  // preset 0.5x
