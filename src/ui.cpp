@@ -215,7 +215,14 @@ void applyTheme() {
     g_look.bannerAlpha = std::max(0.f, std::min(1.f, ini.getf("banner_image_opacity", 1.f)));
     g_look.backgroundAlpha = std::max(0.f, std::min(1.f, ini.getf("background_image_opacity", 1.f)));
     g_look.selectionAlpha = std::max(0.f, std::min(1.f, ini.getf("selection_image_opacity", 1.f)));
-    util::log("theme: %s (%s) applied", ct.name.c_str(), ct.file.c_str());
+    // Opening the menu re-reads the theme (reloadThemes): only a different file, or the same file saved again, is news.
+    static std::string s_loggedFile;
+    static FILETIME s_loggedTime{};
+    if (s_loggedFile != ct.file || CompareFileTime(&s_loggedTime, &g_appliedTime) != 0) {
+        s_loggedFile = ct.file;
+        s_loggedTime = g_appliedTime;
+        util::log("theme: %s (%s) applied", ct.name.c_str(), ct.file.c_str());
+    }
 }
 void ensureTheme() {
     if (g_applied != settings.accent) applyTheme();
@@ -432,7 +439,14 @@ const char* const kHotkeyLabels[] = {"Open / Close Menu", "Clean Recording Mode"
 const char* const kHotkeyIni[] = {"menu_key", "clean_key", "ghost_key", "noclip_key", "first_person_key"};
 const int kAutoVictory[] = {VK_F7, VK_F8, VK_F9, VK_F11, VK_F5};
 const int kAutoDarner[] = {VK_F6, VK_F10, VK_F9, VK_F11, VK_F5};
-const int kAutoLarp[] = {VK_F7, VK_F8, VK_F6, VK_F11, VK_F5};  // larp uses F9 (performance panel) and F10 (settings)
+// larp uses F6 (lets the mouse go, in its mouse-and-keyboard mode), F7 (its first-person view, since 4.3), F9 (its
+// performance panel) and F10 (its settings menu); GIMZZY's build F2 (lets the mouse go). Read in larp-amd's source,
+// 2026-12-06 (crates/larp-hle/src/modules/gameinput.rs, gameinput/mnk.rs; issue #5). F8 is only taken by larp's
+// diagnostics builds.
+const int kAutoLarp[] = {VK_F5, VK_F8, VK_F4, VK_F11, VK_F12};
+// Where an automatic hotkey goes when its key is taken (by a key you picked for another hotkey): the first free one.
+const int kSpare[] = {VK_F5, VK_F4, VK_F12, VK_F11, VK_F8, VK_F3, VK_F6, VK_F9, VK_F7, VK_F10, VK_F1, VK_F2,
+                      VK_HOME, VK_END, VK_PRIOR, VK_NEXT, VK_DELETE, VK_PAUSE, VK_SCROLL};
 
 std::function<void(int)> g_captureDone;
 bool g_capturing = false;
@@ -481,19 +495,37 @@ bool reservedKey(int vk, std::string* who) {
                       : vk == VK_F3 ? "darner's stats panel" : vk == VK_F7 ? "darner's hard GPU flush" : "darner's soft GPU flush";
         return true;
     }
-    if (layer() == Layer::Larp && (vk == VK_F9 || vk == VK_F10)) {
-        if (who) *who = vk == VK_F9 ? "larp's performance panel" : "larp's settings menu";
+    if (layer() == Layer::Larp && (vk == VK_F2 || vk == VK_F6 || vk == VK_F7 || vk == VK_F9 || vk == VK_F10)) {
+        if (who) *who = vk == VK_F2 ? "the mouse release in GIMZZY's larp" : vk == VK_F6 ? "larp's mouse release"
+                      : vk == VK_F7 ? "larp's first-person view" : vk == VK_F9 ? "larp's performance panel" : "larp's settings menu";
         return true;
     }
     return false;
 }
+// A key you picked that Kerosene keeps: one it can use, and not one the emulator has (it would do both).
+static bool pickedKey(int vk) { return vk && !keyName(vk).empty() && !reservedKey(vk, nullptr); }
 int autoHotkey(Hotkey h) {
     const Layer l = layer();
     return (l == Layer::Darner ? kAutoDarner : l == Layer::Larp ? kAutoLarp : kAutoVictory)[int(h)];
 }
+// The key in effect: the one you picked, else this emulator's automatic one, else (when a key you picked for
+// another hotkey, or an automatic one before it, has that) the first spare nobody has. Two hotkeys never share a key.
 int hotkey(Hotkey h) {
-    const int k = settings.keys[int(h)];
-    return k && !keyName(k).empty() ? k : autoHotkey(h);
+    const int i = int(h);
+    if (pickedKey(settings.keys[i])) return settings.keys[i];
+    int used[int(Hotkey::Count)] = {}, n = 0;
+    for (int j = 0; j < int(Hotkey::Count); ++j)
+        if (j != i && pickedKey(settings.keys[j])) used[n++] = settings.keys[j];
+    for (int j = 0; j < i; ++j)
+        if (!pickedKey(settings.keys[j])) used[n++] = hotkey(Hotkey(j));
+    const auto free = [&](int vk) {
+        for (int k = 0; k < n; ++k) if (used[k] == vk) return false;
+        return !reservedKey(vk, nullptr);
+    };
+    const int a = autoHotkey(h);
+    if (free(a)) return a;
+    for (int vk : kSpare) if (free(vk)) return vk;
+    return a;
 }
 const char* hotkeyLabel(Hotkey h) { return kHotkeyLabels[int(h)]; }
 const char* hotkeyIniKey(Hotkey h) { return kHotkeyIni[int(h)]; }

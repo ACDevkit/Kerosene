@@ -148,7 +148,12 @@ struct Info { uint64_t entity = 0, vehicle = 0; uint32_t ecs = 0; uint64_t comp 
 bool inspect(const Entity& veh, Info* out);                       // false off build 1.0.2.1
 bool slot(const Info& info, uint32_t slotHash, uint32_t* out);    // the item fitted in a slot (0: none); false without a mod component
 }  // namespace vmods
-namespace vehicles  { int buildSpawner(); int buildOptions(); void tick(double now); }
+namespace vehicles {
+int buildSpawner();
+int buildOptions();
+void tick(double now);
+std::string placementProbe(const std::string& model);  // lab vplace: model dimensions, the nearest road node, the spot a spawn would take
+}  // namespace vehicles
 namespace peds {
 int buildMenu();
 void tick();
@@ -244,6 +249,14 @@ int buildMenu();
 void tick(double now);
 void testWear(uint32_t id);  // lab: the menu's wear path
 }
+// One Kerosene per game (instance.cpp): copies of Kerosene in the same game elect one that runs; the others wait.
+namespace instance {
+bool waitForTurn();          // UI fiber, before anything else: returns once this copy runs the game (WAITs meanwhile)
+bool heartbeat(double now);  // UI fiber, every frame: false when another copy took the game over (then wait again)
+bool owner();                // this copy runs the game
+void release();              // DllMain detach: give the game back
+std::string status();        // Diagnostics
+}  // namespace instance
 // Entity creation: Kerosene's own path (finds the game's TLS slot itself), then ViceHook's spawn* as fallback.
 namespace vspawn {
 bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, std::string* why);

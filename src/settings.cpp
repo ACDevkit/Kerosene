@@ -65,6 +65,18 @@ void load() {
             util::log("settings: %s = %s is not a key Kerosene can use; using %s", ui::hotkeyIniKey(h), v.c_str(),
                       ui::keyName(ui::autoHotkey(h)).c_str());
     }
+    // A key the emulator uses would do both (F7 is larp's first-person view since larp 4.3: issue #5): back to
+    // automatic, said once. After every key is read, so the key named is the one in effect.
+    for (int i = 0; i < int(ui::Hotkey::Count); ++i) {
+        const ui::Hotkey h = ui::Hotkey(i);
+        std::string who;
+        if (!s.keys[i] || !ui::reservedKey(s.keys[i], &who)) continue;
+        const std::string was = ui::keyName(s.keys[i]);
+        s.keys[i] = 0;
+        util::log("settings: %s = %s is %s; using %s instead", ui::hotkeyIniKey(h), was.c_str(), who.c_str(),
+                  ui::keyName(ui::hotkey(h)).c_str());
+        util::toast("%s: %s is %s, so it's %s now", ui::hotkeyLabel(h), was.c_str(), who.c_str(), ui::keyName(ui::hotkey(h)).c_str());
+    }
     // Clean recording mode always starts off, so a fresh game never hides the menu's notifications.
 }
 
@@ -89,7 +101,7 @@ void save() {
     ini.save(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
                      "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key): F1-F12, Home, End, Page Up, Page Down, Delete,\n"
                      "# Num *, Num /, Num -, Num +, Scroll Lock, Pause, or auto (F7/F8/F9/F11/F5; F6/F10/F9/F11/F5 under darner;\n"
-                     "# F7/F8/F6/F11/F5 under larp)\n");
+                     "# F5/F8/F4/F11/F12 under larp). Not the emulator's own keys: darner F1-F3/F7/F8, larp F6/F7/F9/F10 (and F2).\n");
 }
 
 int buildMenu() {
@@ -179,17 +191,28 @@ int buildMenu() {
                                  util::notify("%s unchanged", ui::hotkeyLabel(h));
                                  return ui::refresh();
                              }
-                             for (int j = 0; j < int(ui::Hotkey::Count); ++j)
-                                 if (j != int(h) && ui::hotkey(ui::Hotkey(j)) == vk) {
+                             std::string who;
+                             if (ui::reservedKey(vk, &who)) {
+                                 util::notify("%s is %s: pick another key", ui::keyName(vk).c_str(), who.c_str());
+                                 return ui::refresh();
+                             }
+                             // A key you picked for another hotkey: change that one first. One an automatic hotkey has:
+                             // that one moves to a spare key.
+                             int moved = -1;
+                             for (int j = 0; j < int(ui::Hotkey::Count); ++j) {
+                                 if (j == int(h) || ui::hotkey(ui::Hotkey(j)) != vk) continue;
+                                 if (ui::settings.keys[j]) {
                                      util::notify("%s is already %s: change that one first", ui::keyName(vk).c_str(),
                                                   ui::hotkeyLabel(ui::Hotkey(j)));
                                      return ui::refresh();
                                  }
+                                 moved = j;
+                             }
                              ui::settings.keys[int(h)] = vk;
                              save();
-                             std::string who;
-                             if (ui::reservedKey(vk, &who))
-                                 util::notify("%s: %s (careful: it is also %s)", ui::hotkeyLabel(h), ui::keyName(vk).c_str(), who.c_str());
+                             if (moved >= 0)
+                                 util::notify("%s: %s (%s moves to %s)", ui::hotkeyLabel(h), ui::keyName(vk).c_str(),
+                                              ui::hotkeyLabel(ui::Hotkey(moved)), ui::keyName(ui::hotkey(ui::Hotkey(moved))).c_str());
                              else
                                  util::notify("%s: %s", ui::hotkeyLabel(h), ui::keyName(vk).c_str());
                              ui::refresh();
@@ -202,7 +225,7 @@ int buildMenu() {
                 });
         }
         m.action("Reset Hotkeys", "Back to automatic: F7 / F8 / F9 / F11 / F5 under VIctory, F6 / F10 / F9 / F11 / F5 under darner (it uses F7 and F8), "
-                 "F7 / F8 / F6 / F11 / F5 under larp (it uses F9 and F10).", [] {
+                 "F5 / F8 / F4 / F11 / F12 under larp (it uses F6, F7, F9 and F10).", [] {
                 for (int& k : ui::settings.keys) k = 0;
                 save();
                 util::notify("Hotkeys reset: %s / %s / %s / %s / %s", ui::keyName(ui::hotkey(ui::Hotkey::Menu)).c_str(),
@@ -212,7 +235,8 @@ int buildMenu() {
             })
             .info("Pad", "On a pad the menu opens with RB + d-pad left (R1 + left on PlayStation). Not changeable.",
                   [] { return std::string("RB + Left"); })
-            .info("Emulator", "The automatic keys depend on it: darner uses F1-F3, F7 and F8 for its own menus, larp F9 and F10.",
+            .info("Emulator", "The automatic keys depend on it: darner uses F1-F3, F7 and F8 for its own menus; larp F6 (mouse), "
+                  "F7 (first person), F9 and F10 (GIMZZY's build F2 too). Those keys can't be hotkeys.",
                   [] { return std::string(ui::layerName()); });
     };
 
@@ -226,6 +250,8 @@ int buildMenu() {
                 uint32_t v = getHookVersion();
                 return util::fmt("%u.%u.%u", (v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF);
             })
+            .info("One Copy Check", "Only one copy of Kerosene runs a game: any other copy in the mods folder waits (or, if it's older "
+                  "than 0.9.1, is stopped and named in a notification), so nothing happens twice.", [] { return instance::status(); })
             .info("Vehicle Models", "Accepted by the game / checked / listed.", [] {
                 return util::fmt("%d / %d / %zu", models::accepted(models::VEHICLES), models::checked(models::VEHICLES), models::list(models::VEHICLES).size());
             })

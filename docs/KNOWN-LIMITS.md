@@ -22,5 +22,12 @@ marked **N/A**, and say what to use instead.
   people appear; Clear Area removes what's already there.
 - Revealing the map (World > Reveal Map): the fog reveal native needs a fog-map hash and none tried works; the game
   clears the fog itself, so its scripts don't show the hash. See `research\map\NOTES.md`.
+- Bodyguards: police outfits can't be bodyguards. In this game a police model won't fight police and goes after you
+  when the police come for you, whatever Kerosene sets (its group, law flags, combat profile), so the SWAT types are gone
+  and a cop can't be recruited (0.9.1). See `research\bodyguards\POLICE.md`.
+- Vehicle Spawner > Placement > On the Road is EXP: the game's road nodes (GET_CLOSEST_VEHICLE_NODE_WITH_HEADING) aren't
+  checked in game yet; Beside You is the default. `lab vplace` shows what a spawn would do.
+- larp only: larp has its own first-person view (F7, and its F10 menu). While it's on, Kerosene's First Person can't
+  turn it off: use one of the two.
 - Ped relationship groups (who likes or hates you) and wanted-level tuning: not in the menu yet. Their natives
   aren't verified in GTA VI and the game's own scripts don't call them. See `research\relationships\NOTES.md`.

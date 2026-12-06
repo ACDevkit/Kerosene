@@ -34,8 +34,16 @@ not be run here (Wine does not start in this sandbox).
 
 ## Kerosene
 
-- Knows larp by its program's name (`larp*.exe`): automatic hotkeys F7 / F8 / **F6** / F11 (Ghost Observer moves
-  off F9), and F9 / F10 are reserved as larp's. Menu Settings > Hotkeys > Emulator says "larp (CNF)".
+- Knows larp by its program's name (`larp*.exe`). Since 0.9.1 the automatic hotkeys are **F5** menu, F8 clean,
+  **F4** Ghost Observer, F11 noclip, **F12** First Person, and larp's keys can't be hotkeys (issue #5). larp's keys, read
+  in larp-amd's source on 2026-12-06 (v2026.12.06-amd-4.5, `crates/larp-hle/src/modules/gameinput.rs` and
+  `gameinput/mnk.rs`): F6 lets the mouse go (mouse and keyboard mode, `darner_mouse` / `LARP_MNK`), F7 its
+  first-person view (`first_person`, saved in larp's own settings; 4.3 and later), F9 its performance panel, F10 its
+  settings menu; diagnostics builds only: F7 frame capture, F8 the pass recorder. GIMZZY's build: F2 lets the mouse go.
+  Before 0.9.1 the menu was on F7 and Ghost Observer on F6. Menu Settings > Hotkeys > Emulator says "larp (CNF)".
+- larp's first person holds the camera's view mode at 2 from the title's camera selector (title+0x8317A0, the mode
+  at +0x98 of the object from title+0x5073C20). Kerosene's First Person asks for the same view through the camera
+  component's request (+0xA8): while larp's is on, Kerosene's Off can't win. The First Person row says so under larp.
 - Its data folder is `mods\Kerosene` next to `Kerosene.asi`, as everywhere.
 
 ## First run in game (2026-12-05)

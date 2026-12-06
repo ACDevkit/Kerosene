@@ -9,6 +9,8 @@
 //   state                log the player ped, its model, position, camera position, visibility
 //   create MODEL         create a ped 3 m in front (name or 0x key); logs its reference as $ped
 //   vcreate MODEL        create a vehicle 6 m in front (name or 0x key, default cheetah2), kept as $veh. Targets also take myveh
+//   vplace [MODEL]       Vehicle Spawner placement, nothing made: the model's size (GET_MODEL_DIMENSIONS), the nearest road node
+//                        (GET_CLOSEST_VEHICLE_NODE_WITH_HEADING), and the clear spot a spawn would take now
 //   become MODEL         the menu's model changer (game::setPlayerModel)
 //   restore              the menu's restore (game::restoreOriginal)
 //   setmodel MODEL [b]   SET_PLAYER_MODEL with the full 64-bit key, then watch the player's model
@@ -48,6 +50,8 @@
 //   mmdump               Game Minimap Blips: every known police ped (found, killed, in a vehicle, fighting, its blip) and the counts
 //   blipcheck            log every lab blip: does it exist, and how far is it from its entity (does it follow?)
 //   blipclear [clear]    REMOVE_BLIP every lab blip, by pointer as in GTA V and RDR2 (or _CLEAR_BLIP by id with "clear")
+//   bg spawn N | bg state | bg dismiss | bg enemy [N] [armed] | bg jump M   bodyguards (see the bg branch below)
+//   bg trace [on|off]        log each guard's fight every 2 s (bg fight: our target, the game's target, firing, in that fight)
 #include "kerosene.h"
 
 #ifndef _WIN32
@@ -257,6 +261,7 @@ void run(const std::vector<std::string>& lines) {
                       (unsigned long long)v.a, (unsigned long long)v.b);
         }
         else if (cmd == "pspawn") peds::spawnNamed(arg(1));  // Ped Spawner: model name or 0x key
+        else if (cmd == "vplace") util::log("lab: %s", vehicles::placementProbe(arg(1)).c_str());
         else if (cmd == "create") {
             uint64_t k = modelArg(arg(1));
             game::loadModel(k, 6000);
@@ -1029,6 +1034,7 @@ void run(const std::vector<std::string>& lines) {
             if (sub == "spawn") bodyguards::spawnSquad(std::max(1, int(parseU64(arg(2)))));
             else if (sub == "state") bodyguards::logState();
             else if (sub == "dismiss") bodyguards::dismissAll();
+            else if (sub == "trace") bodyguards::labTrace(arg(2) != "off");  // bg trace [on|off]
             else if (sub == "enemy") {
                 // bg enemy [N] [armed]: N attackers in an arc 12-30 m ahead; "armed" gives them the Gunslinger set
                 const int n = std::max(1, std::min(8, int(parseU64(arg(2)))));

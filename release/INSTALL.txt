@@ -36,7 +36,8 @@ INSTALL (2 minutes)
       darner:               F6      (darner uses F7 itself)
       Controller:           RB + d-pad left   (PlayStation: R1 + left)
 
-   You can change the keys in Menu Settings > Hotkeys.
+   You can change the keys in Menu Settings > Hotkeys. darner's own keys (F1-F3, F7, F8) can't be
+   picked under darner.
 
    Ocean Drive keeps F1 for its own settings. It doesn't pick up a PlayStation pad by itself: start
    DS4Windows (or Steam Input) before the game, so the pad shows up as an Xbox pad. Xbox pads work as they are.
@@ -79,6 +80,16 @@ IF THE MENU DOESN'T OPEN
   builds may not work.
 - Still stuck? ViceHook.log in the mods folder shows what happened. Include it when you report
   a problem.
+
+
+IF EVERYTHING HAPPENS TWICE
+---------------------------
+
+Two cars per spawn, every message twice: there are two copies of Kerosene (or of ViceHook) in the game.
+Keep exactly one Kerosene.asi and one ViceHook.dll in the mods folder: an older Kerosene.asi kept under
+another name, or a menu repackaged from Kerosene, counts as a copy. From 0.9.1 only one copy runs: an
+older one is stopped, and a notification names its file so you can delete it. Menu Settings >
+Diagnostics > One Copy Check shows the state.
 
 
 GOOD TO KNOW

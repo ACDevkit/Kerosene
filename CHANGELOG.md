@@ -5,6 +5,98 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.9.1-alpha (2026-12-06)
+
+Fixed
+- **Everything happened twice: two cars per spawn, a doubled start-up, every notification twice** (issues #8 and #9,
+  reported under larp). ViceHook.log showed two complete copies of Kerosene's code in the game, each acting on the
+  same key: the start-up twice in one frame, and two spawns interleaving, each searching for the game's TLS slot
+  (one copy does that once). Two copies of the plugin can get in through a second `.asi` built from Kerosene (renamed
+  or repackaged), ViceHook loaded twice, or a copy left behind by a hot reload. Now only one copy of Kerosene runs a
+  game: copies elect one through shared memory named after the game's process, any other 0.9.1+ copy waits and does
+  nothing, and a copy older than 0.9.1 (or a build made from one) in the mods folder has its scripts stopped, with a
+  notification naming its file so you can remove it. ViceHook loaded twice is reported the same way. Each of
+  Kerosene's two scripts also runs only once per copy, even if the host starts it twice.
+  Menu Settings > Diagnostics > **One Copy Check** shows the state.
+- **Spawned cars exploding, jumping, sinking or vanishing** (#8): with you sitting in your last car, the next one was
+  made 5 m ahead of *you*, only ~2.5 m from that car's front, so the two overlapped and blew up. (An early 0.9.1 test
+  build made the new car in the old one's place; getting you out took the game more than a frame, so the old car was
+  still there and the new one was pushed up and through the ground.) Now every spot is found right before the
+  vehicle is made, clear of the footprints (the game's model dimensions) of everything there at that moment, your own
+  car and traffic included; nothing is made where it would overlap, and nothing is made on ground above you (a slope,
+  a roof over a tunnel). Its height comes from the model's own size and the ground there. A vehicle that still sinks
+  through the ground in its first second is put back.
+- **Despawn Previous is a hard limit** (on by default): one spawned vehicle at a time. Spawned vehicles you aren't in
+  are deleted *before* the next one is made. The one you're in is never deleted from under you: it's held still (so it
+  can't roll into the new one), the new one appears just ahead of it, you're moved in with your speed kept, and the
+  old one is deleted that same moment. Clicking a second car while the first is still coming makes one car.
+- **Bodyguards shooting you** (#10). Five ways it happened, all closed:
+  - *Police models can't be bodyguards.* Tested in game: a SWAT guard won't fight police (the game drops the order,
+    and it wanders with its gun out), and when police come for you it goes after you, whatever group, law flags or
+    combat profile it's given. Police status comes with the model in this game, as in GTA V and RDR2. So Kerosene no
+    longer hires or recruits a police model: the **SWAT (Armored)** and **SWAT (Light)** presets are gone, and a ped
+    the game makes as police (or a cop you try to recruit) is turned away with a notification. Every guard also has
+    its law flags cleared and its home group set to yours, so the game can't move it back to COP or SECURITY, and the
+    arrest and execute combat settings are off (research/bodyguards/POLICE.md).
+  - *Hitting a guard set the squad on you.* A punch, a stray shot or your car counted as an attack, and the guard and
+    every guard beside it fought back. Nothing on your side can hurt a guard now (you included), so there's nothing
+    to answer, and squad crossfire no longer hurts guards either.
+  - *Two copies of Kerosene* (above) meant two squads, each a stranger to the other: once anyone fired, they shot it
+    out around you. Beyond the one-copy fix, nobody in your ped group is ever a foe now, and nobody in your
+    relationship group (your story partner, say) becomes one for shooting at someone else.
+  - *Standing in their line of fire.* Guards stand still to shoot, from slots behind you, so with an attacker in front
+    of you they fired through you. They now hold fire while a friend is in the way (the game's swept-sphere friendly
+    check), and a guard with you within 0.9 m of its shot, or that just hit you, steps 2.2 m aside and fights on.
+  - *A recruited attacker* stayed on the squad's foe list (forever after an Attack order), so the squad kept shooting
+    your new guard. Recruiting someone now takes them off the list.
+  If the game still turns a guard on you (it's after you and firing, or firing your way with no foe in front of it,
+  or fighting or hurting you), it's taken off you within half a second: its fight dropped, it forgets you and who
+  hurt it. One that turns 3 times in 30 s is sent away ("... kept turning on you: sent away").
+- **The menu key toggled larp's first-person view** (#5). Under larp Kerosene's automatic menu key was F7, which larp
+  4.3 and later (larp-amd included) also uses for its own first-person view: every press opened the menu and switched
+  the camera, larp saved the view so the next launch started in first person, and Kerosene's First Person couldn't
+  turn it back off while larp held it. larp's keys were read from its source: F6 lets the mouse go (mouse and
+  keyboard mode), F7 first person, F9 its panel, F10 its settings (GIMZZY's build also F2). The automatic keys under
+  larp are now **F5** menu, F8 clean recording, **F4** Ghost Observer, F11 noclip and **F12** First Person, and larp's
+  keys can't be picked as hotkeys any more (the 0.8.1 notes said F9 / F10 couldn't, but they could, with a warning).
+  A saved hotkey that is one of larp's goes back to automatic once, with a notification naming the new key; an
+  automatic key that you gave to another hotkey moves to a free one, so two hotkeys never share a key. Stuck in first
+  person from before: press F7 once, or switch it off in larp's F10 menu (`release/INSTALL-larp.txt`).
+- **Duplicate log lines**: the start-up wrote two lines (`loaded` and `ready`), First Person wrote its warnings twice,
+  and a custom theme logged `theme: ... applied` every time the menu opened. One line each now.
+
+Added
+- **Vehicle Spawner > Placement**: *Beside You* (the nearest clear spot ahead of you, then beside and behind you, side by
+  side like a car park, all facing your way) or *On the Road* (EXP: lined up nose to tail on the nearest road, facing
+  the traffic, from the game's own road nodes; falls back to Beside You).
+- **Vehicle Spawner > Spawn Limit** (Despawn Previous off; 20 by default): spawning one more removes the oldest, never
+  the one you're in. **Delete All Spawned** removes every vehicle the spawner made.
+- Lab command `vplace [MODEL]`: the model's size, the nearest road node and the spot a spawn would take, without
+  making anything (to check GET_MODEL_DIMENSIONS and GET_CLOSEST_VEHICLE_NODE_WITH_HEADING in game).
+
+Developer notes
+- New `src/instance.cpp` (the one-copy election). `jobs::post` returns false when the queue is full; `util::toast`
+  shows a notification without a log line (for events that already have their own line).
+- The simulator now starts the plugin twice at boot, and checks one start-up, the hard limit (the car you sat in
+  held still, then removed), two quick clicks, a vehicle that sinks being put back, seven vehicles kept without any
+  overlap, and, over the whole run, that no log line or notification appears twice in one frame.
+- Bodyguards: lab `bg trace on` logs each guard's fight every 2 s (`bg fight:` our target, the game's target from
+  `GET_CURRENT_TARGET_FOR_PED`, firing, in that fight, can see it); each hire logs the ped's group before and after.
+  New engine calls `ped::currentTarget`, `ped::forgetTarget` (`_REMOVE_TARGET`), `ped::facing`, `ped::canSee`,
+  `ped::homeSide`. Bodyguards: new engine calls `ped::stripLaw` (`_SET_PED_LAW_BEHAVIOUR`, guide name in VI; RDR2 documents its int as
+  the CLawBehavior flag bits), `ped::setHomeSide` (`SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH`) and
+  `entity::shieldFrom` (`SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP`), applied by `makeOurs` on hire, recruit,
+  reload, every 2 s and on every turn. Three combat settings added from the game's own enum (`CanArrest` 13, `CanExecuteTarget` 22,
+  `UseSweptSphereFriendlyBlockingDetection` 113; tools/re/combat). A guard turning on you is logged as
+  `bodyguards: NAME turned on you (fighting you, hurt you, target, side, yours): put back on your side`, and `bg state`
+  shows each guard's turns and step-asides. The simulator now fakes combat, damage and relationship groups and checks
+  issue #10: law flags cleared and home group set on hire, put right again after the game resets them, a hit on a guard answered by nobody, a turned guard taken off you, one odd reading ignored, a repeat turner sent away, your partner never a
+  foe, a guard with you in its line stepping aside, a stray round not counted as turning.
+- The simulator can run as larp (`KEROSENE_SIM_LAYER=larp`, or `larp-migrate` with an old `settings.ini`): the
+  start line names F5 (or F4 when F5 is your First Person), F7 doesn't open the menu, and a saved F7 is moved off.
+- Each spawn logs where it was made, whether the ground there was found, what was removed and whether you got in:
+  `spawn "NAME": made at (x, y, z) heading h, ground found at z, N earlier removed, you're in it`.
+
 ## 0.9.0-alpha (2026-12-06)
 
 Added

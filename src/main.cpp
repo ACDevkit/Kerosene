@@ -1,5 +1,6 @@
 // Kerosene - entry point. Two script fibers: the UI fiber (input, menu, per-frame features, HUD) never
-// waits; the worker fiber (jobs.cpp) runs anything that has to wait for the game.
+// waits; the worker fiber (jobs.cpp) runs anything that has to wait for the game. Only one copy of Kerosene runs a
+// game (instance.cpp): any other copy's UI fiber waits in instance::waitForTurn and does nothing.
 #include "kerosene.h"
 
 HMODULE g_module = nullptr;
@@ -50,6 +51,14 @@ void buildMenus() {
 }
 
 void uiMain() {
+    // One UI per copy: a host that starts this script twice gets one menu, not two that both act on every key.
+    static bool started = false;
+    if (started) {
+        util::log("UI script started a second time in this copy: the second one stops");
+        return;
+    }
+    started = true;
+    instance::waitForTurn();  // another copy of Kerosene may already run this game: then nothing below runs
     srand(GetTickCount());
     settingsm::load();
     speedometer::load();
@@ -59,13 +68,15 @@ void uiMain() {
     locations::load();
     buildMenus();
 
+    // One log line for the start (the notification says the same, so it isn't logged a second time).
     const uint32_t ver = getGameVersion();
-    util::log("v%s loaded (game %u, ViceHook %06X)", KEROSENE_VERSION_STRING, ver, getHookVersion());
+    const std::string key = ui::keyName(ui::hotkey(ui::Hotkey::Menu));
+    util::log("v%s ready (game %u, ViceHook %06X, %s): %s opens the menu", KEROSENE_VERSION_STRING, ver, getHookVersion(),
+              ui::layerName(), key.c_str());
     if (ver != KEROSENE_GAME_BUILD)
-        util::notify("Kerosene v%s: untested game build %u (made for " KEROSENE_GAME_BUILD_STR ")", KEROSENE_VERSION_STRING, ver);
+        util::toast("Kerosene v%s: untested game build %u (made for " KEROSENE_GAME_BUILD_STR ")", KEROSENE_VERSION_STRING, ver);
     else
-        util::notify("Kerosene v%s ready: %s opens the menu (pad: RB + d-pad left)", KEROSENE_VERSION_STRING,
-                     ui::keyName(ui::hotkey(ui::Hotkey::Menu)).c_str());
+        util::toast("Kerosene v%s ready: %s opens the menu (pad: RB + d-pad left)", KEROSENE_VERSION_STRING, key.c_str());
 
     bool recovered = false;
     double last = util::now();
@@ -73,6 +84,11 @@ void uiMain() {
         const double now = util::now();
         const float dt = float(std::min(0.1, std::max(0.0, now - last)));
         last = now;
+        if (!instance::heartbeat(now)) {  // another copy took this game over: stand by until it's ours again
+            instance::waitForTurn();
+            last = util::now();
+            continue;
+        }
         if (!g_unloaded) {
             if (!recovered && game::me().valid()) {
                 freecam::recoverAfterReload();
@@ -126,6 +142,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         firstperson::shutdown();  // puts the game's camera call and view request back (no natives)
         keyboardHandlerUnregister(ui::onKeyboard);
         scriptUnregister(module);
+        instance::release();      // a copy that waits can take the game over (no natives)
         break;
     }
     return TRUE;

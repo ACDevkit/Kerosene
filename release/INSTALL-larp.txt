@@ -28,11 +28,12 @@ INSTALL (1 minute)
 4. Start the game as usual (series-x.cmd, or play.cmd in GIMZZY's build). A message says
    "Kerosene ... ready".
 
-      Open the menu:   F7
+      Open the menu:   F5
       Controller:      RB + d-pad left   (PlayStation: R1 + left)
 
-   You can change the keys in Menu Settings > Hotkeys. larp uses F9 and F10 itself (GIMZZY's
-   build also F2). The keyboard works too in GIMZZY's build with keyboard = on.
+   You can change the keys in Menu Settings > Hotkeys. larp uses F6 (lets the mouse go), F7 (its
+   first-person view), F9 and F10 itself (GIMZZY's build also F2), so Kerosene doesn't take those.
+   The keyboard works too in GIMZZY's build with keyboard = on.
 
 
 HOW IT LOADS
@@ -75,8 +76,8 @@ Delete bin\xinput1_4.dll and the mods folder from larp's folder. larp is then as
 IF THE MENU DOESN'T OPEN
 ------------------------
 
-- larp-amd 4.3 test builds use F7 for their own first-person view. If F7 doesn't open Kerosene there, change its
-  key in Menu Settings > Hotkeys (or the menu_key line in mods\Kerosene\settings.ini).
+- The menu key under larp is F5 since Kerosene 0.9.1 (F7 is larp's first-person view). A menu_key=F7 saved by an
+  older Kerosene is changed back to automatic with a notification.
 - xinput1_4.dll must be in larp's bin folder (beside larp.exe), and ViceHook.dll in larp\mods,
   not in bin.
 - mods\ViceHookLoader.log says whether the loader ran; mods\ViceHook.log what ViceHook found.
@@ -85,6 +86,25 @@ IF THE MENU DOESN'T OPEN
   Kerosene. The fix is the NVIDIA driver setting 0x001abc0f: GIMZZY's play.cmd offers to set it;
   for plain larp, the CNF announcement has the NVIDIA Profile Inspector steps. If larp's F9
   panel shows video memory full, also lower stream_budget in its options.ini.
+
+
+STUCK IN FIRST PERSON?
+----------------------
+
+Before 0.9.1 Kerosene's menu key under larp was F7, which larp (4.3 and later) also uses for its first-person view,
+and larp saves that view in its own settings. If the game starts in first person, press F7 once (or switch
+First person off in larp's F10 menu). Kerosene's own First Person (Player page, F12 under larp) is a second way to
+the same view: use one of the two.
+
+
+IF EVERYTHING HAPPENS TWICE
+---------------------------
+
+Two cars per spawn, every message twice: there are two copies of Kerosene (or of ViceHook) in the game.
+Keep exactly one Kerosene.asi and one ViceHook.dll in the mods folder: an older Kerosene.asi kept under
+another name, or a menu repackaged from Kerosene, counts as a copy. From 0.9.1 only one copy runs: an
+older one is stopped, and a notification names its file so you can delete it. Menu Settings >
+Diagnostics > One Copy Check shows the state.
 
 
 GOOD TO KNOW

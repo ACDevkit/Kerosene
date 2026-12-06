@@ -50,7 +50,8 @@
 // ============================================================================================
 namespace util {
 std::string fmt(const char* f, ...);
-void notify(const char* f, ...);  // corner notification (skipped in clean recording mode) + log
+void notify(const char* f, ...);  // corner notification (skipped in clean recording mode) + one log line
+void toast(const char* f, ...);   // corner notification only: for when the same event already has its own log line
 void log(const char* f, ...);     // ViceHook.log, prefixed "[Kerosene]"
 std::string upper(std::string s);
 std::string lower(std::string s);
@@ -92,7 +93,7 @@ struct Ini {
 //  jobs: slow work runs on a second script fiber, so the menu keeps drawing while a spawn waits
 // ============================================================================================
 namespace jobs {
-void post(const char* label, std::function<void()> fn);
+bool post(const char* label, std::function<void()> fn);  // false: the queue is full (the user was told)
 bool busy();
 const char* current();
 void workerMain();  // script entry of the worker fiber
@@ -221,7 +222,8 @@ extern Settings settings;
 
 // Hotkeys, set in Menu Settings > Hotkeys or settings.ini (menu_key, clean_key, ghost_key, noclip_key, first_person_key: a key
 // name such as F6, or auto). Automatic: F7 / F8 / F9 / F11 / F5, but F6 / F10 / F9 / F11 / F5 under darner, which uses F1-F3,
-// F7 and F8 itself, and F7 / F8 / F6 / F11 / F5 under larp, which uses F9 and F10.
+// F7 and F8 itself, and F5 / F8 / F4 / F11 / F12 under larp, which uses F6, F7, F9 and F10 (GIMZZY's build F2 too). A key
+// the emulator uses can't be a hotkey; an automatic key that one you picked has moves to a spare one.
 enum class Hotkey : uint8_t { Menu, CleanMode, Ghost, Noclip, FirstPerson, Count };
 int hotkey(Hotkey h);                       // the key in effect
 int autoHotkey(Hotkey h);                   // the automatic key on this emulator
@@ -229,7 +231,7 @@ const char* hotkeyLabel(Hotkey h);          // "Open / Close Menu"
 const char* hotkeyIniKey(Hotkey h);         // "menu_key"
 std::string keyName(int vk);                // "F6", "Page Up"; "" for a key that can't be a hotkey
 int keyFromName(const std::string& name);   // keyName's inverse (case ignored; also 0x75); 0 if unknown
-bool reservedKey(int vk, std::string* who); // used by the emulator or ViceHook: who says by what
+bool reservedKey(int vk, std::string* who); // used by the emulator: who says by what; can't be a hotkey
 enum class Layer : uint8_t { Victory, Darner, Larp };
 Layer layer();                              // the layer the game runs in, by its program's name
 bool underDarner();                         // the game runs in darner (not VIctory)
@@ -258,7 +260,9 @@ void tick(double now);
 bool isBodyguard(const engine::Handle& e);
 void spawnSquad(int n);
 void dismissAll();
-void logState();  // lab: each guard's group, relationship, distance, combat state
+void logState();
+void labTrace(bool on);  // lab bg trace on|off: what each guard does in a fight, in ViceHook.log
+  // lab: each guard's group, relationship, distance, combat state
 }  // namespace bodyguards
 namespace peds {
 std::string nameOf(uint64_t key);  // model name if it's in the lists, else "0x..."
