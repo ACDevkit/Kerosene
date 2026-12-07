@@ -8,7 +8,7 @@
 namespace vehicles {
 namespace {
 // ---- spawner state ----
-bool g_spawnInside = true, g_despawnPrev = true, g_showRejected = false;
+bool g_spawnInside = true, g_despawnPrev = true, g_spawnUntracked = false, g_showRejected = false;
 int g_place = 0;        // 0 Beside You (Kerosene's own clearance search), 1 On the Road (the game's road nodes, EXP)
 int g_limit = 20;       // Despawn Previous off: the most spawned vehicles kept (the oldest goes first)
 Vehicle g_last;
@@ -39,6 +39,44 @@ std::string modelDesc(const models::Model& m) {
     const char* st = m.state > 0 ? "accepted by the game" : m.state < 0 ? "REJECTED by this game build" : "not checked yet";
     return util::fmt("%s  |  model \"%s\", key 0x%016llX, %s.", m.category.c_str(), m.name.c_str(),
                      (unsigned long long)m.key, st);
+}
+
+constexpr uint64_t kGetModSlot = 0x5F92584040AFFA8Bull;
+constexpr uint64_t kRemoveModItem = 0xBAF45734DD937C4Eull;
+constexpr uint32_t kSlotTracker = 0x8C570222u;
+
+uint32_t readTracker(const Vehicle& v) {
+    if (!v.valid()) return 0;
+    nativeInit(kGetModSlot);
+    nativePush64(v.a);
+    nativePush64(v.b);
+    nativePush64(kSlotTracker);
+    return uint32_t(nativeCall()[0]);
+}
+
+bool stripTracker(const Vehicle& v, uint32_t* hadOut = nullptr) {
+    const uint32_t had = readTracker(v);
+    if (hadOut) *hadOut = had;
+    VEHICLE::SET_VEHICLE_IS_STOLEN(v, FALSE);
+    VEHICLE::SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER(v, TRUE);
+    VEHICLE::SET_VEHICLE_ALARM(v, FALSE);
+    VEHICLE::SET_VEHICLE_INFLUENCES_WANTED_LEVEL(v, FALSE);
+    if (had == 0) {
+        util::log("vehicles: stripTracker: no tracker in slot 0x8C570222 (cleared stolen/alarm flags)");
+        return true;
+    }
+    nativeInit(kRemoveModItem);
+    nativePush64(v.a);
+    nativePush64(v.b);
+    nativePush64(had);
+    nativeCall();
+    uint32_t after = readTracker(v);
+    for (int i = 0; i < 10 && after != 0; ++i) {
+        WAIT(0);
+        after = readTracker(v);
+    }
+    util::log("vehicles: stripTracker: 0x%08X -> 0x%08X", had, after);
+    return after == 0;
 }
 
 // ---- where a new vehicle goes ----------------------------------------------------------------------------------
@@ -372,11 +410,17 @@ void spawnNow(uint64_t key, const std::string& label) {
     }
     if (!oldGone) release();
     if (seat && game::vehicle() == v && speed > 2.f) VEHICLE::SET_VEHICLE_FORWARD_SPEED(v, speed, FALSE);
-    util::log("spawn \"%s\": made at (%.1f, %.1f, %.1f) heading %.2f, ground %s %.1f, %d earlier removed%s, %s", label.c_str(),
+    bool stripped = false;
+    if (g_spawnUntracked) {
+        uint32_t had = 0;
+        stripped = stripTracker(v, &had) && had != 0;
+    }
+    util::log("spawn \"%s\": made at (%.1f, %.1f, %.1f) heading %.2f, ground %s %.1f, %d earlier removed%s, %s%s", label.c_str(),
               spot.pos.x, spot.pos.y, spot.pos.z, spot.heading, spot.level ? "found at" : "assumed at", spot.ground, removed,
               inOld && !oldGone ? " (the one you were in stayed: you're still in it)" : "",
-              seat ? (game::vehicle() == v ? "you're in it" : "you didn't get in") : "you stay where you are");
-    util::notify("Spawned %s", label.c_str());
+              seat ? (game::vehicle() == v ? "you're in it" : "you didn't get in") : "you stay where you are",
+              stripped ? ", tracker stripped" : "");
+    util::notify(stripped ? "Spawned %s (untracked)" : "Spawned %s", label.c_str());
 
     // 5. Its first second is watched (vehicles::tick): one that sinks through the ground is put back.
     g_watch.push_back({v, spot, label, util::now() + 1.0});
@@ -529,6 +573,8 @@ int buildSpawner() {
                     "before the next one appears. Sitting in it, it's held still while the new one appears beside it, you're "
                     "moved into the new one and the old one goes at once. Off: they stay, each in its own clear spot, up to the "
                     "Spawn Limit.")
+            .toggle("Spawn Without Tracker", &g_spawnUntracked,
+                    "Strip any fitted vehicle tracker (slot 0x8C570222) and clear stolen/alarm flags automatically when spawning.")
             .list("Placement", &g_place, {"Beside You", "On the Road"},
                   "Where a new vehicle goes. Beside You: the nearest clear spot ahead of you, then beside and behind, like a "
                   "car park. On the Road (EXP): lined up on the nearest road, facing the traffic, using the game's own road "
@@ -632,6 +678,16 @@ int buildOptions() {
             if (!v.valid()) return;
             Vector3 r = ENTITY::GET_ENTITY_ROTATION(v, 2);
             ENTITY::SET_ENTITY_ROTATION(v, game::vec(0, 0, r.z), 2, TRUE);
+        })
+        .action("Remove Tracker",
+                "Strip the fitted vehicle tracker (slot 0x8C570222) and clear stolen/alarm flags on the vehicle you're in.", [] {
+            Vehicle v = needVehicle();
+            if (!v.valid()) return;
+            uint32_t had = 0;
+            const bool ok = stripTracker(v, &had);
+            if (had == 0) util::notify("No tracker on this vehicle (stolen/alarm flags cleared)");
+            else if (ok) util::notify("Tracker removed (0x%08X)", had);
+            else util::notify("Couldn't remove tracker 0x%08X", had);
         })
         .action("Delete Current Vehicle", "Removes the vehicle you're in (you're put on foot first).", [] {
             Vehicle v = needVehicle();
