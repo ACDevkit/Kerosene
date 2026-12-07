@@ -71,6 +71,9 @@ inline BuildData b1794606036() {
     d.downHealth = 20;          // peds left at 6-10 health, not ragdolled, not flagged dead
     d.downRagdollHealth = 100;  // spawned peds have about 150
     d.vicehook.getPlayerWantedLevel = 0xF6740262543ACD06ull;  // the SDK wrapper's signature is wrong
+    // Appearance components and clothing-kit metadata documented by worldsmith by worldsmithh.
+    d.clothing = {0x007BA630, 0x050A16E0, 0x00065FB0, 0x9C, 0x160, 0x168,
+                  3, 40, 8, 0x1C, 0x24, 0xFCEF23E3u};
     return d;
 }
 

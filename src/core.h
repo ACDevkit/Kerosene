@@ -97,6 +97,7 @@ namespace jobs {
 bool post(const char* label, std::function<void()> fn);  // false: the queue is full (the user was told)
 bool busy();
 const char* current();
+void delay(unsigned milliseconds);  // yield inside a worker job
 void workerMain();  // script entry of the worker fiber
 }  // namespace jobs
 
@@ -253,6 +254,8 @@ extern const char* const kAccentNames[];
 extern const int kAccentCount;
 extern const int kChristmasAccent;
 }  // namespace ui
+
+namespace playerclothes { void rows(ui::Menu& menu); }
 
 // ============================================================================================
 //  features on the engine (no hook types in their API)

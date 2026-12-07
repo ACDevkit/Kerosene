@@ -187,6 +187,7 @@ int buildMenu() {
                 changed(&State::god))
         .toggle("Invisible", &S.invisible, "Hides your character.", changed(&State::invisible))
         .toggle("Freeze Player", &S.freeze, "Locks your character in place.", changed(&State::freeze));
+    playerclothes::rows(ui::get(id));
     noclip::toggleRow(ui::get(id));
     firstperson::rows(ui::get(id));
     ui::get(id)

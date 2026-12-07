@@ -203,7 +203,7 @@ bool finishOutfit(OutfitPin& pin, Entity* item) {
     return true;
 }
 
-bool equipOutfitTask(const Ped& ped, Any task, std::string* why) {
+bool equipOutfitTask(const Ped& ped, Any task, bool playerClothing, std::string* why) {
     if (!readable(task, 0x40)) { *why = "the outfit request returned no task"; return false; }
     OutfitPin pin;
     pin.slot = g_slot;
@@ -221,8 +221,8 @@ bool equipOutfitTask(const Ped& ped, Any task, std::string* why) {
         return false;
     }
     if (!item.valid()) { *why = "the game returned no outfit item"; return false; }
-    const bool canEquip = game::exists(ped);
-    const bool applied = canEquip && vh::invoke<bool>(0x33E80177B03DA5B6ull, ped, item, FALSE);
+    const bool canEquip = game::exists(ped) && (!playerClothing || game::me() == ped);
+    const bool applied = canEquip && vh::invoke<bool>(0x33E80177B03DA5B6ull, ped, item, playerClothing);
     vh::invoke<void>(0x73D9CF64D8561193ull, item);
     if (!applied) *why = "the game did not apply the outfit";
     return applied;
@@ -283,7 +283,19 @@ bool applyOutfit(const Ped& ped, uint32_t outfit, std::string* why) {
 
     // Request the outfit for the new ped, wait for its inventory reference, then equip and release it.
     const Any task = PLAYER::_0x0D705C30D6E46F42(ped, outfit, 0, token);
-    return equipOutfitTask(ped, task, why);
+    return equipOutfitTask(ped, task, false, why);
+}
+
+engine::clothing::RestoreResult restorePlayerClothing(const Ped& ped, uint32_t kit, uint32_t variant, std::string* why) {
+    using Result = engine::clothing::RestoreResult;
+    const uint32_t token = outfitToken(why);
+    if (!token) return Result::Unavailable;
+    if (game::me() != ped || !game::exists(ped)) {
+        *why = "the player character changed";
+        return Result::Unavailable;
+    }
+    const Any task = PLAYER::_0xAAB1DA038E5C18C0(ped, kit, variant, 0, token);
+    return equipOutfitTask(ped, task, true, why) ? Result::Applied : Result::Failed;
 }
 
 // Give an inventory item (weapons are items for the story characters, whose inventory is persistent):
