@@ -825,6 +825,15 @@ void text(const std::string& s, float x, float cy, float size, uint32_t c, int a
 }
 
 namespace {
+// Pricedown only has Latin glyphs.  UTF-8 text is rendered by ViceHook's normal
+// font instead, so translated headings remain visible when a non-English locale
+// is selected (and this also handles future locales without special casing them).
+bool hasNonAscii(const std::string& s) {
+    for (unsigned char c : s)
+        if (c >= 0x80) return true;
+    return false;
+}
+
 void textShadow(const std::string& s, float x, float cy, float size, uint32_t c, int align) {
     text(s, x + PX(1), cy + PY(1), size, th::Shadow, align);
     text(s, x, cy, size, c, align);
@@ -1360,7 +1369,7 @@ void drawMenu() {
         drawImage(tt, SnapX(x + th::PadX), SnapY(tcy - h * 0.5f), tw, h, g_alpha);
     } else {
         std::string title = g_nav.size() == 1 ? i18n::tr("MAIN MENU") : util::upper(i18n::tr(m.title));
-        if (pd::ready()) {
+        if (pd::ready() && !hasNonAscii(title)) {
             float cap = th::TitleH * 0.50f;
             const float tw = pd::width(title, cap), room = w * 0.68f;
             if (tw > room) cap *= room / tw;
