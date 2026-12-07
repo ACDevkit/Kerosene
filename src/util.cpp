@@ -268,18 +268,6 @@ double now() {
     return double(c.QuadPart) * inv;
 }
 
-const std::string& gameSessionId() {
-    static const std::string id = [] {
-#ifdef _WIN32
-        FILETIME start{}, exit{}, kernel{}, user{};
-        if (GetProcessTimes(GetCurrentProcess(), &start, &exit, &kernel, &user))
-            return fmt("%08lX%08lX-%lu", start.dwHighDateTime, start.dwLowDateTime, GetCurrentProcessId());
-#endif
-        return std::string();
-    }();
-    return id;
-}
-
 // ---- Ini --------------------------------------------------------------------------------------
 bool Ini::load(const std::wstring& path) {
     kv.clear();

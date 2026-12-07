@@ -107,14 +107,11 @@ static void saveOriginal() {
     ini.set("original_ped", g_original.valid() ? util::fmt("%016llX:%016llX", (unsigned long long)g_original.a, (unsigned long long)g_original.b) : "");
     ini.set("original_char", g_original.valid() ? util::fmt("%08X", g_originalChar) : "");
     ini.seti("original_borrowed", g_borrowedNpc ? 1 : 0);
-    ini.set("original_session", g_original.valid() ? util::gameSessionId() : "");
     ini.save(util::dataDir() + L"state.ini", "# Kerosene runtime state (used to recover after a hot reload)\n");
 }
 static void loadOriginal() {
     static bool done = false;
     if (done) return;
-    const Ped current = me();
-    if (!current.valid()) return;
     done = true;
     util::Ini ini;
     ini.load(util::dataDir() + L"state.ini");
@@ -123,13 +120,10 @@ static void loadOriginal() {
         Ped p;
         p.a = strtoull(v.substr(0, 16).c_str(), nullptr, 16);
         p.b = strtoull(v.substr(17).c_str(), nullptr, 16);
-        const std::string session = ini.get("original_session");
-        if (!session.empty() && session != util::gameSessionId()) return;
-        const uint32_t character = uint32_t(strtoul(ini.get("original_char").c_str(), nullptr, 16));
+        g_originalChar = uint32_t(strtoul(ini.get("original_char").c_str(), nullptr, 16));
         const bool borrowed = ini.geti("original_borrowed", 0) != 0;
-        if (p.valid() && p != current && (exists(p) || (!session.empty() && borrowed && character))) {
+        if (p.valid() && p != me() && (exists(p) || (borrowed && g_originalChar))) {
             g_original = p;
-            g_originalChar = character;
             g_borrowedNpc = borrowed;
         }
     }

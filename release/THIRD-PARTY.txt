@@ -38,7 +38,8 @@ Model names (MIT) - ViceViewerVI / OpenVI-CE public GTA VI name list.
 
 worldsmith by worldsmithh and the worldsmith contributors (GPL-3.0-or-later)
   Reference for playing as nearby NPCs, saving and respawning their models and outfits, removing and
-  restoring the current character's clothing kits, and keeping the player's Focus meter full.
+  restoring the current character's clothing kits, keeping the player's Focus meter full, and
+  crediting cash to a specific character's inventory.
   Kerosene implements these features with its own C++ code and ViceHook integration.
   Upstream attribution notice: WorldSmith-NOTICE.md.
 

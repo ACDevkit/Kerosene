@@ -1,8 +1,8 @@
-# Kerosene v0.9.1-alpha
+# Kerosene v0.9.6-alpha
 
 <img width="2560" height="1369" alt="darner v2026 12 02 03-test_5KqHjylS3Q" src="https://github.com/user-attachments/assets/b0f86cd1-7500-45b1-8f2f-5f3111240581" />
 
-![Watch the Kerosene 0.9.0 showcase](https://www.youtube.com/watch?v=_8GTZNQ_laI)
+[![Watch the Kerosene 0.9.0 showcase](https://img.youtube.com/vi/_8GTZNQ_laI/maxresdefault.jpg)](https://www.youtube.com/watch?v=_8GTZNQ_laI)
 
 A story-mode menu for **GTA VI** (Xbox Series build **1.0.2.1**) running under **VIctory**, **foxhound**,
 **darner**, **larp** (listed as CNF, including forks of it such as GIMZZY's build and **larp-amd**) or **Ocean Drive**, built on the **ViceHook** SDK. Offline only.
@@ -54,8 +54,8 @@ ViceHook loaded twice) made every action happen twice before 0.9.1: two cars per
 - **Player and weapons:** god mode, invisibility, wanted level, Unlimited Focus, Noclip, First Person (even in vehicles), cash, every weapon by name, infinite ammo, explosive / incendiary rounds, one-hit kills, **Loadouts**
 - **Bodyguards:** armed guards that follow you, ride with you and stay and fight, and never turn on you (police outfits can't be guards in this game)
 - **NPC Inspector:** scan nearby peds, then freeze, clone, arm, swap outfits, or make them flee / attack
-- **Peds:** Play as Nearest NPC takes control of an eligible nearby character. Restore Original Character switches back. Saved NPCs keeps 20 model and outfit slots between sessions. Select an empty slot or press Right to save. Select a filled slot to spawn it in front of you.
-- **Player clothing:** Take Off All Clothes and Restore Clothes apply to the character you control. The clothing backup survives plugin reloads during the same game session.
+- **Peds:** Play as Nearest NPC takes control of the closest eligible NPC within 10 m. Restore Original Character switches back. Saved NPCs keeps 20 models and outfits between sessions. Select an empty slot or press Right to save the closest NPC. Select a filled slot to spawn it ahead of you.
+- **Player clothing:** Take Off All Clothes and Restore Clothes apply to the character you currently control, including a borrowed NPC. The backup survives trainer reloads during the same game session.
 - **Director tools:** freecam, Ghost Observer, Clean Recording Mode for OBS, slow-mo, time of day, weather, Speedometer, Visuals and Game Minimap Blips
 - **World:** Clear Area, freeze traffic, riots, teleport bookmarks, 1,414 named Locations, 1,424 scenario animations
 - Custom themes (`themes\*.ini`), keyboard and Xbox / PlayStation pads
@@ -105,7 +105,7 @@ marked **N/A**, and say what to use instead. The full list, with the reasons, is
 - Custom RGB vehicle paint, liveries and part upgrades (engine power and top speed work).
 - Ped clothing components (outfit variants work for any ped), and playing a single animation clip.
 - Aborting a mission or skipping a checkpoint directly, hiding the game's own HUD, revealing the map.
-- Cash is EXP, for game build 1.0.2.1 only, wallet up to $20,000; Set BuckMe is greyed out. See [research/cash/NOTES.md](research/cash/NOTES.md).
+- Cash is EXP on game build 1.0.2.1, with a $20,000 wallet cap. **Player > Add Cash to Current Character** requires the controlled character to have their own spendable wallet. Set BuckMe is greyed out. See [research/cash/NOTES.md](research/cash/NOTES.md).
 - Vehicle Spawner > Placement > On the Road is EXP (the game's road nodes, not yet checked in game); Beside You is the default.
 - World: Clear Area works; Spare Story Missions and the game's own `CLEAR_AREA` flags aren't confirmed in game, and densities, Peds Flee, No Random Police and Gravity are EXP.
 - Bodyguards: police outfits can't be guards (the game turns them on you when you're wanted). See [research/bodyguards/POLICE.md](research/bodyguards/POLICE.md).
@@ -144,11 +144,11 @@ How the code is organised, the data files and the research notes are in [docs/DE
 - [ChuangHoward902/first-person-native](https://github.com/ChuangHoward902/first-person-native) (MIT): the camera fields
   and call behind First Person.
 - [openrage](https://github.com/ragetools/openrage) (MIT): the blip natives and names behind Game Minimap Blips.
+- **worldsmith by worldsmithh**, the reference for playing as and saving nearby NPCs, removing and restoring clothes, Unlimited Focus, and crediting cash to a specific character. [WorldSmith attribution notice](release/WorldSmith-NOTICE.md)
 - [oakboat/gta6master](https://github.com/oakboat/gta6master) (MIT): the `CLEAR_AREA` flags and the ambient ped density
   native used by World.
-- **worldsmith by worldsmithh**, the reference for nearby NPC control, saved NPCs, player clothing, and Unlimited Focus. [Attribution notice](release/WorldSmith-NOTICE.md)
 
-Kerosene's code is its own. `release\THIRD-PARTY.txt` has the details on the methods it uses.
+Kerosene's code is its own. `release\THIRD-PARTY.txt` documents the source and validation of the methods it uses.
 
 Not affiliated with Rockstar Games or Take-Two. Story mode only; Kerosene never touches online play. This repository
 contains no game files: the scripts in `tools/` read your own copy.

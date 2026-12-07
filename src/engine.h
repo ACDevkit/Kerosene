@@ -93,18 +93,6 @@ void clearDamage(Handle e);                         // forget who last hurt it
 void shieldFrom(Handle e, uint32_t side);           // nobody in that relationship group can hurt it
 }  // namespace entity
 
-namespace clothing {
-struct Kit {
-    uint32_t id, variant;
-    bool operator==(const Kit& other) const { return id == other.id && variant == other.variant; }
-};
-enum class RestoreResult { Applied, Failed, Unavailable };
-bool supported(bool removing);
-bool worn(Handle p, std::vector<Kit>& kits);
-void remove(Handle p, uint32_t kit);
-RestoreResult restore(Handle p, Kit kit, std::string* why);  // worker
-}  // namespace clothing
-
 // ---- peds ------------------------------------------------------------------------------------
 namespace ped {
 bool isPlayer(Handle p);

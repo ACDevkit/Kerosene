@@ -101,6 +101,9 @@ std::string cashText() {
 namespace {
 int g_cashIdx = 3;  // $10,000
 const int64_t kCashSteps[] = {1000, 2500, 5000, 10000, 15000, 20000};
+int64_t cashAmount() {
+    return kCashSteps[std::clamp(g_cashIdx, 0, int(sizeof kCashSteps / sizeof *kCashSteps) - 1)];
+}
 std::string money(int64_t v) {
     std::string d = std::to_string(v), out;
     for (size_t i = 0; i < d.size(); ++i) {
@@ -144,7 +147,7 @@ void buckChange(bool absolute) {
     else util::notify("BuckMe not changed: %s", wallet::text(r));
 }
 void cashChange(bool absolute) {
-    const int64_t amount = kCashSteps[std::max(0, std::min(g_cashIdx, int(sizeof kCashSteps / sizeof *kCashSteps) - 1))];
+    const int64_t amount = cashAmount();
     int64_t before = 0, after = 0;
     const wallet::Result r = absolute ? wallet::set(amount, &before, &after) : wallet::add(amount, &before, &after);
     if (r == wallet::Result::Ok) {
@@ -152,6 +155,18 @@ void cashChange(bool absolute) {
         if (after < before + amount && !absolute) util::notify("The wallet holds at most %s; bigger purchases come out of your BuckMe account", money(wallet::kWalletCap).c_str());
     }
     else util::notify("Cash not changed: %s", wallet::text(r));
+}
+void cashToCurrent() {
+    const Ped target = game::me();
+    const int64_t amount = cashAmount();
+    jobs::post("Add Cash to Current Character", [target, amount] {
+        int64_t before = 0, after = 0;
+        const wallet::Result result = wallet::addToCurrent(target, amount, &before, &after);
+        if (result == wallet::Result::Ok)
+            util::notify("Current character cash %s -> %s", money(before).c_str(), money(after).c_str());
+        else
+            util::notify("Current character cash: %s", wallet::text(result));
+    });
 }
 }  // namespace
 
@@ -206,7 +221,7 @@ int buildMenu() {
         })
         .info("Cash", "Your story character's wallet as the game's inventory reports it, refreshed twice a second. Add Cash and Set Cash "
               "below change it. n/a while it can't be read.", cashText).exp()
-        .list("Cash Amount", &g_cashIdx, cashLabels(), "The amount Add Cash adds, or Set Cash sets your wallet to. GTA VI caps pocket cash at $20,000 per character: above that, shops reject your purchases.").exp();
+        .list("Cash Amount", &g_cashIdx, cashLabels(), "The amount to add with either Add Cash action or apply with Set Cash. The wallet holds up to $20,000.").exp();
     {
         std::string why;
         const bool ok = wallet::supported(&why);
@@ -217,6 +232,12 @@ int buildMenu() {
         ui::get(id)
             .action("Add Cash", ok ? std::string("Adds the Cash Amount to your wallet.") + tail : "Not available: " + why + ".", [] { cashChange(false); });
         if (ok) ui::get(id).exp(); else ui::get(id).na();
+        std::string currentWhy;
+        const bool currentOk = wallet::currentSupported(&currentWhy);
+        ui::get(id).action("Add Cash to Current Character", currentOk
+            ? "Adds the Cash Amount to the character you are controlling if they have a separate spendable wallet. Game build 1.0.2.1 only."
+            : "Not available: " + currentWhy + ".", cashToCurrent);
+        if (currentOk) ui::get(id).exp(); else ui::get(id).na();
         ui::get(id)
             .action("Set Cash", ok ? std::string("Sets your wallet to exactly the Cash Amount.") + tail : "Not available: " + why + ".", [] { cashChange(true); });
         if (ok) ui::get(id).exp(); else ui::get(id).na();

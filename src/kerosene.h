@@ -133,12 +133,14 @@ void reset();
 // Story-mode cash through the game's own inventory code (wallet.cpp). Build 1.0.2.1 only: every call is
 // signature-checked and guarded, and a fault switches it off for the session.
 namespace wallet {
-enum class Result { Ok, Unsupported, NoPlayer, NotReady, NoCashItem, Invalid, AtLimit, Faulted };
+enum class Result { Ok, Unsupported, NoPlayer, NotReady, NoCashItem, NoPersonalWallet, Invalid, AtLimit, Rejected, Unconfirmed, Faulted };
 enum class Bucket { Wallet, Bank, Stash };  // the game's three money containers; BuckMe is one of Bank / Stash (research\cash\NOTES.md)
 constexpr int64_t kBuckMeCap = 999999999;  // the most Kerosene puts in BuckMe (VISE's cap; the game's own account limits only apply to deposits)
 constexpr int64_t kWalletCap = 20000;       // pocket cash is capped by the game at $20,000 per character; above it, shops reject purchases
 const char* text(Result r);
 bool supported(std::string* why = nullptr);
+bool currentSupported(std::string* why = nullptr);
+Result addToCurrent(const Ped& ped, int64_t quantity, int64_t* before, int64_t* after);  // worker fiber only
 Result readBucket(Bucket bucket, int64_t* quantity, int* stacks = nullptr);  // the first stack's quantity (BuckMe = the first Bank stack) and how many stacks there are
 Result balances(int64_t out[4]);  // the game's own getters: cash, bank, stash, total (for diagnosis)
 Result read(int64_t* cash);                                              // the game's own cash getter
@@ -254,6 +256,7 @@ int buildMenu();
 void tick(double now);
 void testWear(uint32_t id);  // lab: the menu's wear path
 }
+namespace playerclothes { void rows(ui::Menu& menu); }
 // One Kerosene per game (instance.cpp): copies of Kerosene in the same game elect one that runs; the others wait.
 namespace instance {
 bool waitForTurn();          // UI fiber, before anything else: returns once this copy runs the game (WAITs meanwhile)
@@ -269,7 +272,7 @@ bool ped(uint64_t key, Vector3 pos, float heading, Ped* out, std::string* why);
 bool giveItem(const Ped& p, uint32_t item, int count, std::string* why);
 bool giveItemRaw(const Ped& p, uint32_t item, uint64_t c3, uint64_t c4, uint64_t c5, std::string* why);              // waits: worker fiber only
 bool applyOutfit(const Ped& ped, uint32_t outfit, std::string* why);  // waits: worker fiber only
-void reapOutfit();                                                  // worker fiber, between jobs
-engine::clothing::RestoreResult restorePlayerClothing(const Ped& ped, uint32_t kit, uint32_t variant, std::string* why);
+enum class OutfitResult { Applied, Failed, Unavailable };
+OutfitResult restorePlayerClothing(const Ped& ped, uint32_t kit, uint32_t variant, std::string* why);  // worker fiber only
 int slot();
 }

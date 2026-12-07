@@ -68,7 +68,6 @@ std::wstring moduleDir();                      // folder of Kerosene.asi (the mo
 std::wstring dataDir();                        // <mods>\Kerosene\  (created on first use)
 std::vector<std::string> readLines(const std::wstring& path);
 bool writeFile(const std::wstring& path, const std::string& text);
-const std::string& gameSessionId();            // stable across plugin reloads in this game process
 double now();                                  // seconds, high resolution
 // Every pad, merged, in XINPUT_GAMEPAD's layout: buttons (XINPUT_GAMEPAD_* bits), triggers 0..255, sticks with up
 // positive. From ViceHook's getPadState when it has one (XInput pads, and under larp the pads larp reads through
@@ -97,7 +96,6 @@ namespace jobs {
 bool post(const char* label, std::function<void()> fn);  // false: the queue is full (the user was told)
 bool busy();
 const char* current();
-void delay(unsigned milliseconds);  // yield inside a worker job
 void workerMain();  // script entry of the worker fiber
 }  // namespace jobs
 
@@ -254,8 +252,6 @@ extern const char* const kAccentNames[];
 extern const int kAccentCount;
 extern const int kChristmasAccent;
 }  // namespace ui
-
-namespace playerclothes { void rows(ui::Menu& menu); }
 
 // ============================================================================================
 //  features on the engine (no hook types in their API)

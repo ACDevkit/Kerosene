@@ -108,10 +108,12 @@ Ped nearestNpc(bool forControl) {
     constexpr float radius = 10.f;
     const Ped original = game::basePed();
     for (const Ped& p : game::nearbyPeds(radius, 512)) {
-        if (p == original || bodyguards::isBodyguard(p) || PED::IS_PED_DEAD_OR_DYING(p, TRUE) || !PED::IS_PED_HUMAN(p)) continue;
+        if (p == original || PED::IS_PED_DEAD_OR_DYING(p, TRUE) || !PED::IS_PED_HUMAN(p)) continue;
         if (forControl) {
             const Entity character = PERSCHAR::_GET_PERSCHAR_INDEX_FROM_PED_INDEX(p);
             if (character.valid() && PERSCHAR::VI_GET_PERSCHAR_CHARACTER_HASH(character)) continue;
+        } else if (bodyguards::isBodyguard(p)) {
+            continue;
         }
         return p;
     }

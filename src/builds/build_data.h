@@ -9,13 +9,6 @@
 
 namespace builds {
 
-struct PedClothingLayout {
-    uint32_t resolvePed, appearance, kitDefinition;
-    uint32_t ecsHandle, count, chunks;
-    uint32_t kitsPerChunk, kitStride, kitPointer;
-    uint32_t kitType, inventoryItem, bodyPartType;
-};
-
 struct BuildData {
     uint32_t build = 0;       // the game executable's PE timestamp
     const char* name = "";    // "Xbox Series 1.0.2.1"
@@ -36,7 +29,6 @@ struct BuildData {
     struct {
         uint64_t getPlayerWantedLevel = 0;  // (int player) -> int
     } vicehook;
-    PedClothingLayout clothing{};
 
     BuildData() {
         for (int& v : flag) v = -1;

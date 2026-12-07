@@ -14,6 +14,7 @@ marked **N/A**, and say what to use instead.
   inventory code (not a native), so they switch themselves off on any other build. The game's own cash display shows
   the new amount the next time it shows cash (a shop or a purchase); the wallet holds at most $20,000 (the game's own limit, above it the shops reject purchases), and you
   need at least $1 in your wallet first (the game removes an empty cash item). Add BuckMe raises your BuckMe bank account (up to $999,999,999) the same way; Set BuckMe is greyed out because it doesn't work reliably yet. See `research\cash\NOTES.md`.
+- **Player > Add Cash to Current Character** is EXP on game build 1.0.2.1 and uses the controlled character's own spendable wallet. An NPC that lacks a separate wallet cannot receive spendable cash through this action.
 - larp only: larp itself can stop with "GPU device removed" after a while (its own GPU work fails). The fix is
   the NVIDIA driver setting 0x001abc0f (GIMZZY's play.cmd offers to set it; for plain larp the CNF announcement has the NVIDIA Profile Inspector steps). See `research\larp\NOTES.md`.
 - World: Clear Area clears with Kerosene's own deletion and works; its **Spare Story Missions** check (by the game's

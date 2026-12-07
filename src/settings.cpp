@@ -279,7 +279,7 @@ int buildMenu() {
         .info("ViceHook", "Script hook, overlay and spawn calls: github.com/0x000NULL/vicehook (MIT).")
         .info("GTA VI NativeDB", "Native names and signatures: ScriptHook VI's NativeDB (CC BY 4.0), github.com/modpapi/scripthook-vi.")
         .info("Model Names", "Public GTA VI name list (ViceViewerVI, MIT; OpenVI-CE file list). Keys are MurmurHash3 of the names.")
-        .info("worldsmith by worldsmithh", "Reference for playing as and saving nearby NPCs, removing and restoring clothes, and Unlimited Focus.")
+        .info("worldsmith by worldsmithh", "Reference for playing as and saving nearby NPCs, removing and restoring clothes, Unlimited Focus, and crediting cash to a specific character.")
         .info("Offline Only", "Story mode only. Kerosene never touches online play.");
     return id;
 }

@@ -28,7 +28,6 @@ bool post(const char* label, std::function<void()> fn) {
 
 bool busy() { return !g_current.empty() || !g_queue.empty(); }
 const char* current() { return g_current.c_str(); }
-void delay(unsigned milliseconds) { WAIT(milliseconds); }
 
 void workerMain() {
     // One worker per copy of Kerosene: a second start of this fiber (a host that runs a script twice) does nothing,
@@ -40,7 +39,6 @@ void workerMain() {
     }
     started = true;
     for (;;) {
-        vspawn::reapOutfit();
         if (!g_queue.empty()) {
             Job job = std::move(g_queue.front());
             g_queue.erase(g_queue.begin());

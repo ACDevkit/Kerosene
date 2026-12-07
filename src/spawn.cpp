@@ -30,12 +30,6 @@ constexpr int kGiveFrames = 90;  // an item give reports back within a few frame
 
 uint64_t g_imgLo = 0, g_imgHi = 0;
 int g_slot = -1;
-struct OutfitPin {
-    uint64_t holder[4] = {};
-    int slot = -1;
-    uint64_t heap = 0, program = 0;
-};
-OutfitPin g_pendingOutfit;
 
 bool readable(uint64_t p, size_t n) {
     if (p < 0x10000 || p + n < p) return false;
@@ -125,12 +119,9 @@ uint32_t tokenFor(uint64_t prog, uint64_t typeHash) {
 
 // Where a strong handle's object is now (the GC moves objects): heap context [block + 0x1470],
 // slots at +0x1610, stride at +0x161C, each slot `object | 1 << 56`.
-uint64_t heapAt(int slot) {
-    const uint64_t blk = blockAt(slot);
-    return blk ? rd64(blk + 0x1470) : 0;
-}
-
-uint64_t resolveStrong(uint32_t handle, uint64_t heap) {
+uint64_t resolveStrong(uint32_t handle) {
+    uint64_t blk = blockAt(g_slot);
+    uint64_t heap = blk ? rd64(blk + 0x1470) : 0;
     if (!heap) return 0;
     uint64_t slots = rd64(heap + 0x1610);
     uint32_t stride = rd32(heap + 0x161C);
@@ -146,7 +137,7 @@ bool finish(uint64_t task, Entity* out, const char* what, std::string* why) {
     uint32_t handle = uint32_t(holder[0]);
     if (!handle) { *why = "couldn't hold the task (pin gave no handle)"; return false; }
     for (int frame = 0; frame < kMaxFrames; ++frame) {
-        uint64_t at = resolveStrong(handle, heapAt(g_slot));
+        uint64_t at = resolveStrong(handle);
         if (at && readable(at, 0x40)) {
             const uint64_t* q = reinterpret_cast<const uint64_t*>(at);
             if (((q[2] >> 16) & 0xFF) == 5) {
@@ -175,12 +166,11 @@ bool ready(std::string* why) {
 
 uint32_t outfitToken(std::string* why) {
     if (!ready(why)) return 0;
-    if (g_pendingOutfit.heap) { *why = "an earlier outfit request is still running"; return 0; }
     uint64_t lastProgram = 0;
     // The active script can change between frames. Use the token from the program that runs the request.
     for (int attempt = 0; attempt < 100; ++attempt) {
         const uint64_t program = currentProgram();
-        if (program != lastProgram && heapAt(g_slot)) {
+        if (program != lastProgram) {
             lastProgram = program;
             if (const uint32_t token = tokenFor(program, kOutfitTask)) return token;
         }
@@ -190,37 +180,9 @@ uint32_t outfitToken(std::string* why) {
     return 0;
 }
 
-bool finishOutfit(OutfitPin& pin, Entity* item) {
-    // The handle is meaningful only in the script context that requested it.
-    if (heapAt(pin.slot) != pin.heap || programVia(pin.slot) != pin.program) return false;
-    const uint64_t at = resolveStrong(uint32_t(pin.holder[0]), pin.heap);
-    if (!readable(at, 0x38)) return false;
-    const auto* q = reinterpret_cast<const uint64_t*>(at);
-    if (((q[2] >> 16) & 0xFF) != 5) return false;
-    if (!q[4] && uint32_t(q[5])) *item = Entity{q[5], q[6]};
-    reinterpret_cast<void (*)(void*, void*)>(g_imgLo + kUnpinRva)(pin.holder, nullptr);
-    pin = OutfitPin{};
-    return true;
-}
-
 bool equipOutfitTask(const Ped& ped, Any task, bool playerClothing, std::string* why) {
-    if (!readable(task, 0x40)) { *why = "the outfit request returned no task"; return false; }
-    OutfitPin pin;
-    pin.slot = g_slot;
-    pin.heap = heapAt(pin.slot);
-    pin.program = programVia(pin.slot);
-    if (!pin.heap || !pin.program) { *why = "outfit script context is unavailable"; return false; }
-    reinterpret_cast<void (*)(void*, void*)>(g_imgLo + kPinRva)(pin.holder, reinterpret_cast<void*>(task));
-    if (!uint32_t(pin.holder[0])) { *why = "couldn't hold the outfit task"; return false; }
     Entity item;
-    for (int frame = 0; frame < kMaxFrames && !finishOutfit(pin, &item); ++frame) WAIT(0);
-    if (pin.heap) {
-        // Keep one running task pinned until its owning context can report completion.
-        g_pendingOutfit = pin;
-        *why = "the outfit request timed out";
-        return false;
-    }
-    if (!item.valid()) { *why = "the game returned no outfit item"; return false; }
+    if (!finish(task, &item, "outfit", why)) return false;
     const bool canEquip = game::exists(ped) && (!playerClothing || game::me() == ped);
     const bool applied = canEquip && vh::invoke<bool>(0x33E80177B03DA5B6ull, ped, item, playerClothing);
     vh::invoke<void>(0x73D9CF64D8561193ull, item);
@@ -228,12 +190,6 @@ bool equipOutfitTask(const Ped& ped, Any task, bool playerClothing, std::string*
     return applied;
 }
 }  // namespace
-
-void reapOutfit() {
-    if (!g_pendingOutfit.heap) return;
-    Entity item;
-    if (finishOutfit(g_pendingOutfit, &item) && item.valid()) vh::invoke<void>(0x73D9CF64D8561193ull, item);
-}
 
 bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, std::string* why) {
     std::string w;
@@ -286,16 +242,15 @@ bool applyOutfit(const Ped& ped, uint32_t outfit, std::string* why) {
     return equipOutfitTask(ped, task, false, why);
 }
 
-engine::clothing::RestoreResult restorePlayerClothing(const Ped& ped, uint32_t kit, uint32_t variant, std::string* why) {
-    using Result = engine::clothing::RestoreResult;
+OutfitResult restorePlayerClothing(const Ped& ped, uint32_t kit, uint32_t variant, std::string* why) {
     const uint32_t token = outfitToken(why);
-    if (!token) return Result::Unavailable;
+    if (!token) return OutfitResult::Unavailable;
     if (game::me() != ped || !game::exists(ped)) {
         *why = "the player character changed";
-        return Result::Unavailable;
+        return OutfitResult::Unavailable;
     }
     const Any task = PLAYER::_0xAAB1DA038E5C18C0(ped, kit, variant, 0, token);
-    return equipOutfitTask(ped, task, true, why) ? Result::Applied : Result::Failed;
+    return equipOutfitTask(ped, task, true, why) ? OutfitResult::Applied : OutfitResult::Failed;
 }
 
 // Give an inventory item (weapons are items for the story characters, whose inventory is persistent):
@@ -326,7 +281,7 @@ bool giveItemRaw(const Ped& p, uint32_t item, uint64_t c3, uint64_t c4, uint64_t
     reinterpret_cast<void (*)(void*, void*)>(g_imgLo + kPinRva)(holder, reinterpret_cast<void*>(task));
     if (!uint32_t(holder[0])) return true;
     for (int frame = 0; frame < kGiveFrames; ++frame) {
-        uint64_t at = resolveStrong(uint32_t(holder[0]), heapAt(g_slot));
+        uint64_t at = resolveStrong(uint32_t(holder[0]));
         uint32_t st = at && readable(at, 0x40) ? uint32_t((reinterpret_cast<const uint64_t*>(at)[2] >> 16) & 0xFF) : 0;
         if (frame < 2) util::log("give item %08X: frame %d status %u", item, frame, st);
         if (st >= 5) {
