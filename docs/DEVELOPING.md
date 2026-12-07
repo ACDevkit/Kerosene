@@ -13,6 +13,8 @@ How Kerosene is built and where its data comes from. For install and use, see th
 | `settings.ini` | menu position, colours, hotkeys (`menu_key`, `clean_key`, `ghost_key`, `noclip_key`, `first_person_key`), First Person in vehicles (`first_person_vehicles`), Christmas snow on / off (`snow`), noclip speed and transparency, the selected theme (`theme_file`), speedometer (`speedo_*`), Visuals (`vis_*`), experimental lock, and the freecam camera hash once found |
 | `banner.png` | header logo; `titles\<menu>.png` (1024x128, transparent) adds per-menu title art. `pricedown\` holds the heading letters |
 | `outfits.ini` | saved Wardrobe outfits |
+| `saved_npcs.ini` | NPC slots 1–20, stored as `person1=MODEL,OUTFIT` with hexadecimal model and outfit keys |
+| `clothes_off.ini` | Backups for Player > Restore Clothes, keyed by game session, character handle, and model |
 | `locations.txt` | the 1,414 named places of Locations (region, district, category, flags); add your own lines |
 | `locations_fixes.txt` | exact spots saved with Locations > Fix Last Location (they also calibrate the rest) |
 | `themes\*.ini` | custom themes (colours, sizes, PNG images, frame, effects); see `themes\README.txt` |

@@ -5,6 +5,13 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+- **Peds > Play as Nearest NPC** transfers control to a nearby person. **Restore Original Character** returns control to your story character.
+- **Peds > Saved NPCs** saves nearby NPC models and outfits into 20 persistent slots. Select a filled slot to spawn the NPC. Press Right to overwrite a slot.
+- **Player > Take Off All Clothes** and **Restore Clothes** change the clothing of the character you control. Clothing backups stay available during the same game session.
+- **Player > Unlimited Focus** refills the current character's Focus meter while enabled.
+
 ## 0.9.1-alpha (2026-12-06)
 
 Fixed

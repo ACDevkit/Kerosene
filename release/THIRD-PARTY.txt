@@ -36,6 +36,12 @@ Clear Area flags (MIT) - oakboat/gta6master (src/game_features.cpp, src/world_fe
 Model names (MIT) - ViceViewerVI / OpenVI-CE public GTA VI name list.
   Kerosene\vehicles.txt and Kerosene\peds.txt.
 
+worldsmith by worldsmithh and the worldsmith contributors (GPL-3.0-or-later)
+  Reference for playing as nearby NPCs, saving and respawning their models and outfits, removing and
+  restoring the current character's clothing kits, and keeping the player's Focus meter full.
+  Kerosene implements these features with its own C++ code and ViceHook integration.
+  Upstream attribution notice: WorldSmith-NOTICE.md.
+
 Blip natives and names (MIT) - openrage, https://github.com/ragetools/openrage
   Game Minimap Blips use what openrage's GTA VI NativeDB and name lists (assets/gta6_script_names) record for
   game build 1.0.2.1: the blip natives' arguments as the game's scripts pass them, and the blip style, icon and

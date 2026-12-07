@@ -51,9 +51,11 @@ ViceHook loaded twice) made every action happen twice before 0.9.1: two cars per
 - **Spawning:** 300+ vehicles by category and 2,319 peds, plus a player model changer (become any ped and keep control).
   Every vehicle goes to a clear spot (never into another car), one at a time with Despawn Previous, or parked side by
   side up to a limit without it
-- **Player and weapons:** god mode, invisibility, wanted level, Noclip, First Person (even in vehicles), cash, every weapon by name, infinite ammo, explosive / incendiary rounds, one-hit kills, **Loadouts**
+- **Player and weapons:** god mode, invisibility, wanted level, Unlimited Focus, Noclip, First Person (even in vehicles), cash, every weapon by name, infinite ammo, explosive / incendiary rounds, one-hit kills, **Loadouts**
 - **Bodyguards:** armed guards that follow you, ride with you and stay and fight, and never turn on you (police outfits can't be guards in this game)
 - **NPC Inspector:** scan nearby peds, then freeze, clone, arm, swap outfits, or make them flee / attack
+- **Peds:** Play as Nearest NPC takes control of an eligible nearby character. Restore Original Character switches back. Saved NPCs keeps 20 model and outfit slots between sessions. Select an empty slot or press Right to save. Select a filled slot to spawn it in front of you.
+- **Player clothing:** Take Off All Clothes and Restore Clothes apply to the character you control. The clothing backup survives plugin reloads during the same game session.
 - **Director tools:** freecam, Ghost Observer, Clean Recording Mode for OBS, slow-mo, time of day, weather, Speedometer, Visuals and Game Minimap Blips
 - **World:** Clear Area, freeze traffic, riots, teleport bookmarks, 1,414 named Locations, 1,424 scenario animations
 - Custom themes (`themes\*.ini`), keyboard and Xbox / PlayStation pads
@@ -144,8 +146,9 @@ How the code is organised, the data files and the research notes are in [docs/DE
 - [openrage](https://github.com/ragetools/openrage) (MIT): the blip natives and names behind Game Minimap Blips.
 - [oakboat/gta6master](https://github.com/oakboat/gta6master) (MIT): the `CLEAR_AREA` flags and the ambient ped density
   native used by World.
+- **worldsmith by worldsmithh**, the reference for nearby NPC control, saved NPCs, player clothing, and Unlimited Focus. [Attribution notice](release/WorldSmith-NOTICE.md)
 
-Each finding was checked against the game exe, and Kerosene's code is its own; `release\THIRD-PARTY.txt` has the details.
+Kerosene's code is its own. `release\THIRD-PARTY.txt` has the details on the methods it uses.
 
 Not affiliated with Rockstar Games or Take-Two. Story mode only; Kerosene never touches online play. This repository
 contains no game files: the scripts in `tools/` read your own copy.

@@ -56,6 +56,7 @@ copy /y LICENSE "%STAGE%\licenses\Kerosene-LICENSE.txt" >nul || goto fail
 copy /y sdk\vicehook\LICENSE "%STAGE%\licenses\ViceHook-LICENSE.txt" >nul || goto fail
 copy /y sdk\vicehook\NOTICE.md "%STAGE%\licenses\ViceHook-NOTICE.md" >nul || goto fail
 copy /y release\THIRD-PARTY.txt "%STAGE%\licenses\THIRD-PARTY.txt" >nul || goto fail
+copy /y release\WorldSmith-NOTICE.md "%STAGE%\licenses\WorldSmith-NOTICE.md" >nul || goto fail
 rem The larp package: the same mods, changelog and licences, plus bin\xinput1_4.dll.
 xcopy /e /i /q /y "%STAGE%" "%LSTAGE%" >nul || goto fail
 mkdir "%LSTAGE%\bin" || goto fail
