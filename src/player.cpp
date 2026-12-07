@@ -2,7 +2,7 @@
 //
 // Every option here uses the natives and the re-apply rhythm ViceMenu ships with (tried in game on
 // 2026-11-30): the game's own scripts set these states back, so toggles are re-applied every 500 ms
-// (move rate every frame) and switching one off applies the "off" value once.
+// (move rate and No Ragdoll every frame) and switching one off applies the "off" value once.
 #include "kerosene.h"
 
 namespace player {
@@ -152,6 +152,20 @@ void cashChange(bool absolute) {
     }
     else util::notify("Cash not changed: %s", wallet::text(r));
 }
+
+// No Ragdoll. SET_PED_CAN_RAGDOLL alone, re-applied every half second, didn't keep you on your feet: at six stars
+// explosions still knocked the player down, then the slow get-up, with God Mode and No Ragdoll both on. So it's held
+// every frame, and the player's bumps and every cause the ragdoll blocking flags name are blocked too (tried in game
+// on 2026-12-07 under larp: 40 bursts of explosions within 20 m at six stars, never a ragdoll or a get-up).
+// The flags are GTA V's eRagdollBlockingFlags (bodyguards' resistKnockdown uses 1 | 16: bullet impacts, bumps):
+// every cause but RBF_ALLOW_BLOCK_DEAD_PED (1 << 12).
+constexpr int kRagdollBlock = 0x3FFFF & ~(1 << 12);
+
+void holdUp(const Ped& p) {
+    PED::SET_PED_CAN_RAGDOLL(p, FALSE);
+    PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(p, FALSE);
+    PED::SET_RAGDOLL_BLOCKING_FLAGS(p, kRagdollBlock);
+}
 }  // namespace
 
 State& state() { return S; }
@@ -164,7 +178,11 @@ void applyOffs(const State& b) {
     if (b.freeze && !S.freeze) ENTITY::FREEZE_ENTITY_POSITION(p, FALSE);
     if (b.policeIgnore && !S.policeIgnore) PLAYER::SET_POLICE_IGNORE_PLAYER(p, FALSE);
     if (b.everyoneIgnore && !S.everyoneIgnore) PLAYER::SET_EVERYONE_IGNORE_PLAYER(p, FALSE);
-    if (b.noRagdoll && !S.noRagdoll) PED::SET_PED_CAN_RAGDOLL(p, TRUE);
+    if (b.noRagdoll && !S.noRagdoll) {
+        PED::SET_PED_CAN_RAGDOLL(p, TRUE);
+        PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(p, TRUE);
+        PED::CLEAR_RAGDOLL_BLOCKING_FLAGS(p, Hash(kRagdollBlock));
+    }
     if (b.neverWanted != S.neverWanted) neverWantedChanged();
     if (std::fabs(b.runSpeed - 1.f) > 0.001f && std::fabs(S.runSpeed - 1.f) <= 0.001f) PED::SET_PED_MOVE_RATE_OVERRIDE(p, 1.0f);
     g_nextSlow = 0;  // apply the "on" side at once
@@ -233,7 +251,7 @@ int buildMenu() {
         .action("Heal & Restore Vitals", "Full health and all six vitals.", [] { heal(); util::notify("Healed"); })
         .real("Run Speed", &S.runSpeed, 1.0f, 1.5f, 0.05f, "%.2fx", "Faster walking, running and sprinting on foot. GTA VI drives on-foot speed from animation and ignores move rates above 1.15, so the gain tops out around +15-20%.",
               [] { if (std::fabs(S.runSpeed - 1.f) <= 0.001f) PED::SET_PED_MOVE_RATE_OVERRIDE(game::me(), 1.0f); })
-        .toggle("No Ragdoll", &S.noRagdoll, "You don't fall over when hit.", changed(&State::noRagdoll))
+        .toggle("No Ragdoll", &S.noRagdoll, "You don't fall over when hit, explosions included.", changed(&State::noRagdoll))
         .toggle("Unlimited Stamina", &S.stamina, "Sprint forever.")
         .action("Bring Other Protagonist", "Moves the other story character in front of you.", [] {
             Ped o = PLAYER::VI_GET_SECONDARY_PLAYER_PED();
@@ -253,6 +271,7 @@ void tick(double now) {
         PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
         PLAYER::_SET_DISABLE_PLAYER_WANTED_LEVEL(p, TRUE);
     }
+    if (S.noRagdoll) holdUp(p);  // every frame: see holdUp
     if (now < g_nextSlow) return;
     g_nextSlow = now + 0.5;
     if (S.god) { ENTITY::SET_ENTITY_INVINCIBLE(p, TRUE); ENTITY::SET_ENTITY_CAN_BE_DAMAGED(p, FALSE); }
@@ -261,7 +280,6 @@ void tick(double now) {
     if (S.policeIgnore) PLAYER::SET_POLICE_IGNORE_PLAYER(p, TRUE);
     if (S.everyoneIgnore) PLAYER::SET_EVERYONE_IGNORE_PLAYER(p, TRUE);
     if (S.neverWanted) PLAYER::SET_MAX_WANTED_LEVEL(0);
-    if (S.noRagdoll) PED::SET_PED_CAN_RAGDOLL(p, FALSE);
     if (S.stamina) PED::_RESTORE_PED_STAMINA(p, 100.f);
 }
 
