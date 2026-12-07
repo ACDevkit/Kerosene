@@ -3,8 +3,9 @@
 // Data: Kerosene\locations.txt (id | x | y | z | region | district | category | flags | name | area). The shipped
 // list comes from the "GTA VI Landmarks Data" (CC BY 4.0, gtadb.org and contributors). Those positions are placed by
 // the community on the map and are approximate, so:
-//  - z 0 means "find the ground": we go up to 800 m, let the collision stream in, then drop onto the ground (the
-//    waypoint teleport's tested approach). Buildings are landed on, interiors need a fixed spot.
+//  - z 0 means "find the ground": teleport.cpp holds you low over the spot while its collision streams in, then puts
+//    you on the ground (or on the water: rivers, canals, bays, the sea). Buildings are landed on, interiors need a
+//    fixed spot.
 //  - Fix Last Location saves where you really are as that place's exact spot (locations_fixes.txt, with height),
 //    and every fixed place also calibrates the rest: one fix shifts all positions, two or more far apart fit a
 //    shift + scale + rotation (least squares), so a handful of fixes corrects the whole map.
@@ -92,41 +93,17 @@ void addRecent(int i) {
     if (g_recent.size() > 15) g_recent.resize(15);
 }
 
-void go(int i) {
-    if (i < 0 || i >= int(g_locs.size())) return;
-    if (freecam::active()) return util::notify("Turn the freecam off first");
+bool go(int i) {
+    if (i < 0 || i >= int(g_locs.size())) return false;
     const Loc& l = g_locs[size_t(i)];
-    const Vector3 d = target(l);
-    const std::string name = l.name;
-    const bool exact = l.fixed || l.z > 1.f;
-    bookmarks::rememberSpot();
+    teleport::Request r;
+    r.to = target(l);
+    r.mode = (l.fixed || l.z > 1.f) ? teleport::Mode::Exact : teleport::Mode::Ground;  // a checked spot, or find the ground
+    r.label = l.name;
+    if (!teleport::go(r)) return false;
     g_last = i;
     addRecent(i);
-    jobs::post("Teleporting", [d, name, exact] {
-        Entity e = game::mover();
-        if (exact) {  // a checked spot: put it there and hold it while the collision streams in
-            for (int t = 0; t < 3000; t += 50) {
-                STREAMING::REQUEST_COLLISION_AT_COORD(d);
-                game::teleport(e, d);
-                if (t >= 200 && ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(e)) break;
-                WAIT(50);
-            }
-            return util::notify("Teleported to %s", name.c_str());
-        }
-        for (int t = 0; t < 5000; t += 50) {
-            STREAMING::REQUEST_COLLISION_AT_COORD(game::vec(d.x, d.y, 800.f));
-            float z = 0;
-            if (game::groundZ(d, &z)) {
-                game::teleport(e, game::vec(d.x, d.y, z + 1.0f));
-                util::log("locations: %s -> %.1f %.1f, ground %.1f", name.c_str(), d.x, d.y, z);
-                return util::notify("Teleported to %s", name.c_str());
-            }
-            game::teleport(e, game::vec(d.x, d.y, 800.f));  // hold high while the area loads
-            WAIT(50);
-        }
-        game::teleport(e, game::vec(d.x, d.y, 5.f));
-        util::notify("%s: no ground found (water?), placed near sea level", name.c_str());
-    });
+    return true;
 }
 
 std::string describe(const Loc& l) {
@@ -260,6 +237,61 @@ void load() {
 }
 
 int menuId() { return g_root; }
+
+bool teleportTo(const std::string& idOrName) {
+    const std::string q = util::lower(util::trim(idOrName));
+    for (size_t i = 0; i < g_locs.size(); ++i)
+        if (util::lower(g_locs[i].id) == q || util::lower(g_locs[i].name) == q) return go(int(i));
+    util::log("locations: no place \"%s\"", idOrName.c_str());
+    return false;
+}
+
+std::string check(const std::string& category, int first, int count) {
+    const std::string c = util::lower(category);
+    std::vector<int> idx;
+    for (size_t i = 0; i < g_locs.size(); ++i)
+        if (c.empty() || util::lower(g_locs[i].cat).find(c) != std::string::npos || util::lower(g_locs[i].id) == c) idx.push_back(int(i));
+    int ok = 0, water = 0, failed = 0, sank = 0, done = 0;
+    long totalMs = 0;
+    int slowest = 0;
+    std::string slowName;
+    for (size_t k = size_t(std::max(0, first)); k < idx.size() && done < count; ++k, ++done) {
+        const Loc& l = g_locs[size_t(idx[k])];
+        teleport::Request r;
+        r.to = target(l);
+        r.mode = (l.fixed || l.z > 1.f) ? teleport::Mode::Exact : teleport::Mode::Ground;
+        r.label = l.name;
+        r.remember = false;
+        r.quiet = true;
+        const teleport::Result res = teleport::land(r);
+        // stand there a moment: did it hold?
+        const double until = util::now() + 1.5;
+        float lowest = 1e9f;
+        while (util::now() < until) {
+            lowest = std::min(lowest, game::coords(game::mover()).z);
+            WAIT(0);
+        }
+        const bool held = res.ok && lowest > (res.water ? res.z - 12.f : res.ground - 3.f);
+        if (res.ok) totalMs += res.ms;
+        if (res.ms > slowest) { slowest = res.ms; slowName = l.name; }
+        ok += held ? 1 : 0;
+        water += held && res.water ? 1 : 0;
+        failed += res.ok ? 0 : 1;
+        sank += res.ok && !held ? 1 : 0;
+        util::log("tpcheck: %d/%zu %s %s (%s): %s, ground %.1f, %d ms, lowest z %.1f", int(k) + 1, idx.size(), l.id.c_str(), l.name.c_str(),
+                  l.cat.c_str(), !res.ok ? "NO GROUND (sent back)" : !held ? "SANK" : res.water ? "ok, water" : "ok", res.ground, res.ms, lowest);
+    }
+    return util::fmt("tpcheck \"%s\": %d checked: %d landed (%d in water), %d no ground, %d sank; average %d ms, slowest %d ms (%s)",
+                     category.c_str(), done, ok, water, failed, sank, ok ? int(totalMs / std::max(1, done - failed)) : 0, slowest, slowName.c_str());
+}
+
+std::vector<std::string> ids(const std::string& category) {
+    std::vector<std::string> out;
+    const std::string c = util::lower(category);
+    for (const Loc& l : g_locs)
+        if (c.empty() || util::lower(l.cat).find(c) != std::string::npos) out.push_back(l.id);
+    return out;
+}
 
 int buildMenu() {
     g_root = ui::create("Locations", "locations");

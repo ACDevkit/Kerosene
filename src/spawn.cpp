@@ -174,6 +174,8 @@ bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, std::string
     if (!token) { *why = "this script program has no vehicle task type"; return false; }
     // ViceHook's block (spawn.cpp): model +0x00, -1 at +0x1C, position +0x20, heading +0x30, flags 0x10100 +0x38,
     // -1.0f at +0x54, then the cancel token (0) and the type token.
+    // (+0x08 is the game's per-model field: 0 works; a mod kit hash there never finishes, tested 2026-12-06. +0x1C
+    // doesn't pick a version either: versions are presets, applied after creation, vehpresets.cpp.)
     uint64_t cells[14] = {key, 0, 0, 0xFFFFFFFF00000000ull};
     memcpy(&cells[4], &pos, 12);
     memcpy(&cells[6], &heading, 4);

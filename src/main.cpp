@@ -106,6 +106,8 @@ void uiMain() {
             player::tick(now);
             weapons::tick(now);
             vehicles::tick(now);
+            wardrobe::tick(now);
+            teleport::tick(now);
             speedometer::tick(now);
             visuals::tick(now);
             peds::tick();

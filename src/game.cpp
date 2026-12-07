@@ -204,6 +204,7 @@ bool rebuildStoryCharacter(uint32_t hash) {
         if (model) releaseModel(model);
         if (!made) return false;
         ENTITY::SET_ENTITY_AS_MISSION_ENTITY(temp, TRUE, TRUE);
+        hide(temp, true);  // the stand-in holds control (and the camera) where you are; it isn't you, so nobody sees it
         if (!takeControl(temp)) {
             deleteEntity(temp);
             return false;
@@ -221,8 +222,8 @@ bool rebuildStoryCharacter(uint32_t hash) {
         util::log("wardrobe rebuild: despawn didn't drop 0x%08X", hash);
         if (playing && exists(old)) {
             if (!takeControl(old)) {
+                hide(temp, false);
                 placeLike(temp, pos, h, veh, seat);
-                show(temp);
             } else {
                 deleteEntity(temp);
             }
@@ -239,17 +240,19 @@ bool rebuildStoryCharacter(uint32_t hash) {
     if (!exists(np)) {
         util::log("wardrobe rebuild: story character 0x%08X did not respawn", hash);
         if (playing && temp.valid()) {
+            hide(temp, false);
             placeLike(temp, pos, h, veh, seat);
-            show(temp);
         }
         return false;
     }
-    show(np);
     if (playing) {
+        // Control first, then the move: a story character the game spawned stays where the game keeps it (from chapter
+        // 2 on, the safe house) when it's moved before the player takes it over (in game, 2026-12-07).
+        show(np);
         if (!takeControl(np)) {
             util::log("wardrobe rebuild: control didn't return to 0x%08X", hash);
+            hide(temp, false);
             placeLike(temp, pos, h, veh, seat);
-            show(temp);
             return false;
         }
         placeLike(np, pos, h, veh, seat);
@@ -261,8 +264,11 @@ bool rebuildStoryCharacter(uint32_t hash) {
         saveOriginal();
         hide(np, true);
     } else if (existed) {
+        show(np);
         teleport(np, pos);
         ENTITY::SET_ENTITY_HEADING(np, h);
+    } else {
+        show(np);
     }
     for (int i = 0; i < 40; ++i) {  // IS_PED_READY_TO_RENDER: the mesh has finished building
         if (vh::invoke<BOOL>(0x273014C35F437051ull, np)) break;

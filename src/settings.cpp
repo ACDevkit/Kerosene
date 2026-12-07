@@ -35,6 +35,8 @@ const NativeCheck kChecks[] = {
     {"Freecam", "RENDER_SCRIPT_CAMS", 0x1B6BD1B0CCD7EE98ull},
     {"World", "SET_TIME_SCALE", 0xAF7AB7A9697D509Full},
     {"World", "SET_WEATHER_TYPE", 0x01F6A4A5A6E8B0E5ull},
+    {"World", "_SET_WEATHER_TYPE_FROZEN (Keep This Weather)", 0x247EEB5028B53208ull},
+    {"World", "_GET_FORCED_WEATHER", 0x0A2C87B322A9F541ull},
     {"World", "CLEAR_AREA", 0x15882A4EC477D569ull},
 };
 }  // namespace

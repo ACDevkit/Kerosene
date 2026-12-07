@@ -7,6 +7,14 @@
 //   key VK MS            hold a key (hex or decimal virtual-key code) for MS milliseconds
 //   wait MS              wait
 //   state                log the player ped, its model, position, camera position, visibility
+//   vpresets [T] / vpreset HASH [T] / vitems [T]   vehicle presets (vehpresets.cpp): the presets of the car's kit, apply
+//                        one (a police preset makes a police car), its kit and parts. T: myveh (driving) or $veh (vcreate)
+//   vcreate myveh        a vehicle of the model you're in
+//   tpg X Y [Z]          the menu's teleport landing (teleport.cpp): the ground under X Y, or with Z that exact spot
+//   loc ID|NAME          a Locations teleport, as from the menu (L1848, or the place's exact name)
+//   tpcheck [CAT|ID] [FIRST] [COUNT]  teleport to every place of a category (part of its name: nature, shops; all), stand
+//                        1.5 s at each and log "tpcheck:" lines (landed / water / no ground / sank, ms) and a summary.
+//                        tpcheck nature checks the 140 Nature & Landmarks places (~5 min)
 //   create MODEL         create a ped 3 m in front (name or 0x key); logs its reference as $ped
 //   vcreate MODEL        create a vehicle 6 m in front (name or 0x key, default cheetah2), kept as $veh. Targets also take myveh
 //   vplace [MODEL]       Vehicle Spawner placement, nothing made: the model's size (GET_MODEL_DIMENSIONS), the nearest road node
@@ -25,6 +33,8 @@
 //   wfit HASH MODE       give a weapon with an explicit landing mode: 0 keep (no swap), 1 swap (the game's pickup way, drops
 //                        the replaced one), 2 store, 3 swap removing the replaced one (what the menu uses)
 //   loadout              log every weapon on your body with its loadout kind and the game's carry class
+//   mped [strip]         the ped you control: its MetaPed component categories by name (metaped.cpp); strip does what
+//                        Wardrobe > Take Off Everything does and logs what came off, what came back and the body layers
 //   vmod [add|remove ITEM]  vehicle parts research (research\paint\NOTES.md): does your car have a mod component, what is in each slot
 //                        (read through the game's own functions and through the native); add / remove calls the fit / remove natives
 //   fow HASH [R] [STEP]  Reveal Map research (N/A, research\map\NOTES.md): SET_MINIMAP_FOW_REVEAL_COORDINATE over a square
@@ -251,15 +261,34 @@ void run(const std::vector<std::string>& lines) {
             while (util::now() < end) WAIT(0);
         } else if (cmd == "state") logState(arg(1).empty() ? "state" : arg(1).c_str());
         else if (cmd == "vcreate") {  // vcreate MODEL: a vehicle 6 m ahead, kept as $veh (name or 0x key)
-            const uint64_t key = modelArg(arg(1).empty() ? "cheetah2" : arg(1));
+            const uint64_t key = arg(1) == "myveh" ? game::modelOf(game::vehicle()) : modelArg(arg(1).empty() ? "cheetah2" : arg(1));
             const bool loaded = game::loadModel(key, 5000);
             Vehicle v;
-            const bool ok = game::createVehicle(key, game::offset(game::me(), 0.f, 6.f, 0.5f), game::heading(game::me()), &v);
+            const bool ok = game::createVehicle(key, game::offset(game::me(), 0.f, 8.f, 0.5f), game::heading(game::me()), &v);
             game::releaseModel(key);
             if (ok) g_lastVeh = v;
             util::log("lab: vcreate %016llX loaded %d -> %s %llX:%llX", (unsigned long long)key, loaded ? 1 : 0, ok ? "ok" : "FAILED",
                       (unsigned long long)v.a, (unsigned long long)v.b);
         }
+        else if (cmd == "weather") weather::applyName(arg(1));  // weather NAME: a weather type (id or menu label)
+        else if (cmd == "wstate") weather::logState(arg(1).empty() ? "state" : arg(1).c_str());
+        else if (cmd == "wnormal") weather::backToNormal();
+        else if (cmd == "wdump") weather::dumpTypes();
+        else if (cmd == "wlevel") weather::snowLevelLab(float(atof(arg(1).c_str())));  // wlevel X: only the snow level
+        else if (cmd == "date") {  // date DAY MONTH YEAR (month as the game counts it); logs the date before and after
+            util::log("lab: date was %d/%d/%d", CLOCK::GET_CLOCK_DAY_OF_MONTH(), CLOCK::GET_CLOCK_MONTH(), CLOCK::GET_CLOCK_YEAR());
+            CLOCK::SET_CLOCK_DATE(int(parseU64(arg(1))), int(parseU64(arg(2))), int(parseU64(arg(3))));
+            util::log("lab: date now %d/%d/%d", CLOCK::GET_CLOCK_DAY_OF_MONTH(), CLOCK::GET_CLOCK_MONTH(), CLOCK::GET_CLOCK_YEAR());
+        }
+        else if (cmd == "tcmod") {  // tcmod NAME [SECONDS]: a timecycle modifier by name (SET_TRANSITION_TIMECYCLE_MODIFIER takes its hash)
+            const float t = arg(2).empty() ? 1.0f : float(atof(arg(2).c_str()));
+            vh::invoke<void>(0x0B7E27F3006D85F6ull, util::joaat(util::lower(arg(1)).c_str()), t);
+            util::log("lab: timecycle modifier %s (0x%08X) over %.1f s, index now %d", arg(1).c_str(), util::joaat(util::lower(arg(1)).c_str()), t,
+                      GRAPHICS::GET_TIMECYCLE_MODIFIER_INDEX());
+        }
+        else if (cmd == "tcclear") { GRAPHICS::CLEAR_TIMECYCLE_MODIFIER(); util::log("lab: timecycle modifier cleared"); }
+        else if (cmd == "wrain") { MISC::SET_RAIN(float(atof(arg(1).c_str()))); util::log("lab: rain %s", arg(1).c_str()); }  // wrain LEVEL: -1 = the weather's
+        else if (cmd == "wsnow") weather::snowLab(float(atof(arg(1).c_str())));  // wsnow LEVEL: 0..1, -0.01 = the weather's
         else if (cmd == "pspawn") peds::spawnNamed(arg(1));  // Ped Spawner: model name or 0x key
         else if (cmd == "vplace") util::log("lab: %s", vehicles::placementProbe(arg(1)).c_str());
         else if (cmd == "create") {
@@ -528,6 +557,20 @@ void run(const std::vector<std::string>& lines) {
             }
             if (!acc.empty()) util::log("lab: wlist %s", acc.c_str());
             util::log("lab: wlist char %08X male %d: %zu items", c.characterSlot, c.male, c.items.size());
+        } else if (cmd == "mped") {
+            // mped [strip]: the MetaPed component categories of the ped you control, by name (issue #13), and with strip
+            // what Take Off Everything does, with its result
+            std::vector<uint32_t> cats;
+            std::string why;
+            if (!metaped::read(game::me(), &cats, &why)) { util::log("lab: mped: %s", why.c_str()); continue; }
+            util::log("lab: mped %zu components: %s", cats.size(), metaped::list(cats).c_str());
+            if (arg(1) == "strip") {
+                const metaped::StripResult r = metaped::strip(game::me(), arg(2) == "body");  // mped strip body: as for a story character
+                util::log("lab: mped strip: %s, body %d kept %d, asked [%s], off [%s], back [%s], left on [%s] %s", r.ok ? "ran" : "failed",
+                          r.base ? 1 : 0, r.baseKept ? 1 : 0, metaped::list(r.requested).c_str(), metaped::list(r.removed).c_str(),
+                          metaped::list(r.returned).c_str(), metaped::list(r.leftOn).c_str(), r.why.c_str());
+                if (metaped::read(game::me(), &cats, &why)) util::log("lab: mped now %zu components: %s", cats.size(), metaped::list(cats).c_str());
+            }
         } else if (cmd == "vmod") {
             // vmod [add ITEM | remove ITEM]: does your vehicle have a mod component, what sits in each slot (read through
             // the game's own functions AND through the native), and with add / remove: the fit / remove natives called the way VISE
@@ -1063,6 +1106,40 @@ void run(const std::vector<std::string>& lines) {
             bookmarks::rememberSpot();
             game::teleport(e, game::vec(float(atof(arg(1).c_str())), float(atof(arg(2).c_str())), float(atof(arg(3).c_str()))));
             if (!arg(4).empty()) ENTITY::SET_ENTITY_HEADING(e, float(atof(arg(4).c_str())));  // radians
+        } else if (cmd == "vpresets" || cmd == "vpreset" || cmd == "vitems") {
+            // vpresets [T]: the presets of the car's kit; vpreset HASH [T]: apply one; vitems [T]: its kit and parts.
+            // T: myveh (default when driving) or $veh (the last vcreate)
+            const bool one = cmd == "vpreset";
+            Entity t = entityArg(arg(one ? 2 : 1).empty() ? std::string(game::vehicle().valid() ? "myveh" : "$veh") : arg(one ? 2 : 1));
+            if (!game::exists(t)) { util::log("lab: %s: no vehicle (sit in one, or vcreate first)", cmd.c_str()); continue; }
+            std::string list;
+            if (cmd == "vitems") {
+                for (uint32_t it : vpresets::items(t)) list += util::fmt(" %08X", it);
+                util::log("lab: vitems %016llX kit %08X:%s", (unsigned long long)game::modelOf(t), vpresets::kitOf(t), list.empty() ? " (none read)" : list.c_str());
+            } else if (!one) {
+                for (uint32_t h : vpresets::possible(t)) list += util::fmt(" %08X", h);
+                util::log("lab: vpresets %016llX kit %08X:%s", (unsigned long long)game::modelOf(t), vpresets::kitOf(t), list.empty() ? " (none)" : list.c_str());
+            } else {
+                const uint32_t h = uint32_t(parseU64(arg(1)));
+                util::log("lab: vpreset %08X -> %s, kit now %08X", h, vpresets::apply(t, h) ? "applied" : "nothing to apply", vpresets::kitOf(t));
+            }
+        } else if (cmd == "tpg") {
+            // tpg X Y [Z]: the menu's landing (teleport.cpp): the ground under X Y, or with Z that exact spot
+            teleport::Request r;
+            r.to = game::vec(float(atof(arg(1).c_str())), float(atof(arg(2).c_str())), float(atof(arg(3).c_str())));
+            r.mode = arg(3).empty() ? teleport::Mode::Ground : teleport::Mode::Exact;
+            r.label = "lab tpg";
+            const teleport::Result res = teleport::land(r);
+            util::log("lab: tpg %s, ground %.1f, put at %.1f%s, %d ms", res.ok ? "landed" : "NO GROUND", res.ground, res.z,
+                      res.water ? " (water)" : "", res.ms);
+        } else if (cmd == "loc") {
+            // loc ID|NAME: a Locations teleport (L1848, or the exact name with spaces)
+            std::string q = line.substr(line.find(' ') == std::string::npos ? line.size() : line.find(' ') + 1);
+            if (!locations::teleportTo(q)) util::log("lab: loc: no place \"%s\" (or a teleport is running)", q.c_str());
+        } else if (cmd == "tpcheck") {
+            // tpcheck [CATEGORY|ID] [FIRST] [COUNT]: every place of a category ("nature", "" = "all"), one by one
+            const std::string c = arg(1) == "all" ? std::string() : arg(1);
+            util::log("lab: %s", locations::check(c, int(parseU64(arg(2))), arg(3).empty() ? 100000 : int(parseU64(arg(3)))).c_str());
         } else if (cmd == "goto") {
             // goto E DIST SPEED: run straight ahead
             Entity e = entityArg(arg(1));

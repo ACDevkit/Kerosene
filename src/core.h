@@ -108,6 +108,7 @@ struct Model {
     std::string category;
     uint64_t key = 0;
     int8_t state = 0;  // 0 unchecked, 1 the game accepts it, -1 rejected
+    std::string setup;  // vehicles: 4th column, the version to apply (vpresets::encode: preset=, items=, kind=)
 };
 struct Category {
     std::string name;
