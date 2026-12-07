@@ -10,6 +10,7 @@ namespace {
 State S;
 double g_nextSlow = 0;
 int g_savedMaxWanted = -1;
+constexpr uint64_t kSetFocusMeter = 0x74C5D2DAF356C98Eull;
 
 void heal() {
     Ped p = game::me();
@@ -236,12 +237,14 @@ int buildMenu() {
               [] { if (std::fabs(S.runSpeed - 1.f) <= 0.001f) PED::SET_PED_MOVE_RATE_OVERRIDE(game::me(), 1.0f); })
         .toggle("No Ragdoll", &S.noRagdoll, "You don't fall over when hit.", changed(&State::noRagdoll))
         .toggle("Unlimited Stamina", &S.stamina, "Sprint forever.")
-        .action("Bring Other Protagonist", "Moves the other story character in front of you.", [] {
-            Ped o = PLAYER::VI_GET_SECONDARY_PLAYER_PED();
-            if (!game::exists(o)) return util::notify("The other character is not available");
-            game::teleport(o, game::offset(game::me(), 0, 2.5f, 0));
-            util::notify("Brought the other character");
-        });
+        .toggle("Unlimited Focus", &S.unlimitedFocus, "Keeps the current character's Focus meter full.");
+    if (game::nativeOk(kSetFocusMeter)) ui::get(id).exp(); else ui::get(id).na();
+    ui::get(id).action("Bring Other Protagonist", "Moves the other story character in front of you.", [] {
+        Ped o = PLAYER::VI_GET_SECONDARY_PLAYER_PED();
+        if (!game::exists(o)) return util::notify("The other character is not available");
+        game::teleport(o, game::offset(game::me(), 0, 2.5f, 0));
+        util::notify("Brought the other character");
+    });
     return id;
 }
 
@@ -250,6 +253,8 @@ void tick(double now) {
     if (!p.valid()) return;
     S.runSpeed = std::max(1.0f, std::min(1.5f, S.runSpeed));  // older settings allowed up to 3.0
     if (std::fabs(S.runSpeed - 1.f) > 0.001f) runBoost(p, S.runSpeed);
+    // worldsmith by worldsmithh uses ability slot 0 and a full meter (1.0) on each tick.
+    if (S.unlimitedFocus) PLAYER::_0x74C5D2DAF356C98E(p, 0, 1.f);
     if (S.neverWanted) {
         PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
         PLAYER::_SET_DISABLE_PLAYER_WANTED_LEVEL(p, TRUE);
