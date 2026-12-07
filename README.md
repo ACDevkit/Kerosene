@@ -77,6 +77,12 @@ ViceHook loaded twice) made every action happen twice before 0.9.1: two cars per
 
 Every feature, with its status, is in [docs/FEATURES.md](docs/FEATURES.md).
 
+## Translation
+
+Kerosene keeps English as the fallback locale and currently ships English (US) and Simplified Chinese.
+To add or update a translation, follow [docs/TRANSLATING.md](docs/TRANSLATING.md). Translation changes should
+keep game-facing identifiers such as model names, hashes and location IDs unchanged.
+
 ## Controls
 
 | | Keyboard | Pad (Xbox / PlayStation) |
