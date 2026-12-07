@@ -139,7 +139,7 @@ void rebuildList(ui::Menu& m) {
     std::string q = util::lower(g_search);
     switch (g_kind) {
     case SUB:
-        m.title = g_sub;
+        m.title = i18n::name("category", g_sub, g_sub);
         for (size_t i = 0; i < g_locs.size(); ++i) if (g_locs[i].region == g_region && g_locs[i].sub == g_sub) idx.push_back(int(i));
         break;
     case CAT:
@@ -147,11 +147,11 @@ void rebuildList(ui::Menu& m) {
         for (size_t i = 0; i < g_locs.size(); ++i) if (g_locs[i].cat == g_cat) idx.push_back(int(i));
         break;
     case INTERIORS:
-        m.title = "Interiors";
+        m.title = i18n::tr("Interiors");
         for (size_t i = 0; i < g_locs.size(); ++i) if (hasFlag(g_locs[i], "enterable")) idx.push_back(int(i));
         break;
     case SEARCH:
-        m.title = "Search Locations";
+        m.title = i18n::tr("Search Locations");
         m.action("Search...", "Type part of a name, street or area, e.g. \"ocean beach\" or \"gas\".", [] { searchPrompt(); })
             .val([] { return g_search.empty() ? std::string("(type)") : "\"" + g_search + "\""; });
         if (q.empty()) return;
@@ -159,7 +159,7 @@ void rebuildList(ui::Menu& m) {
         if (idx.empty()) { m.info("No matches", "Nothing in locations.txt matches that."); return; }
         break;
     case NEAREST: {
-        m.title = "Nearest to You";
+        m.title = i18n::tr("Nearest to You");
         const Vector3 me = game::coords(game::mover());
         std::vector<std::pair<float, int>> d;
         d.reserve(g_locs.size());
@@ -173,13 +173,14 @@ void rebuildList(ui::Menu& m) {
         return;
     }
     case RECENT:
-        m.title = "Recent";
+        m.title = i18n::tr("Recent");
         if (g_recent.empty()) { m.info("Nothing yet", "Places you teleport to this session show up here."); return; }
-        for (int i : g_recent) addRow(m, i, g_locs[size_t(i)].sub);
+        for (int i : g_recent) addRow(m, i, i18n::name("category", g_locs[size_t(i)].sub, g_locs[size_t(i)].sub));
         return;
     }
     std::sort(idx.begin(), idx.end(), [](int a, int b) { return util::lower(g_locs[size_t(a)].name) < util::lower(g_locs[size_t(b)].name); });
-    for (int i : idx) addRow(m, i, g_kind == SUB ? std::string() : g_locs[size_t(i)].sub);
+    for (int i : idx)
+        addRow(m, i, g_kind == SUB ? std::string() : i18n::name("category", g_locs[size_t(i)].sub, g_locs[size_t(i)].sub));
 }
 
 int countIf(const std::function<bool(const Loc&)>& f) {
@@ -306,17 +307,17 @@ int buildMenu() {
         for (const std::string& r : g_regions) {
             const std::string reg = r;
             const int n = countIf([&](const Loc& l) { return l.region == reg; });
-            m.link(r, g_subMenu, util::fmt("%d places, by district or town.", n), [reg] { g_region = reg; });
+            m.link(i18n::name("category", r, r), g_subMenu, util::fmt("%d places, by district or town.", n), [reg] { g_region = reg; });
             m.val([n] { return std::to_string(n); });
         }
     };
     ui::get(g_subMenu).rebuild = [](ui::Menu& m) {
-        m.title = g_region;
+        m.title = i18n::name("category", g_region, g_region);
         for (const std::string& s : g_subs[g_region]) {
             const std::string sub = s;
             const std::string reg = g_region;
             const int n = countIf([&](const Loc& l) { return l.region == reg && l.sub == sub; });
-            m.link(s, g_list, util::fmt("%d places in %s.", n, s.c_str()), [sub] { g_sub = sub; g_kind = SUB; });
+            m.link(i18n::name("category", s, s), g_list, util::fmt("%d places in %s.", n, i18n::name("category", s, s).c_str()), [sub] { g_sub = sub; g_kind = SUB; });
             m.val([n] { return std::to_string(n); });
         }
     };

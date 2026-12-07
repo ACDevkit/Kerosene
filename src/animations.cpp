@@ -74,10 +74,10 @@ void addItems(ui::Menu& m, int group, const std::string& filter) {
             util::lower(kGroups[a.group]).find(f) == std::string::npos)
             continue;
         const uint32_t h = a.hash;
-        const std::string name = i18n::name("animation", a.name, a.name);
+        const std::string name = i18n::nameHash("animation", a.hash, a.name);
         const std::string group = i18n::name("category", kGroups[a.group], kGroups[a.group]);
         m.action(name, util::fmt("%s. Scenario 0x%08X.", group.c_str(), h), [h, name] { play(h, name); })
-            .val([h] { return std::string(h == g_last ? "Playing" : ""); });
+            .val([h] { return h == g_last ? i18n::tr("Playing") : std::string(); });
     }
 }
 
@@ -106,8 +106,9 @@ int buildMenu() {
         m.action("Random Animation", "Something different every time (people animations only).", [] {
             int tries = 0, i;
             do { i = rand() % kCount; } while (std::string(kGroups[kAnims[i].group]) == "Animals" && ++tries < 50);
-            play(kAnims[i].hash, kAnims[i].name);
-            util::notify("%s", kAnims[i].name);
+            const std::string name = i18n::nameHash("animation", kAnims[i].hash, kAnims[i].name);
+            play(kAnims[i].hash, name);
+            util::notify("%s", name.c_str());
         });
         m.link("Search All Animations", g_searchMenu, "Find an animation by name: dance, smoke, sit, lean, phone, workout...");
         for (int g = 0; g < kGroupCount; ++g) {

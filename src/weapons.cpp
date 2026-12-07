@@ -765,12 +765,13 @@ int buildMenu() {
     ui::get(g_catMenu).rebuild = [](ui::Menu& m) {
         validate();
         if (g_cat < 0 || g_cat >= int(g_catNames.size())) return;
-        m.title = i18n::name("category", g_catNames[size_t(g_cat)], g_catNames[size_t(g_cat)]);
-        const std::string cat = m.title;
+        const int catIndex = g_cat;
+        const std::string cat = g_catNames[size_t(catIndex)];
+        m.title = i18n::name("category", cat, cat);
         for (const Weapon& w : g_all) {
             if (groupName(w.group) != cat) continue;
             const uint32_t h = w.hash;
-            const std::string nm = i18n::name("weapon", w.name, w.name);
+            const std::string nm = i18n::nameHash("weapon", h, w.name);
             m.action(nm, util::fmt("Put the %s (0x%08X) in your hands, with full ammo. If that kind is full (2 long guns, 2 handguns, 1 melee), it replaces one of them; nothing is dropped.", nm.c_str(), h), [h, nm] {
                 jobs::post(("Giving " + nm).c_str(), [h, nm] {
                     if (give(game::me(), h, true)) { g_bodyAt = -1; util::notify("%s", nm.c_str()); }

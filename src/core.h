@@ -102,6 +102,7 @@ const std::string& language();
 std::vector<std::string> languages();
 std::string tr(std::string_view source);
 std::string name(const char* domain, std::string_view id, std::string_view fallback);
+std::string nameHash(const char* domain, uint32_t id, std::string_view fallback);
 }  // namespace i18n
 
 // ============================================================================================

@@ -31,7 +31,7 @@ const Character kCharacters[] = {
     {0xD22B5422u, nullptr}, {0x032E1164u, nullptr}, {0x187E483Au, nullptr}, {0x275465E6u, nullptr},
     {0x507456D5u, nullptr}, {0x72516FA9u, nullptr},
 };
-std::string charName(const Character& c) { return c.name ? std::string(c.name) : util::fmt("Character 0x%08X", c.hash); }
+std::string charName(const Character& c) { return c.name ? i18n::name("category", c.name, c.name) : util::fmt("Character 0x%08X", c.hash); }
 
 bool shown(const models::Model& m) { return m.state >= 0 || g_showRejected; }
 

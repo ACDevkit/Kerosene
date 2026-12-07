@@ -270,8 +270,8 @@ int buildMenu() {
             .info("Ped Models", "Accepted by the game / checked / listed.", [] {
                 return util::fmt("%d / %d / %zu", models::accepted(models::PEDS), models::checked(models::PEDS), models::list(models::PEDS).size());
             })
-            .info("Camera Rotation Units", "Learned in game from the gameplay camera.", [] { return std::string(game::rotIsDegrees() ? "degrees" : "radians"); })
-            .info("Background Job", "", [] { return jobs::busy() ? std::string(jobs::current()) : std::string("idle"); })
+            .info("Camera Rotation Units", "Learned in game from the gameplay camera.", [] { return i18n::tr(game::rotIsDegrees() ? "degrees" : "radians"); })
+            .info("Background Job", "", [] { return jobs::busy() ? std::string(jobs::current()) : i18n::tr("idle"); })
             .info("Weapon Carry Classes", "Loadouts sort weapons into long guns, handguns and melee by the class the game itself reads "
                   "(game build 1.0.2.1). Without it they go by weapon group.", [] {
                 std::string why;
@@ -280,7 +280,7 @@ int buildMenu() {
         for (const NativeCheck& c : kChecks) {
             bool ok = c.id == 0 || game::nativeOk(c.id);
             m.info(util::fmt("%s: %s", c.feature, c.name), ok ? "Bound in this game build." : "NOT found in this game build: the feature can't work.",
-                   [ok] { return std::string(ok ? "bound" : "MISSING"); });
+                   [ok] { return i18n::tr(ok ? "bound" : "MISSING"); });
             if (!ok) m.na();
         }
     };

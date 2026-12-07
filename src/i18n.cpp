@@ -87,4 +87,10 @@ std::string name(const char* domain, std::string_view id, std::string_view fallb
     key.append(id.data(), id.size());
     return lookup(key, fallback);
 }
+
+std::string nameHash(const char* domain, uint32_t id, std::string_view fallback) {
+    char b[16];
+    snprintf(b, sizeof(b), "0X%08X", id);
+    return name(domain, b, fallback);
+}
 }  // namespace i18n
