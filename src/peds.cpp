@@ -10,6 +10,9 @@
 // Clothing, hair and cosmetics for Jason and Lucia are the Wardrobe (wardrobe.cpp). Numbered outfit
 // variants of any other ped (a_m_..._00 -> _01) are outfitVariant(), used by the NPC Inspector.
 #include "kerosene.h"
+#include <array>
+#include <charconv>
+#include <optional>
 
 namespace peds {
 namespace {
@@ -19,6 +22,8 @@ bool g_showRejected = false, g_spawnHere = false, g_despawnPrev = false;
 std::vector<Ped> g_spawned;
 Ped g_last;
 std::string g_lastName;
+struct SavedNpc { uint64_t model = 0; uint32_t outfit = 0; };
+std::array<SavedNpc, 20> g_savedNpcs;
 
 struct Character { uint32_t hash; const char* name; };
 // joaat hashes the shipped scripts pass to the persistent-character natives (ScriptHook VI's
@@ -48,9 +53,9 @@ void pruneSpawned() {
 }
 
 // A ped of this model, on the ground in front of you, kept as a mission entity so it doesn't stream out.
-void spawnBeside(uint64_t key, const std::string& label) {
-    const bool dropPrev = g_despawnPrev;
-    jobs::post(("Spawning " + label).c_str(), [key, label, dropPrev] {
+void spawnBeside(uint64_t key, const std::string& label, std::optional<uint32_t> savedOutfit = std::nullopt) {
+    const bool dropPrev = !savedOutfit && g_despawnPrev;
+    jobs::post(("Spawning " + label).c_str(), [key, label, dropPrev, savedOutfit] {
         const bool loaded = game::loadModel(key, 6000);
         util::log("ped spawn \"%s\": key 0x%016llX loaded %d ped %d", label.c_str(), (unsigned long long)key, loaded, game::modelIsPed(key));
         if (!game::modelIsPed(key)) {
@@ -76,6 +81,10 @@ void spawnBeside(uint64_t key, const std::string& label) {
         if (!ok || !game::exists(p)) return util::notify("Couldn't spawn %s (ViceHook.log)", label.c_str());
         ENTITY::SET_ENTITY_AS_MISSION_ENTITY(p, TRUE, TRUE);
         ENTITY::SET_ENTITY_HEADING(p, heading);
+        if (savedOutfit) {
+            TASK::TASK_STAND_STILL(p, -1);
+            PED::SET_PED_KEEP_TASK(p, TRUE);
+        }
         if (dropPrev && game::exists(old) && old != p && old != game::me() && !bodyguards::isBodyguard(old)) {
             game::deleteEntity(old);
             g_spawned.erase(std::remove(g_spawned.begin(), g_spawned.end(), old), g_spawned.end());
@@ -84,6 +93,8 @@ void spawnBeside(uint64_t key, const std::string& label) {
         g_spawned.push_back(p);
         g_last = p;
         g_lastName = label;
+        if (savedOutfit && *savedOutfit && !game::applyPedOutfit(p, *savedOutfit))
+            return util::notify("Spawned %s, but the saved outfit couldn't be applied (ViceHook.log)", label.c_str());
         util::notify("Spawned %s", label.c_str());
     });
 }
@@ -91,6 +102,87 @@ void spawnBeside(uint64_t key, const std::string& label) {
 void deleteSpawned(Ped p) {
     if (!game::exists(p) || p == game::me() || bodyguards::isBodyguard(p)) return;
     game::deleteEntity(p);
+}
+
+Ped nearestNpc(bool forControl) {
+    constexpr float radius = 10.f;
+    const Ped original = game::basePed();
+    for (const Ped& p : game::nearbyPeds(radius, 512)) {
+        if (p == original || bodyguards::isBodyguard(p) || PED::IS_PED_DEAD_OR_DYING(p, TRUE) || !PED::IS_PED_HUMAN(p)) continue;
+        if (forControl) {
+            const Entity character = PERSCHAR::_GET_PERSCHAR_INDEX_FROM_PED_INDEX(p);
+            if (character.valid() && PERSCHAR::VI_GET_PERSCHAR_CHARACTER_HASH(character)) continue;
+        }
+        return p;
+    }
+    return Ped{};
+}
+
+void playNearestNpc() {
+    jobs::post("Switching to the nearest NPC", [] {
+        if (const char* blocked = game::npcSwitchBlocked()) return util::notify("%s", blocked);
+        const Ped npc = nearestNpc(true);
+        if (!npc.valid()) return util::notify("No eligible NPC within 10 m");
+        const std::string name = models::prettyName(nameOf(game::modelOf(npc)));
+        if (!game::playAsNpc(npc)) return util::notify("Couldn't switch to %s", name.c_str());
+        util::notify("Playing as %s. Use Restore Original Character to return.", name.c_str());
+    });
+}
+
+std::string savedNpcKey(size_t slot) { return "person" + std::to_string(slot + 1); }
+
+void loadSavedNpcs() {
+    util::Ini ini;
+    ini.load(util::dataDir() + L"saved_npcs.ini");
+    for (size_t i = 0; i < g_savedNpcs.size(); ++i) {
+        const auto parts = util::split(ini.get(savedNpcKey(i)), ',');
+        g_savedNpcs[i] = {};
+        if (parts.size() != 2) continue;
+        SavedNpc npc;
+        const std::string model = util::trim(parts[0]), outfit = util::trim(parts[1]);
+        const char* modelEnd = model.data() + model.size();
+        const char* outfitEnd = outfit.data() + outfit.size();
+        const auto m = std::from_chars(model.data(), modelEnd, npc.model, 16);
+        const auto o = std::from_chars(outfit.data(), outfitEnd, npc.outfit, 16);
+        if (m.ec == std::errc{} && m.ptr == modelEnd && o.ec == std::errc{} && o.ptr == outfitEnd)
+            g_savedNpcs[i] = npc;
+    }
+}
+
+void saveNearestNpc(size_t slot) {
+    const Ped p = nearestNpc(false);
+    if (!p.valid()) return util::notify("No eligible NPC within 10 m to save");
+    const SavedNpc npc{game::modelOf(p), game::equippedPedOutfit(p)};
+    if (!npc.model) return util::notify("Couldn't read the nearest NPC's model");
+
+    const std::wstring path = util::dataDir() + L"saved_npcs.ini";
+    util::Ini ini;
+    ini.load(path);
+    ini.set(savedNpcKey(slot), util::fmt("%016llX,%08X", (unsigned long long)npc.model, npc.outfit));
+    if (!ini.save(path, "# Kerosene saved NPCs: model key, outfit hash (hex)\n"))
+        return util::notify("Couldn't write saved_npcs.ini");
+    g_savedNpcs[slot] = npc;
+    util::notify("Saved %s in slot %zu", models::prettyName(nameOf(npc.model)).c_str(), slot + 1);
+}
+
+int buildSavedNpcs() {
+    loadSavedNpcs();
+    const int id = ui::create("Saved NPCs");
+    auto& menu = ui::get(id);
+    for (size_t i = 0; i < g_savedNpcs.size(); ++i) {
+        menu.action(util::fmt("Slot %zu", i + 1),
+                    "Select to spawn this NPC 3 m ahead. Selecting an empty slot or pressing Right saves the nearest NPC within 10 m.", [i] {
+                        const SavedNpc npc = g_savedNpcs[i];
+                        if (!npc.model) return saveNearestNpc(i);
+                        spawnBeside(npc.model, models::prettyName(nameOf(npc.model)), npc.outfit);
+                    })
+            .right([i] { saveNearestNpc(i); })
+            .val([i] {
+                const uint64_t model = g_savedNpcs[i].model;
+                return model ? models::prettyName(nameOf(model)) : std::string("Empty");
+            });
+    }
+    return id;
 }
 
 // Story character: spawn (or find) the persistent character, return its ped.
@@ -193,17 +285,23 @@ int buildMenu() {
     g_catMenu = ui::create("Category", "ped_category");
     g_searchMenu = ui::create("Search Peds", "ped_search");
     g_charMenu = ui::create("Story Characters", "story_characters");
+    const int savedNpcs = buildSavedNpcs();
 
     ui::get(id)
         .link("Ped Spawner", g_spawnMenu, "Spawn any ped in front of you: every category in the list, from story characters to animals.")
         .link("Model Changer", changer, "Become any ped the game accepts: story characters, police, gangs, animals and more.")
         .link("Story Characters", g_charMenu, "Jason, Lucia and the other persistent story characters.")
+        .action("Play as Nearest NPC", "Take control of a nearby NPC within 10 m. Use Restore Original Character to switch back.", playNearestNpc)
         .action("Restore Original Character", "Back to your own story character, where you're standing now.", [] {
             jobs::post("Restoring your character", [] {
                 if (!game::transformed()) return util::notify("You're already your own character");
+                if (game::playingAsNpc()) {
+                    if (const char* blocked = game::npcSwitchBlocked()) return util::notify("%s", blocked);
+                }
                 util::notify(game::restoreOriginal() ? "You're yourself again" : "Couldn't switch back (ViceHook.log)");
             });
         })
+        .link("Saved NPCs", savedNpcs, "Save nearby NPCs and respawn them with their outfits. 20 persistent slots.")
         .info("Current Model", "The model you're playing as.", [] { return nameOf(game::modelOf(game::me())); });
 
     auto fillCategories = [](ui::Menu& m, bool spawn) {

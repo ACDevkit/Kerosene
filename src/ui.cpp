@@ -366,6 +366,7 @@ Menu& Menu::info(std::string l, std::string d, std::function<std::string()> v) {
 Menu& Menu::exp() { if (!items.empty()) items.back().badge = Badge::Exp; return *this; }
 Menu& Menu::na() { if (!items.empty()) items.back().badge = Badge::NA; return *this; }
 Menu& Menu::val(std::function<std::string()> v) { if (!items.empty()) items.back().value = std::move(v); return *this; }
+Menu& Menu::right(std::function<void()> fn) { if (!items.empty()) items.back().onRight = std::move(fn); return *this; }
 
 static void runRebuild(int id) {
     Menu& m = get(id);
@@ -976,6 +977,10 @@ void navigate() {
         }
         clampScroll(f, n);
         Item& it = items[size_t(f.sel)];
+        if (it.onRight && g_btn[B_RIGHT].pressed && !g_btn[B_SELECT].pressed) {
+            if (gateExperimental(it)) it.onRight();
+            return;
+        }
         if (it.adjustable()) {
             if (g_btn[B_LEFT].fired) adjust(it, -1);
             if (g_btn[B_RIGHT].fired) adjust(it, +1);
@@ -983,7 +988,7 @@ void navigate() {
             // Long lists: Left / Right jump a page.
             int page = th::MaxVisible - 1;
             if (g_btn[B_LEFT].fired) { f.sel = std::max(0, f.sel - page); g_snap = true; }
-            if (g_btn[B_RIGHT].fired) { f.sel = std::min(n - 1, f.sel + page); g_snap = true; }
+            if (!it.onRight && g_btn[B_RIGHT].fired) { f.sel = std::min(n - 1, f.sel + page); g_snap = true; }
             clampScroll(f, n);
         }
         if (g_btn[B_SELECT].pressed) { activate(items[size_t(f.sel)]); return; }  // may push / pop
@@ -1311,7 +1316,8 @@ void drawMenu() {
     // 6. Footer
     if (settings.showHints) {
         bool adj = cur && cur->adjustable();
-        bool page = !adj && n > th::MaxVisible;
+        bool alternate = cur && bool(cur->onRight);
+        bool page = !adj && !alternate && n > th::MaxVisible;
         float fh = th::FooterRowH;
         rect(x, y, w, fh * 2.f + PY(4), th::FooterBg);
         if (g_look.footer >= 0) drawImage(g_look.footer, x, y, w, fh * 2.f + PY(4), g_alpha);
@@ -1319,13 +1325,15 @@ void drawMenu() {
         float r1 = y + PY(2) + fh * 0.5f, r2 = r1 + fh;
         if (!g_usingPad) {
             footerCell("Up/Down: Navigate", x, w * 0.5f, r1, true);
-            footerCell(page ? "Left/Right: Page" : "Left/Right: Adjust", x + w * 0.5f, w * 0.5f, r1, adj || page);
+            const char* hint = alternate ? "Right: Action" : page ? "Left/Right: Page" : "Left/Right: Adjust";
+            footerCell(hint, x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
             footerCell("Enter: Select", x, w / 3.f, r2, true);
             footerCell("Backspace: Back", x + w / 3.f, w / 3.f, r2, true);
             footerCell((keyName(hotkey(Hotkey::Menu)) + ": Close").c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
         } else {
             footerCell("D-Pad: Navigate", x, w * 0.5f, r1, true);
-            footerCell(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust", x + w * 0.5f, w * 0.5f, r1, adj || page);
+            const char* hint = alternate ? "D-Pad Right: Action" : page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust";
+            footerCell(hint, x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
             footerCell("A: Select", x, w / 3.f, r2, true);
             footerCell("B: Back", x + w / 3.f, w / 3.f, r2, true);
             footerCell("RB+Left: Close", x + w * 2.f / 3.f, w / 3.f, r2, true);

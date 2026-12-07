@@ -72,6 +72,9 @@ bool modelValid(uint64_t key);
 bool loadModel(uint64_t key, int timeoutMs);  // waits: worker fiber only
 void releaseModel(uint64_t key);
 bool setPlayerModel(uint64_t key);            // waits: worker fiber only (creates the ped, takes control)
+bool playAsNpc(const Ped& ped);               // waits: transfers control to an existing NPC
+bool playingAsNpc();
+const char* npcSwitchBlocked();               // nullptr when the player can switch
 bool restoreOriginal();                       // waits: back to your story character
 // Despawn and spawn a story character again so the ped is built from the wardrobe.
 // If you are that character, control, position and seat come back to the new ped.
@@ -86,6 +89,8 @@ bool deleteEntity(Entity& e);                 // mission entity + DELETE_*; true
 bool spawnedByKerosene(const Entity& e);      // made by createPed / createVehicle this session (World's Clear Area clears these)
 bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // worker fiber only (waits)
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out);          // worker fiber only (waits)
+uint32_t equippedPedOutfit(const Ped& ped);
+bool applyPedOutfit(const Ped& ped, uint32_t outfit);                        // worker fiber only (waits)
 bool groundZ(Vector3 at, float* z);
 Entity aimedEntity();                          // what the player is free-aiming at
 void trackAim(double now);                     // every frame: remembers the last live ped you aimed at
@@ -263,5 +268,7 @@ bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, std::string
 bool ped(uint64_t key, Vector3 pos, float heading, Ped* out, std::string* why);
 bool giveItem(const Ped& p, uint32_t item, int count, std::string* why);
 bool giveItemRaw(const Ped& p, uint32_t item, uint64_t c3, uint64_t c4, uint64_t c5, std::string* why);              // waits: worker fiber only
+bool applyOutfit(const Ped& ped, uint32_t outfit, std::string* why);  // waits: worker fiber only
+void reapOutfit();                                                  // worker fiber, between jobs
 int slot();
 }

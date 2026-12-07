@@ -99,17 +99,22 @@ void releaseModel(uint64_t k) {
 constexpr uint64_t kChangePlayerPed = 0x0AB768C90340657Cull;
 static Ped g_original;
 static uint32_t g_originalChar = 0;  // its persistent-character hash, to get it back if the game drops it
+static bool g_borrowedNpc = false;   // an existing ped that must be left in the world when control moves again
 
 static void saveOriginal() {
     util::Ini ini;
     ini.load(util::dataDir() + L"state.ini");
     ini.set("original_ped", g_original.valid() ? util::fmt("%016llX:%016llX", (unsigned long long)g_original.a, (unsigned long long)g_original.b) : "");
     ini.set("original_char", g_original.valid() ? util::fmt("%08X", g_originalChar) : "");
+    ini.seti("original_borrowed", g_borrowedNpc ? 1 : 0);
+    ini.set("original_session", g_original.valid() ? util::gameSessionId() : "");
     ini.save(util::dataDir() + L"state.ini", "# Kerosene runtime state (used to recover after a hot reload)\n");
 }
 static void loadOriginal() {
     static bool done = false;
     if (done) return;
+    const Ped current = me();
+    if (!current.valid()) return;
     done = true;
     util::Ini ini;
     ini.load(util::dataDir() + L"state.ini");
@@ -118,9 +123,36 @@ static void loadOriginal() {
         Ped p;
         p.a = strtoull(v.substr(0, 16).c_str(), nullptr, 16);
         p.b = strtoull(v.substr(17).c_str(), nullptr, 16);
-        if (exists(p) && p != me()) g_original = p;
-        g_originalChar = uint32_t(strtoul(ini.get("original_char").c_str(), nullptr, 16));
+        const std::string session = ini.get("original_session");
+        if (!session.empty() && session != util::gameSessionId()) return;
+        const uint32_t character = uint32_t(strtoul(ini.get("original_char").c_str(), nullptr, 16));
+        const bool borrowed = ini.geti("original_borrowed", 0) != 0;
+        if (p.valid() && p != current && (exists(p) || (!session.empty() && borrowed && character))) {
+            g_original = p;
+            g_originalChar = character;
+            g_borrowedNpc = borrowed;
+        }
     }
+}
+static void clearOriginal() {
+    g_original = Ped{};
+    g_originalChar = 0;
+    g_borrowedNpc = false;
+    saveOriginal();
+}
+static bool rememberOriginal(const Ped& p) {
+    if (g_original.valid() && (exists(g_original) || g_originalChar)) return false;
+    g_original = p;
+    Entity pc = PERSCHAR::_GET_PERSCHAR_INDEX_FROM_PED_INDEX(p);
+    g_originalChar = pc.valid() ? uint32_t(PERSCHAR::VI_GET_PERSCHAR_CHARACTER_HASH(pc)) : 0;
+    if (!g_originalChar) {
+        for (uint32_t hash : {0x072B3FF4u, 0xD058819Fu}) {
+            pc = PERSCHAR::_CREATE_PERSISTENT_CHARACTER(hash);
+            if (pc.valid() && PERSCHAR::_GET_PERSCHAR_PED_INDEX(pc) == p) { g_originalChar = hash; break; }
+        }
+    }
+    saveOriginal();
+    return true;
 }
 static void hide(const Ped& p, bool h) {
     ENTITY::SET_ENTITY_VISIBLE(p, h ? FALSE : TRUE);
@@ -131,8 +163,8 @@ static void hide(const Ped& p, bool h) {
 static void show(const Entity& e) {
     if (e.valid()) ENTITY::SET_ENTITY_VISIBLE(e, TRUE);
 }
-static bool takeControl(const Ped& p) {
-    vh::invoke<uint64_t>(kChangePlayerPed, player(), p, TRUE, FALSE, FALSE);
+static bool takeControl(const Ped& p, BOOL firstFlag = TRUE) {
+    vh::invoke<uint64_t>(kChangePlayerPed, player(), p, firstFlag, FALSE, FALSE);
     for (int i = 0; i < 30; ++i) {
         if (me() == p) return true;
         WAIT(50);
@@ -287,6 +319,47 @@ Ped basePed() {
     return me();
 }
 
+bool playingAsNpc() {
+    return transformed() && g_borrowedNpc;
+}
+
+const char* npcSwitchBlocked() {
+    if (!exists(me())) return "No player character is available";
+    if (STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || MISC::_0xDDDB538E4C474272())
+        return "Wait for the character switch to finish";
+    if (AUDIO::_0x5729033625EDA6F2() || CAM::IS_SCREEN_FADED_OUT())
+        return "Wait for the cutscene or loading screen to finish";
+    for (int slot : {1, 2, 3})
+        if (ENTITY::_0xA62271C0366ECBA9(slot)) return "Finish the mission before switching characters";
+    if (vehicle().valid()) return "Get out of the vehicle before switching characters";
+    return nullptr;
+}
+
+bool playAsNpc(const Ped& p) {
+    Changing busy;
+    loadOriginal();
+    const Ped cur = me();
+    if (!exists(cur) || !isPed(p) || p == cur || p == g_original || PED::IS_PED_DEAD_OR_DYING(p, TRUE)) return false;
+    const Vector3 pos = offset(cur, 1.5f, 0.f, 0.f);
+    const bool first = rememberOriginal(cur);
+    // This is a live actor with its own outfit and equipment. Use the existing-ped switch flags.
+    if (!takeControl(p, FALSE)) {
+        if (first) clearOriginal();
+        return false;
+    }
+    if (cur == g_original) hide(cur, true);
+    else if (!g_borrowedNpc) {
+        Ped copy = cur;
+        deleteEntity(copy);
+    }
+    g_borrowedNpc = true;
+    saveOriginal();
+    teleport(p, pos);
+    show(p);
+    g_showUntil = util::now() + 2.0;
+    return true;
+}
+
 bool setPlayerModel(uint64_t k) {
     Changing busy;
     loadOriginal();
@@ -295,9 +368,10 @@ bool setPlayerModel(uint64_t k) {
     if (g_original.valid() && exists(g_original) && modelOf(g_original) == k && cur != g_original)
         return restoreOriginal();  // "becoming" your own character is just going back to it
     if (modelOf(cur) == k) return true;
+    if (g_borrowedNpc && vehicle().valid()) return false;
     if (!loadModel(k, 8000)) util::log("model 0x%016llX didn't report loaded; creating anyway", (unsigned long long)k);
 
-    const Vector3 pos = coords(cur);
+    const Vector3 pos = g_borrowedNpc ? offset(cur, 1.5f, 0.f, 0.f) : coords(cur);
     const float h = heading(cur);
     const Vehicle veh = PED::GET_VEHICLE_PED_IS_USING(cur, FALSE);
     const int seat = seatOf(cur, veh);
@@ -314,27 +388,20 @@ bool setPlayerModel(uint64_t k) {
     show(np);
     ENTITY::SET_ENTITY_AS_MISSION_ENTITY(np, TRUE, TRUE);
 
-    const bool first = !g_original.valid() || !exists(g_original);
-    if (first) {
-        g_original = cur;
-        g_originalChar = uint32_t(PERSCHAR::VI_GET_PERSCHAR_CHARACTER_HASH(cur));
-        if (!g_originalChar) {  // that native wants the persistent record; ask Jason's and Lucia's records instead
-            for (uint32_t hsh : {0x072B3FF4u, 0xD058819Fu}) {
-                Entity pc = PERSCHAR::_CREATE_PERSISTENT_CHARACTER(hsh);
-                if (pc.valid() && PERSCHAR::_GET_PERSCHAR_PED_INDEX(pc) == cur) { g_originalChar = hsh; break; }
-            }
-        }
-        saveOriginal();
-    }
+    const bool first = rememberOriginal(cur);
     if (!takeControl(np)) {
         util::log("model change: control didn't move to the new ped");
         deleteEntity(np);
-        if (first) { g_original = Ped{}; saveOriginal(); }
+        if (first) clearOriginal();
         return false;
     }
     // Free the spot first: your story character is hidden (collision off), a previous copy is deleted.
     if (cur == g_original) hide(cur, true);
-    else deleteEntity(cur);
+    else if (!g_borrowedNpc) deleteEntity(cur);
+    if (g_borrowedNpc) {
+        g_borrowedNpc = false;
+        saveOriginal();
+    }
     placeLike(np, pos, h, veh, seat);
     show(np);
     if (hp > 0) ENTITY::SET_ENTITY_HEALTH(np, std::max(hp, ENTITY::GET_ENTITY_MAX_HEALTH(np, FALSE)), Entity{}, FALSE, FALSE);
@@ -349,7 +416,7 @@ bool restoreOriginal() {
     loadOriginal();
     Ped cur = me();
     if (!g_original.valid()) return false;
-    if (cur == g_original) { hide(g_original, false); return true; }
+    if (cur == g_original) { hide(g_original, false); clearOriginal(); return true; }
     if (!exists(g_original)) {  // the game dropped it: get the story character back from its persistent record
         Ped back = storyPed(g_originalChar);
         if (!exists(back)) {
@@ -358,28 +425,23 @@ bool restoreOriginal() {
         }
         g_original = back;
     }
-    const Vector3 pos = coords(cur);
+    const Vector3 pos = g_borrowedNpc ? offset(cur, 1.5f, 0.f, 0.f) : coords(cur);
     const float h = heading(cur);
     const Vehicle veh = PED::GET_VEHICLE_PED_IS_USING(cur, FALSE);
     const int seat = seatOf(cur, veh);
     hide(g_original, false);
     teleport(g_original, pos);
     ENTITY::SET_ENTITY_HEADING(g_original, h);
-    if (!takeControl(g_original)) {
+    if (!takeControl(g_original, g_borrowedNpc ? FALSE : TRUE)) {
         hide(g_original, true);
         return false;
     }
-    if (seat >= -1) {
-        Ped temp = cur;
-        deleteEntity(temp);  // frees the seat
-        placeLike(g_original, pos, h, veh, seat);
-    } else {
+    if (!g_borrowedNpc) {
         deleteEntity(cur);
+        if (seat >= -1) placeLike(g_original, pos, h, veh, seat);
     }
     show(g_original);
-    g_original = Ped{};
-    g_originalChar = 0;
-    saveOriginal();
+    clearOriginal();
     return true;
 }
 
@@ -393,8 +455,7 @@ void transformTick(double now) {
     if (!p.valid()) return;
     if (p == g_original) {  // control came back some other way (a cutscene, the game's own switch)
         hide(g_original, false);
-        g_original = Ped{};
-        saveOriginal();
+        clearOriginal();
         return;
     }
     if (now < g_showUntil && !player::state().invisible && !freecam::ghostOn() && !ENTITY::IS_ENTITY_VISIBLE(p))
@@ -469,6 +530,17 @@ bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out) {
     show(*out);
     remember(*out);
     return true;
+}
+
+uint32_t equippedPedOutfit(const Ped& p) {
+    return uint32_t(MISC::_0xC876053467457493(p));
+}
+
+bool applyPedOutfit(const Ped& p, uint32_t outfit) {
+    std::string why;
+    if (vspawn::applyOutfit(p, outfit, &why)) return true;
+    util::log("ped outfit 0x%08X: %s", outfit, why.c_str());
+    return false;
 }
 
 // ---- ground ---------------------------------------------------------------------------------------

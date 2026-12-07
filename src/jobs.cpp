@@ -39,6 +39,7 @@ void workerMain() {
     }
     started = true;
     for (;;) {
+        vspawn::reapOutfit();
         if (!g_queue.empty()) {
             Job job = std::move(g_queue.front());
             g_queue.erase(g_queue.begin());
