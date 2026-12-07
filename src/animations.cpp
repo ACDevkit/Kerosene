@@ -74,8 +74,9 @@ void addItems(ui::Menu& m, int group, const std::string& filter) {
             util::lower(kGroups[a.group]).find(f) == std::string::npos)
             continue;
         const uint32_t h = a.hash;
-        const std::string name = a.name;
-        m.action(name, util::fmt("%s. Scenario 0x%08X.", kGroups[a.group], h), [h, name] { play(h, name); })
+        const std::string name = i18n::name("animation", a.name, a.name);
+        const std::string group = i18n::name("category", kGroups[a.group], kGroups[a.group]);
+        m.action(name, util::fmt("%s. Scenario 0x%08X.", group.c_str(), h), [h, name] { play(h, name); })
             .val([h] { return std::string(h == g_last ? "Playing" : ""); });
     }
 }
@@ -121,7 +122,7 @@ int buildMenu() {
     };
     ui::get(g_groupMenu).rebuild = [](ui::Menu& m) {
         if (g_group < 0 || g_group >= kGroupCount) return;
-        m.title = kGroups[g_group];
+        m.title = i18n::name("category", kGroups[g_group], kGroups[g_group]);
         m.action("Stop Animation", "End the current animation.", [] { stop(); });
         m.action("Search in " + m.title, "Filter by name.", [] { search(ui::currentMenu()); });
         if (!m.filter.empty()) m.action("Clear Search", "Show the whole group.", [] { ui::get(ui::currentMenu()).filter.clear(); ui::refresh(); });

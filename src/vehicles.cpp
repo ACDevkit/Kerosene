@@ -55,8 +55,10 @@ bool shown(const models::Model& m) { return m.state >= 0 || g_showRejected; }
 
 std::string modelDesc(const models::Model& m) {
     const char* st = m.state > 0 ? "accepted by the game" : m.state < 0 ? "REJECTED by this game build" : "not checked yet";
-    return util::fmt("%s  |  model \"%s\", key 0x%016llX, %s.", m.category.c_str(), m.name.c_str(),
-                     (unsigned long long)m.key, st);
+    const std::string category = i18n::name("category", m.category, m.category);
+    const std::string status = i18n::tr(st);
+    return util::fmt("%s  |  model \"%s\", key 0x%016llX, %s.", category.c_str(), m.name.c_str(),
+                     (unsigned long long)m.key, status.c_str());
 }
 
 // ---- where a new vehicle goes ----------------------------------------------------------------------------------
@@ -456,7 +458,8 @@ void deleteAllSpawned() {
         if (game::deleteEntity(v)) ++n;
     }
     prune();
-    util::notify(n ? "Deleted %d spawned vehicle%s" : "Nothing to delete", n, n == 1 ? "" : "s");
+    if (!n) util::notify("Nothing to delete");
+    else util::notify(n == 1 ? "Deleted %d spawned vehicle" : "Deleted %d spawned vehicles", n);
 }
 
 // Puts the model of the vehicle you're in, with its exact key and version, in vehicles_captured.txt under "Captured".
@@ -507,7 +510,7 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
         if (std::find(seen.begin(), seen.end(), id) != seen.end()) continue;
         seen.push_back(id);
         uint64_t key = m.key;
-        std::string pretty = models::prettyName(m.name);
+        std::string pretty = i18n::name("vehicle", m.name, models::prettyName(m.name));
         const std::string setup = m.setup;
         if (!setup.empty()) {  // a version: its name ("Police Lowline")
             const vpresets::Setup s = vpresets::decode(setup);
@@ -606,7 +609,7 @@ int buildSpawner() {
     ui::get(g_catMenu).rebuild = [](ui::Menu& m) {
         auto& cats = models::categories(models::VEHICLES);
         if (g_cat < 0 || g_cat >= int(cats.size())) return;
-        m.title = cats[size_t(g_cat)].name;
+        m.title = i18n::name("category", cats[size_t(g_cat)].name, cats[size_t(g_cat)].name);
         m.action("Search in " + m.title, "Filter this category by name.", [] { searchPrompt(ui::currentMenu()); });
         if (!m.filter.empty()) m.action("Clear Search", "Show the whole category again.", [] { ui::get(ui::currentMenu()).filter.clear(); ui::refresh(); });
         addModelItems(m, cats[size_t(g_cat)].items, m.filter);

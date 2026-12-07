@@ -37,6 +37,7 @@ int g_root = -1, g_regionsMenu = -1, g_subMenu = -1, g_catsMenu = -1, g_list = -
 std::wstring dataPath() { return util::dataDir() + L"locations.txt"; }
 std::wstring fixesPath() { return util::dataDir() + L"locations_fixes.txt"; }
 bool hasFlag(const Loc& l, const char* f) { return l.flags.find(f) != std::string::npos; }
+std::string displayName(const Loc& l) { return i18n::name("location", l.id, l.name); }
 
 Vector3 target(const Loc& l) {
     if (l.fixed) return game::vec(l.fx, l.fy, l.fz);
@@ -99,7 +100,7 @@ bool go(int i) {
     teleport::Request r;
     r.to = target(l);
     r.mode = (l.fixed || l.z > 1.f) ? teleport::Mode::Exact : teleport::Mode::Ground;  // a checked spot, or find the ground
-    r.label = l.name;
+    r.label = displayName(l);
     if (!teleport::go(r)) return false;
     g_last = i;
     addRecent(i);
@@ -107,8 +108,8 @@ bool go(int i) {
 }
 
 std::string describe(const Loc& l) {
-    std::string s = l.area.empty() ? l.region : l.area;
-    s += "  |  " + l.cat;
+    std::string s = l.area.empty() ? i18n::name("category", l.region, l.region) : i18n::name("location", l.area, l.area);
+    s += "  |  " + i18n::name("category", l.cat, l.cat);
     if (l.fixed) s += "  |  Exact spot (checked in game).";
     else s += g_calPoints ? util::fmt("  |  Map position, calibrated from %d checked place%s.", g_calPoints, g_calPoints == 1 ? "" : "s")
                           : std::string("  |  Approximate map position: if you land off, go to the right spot and use Fix Last Location.");
@@ -121,7 +122,7 @@ std::string describe(const Loc& l) {
 
 void addRow(ui::Menu& m, int i, const std::string& value) {
     const Loc& l = g_locs[size_t(i)];
-    m.action(l.name, describe(l), [i] { go(i); });
+    m.action(displayName(l), describe(l), [i] { go(i); });
     if (!value.empty()) m.val([value] { return value; });
 }
 
@@ -142,7 +143,7 @@ void rebuildList(ui::Menu& m) {
         for (size_t i = 0; i < g_locs.size(); ++i) if (g_locs[i].region == g_region && g_locs[i].sub == g_sub) idx.push_back(int(i));
         break;
     case CAT:
-        m.title = g_cat;
+        m.title = i18n::name("category", g_cat, g_cat);
         for (size_t i = 0; i < g_locs.size(); ++i) if (g_locs[i].cat == g_cat) idx.push_back(int(i));
         break;
     case INTERIORS:
@@ -323,7 +324,7 @@ int buildMenu() {
         for (const std::string& c : g_cats) {
             const std::string cat = c;
             const int n = countIf([&](const Loc& l) { return l.cat == cat; });
-            m.link(c, g_list, util::fmt("%d places, A to Z.", n), [cat] { g_cat = cat; g_kind = CAT; });
+            m.link(i18n::name("category", c, c), g_list, util::fmt("%d places, A to Z.", n), [cat] { g_cat = cat; g_kind = CAT; });
             m.val([n] { return std::to_string(n); });
         }
     };
@@ -344,15 +345,16 @@ int buildMenu() {
                 const Vector3 here = game::coords(game::mover());
                 const Vector3 was = target(l);
                 const float off = std::sqrt((here.x - was.x) * (here.x - was.x) + (here.y - was.y) * (here.y - was.y));
-                if (off > 1500.f) return util::notify("You're %.1f km from %s: go there first", off / 1000.f, l.name.c_str());
+                const std::string shown = displayName(l);
+                if (off > 1500.f) return util::notify("You're %.1f km from %s: go there first", off / 1000.f, shown.c_str());
                 l.fixed = true;
                 l.fx = here.x; l.fy = here.y; l.fz = here.z;
                 saveFixes();
                 calibrate();
-                util::notify("%s fixed (%.0f m from the map position). %d checked place%s now calibrate the rest.", l.name.c_str(), off,
+                util::notify("%s fixed (%.0f m from the map position). %d checked place%s now calibrate the rest.", shown.c_str(), off,
                              g_calPoints, g_calPoints == 1 ? "" : "s");
             })
-            .val([] { return g_last >= 0 ? g_locs[size_t(g_last)].name : std::string(); })
+            .val([] { return g_last >= 0 ? displayName(g_locs[size_t(g_last)]) : std::string(); })
             .action("Clear Fix for Last Location", "Back to its map position.", [] {
                 if (g_last < 0 || !g_locs[size_t(g_last)].fixed) return util::notify("The last location has no fix");
                 g_locs[size_t(g_last)].fixed = false;

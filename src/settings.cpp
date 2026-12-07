@@ -7,6 +7,7 @@ namespace settingsm {
 namespace {
 std::wstring path() { return util::dataDir() + L"settings.ini"; }
 int g_waiting = -1;  // the hotkey waiting for a key press (Menu Settings > Hotkeys), or -1
+int g_languageChoice = 0;
 
 struct NativeCheck { const char* feature; const char* name; uint64_t id; };
 // The natives each feature group stands on, checked with nativeExists in the running game.
@@ -43,8 +44,10 @@ const NativeCheck kChecks[] = {
 
 void load() {
     util::Ini ini;
-    if (!ini.load(path())) return;
+    ini.load(path());
+    i18n::setLanguage(ini.get("language", "en-US"));
     ui::Settings& s = ui::settings;
+    s.language = i18n::language();
     s.x = std::max(0.f, std::min(0.75f, ini.getf("menu_x", s.x)));
     s.y = std::max(0.f, std::min(0.40f, ini.getf("menu_y", s.y)));
     s.width = std::max(0.20f, std::min(0.34f, ini.getf("menu_width", s.width)));
@@ -96,6 +99,7 @@ void save() {
     ini.seti("snow", s.snow);
     ini.seti("show_hints", s.showHints);
     ini.seti("pricedown_headings", s.pricedown);
+    ini.set("language", s.language.empty() ? "en-US" : s.language);
     ini.setf("text_nudge", s.textNudge);
     ini.seti("experimental", s.experimental);
     for (int i = 0; i < int(ui::Hotkey::Count); ++i)
@@ -113,6 +117,7 @@ int buildMenu() {
     int keysM = ui::create("Hotkeys", "hotkeys");
     std::vector<std::string> accents = ui::themeNames();
     ui::Settings& s = ui::settings;
+    g_languageChoice = s.language == "zh-CN" ? 1 : 0;
     auto persist = [] { save(); };
 
     ui::get(id)
@@ -130,6 +135,11 @@ int buildMenu() {
         .toggle("Snow", &s.snow, "Falling snow in the banner on the Christmas theme (and custom themes with snow=1). Off: the menu is completely still while you aren't moving through it.", persist)
         .toggle("Footer Key Hints", &s.showHints, "Show the controls under the menu.", persist)
         .toggle("Pricedown Headings", &s.pricedown, "Page titles in the GTA Pricedown font. Off: the overlay's Segoe UI.", persist)
+        .list("Language", &g_languageChoice, i18n::languages(), "Saved to settings.ini; reload the plugin for the new language to take effect.", [] {
+            ui::settings.language = g_languageChoice == 1 ? "zh-CN" : "en-US";
+            save();
+            util::notify("Language saved: %s. Reload Kerosene to apply it.", ui::settings.language.c_str());
+        })
         .real("Text Vertical Nudge", &s.textNudge, -0.30f, 0.30f, 0.02f, "%+.2f", "Raise or lower text inside its rows if it sits off-centre on your setup.", persist)
         .toggle("Experimental Options", &s.experimental,
                 "EXP options are built on natives whose GTA VI arguments aren't confirmed in game yet. Off: they're locked.", persist)

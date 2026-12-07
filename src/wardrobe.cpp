@@ -791,7 +791,7 @@ int buildMenu() {
     ui::get(g_catMenu).rebuild = [](ui::Menu& m) {
         if (g_cat < 0 || g_cat >= kCatCount) return;
         reload();
-        m.title = kCats[g_cat].name;
+        m.title = i18n::name("category", kCats[g_cat].name, kCats[g_cat].name);
         m.action("Search in " + m.title, "Filter by name or colour.", [] { search(ui::currentMenu()); });
         if (!m.filter.empty()) m.action("Clear Search", "Show the whole category.", [] { ui::get(ui::currentMenu()).filter.clear(); ui::refresh(); });
         const std::string f = util::lower(m.filter);

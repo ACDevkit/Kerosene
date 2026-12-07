@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <functional>
+#include <string_view>
 #include <string>
 #include <utility>
 #include <vector>
@@ -88,6 +89,20 @@ struct Ini {
     void seti(const std::string& k, int v);
 };
 }  // namespace util
+
+// ============================================================================================
+//  i18n
+// ============================================================================================
+// Locale files live under Kerosene\locales. English is the complete fallback locale; a selected
+// locale may override any fixed UI string or dynamic display name without changing game IDs.
+namespace i18n {
+bool load();
+bool setLanguage(const std::string& language);
+const std::string& language();
+std::vector<std::string> languages();
+std::string tr(std::string_view source);
+std::string name(const char* domain, std::string_view id, std::string_view fallback);
+}  // namespace i18n
 
 // ============================================================================================
 //  jobs: slow work runs on a second script fiber, so the menu keeps drawing while a spawn waits
@@ -217,6 +232,7 @@ struct Settings {
     bool cleanMode = false;     // clean recording: hide all Kerosene drawing and notifications
     bool showHints = true;      // footer key hints
     bool pricedown = true;      // page titles in Pricedown (Kerosene\pricedown letter images)
+    std::string language = "en-US";  // locale file selected for the next plugin reload
     int keys[5] = {0, 0, 0, 0, 0}; // hotkeys by ui::Hotkey; 0: automatic (see hotkey())
 };
 extern Settings settings;

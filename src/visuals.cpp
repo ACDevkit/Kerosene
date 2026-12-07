@@ -255,7 +255,7 @@ std::pair<int, std::string> pedInfo(uint64_t key, const Handle& sample) {
         else if (c == "Ambient Female" || c == "Ambient Male" || c == "Service & Workers") cat = CIVIL;
         else if (c == "Animals") cat = ANIMAL;
         else if (c == "Story Characters" || c == "Player & Protagonists") cat = STORY;
-        name = models::prettyName(m->name);
+        name = i18n::name("ped", m->name, models::prettyName(m->name));
     }
     if (cat != ANIMAL && !engine::ped::isHuman(sample)) cat = ANIMAL;
     return g_pedInfo[key] = {cat, name};
@@ -273,7 +273,7 @@ std::pair<int, std::string> vehInfo(uint64_t key) {
         else if (c == "Boats") cat = BOATS;
         else if (c == "Emergency & Military") cat = EMERGENCY;
         else if (c == "Trailers & Trains") cat = TRAILERS;
-        name = models::prettyName(m->name);
+        name = i18n::name("vehicle", m->name, models::prettyName(m->name));
     }
     return g_vehInfo[key] = {cat, name};
 }
