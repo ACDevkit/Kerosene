@@ -33,7 +33,12 @@ constexpr uint64_t kLocalPlayer = 0x0AB56E38;
 constexpr uint64_t kDefaultLook = 0x05B56080, kLoadLook = 0x05BAFA20, kOutfitRecordOf = 0x02778940, kDress = 0x019E4E60;
 constexpr uint64_t kRecordWardrobe = 0x21C, kRecordToken = 0x3D8;
 constexpr int kMostLooks = 128;
-constexpr int kDressDelay = 30;  // frames between asking for the files and dressing
+// Waits are in seconds, not frames: at a high frame rate a frame count runs out long before the game has read the
+// look's files from disk the first time, which is why the first try of a look used to fail and the second (files
+// now in memory) worked.
+constexpr double kDressDelay = 0.75;  // seconds between asking for the files and the first try at dressing
+constexpr double kRetryEvery = 0.25;  // seconds between tries while the files are still coming in
+constexpr double kGiveUpAfter = 10.0; // seconds after asking for the files before giving up
 
 using DefaultLookFn = void(__fastcall*)(uint8_t* out, uint32_t number, uint32_t index);
 using LoadLookFn = void(__fastcall*)(uint8_t* out, uint32_t number, const uint8_t* look, uint8_t one);
@@ -50,8 +55,8 @@ alignas(16) uint8_t g_look[16] = {};
 alignas(16) uint8_t g_loadOut[0x40] = {};
 uint32_t g_number = kNoModel;
 int g_index = -1;
-int g_wait = -1;  // frames until dressing; -1 nothing pending
-int g_tries = 0;
+double g_asked = -1;  // when the files were asked for; -1 nothing pending
+double g_next = 0;    // when to try dressing next
 
 bool readable(uint64_t p, size_t n) {
     if (p < 0x10000 || p + n < p) return false;
@@ -205,37 +210,42 @@ void wear(int index) {
     }
     uint32_t id = 0;
     memcpy(&id, g_look, 4);
-    util::log("looks: model %u look %d (id %08X): files asked for, dressing in %d frames", number, index, id, kDressDelay);
+    util::log("looks: model %u look %d (id %08X): files asked for, dressing in %.2f s", number, index, id, kDressDelay);
     g_number = number;
     g_index = index;
-    g_wait = kDressDelay;
-    g_tries = 0;
+    g_asked = util::now();
+    g_next = g_asked + kDressDelay;
     util::notify("Changing into look %d...", index);
 }
 
 void tick() {
-    if (g_wait < 0) return;
-    if (g_wait-- > 0) return;
+    if (g_asked < 0) return;
+    const double now = util::now();
+    if (now < g_next) return;
     uint64_t ped = 0, record = 0;
     uint32_t number = kNoModel;
     if (!player(&ped, &number, &record) || number != g_number) {
-        g_wait = -1;
+        g_asked = -1;
         util::log("looks: the player changed model before look %d was put on", g_index);
         return util::notify("Your character changed: pick the look again");
     }
     const int r = guardedDress(ped);
-    util::log("looks: dress the player (%llX) in look %d -> %s", (unsigned long long)ped, g_index,
-              r == 1 ? "taken" : r == 0 ? "refused" : r == -1 ? "no outfit record" : "faulted");
+    const double waited = now - g_asked;
+    // While the files are still coming in there is no outfit record yet: that is expected, so only log the outcome.
+    if (r != -1 || waited + kRetryEvery >= kGiveUpAfter)
+        util::log("looks: dress the player (%llX) in look %d after %.2f s -> %s", (unsigned long long)ped, g_index,
+                  waited, r == 1 ? "taken" : r == 0 ? "refused" : r == -1 ? "no outfit record" : "faulted");
     if (r == 1) {
-        g_wait = -1;
+        g_asked = -1;
         return util::notify("Look %d on", g_index);
     }
-    // The files may not be in yet: try again a few times, half a second apart.
-    if (r != -2 && ++g_tries < 6) {
-        g_wait = 15;
+    // The files may not be in yet (the first time a look is used they come from disk): keep trying until the
+    // time is up.
+    if (r != -2 && waited + kRetryEvery < kGiveUpAfter) {
+        g_next = now + kRetryEvery;
         return;
     }
-    g_wait = -1;
+    g_asked = -1;
     util::notify("The game didn't take look %d", g_index);
 }
 
