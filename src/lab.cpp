@@ -300,6 +300,10 @@ void run(const std::vector<std::string>& lines) {
             if (ok) g_lastPed = p;
             util::log("lab: create %016llX %s %llX:%llX", (unsigned long long)k, ok ? "ok" : "FAILED",
                       (unsigned long long)p.a, (unsigned long long)p.b);
+        } else if (cmd == "wearlook") {
+            // wearlook N: dress the player in look N of their model (looks.cpp)
+            util::log("lab: wearlook %s: the model has %d looks", arg(1).c_str(), looks::count());
+            looks::wear(int(parseU64(arg(1))));
         } else if (cmd == "become") {
             bool ok = game::setPlayerModel(modelArg(arg(1)));
             util::log("lab: become %s", ok ? "ok" : "FAILED");

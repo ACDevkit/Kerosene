@@ -199,6 +199,13 @@ void spawnNamed(const std::string& nameOrKey);  // the Ped Spawner path: model n
 bool outfitVariant(uint64_t key, int dir, uint64_t* out, std::string* outName);
 std::string nameOf(uint64_t key);  // model name if it's in the lists, else "0x..."
 }  // namespace peds
+// Character looks (looks.cpp): dress the player in one of their model's own looks (outfit:<model>#look=N).
+namespace looks {
+bool usable(std::string* why);
+int count();          // looks of the player's current model; 0 if none or unreadable
+void wear(int index); // asks for the look's files, then dresses the player a moment later
+void tick();
+}  // namespace looks
 namespace npc       { int buildMenu(); void tick(double now); void drawHud(); void reset(); }
 // Weather (weather.cpp, 0.9.2): forced now and persistent; Keep also stops the game's weather update.
 namespace weather   { void addItems(int menu); void apply(int i); bool applyName(const std::string& name); void logState(const char* tag); void snowLab(float v); void snowLevelLab(float v); void dumpTypes();
