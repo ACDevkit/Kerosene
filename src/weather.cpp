@@ -197,6 +197,19 @@ std::string nameOf(uint32_t h) {
     return buf;
 }
 
+std::string displayNameOf(uint32_t h) {
+    if (!h) return "-";
+    for (const Type& t : kTypes)
+        if (util::joaat(t.id) == h) {
+            std::string out = i18n::tr(t.label);
+            if (t.group >= 2) out += " (" + i18n::tr(kGroupNames[t.group]) + ")";
+            return out;
+        }
+    char buf[16];
+    snprintf(buf, sizeof buf, "0x%08X", h);
+    return buf;
+}
+
 int indexOf(const char* id) {
     for (int i = 0; i < kTypeCount; ++i)
         if (!strcmp(kTypes[i].id, id)) return i;
@@ -219,7 +232,10 @@ void apply(int i) {
     const bool refused = next != g_hash && next == before && prev == before;
     util::log("weather: %s (%s 0x%08X): game now 0x%08X -> 0x%08X%s", kTypes[i].label, kTypes[i].id, g_hash, prev, next,
               next == g_hash ? "" : refused ? " (NOT TAKEN: not a loaded weather type)" : " (remapped)");
-    if (refused) util::notify("%s isn't a weather this game has loaded", kTypes[i].label);
+    if (refused) {
+        const std::string msg = util::fmt(i18n::tr("%s isn't a weather this game has loaded").c_str(), displayNameOf(g_hash).c_str());
+        util::notify("%s", msg.c_str());
+    }
     for (size_t r = 0; r < g_main.size(); ++r)
         if (g_main[r] == i) g_sel = int(r);
     g_check = util::now() + 0.5;
@@ -371,7 +387,8 @@ void addItems(int menu) {
         sub[g] = ui::create(kGroupNames[g]);
         for (int i = 0; i < kTypeCount; ++i) {
             if (kTypes[i].group != g) continue;
-            ui::get(sub[g]).action(kTypes[i].label, std::string(kGroupNames[g]) + " weather (" + kTypes[i].id + ").",
+            const std::string desc = util::fmt(i18n::tr("%s weather (%s).").c_str(), i18n::tr(kGroupNames[g]).c_str(), kTypes[i].id);
+            ui::get(sub[g]).action(kTypes[i].label, desc,
                                    [i] { apply(i); })
                 .val([i] { return g_cur == i ? std::string("On") : std::string(); });
         }
@@ -414,7 +431,7 @@ void addItems(int menu) {
         .action("Back to Normal Weather", "Hands the weather, rain, wind and snow back to the game.", [] { backToNormal(); })
         .info("Current Weather", "What the game shows now (previous -> next while it changes).", [] {
             const uint32_t prev = MISC::GET_PREV_WEATHER_TYPE_HASH_NAME(), next = MISC::GET_NEXT_WEATHER_TYPE_HASH_NAME();
-            return prev == next ? nameOf(next) : nameOf(prev) + " -> " + nameOf(next);
+            return prev == next ? displayNameOf(next) : displayNameOf(prev) + " -> " + displayNameOf(next);
         });
 }
 

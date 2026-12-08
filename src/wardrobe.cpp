@@ -147,7 +147,7 @@ void keepOff(const char* why) {
     if (!g_keep) return;
     g_keep = false;
     util::log("wardrobe: stay undressed off: %s", why);
-    util::notify("Stay Undressed off: %s", why);
+    util::notify(i18n::tr("Stay Undressed off: %s").c_str(), why);
     ui::refresh();
 }
 int g_male = 1;                // whoMale() as of the last reload()
@@ -172,7 +172,7 @@ std::string label(const CatItem& c) {
     std::string n = kStr[c.name];
     if (n.empty()) n = util::fmt(std::string(kCats[c.cat].name) == "Outfits & Uniforms" ? "Outfit %08X" : "Item %08X", c.id);
     if (c.variant && kStr[c.variant][0]) n += " (" + std::string(kStr[c.variant]) + ")";
-    return n;
+    return i18n::nameHash("wardrobe_item", c.id, n);
 }
 
 // 1 Jason, 0 Lucia, for the character the menu works on.
@@ -188,6 +188,7 @@ int whoMale() {
     return game::originalCharacter() == kLucia ? 0 : 1;
 }
 const char* whoName() { return whoMale() ? "Jason" : "Lucia"; }
+std::string whoLabel() { return i18n::name("category", whoName(), whoName()); }
 
 Ped storyPed() {
     Entity pc = PERSCHAR::VI_GET_PERSISTENT_CHARACTER(whoMale() ? kJason : kLucia);
@@ -285,10 +286,10 @@ void applyList(const std::string& list, std::string what) {
             WAIT(0);
         }
         const Look look = finishLook(false, wentOn, cameOff);
-        if (look == Look::NotHere) util::notify("%s: %s saved in the wardrobe (%d item%s), worn the next time %s appears", whoName(), what.c_str(), n,
-                                                n == 1 ? "" : "s", whoName());
-        else if (look == Look::Failed) util::notify("%s: %s saved in the wardrobe (%d), but it couldn't be shown: %s", whoName(), what.c_str(), n, g_lookWhy.c_str());
-        else util::notify("%s: %s (%d item%s changed)", whoName(), what.c_str(), n, n == 1 ? "" : "s");
+        if (look == Look::NotHere) util::notify(i18n::tr("%s: %s saved in the wardrobe (%d item%s), worn the next time %s appears").c_str(), whoLabel().c_str(), what.c_str(), n,
+                                                n == 1 ? "" : "s", whoLabel().c_str());
+        else if (look == Look::Failed) util::notify(i18n::tr("%s: %s saved in the wardrobe (%d), but it couldn't be shown: %s").c_str(), whoLabel().c_str(), what.c_str(), n, g_lookWhy.c_str());
+        else util::notify("%s: %s (%d item%s changed)", whoLabel().c_str(), what.c_str(), n, n == 1 ? "" : "s");
         ui::refresh();
     });
 }
@@ -552,23 +553,23 @@ Look finishLook(bool keepStory, const std::vector<uint32_t>& wentOn, const std::
 }
 // on: put it on, adding it to the wardrobe first when it isn't owned yet. Worker fiber.
 void setPiece(uint32_t id, std::string name, bool on) {
-    if (isBody(id)) return util::notify("That's the body: it stays");
+    if (isBody(id)) return util::notify(i18n::tr("That's the body: it stays").c_str());
     if (!on) {
         // Hair, hair colour, makeup, tattoos, nails: the game keeps them on the character (only piercings come off).
         const CatItem* c = catalog(id);
         if (c && kCats[c->cat].group == 1 && partsOf(id).empty())
-            return util::notify("%s stays on: the game keeps %s. Put another one on instead", name.c_str(), util::lower(kCats[c->cat].name).c_str());
+            return util::notify(i18n::tr("%s stays on: the game keeps %s. Put another one on instead").c_str(), name.c_str(), util::lower(kCats[c->cat].name).c_str());
     }
     if (on) keepOff("you put something on");
     jobs::post((on ? "Wearing " + name : "Taking off " + name).c_str(), [id, name, on] {
         if (!reload()) return util::notify("Wardrobe unavailable: %s", g_cWhy.c_str());
         std::vector<uint32_t> wentOn, cameOff;
         if (on) {
-            if (!ensureOwned(id)) return util::notify("%s: the game wouldn't add %s", whoName(), name.c_str());
+            if (!ensureOwned(id)) return util::notify("%s: the game wouldn't add %s", whoLabel().c_str(), name.c_str());
             cameOff = unequipReplaced(id);  // the pieces it replaces
             reload();
             const Owned* o = owned(id);
-            if (!o) return util::notify("%s: %s left the wardrobe", whoName(), name.c_str());
+            if (!o) return util::notify("%s: %s left the wardrobe", whoLabel().c_str(), name.c_str());
             if (!o->worn) {
                 const uint64_t g[2] = {o->guid[0], o->guid[1]};
                 equip(g_c.inv, g, true);
@@ -577,7 +578,7 @@ void setPiece(uint32_t id, std::string name, bool on) {
             wentOn.push_back(id);
         } else {
             const Owned* o = owned(id);
-            if (!o || !o->worn) return util::notify("%s isn't wearing %s", whoName(), name.c_str());
+            if (!o || !o->worn) return util::notify("%s isn't wearing %s", whoLabel().c_str(), name.c_str());
             const uint64_t g[2] = {o->guid[0], o->guid[1]};
             equip(g_c.inv, g, false);
             waitWorn(id, false);
@@ -586,14 +587,14 @@ void setPiece(uint32_t id, std::string name, bool on) {
         const Look look = finishLook(false, wentOn, cameOff);
         const Owned* n = owned(id);
         const bool now = n && n->worn;
-        if (look == Look::Failed) util::notify("%s: %s %s the wardrobe, but it couldn't be shown: %s", whoName(), name.c_str(), now ? "is on in" : "is off in", g_lookWhy.c_str());
-        else if (look == Look::Saved) util::notify("%s: %s %s the wardrobe (Stay Undressed is on)", whoName(), name.c_str(), now ? "is on in" : "is off in");
-        else if (look == Look::NotHere) util::notify("%s: %s %s the wardrobe; worn the next time %s appears", whoName(), name.c_str(), now ? "is on in" : "is off in", whoName());
+        if (look == Look::Failed) util::notify(i18n::tr("%s: %s %s the wardrobe, but it couldn't be shown: %s").c_str(), whoLabel().c_str(), name.c_str(), now ? "is on in" : "is off in", g_lookWhy.c_str());
+        else if (look == Look::Saved) util::notify(i18n::tr("%s: %s %s the wardrobe (Stay Undressed is on)").c_str(), whoLabel().c_str(), name.c_str(), now ? "is on in" : "is off in");
+        else if (look == Look::NotHere) util::notify(i18n::tr("%s: %s %s the wardrobe; worn the next time %s appears").c_str(), whoLabel().c_str(), name.c_str(), now ? "is on in" : "is off in", whoLabel().c_str());
         else if (on) {
-            util::notify("%s: %s", whoName(), name.c_str());
+            util::notify("%s: %s", whoLabel().c_str(), name.c_str());
             if (!now) util::log("wardrobe: %s shows, but the game didn't mark it worn in the wardrobe", name.c_str());
-        } else if (!now) util::notify("%s took off %s", whoName(), name.c_str());
-        else util::notify("%s can't go without %s (that slot stays filled)", whoName(), name.c_str());
+        } else if (!now) util::notify("%s took off %s", whoLabel().c_str(), name.c_str());
+        else util::notify("%s can't go without %s (that slot stays filled)", whoLabel().c_str(), name.c_str());
         ui::refresh();
     });
 }
@@ -609,12 +610,12 @@ std::string controlledName(const Ped& p) {
 void takeAll() {
     const Ped target = game::me();
     std::string why;
-    if (!game::exists(target)) return util::notify("No character to undress");
-    if (!metaped::supported(&why)) return util::notify("Take Off Everything: %s", why.c_str());
+    if (!game::exists(target)) return util::notify(i18n::tr("No character to undress").c_str());
+    if (!metaped::supported(&why)) return util::notify(i18n::tr("Take Off Everything: %s").c_str(), why.c_str());
     const uint64_t model = game::modelOf(target);
     const std::string who = controlledName(target);
-    jobs::post("Taking clothes off", [target, model, who] {
-        if (game::me() != target || game::modelOf(target) != model) return util::notify("You changed character before the clothes came off");
+    jobs::post(i18n::tr("Taking clothes off").c_str(), [target, model, who] {
+        if (game::me() != target || game::modelOf(target) != model) return util::notify(i18n::tr("You changed character before the clothes came off").c_str());
         const bool story = who == "Jason" || who == "Lucia";  // their body comes from the wardrobe
         const metaped::StripResult r = metaped::strip(target, story);
         util::log("wardrobe: take off everything on %s had [%s]", who.c_str(), metaped::list(r.seen).c_str());
@@ -622,15 +623,15 @@ void takeAll() {
                   who.c_str(), r.ok ? "ran" : "failed", r.base ? "there" : r.bodyAssumed ? "not listed (story character)" : "missing", r.base && !r.baseKept ? " (GONE afterwards)" : "",
                   r.requested.size(), metaped::list(r.requested).c_str(), r.removed.size(), r.returned.size(), metaped::list(r.returned).c_str(),
                   r.leftOn.size(), metaped::list(r.leftOn).c_str(), r.why.empty() ? "" : ": ", r.why.c_str());
-        if (!r.ok) return util::notify("Couldn't take %s's clothes off: %s", who.c_str(), r.why.c_str());
+        if (!r.ok) return util::notify(i18n::tr("Couldn't take %s's clothes off: %s").c_str(), who.c_str(), r.why.c_str());
         const int off = int(r.removed.size()), back = int(r.returned.size());
         if (r.requested.empty())
-            util::notify(r.leftOn.empty() ? "%s isn't wearing anything that comes off" : "%s has no body under its clothes: only accessories come off, and it wears none",
+            util::notify(i18n::tr(r.leftOn.empty() ? "%s isn't wearing anything that comes off" : "%s has no body under its clothes: only accessories come off, and it wears none").c_str(),
                          who.c_str());
         else if (!back)
-            util::notify("%s: %d piece%s off%s", who.c_str(), off, off == 1 ? "" : "s", r.base || r.bodyAssumed ? "" : " (accessories only: this model has no body under its clothes)");
+            util::notify(i18n::tr("%s: %d piece%s off%s").c_str(), who.c_str(), off, off == 1 ? "" : "s", r.base || r.bodyAssumed ? "" : " (accessories only: this model has no body under its clothes)");
         else
-            util::notify("%s: %d piece%s off, %d put back by the game (%s)", who.c_str(), off, off == 1 ? "" : "s", back, metaped::list(r.returned).c_str());
+            util::notify(i18n::tr("%s: %d piece%s off, %d put back by the game (%s)").c_str(), who.c_str(), off, off == 1 ? "" : "s", back, metaped::list(r.returned).c_str());
         ui::refresh();
     });
 }
@@ -639,15 +640,15 @@ void keepToggled() {
     std::string why;
     if (g_keep && !metaped::supported(&why)) {
         g_keep = false;
-        util::notify("Stay Undressed: %s", why.c_str());
+        util::notify(i18n::tr("Stay Undressed: %s").c_str(), why.c_str());
         return;
     }
     if (g_keep) {
         g_keepNext = 0, g_keepWin = 0, g_keepCount = 0, g_keepPed = Ped();
-        util::notify("Stay Undressed on: clothes that come back are taken off again");
+        util::notify(i18n::tr("Stay Undressed on: clothes that come back are taken off again").c_str());
         takeAll();
     } else {
-        util::notify("Stay Undressed off: Put Clothes Back dresses you");
+        util::notify(i18n::tr("Stay Undressed off: Put Clothes Back dresses you").c_str());
     }
 }
 // Put Clothes Back: Jason or Lucia dressed in place in what the wardrobe says they wear (a respawn only when that fails).
@@ -656,15 +657,15 @@ void putBack() {
     const Ped target = game::me();
     const std::string who = controlledName(target);
     if (who != "Jason" && who != "Lucia")
-        return util::notify("%s isn't a story character: pick the model again in Peds to dress it", who.c_str());
+        return util::notify(i18n::tr("%s isn't a story character: pick the model again in Peds to dress it").c_str(), who.c_str());
     const int forWho = who == "Jason" ? 1 : 2;  // the wardrobe of the character you are, whatever the Character row says
-    jobs::post("Putting clothes back", [forWho, who] {
+    jobs::post(i18n::tr("Putting clothes back").c_str(), [forWho, who] {
         const int keepWho = g_who;
         g_who = forWho;
         const Look look = finishLook(true, {}, {});
         g_who = keepWho;
-        if (look == Look::Failed) util::notify("%s: couldn't dress the character: %s", who.c_str(), g_lookWhy.c_str());
-        else util::notify("%s is dressed again", who.c_str());
+        if (look == Look::Failed) util::notify(i18n::tr("%s: couldn't dress the character: %s").c_str(), who.c_str(), g_lookWhy.c_str());
+        else util::notify(i18n::tr("%s is dressed again").c_str(), who.c_str());
         ui::refresh();
     });
 }
@@ -694,7 +695,7 @@ void restoreStoryOutfit() {
         util::log("wardrobe: story outfit %08X in place: %s", outfit, built ? "ok" : "didn't show, respawning");
         if (!built) built = game::rebuildStoryCharacter(charHash());
         reload();
-        util::notify(built ? "%s is back in the story outfit" : "%s: the story outfit was set, but the character couldn't be dressed", whoName());
+        util::notify(i18n::tr(built ? "%s is back in the story outfit" : "%s: the story outfit was set, but the character couldn't be dressed").c_str(), whoLabel().c_str());
         ui::refresh();
     });
 }
@@ -730,8 +731,8 @@ void addCategories(ui::Menu& m, int group) {
         if (dup) continue;
         const int ci = c;
         std::string worn = wornIn(c);
-        m.link(kCats[c].name, g_catMenu,
-               util::fmt("%d items, %d in the wardrobe. Wearing: %s", n, own, worn.empty() ? "nothing" : worn.c_str()),
+        m.link(i18n::name("category", kCats[c].name, kCats[c].name), g_catMenu,
+               util::fmt("%d items, %d in the wardrobe. Wearing: %s", n, own, worn.empty() ? i18n::tr("nothing").c_str() : worn.c_str()),
                [ci] { g_cat = ci; ui::get(g_catMenu).filter.clear(); })
             .val([n, own] { return g_ownedOnly ? util::fmt("%d", own) : util::fmt("%d", n); });
     }
@@ -753,20 +754,20 @@ int buildMenu() {
         static const std::vector<std::string> kWho = {"Automatic", "Jason", "Lucia"};
         m.list("Character", &g_who, kWho, "Whose wardrobe: automatic is the story character you are (or were before a model change).",
                [] { ui::refresh(); })
-            .val([] { return std::string(whoName()); });
-        m.link("Wearing Now", g_wearingMenu, "Everything the character has on in the wardrobe. Select an item to take it off.")
+            .val([] { return whoLabel(); });
+        m.link("Wearing Now", g_wearingMenu, i18n::tr("Everything the character has on in the wardrobe. Select an item to take it off."))
             .val([] { int n = 0; for (auto& o : g_c.items) n += o.worn && !isBody(o.item); return util::fmt("%d", n); });
-        m.action("Take Off Everything", "Takes every piece of clothing and every accessory off the character you control (Jason, Lucia, "
+        m.action(i18n::tr("Take Off Everything"), i18n::tr("Takes every piece of clothing and every accessory off the character you control (Jason, Lucia, "
                  "or a model you became in Peds), underwear included: hats, glasses, jewellery, bags, tops, pants, shoes. Hair, face "
                  "and body stay. A model with no body under its clothes only loses its accessories. Done on the live character "
                  "through the game's own clothing code, then checked for 4 s. The wardrobe isn't changed: Put Clothes Back, a "
-                 "wardrobe change, a mission or a cutscene dresses them again.", [] { takeAll(); }).exp();
-        m.toggle("Stay Undressed", &g_keep, "Keeps the character undressed: clothes the game puts back (walking into a safe house or "
+                 "wardrobe change, a mission or a cutscene dresses them again."), [] { takeAll(); }).exp();
+        m.toggle(i18n::tr("Stay Undressed"), &g_keep, i18n::tr("Keeps the character undressed: clothes the game puts back (walking into a safe house or "
                  "another interior, a respawn, some cutscenes) are taken off again within half a second. Switches itself off when "
                  "you put something on, ask for the clothes back, or the game keeps fighting it. Turning it on also takes everything "
-                 "off now. Applies to whoever you control.", [] { keepToggled(); }).exp();
-        m.action("Put Clothes Back", "Jason or Lucia: dressed again where they stand, in what their wardrobe says they wear. "
-                 "Another model: pick it again in Peds.", [] { putBack(); });
+                 "off now. Applies to whoever you control."), [] { keepToggled(); }).exp();
+        m.action(i18n::tr("Put Clothes Back"), i18n::tr("Jason or Lucia: dressed again where they stand, in what their wardrobe says they wear. "
+                 "Another model: pick it again in Peds."), [] { putBack(); });
         m.link("Clothing", clothing, "Every top, jacket, pair of pants, shoes, hat, glasses, jewellery... Select any piece to put it on, owned or not.");
         m.link("Hair & Body", body, "Hairstyles, hair colour, facial hair, makeup, nails, tattoos, piercings, grills. Select any one to put it on.");
         m.link("Outfits", g_outfitsMenu, "Save what you're wearing, change back, or go back to the original outfit.");
@@ -777,10 +778,10 @@ int buildMenu() {
         m.toggle("Both Genders", &g_allGenders, "Also list items tagged for the other gender (they may not fit).", [] {});
         m.info("Items Owned", "Clothing and cosmetic items in the character's wardrobe.",
                [] { return g_cOk ? util::fmt("%zu", g_c.items.size()) : std::string("-"); });
-        m.info("Note", "Putting a piece on or taking it off updates the wardrobe and changes the character where they stand: "
+        m.info("Note", i18n::tr("Putting a piece on or taking it off updates the wardrobe and changes the character where they stand: "
                "what comes off is taken off, what goes on is put on by the game's own dressing. Nothing is respawned. A "
                "mission outfit that would hide the change is dropped; the first one is kept for Restore Story Outfit. "
-               "Take Off Everything leaves the wardrobe as it is.",
+               "Take Off Everything leaves the wardrobe as it is."),
                [] { return std::string("EXP"); });
         m.info("Catalog", "Clothing and cosmetics the game sells, with names from its own text tables.",
                [] { return util::fmt("%d items", kItemCount); });
@@ -791,7 +792,7 @@ int buildMenu() {
     ui::get(g_catMenu).rebuild = [](ui::Menu& m) {
         if (g_cat < 0 || g_cat >= kCatCount) return;
         reload();
-        m.title = kCats[g_cat].name;
+        m.title = i18n::name("category", kCats[g_cat].name, kCats[g_cat].name);
         m.action("Search in " + m.title, "Filter by name or colour.", [] { search(ui::currentMenu()); });
         if (!m.filter.empty()) m.action("Clear Search", "Show the whole category.", [] { ui::get(ui::currentMenu()).filter.clear(); ui::refresh(); });
         const std::string f = util::lower(m.filter);
@@ -812,7 +813,7 @@ int buildMenu() {
                                                                                                           : "Not in the wardrobe yet: select to add it and put it on",
                                idv, c.gender == 1 ? " Men's." : c.gender == 2 ? " Women's." : ""),
                      [idv, l, worn] { setPiece(idv, l, !worn); })
-                .val([worn, has] { return std::string(worn ? "Wearing" : has ? "Owned" : "Add"); });
+                .val([worn, has] { return i18n::tr(worn ? "Wearing" : has ? "Owned" : "Add"); });
         }
     };
 
@@ -825,8 +826,8 @@ int buildMenu() {
             if (!c) continue;
             std::string l = label(*c);
             const uint32_t idv = o.item;
-            m.action(l, util::fmt("%s. Select to take it off. Item 0x%08X.", kCats[c->cat].name, idv), [idv, l] { setPiece(idv, l, false); })
-                .val([c] { return std::string(kCats[c->cat].name); });
+            m.action(l, util::fmt("%s. Select to take it off. Item 0x%08X.", i18n::name("category", kCats[c->cat].name, kCats[c->cat].name).c_str(), idv), [idv, l] { setPiece(idv, l, false); })
+                .val([c] { return i18n::name("category", kCats[c->cat].name, kCats[c->cat].name); });
         }
     };
 
@@ -845,7 +846,7 @@ int buildMenu() {
             const std::string key = util::fmt("%s_%d", who.c_str(), s), cur = ini.get(key);
             m.action(util::fmt("Wear Outfit %d", s), cur.empty() ? "Empty: save one first." : "Change into this saved outfit.",
                      [cur, s] { if (cur.empty()) return util::notify("Outfit %d is empty", s); applyList(cur, util::fmt("outfit %d", s)); })
-                .val([cur] { return std::string(cur.empty() ? "empty" : "saved"); });
+                .val([cur] { return i18n::tr(cur.empty() ? "empty" : "saved"); });
         }
         for (int s = 1; s <= 5; ++s) {
             const std::string key = util::fmt("%s_%d", who.c_str(), s);

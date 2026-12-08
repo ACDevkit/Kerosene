@@ -31,7 +31,7 @@ const Character kCharacters[] = {
     {0xD22B5422u, nullptr}, {0x032E1164u, nullptr}, {0x187E483Au, nullptr}, {0x275465E6u, nullptr},
     {0x507456D5u, nullptr}, {0x72516FA9u, nullptr},
 };
-std::string charName(const Character& c) { return c.name ? std::string(c.name) : util::fmt("Character 0x%08X", c.hash); }
+std::string charName(const Character& c) { return c.name ? i18n::name("category", c.name, c.name) : util::fmt("Character 0x%08X", c.hash); }
 
 bool shown(const models::Model& m) { return m.state >= 0 || g_showRejected; }
 
@@ -119,10 +119,12 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
         if (std::find(seen.begin(), seen.end(), m.key) != seen.end()) continue;
         seen.push_back(m.key);
         uint64_t key = m.key;
-        std::string pretty = models::prettyName(m.name);
+        std::string pretty = i18n::name("ped", m.name, models::prettyName(m.name));
         const char* st = m.state > 0 ? "accepted by the game" : m.state < 0 ? "REJECTED by this game build" : "not checked yet";
         const bool spawn = g_spawnHere;
-        menu.action(pretty, util::fmt("%s this ped. Model \"%s\", key 0x%016llX, %s.", spawn ? "Spawn" : "Become", m.name.c_str(), (unsigned long long)key, st),
+        const std::string verb = i18n::tr(spawn ? "Spawn" : "Become");
+        const std::string status = i18n::tr(st);
+        menu.action(pretty, util::fmt("%s this ped. Model \"%s\", key 0x%016llX, %s.", verb.c_str(), m.name.c_str(), (unsigned long long)key, status.c_str()),
                     [key, pretty, spawn] { if (spawn) spawnBeside(key, pretty); else become(key, pretty); });
         if (m.state < 0) menu.na();
     }
@@ -139,7 +141,7 @@ void search(int menuId) {
 
 std::string nameOf(uint64_t key) {
     const models::Model* m = models::find(models::PEDS, key);
-    return m ? m->name : util::fmt("0x%016llX", (unsigned long long)key);
+    return m ? i18n::name("ped", m->name, models::prettyName(m->name)) : util::fmt("0x%016llX", (unsigned long long)key);
 }
 
 // Outfits of the same ped: first the numbered siblings (x_00, x_01...), else the same character family
@@ -274,7 +276,7 @@ int buildMenu() {
     ui::get(g_catMenu).rebuild = [](ui::Menu& m) {
         auto& cats = models::categories(models::PEDS);
         if (g_cat < 0 || g_cat >= int(cats.size())) return;
-        m.title = cats[size_t(g_cat)].name;
+        m.title = i18n::name("category", cats[size_t(g_cat)].name, cats[size_t(g_cat)].name);
         m.action("Search in " + m.title, "Filter this category by name.", [] { search(ui::currentMenu()); });
         if (!m.filter.empty()) m.action("Clear Search", "Show the whole category.", [] { ui::get(ui::currentMenu()).filter.clear(); ui::refresh(); });
         addModelItems(m, cats[size_t(g_cat)].items, m.filter);
