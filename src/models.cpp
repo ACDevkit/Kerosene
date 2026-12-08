@@ -43,9 +43,11 @@ void addLine(Kind k, const std::string& raw) {
     if (m.name.empty()) return;
     if (parts.size() >= 3 && parts[2].size() > 2) m.key = strtoull(util::trim(parts[2]).c_str(), nullptr, 16);
     if (!m.key) m.key = util::modelKey(m.name);
-    // A model may be listed under several categories (polmav: Helicopters and Emergency).
+    if (parts.size() >= 4) m.setup = util::trim(parts[3]);
+    // A model may be listed under several categories (polmav: Helicopters and Emergency), and captured several times
+    // in different versions (a police and a plain Lowline).
     for (const Model& o : g_list[k])
-        if (o.key == m.key && o.category == m.category) return;
+        if (o.key == m.key && o.category == m.category && o.setup == m.setup) return;
     g_list[k].push_back(m);
     g_cats[k][size_t(categoryIndex(k, m.category))].items.push_back(int(g_list[k].size() - 1));
 }
@@ -59,6 +61,11 @@ void loadKind(Kind k, const wchar_t* file, const char* const (&fallback)[N]) {
     if (!lines.empty()) {
         for (const std::string& l : lines) addLine(k, l);
         util::log("%s: %zu models in %zu categories", util::toUtf8(path).c_str(), g_list[k].size(), g_cats[k].size());
+    }
+    if (k == VEHICLES) {  // Add Current Vehicle to List writes here (0.9.2), so a new vehicles.txt never loses them
+        const std::vector<std::string> mine = util::readLines(util::dataDir() + L"vehicles_captured.txt");
+        for (const std::string& l : mine) addLine(k, l);
+        if (!mine.empty()) util::log("vehicles_captured.txt: %zu lines", mine.size());
     }
     if (g_list[k].empty()) {
         for (const char* l : fallback) addLine(k, l);

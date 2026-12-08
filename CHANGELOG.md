@@ -19,8 +19,239 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
 
 ## 0.9.2-alpha (2026-12-07)
 
+Added in this fork
 - **Peds > Play as Nearest NPC** transfers control to a nearby person. **Restore Original Character** returns you to your story character.
 - **Peds > Saved NPCs** has 20 persistent slots for NPC models and outfits. Select an empty slot or press Right to save the nearest NPC. Select a filled slot to spawn it in front of you.
+
+Fixed
+- **Spawned cars came with a tracker** (requested by many). Cause: in GTA VI a tracker is a vehicle part, like a rim or
+  a lightbar, and it comes with the car's factory preset. 584 of the game's 3,344 presets fit one (integrated_tracker
+  344, advanced_tracker 179, military_tracker 61), on 103 of its 327 models: every Sports car, 5 of the 7 Supers, most
+  expensive SUVs and sedans, the military vehicles, and 31 of the 45 Police & Service presets. A spawn gets one of its model's presets
+  (the game picks), and Police & Service rows apply a police preset, so most spawns you'd pick were tracked. Read from the
+  game files (`research/vehicles/tracker_presets.py` writes `src/tracker_presets.inc`). Fix (`src/trackers.cpp`):
+  every vehicle Kerosene spawns is watched for its first seconds:
+  - the tracker slot is read with the game's own part reader (and the car's mod items), and the tracker is taken off
+    with the game's own remove-part native, the way the game's scripts do (0xBAF45734DD937C4E, each tracker item and
+    the slot name `tracker`);
+  - checked again: if it's still on (or this build can't read the slot and the car's kit has tracked presets), a
+    plain spawn is put on one of its model's tracker-free presets (its own kit's first, so it looks closest; paint and
+    trim can differ) and the remove call runs again. 87 of the 103 tracked models have a tracker-free preset; the 16
+    that don't (Astron, Cavalcade, Dubsta, Hermes, Spritz, Gresley XT, Ripley, the military ones, Riot, Ambulance,
+    Fire Truck, Dibnah) rely on the remove call;
+  - police and captured versions keep their preset (that's the version you asked for): remove call only, and if the
+    game won't take it off you're told ("Couldn't remove the tracker from Police Lowline");
+  - looked at again 1.5 s and 5 s later; if the game put it back, it's taken off again (4 times at most).
+  Nothing waits: one step per frame at most, on the UI fiber. Next / Previous Preset (Vehicle Options) does the same when
+  the preset you pick has a tracker (your pick stays). ViceHook.log has a `trackers:` line per car.
+  New rows: **Vehicle Spawner > No Trackers** (on by default) and **Vehicle Options > Remove Tracker** (any car you're
+  in, a stolen one too; its value says what's in the tracker slot: None, Fitted, or ? when the build can't read it).
+  Simulator: 15 new checks (the remove call works; the game ignores it; a police version; No Trackers off; Remove
+  Tracker). **Checked in game** (2026-12-07): spawned cars come without a tracker. The in-game check is in
+  `research/vehicles/NOTES.md`; ViceHook.log's `trackers:` lines say which way each car went (taken off, or a
+  tracker-free preset).
+- **Wardrobe: putting a piece on or taking one off moved you into the safe house and changed nothing** (reported
+  2026-12-07). Every change respawned the story character so the game would build the new clothes; the game puts a
+  respawned story character where it keeps them (from chapter 2 on, the safe house), and the respawn could come back
+  in a default outfit. Nothing is respawned now:
+  - The wardrobe's worn flags change as before (the game dresses the character from them later too).
+  - **What comes off** (a piece taken off, or the piece a new one replaces) is taken off the live character through the
+    game's MetaPed removal, like Take Off Everything: just the categories its wardrobe category uses (Hoodies: hoodies
+    and sweatshirts; Shoes: shoes and boots; Bags: backpacks, handbags, duffle bags, straps and slings...).
+  - **What goes on** is put on by the game's own dressing, in place: Kerosene runs the sequence the game uses to dress a
+    ped (0x0384FA70 in 1.0.2.1): a look inventory tied to the ped, filled with every piece the wardrobe says is worn
+    (the new one included), built, and put on by the game's own completion code. Given no pieces, the game dresses the
+    character in its own record of the look instead, which brought the old top straight back (in game, 2026-12-07). Every routine's first bytes are checked and the calls are
+    guarded, as for Take Off Everything.
+  - **A new piece replaces whatever covers the same part of the body**, not only a piece from its own menu category: a
+    dress or jumpsuit replaces the top and the pants, a hoodie or shirt the T-shirt, pants the shorts or skirt, a hat
+    the helmet, and a bra or bikini top replaces the top so it shows. Layers stay (a jacket or vest over a top, a top
+    over a bra, socks in shoes). Before, a dress, a shirt from Shirts or a bra went on under the top and pants that
+    stayed worn, so only T-shirts and tops seemed to change.
+  - A piece that isn't found on the character by its wardrobe category (Lucia's bike shorts were in another one) comes
+    off another way, whether it was taken off or replaced: the clothes come off and the game dresses the character in
+    the wardrobe without it. Hair, hair colour, makeup, tattoos and nails can't be taken off on screen (the game keeps
+    them): taking one off is refused with that reason before the wardrobe changes; put another on instead.
+  The same path serves Clothing, Hair & Body, Wearing Now, saved outfits, the original outfit and **Put Clothes Back**.
+  If the game's dressing shows nothing, the change stays in the wardrobe and you're told why; nothing respawns (only
+  Restore Story Outfit, and other game builds, still fall back to the respawn). A change for Lucia while she's not in
+  the world is saved and worn when she next appears; with Stay Undressed on, changes are saved and the character stays
+  undressed. A piece held twice in a wardrobe counts by the copy being worn. Three other ways were tried in game the
+  same day and dropped: the script call `_0x445E49C55E96BD9E` (only fills a look inventory), the revive re-dress
+  0x01CF4740 (only puts headphones back), and the respawn with the move before control (the game kept the character in
+  the safe house). ViceHook.log: `wardrobe: took off in place [...]` and `wardrobe: dress NAME in place: N on, N off,
+  clothing A -> B, changed, ok`. **Checked in game** (2026-12-07, Lucia): tops, hoodies and pants go on, pieces come off,
+  nobody moves. Simulator: hat off, T-shirt swapped, hat back on, T-shirt off, a piece in an unexpected category off,
+  coveralls replacing the pants and pants replacing the coveralls, a hairstyle refused, a dressing that shows nothing
+  (told, no respawn),
+  Jason out of the world; no respawn in any.
+- **Wardrobe > Take Off Everything did nothing** ([issue #13](https://github.com/ACDevkit/Kerosene/issues/13), found and
+  diagnosed by arcalone). Cause: it cleared the wardrobe's worn flags and then respawned the character, and the respawn
+  dressed it from its outfit again: the clothes were back about a second later. It also sent the body item (Female /
+  Male, which the catalog lists under "Other") for removal, and counted every request as removed before reading
+  anything back. Fix (`src/metaped.cpp`, arcalone's approach rebuilt from the issue and checked against the 1.0.2.1
+  executable): the clothes come off the live ped through the game's own MetaPed removal routine (0x027AB720, the one
+  its own scripts use), on whoever you control: Jason, Lucia or a model you became in Peds.
+  - What comes off: every clothing category the ped has (tops, jackets, pants, shoes, socks, gloves, armour...),
+    underwear and swimwear, and every accessory (hats, glasses, masks, jewellery, bags, holsters...), each with its
+    alt / proxy versions. What stays: the two body layers (`basetops`, `basebottoms`), head, hair, eyes, teeth, nails,
+    and any category Kerosene doesn't know. The categories are the game's own: 211 of its 241 named from its
+    settings data (`research/wardrobe/metaped_categories.txt`).
+  - A model without both body layers (some wear their skin in their clothes) only loses its accessories, and says so.
+  - Checked at 0.3, 1, 2.5 and 4 s: anything the game puts back is removed once more; the notification counts what's
+    actually off ("Lucia: 6 pieces off"), and ViceHook.log lists each category.
+  - **Stay Undressed** (new toggle, Wardrobe, EXP): the game dresses the character again when it rebuilds the look
+    (walking into a safe house or another interior, a respawn, some cutscenes), so one Take Off Everything doesn't
+    last. With this on, Kerosene looks at whoever you control twice a second and takes off whatever has come back, within
+    half a second, without touching the wardrobe. Turning it on also takes everything off now. It switches itself off
+    when you put something on, change outfit, press Put Clothes Back, or the game puts clothes back more than 100 times
+    in a minute. Session only, never saved.
+  - The wardrobe isn't changed, so **Put Clothes Back** (new, Wardrobe) dresses Jason or Lucia again in place from
+    their wardrobe (see the wardrobe fix above); so do a wardrobe change, a mission or a cutscene. Build 1.0.2.1 only: the routines' bytes are checked first,
+    every call is guarded, and a fault switches it off for the session. Lab `mped [strip]` lists the categories.
+  The other wardrobe actions no longer touch the body item either: putting on an "Other" piece took the body off,
+  Wearing Now listed it (and counted it), and changing into a saved outfit could take it off. The Clothing and Hair &
+  Body pages also open faster (one pass over the 6,311-item catalog and an index of what's owned, instead of a scan of
+  the wardrobe per item). Simulator: the categories sent for removal for Lucia (underwear included), a model without
+  body layers, and nothing to remove.
+- **The pad didn't open the menu for some players, mostly in full screen** (reported on larp, gamingwithhomie's
+  1.2.0 among them). Cause: Kerosene got menu keys and pad buttons only through ViceHook's key handler, and ViceHook
+  passes them on only while the window it took for the game's is in front. When that check fails (it can in full
+  screen), the pad got nothing. Fix: Kerosene now also reads the pad itself every frame (ViceHook's getPadState,
+  which includes the PlayStation pads larp reads through SDL 3, or XInput), only while the game is in front. RB +
+  d-pad left opens the menu and the d-pad, A and B work it whichever route the buttons come by, and a press both
+  routes see counts once (the menu never opens and shuts on one press). Checked in game on larp 1.2.4 (windowed and
+  Alt+Enter full screen).
+- **Menu invisible in full screen** (reported). Cause: ViceHook draws the menu in its own see-through window laid
+  over the game, not into the game's picture; exclusive full screen hides such windows, and ViceHook shows it only
+  while the window it took for the game's is in front. Borderless / windowed full screen works (checked on larp 1.2.4
+  with Alt+Enter). The drawing is ViceHook's, so what Kerosene adds is a check: when the menu is open, the game is in
+  front and ViceHook's window still isn't showing after 2 s, ViceHook.log gets one line saying which window was in
+  front, whether it fills the screen and which window ViceHook drew over. For players: use borderless / windowed
+  full screen (Alt+Enter on larp) and leave Windows' full-screen optimizations on for larp.exe.
+- **PlayStation pads under larp**: larp reads them only when `SDL3.dll` is in its bin folder; larp's package doesn't
+  include it. Now in the README and the install notes (without it: DS4Windows or Steam Input).
+- **Teleports to nature places put you under the map** (Locations, mostly Nature & Landmarks). The old landing held you
+  800 m up and asked the game for the ground every 50 ms. The game streams collision around where *you* are, and from
+  800 m up the ground is out of its range: cities came in after 3-5 s of hovering, the hills, rivers and coast of the
+  countryside never did, and after 5 s you were dropped at z 5 ("no ground found (water?), placed near sea level"),
+  under every hill, and fell through the world in a loop. Every teleport now goes through one landing (`teleport.cpp`):
+  - you (or your car) are frozen and held low over the spot, 40 m first, then other heights in turn, while the ground's
+    collision streams in under you; usually about half a second instead of 3-5 s in the sky;
+  - you're put on the highest solid surface there once its answer has settled (a hilltop's detail can still be loading),
+    with no fall speed; a car is set down by its own model height;
+  - rivers, canals, bays and the sea: you land on the water's surface, not on the bed;
+  - if the ground never loads (a place off the map), you're put back where you started, never left falling;
+  - for 2.5 s after landing you're watched: sinking through the ground (collision not solid yet) puts you back on top,
+    held until it is, twice at most, then back to where you started.
+  Teleport to Waypoint, bookmarks, Go to Coordinates and Undo Last Teleport use it too. Exact spots (bookmarks, fixed
+  locations, coordinates with a height, Undo) go straight there, held until the collision has loaded.
+- **A captured police car came back as the plain car** (reported). In GTA VI a police car isn't a model of its own:
+  it's the plain model with one of the game's police presets applied, which moves it onto the police mod kit and fits
+  the lightbar, sirens, push bar, police rims and livery (a stolen police Lowline: kit 0x5542604E, the plain one
+  0xA547B790; checked in game). Add Current Vehicle to List saved only the model. Now it also saves the car's presets
+  and parts, under a name you type ("Police Lowline"); spawned again, the preset that gives those parts is applied.
+  Captured vehicles go to their own `vehicles_captured.txt`, so an update's `vehicles.txt` can replace the old one
+  (`test_build.cmd` moves Captured lines out of an old `vehicles.txt` first).
+- A second teleport pressed while one is running is refused ("Still teleporting") instead of queued behind it.
+
+Added
+- **Wardrobe: pieces change where you stand** (see Fixed): Clothing, Hair & Body, Wearing Now, Outfits and Put Clothes
+  Back no longer respawn the character. A new piece replaces whatever covers the same part of the body.
+- **Wardrobe > Stay Undressed** (EXP): keeps the character undressed when the game dresses them again (a safe house, an
+  interior, a respawn); session only, off as soon as you dress. **Wardrobe > Put Clothes Back**: Jason or Lucia dressed
+  again in place from the wardrobe after Take Off Everything.
+- **Vehicle Spawner > No Trackers** (on by default) and **Vehicle Options > Remove Tracker** (see Fixed).
+- Lab `mped [strip]`: the MetaPed component categories of the ped you control, by name, and what Take Off Everything
+  does on it.
+- **install.bat in both zips: one-click install and update.** Extract the zip and double-click it. It finds the right
+  folder by itself: `%LOCALAPPDATA%\victory\mods` (VIctory, foxhound, Ocean Drive) and/or `%LOCALAPPDATA%\darner\mods`
+  (asks which when both are there); for larp, GIMZZY's build and larp-amd, the folder with `bin\larp.exe`: the one the zip
+  was extracted into, the running larp, the one used last time, or a search of Desktop, Downloads, Documents and the top
+  three folder levels of each drive (asks when it finds more than one, or lets you drag the folder in). Then it:
+  - leaves exactly one Kerosene and one ViceHook: any other `.asi` with Kerosene's code in it (an older Kerosene.asi
+    kept under another name, `ViceVI.asi`, a repackaged copy), any other `.dll` with ViceHook's, a `mods\mods` copy,
+    and Kerosene files dropped where larp never loads them (`bin\`, larp's folder) are moved out;
+  - saves everything it replaces or moves in `Kerosene-backup\<date>` next to the mods folder (the last 3 are kept),
+    and keeps your settings, bookmarks and outfits;
+  - asks before replacing a `bin\xinput1_4.dll` that isn't ViceHook's loader (another mod's);
+  - won't run while the game does, checks every copied file against the zip, and needs no admin rights or internet.
+  It's a plain batch file you can read in Notepad, and the manual steps in INSTALL.txt still work.
+- **Police & Service** (Vehicle Spawner): 22 versions, read from the game files. Police: APC, Bison 1800, Blast,
+  Brigade, Buffalo, Buffalo Classic, Buzzard (helicopter), Coquette, Gauntlet, Granger, Landstalker, Lowline,
+  Lurepredator (boat), Montagne, Riot, Stanier, Stockade and Tempesta; Coast Guard Granger 3600LX; Military Patriot;
+  Taxi Minivan and Stanier. Each is the model with one of its own police (taxi...) presets applied; spawn it again
+  for the next one (they differ by department and livery: a police Lowline has six). Each preset's part list is read
+  exactly from the model's vehicleinfo (the preset's range in the file's part pool), and a version is listed only when
+  its parts are police parts (siren roof bar, police rims, cargo partition, the police-only parts every checked police
+  preset shares) or taxi parts. Tested in game row by row: the first pass guessed which parts belonged to which
+  preset and gave plain cars for half the rows; those rows are fixed, and the Aleutian, Bison 900, Burrito, Sovereign
+  107, Scorcher, Verus, Vivanite, Allander and Shifter rows are gone (the game files have no police, taxi or news
+  preset for them: the Shifter's "news" look was a plain zoo-branded van).
+- **Coquette (Wrapped)** and **Tempesta (Wrapped)** (Super): the two wrapped looks the first Police Coquette and Police
+  Tempesta rows gave, kept as their own rows.
+- **Weather: every weather type of the game** (Time & Weather): the main list has the 33 weathers you see in the
+  world (High Pressure, Clear, Sunny, Scattered Clouds through Haze, Mist, Fog and Sea Fog, Drizzle, Showers, Rain and
+  Heavy Rain, Thunder, Thunderstorm, Tropical Storm, Hurricane, Sandstorm), and **More Weather Types** has the
+  rest: classic, winter, spring, summer, autumn and mission weathers (all 165 the game can set, read from its
+  weather.xml; Hail is left out: the game maps it to a weather it never loads).
+  New: **Wind** (Calm to Gale), **Lightning Strike** and **Current Weather** (what the game shows now).
+- **Snow** (Time & Weather, EXP): Flurries to Blizzard, and **Snow Day**. GTA VI has no falling snow of its own: every
+  falling drop comes from the weather's rain module, and the only other look those drops have is hail. So Snow is the
+  game's hail effect (white flakes falling) on a drizzle, rain or heavy-rain sky, plus the game's snow level, which no
+  weather or native sets (Kerosene writes it, only on 1.0.2.1 and after checking the game code that reads it): snow on
+  cars and specks on the grass. Thick snow on the roads isn't in this build's data. Off goes back to the weather
+  before. Experimental: we'll keep working on it.
+- **Next / Previous Preset** (Vehicle Options): the game's presets for the car you're in, in turn: paint and trim on a
+  plain car (a Lowline has 4), department and livery on a police car.
+
+Changed
+- **Weather applies at once and stays** (reported: it didn't really change). Kerosene asked the game to jump to the
+  weather's place in its current weather cycle, the way ViceMenu does; most weathers aren't in that cycle, so the game
+  ignored them, and the rest drifted off again as the cycle went on. Now the weather is forced the game's own
+  persistent way: clouds, light, rain and wind switch the moment you pick it, and the weather cycle waits until you
+  pick Back to Normal Weather. **Keep This Weather** also stops the game's weather updates and puts your weather back
+  within half a second if a mission or script changes it. Back to Normal Weather now really hands the weather back
+  (before, a weather outside the game's cycle could stay), along with rain, wind and snow.
+- **Rain** (EXP) uses the game's own rain modules (None, Drizzle, Light Rain, Rain, Heavy Rain) on top of any weather.
+  The old Rain list set a value nothing in GTA VI draws from (tested: full rain drew nothing), and its Off kept that
+  value at zero until the game restarted. Rain and Snow take turns: one replaces the other. Under larp the drops
+  themselves don't draw yet, even in the game's own Heavy Rain (a rendering gap in the PC layer, not the weather):
+  the sky, wind, thunder and rain sound do.
+- **Vehicle Spawner: the game's own categories.** All 327 vehicle models of GTA VI (every model the game defines:
+  checked against the game files, none missing) are now sorted the way the game sorts them, by the archive each one's
+  body sits in. The 94 that were under "Unreleased & Uncategorised" are in their real categories (Super, Coupes &
+  Sedans, Boats, Planes...), and the guesses are gone.
+- **Go to Coordinates** takes just `X Y` too: you land on the ground there (`X Y Z` is still that exact spot).
+
+Developers
+- `release\install.bat` is the installer (one file for both zips: it sees `bin\xinput1_4.dll` beside it in the larp
+  zip); `release.bat` puts it in both and writes the version into it. Options for scripts: `victory`, `darner`, `both`
+  or a larp folder, `/y` (no questions) and `/nopause`. `tests\installer\run-tests.cmd` runs it against fake emulator
+  and larp folders in `%TEMP%` (fresh installs, updates with second copies, both emulators, larp found by searching,
+  the zip extracted into larp or into the mods folder, another mod's xinput1_4.dll, paths with spaces, brackets, `&`
+  and `!`, backups pruned) and writes `last-run.log`.
+- `research/vehicles`: `extract_vehicle_data.cmd` and `extract_vehicle_metadata.cmd` read the vehicle definitions
+  out of your game files (vicerpf, read only); NOTES.md has the presets, kits and how police versions were found.
+  `src/vehpresets.cpp`: the preset natives (letilav0/VISE's reading of 1.0.2.1; the list, apply and parts natives
+  checked in game). Lab: `vpresets [T]`, `vpreset HASH [T]`, `vitems [T]` and `vcreate myveh`. Dead ends, recorded so
+  nobody repeats them: the creation block's +0x08 with a kit hash never finishes creating (the task is left pending),
+  its +0x1C picks nothing, SET_VEHICLE_MOD_KIT on a made car is ignored, and parts outside the car's kit don't fit.
+  `vehicleinfo.zmt`: a preset's parts are the qwords at +0x20 / +0x30 of its 0x90-byte entry, `(offset << 20) | n`,
+  byte offsets into the part-hash pool (the pointer stored after the file's `0x4A` table entry); the span is exactly
+  the preset's part count. `research/vehicles/classify_presets.py` lists every model's presets by kit and kind.
+- `research/weather`: NOTES.md (how SET_WEATHER_TYPE's arguments work, read from the game's handler; rain and wind
+  overrides), `extract_weather.cmd` (weather.xml and the weather timecycles from your game files) and
+  `make_weather_types.py` (writes `src/weather_types.inc`). `src/weather.cpp` replaces the weather code in world.cpp.
+  Lab: `weather NAME`, `wstate [TAG]`, `wnormal`, `wsnow LEVEL`, `wlevel X`, `wrain X`, `wdump`, `tcmod NAME [SECONDS]`,
+  `tcclear`, `date D M Y`; the weather and snow test files in research/weather.
+- `lab.run`: `tpg X Y [Z]` (the menu's landing), `loc ID|NAME` (a Locations teleport) and `tpcheck [CATEGORY] [FIRST]
+  [COUNT]`, which teleports to every place of a category (`tpcheck nature`: the 140 Nature & Landmarks places), stands
+  1.5 s at each and logs `tpcheck:` lines (landed / water / no ground / sank, time) and a summary in ViceHook.log.
+- `tests/sim`: `KEROSENE_SIM_TP=1` runs the teleports against simulated terrain (hills to 212 m, a river, the sea, a
+  place off the map) and pessimistic collision streaming (only around the player, only near the ground's height): every
+  one of the 1,416 places lands and holds. The main run's bookmark and waypoint checks run again (the bookmark row
+  moved in 0.8.0).
 
 ## 0.9.1-alpha (2026-12-06)
 

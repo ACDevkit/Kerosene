@@ -60,6 +60,21 @@ inline HWND GetForegroundWindow(){ return (HWND)1; }
 inline DWORD GetCurrentProcessId(){ return 42; }
 inline DWORD GetWindowThreadProcessId(HWND, DWORD* p){ if(p)*p=42; return 1; }
 inline BOOL GetClientRect(HWND, RECT* r){ r->left=0;r->top=0;r->right=1920;r->bottom=1080; return 1; }
+// Window checks of the full-screen watch (0.9.2): one game window, no ViceHook overlay window in the simulator.
+typedef intptr_t LPARAM; typedef void* HMONITOR;
+typedef BOOL (*WNDENUMPROC)(HWND, LPARAM);
+inline BOOL EnumWindows(WNDENUMPROC, LPARAM){ return 1; }
+inline int GetClassNameW(HWND, wchar_t* b, int n){ if(n>0) b[0]=0; return 0; }
+inline BOOL IsWindowVisible(HWND){ return 1; }
+inline BOOL GetWindowRect(HWND h, RECT* r){ return GetClientRect(h, r); }
+typedef struct { DWORD cbSize; RECT rcMonitor, rcWork; DWORD dwFlags; } MONITORINFO;
+#define MONITOR_DEFAULTTONEAREST 2
+inline HMONITOR MonitorFromWindow(HWND, DWORD){ return (HMONITOR)1; }
+inline BOOL GetMonitorInfoW(HMONITOR, MONITORINFO* m){ m->rcMonitor = {0,0,1920,1080}; return 1; }
+#define GW_OWNER 4
+inline HWND GetWindow(HWND, unsigned){ return nullptr; }
+#define GWL_STYLE (-16)
+inline long GetWindowLongW(HWND, int){ return 0; }
 DWORD GetModuleFileNameW(HMODULE, wchar_t* b, DWORD);
 inline DWORD GetFileAttributesW(const wchar_t* p){ struct stat st; if(stat(simPath(p).c_str(),&st)!=0) return INVALID_FILE_ATTRIBUTES; return S_ISDIR(st.st_mode)?FILE_ATTRIBUTE_DIRECTORY:0; }
 inline BOOL CreateDirectoryW(const wchar_t* p, void*){ return mkdir(simPath(p).c_str(),0755)==0; }

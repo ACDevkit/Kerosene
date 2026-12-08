@@ -9,7 +9,15 @@ A story-mode menu for **GTA VI** (Xbox Series build **1.0.2.1**) running under *
 
 **[Download the latest release](https://github.com/ACDevkit/Kerosene/releases/latest)** · [kerosene.gg](https://kerosene.gg)
 
+**Community:** [Discord](https://discord.gg/sDN7XhsYy7) · [Fluxer](https://fluxer.gg/FzUNNmdM) · [YouTube](https://www.youtube.com/@GetKerosene) · [X](https://x.com/KEROSENEGG)
+
 ## Install
+
+**Easy way:** download the zip for your emulator (below), extract it (right-click, *Extract All*) and double-click
+**`install.bat`**. It finds your emulator's folder (VIctory, foxhound, Ocean Drive, darner, or larp and its forks),
+copies Kerosene in, moves any second copy of Kerosene or ViceHook out so nothing runs twice, and saves whatever it
+replaces in a `Kerosene-backup` folder. Use it again to update. It's a plain batch file (open it in Notepad to read it):
+no admin rights, no internet. Or install by hand:
 
 1. Download `Kerosene-<version>-victory-darner.zip` from [Releases](https://github.com/ACDevkit/Kerosene/releases/latest)
    (under larp / CNF, GIMZZY's build or larp-amd: `Kerosene-<version>-larp.zip`, see below).
@@ -25,8 +33,9 @@ A story-mode menu for **GTA VI** (Xbox Series build **1.0.2.1**) running under *
    first-person view). Change keys in Menu Settings > Hotkeys. Themes: Menu Settings > Accent Color (see `themes\README.txt`).
 
 **larp (CNF)** has no mods folder of its own, so it has its own download, `Kerosene-<version>-larp.zip`, laid out
-like larp's folder. The same zip works on **GIMZZY's larp build** and on **larp-amd** (iceboerg00's AMD fork of larp), both forks of larp, tested
-in game (GIMZZY's: menu, controller and keyboard; larp-amd on an NVIDIA PC):
+like larp's folder. The same zip works on **GIMZZY's larp build**, on **larp-amd** (iceboerg00's AMD fork of larp) and on
+**larp 1.2.4** (gamingwithhomie's release), tested in game (GIMZZY's: menu, controller and keyboard; larp-amd on an
+NVIDIA PC; larp 1.2.4: windowed and Alt+Enter full screen, keyboard and controller):
 
 1. Copy the zip's `bin` and `mods` folders into larp's folder (the one with `series-x.cmd`, or `play.cmd` in GIMZZY's
    build; larp-amd uses `series-x.cmd`), so you get
@@ -42,22 +51,30 @@ ViceHook loaded twice) made every action happen twice before 0.9.1: two cars per
 0.9.1 only one copy runs; an older copy is stopped and a notification names its file, so you can delete it
 (*Menu Settings > Diagnostics > One Copy Check* shows the state).
 
-`INSTALL.txt` in each zip has the same steps, plus updating, uninstalling and what to check if the menu doesn't open. To remove Kerosene from larp, delete `bin\xinput1_4.dll` and the `mods` folder.
+`INSTALL.txt` in each zip has the same steps (and `install.bat` does them for you), plus updating, uninstalling and what to check if the menu doesn't open. To remove Kerosene from larp, delete `bin\xinput1_4.dll` and the `mods` folder.
 
 **Linux:** Kerosene is Windows-only, but a Linux user has run it on **larp** under Wine/Proton. larp's folder sits inside its Wine prefix, so install the larp zip there as usual: `~/.local/share/larp/pfx/drive_c/users/steamuser/AppData/Local/larp` (copy the zip's `bin` and `mods` folders into it). The other launchers are untested on Linux; the same idea should apply, with their `mods` folder inside the launcher's Wine prefix (`%LOCALAPPDATA%\victory\mods` becomes `.../drive_c/users/steamuser/AppData/Local/victory/mods`), but nobody has confirmed it.
 
 ## Features
 
-- **Spawning:** 300+ vehicles by category and 2,319 peds, plus a player model changer (become any ped and keep control).
+- **Spawning:** all 327 vehicles of the game in its own categories, 22 police, coast guard, military and taxi versions
+  (Police Lowline, Stanier, Buffalo, Granger, Lurepredator...), and 2,319 peds, plus a player model changer (become
+  any ped and keep control).
   Every vehicle goes to a clear spot (never into another car), one at a time with Despawn Previous, or parked side by
-  side up to a limit without it
+  side up to a limit without it. Spawned vehicles come without a tracker (No Trackers, on by default), and Vehicle
+  Options > Remove Tracker takes it off any car you're in
 - **Player and weapons:** god mode, invisibility, wanted level, Unlimited Focus, Noclip, First Person (even in vehicles), cash, every weapon by name, infinite ammo, explosive / incendiary rounds, one-hit kills, **Loadouts**
 - **Bodyguards:** armed guards that follow you, ride with you and stay and fight, and never turn on you (police outfits can't be guards in this game)
+- **Wardrobe:** Jason's and Lucia's 6,311-piece catalog by name; put any piece on or take it off and the character
+  changes where they stand (a new piece replaces what covers the same part of the body), saved outfits, Take Off
+  Everything (any character you control), Put Clothes Back and Stay Undressed
 - **NPC Inspector:** scan nearby peds, then freeze, clone, arm, swap outfits, or make them flee / attack
 - **Peds:** Play as Nearest NPC takes control of the closest eligible NPC within 10 m. Restore Original Character switches back. Saved NPCs keeps 20 models and outfits between sessions. Select an empty slot or press Right to save the closest NPC. Select a filled slot to spawn it ahead of you.
 - **Player clothing:** Take Off All Clothes and Restore Clothes apply to the character you currently control, including a borrowed NPC. The backup survives trainer reloads during the same game session.
-- **Director tools:** freecam, Ghost Observer, Clean Recording Mode for OBS, slow-mo, time of day, weather, Speedometer, Visuals and Game Minimap Blips
-- **World:** Clear Area, freeze traffic, riots, teleport bookmarks, 1,414 named Locations, 1,424 scenario animations
+- **Director tools:** freecam, Ghost Observer, Clean Recording Mode for OBS, slow-mo, time of day, every
+  weather type of the game (set at once and kept), rain, wind and snow (EXP), Speedometer, Visuals and Game Minimap Blips
+- **World:** Clear Area, freeze traffic, riots, teleport bookmarks, 1,414 named Locations, 1,424 scenario animations.
+  Every teleport lands you on the ground (or the water), never under it
 - Custom themes (`themes\*.ini`), keyboard and Xbox / PlayStation pads
 
 Every feature, with its status, is in [docs/FEATURES.md](docs/FEATURES.md).
@@ -84,7 +101,17 @@ Pause, or `auto`). darner uses F1-F3, F7 and F8 for its own menus; larp F6 (lets
 view), F9 and F10 (GIMZZY's build also F2). Those can't be Kerosene hotkeys there; ViceHook uses ` and Insert.
 Pads: Xbox pads (and anything DS4Windows or Steam shows as one) under every layer; under larp, larp-amd and GIMZZY's build
 also every pad larp reads itself, PlayStation pads included. **Ocean Drive** doesn't pick up a PlayStation pad by itself:
-start DS4Windows (or Steam Input) first, as under VIctory.
+start DS4Windows (or Steam Input) first, as under VIctory. larp reads PlayStation pads only when `SDL3.dll` is in
+its `bin` folder (larp doesn't ship it); without it, use DS4Windows or Steam Input there too.
+
+**Menu not showing in full screen?** ViceHook draws the menu in a see-through window over the game, which exclusive
+full screen hides. Use borderless / windowed full screen (Alt+Enter on larp) and leave Windows' full-screen
+optimizations on for `larp.exe`. If it still doesn't show, ViceHook.log has a "menu open but ViceHook's overlay isn't
+showing" line saying why: send it with your report.
+
+**Pad doesn't open the menu?** Since 0.9.2 Kerosene reads the pad itself as well as through ViceHook, so RB + d-pad
+left opens the menu in full screen too (before, a pad could do nothing in full screen on some larp builds). Under larp,
+PlayStation pads still need `SDL3.dll` (above).
 
 Text prompts (bookmark names, searches, coordinates): type, Enter saves, Esc cancels.
 
@@ -103,7 +130,9 @@ These need a native function GTA VI 1.0.2.1 doesn't have, or one nobody has foun
 marked **N/A**, and say what to use instead. The full list, with the reasons, is in [docs/KNOWN-LIMITS.md](docs/KNOWN-LIMITS.md).
 
 - Custom RGB vehicle paint, liveries and part upgrades (engine power and top speed work).
-- Ped clothing components (outfit variants work for any ped), and playing a single animation clip.
+- Clothing for peds other than Jason and Lucia (outfit variants work for any ped; Take Off Everything works on any
+  model you control), and playing a single animation clip. Hairstyles, hair colour, makeup and tattoos can be changed
+  but not taken off.
 - Aborting a mission or skipping a checkpoint directly, hiding the game's own HUD, revealing the map.
 - Cash is EXP on game build 1.0.2.1, with a $20,000 wallet cap. **Player > Add Cash to Current Character** requires the controlled character to have their own spendable wallet. Set BuckMe is greyed out. See [research/cash/NOTES.md](research/cash/NOTES.md).
 - Vehicle Spawner > Placement > On the Road is EXP (the game's road nodes, not yet checked in game); Beside You is the default.
@@ -136,6 +165,8 @@ How the code is organised, the data files and the research notes are in [docs/DE
 - ScriptHook VI's GTA VI NativeDB (CC BY 4.0): native names and signatures, through ViceHook's `natives.h`.
 - ViceViewerVI / OpenVI-CE public name list (MIT): model names.
 - vicerpf: archive tool used by the data scripts in `tools/`.
+- [arcalone](https://github.com/arcalone) ([issue #13](https://github.com/ACDevkit/Kerosene/issues/13)): found why Take
+  Off Everything failed and the game's MetaPed removal routine and base-body layers behind the new one, and tested it.
 - [GTA VI Landmarks Data](https://map.gtadb.org) (CC BY 4.0) by gtadb.org and contributors: the positions in
   `locations.txt`. Changes: reformatted for Kerosene, regions and categories added, only places with a position kept.
 - [KillianG/gta6-mod-sdk](https://github.com/KillianG/gta6-mod-sdk) and [letilav0/VISE](https://github.com/letilav0/VISE)

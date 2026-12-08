@@ -7,7 +7,8 @@ rem It builds Kerosene.asi (build.bat), then makes two zips of the same build, s
 rem   dist\Kerosene-<version>-victory-darner.zip  VIctory, foxhound, darner: mods\ (ViceHook.dll, Kerosene.asi, Kerosene\)
 rem   dist\Kerosene-<version>-larp.zip            larp (CNF), laid out like larp's own folder: bin\xinput1_4.dll
 rem                                               (ViceHook's loader for larp) and the same mods\
-rem each with its install guide, the changelog and the licences; their SHA-256 is printed (GitHub also lists it
+rem each with install.bat (the installer: finds the emulator's folder, copies Kerosene in, moves second copies out),
+rem its install guide, the changelog and the licences; their SHA-256 is printed (GitHub also lists it
 rem beside each release file). ViceHook is not built here:
 rem put the files you ship at build\ViceHook.dll and build\xinput1_4.dll, or set VICEHOOK_DLL and
 rem VICEHOOK_LOADER to their paths.
@@ -63,15 +64,18 @@ mkdir "%LSTAGE%\bin" || goto fail
 copy /y "%VICEHOOK_LOADER%" "%LSTAGE%\bin\xinput1_4.dll" >nul || goto fail
 copy /y release\INSTALL.txt "%STAGE%\INSTALL.txt" >nul || goto fail
 copy /y release\INSTALL-larp.txt "%LSTAGE%\INSTALL.txt" >nul || goto fail
-rem The version goes into the install guides' first line.
-for %%P in ("%STAGE%\INSTALL.txt" "%LSTAGE%\INSTALL.txt") do (
+rem The installer is the same file in both zips: it sees bin\xinput1_4.dll beside it in the larp zip.
+copy /y release\install.bat "%STAGE%\install.bat" >nul || goto fail
+copy /y release\install.bat "%LSTAGE%\install.bat" >nul || goto fail
+rem The version goes into the install guides' first line and the installer.
+for %%P in ("%STAGE%\INSTALL.txt" "%LSTAGE%\INSTALL.txt" "%STAGE%\install.bat" "%LSTAGE%\install.bat") do (
   powershell -NoProfile -Command "$p='%%~P'; (Get-Content -Raw $p).Replace('{VERSION}','%VER%') | Set-Content -NoNewline $p" || goto fail
 )
 
 rem ---- 4. Zip -----------------------------------------------------------------------------------
 rem Windows 10 and 11 ship tar.exe, which writes a standard zip.
-tar -a -c -f "%~dp0dist\%NAME%.zip" -C "%STAGE%" INSTALL.txt CHANGELOG.md mods licenses || goto fail
-tar -a -c -f "%~dp0dist\%LNAME%.zip" -C "%LSTAGE%" INSTALL.txt CHANGELOG.md bin mods licenses || goto fail
+tar -a -c -f "%~dp0dist\%NAME%.zip" -C "%STAGE%" install.bat INSTALL.txt CHANGELOG.md mods licenses || goto fail
+tar -a -c -f "%~dp0dist\%LNAME%.zip" -C "%LSTAGE%" install.bat INSTALL.txt CHANGELOG.md bin mods licenses || goto fail
 for %%N in ("%NAME%" "%LNAME%") do (
   powershell -NoProfile -Command "'%%~N.zip  sha256:' + (Get-FileHash -Algorithm SHA256 '%~dp0dist\%%~N.zip').Hash.ToLower()" || goto fail
 )

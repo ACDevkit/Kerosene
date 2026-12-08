@@ -198,21 +198,11 @@ int g_speedPreset = 0;
 const float kSpeeds[] = {1.0f, 0.5f, 0.25f, 0.1f};
 const char* const kSpeedNames[] = {"1.0x (normal)", "0.5x", "0.25x", "0.1x"};
 int g_hour = 12, g_minute = 0;
-bool g_clockFrozen = false, g_holdWeather = false;
-int g_weather = 0, g_rain = 0;
-double g_nextWeather = 0;
-// The weather names ViceMenu ships with, each applied in game on 2026-11-30.
-const char* const kWeathers[] = {"sunny", "am_clear", "highpressure", "am_mixed", "fog", "am_fog", "am_heavyrain",
-                                 "am_thunder_storm", "am_thunder_lightning_au", "am_tropical_storm", "hurricane"};
-const char* const kWeatherNames[] = {"Sunny", "Clear", "High Pressure", "Mixed", "Fog", "Heavy Fog", "Heavy Rain",
-                                     "Thunderstorm", "Lightning", "Tropical Storm", "Hurricane"};
-const float kRain[] = {0.0f, 0.25f, 0.5f, 1.0f};
-const char* const kRainNames[] = {"Off", "Light", "Medium", "Heavy"};
+bool g_clockFrozen = false;
+// Weather: weather.cpp (0.9.2).
 
 // ---- mission ----
 double g_failArmed = 0;
-
-void applyWeather() { MISC::SET_WEATHER_TYPE(util::joaat(kWeathers[g_weather]), TRUE, FALSE, TRUE, 0.0f, FALSE, FALSE); }
 
 void unfreezeAll() {
     for (Entity& e : g_frozen)
@@ -241,6 +231,7 @@ void reset() {
     if (g_noCops) { g_noCops = false; PED::SET_CREATE_RANDOM_COPS(TRUE); }
     if (g_gravity != 0) { g_gravity = 0; MISC::SET_GRAVITY_LEVEL(0); }
     if (std::fabs(g_speed - 1.f) > 0.001f) { g_speed = 1.f; MISC::SET_TIME_SCALE(1.0f); }
+    weather::reset();
 }
 
 int buildWorld() {
@@ -321,14 +312,8 @@ int buildTime() {
         .action("Noon 12:00", "", [] { g_hour = 12; g_minute = 0; CLOCK::SET_CLOCK_TIME(12, 0, 0, FALSE); })
         .action("Sunset 19:00", "", [] { g_hour = 19; g_minute = 0; CLOCK::SET_CLOCK_TIME(19, 0, 0, FALSE); })
         .action("Midnight 00:00", "", [] { g_hour = 0; g_minute = 0; CLOCK::SET_CLOCK_TIME(0, 0, 0, FALSE); })
-        .toggle("Freeze Clock", &g_clockFrozen, "Stops time from passing.", [] { CLOCK::PAUSE_CLOCK(g_clockFrozen ? TRUE : FALSE, FALSE); })
-        .list("Weather", &g_weather, names(kWeatherNames), "Changes the weather as you scroll.", [] { applyWeather(); })
-        .toggle("Keep This Weather", &g_holdWeather, "Re-applies the weather every 5 s so the game can't change it.")
-        .action("Back to Normal Weather", "Hands the weather back to the game.", [] {
-            g_holdWeather = false;
-            MISC::CLEAR_WEATHER_TYPE_PERSIST();
-        })
-        .list("Rain", &g_rain, names(kRainNames), "Rain intensity override.", [] { MISC::SET_RAIN(kRain[g_rain]); });
+        .toggle("Freeze Clock", &g_clockFrozen, "Stops time from passing.", [] { CLOCK::PAUSE_CLOCK(g_clockFrozen ? TRUE : FALSE, FALSE); });
+    weather::addItems(id);
     return id;
 }
 
@@ -384,7 +369,7 @@ void tick(double now) {
         clearArea(kClearR[g_clearR], g_clearWhat, std::max(2, hopsFor(kClearR[g_clearR]) / 2));  // lighter: it repeats
     }
 
-    if (g_holdWeather && now >= g_nextWeather) { g_nextWeather = now + 5.0; applyWeather(); }
+    weather::tick(now);
 
     // Freeze traffic & peds: once a second, freeze whatever is new around you.
     if (g_freeze && now >= g_nextFreeze) {

@@ -107,23 +107,30 @@ static void saveOriginal() {
     ini.set("original_ped", g_original.valid() ? util::fmt("%016llX:%016llX", (unsigned long long)g_original.a, (unsigned long long)g_original.b) : "");
     ini.set("original_char", g_original.valid() ? util::fmt("%08X", g_originalChar) : "");
     ini.seti("original_borrowed", g_borrowedNpc ? 1 : 0);
+    ini.set("original_session", g_original.valid() ? util::gameSessionId() : "");
     ini.save(util::dataDir() + L"state.ini", "# Kerosene runtime state (used to recover after a hot reload)\n");
 }
 static void loadOriginal() {
     static bool done = false;
     if (done) return;
+    const Ped current = me();
+    if (!current.valid()) return;
     done = true;
     util::Ini ini;
     ini.load(util::dataDir() + L"state.ini");
+    const std::string session = ini.get("original_session");
+    if (!session.empty() && session != util::gameSessionId()) return;
     std::string v = ini.get("original_ped");
     if (v.size() == 33 && v[16] == ':') {
         Ped p;
         p.a = strtoull(v.substr(0, 16).c_str(), nullptr, 16);
         p.b = strtoull(v.substr(17).c_str(), nullptr, 16);
-        g_originalChar = uint32_t(strtoul(ini.get("original_char").c_str(), nullptr, 16));
+        const uint32_t character = uint32_t(strtoul(ini.get("original_char").c_str(), nullptr, 16));
         const bool borrowed = ini.geti("original_borrowed", 0) != 0;
-        if (p.valid() && p != me() && (exists(p) || (borrowed && g_originalChar))) {
+        // Older files lack a session ID. Only accept one if its original ped still exists.
+        if (p.valid() && p != current && (exists(p) || (!session.empty() && borrowed && character))) {
             g_original = p;
+            g_originalChar = character;
             g_borrowedNpc = borrowed;
         }
     }
@@ -230,6 +237,7 @@ bool rebuildStoryCharacter(uint32_t hash) {
         if (model) releaseModel(model);
         if (!made) return false;
         ENTITY::SET_ENTITY_AS_MISSION_ENTITY(temp, TRUE, TRUE);
+        hide(temp, true);  // the stand-in holds control (and the camera) where you are; it isn't you, so nobody sees it
         if (!takeControl(temp)) {
             deleteEntity(temp);
             return false;
@@ -247,8 +255,8 @@ bool rebuildStoryCharacter(uint32_t hash) {
         util::log("wardrobe rebuild: despawn didn't drop 0x%08X", hash);
         if (playing && exists(old)) {
             if (!takeControl(old)) {
+                hide(temp, false);
                 placeLike(temp, pos, h, veh, seat);
-                show(temp);
             } else {
                 deleteEntity(temp);
             }
@@ -265,17 +273,19 @@ bool rebuildStoryCharacter(uint32_t hash) {
     if (!exists(np)) {
         util::log("wardrobe rebuild: story character 0x%08X did not respawn", hash);
         if (playing && temp.valid()) {
+            hide(temp, false);
             placeLike(temp, pos, h, veh, seat);
-            show(temp);
         }
         return false;
     }
-    show(np);
     if (playing) {
+        // Control first, then the move: a story character the game spawned stays where the game keeps it (from chapter
+        // 2 on, the safe house) when it's moved before the player takes it over (in game, 2026-12-07).
+        show(np);
         if (!takeControl(np)) {
             util::log("wardrobe rebuild: control didn't return to 0x%08X", hash);
+            hide(temp, false);
             placeLike(temp, pos, h, veh, seat);
-            show(temp);
             return false;
         }
         placeLike(np, pos, h, veh, seat);
@@ -287,8 +297,11 @@ bool rebuildStoryCharacter(uint32_t hash) {
         saveOriginal();
         hide(np, true);
     } else if (existed) {
+        show(np);
         teleport(np, pos);
         ENTITY::SET_ENTITY_HEADING(np, h);
+    } else {
+        show(np);
     }
     for (int i = 0; i < 40; ++i) {  // IS_PED_READY_TO_RENDER: the mesh has finished building
         if (vh::invoke<BOOL>(0x273014C35F437051ull, np)) break;

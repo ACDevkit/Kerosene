@@ -68,6 +68,7 @@ std::wstring moduleDir();                      // folder of Kerosene.asi (the mo
 std::wstring dataDir();                        // <mods>\Kerosene\  (created on first use)
 std::vector<std::string> readLines(const std::wstring& path);
 bool writeFile(const std::wstring& path, const std::string& text);
+const std::string& gameSessionId();            // stable across plugin reloads in this game process
 double now();                                  // seconds, high resolution
 // Every pad, merged, in XINPUT_GAMEPAD's layout: buttons (XINPUT_GAMEPAD_* bits), triggers 0..255, sticks with up
 // positive. From ViceHook's getPadState when it has one (XInput pads, and under larp the pads larp reads through
@@ -108,6 +109,7 @@ struct Model {
     std::string category;
     uint64_t key = 0;
     int8_t state = 0;  // 0 unchecked, 1 the game accepts it, -1 rejected
+    std::string setup;  // vehicles: 4th column, the version to apply (vpresets::encode: preset=, items=, kind=)
 };
 struct Category {
     std::string name;

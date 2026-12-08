@@ -6,7 +6,8 @@ How Kerosene is built and where its data comes from. For install and use, see th
 
 | File | |
 |---|---|
-| `vehicles.txt`, `peds.txt` | `category|model name` (optional `|0xKEY`). Missing files fall back to a built-in copy |
+| `vehicles.txt`, `peds.txt` | `category|model name` (optional `|0xKEY`). Missing files fall back to a built-in copy. A vehicle's optional 4th column is a version: `name=Police Lowline;presets=0x25A217E7,...` (the game's presets, the next one each spawn; `research/vehicles/NOTES.md`) |
+| `vehicles_captured.txt` | vehicles added with Add Current Vehicle to List: `Captured|model|0xKEY|preset=0x...;items=0x...,...;kind=police` (0.9.2; older ones may still be at the end of `vehicles.txt`) |
 | `bookmarks.txt` | `name|x|y|z|heading` |
 | `loadouts.txt` | your loadouts: `name|weapon hash,weapon hash,...` (hex), written by Weapons > Loadouts |
 | `scenarios.txt` | `Label|0xHASH` for NPC scenarios |
@@ -42,7 +43,10 @@ probing) runs on a second fiber so the menu never freezes. `tests/sim` runs the 
 simulated game and checks every native call's cell count against the NativeDB (`tests/sim/run_sim.sh`). It also
 plays the game's side of the issues it guards: a second start of the plugin (#9), a sinking spawn and parked cars (#8),
 combat, damage and relationship groups for the bodyguards (#10). `KEROSENE_SIM_LAYER=larp` (or `larp-migrate`, with an
-old `settings.ini`) runs it as larp, for the hotkeys (#5).
+old `settings.ini`) runs it as larp, for the hotkeys (#5). `KEROSENE_SIM_TP=1` runs the teleports (`teleport.cpp`) against simulated
+terrain (hills, a river, the sea, a place off the map) and collision that only streams in around the player: every
+place in `locations.txt` has to land and hold. In game, `tpcheck nature` in `lab.run` does the same for real and logs
+each place to ViceHook.log.
 
 ## Research notes (what this build relies on)
 
@@ -56,5 +60,5 @@ old `settings.ini`) runs it as larp, for the hotkeys (#5).
   10 s (cheap, safe). If the game never calls a native, test it with one `lab.run` line before writing a feature
   on it. Most native names are carried over from GTA V and only `verified-*` entries in the NativeDB are proven.
 - Research folders: `research\larp` (running ViceHook and Kerosene under larp / CNF), `research\cash` (wallet), `research\map` (fog of war, N/A; `BLIPS.md` and `blip_styles.txt` are the game's blip styles and icons behind Game Minimap Blips, decoded by `tools\re\blips\blip_styles.py`),
-  `research\camera` (the game's first-person view: the camera component, its fields and how Kerosene finds it), `research\weapons` (how a give lands, the carry limits and classes, and how Loadouts swap without drops), `research\wardrobe` (outfit natives, what works and the leads), `research\paint` (vehicle paint and parts, N/A), `research\relationships` (ped attitudes and wanted tuning, untested), `research\visuals` (how the overlay draws
+  `research\wardrobe` (the game's MetaPed look, its 241 categories, Take Off Everything and how a piece is put on and taken off in place), `research\camera` (the game's first-person view: the camera component, its fields and how Kerosene finds it), `research\weapons` (how a give lands, the carry limits and classes, and how Loadouts swap without drops), `research\wardrobe` (outfit natives, what works and the leads), `research\paint` (vehicle paint and parts, N/A), `research\relationships` (ped attitudes and wanted tuning, untested), `research\visuals` (how the overlay draws
   and captures, what ESP is built on, what's next).

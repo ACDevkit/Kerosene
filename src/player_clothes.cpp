@@ -70,14 +70,8 @@ bool wornClothes(const Ped& ped, std::vector<Kit>& worn) {
     return true;
 }
 
-std::string sessionId() {
-    FILETIME start{}, exit{}, kernel{}, user{};
-    if (!GetProcessTimes(GetCurrentProcess(), &start, &exit, &kernel, &user)) return {};
-    return util::fmt("%08lX%08lX-%lu", start.dwHighDateTime, start.dwLowDateTime, GetCurrentProcessId());
-}
 #else
 bool wornClothes(const Ped&, std::vector<Kit>&) { return false; }
-std::string sessionId() { return {}; }
 #endif
 
 std::wstring backupPath() { return util::dataDir() + L"clothes_off.ini"; }
@@ -87,7 +81,7 @@ std::string pedKey(const Ped& ped, uint64_t model) {
 }
 
 bool readBackup(util::Ini& ini, const std::string& key, std::vector<Kit>& saved) {
-    static const std::string session = sessionId();
+    const std::string& session = util::gameSessionId();
     if (session.empty()) return false;
     ini.load(backupPath());
     if (ini.get("session") != session) {
