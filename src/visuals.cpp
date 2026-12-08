@@ -22,6 +22,9 @@
 // entity goes. They are game objects, so Hide From Capture can't hide them; Clean Recording Mode removes them.
 //
 // Settings: settings.ini, keys vis_*.
+//
+// Translations (0.10.0): ESP, waypoint and info panel labels in the selected language, by xuanwoa (github.com/xuanwoa,
+// pull request #15).
 #include "core.h"
 #include "engine.h"
 

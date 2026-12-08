@@ -9,6 +9,9 @@
 //  - Fix Last Location saves where you really are as that place's exact spot (locations_fixes.txt, with height),
 //    and every fixed place also calibrates the rest: one fix shifts all positions, two or more far apart fit a
 //    shift + scale + rotation (least squares), so a handful of fixes corrects the whole map.
+//
+// Translations (0.10.0): place, region, district and category names in the selected language, by xuanwoa
+// (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
 
 #include <map>

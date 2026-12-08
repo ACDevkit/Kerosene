@@ -20,6 +20,9 @@
 //
 // Exact spots (a bookmark, a fixed location, coordinates with a height, Undo) go straight to their spot, held there
 // until its collision has loaded, and get the same watch.
+//
+// Translations (0.10.0): the landing notifications in the selected language, by xuanwoa (github.com/xuanwoa, pull
+// request #15).
 #include "kerosene.h"
 
 namespace teleport {

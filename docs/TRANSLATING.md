@@ -1,5 +1,8 @@
 # Translating Kerosene
 
+*The translation system and the Simplified Chinese translation are by [xuanwoa](https://github.com/xuanwoa)
+([pull request #15](https://github.com/ACDevkit/Kerosene/pull/15), 0.10.0).*
+
 This guide describes how to maintain Kerosene's in-game translations. It is for human contributors and translation
 agents working on locale files, not for translating the game's own files or identifiers.
 
@@ -7,11 +10,14 @@ agents working on locale files, not for translating the game's own files or iden
 
 The locale files are in `data/locales/`:
 
-- `en-US.ini` is the complete English fallback and defines the available keys.
+- `en-US.ini` lists every key with its English text: the translators' reference. The game takes English from the
+  code and the data files themselves (so renaming something in `vehicles.txt` shows at once), and reads `en-US.ini`
+  only to check that each translation keeps the same format placeholders.
 - `zh-CN.ini` contains the Simplified Chinese overrides.
 
-The runtime loads `en-US.ini` first, then overlays the selected language. If a target-language key is missing, the
-English value is shown. The supported language values in `settings.ini` are `en-US` and `zh-CN`; an unsupported value
+If a target-language key is missing, the English text is shown. A translation whose placeholders (`%d`, `%s`...)
+don't match its `en-US.ini` entry, or that has a `%` and no `en-US.ini` entry, is skipped at load (the log says
+which) and English is shown, because a mismatched placeholder would crash the game. The supported language values in `settings.ini` are `en-US` and `zh-CN`; an unsupported value
 falls back to English.
 
 Locale files are UTF-8 text files with one `key=value` entry per line. Lines beginning with `#` or `;` are comments.
@@ -65,7 +71,9 @@ source URLs or review markers into the displayed value itself.
 When source code needs a new translatable UI string:
 
 1. Add the English text to the lookup path through `i18n::tr("...")` or the appropriate `i18n::name(...)` call.
-2. Add the corresponding English fallback key to `data/locales/en-US.ini`.
+2. Add the corresponding English key to `data/locales/en-US.ini`: `text.` and the FNV-1a 64-bit hash of the English
+   text in upper-case hex (`textKey` in `src/i18n.cpp`). Required when the text has a `%` placeholder, or its
+   translation won't load.
 3. Add a translated value to the target locale when it is known.
 4. Keep the English fallback working if the target value is omitted.
 

@@ -22,6 +22,9 @@
 //  * Impact effects: IS_PED_SHOOTING, then a synchronous line probe from the camera along its aim
 //    (START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE + GET_SHAPE_TEST_RESULT, checked in game: status 2,
 //    hit flag, end point, entity) and ADD_EXPLOSION / START_SCRIPT_FIRE / teleport / delete / push at the hit.
+//
+// Translations (0.10.0): weapon and category names in the selected language, by xuanwoa (github.com/xuanwoa, pull
+// request #15).
 #include "kerosene.h"
 
 #include "weapons_default.inc"

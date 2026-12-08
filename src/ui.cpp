@@ -4,6 +4,9 @@
 // input, ViceHook's GetAsyncKeyState hook answers "nothing pressed" to every caller except ViceHook
 // itself (vicehook/src/input.cpp), plugins included. The handler is fed from the real key state, only
 // while the game window has focus, once per game frame.
+//
+// Translations (0.10.0): menu text translated where items are made and drawn, wide-character widths and cuts,
+// non-Latin titles in the normal font, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
 #include <sstream>
 
@@ -897,37 +900,49 @@ std::string fit(const std::string& s, float maxW, float size) {
     }
     return end ? s.substr(0, end) + "..." : std::string("...");
 }
+// Breaks at spaces, and between the characters of wide (CJK) text, which has no spaces; a run of narrow text too
+// long for a line on its own (a long word, a path) is cut by character instead of ending in "...".
 std::vector<std::string> wrap(const std::string& s, float maxW, float size, size_t maxLines) {
     std::vector<std::string> lines;
     std::string cur;
     bool overflow = false;
-    for (const std::string& w : util::split(s, ' ')) {
-        if (w.empty()) continue;
-        std::string trial = cur.empty() ? w : cur + " " + w;
-        if (cur.empty() || estW(trial, size) <= maxW) { cur = trial; continue; }
+    auto u8len = [](unsigned char c) -> size_t { return (c & 0x80) == 0 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : 4; };
+    // One piece onto the current line, or a new line; false once maxLines are full (the rest is dropped).
+    auto place = [&](const std::string& piece, bool space) {
+        if (overflow) return false;
+        const std::string trial = cur.empty() ? piece : cur + (space ? " " : "") + piece;
+        if (cur.empty() || estW(trial, size) <= maxW) { cur = trial; return true; }
         lines.push_back(cur);
-        cur = w;
-        if (lines.size() == maxLines) { overflow = true; break; }
-    }
-    if (!overflow && !cur.empty()) lines.push_back(cur);
-    if (lines.size() == 1 && estW(lines[0], size) > maxW) {
-        const std::string whole = lines[0];
-        lines.clear();
-        std::string part;
-        for (size_t i = 0; i < whole.size();) {
-            const unsigned char c = static_cast<unsigned char>(whole[i]);
-            const size_t n = (c & 0x80) == 0 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : 4;
-            const std::string next = whole.substr(i, std::min(n, whole.size() - i));
-            if (!part.empty() && estW(part + next, size) > maxW) {
-                lines.push_back(part);
-                part.clear();
-                if (lines.size() == maxLines) { overflow = true; break; }
-            }
-            part += next;
+        cur = piece;
+        if (lines.size() == maxLines) overflow = true;
+        return !overflow;
+    };
+    auto placeRun = [&](const std::string& run, bool space) {  // narrow text: whole if it fits a line, else by character
+        if (estW(run, size) <= maxW) return place(run, space);
+        for (size_t i = 0; i < run.size();) {
+            const size_t n = std::min(u8len(static_cast<unsigned char>(run[i])), run.size() - i);
+            if (!place(run.substr(i, n), space && i == 0)) return false;
             i += n;
         }
-        if (!overflow && !part.empty()) lines.push_back(part);
+        return true;
+    };
+    for (const std::string& w : util::split(s, ' ')) {
+        if (w.empty()) continue;
+        bool space = true;  // a space before this word's first piece
+        std::string run;
+        for (size_t i = 0; i < w.size() && !overflow;) {
+            const size_t n = std::min(u8len(static_cast<unsigned char>(w[i])), w.size() - i);
+            const std::string ch = w.substr(i, n);
+            i += n;
+            if (utf8Units(ch) < 2.f) { run += ch; continue; }
+            if (!run.empty()) { placeRun(run, space); space = false; run.clear(); }
+            place(ch, space);
+            space = false;
+        }
+        if (!run.empty()) placeRun(run, space);
+        if (overflow) break;
     }
+    if (!overflow && !cur.empty()) lines.push_back(cur);
     if (overflow && !lines.empty()) lines.back() = fit(lines.back() + " ...", maxW, size);
     for (auto& l : lines) l = fit(l, maxW, size);
     return lines;
@@ -1436,7 +1451,7 @@ void drawMenu() {
     if (cur && cur->badge == Badge::Exp)
         desc += settings.experimental ? "  [" + i18n::tr("EXP: built on natives not yet checked in game") + "]"
                                        : "  [" + i18n::tr("EXP: locked, see Menu Settings") + "]";
-    if (jobs::busy()) desc = i18n::tr("Working: ") + jobs::current() + "...   " + desc;
+    if (jobs::busy()) desc = i18n::tr("Working: ") + i18n::tr(jobs::current()) + "...   " + desc;
     // Wrapped once per text and width, not every frame.
     static std::string s_descKey;
     static float s_descW = -1.f;

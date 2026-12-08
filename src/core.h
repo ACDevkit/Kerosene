@@ -3,6 +3,9 @@
 //
 // A feature that includes only "core.h" and "engine.h" cannot call the hook's natives: that is the point.
 // See src/ENGINE.md.
+//
+// Translations (0.10.0): the i18n interface and the language setting, by xuanwoa (github.com/xuanwoa, pull request
+// #15).
 #pragma once
 
 #define WIN32_LEAN_AND_MEAN

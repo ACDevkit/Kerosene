@@ -1,4 +1,6 @@
 // Kerosene - Menu settings, diagnostics, about. Settings live in Kerosene\settings.ini.
+//
+// Translations (0.10.0): Menu Settings > Language, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
 
 extern bool g_unloaded;  // main.cpp
@@ -271,7 +273,7 @@ int buildMenu() {
                 return util::fmt("%d / %d / %zu", models::accepted(models::PEDS), models::checked(models::PEDS), models::list(models::PEDS).size());
             })
             .info("Camera Rotation Units", "Learned in game from the gameplay camera.", [] { return i18n::tr(game::rotIsDegrees() ? "degrees" : "radians"); })
-            .info("Background Job", "", [] { return jobs::busy() ? std::string(jobs::current()) : i18n::tr("idle"); })
+            .info("Background Job", "", [] { return jobs::busy() ? i18n::tr(jobs::current()) : i18n::tr("idle"); })
             .info("Weapon Carry Classes", "Loadouts sort weapons into long guns, handguns and melee by the class the game itself reads "
                   "(game build 1.0.2.1). Without it they go by weapon group.", [] {
                 std::string why;
@@ -291,6 +293,7 @@ int buildMenu() {
         .info("ViceHook", "Script hook, overlay and spawn calls: github.com/0x000NULL/vicehook (MIT).")
         .info("GTA VI NativeDB", "Native names and signatures: ScriptHook VI's NativeDB (CC BY 4.0), github.com/modpapi/scripthook-vi.")
         .info("Model Names", "Public GTA VI name list (ViceViewerVI, MIT; OpenVI-CE file list). Keys are MurmurHash3 of the names.")
+        .info("Translation", "Simplified Chinese and the translation system: xuanwoa (github.com/xuanwoa), pull request #15.")
         .info("Offline Only", "Story mode only. Kerosene never touches online play.");
     return id;
 }

@@ -16,6 +16,9 @@
 //    guard by accident, one the game still turns on you is put back on your side (one that keeps turning is sent
 //    away), one with you in its line of fire steps aside, and nobody on your side is ever a foe.
 // Guard references are kept in state.ini so a hot reload keeps control of them.
+//
+// Translations (0.10.0): the guards' status text in the selected language, by xuanwoa (github.com/xuanwoa, pull
+// request #15).
 #include "core.h"
 #include "engine.h"
 

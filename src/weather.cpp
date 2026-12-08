@@ -21,6 +21,8 @@
 // so Rain applies those modules as the script timecycle modifier (SET_TRANSITION_TIMECYCLE_MODIFIER(hash, seconds)).
 // The same GPU drops can be hail (W_MOD_misc_Hail), white pellets: Snow is that on a precipitating weather, plus the
 // game's snow level (below). One script modifier at a time, so Rain and Snow take turns.
+//
+// Translations (0.10.0): weather names in the selected language, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
 #include "version.h"
 

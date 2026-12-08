@@ -1,4 +1,7 @@
 // Kerosene - utilities: strings, hashing, paths, ini files, logging.
+//
+// Translations (0.10.0): fmt / notify / toast translate their format text, by xuanwoa (github.com/xuanwoa, pull
+// request #15).
 #include "kerosene.h"
 #include <xinput.h>
 

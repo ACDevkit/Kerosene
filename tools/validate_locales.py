@@ -1,4 +1,4 @@
-"""Validate Kerosene locale files.
+"""Validate Kerosene locale files. Written by xuanwoa (https://github.com/xuanwoa), pull request #15.
 
 Usage: python tools/validate_locales.py [locale-directory]
 """

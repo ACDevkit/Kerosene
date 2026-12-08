@@ -3,6 +3,9 @@
 // Spawning goes through ViceHook's spawnVehicle (the game's async creation task, pinned until it
 // completes: tried in game 2026-12-01). Model keys are 64-bit, built from model names
 // (util::modelKey), and the list only shows models the game accepts (models::validateSome).
+//
+// Translations (0.10.0): vehicle, version and category names in the selected language, by xuanwoa (github.com/xuanwoa,
+// pull request #15).
 #include "kerosene.h"
 
 #include <map>

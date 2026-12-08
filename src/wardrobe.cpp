@@ -5,6 +5,9 @@
 //        ─ every clothing / cosmetic item the character owns, in its category slot, flag byte +0x28 = worn.
 // Reading that tree tells exactly what the character has on; _INVENTORY_EQUIP_ITEM_WITH_GUID puts an owned item
 // on, and VI_GIVE_ITEM_TO_PED_ASYNC adds one the character doesn't own yet.
+//
+// Translations (0.10.0): item, category and notification text in the selected language, by xuanwoa
+// (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
 
 namespace wardrobe {

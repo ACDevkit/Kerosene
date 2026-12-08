@@ -6,6 +6,9 @@
 // clip dictionaries it plays ("ambient@scenarios@stand@dance@techno@..." -> Dance / "Techno ..."). Individual
 // clips can't be played on their own in this build: the clip-playing native takes a script object whose layout
 // is reflection-driven (see CHANGELOG), so scenarios are the way in.
+//
+// Translations (0.10.0): animation and group names in the selected language, by xuanwoa (github.com/xuanwoa, pull
+// request #15).
 #include "kerosene.h"
 
 namespace anims {
