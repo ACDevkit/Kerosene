@@ -195,7 +195,9 @@ int countIf(const std::function<bool(const Loc&)>& f) {
 
 void load() {
     g_locs.clear(); g_regions.clear(); g_cats.clear(); g_subs.clear();
-    for (const std::string& raw : util::readLines(dataPath())) {
+    std::vector<std::string> lines = util::readLines(dataPath());
+    for (const std::string& l : addons::dataLines(3)) lines.push_back(l);  // ids "<addon id>:<id>", categories "Addon: Category"
+    for (const std::string& raw : lines) {
         const std::string line = util::trim(raw);
         if (line.empty() || line[0] == '#') continue;
         std::vector<std::string> p = util::split(line, '|');

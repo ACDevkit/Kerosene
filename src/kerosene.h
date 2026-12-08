@@ -31,6 +31,7 @@
 
 #include "core.h"
 #include "natives.h"  // ViceHook SDK: includes main.h, types.h, nativecaller.h
+#include "../include/kerosene_addon.h"
 
 // Between the hook's types and the engine's: the same bytes, so a straight copy.
 static_assert(sizeof(engine::Handle) == sizeof(Entity), "engine::Handle mirrors the hook's entity reference");
@@ -200,7 +201,7 @@ void spawnNamed(const std::string& nameOrKey);  // the Ped Spawner path: model n
 bool outfitVariant(uint64_t key, int dir, uint64_t* out, std::string* outName);
 std::string nameOf(uint64_t key);  // model name if it's in the lists, else "0x..."
 }  // namespace peds
-namespace npc       { int buildMenu(); void tick(double now); void drawHud(); void reset(); }
+namespace npc       { int buildMenu(); void tick(double now); void drawHud(); void reset(); void reloadScenarios(); }
 // Weather (weather.cpp, 0.9.2): forced now and persistent; Keep also stops the game's weather update.
 namespace weather   { void addItems(int menu); void apply(int i); bool applyName(const std::string& name); void logState(const char* tag); void snowLab(float v); void snowLevelLab(float v); void dumpTypes();
                       void backToNormal(); void reset(); void tick(double now); }
@@ -389,10 +390,38 @@ int count(const Ped& p, std::string* why = nullptr);                // how many;
 Result wear(const Ped& p, int index, std::string* why = nullptr);  // worker fiber: waits (up to ~8 s) until it's on
 }  // namespace looks
 // One Kerosene per game (instance.cpp): copies of Kerosene in the same game elect one that runs; the others wait.
+// Addons (addons.cpp, 0.10.0, pull request #30 by NaVAWU): other plugins that add pages to the menu through
+// include\kerosene_addon.h.
+namespace addons {
+struct Module {
+    KeroseneAddonInfoFn info;
+    KeroseneAddonInitFn init;
+    KeroseneAddonShutdownFn shutdown;  // may be null
+    uint64_t base;                     // module base address: one addon per module
+    std::string file;
+};
+int buildMenu();                         // the Addons page
+bool load(const Module& m);              // UI fiber: info, then init; false if the addon was rejected
+void tick(double now, float dt);         // UI fiber, every frame: the addons' tick functions
+void reap(const std::vector<uint64_t>& present);  // addons whose module is no longer loaded are switched off
+#ifdef _WIN32
+void found(HMODULE m, const std::wstring& path);  // the module scan: loads m if it exports kerosene_addon_init
+#endif
+void shutdown();                         // Kerosene is unloading: call every addon's shutdown
+void entitySpawned(int kind, uint64_t model, const Entity& e);  // a ped (KEROSENE_ENTITY_PED) or vehicle Kerosene created; any fiber
+void playerModelChanged(uint64_t from, uint64_t to);          // any fiber
+std::vector<std::string> dataLines(int kind);                  // lines of active addons: 0 vehicles, 1 peds, 2 scenarios, 3 locations
+std::vector<std::pair<std::string, std::string>> themeSources();  // active addons: {id, name}
+void event(uint32_t type);                                       // an event without data (KEROSENE_EVENT_*); any fiber
+void teleported(Vector3 at, bool water);                         // any fiber
+void readSettings(const util::Ini& ini);   // settings.ini: addons_enabled, addon_job_cap, addon_disabled
+void writeSettings(util::Ini& ini);
+}  // namespace addons
 namespace instance {
 bool waitForTurn();          // UI fiber, before anything else: returns once this copy runs the game (WAITs meanwhile)
 bool heartbeat(double now);  // UI fiber, every frame: false when another copy took the game over (then wait again)
 bool owner();                // this copy runs the game
+void rescan();               // UI fiber: look for new plugins now
 void release();              // DllMain detach: give the game back
 std::string status();        // Diagnostics
 }  // namespace instance

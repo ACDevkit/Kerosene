@@ -114,6 +114,7 @@ std::string nameHash(const char* domain, uint32_t id, std::string_view fallback)
 namespace jobs {
 bool post(const char* label, std::function<void()> fn);  // false: the queue is full (the user was told)
 bool busy();
+size_t queued();  // jobs waiting (not the one running)
 const char* current();
 void workerMain();  // script entry of the worker fiber
 }  // namespace jobs

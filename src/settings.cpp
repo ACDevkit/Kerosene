@@ -84,6 +84,7 @@ void load() {
                   ui::keyName(ui::hotkey(h)).c_str());
         util::toast("%s: %s is %s, so it's %s now", ui::hotkeyLabel(h), was.c_str(), who.c_str(), ui::keyName(ui::hotkey(h)).c_str());
     }
+    addons::readSettings(ini);
     // Clean recording mode always starts off, so a fresh game never hides the menu's notifications.
 }
 
@@ -106,6 +107,7 @@ void save() {
     ini.seti("experimental", s.experimental);
     for (int i = 0; i < int(ui::Hotkey::Count); ++i)
         ini.set(ui::hotkeyIniKey(ui::Hotkey(i)), s.keys[i] ? ui::keyName(s.keys[i]) : std::string("auto"));
+    addons::writeSettings(ini);
     ini.save(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
                      "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key): F1-F12, Home, End, Page Up, Page Down, Delete,\n"
                      "# Num *, Num /, Num -, Num +, Scroll Lock, Pause, or auto (F7/F8/F9/F11/F5; F6/F10/F9/F11/F5 under darner;\n"
@@ -154,6 +156,7 @@ int buildMenu() {
             bookmarks::load();
             locations::load();
             util::notify("Data files reloaded");
+            addons::event(KEROSENE_EVENT_DATA_RELOADED);
         })
         .action("Turn Everything Off", "Switch off every Kerosene effect: player, world, visuals, NPC, freecam, noclip.", [] {
             freecam::ghost(false);
@@ -165,6 +168,7 @@ int buildMenu() {
             visuals::reset();
             npc::reset();
             util::notify("All Kerosene effects off");
+            addons::event(KEROSENE_EVENT_EFFECTS_OFF);
         })
         .action("Reset UI", "Default position, size and colours.", [] {
             ui::Settings keep = ui::settings;
@@ -183,6 +187,7 @@ int buildMenu() {
             world::reset();
             visuals::reset();
             npc::reset();
+            addons::shutdown();
             ui::close();
             g_unloaded = true;
             util::notify("Kerosene unloaded");
@@ -297,6 +302,7 @@ int buildMenu() {
         .info("Wardrobe for Any Ped", "The CMetaPed load-and-equip path behind it: nvianin (github.com/nvianin), issue #1.")
         .info("Character Looks", "A ped in one of its model's own looks: dschmidt10 (github.com/dschmidt10), pull request #26, after the Protagonist Swap Mod (github.com/Sweet-Victory).")
         .info("No Ragdoll", "Holding against explosions, and the high-fall recovery: lemonteaau (github.com/lemonteaau), pull request #16.")
+        .info("Addons", "The addon API, other plugins' pages under Addons: NaVAWU (github.com/NaVAWU), pull request #30.")
         .info("Offline Only", "Story mode only. Kerosene never touches online play.");
     return id;
 }

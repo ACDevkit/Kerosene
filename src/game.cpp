@@ -38,6 +38,14 @@ bool nativeOk(uint64_t nid) {
 
 static bool bool8(uint64_t cell) { return (cell & 0xFF) != 0; }
 
+// Peds made for the player's own body (a model change, a wardrobe stand-in) are not "spawned" for addons: the model
+// change has its own event. While one of these is alive, createPed tells addons nothing.
+static int g_quietSpawns = 0;
+struct QuietSpawn {
+    QuietSpawn() { ++g_quietSpawns; }
+    ~QuietSpawn() { --g_quietSpawns; }
+};
+
 // ---- player & entities ----------------------------------------------------------------------------
 Ped me() { return PLAYER::PLAYER_PED_ID(); }
 int player() { return PLAYER::GET_PLAYER_INDEX(); }
@@ -200,6 +208,7 @@ bool rebuildStoryCharacter(uint32_t hash) {
     if (playing) {
         // Hold the model until the stand-in exists. Releasing it first lets the game unload it.
         if (model && !loadModel(model, 8000)) util::log("wardrobe rebuild: model didn't report loaded");
+        QuietSpawn quiet;
         const bool made = model && createPed(model, vec(pos.x, pos.y, pos.z + 0.5f), h, &temp);
         if (model) releaseModel(model);
         if (!made) return false;
@@ -293,13 +302,22 @@ Ped basePed() {
     return me();
 }
 
+static bool restoreOriginalImpl();
+static bool setPlayerModelImpl(uint64_t k);
 bool setPlayerModel(uint64_t k) {
+    const uint64_t before = modelOf(me());
+    const bool ok = setPlayerModelImpl(k);
+    const uint64_t after = modelOf(me());
+    if (ok && after != before) addons::playerModelChanged(before, after);
+    return ok;
+}
+static bool setPlayerModelImpl(uint64_t k) {
     Changing busy;
     loadOriginal();
     Ped cur = me();
     if (!cur.valid() || !k) return false;
     if (g_original.valid() && exists(g_original) && modelOf(g_original) == k && cur != g_original)
-        return restoreOriginal();  // "becoming" your own character is just going back to it
+        return restoreOriginalImpl();  // "becoming" your own character is just going back to it
     if (modelOf(cur) == k) return true;
     if (!loadModel(k, 8000)) util::log("model 0x%016llX didn't report loaded; creating anyway", (unsigned long long)k);
 
@@ -311,7 +329,11 @@ bool setPlayerModel(uint64_t k) {
 
     Ped np;
     // Made a little above you so it doesn't spawn inside your capsule; placed exactly after the switch.
-    bool made = createPed(k, vec(pos.x, pos.y, pos.z + 0.5f), h, &np);
+    bool made;
+    {
+        QuietSpawn quiet;
+        made = createPed(k, vec(pos.x, pos.y, pos.z + 0.5f), h, &np);
+    }
     releaseModel(k);
     if (!made || !exists(np)) {
         util::log("model change: couldn't create 0x%016llX", (unsigned long long)k);
@@ -350,7 +372,15 @@ bool setPlayerModel(uint64_t k) {
     return true;
 }
 
+static bool restoreOriginalImpl();
 bool restoreOriginal() {
+    const uint64_t before = modelOf(me());
+    const bool ok = restoreOriginalImpl();
+    const uint64_t after = modelOf(me());
+    if (ok && after != before) addons::playerModelChanged(before, after);
+    return ok;
+}
+static bool restoreOriginalImpl() {
     Changing busy;
     loadOriginal();
     Ped cur = me();
@@ -459,21 +489,25 @@ bool spawnedByKerosene(const Entity& e) {
 
 bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
     std::string why;
-    if (vspawn::vehicle(key, pos, heading, out, &why)) { show(*out); remember(*out); return true; }
-    util::log("create vehicle 0x%016llX: %s; trying ViceHook's spawnVehicle", (unsigned long long)key, why.c_str());
-    if (!spawnVehicle(key, pos, heading, out) || !out->valid()) return false;
+    if (!vspawn::vehicle(key, pos, heading, out, &why)) {
+        util::log("create vehicle 0x%016llX: %s; trying ViceHook's spawnVehicle", (unsigned long long)key, why.c_str());
+        if (!spawnVehicle(key, pos, heading, out) || !out->valid()) return false;
+    }
     show(*out);
     remember(*out);
+    addons::entitySpawned(KEROSENE_ENTITY_VEHICLE, key, *out);
     return true;
 }
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out) {
     std::string why;
     // The game's async create leaves new peds invisible until a script shows them.
-    if (vspawn::ped(key, pos, heading, out, &why)) { show(*out); remember(*out); return true; }
-    util::log("create ped 0x%016llX: %s; trying ViceHook's spawnPed", (unsigned long long)key, why.c_str());
-    if (!spawnPed(key, pos, heading, out) || !out->valid()) return false;
+    if (!vspawn::ped(key, pos, heading, out, &why)) {
+        util::log("create ped 0x%016llX: %s; trying ViceHook's spawnPed", (unsigned long long)key, why.c_str());
+        if (!spawnPed(key, pos, heading, out) || !out->valid()) return false;
+    }
     show(*out);
     remember(*out);
+    if (!g_quietSpawns) addons::entitySpawned(KEROSENE_ENTITY_PED, key, *out);
     return true;
 }
 

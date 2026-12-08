@@ -82,7 +82,7 @@ const int kChristmasAccent = 5;
 
 // ---- custom themes: Kerosene\themes\*.ini (see themes\README.txt) ----
 namespace {
-struct CustomTheme { std::string file, name; };
+struct CustomTheme { std::string file, name; };  // file: "x.ini" in themes\, or "<addon id>/x.ini" in the addon's own themes folder
 std::vector<CustomTheme> g_custom;
 int g_applied = -1;                 // settings.accent the th:: values were last built for
 std::string g_appliedFile;
@@ -98,6 +98,16 @@ struct ThemeLook {
 ThemeLook g_look;
 std::map<std::string, int> g_texCache;
 std::wstring themesDir() { return util::dataDir() + L"themes\\"; }
+// Where a theme file (and the images next to it) lives.
+std::wstring themeDirOf(const std::string& file) {
+    const size_t s = file.find('/');
+    return s == std::string::npos ? themesDir() : util::dataDir() + L"addons\\" + util::toWide(file.substr(0, s)) + L"\\themes\\";
+}
+std::wstring themePathOf(const std::string& file) {
+    const size_t s = file.find('/');
+    return themeDirOf(file) + util::toWide(s == std::string::npos ? file : file.substr(s + 1));
+}
+std::wstring g_imageDir;  // the applied theme's folder: its images are found there
 
 bool parseColor(std::string v, uint32_t* out) {
     v = util::trim(v);
@@ -129,7 +139,7 @@ float pngAspect(const std::wstring& path) {
 int themeImage(const util::Ini& ini, const char* key, float* aspect = nullptr) {
     std::string v = util::trim(ini.get(key));
     if (v.empty()) return -1;
-    std::wstring path = themesDir() + util::toWide(v);
+    std::wstring path = (g_imageDir.empty() ? themesDir() : g_imageDir) + util::toWide(v);
     if (aspect) *aspect = pngAspect(path);
     auto it = g_texCache.find(util::toUtf8(path));
     if (it != g_texCache.end()) return it->second;
@@ -169,7 +179,8 @@ void applyTheme() {
         return;
     }
     const CustomTheme& ct = g_custom[size_t(idx - kAccentCount)];
-    const std::wstring path = themesDir() + util::toWide(ct.file);
+    const std::wstring path = themePathOf(ct.file);
+    g_imageDir = themeDirOf(ct.file);
     util::Ini ini;
     ini.load(path);
     g_appliedFile = ct.file;
@@ -236,7 +247,7 @@ void watchTheme() {  // drawMenu only
     if (g_appliedFile.empty() || now < g_nextWatch) return;
     g_nextWatch = now + 1.0;
     FILETIME t;
-    if (fileTime(themesDir() + util::toWide(g_appliedFile), &t) && CompareFileTime(&t, &g_appliedTime) != 0) {
+    if (fileTime(themePathOf(g_appliedFile), &t) && CompareFileTime(&t, &g_appliedTime) != 0) {
         g_texCache.clear();  // images may have changed too (the old textures stay with ViceHook)
         applyTheme();
     }
@@ -273,6 +284,26 @@ int reloadThemes() {
             found.push_back(t);
         } while (FindNextFileW(h, &fd));
         FindClose(h);
+    }
+    // Themes of addons: "<addon name>: <name>", and never replacing a built-in or another theme.
+    for (const auto& src : addons::themeSources()) {
+        const std::wstring dir = util::dataDir() + L"addons\\" + util::toWide(src.first) + L"\\themes\\";
+        WIN32_FIND_DATAW ad;
+        HANDLE ah = FindFirstFileW((dir + L"*.ini").c_str(), &ad);
+        if (ah == INVALID_HANDLE_VALUE) continue;
+        int n = 0;
+        do {
+            if ((ad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || ++n > 50) continue;
+            CustomTheme t;
+            t.file = src.first + "/" + util::toUtf8(ad.cFileName);
+            util::Ini ini;
+            ini.load(dir + ad.cFileName);
+            std::string nm = util::trim(ini.get("name"));
+            if (nm.empty()) nm = util::toUtf8(ad.cFileName).substr(0, util::toUtf8(ad.cFileName).size() - 4);
+            t.name = src.second + ": " + nm;
+            found.push_back(t);
+        } while (FindNextFileW(ah, &ad));
+        FindClose(ah);
     }
     std::sort(found.begin(), found.end(), [](const CustomTheme& a, const CustomTheme& b) { return util::lower(a.name) < util::lower(b.name); });
     g_custom = found;

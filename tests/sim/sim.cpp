@@ -584,6 +584,10 @@ static int tpRun() {
     return g_fail ? 1 : 0;
 }
 
+void addonsTest(int& pass, int& fail, void (*frames)(int), const std::vector<std::string>& logs, const std::vector<std::string>& notes);  // addons_test.cpp
+void simTap(int vk) { tap(vk); }                // for addons_test.cpp
+void simType(const char* s) { type(s); }
+
 int main() {
     for (auto& n : kNDB) g_ndb[n.id] = &n;
     if (const char* l = getenv("KEROSENE_SIM_LAYER")) return larpRun(l);
@@ -1210,6 +1214,9 @@ int main() {
       std::string w1, w2; int l = twice(g_logs, g_logT, &w1), n = twice(g_notes, g_noteT, &w2);
       CHECK(l == 0, "no log line written twice in one frame (%zu lines; %d twice%s%s)", g_logs.size(), l, l ? ": " : "", w1.c_str());
       CHECK(n == 0, "no notification shown twice in one frame (%zu shown; %d twice%s%s)", g_notes.size(), n, n ? ": " : "", w2.c_str()); }
+
+    printf("== addons\n");
+    addonsTest(g_pass, g_fail, frames, g_logs, g_notes);
 
     printf("== native argument counts vs NativeDB\n");
     if (g_argMismatch.empty()) CHECK(true, "every native call pushed the cell count the NativeDB lists");
