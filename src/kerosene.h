@@ -320,9 +320,12 @@ bool raise(const Ped& p, int to = kMost);    // only ever raises; true when all 
 bool restore(const Ped& p);                  // back to 2 / 2 / 1 with plain writes (nothing carried is taken away)
 }  // developer command file (lab.cpp)
 // Clothing, hair and cosmetics of the story characters, through their inventory (wardrobe.cpp).
+// Fast Run (fastrun.cpp): the run multiplier on the player's movement component; mult <= 0 gives the game's own value back.
+namespace fastrun { bool supported(std::string* why = nullptr); void tick(double now, float mult); void off(); }
 // WorldSmith Extras (extras.cpp): criminal status, relationship, auto-skip on fail, focus, regen, weapons anywhere,
-// armour vest, fuel, nitrous, clean / filthy. Method from worldsmith by worldsmithh (GPL-3.0-or-later).
+// armour vest, fast run, fuel, nitrous, clean / filthy. Method from worldsmith by worldsmithh (GPL-3.0-or-later).
 namespace extras {
+void reset();  // every Extras option off, the game's own values back (Turn Everything Off, Unload)
 int buildMenu();
 void tick(double now);
 }

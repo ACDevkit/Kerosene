@@ -143,10 +143,11 @@ int buildMenu() {
             locations::load();
             util::notify("Data files reloaded");
         })
-        .action("Turn Everything Off", "Switch off every Kerosene effect: player, world, visuals, NPC, freecam, noclip.", [] {
+        .action("Turn Everything Off", "Switch off every Kerosene effect: player, world, visuals, NPC, freecam, noclip, WorldSmith Extras.", [] {
             freecam::ghost(false);
             freecam::setActive(false);
             noclip::off();
+            extras::reset();
             firstperson::off();
             player::reset();
             world::reset();
@@ -166,6 +167,7 @@ int buildMenu() {
             freecam::ghost(false);
             freecam::setActive(false);
             noclip::off();
+            extras::reset();
             firstperson::off();
             player::reset();
             world::reset();

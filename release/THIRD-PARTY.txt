@@ -28,8 +28,10 @@ Clear wanted and heat method (GPL-3.0-or-later) - worldsmith by worldsmithh
   arguments that clear the law faction's crime records, law standing, incident, heat categories and police reports.
   The WorldSmith Extras menu (src/extras.cpp) follows worldsmith's wanted.rs, character.rs, mission.rs and
   toggles.rs for criminal status, Jason & Lucia's relationship, auto-skip on fail, unlimited focus, health
-  regeneration, weapons anywhere, armour refill, fuel, nitrous and clean / filthy vehicles.
-  Kerosene's code (src/player.cpp, src/extras.cpp) is its own. https://github.com/worldsmithh/WorldSmithTrainerVI
+  regeneration, weapons anywhere, armour refill, fuel, nitrous and clean / filthy vehicles. Fast Run (src/fastrun.cpp)
+  follows toggles.rs run_slot / run_tick / restore_run: the movement component getter, its code bytes and the run
+  multiplier offset.
+  Kerosene's code (src/player.cpp, src/extras.cpp, src/fastrun.cpp) is its own. https://github.com/worldsmithh/WorldSmithTrainerVI
 
 First-person view method (MIT) - ChuangHoward902/first-person-native
   First Person uses its finding for game build 1.0.2.1: the camera component's view-mode fields (+0x98 current,

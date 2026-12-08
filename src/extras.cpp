@@ -29,6 +29,36 @@ constexpr float kRegenMult = 8.0f;
 constexpr uint32_t kVestMale = 0x63EEBFA8u, kVestFemale = 0xAA9DECEFu;  // the armour vest items (wardrobe catalog: armortorso)
 double g_vestUntil = 0, g_vestNext = 0;
 
+// Fast health regeneration. Worldsmith sets the GTA V-era player multiplier (SET_PLAYER_HEALTH_RECHARGE_MULTIPLIER),
+// which did nothing in game here (2026-12-09). GTA VI also has a per-ped one (_SET_HEALTH_RECHARGE_MULTIPLIER), set
+// too; and since neither is proven, Kerosene tops health up itself: 1.5 s after the last hit, 4% of max health every
+// half second (empty to full in about 13 s), never while dead or dying.
+constexpr uint64_t kPlayerRecharge = 0x14308F2177663DBBull, kPedRecharge = 0x57C5EAAF21E4E6F8ull;
+constexpr double kRegenDelay = 1.5;
+int g_lastHp = 0;
+double g_regenAt = 0;
+Ped g_regenPed;  // the ped given the 8x per-ped multiplier (set back to 1.0 when you switch away or turn it off)
+void setRecharge(const Ped& p, float m) {
+    run(kPlayerRecharge, u(game::player()), f(m));
+    if (g_regenPed.valid() && g_regenPed != p && game::exists(g_regenPed)) run(kPedRecharge, g_regenPed, f(1.0f));  // switched away
+    if (p.valid()) run(kPedRecharge, p, f(m));
+    g_regenPed = m == 1.0f ? Ped{} : p;
+}
+void regenTick(const Ped& p, double now) {
+    setRecharge(p, kRegenMult);
+    const int hp = ENTITY::GET_ENTITY_HEALTH(p), max = PED::GET_PED_MAX_HEALTH(p);  // as worldsmith's heal
+    if (hp < g_lastHp) g_regenAt = now + kRegenDelay;  // just hit: wait, as the game's own regeneration does
+    g_lastHp = hp;
+    if (hp <= 0 || max <= 0 || hp >= max || now < g_regenAt || PED::IS_PED_DEAD_OR_DYING(p, TRUE)) return;
+    const int next = std::min(max, hp + std::max(1, max / 25));
+    ENTITY::SET_ENTITY_HEALTH(p, next, Entity{}, TRUE, TRUE);  // worldsmith's heal passes 1, 1
+    g_lastHp = next;
+}
+
+// Fast Run (fastrun.cpp): worldsmith holds 1.5.
+const float kRunMults[] = {0.0f, 1.25f, 1.5f, 2.0f};
+int g_runIdx = 0;
+
 float zoneMax(const Ped& p, int z) { return tof(call(0x9B2B5774602469A3ull, p, u(z))); }
 void refillArmour(const Ped& p) {
     run(0x3A50383585BB93AAull, p, uint64_t(util::joaat("standard_player_armour")));  // the player's armour profile
@@ -153,7 +183,8 @@ void tick(double) {
     if (slow) g_nextSlow = now + 0.5;
 
     if (g_focus) run(0x74C5D2DAF356C98Eull, p, uint64_t(0), f(1.0f));
-    if (g_regen && slow) run(0x14308F2177663DBBull, player, f(kRegenMult));
+    if (g_regen && slow) regenTick(p, now);
+    fastrun::tick(now, kRunMults[std::max(0, std::min(g_runIdx, 3))]);
     if (g_armed) {
         if (b8(call(0x1DCC2C16FEAFF6BFull, p, uint64_t(0)))) run(0xF3EC1BE581569450ull, p, uint64_t(0));
         run(0x2A060376D68F6D60ull, player, uint64_t(0));  // DISABLE_PLAYER_FIRING(player, false)
@@ -185,6 +216,14 @@ void tick(double) {
     }
 }
 
+void reset() {
+    g_focus = g_armed = g_autoSkip = g_crimeLock = g_fuel = g_nitrous = g_clean = false;
+    if (g_regen) { g_regen = false; setRecharge(game::me(), 1.0f); }
+    g_runIdx = 0;
+    fastrun::off();
+    if (g_bondIdx != 0) { g_bondIdx = 0; pickBond(); }
+}
+
 int buildMenu() {
     const int id = ui::create("WorldSmith Extras", "extras");
     persist::bind("extras_criminal_status", g_crimeIdx, 0, 6);
@@ -193,6 +232,7 @@ int buildMenu() {
     persist::bind("extras_auto_skip", g_autoSkip);
     persist::bind("extras_focus", g_focus);
     persist::bind("extras_regen", g_regen);
+    persist::bind("extras_fast_run", g_runIdx, 0, 3);
     persist::bind("extras_weapons_anywhere", g_armed);
     persist::bind("extras_infinite_fuel", g_fuel);
     persist::bind("extras_nitrous", g_nitrous);
@@ -217,8 +257,21 @@ int buildMenu() {
                 "option for you.") + credit).exp()
         // Player
         .toggle("Unlimited Focus", &g_focus, std::string("Keeps the special ability (focus) meter full.") + credit).exp()
-        .toggle("Fast Health Regeneration", &g_regen, std::string("Health recharges 8x faster.") + credit,
-                [] { if (!g_regen) run(0x14308F2177663DBBull, u(game::player()), f(1.0f)); }).exp()
+        .toggle("Fast Health Regeneration", &g_regen, "Health refills by itself, fast: 1.5 s after the last hit, from empty to full in about "
+                "13 s. Also sets the game's health recharge multipliers to 8x (method from worldsmith by worldsmithh).",
+                [] { if (!g_regen) setRecharge(game::me(), 1.0f); else g_lastHp = ENTITY::GET_ENTITY_HEALTH(game::me()); }).exp();
+    {
+        std::string why;
+        const bool ok = fastrun::supported(&why);
+        ui::get(id).list("Fast Run", &g_runIdx, {"Off", "1.25x", "1.5x (worldsmith)", "2x"},
+                         ok ? std::string("Runs and sprints faster on foot: sets the run multiplier on your character's movement "
+                                          "component, held once a second; Off puts the game's own value back. The Player menu's Run "
+                                          "Speed tops out around +15-20%; this doesn't. Game build 1.0.2.1 only.") + credit
+                            : "Not available: " + why + ".",
+                         [] { if (g_runIdx == 0) fastrun::off(); });
+        if (ok) ui::get(id).exp(); else ui::get(id).na();
+    }
+    ui::get(id)
         .toggle("Weapons Anywhere", &g_armed, std::string("Lets you pick and fire weapons where the game normally blocks them.") + credit).exp()
         .action("Armour Vest", std::string("Puts the armour vest on (Jason or Lucia, through the Wardrobe) and fills every armour zone. "
                 "Already wearing one: just refills it.") + credit, [] {
