@@ -268,7 +268,24 @@ int buildMenu() {
         fillCategories(m, true);
     };
 
-    ui::get(changer).rebuild = [fillCategories](ui::Menu& m) {
+    const int lookMenu = ui::create("Character Look", "character_look");
+    ui::get(lookMenu).rebuild = [](ui::Menu& m) {
+        std::string why;
+        if (!looks::usable(&why)) {
+            m.action("Unavailable", why, [] {});
+            return;
+        }
+        const int n = looks::count();
+        if (n <= 0) {
+            m.action("No looks", "Your current model has no looks of its own (only story characters do).", [] {});
+            return;
+        }
+        for (int i = 0; i < n; ++i)
+            m.action(util::fmt("Look %d", i), "Change into this look of your character (outfit:<model>#look=N).",
+                     [i] { looks::wear(i); });
+    };
+    ui::get(changer).rebuild = [fillCategories, lookMenu](ui::Menu& m) {
+        m.link("Character Look", lookMenu, "Pick one of your current character's own looks, including ones the game never picks at random.");
         fillCategories(m, false);
     };
     ui::get(g_catMenu).rebuild = [](ui::Menu& m) {
@@ -314,7 +331,7 @@ int buildMenu() {
     return id;
 }
 
-void tick() {}
+void tick() { looks::tick(); }
 
 void spawnNamed(const std::string& nameOrKey) {
     std::string s = util::trim(nameOrKey);
