@@ -28,6 +28,11 @@ constexpr uint64_t kAddPartRva = 0x03D1E560;
 const uint8_t kAddPartSig[] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53,
                                0x48, 0x81, 0xEC, 0x58, 0x04, 0x00, 0x00, 0x48, 0x89, 0xCE};
 using AddPartFn = void(__fastcall*)(uint64_t comp, uint64_t def, uint32_t flag, uint8_t b);
+constexpr uint64_t kItemDatabaseBaseRva = 0x0AB83EC0;
+constexpr uint64_t kModItemCatalogRva = 0x0AB83EB8;
+constexpr uint64_t kGetModItemSlotNative = 0xAC7E989CA0303B7Aull;
+constexpr uint64_t kGetPurchasablePaintRgbNative = 0xCC9674C536710C5Cull;
+constexpr uint32_t kTraitPaint = 0x03u;
 
 using ResolveFn = uint64_t(__fastcall*)(const void*);
 using CompFn = uint64_t(__fastcall*)(uint32_t);
@@ -164,6 +169,123 @@ bool addPart(const Info& info, uint64_t def) {
     }
 }
 
+namespace {
+uint8_t clampByte(int32_t v) { return uint8_t(v < 0 ? 0 : (v > 255 ? 255 : v)); }
+
+bool ptrOk(uint64_t p) { return p >= 0x10000ull && (p >> 47) == 0; }
+
+bool isPaintSlot(uint32_t s) {
+    return s == 0xFDB508CBu || s == 0x96853611u || s == 0x5A3D8325u || s == 0x32A87BF6u;
+}
+
+bool guardedCollectPaintModHashes(uint32_t* outBuf, size_t maxOut, size_t* outCount, uint32_t* outCatCount) {
+    *outCount = 0;
+    *outCatCount = 0;
+    __try {
+        const uint64_t cat = *reinterpret_cast<const uint64_t*>(g_base + kModItemCatalogRva);
+        const uint64_t dbBase = *reinterpret_cast<const uint64_t*>(g_base + kItemDatabaseBaseRva);
+        if (!ptrOk(cat) || !ptrOk(dbBase)) return false;
+        const uint32_t count = *reinterpret_cast<const uint32_t*>(cat + 0x14);
+        const uint64_t offsetsPtr = *reinterpret_cast<const uint64_t*>(cat + 0x18);
+        *outCatCount = count;
+        if (count == 0 || count > 131072 || !ptrOk(offsetsPtr)) return false;
+        const auto* offsets = reinterpret_cast<const uint32_t*>(offsetsPtr);
+        for (uint32_t i = 0; i < count; ++i) {
+            const uint32_t off = offsets[i];
+            if (off == 0) continue;
+            const auto* entry = reinterpret_cast<const uint8_t*>(dbBase + off);
+            if (entry[0x19] != 1) continue;
+            const uint32_t hash = *reinterpret_cast<const uint32_t*>(entry + 0x20);
+            if (hash == 0) continue;
+            bool match = false;
+            const uint64_t metaPtr = *reinterpret_cast<const uint64_t*>(entry + 0x10);
+            if (ptrOk(metaPtr)) {
+                const uint32_t slot = *reinterpret_cast<const uint32_t*>(metaPtr + 0x0C);
+                if (isPaintSlot(slot)) match = true;
+            }
+            if (!match) {
+                const uint32_t total = *reinterpret_cast<const uint32_t*>(entry + 0x2C);
+                const uint32_t start = entry[0x70];
+                const uint64_t traitTable = *reinterpret_cast<const uint64_t*>(entry + 0x50);
+                if (ptrOk(traitTable) && total > start && (total - start) <= 64) {
+                    const uint32_t n = total - start;
+                    const uint32_t idOff = uint32_t(entry[0x71]) * 4u;
+                    const auto* traitIds = reinterpret_cast<const uint32_t*>(traitTable + idOff);
+                    for (uint32_t j = 0; j < n; ++j) {
+                        if (traitIds[j] == kTraitPaint) {
+                            match = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (match && *outCount < maxOut) {
+                outBuf[(*outCount)++] = hash;
+            }
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+}  // namespace
+
+const std::vector<PaintItem>& paints() {
+    static std::vector<PaintItem> cache;
+    static bool scanned = false;
+    if (scanned || !check()) return cache;
+    std::vector<uint32_t> hashes(4096);
+    size_t matched = 0;
+    uint32_t catCount = 0;
+    const bool sehOk = guardedCollectPaintModHashes(hashes.data(), hashes.size(), &matched, &catCount);
+    if (!sehOk || catCount == 0) {
+        util::log("vmods: paint catalog scan skipped (sehOk=%d catCount=%u matched=%zu)", sehOk ? 1 : 0, catCount, matched);
+        return cache;
+    }
+    scanned = true;
+    size_t n1 = 0, n2 = 0, n3 = 0, nSec = 0;
+    for (size_t i = 0; i < matched; ++i) {
+        const uint32_t h = hashes[i];
+        alignas(16) int32_t r = 0, g = 0, b = 0;
+        nativeInit(kGetPurchasablePaintRgbNative);
+        nativePush64(h);
+        nativePush64(reinterpret_cast<uint64_t>(&r));
+        nativePush64(reinterpret_cast<uint64_t>(&g));
+        nativePush64(reinterpret_cast<uint64_t>(&b));
+        if ((nativeCall()[0] & 0xFFull) == 0) continue;
+        nativeInit(kGetModItemSlotNative);
+        nativePush64(h);
+        const uint32_t s = uint32_t(nativeCall()[0]);
+        if (s == 0 || s == 0xFFFFFFFFu) continue;
+        cache.push_back({h, s, clampByte(r), clampByte(g), clampByte(b)});
+        if (s == 0xFDB508CBu) ++n1;
+        else if (s == 0x96853611u) ++n2;
+        else if (s == 0x5A3D8325u) ++n3;
+        else if (s == 0x32A87BF6u) ++nSec;
+    }
+    util::log("vmods: scanned %u mod catalog entries -> %zu paint candidates -> %zu paints (P1=%zu P2=%zu P3=%zu SEC=%zu)",
+              catCount, matched, cache.size(), n1, n2, n3, nSec);
+    return cache;
+}
+
+const PaintItem* nearestPaint(uint32_t slotHash, int r, int g, int b) {
+    const auto& list = paints();
+    const PaintItem* best = nullptr;
+    int64_t bestDist = INT64_MAX;
+    for (const PaintItem& p : list) {
+        if (p.slot != slotHash) continue;
+        const int64_t dr = int64_t(p.r) - r;
+        const int64_t dg = int64_t(p.g) - g;
+        const int64_t db = int64_t(p.b) - b;
+        const int64_t d = dr * dr + dg * dg + db * db;
+        if (d < bestDist) {
+            bestDist = d;
+            best = &p;
+        }
+    }
+    return best;
+}
+
 #else  // the simulator, and builds that aren't MSVC
 bool inspect(const Entity&, Info* out) {
     *out = Info{};
@@ -179,6 +301,11 @@ bool parts(const Info&, std::vector<Part>* out) {
     return false;
 }
 bool addPart(const Info&, uint64_t) { return false; }
+const std::vector<PaintItem>& paints() {
+    static const std::vector<PaintItem> empty;
+    return empty;
+}
+const PaintItem* nearestPaint(uint32_t, int, int, int) { return nullptr; }
 #endif
 
 }  // namespace vmods
