@@ -585,6 +585,7 @@ static int tpRun() {
 }
 
 void addonsTest(int& pass, int& fail, void (*frames)(int), const std::vector<std::string>& logs, const std::vector<std::string>& notes);  // addons_test.cpp
+void bodyshapeTest(int& pass, int& fail, void (*frames)(int));  // bodyshape_test.cpp
 void simTap(int vk) { tap(vk); }                // for addons_test.cpp
 void simType(const char* s) { type(s); }
 
@@ -1217,6 +1218,9 @@ int main() {
 
     printf("== addons\n");
     addonsTest(g_pass, g_fail, frames, g_logs, g_notes);
+
+    printf("== body shape\n");
+    bodyshapeTest(g_pass, g_fail, frames);
 
     printf("== native argument counts vs NativeDB\n");
     if (g_argMismatch.empty()) CHECK(true, "every native call pushed the cell count the NativeDB lists");

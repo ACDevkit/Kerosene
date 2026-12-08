@@ -749,8 +749,9 @@ int buildMenu() {
     g_catMenu = ui::create("Category", "wardrobe_category");
     g_wearingMenu = ui::create("Wearing Now", "wardrobe_wearing");
     g_outfitsMenu = ui::create("Outfits", "wardrobe_outfits");
+    const int shape = bodyshape::buildMenu();  // 0.10.0: Jason's and Lucia's body, face, fit and bounce
 
-    ui::get(id).rebuild = [clothing, body](ui::Menu& m) {
+    ui::get(id).rebuild = [clothing, body, shape](ui::Menu& m) {
         reload();
         if (g_cOk) rememberOriginal();
         header(m);
@@ -773,6 +774,8 @@ int buildMenu() {
                  "Another model: pick it again in Peds."), [] { putBack(); });
         m.link("Clothing", clothing, "Every top, jacket, pair of pants, shoes, hat, glasses, jewellery... Select any piece to put it on, owned or not.");
         m.link("Hair & Body", body, "Hairstyles, hair colour, facial hair, makeup, nails, tattoos, piercings, grills. Select any one to put it on.");
+        m.link("Body Shape", shape, "Reshape the character you play: fat and muscle per body part, chest, hips, butt, body size, face shape, "
+               "clothes fit and bounce. Jason and Lucia each keep their own.").exp();
         m.link("Outfits", g_outfitsMenu, "Save what you're wearing, change back, or go back to the original outfit.");
         m.action("Restore Story Outfit", "Put back the mission outfit that was on before the first wardrobe change (the prison jumpsuit, for example).",
                  [] { restoreStoryOutfit(); });

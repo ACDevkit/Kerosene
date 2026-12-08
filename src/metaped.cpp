@@ -486,6 +486,12 @@ bool supported(std::string* why) {
     return ok;
 }
 
+// The ped's object (CPed*) from its reference, through the same checked, guarded resolver (Body Shape uses it).
+uint64_t pedObject(const Ped& p) {
+    if (!check() || !game::exists(p)) return 0;
+    return guardedResolve(p.a, p.b);
+}
+
 bool read(const Ped& p, std::vector<uint32_t>* out, std::string* why) {
     out->clear();
     uint64_t ped = 0, meta = 0;
@@ -662,6 +668,7 @@ bool simOn = false;
 std::vector<uint32_t> simLook;
 int simRemoves = 0;
 bool supported(std::string* why) { if (simOn) return true; if (why) *why = "needs game build 1.0.2.1"; return false; }
+uint64_t pedObject(const Ped&) { return 0; }
 bool read(const Ped&, std::vector<uint32_t>* out, std::string* why) {
     out->clear();
     if (!simOn) { if (why) *why = "needs game build 1.0.2.1"; return false; }
