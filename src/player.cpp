@@ -2,7 +2,7 @@
 //
 // Every option here uses the natives and the re-apply rhythm ViceMenu ships with (tried in game on
 // 2026-11-30): the game's own scripts set these states back, so toggles are re-applied every 500 ms
-// (move rate every frame) and switching one off applies the "off" value once.
+// (move rate and No Ragdoll every frame) and switching one off applies the "off" value once.
 #include "kerosene.h"
 
 namespace player {
@@ -152,6 +152,93 @@ void cashChange(bool absolute) {
     }
     else util::notify("Cash not changed: %s", wallet::text(r));
 }
+
+// No Ragdoll. SET_PED_CAN_RAGDOLL alone, re-applied every half second, didn't keep you on your feet: at six stars
+// explosions still knocked the player down, then the slow get-up, with God Mode and No Ragdoll both on. So it's held
+// every frame, and the player's bumps and every cause the ragdoll blocking flags name are blocked too (tried in game
+// on 2026-12-07 under larp: 40 bursts of explosions within 20 m at six stars, never a ragdoll or a get-up).
+// The flags are GTA V's eRagdollBlockingFlags (bodyguards' resistKnockdown uses 1 | 16: bullet impacts, bumps):
+// every cause but RBF_ALLOW_BLOCK_DEAD_PED (1 << 12).
+constexpr int kRagdollBlock = 0x3FFFF & ~(1 << 12);
+
+// High-fall recovery while No Ragdoll is on: RAGE's high-fall task normally exits on landing by switching to
+// NM ragdoll. When ragdoll is blocked every frame, a ped landing from a high fall can stay stuck in the
+// mid-air flailing loop on the ground until No Ragdoll is toggled off — and in build 1.0.2.1 IS_PED_FALLING
+// and IS_PED_FALLING_OVER both read false throughout (tested in game on 2026-12-08: 30.4 m and 44.6 m drops).
+// Track high airborne drops via IS_ENTITY_IN_AIR and clear the stuck fall task right after touchdown (plus a
+// stationary-in-air fallback if IS_ENTITY_IN_AIR stays set after landing on a ledge or prop).
+double g_highLandAt = 0;
+double g_airStuckSince = 0;
+double g_fallClearUntil = 0;
+float g_airPeakZ = 0.f;
+float g_airAnchorZ = 0.f;
+float g_prevAirZ = 0.f;
+bool g_wasInAir = false;
+
+void resetFallTrack() {
+    g_highLandAt = 0;
+    g_airStuckSince = 0;
+    g_wasInAir = false;
+}
+
+void holdUp(const Ped& p) {
+    PED::SET_PED_CAN_RAGDOLL(p, FALSE);
+    PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(p, FALSE);
+    PED::SET_RAGDOLL_BLOCKING_FLAGS(p, kRagdollBlock);
+}
+
+void recoverStuckFall(const Ped& p, double now) {
+    if (!PED::IS_PED_ON_FOOT(p) || ENTITY::IS_ENTITY_DEAD(p) || S.freeze || noclip::active() ||
+        ENTITY::IS_ENTITY_IN_WATER(p) || PED::IS_PED_SWIMMING(p) || PED::IS_PED_DIVING(p) ||
+        PED::IS_PED_CLIMBING(p) || PED::IS_PED_VAULTING(p) || PED::IS_PED_IN_PARACHUTE_FREE_FALL(p)) {
+        resetFallTrack();
+        return;
+    }
+    const bool inAir = ENTITY::IS_ENTITY_IN_AIR(p) != FALSE;
+    const float z = game::coords(p).z;
+    bool recover = false;
+
+    if (inAir) {
+        if (!g_wasInAir) {
+            // Preserve the earlier peak if the ped bounces briefly right after a high landing.
+            if (g_highLandAt == 0.0 || z > g_airPeakZ) g_airPeakZ = z;
+            g_wasInAir = true;
+            g_highLandAt = 0.0;
+            g_airStuckSince = 0.0;
+            g_prevAirZ = z;
+            g_airAnchorZ = z;
+        } else {
+            if (z > g_airPeakZ) g_airPeakZ = z;
+            const float stepDz = std::fabs(z - g_prevAirZ);
+            g_prevAirZ = z;
+            if (g_airPeakZ - z >= 3.5f) {
+                if (g_airStuckSince == 0.0) {
+                    if (stepDz < 0.03f) {
+                        g_airStuckSince = now;
+                        g_airAnchorZ = z;
+                    }
+                } else if (std::fabs(z - g_airAnchorZ) > 0.25f) {
+                    g_airStuckSince = 0.0;
+                } else if (now >= g_fallClearUntil && now - g_airStuckSince >= 0.25) {
+                    recover = true;
+                }
+            }
+        }
+    } else if (g_wasInAir) {
+        g_wasInAir = false;
+        g_airStuckSince = 0.0;
+        if (g_airPeakZ - z >= 3.5f) g_highLandAt = now;
+    }
+
+    if (!recover && g_highLandAt > 0.0 && !inAir && now >= g_fallClearUntil && now - g_highLandAt >= 0.10)
+        recover = true;
+
+    if (!recover) return;
+    TASK::CLEAR_PED_TASKS_IMMEDIATELY(p, FALSE, FALSE);
+    ENTITY::SET_ENTITY_VELOCITY(p, game::vec(0.f, 0.f, 0.f));
+    resetFallTrack();
+    g_fallClearUntil = now + 0.35;
+}
 }  // namespace
 
 State& state() { return S; }
@@ -164,7 +251,12 @@ void applyOffs(const State& b) {
     if (b.freeze && !S.freeze) ENTITY::FREEZE_ENTITY_POSITION(p, FALSE);
     if (b.policeIgnore && !S.policeIgnore) PLAYER::SET_POLICE_IGNORE_PLAYER(p, FALSE);
     if (b.everyoneIgnore && !S.everyoneIgnore) PLAYER::SET_EVERYONE_IGNORE_PLAYER(p, FALSE);
-    if (b.noRagdoll && !S.noRagdoll) PED::SET_PED_CAN_RAGDOLL(p, TRUE);
+    if (b.noRagdoll && !S.noRagdoll) {
+        PED::SET_PED_CAN_RAGDOLL(p, TRUE);
+        PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(p, TRUE);
+        PED::CLEAR_RAGDOLL_BLOCKING_FLAGS(p, Hash(kRagdollBlock));
+        resetFallTrack();
+    }
     if (b.neverWanted != S.neverWanted) neverWantedChanged();
     if (std::fabs(b.runSpeed - 1.f) > 0.001f && std::fabs(S.runSpeed - 1.f) <= 0.001f) PED::SET_PED_MOVE_RATE_OVERRIDE(p, 1.0f);
     g_nextSlow = 0;  // apply the "on" side at once
@@ -233,7 +325,7 @@ int buildMenu() {
         .action("Heal & Restore Vitals", "Full health and all six vitals.", [] { heal(); util::notify("Healed"); })
         .real("Run Speed", &S.runSpeed, 1.0f, 1.5f, 0.05f, "%.2fx", "Faster walking, running and sprinting on foot. GTA VI drives on-foot speed from animation and ignores move rates above 1.15, so the gain tops out around +15-20%.",
               [] { if (std::fabs(S.runSpeed - 1.f) <= 0.001f) PED::SET_PED_MOVE_RATE_OVERRIDE(game::me(), 1.0f); })
-        .toggle("No Ragdoll", &S.noRagdoll, "You don't fall over when hit.", changed(&State::noRagdoll))
+        .toggle("No Ragdoll", &S.noRagdoll, "You don't fall over when hit, explosions included.", changed(&State::noRagdoll))
         .toggle("Unlimited Stamina", &S.stamina, "Sprint forever.")
         .action("Bring Other Protagonist", "Moves the other story character in front of you.", [] {
             Ped o = PLAYER::VI_GET_SECONDARY_PLAYER_PED();
@@ -253,6 +345,10 @@ void tick(double now) {
         PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
         PLAYER::_SET_DISABLE_PLAYER_WANTED_LEVEL(p, TRUE);
     }
+    if (S.noRagdoll) {
+        holdUp(p);  // every frame: see holdUp
+        recoverStuckFall(p, now);
+    }
     if (now < g_nextSlow) return;
     g_nextSlow = now + 0.5;
     if (S.god) { ENTITY::SET_ENTITY_INVINCIBLE(p, TRUE); ENTITY::SET_ENTITY_CAN_BE_DAMAGED(p, FALSE); }
@@ -261,7 +357,6 @@ void tick(double now) {
     if (S.policeIgnore) PLAYER::SET_POLICE_IGNORE_PLAYER(p, TRUE);
     if (S.everyoneIgnore) PLAYER::SET_EVERYONE_IGNORE_PLAYER(p, TRUE);
     if (S.neverWanted) PLAYER::SET_MAX_WANTED_LEVEL(0);
-    if (S.noRagdoll) PED::SET_PED_CAN_RAGDOLL(p, FALSE);
     if (S.stamina) PED::_RESTORE_PED_STAMINA(p, 100.f);
 }
 
