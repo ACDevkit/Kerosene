@@ -155,6 +155,15 @@ static void placeLike(const Ped& np, Vector3 pos, float h, const Vehicle& veh, i
         ENTITY::SET_ENTITY_HEADING(np, h);
     }
 }
+// Put `np` at exact center `pos` without SET_ENTITY_COORDS's ~1 m foot-offset lift (critical indoors).
+static void placeExact(const Ped& np, Vector3 pos, float h, const Vehicle& veh, int seat) {
+    if (seat >= -1 && exists(veh)) {
+        PED::SET_PED_INTO_VEHICLE(np, veh, seat);
+    } else {
+        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(np, pos, FALSE, FALSE, FALSE, -1.0f);
+        ENTITY::SET_ENTITY_HEADING(np, h);
+    }
+}
 static double g_showUntil = 0;
 static bool g_changing = false;  // a change or restore is running on the worker fiber (it waits)
 struct Changing { Changing() { g_changing = true; } ~Changing() { g_changing = false; } };  // keep the new ped visible for a moment (the game may re-hide it once)
@@ -200,10 +209,11 @@ bool rebuildStoryCharacter(uint32_t hash) {
     if (playing) {
         // Hold the model until the stand-in exists. Releasing it first lets the game unload it.
         if (model && !loadModel(model, 8000)) util::log("wardrobe rebuild: model didn't report loaded");
-        const bool made = model && createPed(model, vec(pos.x, pos.y, pos.z + 0.5f), h, &temp);
+        const bool made = model && createPed(model, pos, h, &temp);
         if (model) releaseModel(model);
         if (!made) return false;
         ENTITY::SET_ENTITY_AS_MISSION_ENTITY(temp, TRUE, TRUE);
+        ENTITY::SET_ENTITY_COLLISION(temp, FALSE, FALSE, FALSE);
         if (!takeControl(temp)) {
             deleteEntity(temp);
             return false;
@@ -246,28 +256,52 @@ bool rebuildStoryCharacter(uint32_t hash) {
     }
     show(np);
     if (playing) {
+        // Hide/freeze stand-in without collision, then place `np` with NO_OFFSET BEFORE switching
+        // player control so the camera/interior stay anchored without +1 m roof-popping.
+        hide(temp, true);
+        TASK::CLEAR_PED_TASKS_IMMEDIATELY(np, FALSE, FALSE);
+        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(np, pos, FALSE, FALSE, FALSE, -1.0f);
+        ENTITY::SET_ENTITY_HEADING(np, h);
+        ENTITY::SET_ENTITY_VELOCITY(np, vec(0.f, 0.f, 0.f));
+        show(np);
+        WAIT(0);
         if (!takeControl(np)) {
             util::log("wardrobe rebuild: control didn't return to 0x%08X", hash);
-            placeLike(temp, pos, h, veh, seat);
+            placeExact(temp, pos, h, veh, seat);
             show(temp);
             return false;
         }
-        placeLike(np, pos, h, veh, seat);
+        placeExact(np, pos, h, veh, seat);
+        show(np);
         if (hp > 0) ENTITY::SET_ENTITY_HEALTH(np, std::max(hp, ENTITY::GET_ENTITY_MAX_HEALTH(np, FALSE)), Entity{}, FALSE, FALSE);
         deleteEntity(temp);
         g_showUntil = util::now() + 2.0;
+        for (int k = 0; k < 5; ++k) {
+            WAIT(50);
+            if (!exists(np)) break;
+            show(np);
+            const bool drifted = (seat >= -1 && exists(veh))
+                ? (PED::GET_VEHICLE_PED_IS_USING(np, FALSE) != veh)
+                : (dist(coords(np), pos) > 2.5f);
+            if (drifted) {
+                util::log("wardrobe rebuild: caught post-spawn snapback (tick %d), restoring pos", k);
+                placeExact(np, pos, h, veh, seat);
+                ENTITY::SET_ENTITY_VELOCITY(np, vec(0.f, 0.f, 0.f));
+            }
+        }
     } else if (hidden) {
         g_original = np;
         saveOriginal();
         hide(np, true);
     } else if (existed) {
-        teleport(np, pos);
+        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(np, pos, FALSE, FALSE, FALSE, -1.0f);
         ENTITY::SET_ENTITY_HEADING(np, h);
     }
     for (int i = 0; i < 40; ++i) {  // IS_PED_READY_TO_RENDER: the mesh has finished building
         if (vh::invoke<BOOL>(0x273014C35F437051ull, np)) break;
         WAIT(50);
     }
+    if (playing && exists(np)) show(np);
     return true;
 }
 
