@@ -161,10 +161,83 @@ void cashChange(bool absolute) {
 // every cause but RBF_ALLOW_BLOCK_DEAD_PED (1 << 12).
 constexpr int kRagdollBlock = 0x3FFFF & ~(1 << 12);
 
+// High-fall recovery while No Ragdoll is on: RAGE's high-fall task normally exits on landing by switching to
+// NM ragdoll. When ragdoll is blocked every frame, a ped landing from a high fall can stay stuck in the
+// mid-air flailing loop on the ground until No Ragdoll is toggled off — and in build 1.0.2.1 IS_PED_FALLING
+// and IS_PED_FALLING_OVER both read false throughout (tested in game on 2026-12-08: 30.4 m and 44.6 m drops).
+// Track high airborne drops via IS_ENTITY_IN_AIR and clear the stuck fall task right after touchdown (plus a
+// stationary-in-air fallback if IS_ENTITY_IN_AIR stays set after landing on a ledge or prop).
+double g_highLandAt = 0;
+double g_airStuckSince = 0;
+double g_fallClearUntil = 0;
+float g_airPeakZ = 0.f;
+float g_airAnchorZ = 0.f;
+float g_prevAirZ = 0.f;
+bool g_wasInAir = false;
+
+void resetFallTrack() {
+    g_highLandAt = 0;
+    g_airStuckSince = 0;
+    g_wasInAir = false;
+}
+
 void holdUp(const Ped& p) {
     PED::SET_PED_CAN_RAGDOLL(p, FALSE);
     PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(p, FALSE);
     PED::SET_RAGDOLL_BLOCKING_FLAGS(p, kRagdollBlock);
+}
+
+void recoverStuckFall(const Ped& p, double now) {
+    if (!PED::IS_PED_ON_FOOT(p) || ENTITY::IS_ENTITY_DEAD(p) || S.freeze || noclip::active() ||
+        ENTITY::IS_ENTITY_IN_WATER(p) || PED::IS_PED_SWIMMING(p) || PED::IS_PED_DIVING(p) ||
+        PED::IS_PED_CLIMBING(p) || PED::IS_PED_VAULTING(p) || PED::IS_PED_IN_PARACHUTE_FREE_FALL(p)) {
+        resetFallTrack();
+        return;
+    }
+    const bool inAir = ENTITY::IS_ENTITY_IN_AIR(p) != FALSE;
+    const float z = game::coords(p).z;
+    bool recover = false;
+
+    if (inAir) {
+        if (!g_wasInAir) {
+            // Preserve the earlier peak if the ped bounces briefly right after a high landing.
+            if (g_highLandAt == 0.0 || z > g_airPeakZ) g_airPeakZ = z;
+            g_wasInAir = true;
+            g_highLandAt = 0.0;
+            g_airStuckSince = 0.0;
+            g_prevAirZ = z;
+            g_airAnchorZ = z;
+        } else {
+            if (z > g_airPeakZ) g_airPeakZ = z;
+            const float stepDz = std::fabs(z - g_prevAirZ);
+            g_prevAirZ = z;
+            if (g_airPeakZ - z >= 3.5f) {
+                if (g_airStuckSince == 0.0) {
+                    if (stepDz < 0.03f) {
+                        g_airStuckSince = now;
+                        g_airAnchorZ = z;
+                    }
+                } else if (std::fabs(z - g_airAnchorZ) > 0.25f) {
+                    g_airStuckSince = 0.0;
+                } else if (now >= g_fallClearUntil && now - g_airStuckSince >= 0.25) {
+                    recover = true;
+                }
+            }
+        }
+    } else if (g_wasInAir) {
+        g_wasInAir = false;
+        g_airStuckSince = 0.0;
+        if (g_airPeakZ - z >= 3.5f) g_highLandAt = now;
+    }
+
+    if (!recover && g_highLandAt > 0.0 && !inAir && now >= g_fallClearUntil && now - g_highLandAt >= 0.10)
+        recover = true;
+
+    if (!recover) return;
+    TASK::CLEAR_PED_TASKS_IMMEDIATELY(p, FALSE, FALSE);
+    ENTITY::SET_ENTITY_VELOCITY(p, game::vec(0.f, 0.f, 0.f));
+    resetFallTrack();
+    g_fallClearUntil = now + 0.35;
 }
 }  // namespace
 
@@ -182,6 +255,7 @@ void applyOffs(const State& b) {
         PED::SET_PED_CAN_RAGDOLL(p, TRUE);
         PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(p, TRUE);
         PED::CLEAR_RAGDOLL_BLOCKING_FLAGS(p, Hash(kRagdollBlock));
+        resetFallTrack();
     }
     if (b.neverWanted != S.neverWanted) neverWantedChanged();
     if (std::fabs(b.runSpeed - 1.f) > 0.001f && std::fabs(S.runSpeed - 1.f) <= 0.001f) PED::SET_PED_MOVE_RATE_OVERRIDE(p, 1.0f);
@@ -271,7 +345,10 @@ void tick(double now) {
         PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
         PLAYER::_SET_DISABLE_PLAYER_WANTED_LEVEL(p, TRUE);
     }
-    if (S.noRagdoll) holdUp(p);  // every frame: see holdUp
+    if (S.noRagdoll) {
+        holdUp(p);  // every frame: see holdUp
+        recoverStuckFall(p, now);
+    }
     if (now < g_nextSlow) return;
     g_nextSlow = now + 0.5;
     if (S.god) { ENTITY::SET_ENTITY_INVINCIBLE(p, TRUE); ENTITY::SET_ENTITY_CAN_BE_DAMAGED(p, FALSE); }
