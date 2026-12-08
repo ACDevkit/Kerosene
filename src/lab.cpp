@@ -558,12 +558,25 @@ void run(const std::vector<std::string>& lines) {
             if (!acc.empty()) util::log("lab: wlist %s", acc.c_str());
             util::log("lab: wlist char %08X male %d: %zu items", c.characterSlot, c.male, c.items.size());
         } else if (cmd == "mped") {
-            // mped [strip]: the MetaPed component categories of the ped you control, by name (issue #13), and with strip
+            // mped [strip | items]: the MetaPed component categories of the ped you control, by name (issue #13), and with strip
             // what Take Off Everything does, with its result
             std::vector<uint32_t> cats;
             std::string why;
             if (!metaped::read(game::me(), &cats, &why)) { util::log("lab: mped: %s", why.c_str()); continue; }
             util::log("lab: mped %zu components: %s", cats.size(), metaped::list(cats).c_str());
+            if (arg(1) == "items") {
+                // mped items: every piece with its item, category and the key Kerosene reads from the game's record of it
+                // (0.10.0, issue #1: checks the record layout behind Put Clothes Back and outfits on any ped)
+                std::vector<metaped::Worn> w;
+                if (!metaped::worn(game::me(), &w, &why)) { util::log("lab: mped items: %s", why.c_str()); continue; }
+                int keyed = 0;
+                for (const metaped::Worn& x : w) {
+                    keyed += x.keyAt >= 0;
+                    util::log("lab: mped item %08X %-18s def %llX key %s%016llX %08X (record +%d)", x.item, metaped::name(x.cat).c_str(),
+                              (unsigned long long)x.def, x.keyAt >= 0 ? "" : "NONE ", (unsigned long long)x.key.lo, x.key.hi, x.keyAt);
+                }
+                util::log("lab: mped items: %zu pieces, %d with a key from the game's record", w.size(), keyed);
+            }
             if (arg(1) == "strip") {
                 const metaped::StripResult r = metaped::strip(game::me(), arg(2) == "body");  // mped strip body: as for a story character
                 util::log("lab: mped strip: %s, body %d kept %d, asked [%s], off [%s], back [%s], left on [%s] %s", r.ok ? "ran" : "failed",

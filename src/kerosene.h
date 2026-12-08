@@ -352,6 +352,26 @@ bool dress(const Ped& p, const std::vector<uint32_t>& items, std::string* why = 
 bool remove(const Ped& p, const std::vector<uint32_t>& categories, std::string* why = nullptr);
 StripResult plan(const std::vector<uint32_t>& categories, bool bodyKnown = false);  // what would come off (requested, base, leftOn): no game calls
 StripResult strip(const Ped& p, bool bodyKnown = false);              // worker fiber (waits ~4 s): every clothing category off, then checked
+// One piece onto any ped (0.10.0, GitHub issue #1): the game's 12-byte item key for that ped's body, loaded, then put on.
+struct PieceKey { uint64_t lo = 0; uint32_t hi = 0; int gender = -1; };
+bool canWear(std::string* why = nullptr);
+// pack 0: the item's default pack (0x44E21C90); another pack keeps a piece from the game's own packs.
+bool pieceKey(const Ped& p, uint32_t item, PieceKey* out, std::string* why = nullptr, uint32_t pack = 0);  // false: no such piece for this body
+// Every piece on the ped: its item and category, and its key when the game's record of it holds a valid one (keyAt >= 0).
+struct Worn { uint32_t item = 0, cat = 0; uint64_t def = 0; PieceKey key; int keyAt = -1; };
+bool worn(const Ped& p, std::vector<Worn>* out, std::string* why = nullptr);
+bool removeItem(const Ped& p, uint32_t item, std::string* why = nullptr);  // one piece off by its item (RemoveMetaPedItem), any ped
+int bodyGender(const Ped& p);              // the gender value the game builds this body's item keys with (-1 unknown)
+bool bodyPart(uint32_t category);          // body layers, head, eyes, teeth, lashes, nails, a story model's skin tone and make-up: never listed or taken off
+bool hair(uint32_t category);              // hair and beards (a ped's own hair may have no key: only replaced, never just taken off)
+bool listable(uint32_t category);          // clothing, accessories, hair and beards: a piece in it can be listed and taken off without baring the body
+bool covers(uint32_t category);            // clothing that covers the body (only taken off a ped with a body under it)
+int itemFits(uint32_t item, int gender);   // 1: the item has a version for that body (the game's key builder), 0 no, -1 unknown
+int pieceLoaded(const PieceKey& k);                                  // 1 loaded, 0 not yet, -1 unavailable
+bool requestPiece(const PieceKey& k, std::string* why = nullptr);    // ask the game to load it (nothing waits in the game)
+bool wearPiece(const Ped& p, const PieceKey& k);                     // a loaded piece on, through the game's script command
+void removePiece(const Ped& p, uint32_t item);                       // an item off, through the game's script command
+bool hasBody(const std::vector<uint32_t>& categories);               // both body layers (basetops + basebottoms, or a story model's bodyuppers + bodylowers)
 std::string name(uint32_t category);          // "tshirts", or the hash
 std::string list(const std::vector<uint32_t>& categories);
 }  // namespace metaped
