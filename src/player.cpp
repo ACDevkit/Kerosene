@@ -239,25 +239,52 @@ std::string buckText() {
     int64_t all[4] = {};
     return s_text = wallet::balances(all) == wallet::Result::Ok ? money(all[1]) : "n/a";
 }
-void buckChange(bool absolute) {
+enum class Money { Add, Set, Remove };
+
+// Remove is a Set to (what the game reports now - amount): wallet.cpp's apply() already lowers the stacks safely
+// (the first cash stack for the wallet; for BuckMe the stacks from the last one, each keeping at least 1).
+void buckChange(Money mode) {
     const int64_t amount = kBuckSteps[std::max(0, std::min(g_buckIdx, int(sizeof kBuckSteps / sizeof *kBuckSteps) - 1))];
     int64_t before = 0, after = 0;
-    const wallet::Result r = absolute ? wallet::set(amount, &before, &after, wallet::Bucket::Bank)
-                                      : wallet::add(amount, &before, &after, wallet::Bucket::Bank);
+    wallet::Result r;
+    if (mode == Money::Remove) {
+        int64_t all[4] = {};
+        r = wallet::balances(all);
+        if (r == wallet::Result::Ok) {
+            if (all[1] <= 1) return util::notify("BuckMe is already empty");
+            r = wallet::set(std::max<int64_t>(1, all[1] - amount), &before, &after, wallet::Bucket::Bank);
+        }
+    } else {
+        r = mode == Money::Set ? wallet::set(amount, &before, &after, wallet::Bucket::Bank)
+                               : wallet::add(amount, &before, &after, wallet::Bucket::Bank);
+    }
     if (r == wallet::Result::Ok) {
         util::notify("BuckMe %s -> %s. The game's bank screens show it once you open them", money(before).c_str(), money(after).c_str());
-        if (after < before + amount && !absolute) util::notify("BuckMe holds at most %s here", money(wallet::kBuckMeCap).c_str());
+        if (after < before + amount && mode == Money::Add) util::notify("BuckMe holds at most %s here", money(wallet::kBuckMeCap).c_str());
     }
     else if (r == wallet::Result::AtLimit) util::notify("BuckMe is already at %s", money(wallet::kBuckMeCap).c_str());
+    else if (r == wallet::Result::Invalid && mode != Money::Add)
+        util::notify("BuckMe not changed: the game keeps a little money outside your accounts, so it can't go that low. Pick a smaller amount");
     else util::notify("BuckMe not changed: %s", wallet::text(r));
 }
-void cashChange(bool absolute) {
+void cashChange(Money mode) {
     const int64_t amount = kCashSteps[std::max(0, std::min(g_cashIdx, int(sizeof kCashSteps / sizeof *kCashSteps) - 1))];
     int64_t before = 0, after = 0;
-    const wallet::Result r = absolute ? wallet::set(amount, &before, &after) : wallet::add(amount, &before, &after);
+    wallet::Result r;
+    if (mode == Money::Remove) {
+        int64_t now = 0;
+        r = wallet::read(&now);
+        if (r == wallet::Result::Ok) {
+            if (now <= 1) return util::notify("Cash is already at $1, the least the wallet can hold");
+            r = wallet::set(std::max<int64_t>(1, now - amount), &before, &after);  // $1 stays: at $0 the game deletes the cash item
+        }
+    } else {
+        r = mode == Money::Set ? wallet::set(amount, &before, &after) : wallet::add(amount, &before, &after);
+    }
     if (r == wallet::Result::Ok) {
         util::notify("Cash %s -> %s. The game shows it after your next purchase or shop visit", money(before).c_str(), money(after).c_str());
-        if (after < before + amount && !absolute) util::notify("The wallet holds at most %s; bigger purchases come out of your BuckMe account", money(wallet::kWalletCap).c_str());
+        if (after < before + amount && mode == Money::Add) util::notify("The wallet holds at most %s; bigger purchases come out of your BuckMe account", money(wallet::kWalletCap).c_str());
+        if (mode == Money::Remove && after == 1) util::notify("$1 stays in the wallet: at $0 the game removes the cash item and cash can't be added back");
     }
     else util::notify("Cash not changed: %s", wallet::text(r));
 }
@@ -322,21 +349,34 @@ int buildMenu() {
                            "and charge bigger ones to your BuckMe account). Needs at least $1 in your wallet first (the game removes an empty cash item). "
                            "Works through the game's inventory code on game build 1.0.2.1 only.";
         ui::get(id)
-            .action("Add Cash", ok ? std::string("Adds the Cash Amount to your wallet.") + tail : "Not available: " + why + ".", [] { cashChange(false); });
+            .action("Add Cash", ok ? std::string("Adds the Cash Amount to your wallet.") + tail : "Not available: " + why + ".", [] { cashChange(Money::Add); });
         if (ok) ui::get(id).exp(); else ui::get(id).na();
         ui::get(id)
-            .action("Set Cash", ok ? std::string("Sets your wallet to exactly the Cash Amount.") + tail : "Not available: " + why + ".", [] { cashChange(true); });
+            .action("Remove Cash", ok ? std::string("Takes the Cash Amount out of your wallet. $1 always stays: at $0 the game removes the cash item, "
+                    "and then cash can't be added back until you pick some up.") + tail : "Not available: " + why + ".", [] { cashChange(Money::Remove); });
+        if (ok) ui::get(id).exp(); else ui::get(id).na();
+        ui::get(id)
+            .action("Set Cash", ok ? std::string("Sets your wallet to exactly the Cash Amount.") + tail : "Not available: " + why + ".", [] { cashChange(Money::Set); });
         if (ok) ui::get(id).exp(); else ui::get(id).na();
         const char* buckTail = " Your bank balance is BuckMe plus any savings account; Add raises BuckMe. The row above shows the new balance at once; the "
                                "game's bank screens catch up when you open them. At most $999,999,999. Works through the game's inventory code on game build 1.0.2.1 only.";
         ui::get(id)
             .info("BuckMe", "Your bank balance as the game counts it (BuckMe plus any savings account), refreshed once a second. n/a while it can't be read.", buckText).exp()
-            .list("BuckMe Amount", &g_buckIdx, buckLabels(), "The amount Add BuckMe adds to your BuckMe balance.").exp()
-            .action("Add BuckMe", ok ? std::string("Adds the BuckMe Amount to your BuckMe balance.") + buckTail : "Not available: " + why + ".", [] { buckChange(false); });
+            .list("BuckMe Amount", &g_buckIdx, buckLabels(), "The amount Add BuckMe adds, Remove BuckMe takes away, or Set BuckMe sets your balance to.").exp()
+            .action("Add BuckMe", ok ? std::string("Adds the BuckMe Amount to your BuckMe balance.") + buckTail : "Not available: " + why + ".", [] { buckChange(Money::Add); });
         if (ok) ui::get(id).exp(); else ui::get(id).na();
         ui::get(id)
-            .action("Set BuckMe", "Not available yet: setting the BuckMe balance doesn't work reliably, so it's switched off. Use Add BuckMe.", [] {})
-            .na();
+            .action("Remove BuckMe", ok ? std::string("Takes the BuckMe Amount out of your bank balance (BuckMe first, then any savings; each account "
+                    "keeps at least $1, and a little money the game holds outside the accounts can't be removed).") + buckTail
+                    : "Not available: " + why + ".", [] { buckChange(Money::Remove); });
+        if (ok) ui::get(id).exp(); else ui::get(id).na();
+        // Set BuckMe was switched off after the bank screens showed about double (2026-12-05). The suspect, the HUD "wallet updated"
+        // message, has been posted for wallet changes only since then, and Set wasn't tried again: it's back on, EXP.
+        ui::get(id)
+            .action("Set BuckMe", ok ? std::string("Sets your bank balance to exactly the BuckMe Amount (lowering savings too when needed). If the bank "
+                    "screens show a different number than the BuckMe row, tell the author: an earlier version showed about double.") + buckTail
+                    : "Not available: " + why + ".", [] { buckChange(Money::Set); });
+        if (ok) ui::get(id).exp(); else ui::get(id).na();
     }
     ui::get(id)
         .action("Heal & Restore Vitals", "Full health and all six vitals.", [] { heal(); util::notify("Healed"); })
