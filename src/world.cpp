@@ -345,7 +345,9 @@ int buildMission() {
                     player::state().god = false;
                     player::applyOffs(before);
                     ENTITY::SET_ENTITY_HEALTH(game::me(), 0, Entity{}, FALSE, FALSE);
-                }).exp()
+                }).exp();
+    extras::missionRows(ui::get(id));  // Auto-Skip When You Fail
+    ui::get(id)
         .action("Abort Mission Directly",
                 "Not possible yet: no mission, checkpoint or script-flow native has been identified in GTA VI 1.0.2.1. "
                 "Force Mission Fail is the working route.", {}).na()

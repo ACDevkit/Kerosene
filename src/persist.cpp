@@ -79,7 +79,7 @@ void tick(double now) {
     util::Ini ini;
     ini.load(path());  // keep the keys other modules store here
     for (const Item& it : g_items) ini.set(it.key, it.last);
-    ini.save(path(), nullptr);
+    ini.save(path(), settingsm::header());  // the same comment block the menu settings write
 }
 
 }  // namespace persist

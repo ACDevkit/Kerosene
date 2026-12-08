@@ -1,4 +1,6 @@
 // Kerosene - Menu settings, diagnostics, about. Settings live in Kerosene\settings.ini.
+//
+// Translations (0.10.0): Menu Settings > Language, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
 
 extern bool g_unloaded;  // main.cpp
@@ -7,6 +9,7 @@ namespace settingsm {
 namespace {
 std::wstring path() { return util::dataDir() + L"settings.ini"; }
 int g_waiting = -1;  // the hotkey waiting for a key press (Menu Settings > Hotkeys), or -1
+int g_languageChoice = 0;
 
 struct NativeCheck { const char* feature; const char* name; uint64_t id; };
 // The natives each feature group stands on, checked with nativeExists in the running game.
@@ -43,8 +46,10 @@ const NativeCheck kChecks[] = {
 
 void load() {
     util::Ini ini;
-    if (!ini.load(path())) return;
+    ini.load(path());
+    i18n::setLanguage(ini.get("language", "en-US"));
     ui::Settings& s = ui::settings;
+    s.language = i18n::language();
     s.x = std::max(0.f, std::min(0.75f, ini.getf("menu_x", s.x)));
     s.y = std::max(0.f, std::min(0.40f, ini.getf("menu_y", s.y)));
     s.width = std::max(0.20f, std::min(0.34f, ini.getf("menu_width", s.width)));
@@ -79,7 +84,15 @@ void load() {
                   ui::keyName(ui::hotkey(h)).c_str());
         util::toast("%s: %s is %s, so it's %s now", ui::hotkeyLabel(h), was.c_str(), who.c_str(), ui::keyName(ui::hotkey(h)).c_str());
     }
+    addons::readSettings(ini);
     // Clean recording mode always starts off, so a fresh game never hides the menu's notifications.
+}
+
+const char* header() {
+    return "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
+           "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key): F1-F12, Home, End, Page Up, Page Down, Delete,\n"
+           "# Num *, Num /, Num -, Num +, Scroll Lock, Pause, or auto (F7/F8/F9/F11/F5; F6/F10/F9/F11/F5 under darner;\n"
+           "# F5/F8/F4/F11/F12 under larp). Not the emulator's own keys: darner F1-F3/F7/F8, larp F6/F7/F9/F10 (and F2).\n";
 }
 
 void save() {
@@ -96,14 +109,13 @@ void save() {
     ini.seti("snow", s.snow);
     ini.seti("show_hints", s.showHints);
     ini.seti("pricedown_headings", s.pricedown);
+    ini.set("language", s.language.empty() ? "en-US" : s.language);
     ini.setf("text_nudge", s.textNudge);
     ini.seti("experimental", s.experimental);
     for (int i = 0; i < int(ui::Hotkey::Count); ++i)
         ini.set(ui::hotkeyIniKey(ui::Hotkey(i)), s.keys[i] ? ui::keyName(s.keys[i]) : std::string("auto"));
-    ini.save(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
-                     "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key): F1-F12, Home, End, Page Up, Page Down, Delete,\n"
-                     "# Num *, Num /, Num -, Num +, Scroll Lock, Pause, or auto (F7/F8/F9/F11/F5; F6/F10/F9/F11/F5 under darner;\n"
-                     "# F5/F8/F4/F11/F12 under larp). Not the emulator's own keys: darner F1-F3/F7/F8, larp F6/F7/F9/F10 (and F2).\n");
+    addons::writeSettings(ini);
+    ini.save(path(), header());
 }
 
 int buildMenu() {
@@ -113,6 +125,7 @@ int buildMenu() {
     int keysM = ui::create("Hotkeys", "hotkeys");
     std::vector<std::string> accents = ui::themeNames();
     ui::Settings& s = ui::settings;
+    g_languageChoice = s.language == "zh-CN" ? 1 : 0;
     auto persist = [] { save(); };
 
     ui::get(id)
@@ -130,6 +143,11 @@ int buildMenu() {
         .toggle("Snow", &s.snow, "Falling snow in the banner on the Christmas theme (and custom themes with snow=1). Off: the menu is completely still while you aren't moving through it.", persist)
         .toggle("Footer Key Hints", &s.showHints, "Show the controls under the menu.", persist)
         .toggle("Pricedown Headings", &s.pricedown, "Page titles in the GTA Pricedown font. Off: the overlay's Segoe UI.", persist)
+        .list("Language", &g_languageChoice, i18n::languages(), "Saved to settings.ini; reload the plugin for the new language to take effect.", [] {
+            ui::settings.language = g_languageChoice == 1 ? "zh-CN" : "en-US";
+            save();
+            util::notify("Language saved: %s. Reload Kerosene to apply it.", ui::settings.language.c_str());
+        })
         .real("Text Vertical Nudge", &s.textNudge, -0.30f, 0.30f, 0.02f, "%+.2f", "Raise or lower text inside its rows if it sits off-centre on your setup.", persist)
         .toggle("Experimental Options", &s.experimental,
                 "EXP options are built on natives whose GTA VI arguments aren't confirmed in game yet. Off: they're locked.", persist)
@@ -142,8 +160,9 @@ int buildMenu() {
             bookmarks::load();
             locations::load();
             util::notify("Data files reloaded");
+            addons::event(KEROSENE_EVENT_DATA_RELOADED);
         })
-        .action("Turn Everything Off", "Switch off every Kerosene effect: player, world, visuals, NPC, freecam, noclip, WorldSmith Extras.", [] {
+        .action("Turn Everything Off", "Switch off every Kerosene effect: player, world, visuals, NPC, freecam, noclip.", [] {
             freecam::ghost(false);
             freecam::setActive(false);
             noclip::off();
@@ -154,6 +173,7 @@ int buildMenu() {
             visuals::reset();
             npc::reset();
             util::notify("All Kerosene effects off");
+            addons::event(KEROSENE_EVENT_EFFECTS_OFF);
         })
         .action("Reset UI", "Default position, size and colours.", [] {
             ui::Settings keep = ui::settings;
@@ -173,6 +193,8 @@ int buildMenu() {
             world::reset();
             visuals::reset();
             npc::reset();
+            bodyshape::off();
+            addons::shutdown();
             ui::close();
             g_unloaded = true;
             util::notify("Kerosene unloaded");
@@ -262,8 +284,8 @@ int buildMenu() {
             .info("Ped Models", "Accepted by the game / checked / listed.", [] {
                 return util::fmt("%d / %d / %zu", models::accepted(models::PEDS), models::checked(models::PEDS), models::list(models::PEDS).size());
             })
-            .info("Camera Rotation Units", "Learned in game from the gameplay camera.", [] { return std::string(game::rotIsDegrees() ? "degrees" : "radians"); })
-            .info("Background Job", "", [] { return jobs::busy() ? std::string(jobs::current()) : std::string("idle"); })
+            .info("Camera Rotation Units", "Learned in game from the gameplay camera.", [] { return i18n::tr(game::rotIsDegrees() ? "degrees" : "radians"); })
+            .info("Background Job", "", [] { return jobs::busy() ? i18n::tr(jobs::current()) : i18n::tr("idle"); })
             .info("Weapon Carry Classes", "Loadouts sort weapons into long guns, handguns and melee by the class the game itself reads "
                   "(game build 1.0.2.1). Without it they go by weapon group.", [] {
                 std::string why;
@@ -272,7 +294,7 @@ int buildMenu() {
         for (const NativeCheck& c : kChecks) {
             bool ok = c.id == 0 || game::nativeOk(c.id);
             m.info(util::fmt("%s: %s", c.feature, c.name), ok ? "Bound in this game build." : "NOT found in this game build: the feature can't work.",
-                   [ok] { return std::string(ok ? "bound" : "MISSING"); });
+                   [ok] { return i18n::tr(ok ? "bound" : "MISSING"); });
             if (!ok) m.na();
         }
     };
@@ -283,8 +305,16 @@ int buildMenu() {
         .info("ViceHook", "Script hook, overlay and spawn calls: github.com/0x000NULL/vicehook (MIT).")
         .info("GTA VI NativeDB", "Native names and signatures: ScriptHook VI's NativeDB (CC BY 4.0), github.com/modpapi/scripthook-vi.")
         .info("Model Names", "Public GTA VI name list (ViceViewerVI, MIT; OpenVI-CE file list). Keys are MurmurHash3 of the names.")
-        .info("worldsmith by worldsmithh", "Clear / Set Wanted Level, Never Wanted, every WorldSmith Extras option and Fast Run follow worldsmith's methods "
-              "(github.com/worldsmithh/WorldSmithTrainerVI, GPL-3.0-or-later). See THIRD-PARTY.txt.")
+        .info("Translation", "Simplified Chinese and the translation system: xuanwoa (github.com/xuanwoa), pull request #15.")
+        .info("Wardrobe for Any Ped", "The CMetaPed load-and-equip path behind it: nvianin (github.com/nvianin), issue #1.")
+        .info("Character Looks", "A ped in one of its model's own looks: dschmidt10 (github.com/dschmidt10), pull request #26, after the Protagonist Swap Mod (github.com/Sweet-Victory).")
+        .info("No Ragdoll", "Holding against explosions, and the high-fall recovery: lemonteaau (github.com/lemonteaau), pull request #16.")
+        .info("Take Off Everything", "The game's MetaPed removal routine behind it: arcalone (github.com/arcalone), issue #13.")
+        .info("Addons", "The addon API, other plugins' pages under Addons: NaVAWU (github.com/NaVAWU), pull request #30.")
+        .info("Body Shape", "Body sliders, size, face, fit and bounce: the Modmee Character Editor by Modmee (github.com/Modmee), built on the research of KLVS and Z-ROX; body control names from SixNG by holdmysocks.")
+        .info("Wanted Level, Police & Story", "Clear / Set Wanted Level, Never Wanted, criminal status, criminal profiles, relationship, auto-skip on fail, "
+              "focus, regeneration, armour, weapons anywhere, fuel, nitrous and clean / filthy follow the methods of worldsmith by "
+              "worldsmithh (github.com/worldsmithh/WorldSmithTrainerVI, GPL-3.0-or-later). See THIRD-PARTY.txt.")
         .info("Offline Only", "Story mode only. Kerosene never touches online play.");
     return id;
 }

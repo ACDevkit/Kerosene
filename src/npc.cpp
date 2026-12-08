@@ -18,6 +18,7 @@ Ped g_sel;
 double g_nextScan = 0;
 int g_weaponSet = 0;
 int g_scenario = 0;
+int g_menuId = -1;
 std::vector<std::pair<std::string, uint32_t>> g_scenarios;  // Kerosene\scenarios.txt
 
 int selIndex() {
@@ -40,6 +41,9 @@ void select(int dir) {
     g_sel = g_list[size_t(i)];
 }
 
+}  // namespace
+void select(const Ped& p) { g_sel = p; }
+namespace {
 bool needSel() {
     if (game::exists(g_sel)) return true;
     g_sel = Ped{};
@@ -60,7 +64,9 @@ std::string selName() {
 
 void loadScenarios() {
     g_scenarios.clear();
-    for (const std::string& raw : util::readLines(util::dataDir() + L"scenarios.txt")) {
+    std::vector<std::string> lines = util::readLines(util::dataDir() + L"scenarios.txt");
+    for (const std::string& l : addons::dataLines(2)) lines.push_back(l);
+    for (const std::string& raw : lines) {
         std::string l = util::trim(raw);
         if (l.empty() || l[0] == '#') continue;
         // "Label|0xHASH" or "Label|scenario_name" or just "scenario_name"
@@ -102,9 +108,23 @@ void reset() {
     g_list.clear();
 }
 
+// Scenarios of addons came or went: refill the list on the open page.
+void reloadScenarios() {
+    loadScenarios();
+    if (g_menuId < 0) return;
+    for (ui::Item& it : ui::get(g_menuId).items) {
+        if (it.type != ui::Type::List || it.i != &g_scenario) continue;  // by its value, not its label (labels are translated)
+        it.opts.clear();
+        for (auto& s : g_scenarios) it.opts.push_back(s.first);
+        if (it.opts.empty()) it.opts.push_back("(none: see scenarios.txt)");
+        if (g_scenario >= int(it.opts.size())) g_scenario = 0;
+    }
+}
+
 int buildMenu() {
     loadScenarios();
     int id = ui::create("NPC Inspector", "npc_inspector");
+    g_menuId = id;
     std::vector<std::string> sets(game::kWeaponSetNames, game::kWeaponSetNames + game::kWeaponSetCount);
     std::vector<std::string> scen;
     for (auto& s : g_scenarios) scen.push_back(s.first);
@@ -220,8 +240,11 @@ int buildMenu() {
         .action("Next Outfit", "Swap the selected ped for the same character in its next outfit variant (_00 -> _01).",
                 [] { swapAppearance(+1); })
         .action("Previous Outfit", "Swap the selected ped for its previous outfit variant.", [] { swapAppearance(-1); })
-        .action("Hair & Clothing Components",
-                "Not possible yet: no ped component/variation natives in this build. Outfit variants above are the working route.", {}).na();
+        .link("Clothing", wardrobe::pedClothingMenu(),
+              "Put any piece from the wardrobe catalog on the selected ped (tops, pants, shoes, hats, glasses, hair...), take "
+              "pieces off again, or take everything off. Each piece is loaded by the game and goes on where the ped stands.",
+              [] { if (game::exists(g_sel)) wardrobe::pedClothingFor(g_sel, ""); })
+        .exp();
     return id;
 }
 

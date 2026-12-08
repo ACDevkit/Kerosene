@@ -1,4 +1,4 @@
-// Kerosene - WorldSmith Extras.
+// Kerosene - police, story, survival, weapon, vehicle and mission options from worldsmith's methods.
 //
 // Features whose method comes from "worldsmith by worldsmithh" (https://github.com/worldsmithh/WorldSmithTrainerVI,
 // GPL-3.0-or-later; core/src/wanted.rs, character.rs, mission.rs, toggles.rs). The native ids, their arguments and
@@ -7,7 +7,9 @@
 // fixed thread) and its armour vest request (an async outfit task from another thread): the vest goes on through
 // Kerosene's wardrobe instead.
 //
-// Options are remembered across restarts (persist.cpp) and re-applied the way worldsmith does: each frame, or twice a second.
+// The rows are placed in the menus they belong to (Player, Weapons, Vehicle Options, Mission) through the *Rows()
+// functions at the end. Options are remembered across restarts (persist.cpp) and re-applied the way worldsmith does:
+// each frame, or twice a second.
 #include "kerosene.h"
 
 #include <cmath>
@@ -55,9 +57,6 @@ void regenTick(const Ped& p, double now) {
     g_lastHp = next;
 }
 
-// Fast Run (fastrun.cpp): worldsmith holds 1.5.
-const float kRunMults[] = {0.0f, 1.25f, 1.5f, 2.0f};
-int g_runIdx = 0;
 
 float zoneMax(const Ped& p, int z) { return tof(call(0x9B2B5774602469A3ull, p, u(z))); }
 void refillArmour(const Ped& p) {
@@ -263,7 +262,6 @@ void tick(double) {
 
     if (g_focus) run(0x74C5D2DAF356C98Eull, p, uint64_t(0), f(1.0f));
     if (g_regen && slow) regenTick(p, now);
-    fastrun::tick(now, kRunMults[std::max(0, std::min(g_runIdx, 3))]);
     if (g_armed) {
         if (b8(call(0x1DCC2C16FEAFF6BFull, p, uint64_t(0)))) run(0xF3EC1BE581569450ull, p, uint64_t(0));
         run(0x2A060376D68F6D60ull, player, uint64_t(0));  // DISABLE_PLAYER_FIRING(player, false)
@@ -299,16 +297,46 @@ void tick(double) {
 void reset() {
     g_focus = g_armed = g_autoSkip = g_crimeLock = g_fuel = g_nitrous = g_clean = false;
     if (g_regen) { g_regen = false; setRecharge(game::me(), 1.0f); }
-    g_runIdx = 0;
-    fastrun::off();
     if (g_bondIdx != 0) { g_bondIdx = 0; pickBond(); }
     for (int c = 0; c < 2; ++c) if (g_temper[c] != 0) { g_temper[c] = 0; pickTemper(c); }
 }
 
-int buildMenu() {
-    const int id = ui::create("WorldSmith Extras", "extras");
+namespace {
+const char* const kCredit = " Method from worldsmith by worldsmithh.";
+std::string credited(const char* text) { return std::string(text) + kCredit; }
+}  // namespace
+
+void survivalRows(ui::Menu& m) {
+    persist::bind("extras_regen", g_regen);
+    persist::bind("extras_focus", g_focus);
+    m.toggle("Fast Health Regeneration", &g_regen, "Health refills by itself, fast: 1.5 s after the last hit, from empty to full in about "
+             "13 s. Also sets the game's health recharge multipliers to 8x (method from worldsmith by worldsmithh).",
+             [] { if (!g_regen) setRecharge(game::me(), 1.0f); else g_lastHp = ENTITY::GET_ENTITY_HEALTH(game::me()); }).exp()
+        .toggle("Unlimited Focus", &g_focus, credited("Keeps the special ability (focus) meter full.")).exp()
+        .action("Armour Vest", credited("Puts the armour vest on (Jason or Lucia, through the Wardrobe) and fills every armour zone. "
+                "Already wearing one: just refills it."), [] {
+            const Ped p = game::me();
+            if (!p.valid()) return util::notify("No player character right now");
+            if (zoneMax(p, 1) > 0) { refillArmour(p); return util::notify("Armour %.0f", totalArmour(p)); }
+            wardrobe::testWear(PED::IS_PED_MALE(p) ? kVestMale : kVestFemale);
+            g_vestUntil = util::now() + 5.0;
+            g_vestNext = 0;
+        }).exp();
+}
+
+void policeRows(ui::Menu& m) {
     persist::bind("extras_criminal_status", g_crimeIdx, 0, 6);
     persist::bind("extras_lock_criminal", g_crimeLock);
+    std::vector<std::string> tiers = {"None"};
+    for (int i = 1; i <= 6; ++i) tiers.push_back(util::fmt("%d star%s", i, i == 1 ? "" : "s"));
+    m.info("Criminal Status", "The tier the law knows you by, as the game reads it now.", [] { return util::fmt("%d", tierOf(game::me())); })
+        .list("Set Criminal Status", &g_crimeIdx, tiers, credited("Sets the tier the law faction knows you by (suspect stars)."),
+              [] { setTier(game::me(), g_crimeIdx); util::notify("Criminal status %d (reads %d)", g_crimeIdx, tierOf(game::me())); }).exp()
+        .toggle("Lock Criminal Status", &g_crimeLock, credited("Keeps the criminal status above, whatever you do."),
+                [] { if (g_crimeLock) setTier(game::me(), g_crimeIdx); }).exp();
+}
+
+void storyRows(ui::Menu& m) {
     persist::bind("extras_relationship", g_bondIdx, 0, 4);
     for (int c = 0; c < 2; ++c) {  // the profile picks, and the game's own values to give back on Natural
         const char* who = c ? "lucia" : "jason";
@@ -317,89 +345,54 @@ int buildMenu() {
         persist::bind(util::fmt("extras_profile_%s_orig", who).c_str(), g_temperOrig[c], -100000.f, 100000.f);
         persist::bind(util::fmt("extras_profile_%s_orig_cond", who).c_str(), g_temperOrigCond[c], 0, 3);
     }
-    persist::bind("extras_auto_skip", g_autoSkip);
-    persist::bind("extras_focus", g_focus);
-    persist::bind("extras_regen", g_regen);
-    persist::bind("extras_fast_run", g_runIdx, 0, 3);
-    persist::bind("extras_weapons_anywhere", g_armed);
-    persist::bind("extras_infinite_fuel", g_fuel);
-    persist::bind("extras_nitrous", g_nitrous);
-    persist::bind("extras_always_clean", g_clean);
-    const char* credit = " Method from worldsmith by worldsmithh.";
-    std::vector<std::string> tiers = {"None"};
-    for (int i = 1; i <= 6; ++i) tiers.push_back(util::fmt("%d star%s", i, i == 1 ? "" : "s"));
     std::vector<std::string> bonds = {"Natural (game decides)"};
     for (const char* s : kStates) bonds.push_back(s);
     std::vector<std::string> profiles = {"Natural (game decides)"};
     for (const char* s : kTempers) profiles.push_back(s);
-
-    ui::get(id)
-        // Police & story
-        .info("Criminal Status", "The tier the law knows you by, as the game reads it now.", [] { return util::fmt("%d", tierOf(game::me())); })
-        .list("Set Criminal Status", &g_crimeIdx, tiers, std::string("Sets the tier the law faction knows you by (suspect stars).") + credit,
-              [] { setTier(game::me(), g_crimeIdx); util::notify("Criminal status %d (reads %d)", g_crimeIdx, tierOf(game::me())); }).exp()
-        .toggle("Lock Criminal Status", &g_crimeLock, std::string("Keeps the criminal status above, whatever you do.") + credit,
-                [] { if (g_crimeLock) setTier(game::me(), g_crimeIdx); }).exp()
-        .info("Relationship", "Jason & Lucia's relationship state as the game reads it.", [] { return bondLabel(); })
-        .list("Hold Relationship", &g_bondIdx, bonds, std::string("Sets Jason & Lucia's relationship and keeps it there whatever the story does. "
-              "Natural gives it back to the game.") + credit, [] { pickBond(); }).exp()
+    m.info("Relationship", "Jason & Lucia's relationship state as the game reads it.", [] { return bondLabel(); })
+        .list("Hold Relationship", &g_bondIdx, bonds, credited("Sets Jason & Lucia's relationship and keeps it there whatever the story "
+              "does. Natural gives it back to the game."), [] { pickBond(); }).exp()
         .info("Jason's Criminal Profile", "Jason's criminal profile as the game reads it now.", [] { return std::string(temperLabel(0)); })
-        .list("Hold Jason's Profile", &g_temper[0], profiles, std::string("Sets Jason's criminal profile (Psycho, Violent, Hardened, "
+        .list("Hold Jason's Profile", &g_temper[0], profiles, credited("Sets Jason's criminal profile (Psycho, Violent, Hardened, "
               "Professional) and keeps it there whatever he does; works while you play Lucia too. Natural gives the game back the "
-              "profile it had.") + credit, [] { pickTemper(0); }).exp()
+              "profile it had."), [] { pickTemper(0); }).exp()
         .info("Lucia's Criminal Profile", "Lucia's criminal profile as the game reads it now.", [] { return std::string(temperLabel(1)); })
-        .list("Hold Lucia's Profile", &g_temper[1], profiles, std::string("Sets Lucia's criminal profile (Psycho, Violent, Hardened, "
+        .list("Hold Lucia's Profile", &g_temper[1], profiles, credited("Sets Lucia's criminal profile (Psycho, Violent, Hardened, "
               "Professional) and keeps it there whatever she does; works while you play Jason too. Natural gives the game back the "
-              "profile it had.") + credit, [] { pickTemper(1); }).exp()
-        .toggle("Auto-Skip When You Fail", &g_autoSkip, std::string("When you're wasted or busted on a mission, presses the fail screen's skip "
-                "option for you.") + credit).exp()
-        // Player
-        .toggle("Unlimited Focus", &g_focus, std::string("Keeps the special ability (focus) meter full.") + credit).exp()
-        .toggle("Fast Health Regeneration", &g_regen, "Health refills by itself, fast: 1.5 s after the last hit, from empty to full in about "
-                "13 s. Also sets the game's health recharge multipliers to 8x (method from worldsmith by worldsmithh).",
-                [] { if (!g_regen) setRecharge(game::me(), 1.0f); else g_lastHp = ENTITY::GET_ENTITY_HEALTH(game::me()); }).exp();
-    {
-        std::string why;
-        const bool ok = fastrun::supported(&why);
-        ui::get(id).list("Fast Run", &g_runIdx, {"Off", "1.25x", "1.5x (worldsmith)", "2x"},
-                         ok ? std::string("Runs and sprints faster on foot: sets the run multiplier on your character's movement "
-                                          "component, held once a second; Off puts the game's own value back. The Player menu's Run "
-                                          "Speed tops out around +15-20%; this doesn't. Game build 1.0.2.1 only.") + credit
-                            : "Not available: " + why + ".",
-                         [] { if (g_runIdx == 0) fastrun::off(); });
-        if (ok) ui::get(id).exp(); else ui::get(id).na();
-    }
-    ui::get(id)
-        .toggle("Weapons Anywhere", &g_armed, std::string("Lets you pick and fire weapons where the game normally blocks them.") + credit).exp()
-        .action("Armour Vest", std::string("Puts the armour vest on (Jason or Lucia, through the Wardrobe) and fills every armour zone. "
-                "Already wearing one: just refills it.") + credit, [] {
-            const Ped p = game::me();
-            if (!p.valid()) return util::notify("No player character right now");
-            if (zoneMax(p, 1) > 0) { refillArmour(p); return util::notify("Armour %.0f", totalArmour(p)); }
-            wardrobe::testWear(PED::IS_PED_MALE(p) ? kVestMale : kVestFemale);
-            g_vestUntil = util::now() + 5.0;
-            g_vestNext = 0;
-        }).exp()
-        // Vehicle
-        .action("Refuel", std::string("Fills the tank of the vehicle you're in.") + credit, [] {
+              "profile it had."), [] { pickTemper(1); }).exp();
+}
+
+void weaponRows(ui::Menu& m) {
+    persist::bind("extras_weapons_anywhere", g_armed);
+    m.toggle("Weapons Anywhere", &g_armed, credited("Lets you pick and fire weapons where the game normally blocks them.")).exp();
+}
+
+void vehicleRows(ui::Menu& m) {
+    persist::bind("extras_infinite_fuel", g_fuel);
+    persist::bind("extras_nitrous", g_nitrous);
+    persist::bind("extras_always_clean", g_clean);
+    m.action("Refuel", credited("Fills the tank of the vehicle you're in."), [] {
             const Vehicle v = game::vehicle();
             if (v.a == 0) return util::notify("Get in a vehicle first");
             refuel(v);
             util::notify("Tank full");
         }).exp()
-        .toggle("Infinite Fuel", &g_fuel, std::string("Keeps the tank of the vehicle you're in full.") + credit).exp()
-        .toggle("Nitrous", &g_nitrous, std::string("Fits nitrous to the vehicle you're in and keeps it topped up.") + credit).exp()
-        .toggle("Always Clean", &g_clean, std::string("Keeps the vehicle you're in free of dirt, mud and decals.") + credit).exp()
-        .action("Make It Filthy", std::string("Covers the vehicle you're in with dirt and mud.") + credit, [] {
+        .toggle("Infinite Fuel", &g_fuel, credited("Keeps the tank of the vehicle you're in full.")).exp()
+        .toggle("Nitrous", &g_nitrous, credited("Fits nitrous to the vehicle you're in and keeps it topped up.")).exp()
+        .toggle("Always Clean", &g_clean, credited("Keeps the vehicle you're in free of dirt, mud and decals.")).exp()
+        .action("Make It Filthy", credited("Covers the vehicle you're in with dirt and mud."), [] {
             const Vehicle v = game::vehicle();
             if (v.a == 0) return util::notify("Get in a vehicle first");
             if (g_clean) { g_clean = false; util::notify("Always Clean switched off"); }
             filthyCar(v);
             util::notify("As filthy as it gets");
-        }).exp()
-        .action("Skip Checkpoint", "Not ported: worldsmith sends the mission script's own skip event from that script's thread, and "
-                "ViceHook runs plugins on one fixed thread.", {}).na();
-    return id;
+        }).exp();
+}
+
+void missionRows(ui::Menu& m) {
+    persist::bind("extras_auto_skip", g_autoSkip);
+    m.toggle("Auto-Skip When You Fail", &g_autoSkip, credited("When you're wasted or busted on a mission, presses the fail screen's "
+             "skip option for you.")).exp();
 }
 
 }  // namespace extras

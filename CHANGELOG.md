@@ -5,6 +5,262 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.10.0-alpha (2026-12-08)
+
+**Addons: other plugins can now add their own pages to Kerosene's menu.** Copy an addon's `.asi` next to `Kerosene.asi`
+and its pages show under **Addons** on the main menu, drawn by Kerosene like its own; making one takes one C header and
+two functions ([docs/ADDONS.md](docs/ADDONS.md), [kerosene.gg/addons](https://kerosene.gg/addons/)). The addon API is by
+[NaVAWU](https://github.com/NaVAWU). Also new: Body Shape for Jason and Lucia, a wardrobe for any ped, Character Looks,
+310 animals you can play as, Simplified Chinese, and the menu in full screen again.
+
+Added
+- **Addons: your own pages in the menu** ([pull request #30](https://github.com/ACDevkit/Kerosene/pull/30), by
+  [NaVAWU](https://github.com/NaVAWU)). An addon is a separate `.asi` that sits next to `Kerosene.asi`; its pages show
+  under **Addons** on the main menu, drawn by Kerosene like its own. Install one by copying it into the mods folder and
+  restarting the game (or pressing Insert). **Addons > Addon Settings** switches each addon on or off (saved), shows
+  its status and last error, rescans, and sets the fault guard and the **Limits** (jobs, rows, pages, events,
+  notifications, log lines, list entries). Every call into an addon is guarded: a crash is caught and logged, and an
+  addon that crashes three times in 30 seconds is switched off until you switch it on again. Addons are native code in
+  the game process: only install ones you trust.
+  For addon makers: one plain C header (`include/kerosene_addon.h`, API 1.1) and two exported functions. An addon can
+  add buttons, switches, numbers, lists, links, live text, headings and text prompts, keep values between sessions,
+  add vehicles, peds, scenarios, locations and themes to Kerosene's lists (from files in
+  `mods\Kerosene\addons\<id>\` or from code), run a function every frame or as a job that may wait, and be told
+  when the menu opens or closes, Kerosene spawns a ped or vehicle, the player's model changes, the player teleports,
+  Turn Everything Off or Reload Data Files is used, or clean mode changes. [docs/ADDONS.md](docs/ADDONS.md) has
+  installing, a first addon in a few minutes, how it works and the reference. Two examples build with a double-click:
+  `examples\example-addon` (one of each row, saved values, events, a car for the spawner, a button that crashes it to
+  try the guard) and `examples\chaos-addon` (a random effect every 30 seconds). Reworked on merge for 0.10.0: addon
+  text is translated like Kerosene's own (Chinese Addons pages, and the NPC Inspector's scenario list finds addon
+  scenarios under Chinese too); number formats may have `%%`; a text prompt more than 64 rows down a page answered as
+  the wrong row; the ped made for your own body on a model change isn't reported as a spawn; an addon without lists of
+  its own no longer reloads every list (restarting the model checks) when it starts or stops; events nobody listens to
+  aren't queued; addons never take the last 8 of the worker's 32 job places; a second copy of a crashed addon is
+  refused; nothing new starts after Unload Kerosene. 153 simulator checks.
+- **Wardrobe > Body Shape: Jason's and Lucia's body, size, face, clothes fit and bounce** (EXP, game build 1.0.2.1
+  only). From the [Modmee Character Editor](https://github.com/Modmee/modmee-character-editor) by
+  [Modmee](https://github.com/Modmee), used with its author's permission and written again as Kerosene's own code inside
+  the menu; Modmee is built on the research of KLVS and Z-ROX, and the body controls' names come from SixNG by
+  holdmysocks (OpenVI by TheoBIET). What's there:
+  - **Body Fat** and **Body Muscle** move every body part at once; six pages (Chest, Belly & Waist, Hips & Butt, Legs,
+    Arms & Shoulders, Back & Neck) fine-tune 36 of the game's own body controls: fat and muscle per part, breast size,
+    height, spacing and roundness, cleavage, hip width and height, butt size, love handles, biceps, triceps and more.
+    Each slider runs left (less) or right (more) from the character's own body.
+  - **Body Size**, 100% (the character's own) up to 125%. Never smaller than their own. **Stand Straight When Taller**
+    (on) lifts the hips and straightens the legs, so a bigger body doesn't walk on bent knees.
+  - **Face Shape**: 30 sliders for the head, jaw and chin, cheeks, eyes (iris and pupil too), ears, teeth and neck,
+    with Random Face and Reset Face. Head and eye growth are capped.
+  - **Clothes Fit**: clothes further from the body or closer at the chest, waist, hips, legs and shoulders, the bust of
+    a bra or top, shoulder width and arm length.
+  - **Bounce**: breast and butt bounce on a spring that follows the body, with softness and settling. Off by default.
+  - **Random Body**, **Reset Body** and **Reset Everything**.
+  Jason and Lucia each keep their own settings, saved in `Kerosene\bodyshape.ini` and put back every time you play
+  them; a model you became in Peds is never changed (adults only, and a model's body isn't the character's). Unload
+  Kerosene puts the character's own body back. Face, fit, bounce and standing use a hook on the game's skeleton-posing
+  routine that a game thread never falls into freed memory from, even after an Insert reload; every game read, write
+  and call is guarded, and a fault switches only that part off. Not to be used together with the Modmee Character
+  Editor itself (both hook the same routine: Kerosene leaves it alone and says so). 19 simulator checks.
+- **Simplified Chinese** ([pull request #15](https://github.com/ACDevkit/Kerosene/pull/15), by [xuanwoa](https://github.com/xuanwoa), with
+  [wangziyi12939](https://github.com/wangziyi12939)'s zh-CN work on that pull request): Menu Settings >
+  Language (saved as `language=zh-CN` in settings.ini; reload Kerosene to apply). Menus, descriptions,
+  notifications, ESP and overlay labels, and names of vehicles, peds, weapons, locations, animations and wardrobe
+  items. Anything without a translation stays in English. Titles that aren't Latin letters are drawn in the normal
+  font (Pricedown has Latin letters only); wide characters are measured as two and Chinese text wraps between
+  characters. Translations live in `Kerosene\locales` (`docs/TRANSLATING.md`, `tools/validate_locales.py`); one whose
+  `%d` / `%s` don't match the English is skipped at load, so a bad entry can't crash the game.
+- **One wardrobe for any ped: NPCs, spawned peds and models you became** ([issue #1](https://github.com/ACDevkit/Kerosene/issues/1),
+  path by [nvianin](https://github.com/nvianin), EXP, build 1.0.2.1). Jason and Lucia keep their wardrobe as it was.
+  Every other ped gets the same page, on its live look: **NPC Inspector > Clothing** (it was N/A) for the selected ped,
+  **Peds > Spawner > Clothing** for the ped you spawned last (a spawned ped also becomes the inspector's selection),
+  and **Wardrobe** itself when you became a model in Peds (it follows you through model changes). On it:
+  - **Wearing Now** lists every piece of clothing on the ped, its own clothes included (named from the catalog, or
+    "jackets piece 0x..."), never its body; select one to take just that piece off.
+  - **Clothing** and **Hair & Body**: the catalog pieces that have a version for that body (asked of the game's key
+    builder once per body type, since most colours carry no gender tag). The game loads it, what it covers comes off
+    first (clothing only over a body; accessories and hair always), it goes on in place, and whatever else is then in the
+    same place comes off: a new hair or brow colour replaces the old one instead of piling up behind it. Colours only
+    show on the catalog's hairstyles; on a ped's own hair Kerosene says to put one on first.
+  - **Take Off Everything** and **Stay Undressed** (for the selected NPC too).
+  - **Put Clothes Back**: the look from before Kerosene's first change to that ped, put back exactly (the game's own
+    pieces too, from their keys).
+  - **Outfits**: five per model, saved as the pieces' keys; wearing one loads all its pieces together.
+  - **Dress Like Me** / **Dress Me Like This Ped**: copy a look between you and the selected ped; a piece with no version
+    for the other body is left out and reported.
+  How: every worn piece's definition holds its item at +0x50 and the game's record of it its 12-byte key; the key for a
+  body (0x01A67930, every LOD), the loader (0x007A0E80, no callback, polled with 0x019E4DD0), the game's script command
+  `_0x33E80177B03DA5B6` to put a piece on, and RemoveMetaPedItem (0x019E50C0) to take one off. The game's async
+  StreamAndEquipItem (0x02F800E0) isn't used: its completion holds on to the ped, the crash nvianin hit. Pages ask the ped's
+  gender once (not once per catalog item), per-ped state is dropped when the ped is gone, nothing runs per frame unless
+  Stay Undressed is on. Every routine checked against 1.0.2.1 and signature-guarded. 31 simulator checks.
+- **Character Looks: any ped in one of its model's own looks** ([pull request #26](https://github.com/ACDevkit/Kerosene/pull/26),
+  by [dschmidt10](https://github.com/dschmidt10), EXP, build 1.0.2.1). A model such as cs_mandy has a list of whole
+  outfits in the game's outfit data (`outfit:<model>#look=N`); the game gives a ped one at random and never picks some
+  of them (Mandy's look 1). **Wardrobe > Character Looks** (when you're a model from Peds), **NPC Inspector > Clothing >
+  Character Looks** and **Peds > Spawner > Clothing > Character Looks** list the ped's model's looks (Look 0, Look 1...)
+  and put the chosen one on where the ped stands, through the game's own dressing; **Next Look** steps through them.
+  The model changer says how many looks a model has when you become one with more than one. Put Clothes Back undoes a
+  look; a look switches Stay Undressed off. When the game dresses the ped again itself (a cutscene, a respawn, a model
+  change) it picks its own look. Lab: `looks [$ped]`, `wearlook N [$ped]`.
+  How (the call order from the Protagonist Swap Mod, [Sweet-Victory](https://github.com/Sweet-Victory/protagonist-swap-mod),
+  each routine read again in the 1.0.2.1 executable): the model's record and number from the game's own lookup
+  (0x000BF810), each look's 12-byte key (0x05B56080; past the last look the game gives its invalid key), the look's
+  files asked for, then DirectEquipItem (0x019E4E60) in its whole-look mode with the stamp of the look's outfit record
+  (0x02778940, +0x3D8). Reworked on merge: any ped, not only you through the game's player pointer (the ped found from
+  its reference like every MetaPed call); the game's model lookup called instead of copied; a model's looks read once;
+  first bytes of all six routines checked, every call guarded, a fault switches it off for the session; it runs as a
+  job, so the menu never waits. With the PR's in-game finding of 2026-12-08: waits in seconds, not frames (the first
+  time a look is used its files come from disk, slower than 30 frames at a high frame rate): dressed as soon as the
+  files are in (polled with 0x019E4DD0), else tried after 0.75 s and every 0.25 s for up to 10 s.
+  **The look's files are asked for with RequestMetaPedAsset (0x007A0E80), the wardrobe's request for one piece, not the
+  PR's LoadLook (0x05BAFA20).** Checked in game under larp: LoadLook faulted on every look whose files weren't already
+  in (only the look Mandy wore and the one a spawned Mandy wore went on; asking again 10 times never helped). It takes
+  the model-streaming lock (0x074FC280 through 0x000FD6E0), which keeps its per-thread state in TLS slot 0 (+0x1438,
+  +0x1440); on a plugin's script thread slot 0 isn't the game's block (14 under larp, 33 under VIctory), so it faults,
+  or writes into another module's TLS where it doesn't. A look's key is a MetaPed asset key like a piece's, and the
+  resident check and the outfit record already find it through that request's asset table (0x00B47170). Asked again
+  every second while the files aren't in, given up after 3 asks the game turns away. **Checked in game** under larp:
+  all nine of Mandy's looks go on, each in about half a second.
+  30 simulator checks for character looks and story models (307 in all): the simulator runs the same waiting and
+  asking loop against a stand-in for the game.
+- **Animals: 310 of them, by class and habitat.** Peds > Ped Spawner > Animals and the model changer's Animals page
+  now open on Mammals (124), Birds (82), Reptiles (32), Fish (54), Amphibians (7) and Crustaceans & Insects (11), then
+  Land (150), Water (86) and Sky (74), and All Animals A to Z; search finds them by name. The list was 94 models under
+  one Animals heading, most shown by their model names; it is now every animal model in the game's name list (the
+  `cra_` / `crb_` / `crc_` / `crf_` / `cri_` / `crm_` / `crr_` and `a_c_` models), each with an English and a Chinese
+  name (Boxer (Male), Bald Eagle, Bull Shark...). A numbered family with a gap gets the missing numbers too; as with
+  every ped, a model the running game rejects is hidden. `tools/gen_animals.py` writes the list. A peds.txt from an
+  older install (one Animals heading) gets the built-in 310 in place of its animals, so an update that keeps the old
+  data folder still shows them (logged); `test_build.cmd` now copies peds.txt too.
+- **Animal Controls** (Peds > Ped Spawner > Animals > Animal Controls; on by default, `animal_controls` in
+  settings.ini). When you become an animal: **R / pad B attacks** the ped in front of you: within reach it bites where
+  it stands, a few metres away it pounces at the ped and bites when it lands (a dog 45 damage, a bear or alligator 90,
+  a small animal 10, and the ped is knocked back), with nobody near it snaps at the air. The game's own attack task
+  only plays the bite and is ended after 0.7 s, or as soon as the animal starts chasing, so it never runs off.
+  **Space / pad A jumps** (an animal with no jump of its own hops); **E / pad X calls** (a dog barks, others growl,
+  hiss or snort at the nearest ped, or cry out with nobody around; the call ends after about a second). **Nothing
+  moves the animal but you:** its own reactions are blocked, and if it moves on the ground with no key or stick held,
+  its tasks are cleared at once. **Birds fly**: Space takes off, then they fly where the camera looks (W / left stick forward,
+  Space and Ctrl or the triggers climb and dive, Shift faster), X / pad B lands. Becoming an animal puts its animal
+  weapon in its paws when the game has one (bear, cougar, alligator, horse, shark, snake, or the generic one), shows
+  the controls, and says when a water animal is on land. Nothing fires while the menu is open. The page also lists
+  what you are and each control as a button. 21 simulator checks.
+
+Fixed
+- **Outfits weren't saved, didn't come back as they were, and only showed for the model you were.** Outfits for any
+  ped were filed under the model's name as the menu shows it, in lower case ("model.cs mandy_1"), and the routine that
+  writes `outfits.ini` drops any key with a space (left from cleaning an 0.4.0 file): every ped in the lists has one,
+  so **no outfit was ever kept**. The shown name also changed with the language. And they were kept per model, so the
+  Outfits page only showed the ones of the model you were. Now there are **ten outfit slots for any model**
+  (`slot.N = cs_mandy|...` in `outfits.ini`), shown on every Outfits page (the Wardrobe as a model, NPC Inspector >
+  Clothing, Peds > Spawner > Clothing): **wearing one of another model applies the whole thing**: you become that
+  model in that outfit, and an NPC is swapped for a ped of that model where it stands (the inspector selects the new
+  one; Jason, Lucia and bodyguards are never swapped). Save Current As... saves into any slot, Delete an Outfit...
+  empties one. Jason's and Lucia's Wardrobe > Outfits list the slots too, by model name right under their own five
+  outfits ("Cs Mandy: Outfit 1": you become that model; saving their own is under Save Current As...), and the Wardrobe as
+  a model lists your story character's own outfits (back to them in it). An outfit filed per model by an earlier
+  0.10.0 build moves into a free slot the first time an Outfits page opens. Wearing one was a strip and a redress, so it wasn't 1:1: hair piled up (an
+  outfit's hairstyle went on next to the one worn), a ped with no body under its clothes kept its clothes under the
+  outfit's, and every piece was taken off and loaded again. Now it's a difference: what the outfit doesn't have comes
+  off, what it has and the ped lacks goes on, the rest stays (covering clothes on a ped with no body under them, and
+  hair, only come off where a piece of the outfit takes their place; a hairstyle is never just taken off, as the ped's
+  own hair may not come back). A story model's own clothes have no key, so its outfit is saved as **its look plus what
+  was put on it and taken off it** (`look:N`, the pieces' keys, `-ITEM`): Vicki in look 1 with a hat comes back as look
+  1 with the hat. One whose look Kerosene hasn't seen yet isn't saved (it says to put the look on in Character Looks
+  first) instead of saving an outfit that can't come back. A piece that can't be saved at all is kept if the ped still
+  wears it. Dress Like Me and Dress Me Like This Ped use the same (with the look when both are the same model).
+  **Jason's and Lucia's outfits** lost every piece worn on the live look (one the game wouldn't add to the wardrobe):
+  they're saved now (`live:ITEM`) and put back on the live look; a piece the wardrobe no longer holds is added again,
+  or worn on the live look, instead of being skipped. 14 simulator checks (321 in all).
+- **Story models like Mandy didn't undress, and Wearing Now listed their body** (found with Character Looks, in game
+  under larp). Take Off Everything and Stay Undressed only took Mandy's accessories off ("no body under its clothes"):
+  her body isn't the basetops / basebottoms layers of Jason, Lucia and the ambient peds but **bodyuppers /
+  bodylowers** (3817131D / 44925BFD; with skintone, brows, lashes, their colours, haircolor and three makeup layers:
+  names found by hashing candidates, they're in no category table). Those now count as the body: her clothes come
+  off, the body stays. Wearing Now listed her body parts, so selecting one left a hole where it was: Wearing Now (and
+  Put Clothes Back, Outfits, Dress Like Me) now only take clothing, accessories, hair and beards, catalog pieces and
+  pieces Kerosene put on, never a piece in a category Kerosene can't name. Put Clothes Back on a story model: the game
+  keeps no key for its own pieces (Mandy's 34: none), so they can't go back one by one; every look Kerosene puts on is
+  remembered by its pieces, and when the look the ped wore before Kerosene's first change is one of them, Put Clothes
+  Back puts that look on. When it isn't known yet, nothing is taken off and it says to pick the look in Character Looks.
+- **As an animal you could only walk and run.** The game gives a player animal its movement and nothing else, so
+  attack, jump and call did nothing. Animal Controls (above) add them; every attack, call and correction is logged
+  (`animal:` lines in ViceHook.log).
+- **The Wardrobe only listed owned items, and unowned ones wouldn't go on.** Its Wardrobe Items Only switch started on,
+  so each category showed what the character owned; it now starts off. And for most unowned pieces the game reports the
+  give done but never adds the piece ("the game wouldn't add ..."): Jason and Lucia now wear such a piece anyway, on
+  their live look the way any ped does (it shows as Wearing, and in Wearing Now, where it comes off again). It isn't in
+  the wardrobe, so a wardrobe change, a safe house or a respawn dresses them without it.
+  Checked against the game: catalog_sp holds 4,859 clothing and 1,452 cosmetic items, the 6,311 the Wardrobe lists; its
+  other item classes are vehicle and weapon mods, documents, collectibles and consumables.
+- **Run Speed barely did anything: now up to 5x.** The push behind it was capped at 1.5, so even the top of the
+  1.5x slider only took a sprint from 7 to about 8.4 m/s. Run Speed now goes 1x-5x (steps of 0.25) and a controller
+  finds the push that holds the speed you pick: 2x sprints at about 14 m/s, 5x at about 35 m/s, walking and running
+  scale the same way. It pushes the way you actually move (strafing while aiming too), only on foot and on the ground,
+  and not while you're blocked by a wall or a car. There's no push in the air, and a push that slips through on the
+  frame you leave the ground is taken back, so a jump keeps your run speed but can't fling you.
+- **The menu didn't show in full screen** ([issue #14](https://github.com/ACDevkit/Kerosene/issues/14), reported by
+  many on larp, LarpCity and larp-amd; Alt+Enter didn't help). The cause was in ViceHook, which draws the menu, the
+  console and the notifications in its own see-through window over the game: it picked the game's window once, about
+  9 s after start (the biggest window of the game), and hid the overlay whenever that exact window wasn't the one in
+  front, so in larp's full screen it could stay hidden for good. The 0.9.2 note blamed exclusive full screen: larp's
+  full screen is a borderless window, so that wasn't it. The ViceHook in both zips (larp-support build, still reports
+  0.3.2) now covers whichever of the game's windows is in front, decided every time; works in physical pixels
+  (per-monitor DPI), so it lines up on a second monitor or another scaling; stays above the game; and makes its window
+  again if drawing fails. ViceHook.log says where it went and, when a menu is drawn but can't be seen, why
+  (`overlay: ready`, `overlay: covering window ...`, `overlay: a menu is drawn but not shown: ...`). An empty
+  `overlay-legacy-dpi.txt` beside ViceHook.dll turns the DPI change off. **Checked in game** by two players in full screen
+  (LarpCity 1.2.5 rc1 at 2560x1440, larp-amd at 1920x1200). Kerosene's own full-screen log line now points at this.
+- **Police Stockade and Police Tempesta spawned as wheels and lights only** (reported 2026-12-07). In GTA VI the body
+  is a part too (the plain Stockade's D4F4F125, the Tempesta's 5CB36189), and applying a preset takes off every part
+  it doesn't list (the game's routine 0x03815BE0). Their police presets (Stockade 0x526BC3A0 and 0x6459677B on kit
+  0x9E5792E8, Tempesta 0x691E2C3B on kit 0xBADBDC96) don't list it, and their kits don't even have it, so the shell
+  went. Now the body is put back right after the preset, with the game's own add-part routine (0x03D1E560: no kit
+  check, unlike the fit native; first bytes checked, guarded, 1.0.2.1 only; `vmods::addPart`). Only the parts the
+  plain kit has and the police kit lacks go back (from each kit's item list in vehicleinfo.zmt): putting back
+  everything the preset took off brought the plain livery back too. Next / Previous Preset does the same on those
+  kits, and lab `vkeep HASH` applies a preset that way. Applying a preset again, a later SET_VEHICLE_FIXED,
+  REQUEST_VEHICLE_HIGH_DETAIL_MODEL or SET_ENTITY_VISIBLE, the preset on the frame the car exists, and the fit native
+  changed nothing (in game, 2026-12-07; `research/vehicles/NOTES.md`). **Checked in game**: both spawn with a body.
+- **They weren't police cars anyway**: the game files give the Stockade's police preset only a roof light bar and
+  the shared police items, and the Tempesta's only black paint and rims; in game the first is the Gruppe Sechs van
+  and the second a plain black Tempesta (no lights, no siren). So they're renamed and moved: **Gruppe Sechs
+  Stockade** (Emergency & Military) and **Tempesta (Black)** (Super, next to Tempesta (Wrapped)). Police & Service
+  has 20 versions.
+- **The tracker fix could put a plain Stockade on that preset.** Its tracker-free fallback listed the harpoon preset
+  0x6459677B (same kit); it now never picks one of these presets for a plain car (`vpresets::bodyless`).
+- The 0.9.2 attempt at the missing body (making the car visible after the kit change, after a 10-frame wait) is gone:
+  it changed nothing, and versions spawn that much faster. Simulator: 2 new checks (207).
+- **No Ragdoll didn't hold against explosions** ([pull request #16](https://github.com/ACDevkit/Kerosene/pull/16), by [lemonteaau](https://github.com/lemonteaau)): with God Mode and
+  No Ragdoll on, tank shells and RPGs at six stars still knocked you down, then the slow get-up. No Ragdoll is now
+  held every frame (it was every 500 ms), and besides `SET_PED_CAN_RAGDOLL` it blocks the player's bumps
+  (`SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT`) and every cause the ragdoll blocking flags name, `0x3EFFF` (all but
+  dead peds; bodyguards already use the same native). Switching it off undoes all three. With falling blocked, the
+  game's high-fall task never ended (it ends in a ragdoll) and you stayed flailing on the ground, so a landing from
+  3.5 m or more, or a stop in the air on a ledge, now stands you up at once (`CLEAR_PED_TASKS_IMMEDIATELY`).
+  **Checked in game** by lemonteaau under larp: 30 min of six-star fighting, 40 bursts of explosions within 20 m,
+  never a ragdoll or a get-up; 30 m and 45 m drops. Added on merge: never during a teleport or across a jump of more
+  than 15 m in a frame (a teleport, not a fall), and a character switch gives the ped left behind its ragdoll back.
+  While it's on, missions can't knock you down either, and a mission's scripted drop is stood up too (1.0.2.1 has no
+  cutscene native to tell). Simulator: 11 new checks (218); the whole suite and every teleport also pass with No
+  Ragdoll on from the start.
+
+Changed
+- **Menu Settings > About credits the contributors:** nvianin (the wardrobe for any ped, issue #1), dschmidt10
+  (Character Looks, pull request #26), lemonteaau (No Ragdoll, pull request #16), arcalone (Take Off Everything,
+  issue #13) and NaVAWU (Addons, pull request #30), beside xuanwoa's translation; and Modmee, KLVS and Z-ROX, and
+  SixNG by holdmysocks for Body Shape.
+- **A tidier Player page.** Rows now run in the order players reach for them: God Mode, Heal & Restore Vitals, Never Wanted and
+  the wanted level rows, then Noclip, Unlimited Stamina, No Ragdoll and Run Speed, then Invisible, Police Ignore You,
+  Everyone Ignores You, Freeze Player, First Person and Bring Other Protagonist. The eight cash and bank rows (Cash, Cash
+  Amount, Add / Set Cash, BuckMe, BuckMe Amount, Add / Set BuckMe) moved to their own page, Player > Cash & Bank. Nothing
+  was removed or renamed, and your saved settings are unchanged.
+- **Peds no longer has its own Wardrobe row.** "Wardrobe (Jason & Lucia)" on the Peds page opened the same Wardrobe as
+  the main menu, which now covers any ped you control (Jason, Lucia or a model you became), so the second way in is
+  gone. Peds > Spawner > Clothing dresses the ped you spawned.
+- **Main menu: Addons** sits between Mission and Menu Settings (see Added).
+- `tests/sim/run_sim.sh` copies the data folder's subfolders (locales, pricedown, themes) again; without them it
+  stopped before the first check.
+
 ## 0.9.2-alpha (2026-12-07)
 
 Fixed
