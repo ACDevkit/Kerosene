@@ -75,7 +75,9 @@ ViceHook loaded twice) made every action happen twice before 0.9.1: two cars per
   (land, water, sky); as one you can attack, jump, call and, as a bird, fly (Animal Controls, 0.10.0).
   Every vehicle goes to a clear spot (never into another car), one at a time with Despawn Previous, or parked side by
   side up to a limit without it. Spawned vehicles come without a tracker (No Trackers, on by default), and Vehicle
-  Options > Remove Tracker takes it off any car you're in
+  Options > Remove Tracker takes it off any car you're in. They also start without the Key Cloner, at any point in the
+  story (No Key Needed, on by default; Vehicle Options > Unlock (No Key) for any car), and Vehicle Options has Refuel and
+  Infinite Fuel
 - **Player and weapons:** god mode, No Ragdoll (explosions included), Run Speed up to 5x, invisibility, wanted level, Noclip, First Person (even in vehicles), cash and bank, every weapon by name, infinite ammo, explosive / incendiary rounds, one-hit kills, **Loadouts**
 - **Bodyguards:** armed guards that follow you, ride with you and stay and fight, and never turn on you (police outfits can't be guards in this game)
 - **Wardrobe:** the game's whole 6,311-piece clothing catalog by name, for anyone: Jason and Lucia from their wardrobe,
@@ -245,12 +247,13 @@ How the code is organised, the data files and the research notes are in [docs/DE
   `locations.txt`. Changes: reformatted for Kerosene, regions and categories added, only places with a position kept.
 - [KillianG/gta6-mod-sdk](https://github.com/KillianG/gta6-mod-sdk) and [letilav0/VISE](https://github.com/letilav0/VISE)
   (MIT): how to reach the wallet (Add / Set Cash, BuckMe); VISE and KillianG's gta6-cheat-menu: the weapon carry limits
-  behind Loadouts; VISE: the vehicle mod component the `vmod` probe reads.
+  behind Loadouts; VISE: the vehicle mod component the `vmod` probe reads, and the fuel natives behind Refuel and
+  Infinite Fuel.
 - [ChuangHoward902/first-person-native](https://github.com/ChuangHoward902/first-person-native) (MIT): the camera fields
   and call behind First Person.
 - [openrage](https://github.com/ragetools/openrage) (MIT): the blip natives and names behind Game Minimap Blips.
 - [oakboat/gta6master](https://github.com/oakboat/gta6master) (MIT): the `CLEAR_AREA` flags and the ambient ped density
-  native used by World.
+  native used by World, and the lock state and immobilizer calls behind No Key Needed.
 
 Each finding was checked against the game exe, and Kerosene's code is its own; `release\THIRD-PARTY.txt` has the details.
 

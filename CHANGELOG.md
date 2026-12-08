@@ -5,6 +5,30 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+Added
+- **No Key Needed: spawned cars start without the Key Cloner**, at any point in the story. A modern car you didn't buy
+  asks for "Clone Key" and won't start until you clone its key, and the Key Cloner only comes in chapter 3, so before
+  that most spawned cars couldn't be driven. What stops them is the car itself: its lock state and two immobilizer bits
+  in its powertrain flags. Kerosene now sets the lock state to 1 (unlocked) and clears both bits
+  (`SET_VEHICLE_DOORS_LOCKED 0xF8A2AA2669087595 (vehicle, 1)`, `0xE0EF4FFB6A7C23C7 (vehicle, FALSE)`,
+  `0xEF7185CF3B34C7C6 (vehicle, FALSE)`, as oakboat/gta6master and VISE do) on every vehicle it spawns, and again 1 s and
+  4 s later (`src/nokey.cpp`). Making the car the player's, forcing the engine on or giving the Key Cloner item did not
+  help (`research/vehicles/NOTES.md`). New rows: **Vehicle Spawner > No Key Needed** (on by default) and **Vehicle Options >
+  Unlock (No Key)** (the car you're in, any car). **Checked in game** (2026-12-09, larp, before chapter 3): a spawned
+  Invetero Coquette D10 lost "Clone Key" and started; Unlock (No Key) did the same for a car already in the world.
+- **Refuel and Infinite Fuel** (Vehicle Options, `src/fuel.cpp`). Refuel fills the tank of the vehicle you're in; its value
+  is the fuel left as the game counts it. Infinite Fuel keeps the tank of the vehicle you're in full by raising its
+  minimum fuel level to 100% (and puts it back to 0 when you leave the car or turn it off). Natives from VISE's analysis of
+  this build: `_SET_PETROL_LEVEL_FRACTION 0x27AF2B2CB362AC7B`, `_SET_MIN_PETROL_LEVEL_FRACTION 0x6B5AE56CDDA2D72A`,
+  `_GET_VEHICLE_PETROL_CAPACITY_AND_LEVEL 0x9D3825FF88C2ACF0`. **Checked in game** (2026-12-09, larp): 25.4 / 50 -> 50 / 50
+  and the gauge full after Refuel; with Infinite Fuel on the tank stayed full after minutes of driving, and dropped again
+  once it was off.
+- Both run on the UI fiber: called from the worker fiber (the lab's `native` command), these vehicle natives didn't reach
+  the game, which is noted in `research/vehicles/NOTES.md` for anyone testing with `lab.run`.
+- Translations: the new menu texts and notifications are listed in `data/locales/en-US.ini` for translators.
+
 ## 0.10.0-alpha (2026-12-08)
 
 **Addons: other plugins can now add their own pages to Kerosene's menu.** Copy an addon's `.asi` next to `Kerosene.asi`

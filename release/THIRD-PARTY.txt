@@ -33,6 +33,17 @@ Clear Area flags (MIT) - oakboat/gta6master (src/game_features.cpp, src/world_fe
   trainer), and Pedestrian Density also holds the ambient ped density native 0x1DF591DA54F2AAC0 as gta6master does.
   Kerosene's code (src/world.cpp) is its own. https://github.com/oakboat/gta6master
 
+Vehicle unlock without the Key Cloner (MIT) - oakboat/gta6master (src/vehicle_spawn.cpp); letilav0/VISE does the same
+  (unlock_and_clear_hotwire). No Key Needed and Unlock (No Key) make the calls gta6master's unlocked spawn makes: lock
+  state 1 through 0xF8A2AA2669087595, then 0xE0EF4FFB6A7C23C7 and 0xEF7185CF3B34C7C6 with FALSE to clear the two
+  immobilizer bits. Kerosene's code (src/nokey.cpp) is its own. https://github.com/oakboat/gta6master
+
+Fuel natives (MIT) - letilav0/VISE (docs/re-deep/vehicle-physics-controls-1.0.2.1.md)
+  Refuel and Infinite Fuel use the natives and argument meanings VISE records for game build 1.0.2.1:
+  _SET_PETROL_LEVEL_FRACTION 0x27AF2B2CB362AC7B, _SET_MIN_PETROL_LEVEL_FRACTION 0x6B5AE56CDDA2D72A and
+  _GET_VEHICLE_PETROL_CAPACITY_AND_LEVEL 0x9D3825FF88C2ACF0. Kerosene's code (src/fuel.cpp) is its own.
+  https://github.com/letilav0/VISE
+
 Character Looks method (GPL-3.0-or-later) - Sweet-Victory/protagonist-swap-mod (alpha 2.0, source/src/wears.rs)
   Character Looks (pull request #26, by dschmidt10) follows its finding of which game routines put a ped into one of
   its model's looks, and in which order, for game build 1.0.2.1: the default look (RVA 0x5B56080), the outfit record
