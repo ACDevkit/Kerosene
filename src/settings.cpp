@@ -283,6 +283,8 @@ int buildMenu() {
         .info("ViceHook", "Script hook, overlay and spawn calls: github.com/0x000NULL/vicehook (MIT).")
         .info("GTA VI NativeDB", "Native names and signatures: ScriptHook VI's NativeDB (CC BY 4.0), github.com/modpapi/scripthook-vi.")
         .info("Model Names", "Public GTA VI name list (ViceViewerVI, MIT; OpenVI-CE file list). Keys are MurmurHash3 of the names.")
+        .info("worldsmith by worldsmithh", "Clear / Set Wanted Level, Never Wanted, every WorldSmith Extras option and Fast Run follow worldsmith's methods "
+              "(github.com/worldsmithh/WorldSmithTrainerVI, GPL-3.0-or-later). See THIRD-PARTY.txt.")
         .info("Offline Only", "Story mode only. Kerosene never touches online play.");
     return id;
 }

@@ -134,6 +134,85 @@ void pickBond() {
     util::notify("Relationship held at %s (reads %s)", kStates[k - 1], bondLabel().c_str());
 }
 
+// ---- Story: Jason's and Lucia's criminal profile ---------------------------------------------
+// Worldsmith's character.rs (force_temper / pick_temper_for / tick). Each lead has a temper value (a float the
+// game's story moves); the profile shown in game is the band it falls in (temper level 2 Psycho, 4 Violent,
+// 5 Hardened, 7 Professional), and a condition (1-2 Psycho cracked, 3 Irredeemable) overrides it. Holding a
+// profile clears the condition and walks the value in steps of 10 until the level is the one picked; the value
+// that worked is kept for next time. Natural puts back the value and condition the game had before.
+// Works by character, not by ped: Jason's profile can be held while you play Lucia.
+constexpr uint32_t kLeads[2] = {0x257E5BACu, 0x2FE5AF54u};  // Jason, Lucia
+const char* const kTempers[4] = {"Psycho", "Violent", "Hardened", "Professional"};
+constexpr int kTemperLevels[4] = {2, 4, 5, 7};
+float g_temperTarget[4] = {-86.0f, -56.0f, -26.0f, 4.0f};
+int g_temper[2] = {0, 0};          // 0: Natural; 1-4: held at kTempers[k - 1]
+bool g_temperHave[2] = {false, false};
+float g_temperOrig[2] = {0, 0};    // the game's value and condition before the first hold
+int g_temperOrigCond[2] = {0, 0};
+
+int temperLevel(int c) { return int32_t(uint32_t(call(0x6FD083FFCF8D1155ull, uint64_t(kLeads[c])))); }
+int temperCond(int c) { return int32_t(uint32_t(call(0x8E7E5529D775CC9Full, uint64_t(kLeads[c])))); }
+float temperValue(int c) { return tof(call(0xDBC5FD94E329B1B7ull, uint64_t(kLeads[c]))); }
+void setTemperValue(int c, float v) { run(0x4FA3A918D3A62600ull, uint64_t(kLeads[c]), f(v)); }
+void setTemperCond(int c, int cond) { run(0xB99BA0E3611EFFBBull, uint64_t(kLeads[c]), u(cond)); }
+
+const char* temperLabel(int c) {
+    const int cond = temperCond(c);
+    if (cond == 3) return "Irredeemable";
+    if (cond == 1 || cond == 2) return "Psycho (cracked)";
+    const int lv = temperLevel(c);
+    for (int k = 0; k < 4; ++k) if (kTemperLevels[k] == lv) return kTempers[k];
+    return "none";
+}
+
+int forceTemper(int c, int k) {
+    if (temperCond(c) != 0) setTemperCond(c, 0);
+    float v = g_temperTarget[k];
+    int lv = 6;
+    for (int i = 0; i < 60; ++i) {
+        setTemperValue(c, v);
+        lv = temperLevel(c);
+        int r = -1;
+        for (int j = 0; j < 4; ++j) if (kTemperLevels[j] == lv) r = j;
+        if (r < 0) break;
+        if (r == k) { g_temperTarget[k] = v; break; }
+        v += r > k ? -10.0f : 10.0f;
+    }
+    return lv;
+}
+
+void keepTemperOrig(int c) {
+    if (g_temperHave[c]) return;
+    g_temperOrig[c] = temperValue(c);
+    g_temperOrigCond[c] = temperCond(c);
+    g_temperHave[c] = true;
+}
+
+void pickTemper(int c) {
+    const char* who = c ? "Lucia" : "Jason";
+    const int k = g_temper[c];
+    if (k == 0) {
+        if (g_temperHave[c]) {
+            setTemperValue(c, g_temperOrig[c]);
+            setTemperCond(c, g_temperOrigCond[c]);
+            g_temperHave[c] = false;
+        }
+        return util::notify("%s's criminal profile: the game decides (%s)", who, temperLabel(c));
+    }
+    keepTemperOrig(c);
+    const int lv = forceTemper(c, k - 1);
+    util::notify("%s's criminal profile: %s held (reads %s, level %d)", who, kTempers[k - 1], temperLabel(c), lv);
+}
+
+void temperTick() {
+    for (int c = 0; c < 2; ++c) {
+        const int k = g_temper[c];
+        if (k <= 0) continue;
+        if (!g_temperHave[c]) keepTemperOrig(c);  // a hold remembered from last time, without its original
+        if (temperLevel(c) != kTemperLevels[k - 1] || temperCond(c) != 0) forceTemper(c, k - 1);
+    }
+}
+
 // ---- Story: auto-skip when you fail ---------------------------------------------------------
 // Down or arrested arms it for 30 s; once the screen has faded out, the fail screen's skip button
 // (INPUT_GAME_MENU_OPTION) is pressed in pulses until the window ends.
@@ -193,6 +272,7 @@ void tick(double) {
     if (slow && g_crimeLock && tierOf(p) != g_crimeIdx) setTier(p, g_crimeIdx);
     if (slow && g_bondIdx > 0 && g_bondWas == 0) pickBond();  // a hold remembered from last time: keep the original to give back
     if (slow && g_bondIdx > 0 && bondState() != g_bondIdx - 1) forceBond(g_bondIdx - 1);
+    if (slow) temperTick();
 
     if (g_vestUntil > 0 && now >= g_vestNext) {  // waiting for the vest to go on, then fill it
         g_vestNext = now + 0.25;
@@ -222,6 +302,7 @@ void reset() {
     g_runIdx = 0;
     fastrun::off();
     if (g_bondIdx != 0) { g_bondIdx = 0; pickBond(); }
+    for (int c = 0; c < 2; ++c) if (g_temper[c] != 0) { g_temper[c] = 0; pickTemper(c); }
 }
 
 int buildMenu() {
@@ -229,6 +310,13 @@ int buildMenu() {
     persist::bind("extras_criminal_status", g_crimeIdx, 0, 6);
     persist::bind("extras_lock_criminal", g_crimeLock);
     persist::bind("extras_relationship", g_bondIdx, 0, 4);
+    for (int c = 0; c < 2; ++c) {  // the profile picks, and the game's own values to give back on Natural
+        const char* who = c ? "lucia" : "jason";
+        persist::bind(util::fmt("extras_profile_%s", who).c_str(), g_temper[c], 0, 4);
+        persist::bind(util::fmt("extras_profile_%s_have", who).c_str(), g_temperHave[c]);
+        persist::bind(util::fmt("extras_profile_%s_orig", who).c_str(), g_temperOrig[c], -100000.f, 100000.f);
+        persist::bind(util::fmt("extras_profile_%s_orig_cond", who).c_str(), g_temperOrigCond[c], 0, 3);
+    }
     persist::bind("extras_auto_skip", g_autoSkip);
     persist::bind("extras_focus", g_focus);
     persist::bind("extras_regen", g_regen);
@@ -242,6 +330,8 @@ int buildMenu() {
     for (int i = 1; i <= 6; ++i) tiers.push_back(util::fmt("%d star%s", i, i == 1 ? "" : "s"));
     std::vector<std::string> bonds = {"Natural (game decides)"};
     for (const char* s : kStates) bonds.push_back(s);
+    std::vector<std::string> profiles = {"Natural (game decides)"};
+    for (const char* s : kTempers) profiles.push_back(s);
 
     ui::get(id)
         // Police & story
@@ -253,6 +343,14 @@ int buildMenu() {
         .info("Relationship", "Jason & Lucia's relationship state as the game reads it.", [] { return bondLabel(); })
         .list("Hold Relationship", &g_bondIdx, bonds, std::string("Sets Jason & Lucia's relationship and keeps it there whatever the story does. "
               "Natural gives it back to the game.") + credit, [] { pickBond(); }).exp()
+        .info("Jason's Criminal Profile", "Jason's criminal profile as the game reads it now.", [] { return std::string(temperLabel(0)); })
+        .list("Hold Jason's Profile", &g_temper[0], profiles, std::string("Sets Jason's criminal profile (Psycho, Violent, Hardened, "
+              "Professional) and keeps it there whatever he does; works while you play Lucia too. Natural gives the game back the "
+              "profile it had.") + credit, [] { pickTemper(0); }).exp()
+        .info("Lucia's Criminal Profile", "Lucia's criminal profile as the game reads it now.", [] { return std::string(temperLabel(1)); })
+        .list("Hold Lucia's Profile", &g_temper[1], profiles, std::string("Sets Lucia's criminal profile (Psycho, Violent, Hardened, "
+              "Professional) and keeps it there whatever she does; works while you play Jason too. Natural gives the game back the "
+              "profile it had.") + credit, [] { pickTemper(1); }).exp()
         .toggle("Auto-Skip When You Fail", &g_autoSkip, std::string("When you're wasted or busted on a mission, presses the fail screen's skip "
                 "option for you.") + credit).exp()
         // Player

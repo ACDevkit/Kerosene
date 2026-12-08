@@ -27,7 +27,7 @@ Clear wanted and heat method (GPL-3.0-or-later) - worldsmith by worldsmithh
   Player > Clear Wanted Level, Set Wanted Level and Never Wanted follow worldsmith's clear_all (core/src/wanted.rs clear_all, set_level, level): the native ids and
   arguments that clear the law faction's crime records, law standing, incident, heat categories and police reports.
   The WorldSmith Extras menu (src/extras.cpp) follows worldsmith's wanted.rs, character.rs, mission.rs and
-  toggles.rs for criminal status, Jason & Lucia's relationship, auto-skip on fail, unlimited focus, health
+  toggles.rs for criminal status, Jason's and Lucia's criminal profiles (character.rs temper natives), Jason & Lucia's relationship, auto-skip on fail, unlimited focus, health
   regeneration, weapons anywhere, armour refill, fuel, nitrous and clean / filthy vehicles. Fast Run (src/fastrun.cpp)
   follows toggles.rs run_slot / run_tick / restore_run: the movement component getter, its code bytes and the run
   multiplier offset.

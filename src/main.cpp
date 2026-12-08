@@ -48,7 +48,7 @@ void buildMenus() {
         .link("Visuals", visualsM, "ESP for peds and vehicles, waypoint marker, crosshair, radar, info panel, hide from capture.")
         .link("Time & Weather", timeM, "Slow motion, time-of-day scrubber, weather.")
         .link("Mission", mission, "Force a mission fail.")
-        .link("WorldSmith Extras", extrasM, "Criminal status, relationship, auto-skip on fail, focus, regen, fast run, weapons anywhere, armour, fuel, nitrous, clean / filthy.")
+        .link("WorldSmith Extras", extrasM, "Criminal status, criminal profiles, relationship, auto-skip on fail, focus, regen, fast run, weapons anywhere, armour, fuel, nitrous, clean / filthy.")
         .link("Menu Settings", settingsM, "Position, colours, hotkeys, clean recording mode, diagnostics.");
 }
 
