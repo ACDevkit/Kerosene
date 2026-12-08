@@ -117,7 +117,7 @@ extern const int kWeaponSetCount;
 namespace player {
 struct State {
     bool god = false, invisible = false, freeze = false, policeIgnore = false, everyoneIgnore = false;
-    bool neverWanted = false, noRagdoll = false, stamina = false;
+    bool neverWanted = false, noRagdoll = false, stamina = false, lockProfile = false;
     float runSpeed = 1.0f;
     int wanted = 0;
 };

@@ -319,6 +319,97 @@ void recoverStuckFall(const Ped& p, double now) {
     resetFallTrack();
     g_fallClearUntil = now + 0.35;
 }
+
+// Criminal Profile (internal name: Temperament; see research\temperament\NOTES.md).
+// Per-protagonist score in [-100.0, +10.0], keyed by joaat("jason") and joaat("lucia").
+// ScoreToTier thresholds: > -11 Professional (7), -41..-11 Hardened (5), -71..-41 Violent (4), <= -71 Psycho (2).
+// State == 3 locks a protagonist into Irredeemable; setting state = 0 clears the lock.
+constexpr uint32_t kJasonKey = 0x257E5BACu;  // joaat("jason")
+constexpr uint32_t kLuciaKey = 0x2FE5AF54u;  // joaat("lucia")
+constexpr uint64_t kNatGetTempVal   = 0xDBC5FD94E329B1B7ull;
+constexpr uint64_t kNatSetTempVal   = 0x4FA3A918D3A62600ull;
+constexpr uint64_t kNatGetTempTier  = 0x6FD083FFCF8D1155ull;
+constexpr uint64_t kNatGetTempState = 0x8E7E5529D775CC9Full;
+constexpr uint64_t kNatSetTempState = 0xB99BA0E3611EFFBBull;
+
+struct ProfilePreset { const char* label; float score; int state; };
+constexpr ProfilePreset kProfilePresets[] = {
+    {"Professional (+10)",    10.0f, 0},
+    {"Hardened (-25)",       -25.0f, 0},
+    {"Violent (-55)",        -55.0f, 0},
+    {"Psycho (-85)",         -85.0f, 0},
+    {"Psycho Min (-100)",   -100.0f, 0},
+    {"Irredeemable (Locked)", -100.0f, 3},
+};
+int g_profTarget = 0;       // 0 = Both, 1 = Jason, 2 = Lucia
+int g_profPreset = 0;       // index into kProfilePresets
+float g_profScore = 10.0f;  // custom score slider [-100, +10]
+double g_profNext[2] = {0, 0};
+
+bool profileSupported() {
+    return nativeExists(kNatGetTempVal) && nativeExists(kNatSetTempVal) && nativeExists(kNatGetTempTier);
+}
+const char* tierLabel(int tier, int state) {
+    if (state == 3) return "Irredeemable [Locked]";
+    if (tier >= 7) return "Professional";
+    if (tier == 5) return "Hardened";
+    if (tier == 4) return "Violent";
+    return "Psycho";
+}
+std::string profileText(uint32_t key, int slot) {
+    static std::string s_text[2];
+    const double t = util::now();
+    if (t < g_profNext[slot]) return s_text[slot];
+    g_profNext[slot] = t + 0.5;
+    if (!profileSupported()) return s_text[slot] = "n/a";
+    const float val = PLAYER::_0xDBC5FD94E329B1B7(int(key));
+    const int tier = PLAYER::_0x6FD083FFCF8D1155(key);
+    const int st = nativeExists(kNatGetTempState) ? PLAYER::_0x8E7E5529D775CC9F(int(key)) : 0;
+    return s_text[slot] = util::fmt("%s (%+.1f)", i18n::tr(tierLabel(tier, st)).c_str(), val);
+}
+void refreshProfileText() { g_profNext[0] = g_profNext[1] = 0; }
+
+void applyProfileOne(uint32_t key, float score, int state) {
+    if (!profileSupported()) return;
+    const float clamped = std::max(-100.0f, std::min(10.0f, score));
+    if (nativeExists(kNatSetTempState) && state >= 0) PLAYER::_0xB99BA0E3611EFFBB(int(key), state);
+    PLAYER::_0x4FA3A918D3A62600(key, clamped);
+}
+void forProfileTargets(const std::function<void(uint32_t)>& fn) {
+    if (g_profTarget == 0 || g_profTarget == 1) fn(kJasonKey);
+    if (g_profTarget == 0 || g_profTarget == 2) fn(kLuciaKey);
+}
+const ProfilePreset& selectedPreset() {
+    const int n = int(sizeof kProfilePresets / sizeof *kProfilePresets);
+    return kProfilePresets[std::max(0, std::min(g_profPreset, n - 1))];
+}
+std::vector<std::string> profilePresetLabels() {
+    std::vector<std::string> v;
+    for (const auto& p : kProfilePresets) v.push_back(p.label);
+    return v;
+}
+void applyProfilePreset(bool quiet = false) {
+    if (!profileSupported()) {
+        if (!quiet) util::notify("Criminal Profile natives are not available on this build");
+        return;
+    }
+    const ProfilePreset& p = selectedPreset();
+    forProfileTargets([&](uint32_t k) { applyProfileOne(k, p.score, p.state); });
+    refreshProfileText();
+    if (!quiet) util::notify("Criminal Profile set to %s", i18n::tr(p.label).c_str());
+}
+void applyCustomProfile() {
+    if (!profileSupported()) { util::notify("Criminal Profile natives are not available on this build"); return; }
+    forProfileTargets([](uint32_t k) { applyProfileOne(k, g_profScore, 0); });
+    refreshProfileText();
+    util::notify("Criminal Profile set to %+.1f", g_profScore);
+}
+void unlockIrredeemable() {
+    if (!nativeExists(kNatSetTempState)) { util::notify("Criminal Profile state native is not available on this build"); return; }
+    forProfileTargets([](uint32_t k) { PLAYER::_0xB99BA0E3611EFFBB(int(k), 0); });
+    refreshProfileText();
+    util::notify("Irredeemable lock cleared");
+}
 }  // namespace
 
 State& state() { return S; }
@@ -357,6 +448,7 @@ int buildMenu() {
     // Rows run in the order a player reaches for them: survival, wanted level, money, then movement, stealth and the rest.
     // Cash & Bank is a page of its own: ten rows used in bursts, not every minute.
     const int cashM = ui::create("Cash & Bank");
+    const int profM = ui::create("Criminal Profile", "criminal_profile");
     ui::get(id)
         .toggle("God Mode", &S.god, "Invincible and immune to damage. Re-applied every half second, because the game's scripts reset it.",
                 changed(&State::god))
@@ -371,7 +463,9 @@ int buildMenu() {
             setWanted(S.wanted);
             util::notify("Wanted level %d", PLAYER::GET_PLAYER_WANTED_LEVEL(game::me()));
         })
-        .link("Cash & Bank", cashM, "Your wallet and your BuckMe bank balance: see them, add to them, set the wallet.");
+        .link("Cash & Bank", cashM, "Your wallet and your BuckMe bank balance: see them, add to them, set the wallet.")
+        .link("Criminal Profile", profM,
+              "View, change, or lock Jason's and Lucia's Criminal Profile stage (Professional / Hardened / Violent / Psycho / Irredeemable).");
     noclip::toggleRow(ui::get(id));
     ui::get(id)
         .toggle("Unlimited Stamina", &S.stamina, "Sprint forever.")
@@ -390,6 +484,30 @@ int buildMenu() {
             game::teleport(o, game::offset(game::me(), 0, 2.5f, 0));
             util::notify("Brought the other character");
         });
+    // ---- Criminal Profile page ----
+    ui::get(profM)
+        .info("Jason Profile", "Jason's live Criminal Profile tier and internal Temperament score (-100 to +10), refreshed twice a second.",
+              [] { return profileText(kJasonKey, 0); })
+        .info("Lucia Profile", "Lucia's live Criminal Profile tier and internal Temperament score (-100 to +10), refreshed twice a second.",
+              [] { return profileText(kLuciaKey, 1); })
+        .list("Target", &g_profTarget, {"Jason & Lucia", "Jason Only", "Lucia Only"},
+              "Which protagonist(s) the actions and lock below apply to.")
+        .list("Preset", &g_profPreset, profilePresetLabels(),
+              "Pick a Criminal Profile stage, then press Apply Preset or enable Lock Selected Preset.")
+        .action("Apply Preset",
+                "Sets the selected protagonist(s) to the chosen stage immediately (clears any Irredeemable lock unless Irredeemable is selected).",
+                [] { applyProfilePreset(false); })
+        .toggle("Lock Selected Preset", &S.lockProfile,
+                "Re-applies the selected Preset every half second so actions in free roam never shift your Criminal Profile.",
+                [] { if (S.lockProfile) applyProfilePreset(true); })
+        .real("Custom Score", &g_profScore, -100.0f, 10.0f, 5.0f, "%.1f",
+              "Exact Temperament score: > -11 Professional, -41 to -11 Hardened, -71 to -41 Violent, <= -71 Psycho.")
+        .action("Apply Custom Score",
+                "Sets the selected protagonist(s) to the exact score above and clears any Irredeemable lock.",
+                applyCustomProfile)
+        .action("Unlock Irredeemable",
+                "Clears the permanent Irredeemable lock flag (state -> 0) so the character can change stage normally again.",
+                unlockIrredeemable);
     // ---- Cash & Bank page ----
     ui::get(cashM)
         .info("Cash", "Your story character's wallet as the game's inventory reports it, refreshed twice a second. Add Cash and Set Cash "
@@ -451,6 +569,7 @@ void tick(double now) {
     if (S.everyoneIgnore) PLAYER::SET_EVERYONE_IGNORE_PLAYER(p, TRUE);
     if (S.neverWanted) PLAYER::SET_MAX_WANTED_LEVEL(0);
     if (S.stamina) PED::_RESTORE_PED_STAMINA(p, 100.f);
+    if (S.lockProfile) applyProfilePreset(true);
 }
 
 }  // namespace player
