@@ -39,6 +39,10 @@ constexpr int kMostLooks = 128;
 constexpr double kDressDelay = 0.75;  // seconds between asking for the files and the first try at dressing
 constexpr double kRetryEvery = 0.25;  // seconds between tries while the files are still coming in
 constexpr double kGiveUpAfter = 10.0; // seconds after asking for the files before giving up
+// The first time after a model change, the game's load call can fault (the second call works): ask again this often,
+// this many times, before saying the look can't be loaded.
+constexpr double kLoadRetryEvery = 0.2;
+constexpr int kLoadTries = 10;
 
 using DefaultLookFn = void(__fastcall*)(uint8_t* out, uint32_t number, uint32_t index);
 using LoadLookFn = void(__fastcall*)(uint8_t* out, uint32_t number, const uint8_t* look, uint8_t one);
@@ -57,6 +61,7 @@ uint32_t g_number = kNoModel;
 int g_index = -1;
 double g_asked = -1;  // when the files were asked for; -1 nothing pending
 double g_next = 0;    // when to try dressing next
+int g_loadTries = 0;  // > 0 while the files still have to be asked for again (the last ask faulted)
 
 bool readable(uint64_t p, size_t n) {
     if (p < 0x10000 || p + n < p) return false;
@@ -204,17 +209,25 @@ void wear(int index) {
     const int n = count();
     if (n <= 0) return util::notify("This character has no looks of its own");
     if (index < 0 || index >= n) return util::notify("This character has looks 0 to %d", n - 1);
-    if (!guardedLookOf(number, uint32_t(index), g_look) || !guardedLoad(number)) {
+    if (!guardedLookOf(number, uint32_t(index), g_look)) {
         util::log("looks: reading look %d of model %u faulted", index, number);
         return util::notify("Couldn't load that look");
     }
     uint32_t id = 0;
     memcpy(&id, g_look, 4);
-    util::log("looks: model %u look %d (id %08X): files asked for, dressing in %.2f s", number, index, id, kDressDelay);
     g_number = number;
     g_index = index;
     g_asked = util::now();
-    g_next = g_asked + kDressDelay;
+    if (guardedLoad(number)) {
+        util::log("looks: model %u look %d (id %08X): files asked for, dressing in %.2f s", number, index, id, kDressDelay);
+        g_loadTries = 0;
+        g_next = g_asked + kDressDelay;
+    } else {
+        // Seen the first time after a model change: the same call works a moment later, so ask again from tick().
+        util::log("looks: model %u look %d (id %08X): asking for the files faulted, asking again", number, index, id);
+        g_loadTries = 1;
+        g_next = g_asked + kLoadRetryEvery;
+    }
     util::notify("Changing into look %d...", index);
 }
 
@@ -228,6 +241,22 @@ void tick() {
         g_asked = -1;
         util::log("looks: the player changed model before look %d was put on", g_index);
         return util::notify("Your character changed: pick the look again");
+    }
+    if (g_loadTries > 0) {
+        if (!guardedLoad(number)) {
+            if (++g_loadTries > kLoadTries) {
+                g_asked = -1;
+                util::log("looks: asking for the files of look %d faulted %d times", g_index, kLoadTries);
+                return util::notify("Couldn't load that look");
+            }
+            g_next = now + kLoadRetryEvery;
+            return;
+        }
+        util::log("looks: files of look %d asked for on try %d, dressing in %.2f s", g_index, g_loadTries + 1, kDressDelay);
+        g_loadTries = 0;
+        g_asked = now;
+        g_next = now + kDressDelay;
+        return;
     }
     const int r = guardedDress(ped);
     const double waited = now - g_asked;
