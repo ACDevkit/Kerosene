@@ -294,6 +294,7 @@ int buildMenu() {
         .info("GTA VI NativeDB", "Native names and signatures: ScriptHook VI's NativeDB (CC BY 4.0), github.com/modpapi/scripthook-vi.")
         .info("Model Names", "Public GTA VI name list (ViceViewerVI, MIT; OpenVI-CE file list). Keys are MurmurHash3 of the names.")
         .info("Translation", "Simplified Chinese and the translation system: xuanwoa (github.com/xuanwoa), pull request #15.")
+        .info("No Ragdoll", "Holding against explosions, and the high-fall recovery: lemonteaau (github.com/lemonteaau), pull request #16.")
         .info("Offline Only", "Story mode only. Kerosene never touches online play.");
     return id;
 }

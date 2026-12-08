@@ -3,6 +3,9 @@
 // Every option here uses the natives and the re-apply rhythm ViceMenu ships with (tried in game on
 // 2026-11-30): the game's own scripts set these states back, so toggles are re-applied every 500 ms
 // (move rate and No Ragdoll every frame) and switching one off applies the "off" value once.
+//
+// No Ragdoll (0.10.0): held every frame, every ragdoll cause blocked, and the high-fall recovery, by lemonteaau
+// (github.com/lemonteaau, pull request #16).
 #include "kerosene.h"
 
 namespace player {
@@ -167,6 +170,10 @@ constexpr int kRagdollBlock = 0x3FFFF & ~(1 << 12);
 // and IS_PED_FALLING_OVER both read false throughout (tested in game on 2026-12-08: 30.4 m and 44.6 m drops).
 // Track high airborne drops via IS_ENTITY_IN_AIR and clear the stuck fall task right after touchdown (plus a
 // stationary-in-air fallback if IS_ENTITY_IN_AIR stays set after landing on a ledge or prop).
+// Never while a Kerosene teleport runs (it holds you in the air while the ground loads, then drops you) or across a
+// jump of more than kTeleportStep in one frame (the game's or a mission's teleport, not a fall). 1.0.2.1 has no
+// cutscene or player-control native, so a mission's own scripted drop of 3.5 m or more is stood up too: this only
+// runs while No Ragdoll is on. A character switch gives the ped left behind its ragdoll back (letGo).
 double g_highLandAt = 0;
 double g_airStuckSince = 0;
 double g_fallClearUntil = 0;
@@ -174,11 +181,19 @@ float g_airPeakZ = 0.f;
 float g_airAnchorZ = 0.f;
 float g_prevAirZ = 0.f;
 bool g_wasInAir = false;
+float g_lastZ = 0.f;      // the last height seen, to tell a teleport from a fall
+bool g_haveLastZ = false;
+Ped g_heldPed;            // the ped No Ragdoll is held on (a character switch moves it)
+
+// More than this between two frames is a teleport (ours, the game's or a mission's), not a fall: even at 15 fps a
+// falling ped covers about 4 m a frame.
+constexpr float kTeleportStep = 15.f;
 
 void resetFallTrack() {
     g_highLandAt = 0;
     g_airStuckSince = 0;
     g_wasInAir = false;
+    g_haveLastZ = false;
 }
 
 void holdUp(const Ped& p) {
@@ -187,15 +202,25 @@ void holdUp(const Ped& p) {
     PED::SET_RAGDOLL_BLOCKING_FLAGS(p, kRagdollBlock);
 }
 
+// No Ragdoll off for a ped: what holdUp set, undone.
+void letGo(const Ped& p) {
+    PED::SET_PED_CAN_RAGDOLL(p, TRUE);
+    PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(p, TRUE);
+    PED::CLEAR_RAGDOLL_BLOCKING_FLAGS(p, Hash(kRagdollBlock));
+}
+
 void recoverStuckFall(const Ped& p, double now) {
     if (!PED::IS_PED_ON_FOOT(p) || ENTITY::IS_ENTITY_DEAD(p) || S.freeze || noclip::active() ||
         ENTITY::IS_ENTITY_IN_WATER(p) || PED::IS_PED_SWIMMING(p) || PED::IS_PED_DIVING(p) ||
-        PED::IS_PED_CLIMBING(p) || PED::IS_PED_VAULTING(p) || PED::IS_PED_IN_PARACHUTE_FREE_FALL(p)) {
-        resetFallTrack();
+        PED::IS_PED_CLIMBING(p) || PED::IS_PED_VAULTING(p) || PED::IS_PED_IN_PARACHUTE_FREE_FALL(p) || teleport::busy()) {
+        resetFallTrack();  // teleport::busy: a teleport holds you in the air while the ground loads, then drops you
         return;
     }
     const bool inAir = ENTITY::IS_ENTITY_IN_AIR(p) != FALSE;
     const float z = game::coords(p).z;
+    if (g_haveLastZ && std::fabs(z - g_lastZ) > kTeleportStep) resetFallTrack();  // moved, not fell: start over
+    g_lastZ = z;
+    g_haveLastZ = true;
     bool recover = false;
 
     if (inAir) {
@@ -252,9 +277,9 @@ void applyOffs(const State& b) {
     if (b.policeIgnore && !S.policeIgnore) PLAYER::SET_POLICE_IGNORE_PLAYER(p, FALSE);
     if (b.everyoneIgnore && !S.everyoneIgnore) PLAYER::SET_EVERYONE_IGNORE_PLAYER(p, FALSE);
     if (b.noRagdoll && !S.noRagdoll) {
-        PED::SET_PED_CAN_RAGDOLL(p, TRUE);
-        PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(p, TRUE);
-        PED::CLEAR_RAGDOLL_BLOCKING_FLAGS(p, Hash(kRagdollBlock));
+        letGo(p);
+        if (g_heldPed.valid() && g_heldPed != p && game::exists(g_heldPed)) letGo(g_heldPed);
+        g_heldPed = Ped{};
         resetFallTrack();
     }
     if (b.neverWanted != S.neverWanted) neverWantedChanged();
@@ -346,6 +371,11 @@ void tick(double now) {
         PLAYER::_SET_DISABLE_PLAYER_WANTED_LEVEL(p, TRUE);
     }
     if (S.noRagdoll) {
+        if (p != g_heldPed) {  // switched character or became another ped: the one left behind can fall again
+            if (g_heldPed.valid() && game::exists(g_heldPed)) letGo(g_heldPed);
+            g_heldPed = p;
+            resetFallTrack();
+        }
         holdUp(p);  // every frame: see holdUp
         recoverStuckFall(p, now);
     }
