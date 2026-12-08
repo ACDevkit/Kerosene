@@ -35,6 +35,8 @@
 //   loadout              log every weapon on your body with its loadout kind and the game's carry class
 //   mped [strip]         the ped you control: its MetaPed component categories by name (metaped.cpp); strip does what
 //                        Wardrobe > Take Off Everything does and logs what came off, what came back and the body layers
+//   looks [$ped]         Character Looks (looks.cpp): how many looks your model (or $ped's) has, and each look's id
+//   wearlook N [$ped]    look N of your model (or $ped's) on you (or $ped) through looks::wear, then the look read back
 //   vmod [add|remove ITEM]  vehicle parts research (research\paint\NOTES.md): does your car have a mod component, what is in each slot
 //                        (read through the game's own functions and through the native); add / remove calls the fit / remove natives
 //   fow HASH [R] [STEP]  Reveal Map research (N/A, research\map\NOTES.md): SET_MINIMAP_FOW_REVEAL_COORDINATE over a square
@@ -583,6 +585,27 @@ void run(const std::vector<std::string>& lines) {
                           r.base ? 1 : 0, r.baseKept ? 1 : 0, metaped::list(r.requested).c_str(), metaped::list(r.removed).c_str(),
                           metaped::list(r.returned).c_str(), metaped::list(r.leftOn).c_str(), r.why.c_str());
                 if (metaped::read(game::me(), &cats, &why)) util::log("lab: mped now %zu components: %s", cats.size(), metaped::list(cats).c_str());
+            }
+        } else if (cmd == "looks" || cmd == "wearlook") {
+            // looks [$ped] / wearlook N [$ped]: Character Looks (looks.cpp, pull request #26) on you or the last ped created here
+            const bool onPed = (cmd == "looks" ? arg(1) : arg(2)) == "$ped";
+            const Ped who = onPed ? g_lastPed : game::me();
+            std::vector<uint32_t> ids;
+            std::string why;
+            if (!looks::list(who, &ids, &why)) { util::log("lab: %s: %s", cmd.c_str(), why.c_str()); continue; }
+            std::string list;
+            for (size_t i = 0; i < ids.size(); ++i) list += util::fmt("%s%zu:%08X", i ? " " : "", i, ids[i]);
+            util::log("lab: looks of %s: %zu [%s]", peds::nameOf(game::modelOf(who)).c_str(), ids.size(), list.c_str());
+            if (cmd == "wearlook") {
+                std::vector<uint32_t> before, after;
+                metaped::read(who, &before, nullptr);
+                const double t0 = util::now();
+                why.clear();
+                const looks::Result r = looks::wear(who, int(parseU64(arg(1))), &why);
+                WAIT(1500);
+                metaped::read(who, &after, nullptr);
+                util::log("lab: wearlook %s: %s%s%s after %.2f s; look %zu -> %zu components: %s", arg(1).c_str(), looks::text(r), why.empty() ? "" : ": ",
+                          why.c_str(), util::now() - t0, before.size(), after.size(), metaped::list(after).c_str());
             }
         } else if (cmd == "vmod") {
             // vmod [add ITEM | remove ITEM]: does your vehicle have a mod component, what sits in each slot (read through

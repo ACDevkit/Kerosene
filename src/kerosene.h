@@ -9,6 +9,7 @@
 //   player.cpp     Player
 //   vehicles.cpp   Vehicle spawner + Vehicle options
 //   metaped.cpp    The live look of a ped (MetaPed): clothes off the ped you control (issue #13)
+//   looks.cpp      Character looks: a ped in one of its own model's looks (pull request #26)
 //   trackers.cpp   No trackers on spawned vehicles (0.9.2): the tracker part taken off, or a tracker-free preset
 //   peds.cpp       Peds: spawner, model changer, story characters (clothing is wardrobe.cpp)
 //   npc.cpp        NPC inspector (director mode)
@@ -375,6 +376,18 @@ bool hasBody(const std::vector<uint32_t>& categories);               // both bod
 std::string name(uint32_t category);          // "tshirts", or the hash
 std::string list(const std::vector<uint32_t>& categories);
 }  // namespace metaped
+// Character looks (looks.cpp, 0.10.0, pull request #26 by dschmidt10): any ped in one of its own model's looks
+// (outfit:<model>#look=N), including looks the game never picks at random (cs_mandy's look 1). Build 1.0.2.1 only:
+// signature-checked, every call guarded, off after a fault.
+namespace looks {
+enum class Result { Done, Unsupported, NoPed, NoLooks, NoSuchLook, NotLoaded, Refused, Faulted };
+const char* text(Result r);
+bool supported(std::string* why = nullptr);
+// The ids of the looks of p's model, in the game's order (look 0 first); read once per model. Empty: none of its own.
+bool list(const Ped& p, std::vector<uint32_t>* ids, std::string* why = nullptr);
+int count(const Ped& p, std::string* why = nullptr);                // how many; -1 when they can't be read
+Result wear(const Ped& p, int index, std::string* why = nullptr);  // worker fiber: waits (up to ~8 s) until it's on
+}  // namespace looks
 // One Kerosene per game (instance.cpp): copies of Kerosene in the same game elect one that runs; the others wait.
 namespace instance {
 bool waitForTurn();          // UI fiber, before anything else: returns once this copy runs the game (WAITs meanwhile)

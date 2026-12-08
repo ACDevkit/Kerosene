@@ -8,7 +8,12 @@
 // * Story characters: the game's persistent characters (_CREATE_PERSISTENT_CHARACTER, _FORCE_SPAWN_PERSCHAR,
 //   _GET_PERSCHAR_PED_INDEX). ScriptHook VI confirmed that path in game for player_jason (run 39).
 // Clothing, hair and cosmetics for Jason and Lucia are the Wardrobe (wardrobe.cpp). Numbered outfit
-// variants of any other ped (a_m_..._00 -> _01) are outfitVariant(), used by the NPC Inspector.
+// variants of any other ped (a_m_..._00 -> _01) are outfitVariant(), used by the NPC Inspector. A model's own looks
+// (cs_mandy's looks 0 to N) are Wardrobe > Character Looks (looks.cpp, 0.10.0, pull request #26): the model changer
+// says how many there are when you become a model with more than one.
+//
+// Translations (0.10.0): ped, character and category names in the selected language, by xuanwoa (github.com/xuanwoa,
+// pull request #15).
 #include "kerosene.h"
 
 namespace peds {
@@ -35,11 +40,19 @@ std::string charName(const Character& c) { return c.name ? i18n::name("category"
 
 bool shown(const models::Model& m) { return m.state >= 0 || g_showRejected; }
 
+// After a model change (worker fiber): says who you are, and where to find the model's own looks when it has several
+// (Wardrobe > Character Looks, looks.cpp; 0.10.0, pull request #26).
+void becameNote(const std::string& label) {
+    const int n = looks::count(game::me());
+    if (n > 1) util::notify("You are now %s: %d looks in Wardrobe > Character Looks", label.c_str(), n);
+    else util::notify("You are now %s", label.c_str());
+}
+
 void become(uint64_t key, const std::string& label) {
     jobs::post(("Changing model to " + label).c_str(), [key, label] {
         if (!game::modelIsPed(key)) return util::notify("%s is not a ped model in this game build", label.c_str());
-        if (game::setPlayerModel(key)) util::notify("You are now %s", label.c_str());
-        else util::notify("The game didn't switch to %s (ViceHook.log)", label.c_str());
+        if (!game::setPlayerModel(key)) return util::notify("The game didn't switch to %s (ViceHook.log)", label.c_str());
+        becameNote(label);
     });
 }
 
@@ -307,7 +320,7 @@ int buildMenu() {
                   Ped p = characterPed(cc);
                   uint64_t key = game::exists(p) ? game::modelOf(p) : 0;
                   if (!key) return util::notify("%s isn't available at this point of the story", nm.c_str());
-                  if (game::setPlayerModel(key)) util::notify("You are now %s", nm.c_str());
+                  if (game::setPlayerModel(key)) becameNote(nm);
                   else util::notify("The game didn't switch to %s", nm.c_str());
               });
           }).exp();
