@@ -313,6 +313,12 @@ bool raise(const Ped& p, int to = kMost);    // only ever raises; true when all 
 bool restore(const Ped& p);                  // back to 2 / 2 / 1 with plain writes (nothing carried is taken away)
 }  // developer command file (lab.cpp)
 // Clothing, hair and cosmetics of the story characters, through their inventory (wardrobe.cpp).
+// WorldSmith Extras (extras.cpp): criminal status, relationship, auto-skip on fail, focus, regen, weapons anywhere,
+// armour vest, fuel, nitrous, clean / filthy. Method from worldsmith by worldsmithh (GPL-3.0-or-later).
+namespace extras {
+int buildMenu();
+void tick(double now);
+}
 namespace wardrobe {
 struct Owned { uint32_t item = 0, slot = 0; bool worn = false; uint64_t guid[2] = {}; };
 struct Contents { int inv = -1; uint32_t characterSlot = 0; int male = -1; uint64_t wardrobe[2] = {}; std::vector<Owned> items; };

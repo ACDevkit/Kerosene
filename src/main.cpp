@@ -25,6 +25,7 @@ void buildMenus() {
     const int visualsM = visuals::buildMenu();
     const int timeM = world::buildTime();
     const int mission = world::buildMission();
+    const int extrasM = extras::buildMenu();
     const int settingsM = settingsm::buildMenu();
 
     ui::get(creator).link("Saved Locations", marks, "Your named X, Y, Z bookmarks.");
@@ -47,6 +48,7 @@ void buildMenus() {
         .link("Visuals", visualsM, "ESP for peds and vehicles, waypoint marker, crosshair, radar, info panel, hide from capture.")
         .link("Time & Weather", timeM, "Slow motion, time-of-day scrubber, weather.")
         .link("Mission", mission, "Force a mission fail.")
+        .link("WorldSmith Extras", extrasM, "Criminal status, relationship, auto-skip on fail, focus, regen, weapons anywhere, armour, fuel, nitrous, clean / filthy.")
         .link("Menu Settings", settingsM, "Position, colours, hotkeys, clean recording mode, diagnostics.");
 }
 
@@ -104,6 +106,7 @@ void uiMain() {
             game::learnRotationUnits();
             game::trackAim(now);
             player::tick(now);
+            extras::tick(now);
             weapons::tick(now);
             vehicles::tick(now);
             wardrobe::tick(now);

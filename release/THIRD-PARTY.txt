@@ -26,7 +26,10 @@ Weapon carry limits (MIT) - letilav0/VISE (docs/re-deep/inventory-weapons-combat
 Clear wanted and heat method (GPL-3.0-or-later) - worldsmith by worldsmithh
   Player > Clear Wanted Level, Set Wanted Level and Never Wanted follow worldsmith's clear_all (core/src/wanted.rs clear_all, set_level, level): the native ids and
   arguments that clear the law faction's crime records, law standing, incident, heat categories and police reports.
-  Kerosene's code (src/player.cpp) is its own. https://github.com/worldsmithh/WorldSmithTrainerVI
+  The WorldSmith Extras menu (src/extras.cpp) follows worldsmith's wanted.rs, character.rs, mission.rs and
+  toggles.rs for criminal status, Jason & Lucia's relationship, auto-skip on fail, unlimited focus, health
+  regeneration, weapons anywhere, armour refill, fuel, nitrous and clean / filthy vehicles.
+  Kerosene's code (src/player.cpp, src/extras.cpp) is its own. https://github.com/worldsmithh/WorldSmithTrainerVI
 
 First-person view method (MIT) - ChuangHoward902/first-person-native
   First Person uses its finding for game build 1.0.2.1: the camera component's view-mode fields (+0x98 current,
