@@ -71,6 +71,7 @@ void loadKind(Kind k, const wchar_t* file, const char* const (&fallback)[N]) {
         for (const char* l : fallback) addLine(k, l);
         util::log("%s missing or empty: using the built-in list (%zu models)", util::toUtf8(path).c_str(), g_list[k].size());
     }
+    for (const std::string& l : addons::dataLines(int(k))) addLine(k, l);  // categories of addons are "Addon: Category"
     g_next[k] = 0;
     g_checked[k] = g_accepted[k] = 0;
     g_calibrated[k] = false;

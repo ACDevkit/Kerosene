@@ -25,6 +25,7 @@ void buildMenus() {
     const int visualsM = visuals::buildMenu();
     const int timeM = world::buildTime();
     const int mission = world::buildMission();
+    const int addonsM = addons::buildMenu();
     const int settingsM = settingsm::buildMenu();
 
     ui::get(creator).link("Saved Locations", marks, "Your named X, Y, Z bookmarks.");
@@ -47,6 +48,7 @@ void buildMenus() {
         .link("Visuals", visualsM, "ESP for peds and vehicles, waypoint marker, crosshair, radar, info panel, hide from capture.")
         .link("Time & Weather", timeM, "Slow motion, time-of-day scrubber, weather.")
         .link("Mission", mission, "Force a mission fail.")
+        .link("Addons", addonsM, "Pages added by other plugins that use Kerosene's addon API.")
         .link("Menu Settings", settingsM, "Position, colours, hotkeys, clean recording mode, diagnostics.");
 }
 
@@ -120,6 +122,7 @@ void uiMain() {
             firstperson::tick(now);
             selftest::tick(now);
             lab::tick(now);
+            addons::tick(now, dt);
             npc::drawHud();
             freecam::drawHud();
             noclip::drawHud();

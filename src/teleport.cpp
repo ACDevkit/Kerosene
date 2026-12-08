@@ -220,7 +220,14 @@ void watch(const Entity& e, Vector3 at, float floor, Vector3 home, float homeHea
 
 }  // namespace
 
+static Result landImpl(Request r);
 Result land(Request r) {
+    const Vector3 to = r.to;
+    const Result out = landImpl(std::move(r));
+    if (out.ok) addons::teleported(Vector3{to.x, to.y, out.z}, out.water);
+    return out;
+}
+static Result landImpl(Request r) {
     struct Busy { Busy() { g_busy = true; ++g_gen; } ~Busy() { g_busy = false; } } busy;
     Result out;
     Entity e = game::mover();

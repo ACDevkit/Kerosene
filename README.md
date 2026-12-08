@@ -151,7 +151,7 @@ marked **N/A**, and say what to use instead. The full list, with the reasons, is
 with `inc\natives.h`. The version lives in `src\version.h`: bump it and add a `CHANGELOG.md` entry for every build
 you hand out.
 
-How the code is organised, the data files and the research notes are in [docs/DEVELOPING.md](docs/DEVELOPING.md).
+How the code is organised, the data files and the research notes are in [docs/DEVELOPING.md](docs/DEVELOPING.md). Writing your own menu pages as an addon: [docs/ADDONS.md](docs/ADDONS.md).
 
 ## Credits
 

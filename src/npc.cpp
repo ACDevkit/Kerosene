@@ -18,6 +18,7 @@ Ped g_sel;
 double g_nextScan = 0;
 int g_weaponSet = 0;
 int g_scenario = 0;
+int g_menuId = -1;
 std::vector<std::pair<std::string, uint32_t>> g_scenarios;  // Kerosene\scenarios.txt
 
 int selIndex() {
@@ -60,7 +61,9 @@ std::string selName() {
 
 void loadScenarios() {
     g_scenarios.clear();
-    for (const std::string& raw : util::readLines(util::dataDir() + L"scenarios.txt")) {
+    std::vector<std::string> lines = util::readLines(util::dataDir() + L"scenarios.txt");
+    for (const std::string& l : addons::dataLines(2)) lines.push_back(l);
+    for (const std::string& raw : lines) {
         std::string l = util::trim(raw);
         if (l.empty() || l[0] == '#') continue;
         // "Label|0xHASH" or "Label|scenario_name" or just "scenario_name"
@@ -102,9 +105,23 @@ void reset() {
     g_list.clear();
 }
 
+// Scenarios of addons came or went: refill the list on the open page.
+void reloadScenarios() {
+    loadScenarios();
+    if (g_menuId < 0) return;
+    for (ui::Item& it : ui::get(g_menuId).items) {
+        if (it.type != ui::Type::List || it.label != "Scenario") continue;
+        it.opts.clear();
+        for (auto& s : g_scenarios) it.opts.push_back(s.first);
+        if (it.opts.empty()) it.opts.push_back("(none: see scenarios.txt)");
+        if (g_scenario >= int(it.opts.size())) g_scenario = 0;
+    }
+}
+
 int buildMenu() {
     loadScenarios();
     int id = ui::create("NPC Inspector", "npc_inspector");
+    g_menuId = id;
     std::vector<std::string> sets(game::kWeaponSetNames, game::kWeaponSetNames + game::kWeaponSetCount);
     std::vector<std::string> scen;
     for (auto& s : g_scenarios) scen.push_back(s.first);
