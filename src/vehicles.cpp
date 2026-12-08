@@ -301,6 +301,20 @@ std::vector<Vehicle> removeNow(const std::vector<Vehicle>& which) {
 struct Watch { Vehicle v; Spot spot; std::string label; double until; };
 std::vector<Watch> g_watch;
 
+std::string variantId(const std::string& model, const vpresets::Setup& s) {
+    if (!s.preset && s.presets.empty()) return {};
+    std::string out = model + "|";
+    if (s.preset) return out + util::fmt("0x%08X", s.preset);
+    for (size_t i = 0; i < s.presets.size(); ++i)
+        out += util::fmt(i ? ",0x%08X" : "0x%08X", s.presets[i]);
+    return out;
+}
+
+std::string variantName(const std::string& model, const vpresets::Setup& s, const std::string& fallback) {
+    const std::string id = variantId(model, s);
+    return id.empty() ? fallback : i18n::name("vehicle_variant", id, fallback);
+}
+
 // The worker: one request.
 //  Despawn Previous on: every vehicle this spawner made goes, so only one exists. The ones you aren't in go before
 //  the new one is made; the one you're in stays put (held still) until you're in the new one, then goes at once.
@@ -312,11 +326,12 @@ std::string applySetup(const Vehicle& v, uint64_t key, const std::string& text, 
     const vpresets::Setup s = vpresets::decode(text);
     if (s.empty() || !game::exists(v)) return label;
     for (int i = 0; i < 3 && game::exists(v); ++i) WAIT(0);  // its parts are set up in its first frames
-    const std::string shown = s.name.empty() ? label : s.name;
+    const std::string stableName = s.name.empty() ? label : s.name;
+    const std::string shown = s.name.empty() ? label : (label != s.name ? label : s.name);
     uint32_t preset = s.preset;
     if (!preset && !s.items.empty()) preset = vpresets::matchParts(v, s.presets, s.items);
     if (!preset && !s.presets.empty()) {  // the next one each spawn: they differ by department and livery
-        int& turn = g_presetTurn[key ^ util::joaat(shown.c_str())];
+        int& turn = g_presetTurn[key ^ util::joaat(stableName.c_str())];
         preset = s.presets[size_t(turn % int(s.presets.size()))];
         ++turn;
     }
@@ -478,20 +493,20 @@ void captureCurrent() {
     s.items = vpresets::items(v);
     util::log("capture %s: kit 0x%08X, %zu parts, %zu presets, preset 0x%08X", name.c_str(), vpresets::kitOf(v), s.items.size(),
               s.presets.size(), s.preset);
-    ui::textInput("Name it (e.g. Police Lowline):", models::prettyName(name), [s, key, name](const std::string& typed) {
+    ui::textInput(i18n::tr("Name it (e.g. Police Lowline):"), models::prettyName(name), [s, key, name](const std::string& typed) {
         vpresets::Setup c = s;
         c.name = util::trim(typed).empty() ? models::prettyName(name) : util::trim(typed);
         const std::string setup = vpresets::encode(c);
         const std::string line = util::fmt("Captured|%s|0x%016llX|%s\n", name.c_str(), (unsigned long long)key, setup.c_str());
         const std::wstring path = util::dataDir() + L"vehicles_captured.txt";  // its own file: an update's vehicles.txt replaces the old one
         FILE* f = _wfopen(path.c_str(), L"ab");
-        if (!f) return util::notify("Couldn't open vehicles_captured.txt to add it");
+        if (!f) return util::notify(i18n::tr("Couldn't open vehicles_captured.txt to add it").c_str());
         fwrite(line.data(), 1, line.size(), f);
         fclose(f);
         models::load();
         util::log("captured vehicle model %s (0x%016llX): %s", name.c_str(), (unsigned long long)key, setup.c_str());
-        util::notify(c.empty() ? "Added %s under Captured (its version couldn't be read: it spawns as the plain car)"
-                               : "Added %s under Captured", c.name.c_str());
+        util::notify(i18n::tr(c.empty() ? "Added %s under Captured (its version couldn't be read: it spawns as the plain car)"
+                                        : "Added %s under Captured").c_str(), c.name.c_str());
         ui::refresh();
     });
 }
@@ -514,7 +529,7 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
         const std::string setup = m.setup;
         if (!setup.empty()) {  // a version: its name ("Police Lowline")
             const vpresets::Setup s = vpresets::decode(setup);
-            pretty = !s.name.empty() ? s.name : pretty + " (captured version)";
+            pretty = !s.name.empty() && m.category != "Captured" ? variantName(m.name, s, s.name) : s.name.empty() ? pretty + " (captured version)" : s.name;
         }
         menu.action(pretty, modelDesc(m), [key, pretty, setup] { spawn(key, pretty, setup); });
         if (m.state < 0) menu.na();
@@ -554,13 +569,13 @@ Vehicle needVehicle() {
 void cycleVersion(int dir) {
     Vehicle v = needVehicle();
     if (!v.valid()) return;
-    if (!vpresets::supported()) return util::notify("Presets need natives this game build doesn't have");
+    if (!vpresets::supported()) return util::notify(i18n::tr("Presets need natives this game build doesn't have").c_str());
     const std::vector<uint32_t> list = vpresets::possible(v);
     const models::Model* m = models::find(models::VEHICLES, game::modelOf(v));
     const std::string name = m ? models::prettyName(m->name) : std::string("This vehicle");
     if (list.empty()) {
         g_versionText.clear();
-        return util::notify("%s: the game lists no presets for it", name.c_str());
+        return util::notify(i18n::tr("%s: the game lists no presets for it").c_str(), name.c_str());
     }
     const uint32_t cur = presetOf(v);
     int idx = -1;
@@ -572,7 +587,7 @@ void cycleVersion(int dir) {
     if (vtrackers::enabled() && vtrackers::presetHasTracker(list[size_t(idx)])) vtrackers::watch(v, true, name);  // keep the look, lose the tracker
     g_versionText = util::fmt("%d of %d", idx + 1, n);
     util::log("presets: %s preset 0x%08X (%d of %d)", name.c_str(), list[size_t(idx)], idx + 1, n);
-    util::notify("%s: preset %s", name.c_str(), g_versionText.c_str());
+    util::notify(i18n::tr("%s: preset %s").c_str(), name.c_str(), g_versionText.c_str());
 }
 }  // namespace
 
@@ -634,11 +649,11 @@ int buildSpawner() {
                   "Where a new vehicle goes. Beside You: the nearest clear spot ahead of you, then beside and behind, like a "
                   "car park. On the Road (EXP): lined up on the nearest road, facing the traffic, using the game's own road "
                   "nodes; beside you when there's no clear road spot. Every spot is checked against the vehicles around it.")
-            .toggle("No Trackers", &vtrackers::enabled(), "Every vehicle you spawn comes without a tracker. In GTA VI a tracker is "
+            .toggle(i18n::tr("No Trackers"), &vtrackers::enabled(), i18n::tr("Every vehicle you spawn comes without a tracker. In GTA VI a tracker is "
                     "a part from the car's factory preset (most police, military and expensive cars have one): it's taken off "
                     "with the game's own remove call and checked again 1.5 s and 5 s later. If it won't come off, a plain "
                     "spawn gets one of its model's tracker-free presets (paint and trim can differ); a police version keeps its "
-                    "look. Vehicle Options > Remove Tracker does it for the car you're in.")
+                    "look. Vehicle Options > Remove Tracker does it for the car you're in."))
             .integer("Spawn Limit", &g_limit, 2, 50, 1, "%d", "With Despawn Previous off: the most spawned vehicles kept. "
                      "Spawning one more deletes the oldest (never the one you're in).")
             .action("Delete Last Spawned", "Remove the last vehicle you spawned.", [] {
@@ -662,16 +677,16 @@ int buildSpawner() {
                     spawn(hex ? strtoull(s.c_str() + 2, nullptr, 16) : util::modelKey(s), s);  // label: exactly as typed
                 });
             })
-            .action("Add Current Vehicle to List", "Sit in any vehicle (a police car, a mission car...) and press this: its exact "
+            .action(i18n::tr("Add Current Vehicle to List"), i18n::tr("Sit in any vehicle (a police car, a mission car...) and press this: its exact "
                     "model and its version (a police car's police preset: lightbar, sirens, livery) are saved under Captured "
                     "(vehicles_captured.txt) with a name you give it, so you can "
-                    "spawn it the same way any time.", [] { captureCurrent(); });
+                    "spawn it the same way any time."), [] { captureCurrent(); });
         auto& cats = models::categories(models::VEHICLES);
         for (size_t c = 0; c < cats.size(); ++c) {
             int n = visibleCount(cats[c]);
             if (n == 0) continue;
             int ci = int(c);
-            m.link(cats[c].name, g_catMenu, util::fmt("%d vehicles. Select one to spawn it.", n), [ci] {
+            m.link(i18n::name("category", cats[c].name, cats[c].name), g_catMenu, util::fmt("%d vehicles. Select one to spawn it.", n), [ci] {
                  g_cat = ci;
                  ui::get(g_catMenu).filter.clear();
              })
@@ -691,14 +706,14 @@ int buildOptions() {
     ui::get(id)
         .link("Speedometer", speedo, "Your vehicle's speed on screen: units, position, peak speed and an accuracy check.")
         .val([] { return std::string(speedometer::enabled() ? "On" : "Off"); })
-        .action("Next Preset", "Puts the next of the game's presets for the car you're in: paint and trim on a plain car (a "
+        .action(i18n::tr("Next Preset"), i18n::tr("Puts the next of the game's presets for the car you're in: paint and trim on a plain car (a "
                 "Lowline has 4), department and livery on a police car (a police Lowline has 6). Add Current Vehicle to List "
-                "keeps the one you pick.", [] { cycleVersion(+1); })
+                "keeps the one you pick."), [] { cycleVersion(+1); })
         .val([] { return g_versionText; })
-        .action("Previous Preset", "The one before.", [] { cycleVersion(-1); })
-        .action("Remove Tracker", "Takes the tracker off the car you're in (any car: one you spawned, stole or own) with the "
+        .action(i18n::tr("Previous Preset"), i18n::tr("The one before."), [] { cycleVersion(-1); })
+        .action(i18n::tr("Remove Tracker"), i18n::tr("Takes the tracker off the car you're in (any car: one you spawned, stole or own) with the "
                 "game's own remove call, then checks it. Its look stays as it is. Value: what the game says is in the "
-                "tracker slot now (? when this build can't read it).", [] {
+                "tracker slot now (? when this build can't read it)."), [] {
             Vehicle v = needVehicle();
             if (v.valid()) vtrackers::watch(v, true, std::string(), true);
         })
