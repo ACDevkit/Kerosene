@@ -23,6 +23,11 @@ Weapon carry limits (MIT) - letilav0/VISE (docs/re-deep/inventory-weapons-combat
   KillianG's notes on what the game does with a weapon past the limit. Rechecked against the game exe; Kerosene's
   code (src/weapons.cpp, src/carry.cpp) is its own. https://github.com/letilav0/VISE  https://github.com/KillianG/gta6-cheat-menu
 
+Clear wanted and heat method (GPL-3.0-or-later) - worldsmith by worldsmithh
+  Player > Clear Wanted Level, Set Wanted Level and Never Wanted follow worldsmith's clear_all (core/src/wanted.rs clear_all, set_level, level): the native ids and
+  arguments that clear the law faction's crime records, law standing, incident, heat categories and police reports.
+  Kerosene's code (src/player.cpp) is its own. https://github.com/worldsmithh/WorldSmithTrainerVI
+
 First-person view method (MIT) - ChuangHoward902/first-person-native
   First Person uses its finding for game build 1.0.2.1: the camera component's view-mode fields (+0x98 current,
   +0xA8 requested, 2 = first person) and the call at RVA 0x4224457 that passes the component to the view-mode

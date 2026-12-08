@@ -20,18 +20,127 @@ void heal() {
     }
 }
 
+constexpr int kMaxWanted = 6;  // GTA VI has six stars
+int g_wantedTarget = -1;       // a Set Wanted Level waiting for its read-back
+double g_wantedCheckAt = 0;
+
+// ---- Clear wanted and heat ------------------------------------------------------------------
+// Method from "worldsmith by worldsmithh" (https://github.com/worldsmithh/WorldSmithTrainerVI, GPL-3.0-or-later,
+// core/src/wanted.rs clear_all): GTA VI's police don't run on the GTA V wanted level alone. CLEAR_PLAYER_WANTED_LEVEL
+// by itself leaves the law faction's crime records and the player's standing with it, and the stars come back. This
+// clears the player's active incident, the law records and standing (also with the faction the game reports, and the
+// vehicle you're in), the outfit / appearance heat categories, police reports and the wanted difficulty, in the order
+// worldsmith does. Kerosene's own code; the native ids and their arguments are worldsmith's findings.
+namespace heat {
+constexpr uint64_t kLaw = 0x11CA4541;  // the law faction
+
+struct Records { uint64_t crimes = 0, standing = 0; };
+
+Records read(const Ped& p) {
+    auto cat = [&](uint64_t c) { return vh::invoke<uint64_t>(0x15FA506FF1BA23FFull, p, c, uint64_t(0), uint64_t(0), uint64_t(1)) & 0xFF; };
+    Records r;
+    r.crimes = cat(0) | cat(4);
+    r.standing = vh::invoke<uint64_t>(0x1DF6322485C715F2ull, p, kLaw, p, uint64_t(1)) & 0xFFFFFFFFull;
+    return r;
+}
+
+void clearLaw(const Entity& e, uint64_t faction) {
+    vh::invoke<void>(0xD2E370F78B14A944ull, e, faction, uint64_t(0), uint64_t(0));
+}
+
+// Returns a one-line summary for the notification and the log.
+std::string clearAll() {
+    const Ped p = game::me();
+    if (!p.valid()) return "no player character right now";
+    const Records before = read(p);
+
+    // The player's active incident, if any.
+    const int incident = int(vh::invoke<uint64_t>(0xC6083B9EAAA46238ull, p, uint64_t(0), uint64_t(0)));
+    if (incident != -1 && (vh::invoke<uint64_t>(0x2BEDDB95C60D4E45ull, uint64_t(int64_t(incident)), uint64_t(0)) & 0xFF))
+        vh::invoke<void>(0x9551F511A302F0F2ull, uint64_t(int64_t(incident)));  // DELETE_INCIDENT
+
+    PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
+    vh::invoke<void>(0xA69A47FF7FACE4E7ull, p, kLaw, uint64_t(0), uint64_t(1));
+    vh::invoke<void>(0x26C0FED09E467C98ull, p);
+    clearLaw(p, kLaw);
+    const uint64_t faction = vh::invoke<uint64_t>(0x9AB9EA8A6F0865ECull, Entity{}) & 0xFFFFFFFFull;
+    if (faction != 0 && faction != kLaw) clearLaw(p, faction);
+
+    // Heat categories 0-4 (outfit, appearance...) on you and on the vehicle you're using.
+    Vehicle v = vh::invoke<Entity>(0xE5D157829F6B52FEull, p, uint64_t(0));  // GET_VEHICLE_PED_IS_USING
+    const bool inVeh = v.a != 0;
+    for (int which = 0; which < (inVeh ? 2 : 1); ++which) {
+        const Entity& e = which ? v : p;
+        for (uint64_t c = 0; c < 5; ++c) vh::invoke<void>(0x86C2F731EA528E4Dull, e, c, uint64_t(0), uint64_t(0));
+    }
+    if (inVeh) clearLaw(v, kLaw);
+
+    vh::invoke<void>(0xDE5E897C76041647ull, p, uint64_t(1));
+    vh::invoke<void>(0xDE5E897C76041647ull, p, uint64_t(0));
+    vh::invoke<void>(0x0E31A388B1913533ull, p, kLaw);
+    vh::invoke<void>(0x765EEACC6CBCDD50ull, p, kLaw, p);
+    vh::invoke<void>(0x18C604751D80CE34ull, p, uint64_t(0), uint64_t(0));
+    vh::invoke<void>(0x7174F351F9D2EB0Eull, p);  // RESET_WANTED_LEVEL_DIFFICULTY
+    vh::invoke<void>(0xF5035A70634ED585ull);
+    vh::invoke<void>(0x898F4E904B06F050ull);    // CANCEL_ALL_POLICE_REPORTS
+
+    const Records after = read(p);
+    const std::string s = util::fmt("records %llX -> %llX, law standing %llX -> %llX%s%s", (unsigned long long)before.crimes,
+                                    (unsigned long long)after.crimes, (unsigned long long)before.standing,
+                                    (unsigned long long)after.standing, incident != -1 ? ", incident removed" : "",
+                                    inVeh ? ", vehicle too" : "");
+    util::log("wanted: clear wanted and heat: %s", s.c_str());
+    return s;
+}
+
+bool left(const Ped& p) {
+    const Records r = read(p);
+    return r.crimes != 0 || r.standing != 0;
+}
+}  // namespace heat
+
+// Set Wanted Level, the way worldsmith's "wanted +1" does it (worldsmith by worldsmithh, core/src/wanted.rs
+// set_level / level): the game's set-wanted native (0x88C97E5E37D82C5F) on the player ped raises from the current
+// level, and the new level only reads back after a moment (worldsmith waits 500 ms), so the result is checked in
+// tick() instead of in the same frame. 0 is the full clear above; a lower level is a full clear and then the raise.
 void setWanted(int level) {
     Ped p = game::me();
-    PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
-    if (level > 0) PLAYER::VI_RAISE_PLAYER_WANTED_LEVEL(p, level);  // only raises, hence the clear first
+    if (!p.valid()) return util::notify("No player character right now");
+    level = std::max(0, std::min(kMaxWanted, level));
+    if (level == 0) {
+        heat::clearAll();
+        return util::notify("Wanted level 0: stars and heat cleared");
+    }
+    if (S.neverWanted) return util::notify("Never Wanted is on: turn it off to set a wanted level");
+    PLAYER::_SET_DISABLE_PLAYER_WANTED_LEVEL(p, FALSE);
+    if (PLAYER::GET_MAX_WANTED_LEVEL() < level) PLAYER::SET_MAX_WANTED_LEVEL(kMaxWanted);  // a cap below it blocks the raise
+    const int now = PLAYER::GET_PLAYER_WANTED_LEVEL(p);
+    if (now > level) heat::clearAll();  // the native only raises: going down starts from 0
+    PLAYER::VI_RAISE_PLAYER_WANTED_LEVEL(p, level);
+    g_wantedTarget = level;
+    g_wantedCheckAt = util::now() + 0.6;
+    util::log("wanted: set %d (was %d, cap %d%s)", level, now, PLAYER::GET_MAX_WANTED_LEVEL(), S.policeIgnore ? ", Police Ignore You on" : "");
 }
+
+void checkWanted() {
+    if (g_wantedTarget < 0 || util::now() < g_wantedCheckAt) return;
+    const int want = g_wantedTarget;
+    g_wantedTarget = -1;
+    const int got = PLAYER::GET_PLAYER_WANTED_LEVEL(game::me());
+    util::log("wanted: asked for %d, the game reports %d", want, got);
+    if (got == want) util::notify("Wanted level %d", got);
+    else if (got == 0 && S.policeIgnore) util::notify("Wanted level stays 0: Police Ignore You is on");
+    else util::notify("Asked for %d stars, the game reports %d", want, got);
+}
+
+double g_nextHeatCheck = 0;
 
 void neverWantedChanged() {
     Ped p = game::me();
     if (S.neverWanted) {
         g_savedMaxWanted = PLAYER::GET_MAX_WANTED_LEVEL();
         PLAYER::SET_MAX_WANTED_LEVEL(0);
-        PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
+        heat::clearAll();
     } else {
         PLAYER::_SET_DISABLE_PLAYER_WANTED_LEVEL(p, FALSE);
         PLAYER::SET_MAX_WANTED_LEVEL(g_savedMaxWanted > 0 ? g_savedMaxWanted : 5);
@@ -192,16 +301,16 @@ int buildMenu() {
     ui::get(id)
         .toggle("Police Ignore You", &S.policeIgnore, "Police won't react to you.", changed(&State::policeIgnore))
         .toggle("Everyone Ignores You", &S.everyoneIgnore, "No ped reacts to you.", changed(&State::everyoneIgnore))
-        .toggle("Never Wanted", &S.neverWanted, "Keeps your wanted level at zero and the cap at 0 stars.", changed(&State::neverWanted))
-        .action("Clear Wanted Level", "Clears your current wanted level.", [] {
-            PLAYER::CLEAR_PLAYER_WANTED_LEVEL(game::me());
-            util::notify("Wanted level cleared");
+        .toggle("Never Wanted", &S.neverWanted, "Keeps your wanted level at zero and the cap at 0 stars, and clears the police's records "
+                "of you whenever they come back (method from worldsmith by worldsmithh).", changed(&State::neverWanted))
+        .action("Clear Wanted Level", "Clears your stars and what the police remember: crime records, law standing, outfit and "
+                "appearance heat, police reports (method from worldsmith by worldsmithh).", [] {
+            const std::string s = heat::clearAll();
+            util::notify("Wanted level and heat cleared (%s)", s.c_str());
         })
-        .integer("Wanted Level", &S.wanted, 0, 5, 1, "%d stars", "Pick a level, then use Set Wanted Level.")
-        .action("Set Wanted Level", "Clears, then raises your wanted level to the value above.", [] {
-            setWanted(S.wanted);
-            util::notify("Wanted level %d", PLAYER::GET_PLAYER_WANTED_LEVEL(game::me()));
-        })
+        .integer("Wanted Level", &S.wanted, 0, kMaxWanted, 1, "%d stars", "Pick a level, then use Set Wanted Level.")
+        .action("Set Wanted Level", "Sets your wanted level to the value above (0 clears stars and heat). Turn Never Wanted off first. "
+                "The game's answer shows a moment later (method from worldsmith by worldsmithh).", [] { setWanted(S.wanted); })
         .info("Cash", "Your story character's wallet as the game's inventory reports it, refreshed twice a second. Add Cash and Set Cash "
               "below change it. n/a while it can't be read.", cashText).exp()
         .list("Cash Amount", &g_cashIdx, cashLabels(), "The amount Add Cash adds, or Set Cash sets your wallet to. GTA VI caps pocket cash at $20,000 per character: above that, shops reject your purchases.").exp();
@@ -247,11 +356,16 @@ int buildMenu() {
 void tick(double now) {
     Ped p = game::me();
     if (!p.valid()) return;
+    checkWanted();
     S.runSpeed = std::max(1.0f, std::min(1.5f, S.runSpeed));  // older settings allowed up to 3.0
     if (std::fabs(S.runSpeed - 1.f) > 0.001f) runBoost(p, S.runSpeed);
     if (S.neverWanted) {
         PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
         PLAYER::_SET_DISABLE_PLAYER_WANTED_LEVEL(p, TRUE);
+        if (now >= g_nextHeatCheck) {  // the police's records came back: clear them the full way again
+            g_nextHeatCheck = now + 2.0;
+            if (heat::left(p)) heat::clearAll();
+        }
     }
     if (now < g_nextSlow) return;
     g_nextSlow = now + 0.5;
