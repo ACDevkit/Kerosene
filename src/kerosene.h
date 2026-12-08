@@ -121,7 +121,7 @@ struct State {
     float runSpeed = 1.0f;
     int wanted = 0;
 };
-void runBoost(const Ped& p, float mult);  // Run Speed, every frame
+void runBoost(const Ped& p, float mult, float dt);  // Run Speed, every frame (dt: seconds since the last call)
 State& state();
 void applyOffs(const State& before);  // switch off, once, what was on in `before` but is off now
 bool walletRecord(uint64_t guid[2], uint32_t* qty);  // story wallet (read only): its GUID and the cash it holds
@@ -152,6 +152,9 @@ struct Info { uint64_t entity = 0, vehicle = 0; uint32_t ecs = 0; uint64_t comp 
 bool inspect(const Entity& veh, Info* out);                       // false off build 1.0.2.1
 bool slot(const Info& info, uint32_t slotHash, uint32_t* out);    // the item fitted in a slot (0: none); false without a mod component
 uint32_t kit(const Info& info);                                   // its mod kit (fittedModKitHash), 0 if unknown
+struct Part { uint64_t def = 0; uint32_t hash = 0; };             // a fitted item: the game's item def and its hash
+bool parts(const Info& info, std::vector<Part>* out);             // the parts fitted now (false: can't be read)
+bool addPart(const Info& info, uint64_t def);                     // the game's own add, no kit check (1.0.2.1 only)
 }  // namespace vmods
 // Vehicle presets (vehpresets.cpp, 0.9.2): a police / taxi / news car is the plain model with one of the game's
 // police (taxi, news) presets applied, which puts it on that kit with its parts and livery.
@@ -167,6 +170,9 @@ bool supported();
 std::vector<uint32_t> possible(const Vehicle& v);   // the presets of the car's current kit
 std::vector<uint32_t> items(const Vehicle& v);      // the parts fitted now
 bool apply(const Vehicle& v, uint32_t preset);
+bool bodyless(uint32_t preset);                     // a police preset whose part list leaves the body out (0.10.0)
+// apply(), and for a bodyless preset put back the parts it took off (the body): worker fiber (waits a few frames)
+bool applyKeepingBody(const Vehicle& v, uint32_t preset);
 uint32_t kitOf(const Vehicle& v);                   // its mod kit (logs), 0 if unknown
 uint32_t matchParts(const Vehicle& v, const std::vector<uint32_t>& candidates, const std::vector<uint32_t>& parts);  // applies each in turn
 std::string encode(const Setup& s);                 // vehicles.txt's 4th column
@@ -201,7 +207,19 @@ void spawnNamed(const std::string& nameOrKey);  // the Ped Spawner path: model n
 bool outfitVariant(uint64_t key, int dir, uint64_t* out, std::string* outName);
 std::string nameOf(uint64_t key);  // model name if it's in the lists, else "0x..."
 }  // namespace peds
-namespace npc       { int buildMenu(); void tick(double now); void drawHud(); void reset(); void reloadScenarios(); }
+// Playing as an animal (animals.cpp, 0.10.0): attack, jump, call and bird flight for an animal you became in Peds.
+namespace animals {
+void tick(double now);
+bool controlling();               // the ped you control is an animal
+bool on();                        // Animal Controls switched on
+void attack();
+void jump();
+void sound();
+void takeOff();                   // birds: take off, or land when in the air
+void becameAnimal(const Ped& me); // worker fiber, after a model change: its animal weapon, a word about water
+void rows(ui::Menu& m);           // the Animal Controls rows
+}  // namespace animals
+namespace npc       { int buildMenu(); void tick(double now); void drawHud(); void reset(); void select(const Ped& p); void reloadScenarios(); }  // select: the inspector's ped; reloadScenarios: addons came or went
 // Weather (weather.cpp, 0.9.2): forced now and persistent; Keep also stops the game's weather update.
 namespace weather   { void addItems(int menu); void apply(int i); bool applyName(const std::string& name); void logState(const char* tag); void snowLab(float v); void snowLevelLab(float v); void dumpTypes();
                       void backToNormal(); void reset(); void tick(double now); }
@@ -325,6 +343,25 @@ int buildMenu();
 void tick(double now);
 void testWear(uint32_t id);  // lab: the menu's wear path
 void testRemove(uint32_t id);  // the menu's take-off path (simulator)
+// Clothing for any ped (0.10.0, GitHub issue #1): the Ped Clothing page, and whose clothes it changes.
+int pedClothingMenu();
+void pedClothingFor(const Ped& p, const std::string& who);  // who: shown name ("" = the model's name)
+// The live pages' jobs on a given ped (lab, simulator): each posts a job, like the rows.
+void testPedWear(const Ped& p, uint32_t id);
+void testPedTakeOff(const Ped& p, uint32_t id);
+void testPedStrip(const Ped& p);
+void testPedRestore(const Ped& p);
+void testPedKeep(const Ped& p, bool on);
+bool testPedSaveOutfit(const Ped& p, int slot);
+std::string testPedOutfitValue(const Ped& p, int slot);  // outfit slot `slot` as saved in outfits.ini ("" none)
+void testSelfWearOutfit(int slot);                        // Wear Outfit on you, from the Wardrobe as a model
+void testPedWearOutfit(const Ped& p, int slot);
+void testDressLikeMe(const Ped& p);
+int testPedState(const Ped& p, int what);  // 0 saved pieces (-1 none), 1 pieces Kerosene put on, 2 peds with state
+void testPedLook(const Ped& p, int index);  // Character Looks: look `index` of its model on the ped (posts the job)
+int testPedLastLook(const Ped& p);          // the look Kerosene last put on it (-1 none since)
+std::string testStoryOutfit();                         // what Save Current As Outfit saves for Jason / Lucia
+void testApplyStoryList(const std::string& list);      // Wear Outfit with that list (posts the job)
 }
 // The live look of any ped through the game's MetaPed code (metaped.cpp, 0.9.2, issue #13): its component categories,
 // and clothes off the ped you control. Build 1.0.2.1 only: signature-checked, every call guarded, off after a fault.

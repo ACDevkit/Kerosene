@@ -5,7 +5,44 @@ marked **N/A**, and say what to use instead.
 
 - Custom RGB vehicle paint, liveries and part upgrades (engine power and top speed work). The mod shop's own script
   fits them, and the game ignores the same calls from a plugin outside the shop.
-- Ped clothing components (outfit variants work for any ped).
+- Wardrobe for NPCs, spawned peds and models you became (0.10.0, EXP, build 1.0.2.1 only): NPC Inspector > Clothing, Peds >
+  Spawner > Clothing and the Wardrobe while you're a model work on the ped's live look through the game's own loader.
+  The catalog is Jason's and Lucia's: a piece made for another body may not show (the notification says so). The game
+  can dress an ambient ped again when it reloads it (peds you spawned keep their clothes). Put Clothes Back only knows
+  the look from before Kerosene's first change in this session; a piece whose key the game's record doesn't hold, and
+  that isn't in the catalog, can't be put back. Outfits are per model name. Hair and brow colours only show on the
+  catalog's hairstyles (most peds' own hair isn't one): put a hairstyle on first.
+- Character Looks (0.10.0, EXP, build 1.0.2.1 only): a look goes on once. When the game dresses the ped again itself (a
+  cutscene, a respawn, a model change, an ambient ped reloaded) it picks a look of its own: choose it again. Only models
+  with looks in the game's outfit data have any (the page says when one has none). Checked in game on you (all nine of
+  cs_mandy's looks under larp); on NPCs it is the same call on another ped. A story model's own clothes have no key the
+  game keeps: Put Clothes Back can only put such a ped back into the look it wore once Kerosene has seen that look (put
+  it on once); until then it says to pick the look in Character Looks. Wearing Now leaves out pieces in categories
+  Kerosene can't name (they may be the body), so an NPC piece in such a category isn't listed.
+- Body Shape (0.10.0, EXP, build 1.0.2.1 only): Jason and Lucia only, never a model you became (those keep the game's
+  body). Not yet checked in game. A body control the game keeps setting itself (one an animation drives) is left to the
+  game: the slider stops holding it until you move it again. Size goes from the character's own up to 125%, never
+  smaller. Face, fit, bounce and standing need the game's skeleton-posing routine untouched: with another mod that
+  hooks it (the Modmee Character Editor itself), they stay off and the page says why; body sliders and size still work.
+  After a fault in a game call that part is off until the game restarts (ViceHook.log says which).
+- Outfits (0.10.0): a story model's own clothes have no key, so its outfit is saved as its look plus the pieces put on
+  or taken off; until Kerosene has seen that look (put it on once in Character Looks) the outfit isn't saved. A piece
+  with no key that isn't in the catalog can't be put back on a ped that no longer wears it (it's kept when it's on).
+  Outfits saved by an earlier 0.10.0 build were never written (they were dropped when the file was saved). Wearing an
+  outfit of another model on an NPC swaps the NPC for a new ped of that model (its tasks and ties to a mission don't
+  carry over); Jason, Lucia and bodyguards aren't swapped.
+- Jason and Lucia: a piece the game won't add to their wardrobe (most unowned ones) is worn on the live look only, so a
+  wardrobe change, a safe house or a respawn takes it off again.
+- Animal Controls (0.10.0, EXP): the attack is Kerosene's own pounce and hit; the game's attack task only plays the
+  bite clip, and some species may have none (the hit still lands). Calls use the game's bark and warn tasks, so a
+  species without one is silent. A bird the game won't fly can be flown with Player > Noclip. Some species may have no attack or sound of their own (fish, insects).
+  A water animal can't get along on land: become it in the water. Every animal model in the name list is listed; one
+  the running game rejects is hidden, so the count in game can be lower than 310.
+- Addons (0.10.0): ViceHook loads plugins only when the game starts or on its Insert reload, so a new addon copied in
+  while the game runs shows up after that (Rescan Addons only finds plugins ViceHook has already loaded). An addon is
+  native code in the game: Kerosene catches its crashes and exceptions and switches it off after three in 30 seconds,
+  but an addon that overwrites the game's memory or never returns can still take the game down. Only install addons
+  you trust.
 - Playing a single animation clip (1,424 scenario animations work).
 - Aborting a mission or skipping a checkpoint directly (Force Mission Fail runs the game's own fail screen).
 - Hiding the game's own HUD (Clean Recording Mode hides everything Kerosene draws).
@@ -32,10 +69,11 @@ marked **N/A**, and say what to use instead.
   below it. Interiors still land on the building (often the roof) until their spot is fixed.
 - Revealing the map (World > Reveal Map): the fog reveal native needs a fog-map hash and none tried works; the game
   clears the fog itself, so its scripts don't show the hash. See `research\map\NOTES.md`.
-- Full screen: ViceHook draws the menu in its own see-through window over the game. Exclusive full screen hides such
-  windows, so use borderless / windowed full screen (Alt+Enter on larp, tested on 1.2.4). Kerosene reads the pad
-  directly as well (0.9.2, checked in game), so the pad works the menu even when ViceHook's focus check fails; the
-  drawing itself is ViceHook's. ViceHook.log explains a hidden menu ("menu open but ViceHook's overlay isn't showing").
+- Full screen: ViceHook draws the menu in its own see-through window over the game. Up to 0.9.2 it picked the game's
+  window once at start, and the menu could stay hidden in larp's full screen; the ViceHook shipped with 0.10.0 covers
+  whichever game window is in front, on any monitor and scaling (checked in full screen on LarpCity 1.2.5 rc1 at
+  2560x1440 and larp-amd at 1920x1200). A truly exclusive full screen would still hide it; larp's full screen is a borderless window. Kerosene
+  reads the pad directly as well (0.9.2), and ViceHook.log's `overlay:` lines explain a hidden menu.
 - Weather (0.9.2): set the game's own persistent way (read from its code) and checked in game. Mission weathers
   are made for one mission's scene and can look odd elsewhere. Snow (EXP): GTA VI draws no falling snow of its own,
   so Snow is its hail effect on a rainy sky plus its snow level (snow on cars, specks on grass); the roads don't

@@ -41,6 +41,9 @@ void select(int dir) {
     g_sel = g_list[size_t(i)];
 }
 
+}  // namespace
+void select(const Ped& p) { g_sel = p; }
+namespace {
 bool needSel() {
     if (game::exists(g_sel)) return true;
     g_sel = Ped{};
@@ -237,8 +240,11 @@ int buildMenu() {
         .action("Next Outfit", "Swap the selected ped for the same character in its next outfit variant (_00 -> _01).",
                 [] { swapAppearance(+1); })
         .action("Previous Outfit", "Swap the selected ped for its previous outfit variant.", [] { swapAppearance(-1); })
-        .action("Hair & Clothing Components",
-                "Not possible yet: no ped component/variation natives in this build. Outfit variants above are the working route.", {}).na();
+        .link("Clothing", wardrobe::pedClothingMenu(),
+              "Put any piece from the wardrobe catalog on the selected ped (tops, pants, shoes, hats, glasses, hair...), take "
+              "pieces off again, or take everything off. Each piece is loaded by the game and goes on where the ped stands.",
+              [] { if (game::exists(g_sel)) wardrobe::pedClothingFor(g_sel, ""); })
+        .exp();
     return id;
 }
 

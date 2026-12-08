@@ -100,6 +100,31 @@ Candidates, cheapest test first:
 - research/vehicles/classify_presets.py writes classified.json: every preset of every model, its kit, label, kind
   and named parts.
 
+## 2026-12-07 evening: Police Stockade and Police Tempesta have no body (0.10.0)
+- In game (larp, GamingHomie): Police Stockade (526BC3A0, kit 9E5792E8) and Police Tempesta (691E2C3B, kit BADBDC96)
+  show wheels, lights and parts only. Same with No Trackers off, after Next / Previous Preset (the Stockade's other
+  preset on that kit, 6459677B harpoons, too) and seconds later: the shell is never drawn. Plain and wrapped Tempesta
+  are fine. Not timing, not visibility (SET_ENTITY_VISIBLE did nothing).
+- Looked for a marker in vehicleinfo and found none that separates them from working police kits:
+  - preset +0x80 is a bitmask (Stockade police 0x1FFFFF vs plain 0x7FFFFF; Tempesta police 0x1FF vs 0x1FFF), but
+    464 presets on 128 models narrow it (Gauntlet's police presets 0xFFF vs 0x3C37E, and they work);
+  - the kit record (kit, 0, 1, tag, model key, n1 items, n2 entries) lists the kit's items: Stockade's police kit drops
+    11 of the plain kit's 33, Tempesta's has 7 of 144, but Gauntlet's police kit drops 97 and Buffalo's 100 and work;
+  - the apply routine (0x3815BE0 from the native at 0x4A7E950) only switches the kit and diffs the part lists; it
+    doesn't read +0x80. No preset hash is referenced outside vehicleinfo.
+- 0.10.0 lists the three presets in vehpresets.cpp (kBodyless); the rows stay, only the tracker-free fallback avoids them.
+  Not yet tested in game: Police Blast (kit 4990D39E), Buzzard, Lurepredator, Coquette (kit 40AAA8F5, 9 of 117 items).
+- In game, 22:48: the raw apply native on a plain Stockade 17 s old did nothing (kit stayed DE7B4163): a kit change
+  only takes on a new car. `vmod add` of the roof bar (B7EC0DD7) on a plain Stockade: refused (returned 0, no change).
+  The `shot` lab command froze the game with another window in front: don't use it in these tests.
+- Solved (23:00-23:28): the body is a part. Plain Stockade, the game's own item list (CVehicleModComponent +0x304 /
+  +0x308, ~112 items, paint and livery included): D4F4F125 first; after 0x526BC3A0 it's gone. The apply routine takes
+  off every part the preset doesn't list. Putting the removed parts back with 0x03D1E560 (the game's add, no kit
+  check): all of them -> body back but the plain livery too; only the native's first four -> still Gruppe Sechs; only
+  plain-kit parts the police kit lacks (D4F4F125; Tempesta 5CB36189) -> body back, police preset kept. Still the
+  Gruppe Sechs van, and the Tempesta a plain black one with no lights or siren: the game has no police look for them,
+  so 0.10.0 calls them Gruppe Sechs Stockade and Tempesta (Black).
+
 ## 2026-12-07: trackers (0.9.2, "spawned cars have trackers")
 - A tracker is a part: joaat names `basic_tracker` 8BC8BE8D, `integrated_tracker` 3A402C7E, `advanced_tracker` BCD8A25F,
   `military_tracker` 6CFDDD3E (VISE's fifth, 2147F71C, has no known name and no vehicleinfo uses it). The slot is

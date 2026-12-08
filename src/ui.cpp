@@ -652,9 +652,11 @@ static void pollPad() {
 }
 
 // Full-screen check (0.9.2). ViceHook draws the menu in its own see-through window ("ViceHookOverlay") laid over the
-// game window, shown only while the window it picked as the game's is in front. If the menu is open, the game is in
-// front, and that window still isn't showing, the menu can't be seen: say why in the log (once per open), so a
-// report shows which window was in front and whether it fills the screen (exclusive full screen hides such windows).
+// game window. Before the ViceHook build shipped with 0.10.0 it picked that window once at start and showed the menu
+// only while it was in front, so under larp's full screen (a borderless window) the menu could stay hidden; the new
+// build covers whichever game window is in front and logs it ("overlay: ..." lines). If the menu is open, the game is
+// in front, and the overlay still isn't showing, say why in the log (once per open): which window was in front,
+// whether it fills the screen, and which window the overlay covers.
 static void overlayWatch(double now, bool open) {
     static double s_hiddenSince = 0;
     static bool s_logged = false;
@@ -687,8 +689,8 @@ static void overlayWatch(double now, bool open) {
     const bool fills = wr.left <= mr.left && wr.top <= mr.top && wr.right >= mr.right && wr.bottom >= mr.bottom;
     HWND owner = f.hwnd ? GetWindow(f.hwnd, GW_OWNER) : nullptr;
     util::log("menu open but ViceHook's overlay isn't showing: game window %p (class %ls, %ldx%ld%s, style 0x%08lX), "
-              "overlay %s, drawn over window %p%s. If the game is in full screen, switch it to borderless / windowed "
-              "full screen (Alt+Enter on larp) and keep Windows' full-screen optimizations on for larp.exe.",
+              "overlay %s, drawn over window %p%s. Use the ViceHook.dll from the latest Kerosene download (its log has "
+              "an \"overlay: ready\" line); with it, the overlay: lines above say why the menu is hidden.",
               (void*)fg, cls, wr.right - wr.left, wr.bottom - wr.top, fills ? ", fills the screen" : "",
               (unsigned long)GetWindowLongW(fg, GWL_STYLE), f.hwnd ? "exists" : "not created", (void*)owner,
               owner && owner != fg ? " (not the window in front: ViceHook picked another window)" : "");

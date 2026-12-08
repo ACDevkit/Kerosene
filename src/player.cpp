@@ -12,6 +12,7 @@ namespace player {
 namespace {
 State S;
 double g_nextSlow = 0;
+double g_lastTick = 0;  // Run Speed frame time
 int g_savedMaxWanted = -1;
 
 void heal() {
@@ -42,27 +43,81 @@ void neverWantedChanged() {
 }
 }  // namespace
 
-// Run Speed. Why the old slider did nothing: SET_PED_MOVE_RATE_OVERRIDE drops any value above 1.15 (its handler
-// at game+0x4BE35C0 returns early when rate > 1.15f), and Kerosene sent 1.1-3.0. In GTA VI the player's on-foot
-// speed comes from the animation (root motion): SET_ENTITY_VELOCITY is overwritten the next frame and warping the
-// ped every frame stops it dead. What does move a sprinting player is a small relative forward force of type 1
-// (measured in game 2026-12-02: sprint peak 7.0 m/s -> 7.5 m/s at 0.6, 7.8 m/s at 1.0; a type-0 push of 3.0 flung
-// the player 230 m, so pushes are kept small and stop in the air or above the target speed).
-// So: the move rate goes to min(mult, 1.15) and a proportional push holds about mult x the normal speed, up to
-// what the engine allows (roughly +15-20%).
-void runBoost(const Ped& p, float mult) {
+// Run Speed. GTA VI moves a ped on foot by its animation (root motion), so the speed can't simply be set:
+//   - SET_PED_MOVE_RATE_OVERRIDE plays the legs faster, but its handler drops any rate above 1.15;
+//   - SET_ENTITY_VELOCITY is overwritten by the animation the next frame, and warping the ped every frame stops it.
+// What does move a ped on the ground is a relative force of type 1, every frame (measured in game 2026-12-02: sprint
+// 7.0 m/s -> 7.5 at 0.6, 7.8 at 1.0, 8.0-8.4 at 1.5). The animation resets the velocity every frame, so on the ground
+// the push doesn't build up: it adds about 0.8 m/s per unit of force for as long as it lasts. Up to 0.9.2 the force
+// was capped at 1.5, which is why Run Speed only gave +15-20%. Now a controller finds the force that holds mult x the
+// normal speed, up to 5x:
+//   - feed-forward from the measured 0.8 m/s per unit, plus an integral term that corrects for slopes, surfaces, the
+//     frame rate and whatever the measurement got wrong; it ramps in over 0.3 s, so you speed up instead of jumping;
+//   - the push follows the way you're actually moving (strafing while aiming too), not just where you face;
+//   - only on foot, on the ground, walking, running or sprinting, and only while you move at least half the normal
+//     speed: pushing into a wall or a car does nothing, so you can't be squeezed through it;
+//   - in the air the animation stops resetting the velocity, so a push there would add up frame after frame (a type-0
+//     push of 3.0 once flung the player 230 m). So there's no push in the air, and for 0.6 s after the last push any
+//     speed above what you had on the ground is taken off (SET_ENTITY_VELOCITY works in the air), in case the game
+//     says "in the air" a frame late. A jump off a fast run keeps your run speed (at most the target) and never gains on it.
+namespace {
+constexpr float kPerUnit = 0.8f;    // m/s of extra speed per unit of force, on the ground (measured)
+constexpr float kMaxForce = 70.f;   // enough for 5x sprint even if the push turns out half as strong as measured
+constexpr float kIntegral = 2.5f;   // integral gain: about 0.5 s to correct a steady error
+constexpr float kRampTime = 0.3f;
+struct Boost {
+    Ped ped;
+    float integ = 0.f, ramp = 0.f;
+    float groundSpeed = 0.f;      // speed to keep in a jump: the last on-ground speed, never above the target
+    float sincePush = 99.f;       // seconds since the last push
+    bool told = false;            // logged this time in the air
+};
+Boost g_boost;
+
+void boostIdle(Boost& b) { b.integ = 0.f; b.ramp = 0.f; }
+}  // namespace
+
+void runBoost(const Ped& p, float mult, float dt) {
+    Boost& b = g_boost;
+    if (p != b.ped) { b = Boost{}; b.ped = p; }
+    dt = std::max(0.f, std::min(0.1f, dt));
+    b.sincePush += dt;
     PED::SET_PED_MOVE_RATE_OVERRIDE(p, std::min(mult, 1.15f));
-    if (mult <= 1.001f) return;
-    if (!PED::IS_PED_ON_FOOT(p) || ENTITY::IS_ENTITY_IN_AIR(p) || PED::IS_PED_RAGDOLL(p) || PED::IS_PED_SWIMMING(p) ||
-        PED::IS_PED_CLIMBING(p) || PED::IS_PED_FALLING(p))
+    const Vector3 v = vh::invoke<Vector3>(0x95BE623A0D24F67Eull, p, FALSE);  // GET_ENTITY_SPEED_VECTOR, world space (the SDK types its first argument wrong)
+    const float hs = std::sqrt(v.x * v.x + v.y * v.y);
+    const bool air = ENTITY::IS_ENTITY_IN_AIR(p) || PED::IS_PED_FALLING(p) || PED::IS_PED_JUMPING(p);
+    if (air || !PED::IS_PED_ON_FOOT(p) || PED::IS_PED_RAGDOLL(p) || PED::IS_PED_SWIMMING(p) || PED::IS_PED_CLIMBING(p) ||
+        PED::IS_PED_VAULTING(p) || PED::IS_PED_DIVING(p) || TASK::IS_PED_GETTING_UP(p) || noclip::active()) {
+        boostIdle(b);
+        // Just left the ground after a push: take off anything above the speed you had on the ground.
+        if (air && b.sincePush < 0.6f && hs > b.groundSpeed + 0.5f && hs > 0.1f) {
+            const float k = b.groundSpeed / hs;
+            ENTITY::SET_ENTITY_VELOCITY(p, game::vec(v.x * k, v.y * k, v.z));
+            if (!b.told) util::log("run speed: in the air at %.1f m/s, held to the %.1f m/s you had on the ground", hs, b.groundSpeed);
+            b.told = true;
+        }
         return;
+    }
+    b.told = false;
+    b.groundSpeed = hs;  // not boosting: whatever you had (lowered below once a target is known)
     const float base = TASK::IS_PED_SPRINTING(p) ? 7.0f : TASK::IS_PED_RUNNING(p) ? 4.5f : TASK::IS_PED_WALKING(p) ? 1.6f : 0.f;
-    if (base <= 0.f) return;
-    const float hs = ENTITY::GET_ENTITY_SPEED(p);
+    if (mult <= 1.001f || base <= 0.f || hs < 0.5f * base) { boostIdle(b); return; }  // standing, stopping, or blocked
     const float target = base * mult;
-    if (hs < 0.8f || hs > target + 0.5f || hs > 12.f) return;
-    const float f = std::max(0.f, std::min(1.5f, 0.6f * (target - hs) + 0.3f));
-    ENTITY::APPLY_FORCE_TO_ENTITY(p, 1, game::vec(0.f, f, 0.f), game::vec(0, 0, 0), 0, TRUE, TRUE, TRUE, FALSE, TRUE);
+    // The frame you leave the ground can still read as "on the ground" and carry a push; keeping the target here, not
+    // that frame's speed, means the push it got is taken back too.
+    b.groundSpeed = std::min(hs, target);
+    const float ff = (target - base) / kPerUnit;
+    b.integ = std::max(-ff, std::min(kMaxForce, b.integ + kIntegral * (target - hs) * dt / kPerUnit));
+    b.ramp = std::min(1.f, b.ramp + dt / kRampTime);
+    // Faster than asked (downhill) lowers the integral term, down to no push at all. No hard cut-off: switching the push off
+    // and on whenever you pass the target makes it flip between full and none every frame.
+    const float force = std::max(0.f, std::min(kMaxForce, (ff + b.integ) * b.ramp));
+    if (force <= 0.f) return;
+    // The push goes the way you're moving, in your own frame (x right, y forward): the force call measured above is relative.
+    const Vector3 fw = ENTITY::GET_ENTITY_FORWARD_VECTOR(p);
+    const float lx = (v.x * fw.y - v.y * fw.x) / hs, ly = (v.x * fw.x + v.y * fw.y) / hs;
+    ENTITY::APPLY_FORCE_TO_ENTITY(p, 1, game::vec(lx * force, ly * force, 0.f), game::vec(0, 0, 0), 0, TRUE, TRUE, TRUE, FALSE, TRUE);
+    b.sincePush = 0.f;
 }
 
 // The story wallet is inventory item 7C407083 in slot F8248DC6 of your story character; the record's quantity (+0x30) is the
@@ -299,16 +354,13 @@ int buildMenu() {
     auto changed = [](bool State::*flag) {
         return [flag] { State b = S; b.*flag = !(S.*flag); applyOffs(b); };
     };
+    // Rows run in the order a player reaches for them: survival, wanted level, money, then movement, stealth and the rest.
+    // Cash & Bank is a page of its own: ten rows used in bursts, not every minute.
+    const int cashM = ui::create("Cash & Bank");
     ui::get(id)
         .toggle("God Mode", &S.god, "Invincible and immune to damage. Re-applied every half second, because the game's scripts reset it.",
                 changed(&State::god))
-        .toggle("Invisible", &S.invisible, "Hides your character.", changed(&State::invisible))
-        .toggle("Freeze Player", &S.freeze, "Locks your character in place.", changed(&State::freeze));
-    noclip::toggleRow(ui::get(id));
-    firstperson::rows(ui::get(id));
-    ui::get(id)
-        .toggle("Police Ignore You", &S.policeIgnore, "Police won't react to you.", changed(&State::policeIgnore))
-        .toggle("Everyone Ignores You", &S.everyoneIgnore, "No ped reacts to you.", changed(&State::everyoneIgnore))
+        .action("Heal & Restore Vitals", "Full health and all six vitals.", [] { heal(); util::notify("Healed"); })
         .toggle("Never Wanted", &S.neverWanted, "Keeps your wanted level at zero and the cap at 0 stars.", changed(&State::neverWanted))
         .action("Clear Wanted Level", "Clears your current wanted level.", [] {
             PLAYER::CLEAR_PLAYER_WANTED_LEVEL(game::me());
@@ -319,6 +371,27 @@ int buildMenu() {
             setWanted(S.wanted);
             util::notify("Wanted level %d", PLAYER::GET_PLAYER_WANTED_LEVEL(game::me()));
         })
+        .link("Cash & Bank", cashM, "Your wallet and your BuckMe bank balance: see them, add to them, set the wallet.");
+    noclip::toggleRow(ui::get(id));
+    ui::get(id)
+        .toggle("Unlimited Stamina", &S.stamina, "Sprint forever.")
+        .toggle("No Ragdoll", &S.noRagdoll, "You don't fall over when hit, explosions included.", changed(&State::noRagdoll))
+        .real("Run Speed", &S.runSpeed, 1.0f, 5.0f, 0.25f, "%.2fx", "How fast you walk, run and sprint on foot, up to 5x (2x is a fast sprint, 5x keeps up with traffic). You're pushed along the way you're moving while you're on the ground; a jump keeps your speed but never adds to it.",
+              [] { if (std::fabs(S.runSpeed - 1.f) <= 0.001f) PED::SET_PED_MOVE_RATE_OVERRIDE(game::me(), 1.0f); })
+        .toggle("Invisible", &S.invisible, "Hides your character.", changed(&State::invisible))
+        .toggle("Police Ignore You", &S.policeIgnore, "Police won't react to you.", changed(&State::policeIgnore))
+        .toggle("Everyone Ignores You", &S.everyoneIgnore, "No ped reacts to you.", changed(&State::everyoneIgnore))
+        .toggle("Freeze Player", &S.freeze, "Locks your character in place.", changed(&State::freeze));
+    firstperson::rows(ui::get(id));
+    ui::get(id)
+        .action("Bring Other Protagonist", "Moves the other story character in front of you.", [] {
+            Ped o = PLAYER::VI_GET_SECONDARY_PLAYER_PED();
+            if (!game::exists(o)) return util::notify("The other character is not available");
+            game::teleport(o, game::offset(game::me(), 0, 2.5f, 0));
+            util::notify("Brought the other character");
+        });
+    // ---- Cash & Bank page ----
+    ui::get(cashM)
         .info("Cash", "Your story character's wallet as the game's inventory reports it, refreshed twice a second. Add Cash and Set Cash "
               "below change it. n/a while it can't be read.", cashText).exp()
         .list("Cash Amount", &g_cashIdx, cashLabels(), "The amount Add Cash adds, or Set Cash sets your wallet to. GTA VI caps pocket cash at $20,000 per character: above that, shops reject your purchases.").exp();
@@ -329,43 +402,33 @@ int buildMenu() {
                            "purchase or when you open a shop. The wallet holds at most $20,000 (the game's own limit; shops take cash for purchases up to $1,000 "
                            "and charge bigger ones to your BuckMe account). Needs at least $1 in your wallet first (the game removes an empty cash item). "
                            "Works through the game's inventory code on game build 1.0.2.1 only.";
-        ui::get(id)
+        ui::get(cashM)
             .action("Add Cash", ok ? std::string("Adds the Cash Amount to your wallet.") + tail : "Not available: " + why + ".", [] { cashChange(false); });
-        if (ok) ui::get(id).exp(); else ui::get(id).na();
-        ui::get(id)
+        if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
+        ui::get(cashM)
             .action("Set Cash", ok ? std::string("Sets your wallet to exactly the Cash Amount.") + tail : "Not available: " + why + ".", [] { cashChange(true); });
-        if (ok) ui::get(id).exp(); else ui::get(id).na();
+        if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
         const char* buckTail = " Your bank balance is BuckMe plus any savings account; Add raises BuckMe. The row above shows the new balance at once; the "
                                "game's bank screens catch up when you open them. At most $999,999,999. Works through the game's inventory code on game build 1.0.2.1 only.";
-        ui::get(id)
+        ui::get(cashM)
             .info("BuckMe", "Your bank balance as the game counts it (BuckMe plus any savings account), refreshed once a second. n/a while it can't be read.", buckText).exp()
             .list("BuckMe Amount", &g_buckIdx, buckLabels(), "The amount Add BuckMe adds to your BuckMe balance.").exp()
             .action("Add BuckMe", ok ? std::string("Adds the BuckMe Amount to your BuckMe balance.") + buckTail : "Not available: " + why + ".", [] { buckChange(false); });
-        if (ok) ui::get(id).exp(); else ui::get(id).na();
-        ui::get(id)
+        if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
+        ui::get(cashM)
             .action("Set BuckMe", "Not available yet: setting the BuckMe balance doesn't work reliably, so it's switched off. Use Add BuckMe.", [] {})
             .na();
     }
-    ui::get(id)
-        .action("Heal & Restore Vitals", "Full health and all six vitals.", [] { heal(); util::notify("Healed"); })
-        .real("Run Speed", &S.runSpeed, 1.0f, 1.5f, 0.05f, "%.2fx", "Faster walking, running and sprinting on foot. GTA VI drives on-foot speed from animation and ignores move rates above 1.15, so the gain tops out around +15-20%.",
-              [] { if (std::fabs(S.runSpeed - 1.f) <= 0.001f) PED::SET_PED_MOVE_RATE_OVERRIDE(game::me(), 1.0f); })
-        .toggle("No Ragdoll", &S.noRagdoll, "You don't fall over when hit, explosions included.", changed(&State::noRagdoll))
-        .toggle("Unlimited Stamina", &S.stamina, "Sprint forever.")
-        .action("Bring Other Protagonist", "Moves the other story character in front of you.", [] {
-            Ped o = PLAYER::VI_GET_SECONDARY_PLAYER_PED();
-            if (!game::exists(o)) return util::notify("The other character is not available");
-            game::teleport(o, game::offset(game::me(), 0, 2.5f, 0));
-            util::notify("Brought the other character");
-        });
     return id;
 }
 
 void tick(double now) {
     Ped p = game::me();
     if (!p.valid()) return;
-    S.runSpeed = std::max(1.0f, std::min(1.5f, S.runSpeed));  // older settings allowed up to 3.0
-    if (std::fabs(S.runSpeed - 1.f) > 0.001f) runBoost(p, S.runSpeed);
+    S.runSpeed = std::max(1.0f, std::min(5.0f, S.runSpeed));
+    const float dt = g_lastTick > 0 ? float(now - g_lastTick) : 0.f;
+    g_lastTick = now;
+    if (std::fabs(S.runSpeed - 1.f) > 0.001f) runBoost(p, S.runSpeed, dt);
     if (S.neverWanted) {
         PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
         PLAYER::_SET_DISABLE_PLAYER_WANTED_LEVEL(p, TRUE);

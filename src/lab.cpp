@@ -653,8 +653,8 @@ void run(const std::vector<std::string>& lines) {
             std::string desc;
             for (int i = 2; !arg(i).empty(); ++i) {
                 const std::string a = arg(i);
-                if (a == "me" || a == "veh") {  // veh: the vehicle you're in (two cells, like me)
-                    Entity p = a == "me" ? Entity(game::me()) : Entity(game::vehicle());
+                if (a == "me" || a == "veh" || a == "$veh") {  // veh: the vehicle you're in, $veh: the last vcreate (two cells, like me)
+                    Entity p = a == "me" ? Entity(game::me()) : a == "$veh" ? Entity(g_lastVeh) : Entity(game::vehicle());
                     nativePush64(p.a);
                     nativePush64(p.b);
                 } else if (a == "$r") {  // the previous native's first result cell
@@ -1069,7 +1069,7 @@ void run(const std::vector<std::string>& lines) {
                 const double tnow = util::now();
                 const float dts = float(std::min(0.1, std::max(0.0, tnow - prevT)));
                 if (mode == "moverate") PED::SET_PED_MOVE_RATE_OVERRIDE(e, val);
-                else if (mode == "speed") player::runBoost(e, val);
+                else if (mode == "speed") player::runBoost(e, val, dts);
                 else if (mode == "force" && !ENTITY::IS_ENTITY_IN_AIR(e) && ENTITY::GET_ENTITY_SPEED(e) < 12.f)
                     ENTITY::APPLY_FORCE_TO_ENTITY(e, arg(5).empty() ? 4 : int(parseU64(arg(5))), game::vec(0, val, 0), game::vec(0, 0, 0), 0, TRUE, TRUE, TRUE, FALSE, TRUE);
                 else if (mode == "nudge") {
@@ -1142,10 +1142,10 @@ void run(const std::vector<std::string>& lines) {
             bookmarks::rememberSpot();
             game::teleport(e, game::vec(float(atof(arg(1).c_str())), float(atof(arg(2).c_str())), float(atof(arg(3).c_str()))));
             if (!arg(4).empty()) ENTITY::SET_ENTITY_HEADING(e, float(atof(arg(4).c_str())));  // radians
-        } else if (cmd == "vpresets" || cmd == "vpreset" || cmd == "vitems") {
+        } else if (cmd == "vpresets" || cmd == "vpreset" || cmd == "vitems" || cmd == "vkeep") {
             // vpresets [T]: the presets of the car's kit; vpreset HASH [T]: apply one; vitems [T]: its kit and parts.
             // T: myveh (default when driving) or $veh (the last vcreate)
-            const bool one = cmd == "vpreset";
+            const bool one = cmd == "vpreset" || cmd == "vkeep";
             Entity t = entityArg(arg(one ? 2 : 1).empty() ? std::string(game::vehicle().valid() ? "myveh" : "$veh") : arg(one ? 2 : 1));
             if (!game::exists(t)) { util::log("lab: %s: no vehicle (sit in one, or vcreate first)", cmd.c_str()); continue; }
             std::string list;
@@ -1155,6 +1155,9 @@ void run(const std::vector<std::string>& lines) {
             } else if (!one) {
                 for (uint32_t h : vpresets::possible(t)) list += util::fmt(" %08X", h);
                 util::log("lab: vpresets %016llX kit %08X:%s", (unsigned long long)game::modelOf(t), vpresets::kitOf(t), list.empty() ? " (none)" : list.c_str());
+            } else if (cmd == "vkeep") {  // vkeep HASH [T]: the preset, keeping the parts it would take off (the body)
+                const uint32_t h = uint32_t(parseU64(arg(1)));
+                util::log("lab: vkeep %08X -> %s, kit now %08X", h, vpresets::applyKeepingBody(t, h) ? "applied" : "nothing to apply", vpresets::kitOf(t));
             } else {
                 const uint32_t h = uint32_t(parseU64(arg(1)));
                 util::log("lab: vpreset %08X -> %s, kit now %08X", h, vpresets::apply(t, h) ? "applied" : "nothing to apply", vpresets::kitOf(t));

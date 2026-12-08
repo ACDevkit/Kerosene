@@ -49,6 +49,8 @@ INSTALL BY HAND (1 minute)
    first-person view), F9 and F10 itself (GIMZZY's build also F2), so Kerosene doesn't take those.
    The keyboard works too in GIMZZY's build with keyboard = on.
 
+   Chinese: Menu Settings > Language > 简体中文, then restart the game (English is the default).
+
 
 HOW IT LOADS
 ------------
@@ -75,9 +77,8 @@ PlayStation pads work: Kerosene reads every controller larp reads (also in GIMZZ
 PlayStation pads only with SDL3.dll in its bin folder (it isn't in larp's package); without it, start DS4Windows or
 Steam Input first.
 
-FULL SCREEN: if the menu doesn't show in full screen, use borderless / windowed full screen (Alt+Enter) instead of
-exclusive full screen, and leave Windows' full-screen optimizations on for larp.exe. ViceHook.log then says why if
-it still doesn't show ("menu open but ViceHook's overlay isn't showing").
+FULL SCREEN: the menu shows in larp's full screen since 0.10.0, with the ViceHook.dll from this zip (the older one
+could keep it hidden). If it still doesn't show, send mods\ViceHook.log: its "overlay:" lines say why.
 The controller opens the menu in full screen too (RB + d-pad left): Kerosene reads it itself as well as through
 ViceHook (0.9.2).
 
@@ -93,6 +94,21 @@ UNINSTALL
 ---------
 
 Delete bin\xinput1_4.dll and the mods folder from larp's folder. larp is then as before.
+
+
+ADDONS
+------
+
+Addons add their own pages to Kerosene's menu, under Addons on the main menu.
+
+- To install one, copy its .asi file into the mods folder in larp's folder, next to Kerosene.asi and ViceHook.dll.
+  Then start the game (or press Insert in game to reload plugins) and open Addons.
+- Addons > Addon Settings switches each addon on or off, shows if one has crashed, and has its
+  limits. An addon that crashes three times in 30 seconds is switched off until you switch it on.
+- To remove one, delete its .asi. Its saved settings are in Kerosene\addons\<its id>.
+- install.bat leaves your addons alone when you update Kerosene.
+- Only install addons you trust: an addon runs inside the game like any other mod.
+- Using and making addons: https://kerosene.gg/addons/
 
 
 IF THE MENU DOESN'T OPEN

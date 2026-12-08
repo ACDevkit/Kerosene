@@ -338,14 +338,7 @@ std::string applySetup(const Vehicle& v, uint64_t key, const std::string& text, 
         preset = s.presets[size_t(turn % int(s.presets.size()))];
         ++turn;
     }
-    if (preset) {
-        vpresets::apply(v, preset);
-        rememberPreset(v, preset);
-        // The kit switch swaps body parts in over the next frames; one tester's Police Stockade came out as
-        // wheels and lights only. Make sure the car is drawn once its new parts are in.
-        for (int i = 0; i < 10 && game::exists(v); ++i) WAIT(0);
-        if (game::exists(v)) ENTITY::SET_ENTITY_VISIBLE(v, TRUE);
-    }
+    if (preset && vpresets::applyKeepingBody(v, preset)) rememberPreset(v, preset);
     util::log("spawn \"%s\": preset 0x%08X, kit now 0x%08X, %zu parts", shown.c_str(), preset, vpresets::kitOf(v), vpresets::items(v).size());
     return shown;
 }
@@ -585,8 +578,10 @@ void cycleVersion(int dir) {
     for (size_t i = 0; i < list.size(); ++i) if (list[i] == cur) idx = int(i);
     const int n = int(list.size());
     idx = idx < 0 ? (dir > 0 ? 0 : n - 1) : (idx + dir + n) % n;
-    vpresets::apply(v, list[size_t(idx)]);
-    rememberPreset(v, list[size_t(idx)]);
+    const uint32_t p = list[size_t(idx)];
+    if (vpresets::bodyless(p)) jobs::post("Applying a preset", [v, p] { vpresets::applyKeepingBody(v, p); });  // waits frames
+    else vpresets::apply(v, p);
+    rememberPreset(v, p);
     if (vtrackers::enabled() && vtrackers::presetHasTracker(list[size_t(idx)])) vtrackers::watch(v, true, name);  // keep the look, lose the tracker
     g_versionText = util::fmt("%d of %d", idx + 1, n);
     util::log("presets: %s preset 0x%08X (%d of %d)", name.c_str(), list[size_t(idx)], idx + 1, n);
