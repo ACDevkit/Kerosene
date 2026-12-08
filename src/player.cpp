@@ -314,6 +314,16 @@ void reset() {
 
 int buildMenu() {
     int id = ui::create("Player", "player");
+    persist::bind("player_god", S.god);
+    persist::bind("player_invisible", S.invisible);
+    persist::bind("player_police_ignore", S.policeIgnore);
+    persist::bind("player_everyone_ignore", S.everyoneIgnore);
+    persist::bind("player_never_wanted", S.neverWanted);
+    persist::bind("player_no_ragdoll", S.noRagdoll);
+    persist::bind("player_stamina", S.stamina);
+    persist::bind("player_run_speed", S.runSpeed, 1.0f, 1.5f);
+    persist::bind("player_cash_amount", g_cashIdx, 0, int(sizeof kCashSteps / sizeof *kCashSteps) - 1);
+    persist::bind("player_buckme_amount", g_buckIdx, 0, int(sizeof kBuckSteps / sizeof *kBuckSteps) - 1);
     // Each toggle remembers the state before the change so applyOffs() can undo exactly that.
     auto changed = [](bool State::*flag) {
         return [flag] { State b = S; b.*flag = !(S.*flag); applyOffs(b); };

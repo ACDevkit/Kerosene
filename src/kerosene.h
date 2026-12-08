@@ -290,6 +290,13 @@ namespace bodyguards {
 inline bool isBodyguard(const Entity& e) { return isBodyguard(toHandle(e)); }
 }  // namespace bodyguards
 namespace settingsm { int buildMenu(); void load(); void save(); }
+// Remembered options (persist.cpp): bind() reads the saved value now and saves the variable whenever it changes.
+namespace persist {
+void bind(const char* key, bool& v);
+void bind(const char* key, int& v, int lo, int hi);
+void bind(const char* key, float& v, float lo, float hi);
+void tick(double now);
+}
 namespace selftest  { void tick(double now); }
 namespace lab       { void tick(double now); }
 namespace anims     { int buildMenu(); }  // scenario animations (animations.cpp)

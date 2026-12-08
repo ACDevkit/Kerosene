@@ -7,7 +7,7 @@
 // fixed thread) and its armour vest request (an async outfit task from another thread): the vest goes on through
 // Kerosene's wardrobe instead.
 //
-// Every option is session-only (not saved) and re-applied the way worldsmith does: each frame, or twice a second.
+// Options are remembered across restarts (persist.cpp) and re-applied the way worldsmith does: each frame, or twice a second.
 #include "kerosene.h"
 
 #include <cmath>
@@ -55,6 +55,7 @@ void setTier(const Ped& p, int n) {
 const char* const kStates[4] = {"Running on Empty", "Not So Hot", "Crazy in Love", "Hot Together"};
 constexpr uint32_t kStateKeys[4] = {0x2948DE57u, 0x8D39A637u, 0x7B63028Au, 0xF1ACEF1Cu};
 int g_bondIdx = 0;          // 0: the game decides; 1-4: held at kStates[idx - 1]
+int g_bondWas = 0;          // the hold pickBond() last applied (0: none yet, e.g. a hold remembered from last time)
 bool g_haveOrig = false;
 float g_orig = 0;
 int64_t stat(uint32_t key) { return int32_t(uint32_t(call(0x3BD829C2732F126Aull, uint64_t(key)))); }
@@ -82,7 +83,7 @@ void releaseBond() {  // put the story's bounds back and let the value pick the 
     run(0x3F29BC097139E9E0ull, u(s));
 }
 void pickBond() {
-    static int was = 0;
+    int& was = g_bondWas;
     const int k = g_bondIdx;
     if (k != 0 && was == 0) { g_orig = bondValue(); g_haveOrig = true; }
     if (k == 0) {
@@ -159,6 +160,7 @@ void tick(double) {
     }
     if (g_autoSkip) failTick(p);
     if (slow && g_crimeLock && tierOf(p) != g_crimeIdx) setTier(p, g_crimeIdx);
+    if (slow && g_bondIdx > 0 && g_bondWas == 0) pickBond();  // a hold remembered from last time: keep the original to give back
     if (slow && g_bondIdx > 0 && bondState() != g_bondIdx - 1) forceBond(g_bondIdx - 1);
 
     if (g_vestUntil > 0 && now >= g_vestNext) {  // waiting for the vest to go on, then fill it
@@ -185,6 +187,16 @@ void tick(double) {
 
 int buildMenu() {
     const int id = ui::create("WorldSmith Extras", "extras");
+    persist::bind("extras_criminal_status", g_crimeIdx, 0, 6);
+    persist::bind("extras_lock_criminal", g_crimeLock);
+    persist::bind("extras_relationship", g_bondIdx, 0, 4);
+    persist::bind("extras_auto_skip", g_autoSkip);
+    persist::bind("extras_focus", g_focus);
+    persist::bind("extras_regen", g_regen);
+    persist::bind("extras_weapons_anywhere", g_armed);
+    persist::bind("extras_infinite_fuel", g_fuel);
+    persist::bind("extras_nitrous", g_nitrous);
+    persist::bind("extras_always_clean", g_clean);
     const char* credit = " Method from worldsmith by worldsmithh.";
     std::vector<std::string> tiers = {"None"};
     for (int i = 1; i <= 6; ++i) tiers.push_back(util::fmt("%d star%s", i, i == 1 ? "" : "s"));

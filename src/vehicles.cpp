@@ -600,6 +600,11 @@ float baseHeight(const Entity& v) { return footprint(game::modelOf(v)).bottom; }
 
 int buildSpawner() {
     int id = ui::create("Vehicle Spawner", "vehicle_spawner");
+    persist::bind("veh_spawn_inside", g_spawnInside);
+    persist::bind("veh_despawn_previous", g_despawnPrev);
+    persist::bind("veh_placement", g_place, 0, 1);
+    persist::bind("veh_no_trackers", vtrackers::enabled());
+    persist::bind("veh_spawn_limit", g_limit, 2, 50);
     g_catMenu = ui::create("Category", "vehicle_category");
     g_searchMenu = ui::create("Search Vehicles", "vehicle_search");
 
@@ -683,6 +688,10 @@ int buildSpawner() {
 
 int buildOptions() {
     int id = ui::create("Vehicle Options", "vehicle_options");
+    persist::bind("veh_auto_repair", g_autoRepair);
+    persist::bind("veh_indestructible", g_god);
+    persist::bind("veh_engine_power", g_power, 0, int(sizeof kPower / sizeof *kPower) - 1);
+    persist::bind("veh_top_speed", g_topSpeed, 0, 100);
     const int speedo = speedometer::buildMenu();
     std::vector<std::string> powers(std::begin(kPowerNames), std::end(kPowerNames));
     ui::get(id)

@@ -728,6 +728,13 @@ std::string inventory(const Ped& p) {
 
 int buildMenu() {
     int id = ui::create("Weapons", "weapons");
+    persist::bind("weap_inf_ammo", g_infAmmo);
+    persist::bind("weap_no_reload", g_noReload);
+    persist::bind("weap_one_hit", g_oneHit);
+    persist::bind("weap_impact", g_impact, 0, int(kImpactNames.size()) - 1);
+    persist::bind("weap_explosion_type", g_explosionType, 0, 80);
+    persist::bind("weap_explosion_size", g_explosionSize, 0.1f, 10.f);
+    persist::bind("weap_explosion_sound", g_explosionSound);
     buildLoadoutMenus();
     int giveM = ui::create("Give Weapons", "give_weapons");
     g_catMenu = ui::create("Category", "weapon_category");
