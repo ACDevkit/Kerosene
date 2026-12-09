@@ -39,6 +39,11 @@ Criminal record natives (MIT) - oakboat/gta6master (src/player_progress.cpp)
   0x708516B9C4A33070 with its actions 0xA03E7082, 0x5BF31C91 and 0x6D9937B9. The profile names for its values were matched
   in game. Kerosene's code (src/criminal.cpp) is its own. https://github.com/oakboat/gta6master
 
+Irredeemable condition - worldsmith by worldsmithh (core/src/character.rs, GPL-3.0-or-later)
+  Player > Criminal Profile's Irredeemable comes from worldsmith's finding that the criminal record's condition
+  (0x8E7E5529D775CC9F, set with 0xB99BA0E3611EFFBB) is Irredeemable at 3. Only that fact is used; no worldsmith code is.
+  Checked in game before use. https://github.com/worldsmithh/WorldSmithTrainerVI
+
 Character Looks method (GPL-3.0-or-later) - Sweet-Victory/protagonist-swap-mod (alpha 2.0, source/src/wears.rs)
   Character Looks (pull request #26, by dschmidt10) follows its finding of which game routines put a ped into one of
   its model's looks, and in which order, for game build 1.0.2.1: the default look (RVA 0x5B56080), the outfit record

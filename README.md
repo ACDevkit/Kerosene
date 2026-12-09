@@ -76,7 +76,7 @@ ViceHook loaded twice) made every action happen twice before 0.9.1: two cars per
   Every vehicle goes to a clear spot (never into another car), one at a time with Despawn Previous, or parked side by
   side up to a limit without it. Spawned vehicles come without a tracker (No Trackers, on by default), and Vehicle
   Options > Remove Tracker takes it off any car you're in
-- **Player and weapons:** god mode, No Ragdoll (explosions included), Run Speed up to 5x, invisibility, wanted level, criminal profile (Professional to Psycho, with a lock), Noclip, First Person (even in vehicles), cash and bank, every weapon by name, infinite ammo, explosive / incendiary rounds, one-hit kills, **Loadouts**
+- **Player and weapons:** god mode, No Ragdoll (explosions included), Run Speed up to 5x, invisibility, wanted level, criminal profile (Professional to Psycho, and Irredeemable, with a lock), Noclip, First Person (even in vehicles), cash and bank, every weapon by name, infinite ammo, explosive / incendiary rounds, one-hit kills, **Loadouts**
 - **Bodyguards:** armed guards that follow you, ride with you and stay and fight, and never turn on you (police outfits can't be guards in this game)
 - **Wardrobe:** the game's whole 6,311-piece clothing catalog by name, for anyone: Jason and Lucia from their wardrobe,
   and since 0.10.0 any other ped (NPCs, peds you spawn, a model you became) on its live look. Put any piece on, owned or

@@ -53,3 +53,15 @@ ViceTrace.log): 1211995997 (0x483D975D, most frequent, probably a kill), -978583
 -956391111. Sent 0x483D975D 120 times for Jason with no victim (vector 0, 0): level stayed **2**, state **0**, nothing
 in game. Irredeemable isn't reached that way: either it needs the victim entity, or it's another trigger altogether.
 Next: name the action hashes, try one with a real victim entity, look for what sets the state native.
+
+## Irredeemable found (2026-12-10, larp, throwaway slot)
+Lead from PR #34 (ACDevkit/Kerosene, worldsmith by worldsmithh, GPL-3.0, core/src/character.rs): the profile has a
+**value** (float, read 0xDBC5FD94E329B1B7, set 0x4FA3A918D3A62600) whose band gives the level (0x6FD083FFCF8D1155:
+2/4/5/7), and a separate **condition** (read 0x8E7E5529D775CC9F, set 0xB99BA0E3611EFFBB (character, cond)):
+0 normal, 1-2 "Psycho (cracked)", **3 Irredeemable**, which overrides the level shown.
+- Before: Jason level 7, cond 0, value 0.0; Lucia level 5, cond 0, value -25.0.
+- `call 0xB99BA0E3611EFFBB 0x257E5BAC 3` -> cond reads 3, level still 7; **the check-in icon showed Irredeemable**.
+- `call 0xB99BA0E3611EFFBB 0x257E5BAC 0` -> cond 0, level 7; **icon back to Professional**. Both ways work at once.
+- So steps and kill-event spam could never reach it: it isn't a step, it's the condition. Our code's "state 3 reset" was
+  clearing Irredeemable all along.
+- Save / reload after the round trip: Jason still Professional. Not tested yet: what cond 1 / 2 look like; Lucia.
