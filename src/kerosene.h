@@ -365,6 +365,7 @@ bool& enabled();          // Menu Settings > Remember Options
 void setEnabled(bool on);
 void load();
 void changed();           // a row changed (ui.cpp's change hook)
+void pageBuilt(int id);   // a dynamic page built its rows (ui.cpp): the first build gives their defaults
 void forget();            // Menu Settings > Forget Remembered Options
 void tick(double now);
 }  // namespace remember

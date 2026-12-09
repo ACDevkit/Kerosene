@@ -415,6 +415,7 @@ static void runRebuild(int id) {
     if (m.rebuild) {
         m.items.clear();
         m.rebuild(m);
+        remember::pageBuilt(id);
     }
 }
 void rebuildMenu(int id) { if (id >= 0 && id < menuCount()) runRebuild(id); }

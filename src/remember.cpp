@@ -1,7 +1,8 @@
 // Kerosene - Remember Options: every switch, number and list of the menu keeps its value between game sessions.
 //
 // Menu Settings > Remember Options (off by default). While it's on, any row the player changes is written to settings.ini
-// as remember.<page>.<row>=<value> (at most every 2 s); settings.cpp keeps keys it doesn't own, so both live in one file.
+// as remember.<page>.<row>=<value> (at most every 2 s), only when it differs from the row's default (recorded when
+// Kerosene first builds the row); settings.cpp keeps keys it doesn't own, so both live in one file.
 // At the next start, once the player has been in control for 5 s, every remembered row is set back and its own change
 // code runs, exactly as if the player had changed it in the menu: God Mode, Infinite Ammo, the ESP, a lock... come back
 // on. It works for any page, today's and future ones, with no code of their own: a row is named by its page's title and
@@ -20,7 +21,9 @@ constexpr double kSettle = 5.0, kFlushEvery = 2.0;
 bool g_enabled = false;
 bool g_loaded = false, g_restored = false, g_dirty = false;
 double g_inControlSince = -1, g_nextFlush = 0;
-std::map<std::string, std::string> g_values;  // key (without the prefix) -> value, as in settings.ini
+std::map<std::string, std::string> g_values;    // key (without the prefix) -> value, as in settings.ini
+std::map<std::string, std::string> g_defaults;  // key -> the row's value when Kerosene first built it (its default)
+bool g_snapped = false;
 
 std::wstring path() { return util::dataDir() + L"settings.ini"; }
 
@@ -76,12 +79,25 @@ bool applyValue(ui::Item& it, const std::string& v) {
     }
 }
 
+// Records the default of every row of the page not seen yet: called before anything can be restored or changed on it.
+void noteDefaults(const ui::Menu& m) {
+    if (!m.remember) return;
+    for (const ui::Item& it : m.items)
+        if (saveable(m, it)) g_defaults.emplace(keyOf(m, it), valueOf(it));
+}
+
 void flush() {
-    // The rows built so far give the current values; remembered rows of pages not built yet are kept as they were.
+    // Only rows that differ from their default are stored: an untouched row follows the defaults of future versions, and
+    // a row set back to its default leaves the file. Rows of pages not built this session are kept as they were.
     for (int id = 0; id < ui::menuCount(); ++id) {
         const ui::Menu& m = ui::get(id);
-        for (const ui::Item& it : m.items)
-            if (saveable(m, it)) g_values[keyOf(m, it)] = valueOf(it);
+        for (const ui::Item& it : m.items) {
+            if (!saveable(m, it)) continue;
+            const std::string k = keyOf(m, it), v = valueOf(it);
+            auto d = g_defaults.find(k);
+            if (d != g_defaults.end() && d->second == v) g_values.erase(k);
+            else g_values[k] = v;
+        }
     }
     util::Ini ini;
     ini.load(path());
@@ -133,6 +149,10 @@ void load() {
 
 void changed() { g_dirty = true; }
 
+void pageBuilt(int id) {
+    if (id >= 0 && id < ui::menuCount()) noteDefaults(ui::get(id));
+}
+
 void setEnabled(bool on) {
     g_enabled = on;
     if (on) g_restored = true;  // switched on in this session: what's on now is what gets remembered from here
@@ -154,6 +174,10 @@ void forget() {
 }
 
 void tick(double now) {
+    if (!g_snapped) {  // first frame, menus built, nothing restored or changed yet: every static page's defaults
+        g_snapped = true;
+        for (int id = 0; id < ui::menuCount(); ++id) noteDefaults(ui::get(id));
+    }
     if (!g_loaded || !g_enabled) return;
     if (!g_restored) {
         // Wait until the player has been in control for a few seconds: many options need the player ped (or a vehicle).
@@ -163,7 +187,8 @@ void tick(double now) {
         if (now - g_inControlSince < kSettle) return;
         g_restored = true;
         restore();
-        g_dirty = false;  // what was just restored is already what's stored
+        g_dirty = true;  // one write: drops stored rows that only repeat their default
+        g_nextFlush = now + kFlushEvery;
         return;
     }
     if (g_dirty && now >= g_nextFlush) {

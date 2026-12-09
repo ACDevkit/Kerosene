@@ -14,9 +14,9 @@ Added
 - **Remember Options** (Menu Settings, `src/remember.cpp`; off by default). While it's on, every switch, number and list
   you set in the menu comes back at the next game start, a few seconds after you're in control, and runs its own change
   code as if you'd set it in the menu: God Mode, Infinite Ammo, the ESP, densities, locks... It's generic: any page,
-  today's and future ones, is covered with no code of its own. Values are kept in `settings.ini` as
-  `remember.<page>.<row>=<value>` (settings.cpp keeps keys it doesn't own), named by the page title and the row's English
-  label, so a language switch doesn't lose them; written at most every 2 s after a change. **Forget Remembered Options**
+  today's and future ones, is covered with no code of its own. Only options that differ from their default are kept
+  (so untouched ones follow future defaults), in `settings.ini` as `remember.<page>.<row>=<value>` (settings.cpp
+  keeps keys it doesn't own), named by the page title and the row's English label, so a language switch doesn't lose them; written at most every 2 s after a change. **Forget Remembered Options**
   clears them. Left out: Noclip, Detached Freecam, Ghost Observer, Freeze Player, the game speed and the clock (odd to
   wake up in), and the pages that save their own values (Menu Settings, Addons and addon pages, Body Shape). For code:
   `Menu::noSave()` opts a row out, `Menu::remember = false` a page; `ui::menuCount()` / `ui::rebuildMenu()` let dynamic
