@@ -139,13 +139,21 @@ namespace {
 // Player > Cash: "$12,345", refreshed at most twice a second while the row is on screen.
 std::string cashText() {
     static double s_next = 0;
+    static Ped s_who;
     static std::string s_text;
     const double t = util::now();
-    if (t < s_next) return s_text;
+    const Ped who = game::me();
+    if (t < s_next && who == s_who) return s_text;  // at once after a character change
     s_next = t + 0.5;
+    s_who = who;
     uint64_t g[2] = {};
     uint32_t q = 0;
-    if (!walletRecord(g, &q)) return s_text = "n/a";
+    int64_t own = 0;
+    // 0.10.1: the cash of the character you control, from its own inventory ($0 when it has none yet)
+    const wallet::Result r = wallet::creditSupported() ? wallet::cashOf(who, &own) : wallet::Result::Unsupported;
+    if (r == wallet::Result::Ok) q = uint32_t(own);
+    else if (r == wallet::Result::NoOwnWallet) return s_text = "no wallet";
+    else if (!walletRecord(g, &q)) return s_text = "n/a";
     std::string digits = std::to_string(q), out;
     for (size_t i = 0; i < digits.size(); ++i) {
         if (i && (digits.size() - i) % 3 == 0) out += ',';
@@ -199,6 +207,26 @@ void buckChange(bool absolute) {
     }
     else if (r == wallet::Result::AtLimit) util::notify("BuckMe is already at %s", money(wallet::kBuckMeCap).c_str());
     else util::notify("BuckMe not changed: %s", wallet::text(r));
+}
+// Add Cash (0.10.1): the game pays the character you control (a job: it waits for the game to book it). It works from $0,
+// and for an NPC or model you play as that has a wallet of its own. Where that can't run, the wallet's own change.
+void cashChange(bool absolute);
+void addCash() {
+    const int64_t amount = kCashSteps[std::max(0, std::min(g_cashIdx, int(sizeof kCashSteps / sizeof *kCashSteps) - 1))];
+    if (!wallet::creditSupported()) return cashChange(false);
+    const Ped who = game::me();
+    jobs::post("Adding cash", [who, amount] {
+        int64_t before = 0, after = 0;
+        const wallet::Result r = wallet::credit(who, amount, &before, &after);
+        if (r == wallet::Result::Ok) {
+            util::notify("Cash %s -> %s. The game shows it after your next purchase or shop visit", money(before).c_str(), money(after).c_str());
+            if (after < before + amount) util::notify("The wallet holds at most %s; bigger purchases come out of your BuckMe account", money(wallet::kWalletCap).c_str());
+        } else if (r == wallet::Result::AtLimit) {
+            util::notify("The wallet is already at %s, the most it holds", money(wallet::kWalletCap).c_str());
+        } else {
+            util::notify("Cash not changed: %s", wallet::text(r));
+        }
+    });
 }
 void cashChange(bool absolute) {
     const int64_t amount = kCashSteps[std::max(0, std::min(g_cashIdx, int(sizeof kCashSteps / sizeof *kCashSteps) - 1))];
@@ -441,21 +469,26 @@ int buildMenu() {
         });
     // ---- Cash & Bank page ----
     ui::get(cashM)
-        .info("Cash", "Your story character's wallet as the game's inventory reports it, refreshed twice a second. Add Cash and Set Cash "
-              "below change it. n/a while it can't be read.", cashText).exp()
+        .info("Cash", "The cash of the character you control, as the game's inventory reports it, refreshed twice a second ($0 when "
+              "the wallet is empty, no wallet for an NPC without one of its own). Add Cash and Set Cash below change it.", cashText).exp()
         .list("Cash Amount", &g_cashIdx, cashLabels(), "The amount Add Cash adds, or Set Cash sets your wallet to. GTA VI caps pocket cash at $20,000 per character: above that, shops reject your purchases.").exp();
     {
         std::string why;
         const bool ok = wallet::supported(&why);
         const char* tail = " The Cash row above shows the new amount at once, but the game's own cash display only catches up after your next "
                            "purchase or when you open a shop. The wallet holds at most $20,000 (the game's own limit; shops take cash for purchases up to $1,000 "
-                           "and charge bigger ones to your BuckMe account). Needs at least $1 in your wallet first (the game removes an empty cash item). "
-                           "Works through the game's inventory code on game build 1.0.2.1 only.";
+                           "and charge bigger ones to your BuckMe account). Works through the game's inventory code on game build 1.0.2.1 only.";
+        const bool pays = ok && wallet::creditSupported();
         ui::get(cashM)
-            .action("Add Cash", ok ? std::string("Adds the Cash Amount to your wallet.") + tail : "Not available: " + why + ".", [] { cashChange(false); });
+            .action("Add Cash", !ok ? "Not available: " + why + "."
+                                    : pays ? std::string("Pays the Cash Amount to the character you control, the way the game pays you: it works from $0, "
+                                                         "and for an NPC or model you play as that has a wallet of its own.") + tail
+                                           : std::string("Adds the Cash Amount to your wallet (it needs at least $1 in it first).") + tail,
+                    [] { addCash(); });
         if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
         ui::get(cashM)
-            .action("Set Cash", ok ? std::string("Sets your wallet to exactly the Cash Amount.") + tail : "Not available: " + why + ".", [] { cashChange(true); });
+            .action("Set Cash", ok ? std::string("Sets your story character's wallet to exactly the Cash Amount. An empty wallet ($0) has no cash item "
+                                                 "to set: use Add Cash first.") + tail : "Not available: " + why + ".", [] { cashChange(true); });
         if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
         const char* buckTail = " Your bank balance is BuckMe plus any savings account; Add raises BuckMe. The row above shows the new balance at once; the "
                                "game's bank screens catch up when you open them. At most $999,999,999. Works through the game's inventory code on game build 1.0.2.1 only.";

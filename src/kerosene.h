@@ -138,7 +138,7 @@ void reset();
 // Story-mode cash through the game's own inventory code (wallet.cpp). Build 1.0.2.1 only: every call is
 // signature-checked and guarded, and a fault switches it off for the session.
 namespace wallet {
-enum class Result { Ok, Unsupported, NoPlayer, NotReady, NoCashItem, Invalid, AtLimit, Faulted };
+enum class Result { Ok, Unsupported, NoPlayer, NotReady, NoCashItem, Invalid, AtLimit, Faulted, NoOwnWallet, Refused, Unconfirmed };
 enum class Bucket { Wallet, Bank, Stash };  // the game's three money containers; BuckMe is one of Bank / Stash (research\cash\NOTES.md)
 constexpr int64_t kBuckMeCap = 999999999;  // the most Kerosene puts in BuckMe (VISE's cap; the game's own account limits only apply to deposits)
 constexpr int64_t kWalletCap = 20000;       // pocket cash is capped by the game at $20,000 per character; above it, shops reject purchases
@@ -151,6 +151,11 @@ Result read(int64_t* cash);                                              // the 
 // Stash: the item's own quantity.
 Result add(int64_t amount, int64_t* before = nullptr, int64_t* after = nullptr, Bucket bucket = Bucket::Wallet);  // amount > 0
 Result set(int64_t value, int64_t* before = nullptr, int64_t* after = nullptr, Bucket bucket = Bucket::Wallet);   // value >= 1 (an emptied item may be removed)
+// The cash of the character you control, in its own inventory (0.10.1): the game pays it in, as when the story pays you, so it
+// works from $0 and for an NPC or model you're playing as that has a wallet of its own. Up to kWalletCap.
+bool creditSupported(std::string* why = nullptr);
+Result cashOf(const Ped& who, int64_t* cash);                                          // who: the ped you control
+Result credit(const Ped& who, int64_t amount, int64_t* before = nullptr, int64_t* after = nullptr);  // worker fiber (waits for the game)
 }  // namespace wallet
 // Vehicle mod parts read through the game's own code (vehmods.cpp): research for the lab command `vmod`.
 namespace vmods {
