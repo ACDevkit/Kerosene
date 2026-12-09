@@ -115,3 +115,15 @@ Same heat, same two police records (record = copy-0x30; offsets below from the c
   9/9 in another**: a count, not a constant; the first build required 6/6 and found nothing).
 - In game: Clear Identification -> 2 records, outfit and facial icons gone, red stars stayed; Clear Heat -> 2 records,
   heat level 3, the game's "Heat cleared" at once.
+
+## 2026-12-10 23:35-00:20: the heat editor (feature/heat-editor)
+- **Tier up / down:** writing the next tier in both records worked in memory (1..6 and back, "Heat cleared" at 0), but
+  the HUD's red stars didn't follow the raises: dropped from the menu.
+- **Head:** a heat set through Kerosene (Set Wanted Level 6, lock, then 0) had head `00000002 00000001` (2 / 1) and pair
+  2 / 2: the head's first dword is a count too. Validation now: head high dword 1, low 1..255.
+- **Weapon icon:** the record's +0x3C held GROUP_PISTOL (18D5FA97) with the pistol (362C337E) in hand; erased, then
+  +0x3C..+0x4B too (flags 01010001 and hashes 533D083B 738D85DD): the icon stayed while holding the gun. A live check.
+- **Vehicle icon:** in a car (model B2380F78), every record (4) held the model at **+0x70** and 01A1AE9A at +0x74; on
+  foot both are 0. More car-only fields at +0x68 and +0x80..+0xAF. +0x70..+0x77 erased -> **vehicle icon gone**;
+  written back -> back.
+- Clothing (+0x30..+0x3B) and appearance (+0x10..+0x2F) switched off and on: icons gone and back, each time.

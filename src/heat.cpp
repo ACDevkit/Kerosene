@@ -1,38 +1,44 @@
-// Kerosene - Heat: Clear Heat and Clear Identification (Player).
+// Kerosene - Heat (Player > Wanted Level > Heat): Clear Heat, Clear Identification, and the icon switches.
 //
 // After the stars are gone, GTA VI's police keep searching where the crime happened: the red "heat" stars under the
-// minimap, which step down (3, 2, 1) until the game says "Heat cleared", and the identification icons under them (the
-// outfit and the face accessories the police saw; the weapon icon is a live check: shown while you're armed in the area).
-// No native ends it: the natives the scripts use for crimes and incidents didn't touch it, and none of them is called when
-// the game clears it (traced in game; research/heat/NOTES.md). The heat lives in police records in the game's memory:
+// minimap, which step down (3, 2, 1) until the game says "Heat cleared", and the profiling icons under them: what the
+// police know about you (clothing, appearance, vehicle, weapon; CCTV, cloud CCTV and couple not seen yet). No native ends
+// it: the natives the scripts use for crimes and incidents didn't touch it, and none of them is called when the game
+// clears it (traced in game; research/heat/NOTES.md). The heat lives in police records in the game's memory:
 //
-//   record +0x00   0x0000000100000001
-//   record +0x10   what the police saw: hair / face, face accessories, outfit (item hashes, up to +0x3B; +0x3C is the
-//                  weapon group, left alone)
-//   record +0xC0   a count, twice (6 / 6, 9 / 9: the same small number in both halves)
+//   record +0x00   1, then a small count (1 / 1 in most heats, 2 / 1 in a heat set from 6 stars)
+//   record +0x10   appearance: hair, face, hat, glasses (item hashes, to +0x2F)
+//   record +0x30   clothing: shirt, trousers (to +0x3B); +0x3C the weapon group (GROUP_PISTOL...): erasing it, and the
+//                  bytes after it, didn't take the weapon icon away, a live check (a weapon in your hands in the area)
+//   record +0x70   the vehicle model the police saw, and a hash after it (empty on foot)
+//   record +0xC0   a count, twice (6 / 6, 7 / 7, 9 / 9)
 //   record +0xD0   the heat tier, one of six hashes (1 DCE6E966 ... 6 9326A70C, the criminal-status tiers worldsmith by
 //                  worldsmithh lists), and 0x6B1418B5 after it
 //
-// Checked in game on 1.0.2.1 (larp, 2026-12-10): with the tier set to 0 in every record the game said "Heat cleared" at
-// once (three times, once three minutes into a 3-star heat that ends by itself after about 16 minutes); with the outfit /
-// face hashes set to 0 the outfit and facial icons went away while the heat went on. From the menu (22:47): Clear
-// Identification took the icons away (2 records), then Clear Heat gave "Heat cleared" (2 records, level 3), in ~3 s each.
+// Checked in game on 1.0.2.1 (larp, 2026-12-10): the tier set to 0 in every record -> "Heat cleared" at once (from the
+// menu too, ~3 s); each part of the description set to 0 -> its icon goes while the heat goes on, and comes back when the
+// values are written back (clothing, appearance, vehicle). Setting the tier one up or down changed the record but not
+// the red stars on the HUD (left out).
 //
-// The records have no fixed address, so both actions look for them: writable memory below 8 GB (where every record seen
-// was), 32 MB a frame on the worker fiber, a few seconds in all. A record is only taken when all four fields above match,
-// and each write is made only if the value is still the one read (under SEH). Game build 1.0.2.1 only.
+// The records have no fixed address, so the options look for them: writable memory below 8 GB (where every record seen
+// was), 32 MB a frame on the worker fiber, a few seconds. The records found are kept while they still hold a heat tier,
+// so the switches after the first act at once. A record is only taken when the head, the count, the tier and its tag
+// match, and each write is made only if the value is still the one read (under SEH). Game build 1.0.2.1 only.
 #include "kerosene.h"
 
+#include <algorithm>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace heat {
 namespace {
 constexpr uint32_t kTiers[6] = {0xDCE6E966u, 0xB846A9F9u, 0x79899614u, 0x622EEB4Eu, 0x5D81EFFBu, 0x9326A70Cu};
 constexpr uint32_t kTierTag = 0x6B1418B5u;          // the dword after the tier
-constexpr uint64_t kHead = 0x0000000100000001ull;   // record +0x00
 constexpr size_t kPairOff = 0xC0, kTierOff = 0xD0, kRecordSize = 0xD8;
-constexpr size_t kSeenFrom = 0x10, kSeenTo = 0x3C;  // the description: hair / face, accessories, outfit
+constexpr size_t kFaceFrom = 0x10, kFaceTo = 0x30;  // hair, face, hat, glasses: the appearance icon
+constexpr size_t kOutfitFrom = 0x30, kOutfitTo = 0x3C;  // shirt, trousers: the clothing icon
+constexpr size_t kCarFrom = 0x70, kCarTo = 0x78;     // the vehicle model the police saw, and a hash after it: the vehicle icon
 constexpr uintptr_t kScanFrom = 0x10000, kScanTo = 0x200000000ull;
 constexpr size_t kChunk = 0x10000, kPerFrame = size_t(32) << 20;
 constexpr int kMaxRecords = 32;
@@ -80,7 +86,8 @@ bool isRecord(uintptr_t r, uint32_t* tier) {
     memcpy(&t, b + kTierOff, 4);
     memcpy(&tag, b + kTierOff + 4, 4);
     const uint32_t lo = uint32_t(pair), hi = uint32_t(pair >> 32);
-    if (head != kHead || lo != hi || lo == 0 || lo > 255 || tag != kTierTag || !isTier(t)) return false;
+    const uint32_t hLo = uint32_t(head), hHi = uint32_t(head >> 32);
+    if (hHi != 1 || hLo == 0 || hLo > 255 || lo != hi || lo == 0 || lo > 255 || tag != kTierTag || !isTier(t)) return false;
     *tier = t;
     return true;
 }
@@ -128,41 +135,130 @@ bool start(const char* label, std::function<void()> fn) {
     if (!jobs::post(label, [fn] { fn(); g_busy = false; })) { g_busy = false; return false; }
     return true;
 }
+
+// ---- the heat editor: the records found last, kept while they're still records with a heat tier ----------------------
+// A part of the description hidden (an icon switched off) is saved per record, and written back when it's switched on.
+struct Part {
+    size_t from, to;
+    uint32_t saved[8];
+    bool hidden;
+};
+struct Rec {
+    uintptr_t at;
+    Part face{kFaceFrom, kFaceTo, {}, false}, outfit{kOutfitFrom, kOutfitTo, {}, false}, car{kCarFrom, kCarTo, {}, false};
+};
+std::vector<Rec> g_recs;
+bool g_outfitIcon = true, g_faceIcon = true, g_carIcon = true;
+
+int level(uintptr_t r) {
+    uint32_t t = 0;
+    return isRecord(r, &t) ? tierOf(t) : 0;
+}
+
+void forgetGone() {  // drops records that are gone or cleared (tier 0); with none left the icons are the game's again
+    g_recs.erase(std::remove_if(g_recs.begin(), g_recs.end(), [](const Rec& r) { return level(r.at) == 0; }), g_recs.end());
+    if (g_recs.empty()) g_outfitIcon = g_faceIcon = g_carIcon = true;
+}
+
+void hide(uintptr_t r, Part& p) {
+    if (p.hidden) return;
+    uint32_t cur[8] = {};
+    const size_t n = (p.to - p.from) / 4;
+    if (!guardedCopy(cur, r + p.from, n * 4)) return;
+    for (size_t k = 0; k < n; ++k) {
+        p.saved[k] = 0;
+        if (cur[k] && guardedSwap(r + p.from + 4 * k, cur[k], 0)) p.saved[k] = cur[k];
+    }
+    p.hidden = true;
+}
+
+void show(uintptr_t r, Part& p) {
+    if (!p.hidden) return;
+    for (size_t k = 0; k < (p.to - p.from) / 4; ++k)
+        if (p.saved[k]) guardedSwap(r + p.from + 4 * k, 0, p.saved[k]);
+    p.hidden = false;
+}
+
+void applyIcons() {  // makes every known record match the switches
+    for (Rec& r : g_recs) {
+        if (g_faceIcon) show(r.at, r.face); else hide(r.at, r.face);
+        if (g_outfitIcon) show(r.at, r.outfit); else hide(r.at, r.outfit);
+        if (g_carIcon) show(r.at, r.car); else hide(r.at, r.car);
+    }
+}
+
+// Worker fiber. The known records if any are still valid, otherwise a search (~3 s). New ones get the switches applied.
+int records() {
+    forgetGone();
+    if (!g_recs.empty()) return int(g_recs.size());
+    uintptr_t found[kMaxRecords];
+    const int n = find(found, kMaxRecords);
+    for (int i = 0; i < n; ++i) g_recs.push_back(Rec{found[i]});
+    applyIcons();
+    return n;
+}
+
+int highest() {
+    int h = 0;
+    for (const Rec& r : g_recs) h = std::max(h, level(r.at));
+    return h;
+}
+
+void iconJob(const char* label) {
+    start(label, [] {
+        const bool wanted[3] = {g_outfitIcon, g_faceIcon, g_carIcon};
+        if (!records()) {
+            util::notify("No heat: the icons only show while the police are searching");
+            g_outfitIcon = g_faceIcon = g_carIcon = true;
+            return;
+        }
+        g_outfitIcon = wanted[0], g_faceIcon = wanted[1], g_carIcon = wanted[2];
+        applyIcons();
+        util::notify("Clothing icon %s, appearance icon %s, vehicle icon %s (%d police record(s))", g_outfitIcon ? "on" : "off",
+                     g_faceIcon ? "on" : "off", g_carIcon ? "on" : "off", int(g_recs.size()));
+    });
+}
 }  // namespace
 
 void clearHeat() {
     start("Clearing the heat", [] {
         uintptr_t recs[kMaxRecords];
         const int n = find(recs, kMaxRecords);
-        int cleared = 0, highest = 0;
+        int cleared = 0, top = 0;
         for (int i = 0; i < n; ++i) {
             uint32_t tier = 0;
             if (!isRecord(recs[i], &tier)) continue;
-            if (guardedSwap(recs[i] + kTierOff, tier, 0)) { ++cleared; highest = std::max(highest, tierOf(tier)); }
+            if (guardedSwap(recs[i] + kTierOff, tier, 0)) { ++cleared; top = std::max(top, tierOf(tier)); }
         }
-        util::log("heat: %d record(s), %d cleared (highest tier %d)", n, cleared, highest);
-        if (cleared) util::notify("Heat cleared (%d police record(s), heat level %d)", cleared, highest);
+        forgetGone();
+        util::log("heat: %d record(s), %d cleared (highest tier %d)", n, cleared, top);
+        if (cleared) util::notify("Heat cleared (%d police record(s), heat level %d)", cleared, top);
         else util::notify("No heat to clear");
     });
 }
 
 void clearIdentification() {
-    start("Clearing your identification", [] {
-        uintptr_t recs[kMaxRecords];
-        const int n = find(recs, kMaxRecords);
-        int touched = 0;
-        for (int i = 0; i < n; ++i) {
-            uint32_t tier = 0, seen[(kSeenTo - kSeenFrom) / 4] = {};
-            if (!isRecord(recs[i], &tier) || !guardedCopy(seen, recs[i] + kSeenFrom, sizeof seen)) continue;
-            bool any = false;
-            for (size_t k = 0; k < sizeof seen / 4; ++k)
-                if (seen[k] && guardedSwap(recs[i] + kSeenFrom + 4 * k, seen[k], 0)) any = true;
-            if (any) ++touched;
-        }
-        util::log("heat: identification cleared in %d of %d record(s)", touched, n);
-        if (touched) util::notify("Identification cleared (%d police record(s)). The weapon icon still shows while you're armed in the area", touched);
-        else util::notify(n ? "The police have no description of you" : "No heat: nothing to clear");
-    });
+    g_outfitIcon = g_faceIcon = g_carIcon = false;
+    iconJob("Clearing your identification");
+}
+
+std::string levelText() {
+    if (g_busy) return "...";
+    if (g_recs.empty()) return "-";
+    const int h = highest();
+    return h ? util::fmt("%d", h) : std::string("-");
+}
+
+bool* outfitIcon() { return &g_outfitIcon; }
+bool* faceIcon() { return &g_faceIcon; }
+bool* carIcon() { return &g_carIcon; }
+void iconsChanged() { iconJob("Changing the heat icons"); }
+
+void tick(double now) {  // UI fiber: once a second, drops the records the game has ended
+    static double s_next = 0;
+    if (now < s_next || g_busy || g_recs.empty()) return;
+    s_next = now + 1.0;
+    forgetGone();
 }
 
 }  // namespace heat

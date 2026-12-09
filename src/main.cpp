@@ -107,6 +107,7 @@ void uiMain() {
             player::tick(now);
             criminal::tick(now);
             relation::tick(now);
+            heat::tick(now);
             weapons::tick(now);
             vehicles::tick(now);
             wardrobe::tick(now);

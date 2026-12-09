@@ -212,7 +212,13 @@ Setup decode(const std::string& text);
 // worker fiber (a few seconds) and notify the result. Game build 1.0.2.1 only.
 namespace heat {
 void clearHeat();            // the red stars: every record's heat level to 0 ("Heat cleared")
-void clearIdentification();  // the outfit and facial icons: what the police saw, erased
+void clearIdentification();  // the outfit and facial icons off (what the police saw, saved and erased)
+std::string levelText();      // the highest heat level in the records found last ("-" when none)
+bool* outfitIcon();           // the icon switches: off erases that part of the description (saved), on writes it back
+bool* faceIcon();
+bool* carIcon();
+void iconsChanged();
+void tick(double now);
 }  // namespace heat
 namespace vtrackers {
 struct Look { bool known = false, fromItems = false; uint32_t item = 0; };  // known: the slot could be read (or a tracker was seen); item: 0 none

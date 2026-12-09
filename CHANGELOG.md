@@ -7,21 +7,30 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
 
 ## Unreleased
 
-**Clear Heat: the police search after a chase ends at once.** Player > Wanted Level clears the red heat stars and,
-on its own, the outfit and facial icons, by finding the police records in memory (about 3 s).
+**Heat: the police search after a chase, cleared or blinded.** A Heat page under Player > Wanted Level ends the red
+heat stars at once, or makes the police forget your clothing, your appearance or your vehicle, icon by icon.
 
 Added
-- **Clear Heat** and **Clear Identification** (Player > Wanted Level, `src/heat.cpp`). After the stars are gone the police keep
-  searching (the red stars under the minimap, stepping down until the game says "Heat cleared") and show what they saw
-  (the outfit and facial icons). No native ends it, and none is called when the game clears it (traced in game). It lives
-  in police records in memory: the description at +0x10 and a heat tier at +0xD0, one of the six criminal-status hashes
-  (as worldsmith by worldsmithh lists them). **Clear Heat** sets the tier to 0 in every record: the game says "Heat
-  cleared" at once. **Clear Identification** erases the description: the outfit and facial icons go while the search goes
-  on (the weapon icon is a live check: it shows while you're armed in the area). The records have no fixed address, so both
-  look for them on the worker fiber, in writable memory below 8 GB, 32 MB a frame (about 3 s); a record is only taken when
-  four of its fields match, each write only if the value is still the one read (under SEH). Game build 1.0.2.1 only.
-  **Checked in game** (2026-12-10, larp): Clear Identification took the icons away (2 records), Clear Heat gave "Heat
-  cleared" (2 records, heat level 3); with no heat it says so. Notes: `research/heat/NOTES.md`.
+- **Heat page** (Player > Wanted Level > Heat, `src/heat.cpp`). After the stars are gone the police keep searching (the
+  red stars under the minimap, stepping down until the game says "Heat cleared") and show what they know about you (the
+  profiling icons). No native ends it, and none is called when the game clears it (traced in game). It lives in police
+  records in memory: what the police saw (appearance at +0x10, clothing at +0x30, the vehicle model at +0x70) and a heat
+  tier at +0xD0, one of the six criminal-status hashes (as worldsmith by worldsmithh lists them).
+  - **Clear Heat** sets the tier to 0 in every record: the game says "Heat cleared" at once.
+  - **Clothing Icon**, **Appearance Icon**, **Vehicle Icon**: off erases that part of what the police saw (kept), and
+    its icon goes while the search goes on; on writes it back and the icon returns. For the current heat: a new heat
+    starts with every icon on. **Clear Identification** switches all three off.
+  - **Heat Level** shows the heat level in the records found.
+  - Not possible from the records: the weapon icon is a live check (a weapon in your hands in the area: erasing the stored
+    weapon group changed nothing), and setting the tier one up or down didn't change the red stars on the HUD. The CCTV,
+    cloud CCTV and couple icons weren't seen yet.
+  - The records have no fixed address: the first option looks for them on the worker fiber, in writable memory below 8 GB,
+    32 MB a frame (about 3 s); they're kept while they hold a heat, so the switches after it act at once. A record is only
+    taken when its head, count, tier and tag match, and each write is made only if the value is still the one read (under
+    SEH). Game build 1.0.2.1 only.
+  - **Checked in game** (2026-12-10, larp): Clear Heat gave "Heat cleared" (2 records, heat level 3); the clothing,
+    appearance and vehicle icons went off and came back with their switches (2 and 4 records, on foot and in a car); with
+    no heat each option says so. Notes: `research/heat/NOTES.md`.
 
 ## 0.10.1-alpha (2026-12-09)
 
