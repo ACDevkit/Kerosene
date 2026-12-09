@@ -33,6 +33,12 @@ Clear Area flags (MIT) - oakboat/gta6master (src/game_features.cpp, src/world_fe
   trainer), and Pedestrian Density also holds the ambient ped density native 0x1DF591DA54F2AAC0 as gta6master does.
   Kerosene's code (src/world.cpp) is its own. https://github.com/oakboat/gta6master
 
+Relationship method (MIT) - oakboat/gta6master (src/player_progress.cpp)
+  Player > Relationship follows gta6master's method for game build 1.0.2.1: the relationship object at image +
+  0x0A94B7A8 with its range (+0x188, +0x18C) and blocked byte (+0x191), widened around 0xE511D254B392363D and put back at
+  once, the grade 0x3F29BC097139E9E0 and its thresholds (21, 61, 86), and the read 0x90E741FD01D39097. Checked on the game
+  before use. Kerosene's code (src/relationship.cpp) is its own. https://github.com/oakboat/gta6master
+
 Character Looks method (GPL-3.0-or-later) - Sweet-Victory/protagonist-swap-mod (alpha 2.0, source/src/wears.rs)
   Character Looks (pull request #26, by dschmidt10) follows its finding of which game routines put a ped into one of
   its model's looks, and in which order, for game build 1.0.2.1: the default look (RVA 0x5B56080), the outfit record

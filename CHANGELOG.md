@@ -5,6 +5,21 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+Added
+- **Relationship** (Player > Relationship, `src/relationship.cpp`): Jason and Lucia's relationship, from 0 to 100. **Now**
+  shows the game's value and the range the story allows at that point; **Set Relationship** sets any value, even outside
+  that range, with the matching grade; **Lock Relationship** keeps it whatever happens in the story. The game sets the
+  value with `0xE511D254B392363D (points, 0)` only inside the range its relationship object holds (high +0x188, low
+  +0x18C, a blocked byte +0x191; the object is a pointer at image + 0x0A94B7A8), so, as oakboat/gta6master does, the range
+  is widened for the call and put back at once (the value stays), then the grade is set with `0x3F29BC097139E9E0` (0 under
+  21, 1 under 61, 2 under 86, else 3) and the value read back with `0x90E741FD01D39097`. Only on game build 1794606036,
+  and only when the object's fields read sane; the writes are guarded. **Checked in game** (2026-12-09, larp): with the
+  story allowing 22 to 69, the value went to 70, 24, 0 and 100, each read back exactly. Notes:
+  `research/relationship/NOTES.md`.
+- Translations: the new menu texts and notifications are listed in `data/locales/en-US.ini` for translators.
+
 ## 0.10.0-alpha (2026-12-08)
 
 **Addons: other plugins can now add their own pages to Kerosene's menu.** Copy an addon's `.asi` next to `Kerosene.asi`

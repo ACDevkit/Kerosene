@@ -114,6 +114,14 @@ extern const int kWeaponSetCount;
 // ============================================================================================
 //  feature modules: each builds its menu and runs per-frame work
 // ============================================================================================
+// Relationship (relationship.cpp): Jason and Lucia's relationship, 0 to 100, with a Lock. UI fiber.
+namespace relation {
+bool supported();
+float current();        // the game's value, -1 when unsupported
+std::string status();   // "69 (the story allows 22 to 69)"
+void tick(double now);
+int buildMenu();
+}  // namespace relation
 namespace player {
 struct State {
     bool god = false, invisible = false, freeze = false, policeIgnore = false, everyoneIgnore = false;
