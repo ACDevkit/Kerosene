@@ -40,3 +40,16 @@ Jason's list (Professional .. Psycho, no wrap, applied with Enter) and its steps
 rampage the game moved Jason Professional -> Hardened 6 times (01:19-01:22); each time Kerosene stepped him back within ~1.5 s
 ("moved to Hardened while locked: back to Professional", then "is Professional after 1 step(s)").
 Lucia: read only so far (not playable yet in this save), her changes are untested.
+
+## Irredeemable try (2026-12-09 04:41-04:45, throwaway save slot, lock off)
+Jason 7 -> 5 -> 4 (0x5BF31C91 twice) -> 2 (0x6D9937B9). From Psycho (2), one more 0x5BF31C91 and one more 0x6D9937B9:
+level stays **2**, state native stays **0**. The step actions bottom out at Psycho: Irredeemable isn't one more step.
+It's probably set by the game's own scripts (a story or crime event), maybe through the state native or the score
+fallback 0x4FA3A918D3A62600 (not tried). Still N/A in the menu.
+
+## Kill-event spam (2026-12-09 05:01-05:08, throwaway slot)
+The game reports crimes through the step native with its own action hashes and the victim entity (trace from 04:47,
+ViceTrace.log): 1211995997 (0x483D975D, most frequent, probably a kill), -978583652, -1277608113, -302307120, -878863110,
+-956391111. Sent 0x483D975D 120 times for Jason with no victim (vector 0, 0): level stayed **2**, state **0**, nothing
+in game. Irredeemable isn't reached that way: either it needs the victim entity, or it's another trigger altogether.
+Next: name the action hashes, try one with a real victim entity, look for what sets the state native.
