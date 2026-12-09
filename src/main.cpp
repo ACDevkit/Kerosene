@@ -77,7 +77,8 @@ void uiMain() {
     if (ver != KEROSENE_GAME_BUILD)
         util::toast("Kerosene v%s: untested game build %u (made for " KEROSENE_GAME_BUILD_STR ")", KEROSENE_VERSION_STRING, ver);
     else
-        util::toast("Kerosene v%s ready: %s opens the menu (pad: RB + d-pad left)", KEROSENE_VERSION_STRING, key.c_str());
+        util::toast("Kerosene v%s ready: %s opens the menu (pad: %s)", KEROSENE_VERSION_STRING, key.c_str(),
+                    i18n::tr(ui::kPadOpenNames[std::max(0, std::min(ui::kPadOpenCount - 1, ui::settings.padOpen))]).c_str());
 
     bool recovered = false;
     double last = util::now();

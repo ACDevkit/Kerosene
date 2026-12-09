@@ -660,6 +660,33 @@ static bool gameInFront() {
     return fg && pid == GetCurrentProcessId();
 }
 
+static WORD g_padHeld = 0;  // pad buttons held this frame (pollPad)
+
+namespace {
+const struct { WORD mask; const char* footer; } kPadOpen[] = {
+    {0x0200 | 0x0004, "RB+Left"}, {0x0100 | 0x0004, "LB+Left"}, {0x0100 | 0x0200, "LB+RB"}, {0x0040 | 0x0080, "L3+R3"},
+    {0x0020 | 0x0010, "Back+Start"},
+};
+}  // namespace
+const char* const kPadOpenNames[] = {"RB + d-pad left", "LB + d-pad left", "LB + RB", "L3 + R3", "Back + Start"};
+const int kPadOpenCount = int(std::size(kPadOpen));
+
+static WORD padOpenMask() { return kPadOpen[std::max(0, std::min(kPadOpenCount - 1, settings.padOpen))].mask; }
+
+// Pad buttons held now, from the poll and from ViceHook's keyboard route (either may miss a pad the other sees).
+static WORD padHeldNow() {
+    static const struct { int vk; WORD bit; } kVk[] = {
+        {VK_GAMEPAD_DPAD_UP, 0x0001}, {VK_GAMEPAD_DPAD_DOWN, 0x0002}, {VK_GAMEPAD_DPAD_LEFT, 0x0004},
+        {VK_GAMEPAD_DPAD_RIGHT, 0x0008}, {VK_GAMEPAD_MENU, 0x0010}, {VK_GAMEPAD_VIEW, 0x0020},
+        {VK_GAMEPAD_LEFT_THUMBSTICK_BUTTON, 0x0040}, {VK_GAMEPAD_RIGHT_THUMBSTICK_BUTTON, 0x0080},
+        {VK_GAMEPAD_LEFT_SHOULDER, 0x0100}, {VK_GAMEPAD_RIGHT_SHOULDER, 0x0200},
+    };
+    WORD held = g_padHeld;
+    for (const auto& k : kVk)
+        if (g_down[k.vk]) held |= k.bit;
+    return held;
+}
+
 static void pollPad() {
     static const struct { WORD bit; int vk; } kMap[] = {
         {0x0001, VK_GAMEPAD_DPAD_UP}, {0x0002, VK_GAMEPAD_DPAD_DOWN}, {0x0004, VK_GAMEPAD_DPAD_LEFT},
@@ -669,6 +696,7 @@ static void pollPad() {
     static WORD s_last = 0;
     util::Pad pad{};
     const WORD now = (util::padState(&pad) && gameInFront() && !g_capturing) ? pad.buttons : 0;
+    g_padHeld = now;
     for (const auto& m : kMap) {
         const bool was = (s_last & m.bit) != 0, is = (now & m.bit) != 0;
         if (is && !was) {
@@ -736,7 +764,13 @@ static void updateInput(double now) {
         g_pressedNow[k] = g_presses[k] > 0;
         g_presses[k] = 0;
     }
-    const bool rb = g_down[VK_GAMEPAD_RIGHT_SHOULDER];
+    // The pad's open combo: held, and pressed when it's complete this frame. While its other buttons are held, its
+    // d-pad direction (if it has one) doesn't move the menu.
+    static bool s_comboWas = false;
+    const WORD combo = padOpenMask(), held = padHeldNow();
+    const bool comboHeld = (held & combo) == combo, comboPressed = comboHeld && !s_comboWas;
+    s_comboWas = comboHeld;
+    auto padDirFree = [&](WORD dir) { const WORD rest = WORD(combo & ~dir); return !(combo & dir) || (held & rest) != rest; };
     auto raw = [&](int b) -> std::pair<bool, bool> {  // {held, pressed this frame}
         auto any = [&](std::initializer_list<int> vks) {
             bool h = false, p = false;
@@ -744,22 +778,17 @@ static void updateInput(double now) {
             return std::make_pair(h, p);
         };
         switch (b) {
-        case B_UP:     return any({VK_UP, VK_NUMPAD8, VK_GAMEPAD_DPAD_UP});
-        case B_DOWN:   return any({VK_DOWN, VK_NUMPAD2, VK_GAMEPAD_DPAD_DOWN});
-        case B_LEFT: {
-            auto r = any({VK_LEFT, VK_NUMPAD4});
-            if (!rb) { r.first = r.first || g_down[VK_GAMEPAD_DPAD_LEFT]; r.second = r.second || g_pressedNow[VK_GAMEPAD_DPAD_LEFT]; }
-            return r;
-        }
-        case B_RIGHT:  return any({VK_RIGHT, VK_NUMPAD6, VK_GAMEPAD_DPAD_RIGHT});
+        case B_UP:     return padDirFree(0x0001) ? any({VK_UP, VK_NUMPAD8, VK_GAMEPAD_DPAD_UP}) : any({VK_UP, VK_NUMPAD8});
+        case B_DOWN:   return padDirFree(0x0002) ? any({VK_DOWN, VK_NUMPAD2, VK_GAMEPAD_DPAD_DOWN}) : any({VK_DOWN, VK_NUMPAD2});
+        case B_LEFT:   return padDirFree(0x0004) ? any({VK_LEFT, VK_NUMPAD4, VK_GAMEPAD_DPAD_LEFT}) : any({VK_LEFT, VK_NUMPAD4});
+        case B_RIGHT:  return padDirFree(0x0008) ? any({VK_RIGHT, VK_NUMPAD6, VK_GAMEPAD_DPAD_RIGHT}) : any({VK_RIGHT, VK_NUMPAD6});
         case B_SELECT: return any({VK_RETURN, VK_NUMPAD5, VK_GAMEPAD_A});
         case B_BACK:   return any({VK_BACK, VK_NUMPAD0, VK_GAMEPAD_B});
         case B_TOGGLE: {
-            // The menu hotkey, or RB + d-pad LEFT on a pad (ViceMenu already uses RB + d-pad right).
-            bool pad = rb && g_down[VK_GAMEPAD_DPAD_LEFT];
-            bool padP = rb && g_pressedNow[VK_GAMEPAD_DPAD_LEFT];
+            // The menu hotkey, or the pad's open combo (RB + d-pad LEFT unless picked otherwise; ViceMenu already uses
+            // RB + d-pad right).
             const int key = hotkey(Hotkey::Menu);
-            return {g_down[key] || pad, g_pressedNow[key] || padP};
+            return {g_down[key] || comboHeld, g_pressedNow[key] || comboPressed};
         }
         }
         return {false, false};
@@ -1588,7 +1617,9 @@ void drawMenu() {
                        x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
             footerCell(i18n::tr("A: Select").c_str(), x, w / 3.f, r2, true);
             footerCell(i18n::tr("B: Back").c_str(), x + w / 3.f, w / 3.f, r2, true);
-            footerCell(i18n::tr("RB+Left: Close").c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
+            const int po = std::max(0, std::min(kPadOpenCount - 1, settings.padOpen));
+            footerCell((po == 0 ? i18n::tr("RB+Left: Close") : std::string(kPadOpen[po].footer) + ": " + i18n::tr("Close")).c_str(),
+                       x + w * 2.f / 3.f, w / 3.f, r2, true);
         }
         y += fh * 2.f + PY(4);
     } else {

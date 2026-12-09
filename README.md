@@ -169,7 +169,7 @@ on the main menu (0.10.0, the addon API by [NaVAWU](https://github.com/NaVAWU),
 
 | | Keyboard | Pad (Xbox / PlayStation) |
 |---|---|---|
-| Open / close | F7 (F6 under darner, F5 under larp and Nerr, F4 under Vodka)* | RB + d-pad left (R1 + left) |
+| Open / close | F7 (F6 under darner, F5 under larp and Nerr, F4 under Vodka)* | RB + d-pad left (R1 + left)* |
 | Move | Up / Down (or Num 8 / 2) | d-pad |
 | Change value / page long lists | Left / Right (Num 4 / 6) | d-pad left / right |
 | Select | Enter (Num 5) | A (cross) |
@@ -183,7 +183,8 @@ on the main menu (0.10.0, the addon API by [NaVAWU](https://github.com/NaVAWU),
 
 \* Hotkeys can be changed in Menu Settings > Hotkeys (press a row, then the new key) or in `Kerosene\settings.ini`
 (`menu_key`, `clean_key`, `ghost_key`, `noclip_key`, `first_person_key`: F1-F12, Home, End, Page Up, Page Down, Delete, Num * / - +, Scroll Lock,
-Pause, or `auto`). darner uses F1-F3, F7 and F8 for its own menus; larp F6 (lets the mouse go), F7 (its first-person
+Pause, or `auto`; the pad's open combo, `menu_pad`, is picked on the same page: RB + d-pad left, LB + d-pad left,
+LB + RB, L3 + R3 or Back + Start). darner uses F1-F3, F7 and F8 for its own menus; larp F6 (lets the mouse go), F7 (its first-person
 view), F9 and F10 (GIMZZY's build also F2); Vodka F5 to F10. Those can't be Kerosene hotkeys there; ViceHook uses ` and Insert.
 Nerr uses F1 to F4 (settings, FPS advisor, performance panel, pipeline panel), F7 (Menyoo) and F9 (mouse) itself:
 Kerosene runs there with larp's keys, so if Ghost Observer's F4 gets in the way, change it in Menu Settings > Hotkeys.
