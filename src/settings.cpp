@@ -84,6 +84,12 @@ void load() {
                   ui::keyName(ui::hotkey(h)).c_str());
         util::toast("%s: %s is %s, so it's %s now", ui::hotkeyLabel(h), was.c_str(), who.c_str(), ui::keyName(ui::hotkey(h)).c_str());
     }
+    {
+        const std::string pad = util::lower(util::trim(ini.get("menu_pad", ui::kPadOpenNames[0])));
+        s.padOpen = 0;
+        for (int i = 0; i < ui::kPadOpenCount; ++i)
+            if (util::lower(ui::kPadOpenNames[i]) == pad) s.padOpen = i;
+    }
     addons::readSettings(ini);
     // Clean recording mode always starts off, so a fresh game never hides the menu's notifications.
 }
@@ -107,6 +113,7 @@ void save() {
     ini.seti("experimental", s.experimental);
     for (int i = 0; i < int(ui::Hotkey::Count); ++i)
         ini.set(ui::hotkeyIniKey(ui::Hotkey(i)), s.keys[i] ? ui::keyName(s.keys[i]) : std::string("auto"));
+    ini.set("menu_pad", ui::kPadOpenNames[std::max(0, std::min(ui::kPadOpenCount - 1, s.padOpen))]);
     addons::writeSettings(ini);
     ini.save(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
                      "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key): F1-F12, Home, End, Page Up, Page Down, Delete,\n"
@@ -176,6 +183,7 @@ int buildMenu() {
             ui::settings = ui::Settings{};
             ui::settings.experimental = keep.experimental;
             for (int i = 0; i < int(ui::Hotkey::Count); ++i) ui::settings.keys[i] = keep.keys[i];  // Hotkeys has its own reset
+            ui::settings.padOpen = keep.padOpen;
             save();
             util::notify("Menu UI reset");
         })
@@ -254,8 +262,11 @@ int buildMenu() {
                              ui::keyName(ui::hotkey(ui::Hotkey::Noclip)).c_str(), ui::keyName(ui::hotkey(ui::Hotkey::FirstPerson)).c_str());
                 ui::refresh();
             })
-            .info("Pad", "On a pad the menu opens with RB + d-pad left (R1 + left on PlayStation). Not changeable.",
-                  [] { return std::string("RB + Left"); })
+            .list("Pad", &ui::settings.padOpen, std::vector<std::string>(ui::kPadOpenNames, ui::kPadOpenNames + ui::kPadOpenCount),
+                  "The buttons you hold together to open and close the menu on a pad: RB + d-pad left (R1 + left on "
+                  "PlayStation), LB + d-pad left, LB + RB, L3 + R3 or Back + Start (View + Menu; Create / Share + Options). "
+                  "The game still sees them while the menu is closed.",
+                  [] { save(); })
             .info("Emulator", "The automatic keys depend on it: darner uses F1-F3, F7 and F8 for its own menus; larp F6 (mouse), "
                   "F7 (first person), F9 and F10 (GIMZZY's build F2 too); Vodka F5 to F10 (on foot, cursor, first person, camera, HUD, "
                   "menu). Those keys can't be hotkeys.",

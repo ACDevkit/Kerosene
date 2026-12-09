@@ -247,8 +247,14 @@ struct Settings {
     bool pricedown = true;      // page titles in Pricedown (Kerosene\pricedown letter images)
     std::string language = "en-US";  // locale file selected for the next plugin reload
     int keys[5] = {0, 0, 0, 0, 0}; // hotkeys by ui::Hotkey; 0: automatic (see hotkey())
+    int padOpen = 0;               // pad buttons that open the menu, by kPadOpenNames (0: RB + d-pad left)
 };
 extern Settings settings;
+
+// The buttons held together that open and close the menu on a pad (Menu Settings > Hotkeys > Pad, menu_pad in
+// settings.ini): RB + d-pad left (the default), LB + d-pad left, LB + RB, L3 + R3, Back + Start.
+extern const char* const kPadOpenNames[];
+extern const int kPadOpenCount;
 
 // Hotkeys, set in Menu Settings > Hotkeys or settings.ini (menu_key, clean_key, ghost_key, noclip_key, first_person_key: a key
 // name such as F6, or auto). Automatic: F7 / F8 / F9 / F11 / F5, but F6 / F10 / F9 / F11 / F5 under darner, which uses F1-F3,
