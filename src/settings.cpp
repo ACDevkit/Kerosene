@@ -315,6 +315,7 @@ int buildMenu() {
               "oakboat/gta6master and VISE (both MIT).")
         .info("Criminal Profile", "The temperament score and its setter: lixiangwuxian (github.com/lixiangwuxian), pull request #35. "
               "Irredeemable and the lock: Gamen0ut, pull request #55.")
+        .info("Relationship", "Set past the story's range, with a lock: Gamen0ut, pull request #57, after oakboat/gta6master (MIT).")
         .info("Wanted and Money Locks", "The Wanted Level page, 6 stars, Lock Wanted Level, Lock Cash and Lock BuckMe: Gamen0ut, "
               "pull request #58.")
         .info("Add Cash from $0", "Paying the character you control through the game's own transaction: the method from worldsmith by "
