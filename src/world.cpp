@@ -192,6 +192,39 @@ void clearNow() {
               g_clearWhat == 0 && ui::settings.experimental ? "on" : "off");
 }
 
+// ---- reveal map ----
+// SET_MINIMAP_FOW_REVEAL_COORDINATE(point, map) looks `map` up in the fog manager's table and does nothing for a hash
+// that isn't there, which is why every name tried up to 0.10.0 did nothing. Read from the running game (1.0.2.1), the
+// table holds a single fog map, 0x36548962 (its name isn't known). Reveals on it clear the pause map's fog (checked in
+// game, points 20-25 m apart, then the whole map). The cleared fog is kept in the save; the game's only way back,
+// RESET_MINIMAP_FOW, fogs the whole map again, explored parts included.
+constexpr uint64_t kFowReveal = 0xA99134918CCB7BFDull;
+constexpr uint32_t kFogMap = 0x36548962u;
+constexpr float kFowStep = 25.f;
+// The map's extent: the 1,414 places in locations.txt span x -9832..3147, y -8000..8929; with a margin.
+constexpr float kMapX0 = -10500.f, kMapX1 = 3800.f, kMapY0 = -8700.f, kMapY1 = 9600.f;
+bool g_revealing = false;
+
+// Reveals every kFowStep metres over the whole map on the worker fiber, 500 a frame (about 420,000; ~30 s).
+void revealMap() {
+    if (!game::nativeOk(kFowReveal)) return util::notify("Reveal Map: this game build doesn't have the native it needs");
+    if (g_revealing) return util::notify("Already revealing the map: give it a few seconds");
+    g_revealing = true;
+    util::notify("Revealing the map...");
+    jobs::post("Revealing the map", [] {
+        int sent = 0;
+        for (float y = kMapY0; y <= kMapY1; y += kFowStep)
+            for (float x = kMapX0; x <= kMapX1; x += kFowStep) {
+                HUD::SET_MINIMAP_FOW_REVEAL_COORDINATE(game::vec(x, y, 0.f), kFogMap);
+                if (++sent % 500 == 0) WAIT(0);
+            }
+        MAP::_SET_MINIMAP_FOW_SHOULD_UPDATE(TRUE, kFogMap);
+        util::log("world: reveal map: %d points over %.0f x %.0f m", sent, kMapX1 - kMapX0, kMapY1 - kMapY0);
+        util::notify("Map revealed: open the pause map");
+        g_revealing = false;
+    });
+}
+
 // ---- time & weather ----
 float g_speed = 1.0f;
 int g_speedPreset = 0;
@@ -278,8 +311,10 @@ int buildWorld() {
               [] { MISC::SET_GRAVITY_LEVEL(g_gravity); })
         .exp()
         .action("Reveal Map",
-                "Not possible yet: GTA VI's fog reveal native needs a fog-map hash, and none tried clears the pause map. The game "
-                "reveals the fog itself, so its scripts never show which hash it uses.", {}).na();
+                "Clears the fog from the whole pause map (takes about 30 seconds). Warning: this can't be undone. It's saved "
+                "with your game, and the game can only bring the fog back for the entire map at once, places you explored "
+                "yourself included.",
+                [] { revealMap(); });
     return id;
 }
 
