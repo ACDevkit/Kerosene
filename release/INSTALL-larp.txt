@@ -42,11 +42,12 @@ INSTALL BY HAND (1 minute)
 4. Start the game as usual (series-x.cmd, or play.cmd in GIMZZY's build). A message says
    "Kerosene ... ready".
 
-      Open the menu:   F5
+      Open the menu:   F4
       Controller:      RB + d-pad left   (PlayStation: R1 + left)
 
-   You can change the keys in Menu Settings > Hotkeys. larp uses F6 (lets the mouse go), F7 (its
-   first-person view), F9 and F10 itself (GIMZZY's build also F2), so Kerosene doesn't take those.
+   You can change the keys in Menu Settings > Hotkeys. larp uses F5 (force on-foot toggle), F6 (lets the mouse go),
+   F7 (its first-person view), F8 (vehicle camera auto-center), F9 and F10 itself (GIMZZY's build also F2), so
+   Kerosene doesn't take those.
    The keyboard works too in GIMZZY's build with keyboard = on.
 
    Chinese: Menu Settings > Language > 简体中文, then restart the game (English is the default).
@@ -68,10 +69,10 @@ CONTROLS
    Change a value     Left / Right   (also pages through long lists)
    Select             Enter          (controller: A / cross)
    Back               Backspace      (controller: B / circle)
-   Ghost Observer     F6
+   Ghost Observer     F1
    Noclip             F11
-   First Person       F5
-   Clean recording    F8: hides everything Kerosene draws, for OBS
+   First Person       F12
+   Clean recording    F3: hides everything Kerosene draws, for OBS
 
 PlayStation pads work: Kerosene reads every controller larp reads (also in GIMZZY's build and larp-amd). larp reads
 PlayStation pads only with SDL3.dll in its bin folder (it isn't in larp's package); without it, start DS4Windows or
@@ -114,8 +115,8 @@ Addons add their own pages to Kerosene's menu, under Addons on the main menu.
 IF THE MENU DOESN'T OPEN
 ------------------------
 
-- The menu key under larp is F5 since Kerosene 0.9.1 (F7 is larp's first-person view). A menu_key=F7 saved by an
-  older Kerosene is changed back to automatic with a notification.
+- The menu key under larp is F4 (F5 is larp's force on-foot toggle, F7 its first-person view). A saved F5 or F7
+  menu key is changed back to automatic with a notification.
 - xinput1_4.dll must be in larp's bin folder (beside larp.exe), and ViceHook.dll in larp\mods,
   not in bin.
 - mods\ViceHookLoader.log says whether the loader ran; mods\ViceHook.log what ViceHook found.
