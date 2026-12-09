@@ -191,6 +191,13 @@ bool& enabled();                          // Vehicle Spawner > No Trackers (on b
 std::string status(const Vehicle& v);     // "None", "Fitted", "?" (can't be read), "" (no vehicle)
 bool presetHasTracker(uint32_t preset);
 }  // namespace vtrackers
+// Criminal Profile (criminal.cpp): Jason's / Lucia's profile, moved one step at a time. UI fiber (player::tick).
+namespace criminal {
+bool supported();
+std::string current(int who);   // 0 Jason, 1 Lucia: "Professional" ... "Psycho", "? (N)" if it's none of those
+void tick(double now);
+int buildMenu();
+}  // namespace criminal
 namespace vehicles {
 int buildSpawner();
 int buildOptions();

@@ -5,6 +5,26 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+Added
+- **Criminal Profile** (Player > Criminal Profile, `src/criminal.cpp`): Jason's and Lucia's criminal profile, from
+  Professional to Psycho. Pick one and press Enter: the character moves to it one profile at a time (about 1.5 s a step),
+  through the game's own transition, the way the game moves it as you play. **Lock** keeps the profile last applied
+  whatever you do: the game's changes are undone within a couple of seconds. The profile is the game's per-character value
+  `0x6FD083FFCF8D1155 (joaat("jason") / joaat("lucia"))`: 2 Psycho, 4 Violent, 5 Hardened, 7 Professional (names matched with
+  the game's check-in screen); a step is `0x708516B9C4A33070 (character, action, zero vector)` with 0xA03E7082 toward
+  Professional, 0x5BF31C91 toward Psycho (0x6D9937B9 from Violent), and a state of 3 is reset first with
+  `0xB99BA0E3611EFFBB`, as oakboat/gta6master does. Irredeemable is listed as N/A: it's permanent in the game and the way back
+  hasn't been tried (it needs a throwaway save); a character the game reports as anything other than the four profiles is
+  left alone. **Checked in game** (2026-12-09, larp): Jason Psycho -> Violent -> Hardened -> Violent -> Hardened ->
+  Professional, the check-in icon following; with Lock on, a rampage moved him to Hardened 6 times and each time he was back
+  at Professional within 1.5 s. Lucia's profile reads correctly (Hardened); changing hers is untested (not playable yet in
+  the save used). Notes: `research/criminal/NOTES.md`.
+- Menu: a list can stop at its ends (`noWrap()`) and act on Enter instead of on each change (`onEnter()`). Other lists
+  are unchanged.
+- Translations: the new menu texts and notifications are listed in `data/locales/en-US.ini` for translators.
+
 ## 0.10.0-alpha (2026-12-08)
 
 **Addons: other plugins can now add their own pages to Kerosene's menu.** Copy an addon's `.asi` next to `Kerosene.asi`

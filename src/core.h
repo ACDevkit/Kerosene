@@ -167,6 +167,8 @@ struct Item {
     int target = -1;
     Badge badge = Badge::None;
     std::function<std::string()> value;  // optional right-hand text (Action/Info/Link)
+    bool wrap = true;                    // List: past the last option back to the first (noWrap(): stops at the ends)
+    std::function<void()> enter;         // List: on select (Enter / A), as opposed to fn after each change
     bool adjustable() const { return type == Type::Toggle || type == Type::Int || type == Type::Float || type == Type::List; }
 };
 
@@ -191,6 +193,8 @@ struct Menu {
     Menu& exp();                       // marks the last item experimental (EXP badge)
     Menu& na();                        // marks the last item unavailable (N/A badge, does nothing)
     Menu& val(std::function<std::string()> v);  // right-hand text for the last item
+    Menu& noWrap();                              // the last item (a list) stops at its first and last option
+    Menu& onEnter(std::function<void()> fn);     // the last item (a list): run fn on select, not on each change
 };
 
 int create(const char* title, const char* image = nullptr);

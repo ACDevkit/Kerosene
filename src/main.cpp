@@ -27,8 +27,10 @@ void buildMenus() {
     const int mission = world::buildMission();
     const int addonsM = addons::buildMenu();
     const int settingsM = settingsm::buildMenu();
+    const int criminalM = criminal::buildMenu();
 
     ui::get(creator).link("Saved Locations", marks, "Your named X, Y, Z bookmarks.");
+    ui::get(playerM).link("Criminal Profile", criminalM, "Jason's and Lucia's criminal profile: Professional, Hardened, Violent or Psycho.");
     ui::get(pedM).link("Animations", animsM, "Every scenario animation in the game, on you or the peds around you.");
     ui::get(home)
         .link("Player", playerM, "God mode, invisibility, noclip, first person, wanted level, cash, vitals.")
@@ -105,6 +107,7 @@ void uiMain() {
             game::learnRotationUnits();
             game::trackAim(now);
             player::tick(now);
+            criminal::tick(now);
             weapons::tick(now);
             vehicles::tick(now);
             wardrobe::tick(now);
