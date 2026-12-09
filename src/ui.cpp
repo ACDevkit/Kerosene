@@ -400,6 +400,8 @@ Menu& Menu::info(std::string l, std::string d, std::function<std::string()> v) {
 Menu& Menu::exp() { if (!items.empty()) items.back().badge = Badge::Exp; return *this; }
 Menu& Menu::na() { if (!items.empty()) items.back().badge = Badge::NA; return *this; }
 Menu& Menu::val(std::function<std::string()> v) { if (!items.empty()) items.back().value = std::move(v); return *this; }
+Menu& Menu::noWrap() { if (!items.empty()) items.back().wrap = false; return *this; }
+Menu& Menu::onEnter(std::function<void()> fn) { if (!items.empty()) items.back().enter = std::move(fn); return *this; }
 Menu& Menu::right(std::function<void()> fn, std::string hint) {
     if (!items.empty()) items.back().onRight = std::move(fn), items.back().rightHint = std::move(hint);
     return *this;
@@ -1158,7 +1160,11 @@ void adjust(Item& it, int dir) {
     }
     case Type::List: {
         int n = int(it.opts.size());
-        if (n > 0) { *it.i = ((*it.i + dir) % n + n) % n; changed = true; }
+        if (n > 0) {
+            const int next = it.wrap ? ((*it.i + dir) % n + n) % n : std::max(0, std::min(n - 1, *it.i + dir));
+            changed = next != *it.i;
+            *it.i = next;
+        }
         break;
     }
     default: break;
@@ -1175,6 +1181,12 @@ void activate(Item& it) {
         }
         break;
     case Type::Toggle: adjust(it, +1); break;
+    case Type::List:
+        if (it.enter && gateExperimental(it)) {
+            auto action = it.enter;  // a copy, as for actions
+            action();
+        }
+        break;
     case Type::Link:
         if (it.badge == Badge::NA) { gateExperimental(it); break; }
         if (it.fn) it.fn();

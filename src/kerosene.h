@@ -120,6 +120,14 @@ extern const int kWeaponSetCount;
 // ============================================================================================
 //  feature modules: each builds its menu and runs per-frame work
 // ============================================================================================
+// Criminal Profile (criminal.cpp, 0.10.1, lixiangwuxian #35 and Gamen0ut #55): Jason's and Lucia's profile and score, with
+// a lock. UI fiber (criminal::tick from the main loop).
+namespace criminal {
+bool supported();
+std::string current(int who);   // 0 Jason, 1 Lucia: "Professional (0)", "" when unsupported
+void tick(double now);
+int buildMenu();
+}  // namespace criminal
 namespace player {
 struct State {
     bool god = false, invisible = false, freeze = false, policeIgnore = false, everyoneIgnore = false;

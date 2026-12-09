@@ -313,6 +313,8 @@ int buildMenu() {
               "pull request #56.")
         .info("Fuel and No Key", "No Key Needed, Unlock (No Key), Refuel and Infinite Fuel: Gamen0ut, pull request #54, after "
               "oakboat/gta6master and VISE (both MIT).")
+        .info("Criminal Profile", "The temperament score and its setter: lixiangwuxian (github.com/lixiangwuxian), pull request #35. "
+              "Irredeemable and the lock: Gamen0ut, pull request #55.")
         .info("Wanted and Money Locks", "The Wanted Level page, 6 stars, Lock Wanted Level, Lock Cash and Lock BuckMe: Gamen0ut, "
               "pull request #58.")
         .info("Add Cash from $0", "Paying the character you control through the game's own transaction: the method from worldsmith by "

@@ -170,6 +170,8 @@ struct Item {
     std::function<std::string()> value;  // optional right-hand text (Action/Info/Link)
     std::function<void()> onRight;       // optional second action, on one press of Right (woxa99, #20): Saved NPCs
     std::string rightHint;               // what it does, for the footer ("Save Here")
+    bool wrap = true;                    // List: past the last option back to the first (noWrap(): stops at the ends)
+    std::function<void()> enter;         // List: on select (Enter / A), as opposed to fn after each change (Gamen0ut, #55)
     bool adjustable() const { return type == Type::Toggle || type == Type::Int || type == Type::Float || type == Type::List; }
 };
 
@@ -195,6 +197,8 @@ struct Menu {
     Menu& na();                        // marks the last item unavailable (N/A badge, does nothing)
     Menu& val(std::function<std::string()> v);  // right-hand text for the last item
     Menu& right(std::function<void()> fn, std::string hint = "Action");  // a second action for the last item, on Right
+    Menu& noWrap();                              // the last item (a list) stops at its first and last option
+    Menu& onEnter(std::function<void()> fn);     // the last item (a list): run fn on select, not on each change
 };
 
 int create(const char* title, const char* image = nullptr);
