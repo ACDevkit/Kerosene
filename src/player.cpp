@@ -538,7 +538,7 @@ int buildMenu() {
                 changed(&State::god))
         .action("Heal & Restore Vitals", "Full health and all six vitals.", [] { heal(); util::notify("Healed"); })
         .toggle("Never Wanted", &S.neverWanted, "Keeps your wanted level at zero and the cap at 0 stars.", changed(&State::neverWanted))
-        .link("Wanted Level", wantedM, "Clear it, set it from 0 to 6 stars, or lock it.")
+        .link("Wanted Level", wantedM, "Clear it, set it from 0 to 6 stars, lock it, or clear the heat.")
         .val(wantedText)
         .link("Cash & Bank", cashM, "Your wallet and your BuckMe bank balance: see them, add to them, set the wallet.")
         .link("Criminal Profile", criminalM, "Jason's and Lucia's criminal profile, from Professional to Irredeemable: set it, "
@@ -595,6 +595,11 @@ int buildMenu() {
             if (g_lockWanted) g_lockedWanted = 0;
             util::notify("Wanted level cleared");
         })
+        .action("Clear Heat", "Ends the police search that follows a chase (the red stars under the minimap) at once: the game "
+                "says \"Heat cleared\". Takes a few seconds: Kerosene looks for the police records in memory.", [] { heat::clearHeat(); })
+        .action("Clear Identification", "Makes the police forget what you looked like: the outfit and facial icons under the red "
+                "stars go away while the search goes on. The weapon icon shows while you're armed in the area. Takes a few seconds.",
+                [] { heat::clearIdentification(); })
         .integer("Stars", &S.wanted, 0, 6, 1, "%d", "Pick a level, then Set Wanted Level. 6 is the sixth star, above the game's "
                  "usual cap of 5, the way the game allows it at its highest level.")
         .action("Set Wanted Level", "Clears, then raises your wanted level to the stars above.", [] {

@@ -208,6 +208,12 @@ Setup decode(const std::string& text);
 // No trackers on spawned vehicles (trackers.cpp, 0.9.2): a tracker is a part from the car's factory preset. Every
 // vehicle Kerosene makes is watched: the tracker is taken off with the game's own remove-part native and checked; a
 // plain spawn that keeps it is put on one of its model's tracker-free presets. Non-blocking: UI fiber (vehicles::tick).
+// Heat (heat.cpp): the police search after a chase, in the police records in memory. Both look for the records on the
+// worker fiber (a few seconds) and notify the result. Game build 1.0.2.1 only.
+namespace heat {
+void clearHeat();            // the red stars: every record's heat level to 0 ("Heat cleared")
+void clearIdentification();  // the outfit and facial icons: what the police saw, erased
+}  // namespace heat
 namespace vtrackers {
 struct Look { bool known = false, fromItems = false; uint32_t item = 0; };  // known: the slot could be read (or a tracker was seen); item: 0 none
 Look look(const Vehicle& v);
