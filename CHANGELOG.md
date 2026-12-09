@@ -8,6 +8,8 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
 ## 0.10.4-alpha (2026-12-08)
 
 - **Peds > Saved Character Looks** now holds 150 favorites, including the looks you already starred.
+- **Player > Cash & Bank > Add Cash** now adds cash immediately, even when the character's wallet is empty.
+- **Peds > Ped Spawner > Clothing > Select Nearest Ped** lets you edit the closest living ped's clothing.
 
 ## 0.10.3-alpha (2026-12-08)
 
