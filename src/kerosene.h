@@ -114,6 +114,14 @@ extern const int kWeaponSetCount;
 // ============================================================================================
 //  feature modules: each builds its menu and runs per-frame work
 // ============================================================================================
+// Focus (focus.cpp): Refill Focus and Infinite Focus, through the game's special ability natives (slot 0). UI fiber.
+namespace vfocus {
+bool supported();
+bool refill();
+std::string status();   // the meter now ("13.0"), "" with no character
+bool& infinite();       // Player > Infinite Focus
+void tick(double now);
+}  // namespace vfocus
 namespace player {
 struct State {
     bool god = false, invisible = false, freeze = false, policeIgnore = false, everyoneIgnore = false;

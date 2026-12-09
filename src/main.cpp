@@ -105,6 +105,7 @@ void uiMain() {
             game::learnRotationUnits();
             game::trackAim(now);
             player::tick(now);
+            vfocus::tick(now);
             weapons::tick(now);
             vehicles::tick(now);
             wardrobe::tick(now);

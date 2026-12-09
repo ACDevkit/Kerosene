@@ -5,6 +5,18 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+Added
+- **Refill Focus and Infinite Focus** (Player, `src/focus.cpp`). Refill Focus fills the Focus meter (the purple bar: slow
+  motion while aiming); its value is the meter as the game counts it. Infinite Focus charges it again every half second,
+  so slow motion lasts as long as you aim. The meter is the player's special ability, slot 0, and the game's own natives
+  read and charge it: `VI_GET_PLAYER_SPECIAL_ABILITY_AMOUNT 0xCB46515410D66217`, `VI_CHARGE_SPECIAL_ABILITY
+  0x8C63A2329E25363C`, `IS_SPECIAL_ABILITY_ENABLED 0xA062B76B21937A68`: no game code is patched. **Checked in game**
+  (2026-12-09, larp): the meter reads 13 when full at Focus level 1; with Infinite Focus the bar never went down through
+  45 s of Focus, and Refill Focus filled it from low. Notes: `research/focus/NOTES.md`.
+- Translations: the new menu texts and notifications are listed in `data/locales/en-US.ini` for translators.
+
 ## 0.10.0-alpha (2026-12-08)
 
 **Addons: other plugins can now add their own pages to Kerosene's menu.** Copy an addon's `.asi` next to `Kerosene.asi`

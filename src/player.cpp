@@ -361,6 +361,19 @@ int buildMenu() {
         .toggle("God Mode", &S.god, "Invincible and immune to damage. Re-applied every half second, because the game's scripts reset it.",
                 changed(&State::god))
         .action("Heal & Restore Vitals", "Full health and all six vitals.", [] { heal(); util::notify("Healed"); })
+        .action("Refill Focus", "Fills the Focus meter (the purple bar: slow motion while aiming). Value: the meter now, as the "
+                "game counts it (13 is full at Focus level 1).", [] {
+            util::notify(vfocus::refill() ? "Focus refilled" : "Focus can't be refilled now (no character, or Focus is off)");
+        })
+        .val([] {
+            static double s_next = 0;
+            static std::string s_text;
+            const double now = util::now();
+            if (now >= s_next) { s_next = now + 0.5; s_text = vfocus::status(); }
+            return s_text;
+        })
+        .toggle("Infinite Focus", &vfocus::infinite(), "The Focus meter never runs out: it's charged again every half second, "
+                "so slow motion lasts as long as you aim. Off: it drains as usual.")
         .toggle("Never Wanted", &S.neverWanted, "Keeps your wanted level at zero and the cap at 0 stars.", changed(&State::neverWanted))
         .action("Clear Wanted Level", "Clears your current wanted level.", [] {
             PLAYER::CLEAR_PLAYER_WANTED_LEVEL(game::me());
