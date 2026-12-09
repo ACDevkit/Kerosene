@@ -172,6 +172,8 @@ struct Item {
     std::string rightHint;               // what it does, for the footer ("Save Here")
     bool wrap = true;                    // List: past the last option back to the first (noWrap(): stops at the ends)
     std::function<void()> enter;         // List: on select (Enter / A), as opposed to fn after each change (Gamen0ut, #55)
+    std::string key;                     // the English label, before translation: the row's name in settings.ini (remember.cpp)
+    bool remember = true;                // Remember Options keeps this row's value between sessions (noSave(): it doesn't)
     bool adjustable() const { return type == Type::Toggle || type == Type::Int || type == Type::Float || type == Type::List; }
 };
 
@@ -182,6 +184,7 @@ struct Menu {
     std::vector<Item> items;
     std::function<void(Menu&)> rebuild;  // dynamic menus: run on enter and on ui::refresh()
     std::string filter;                  // search text for long lists
+    bool remember = true;                // false: no row of this page is remembered (pages that save their own values)
 
     Menu& action(std::string label, std::string desc, std::function<void()> fn);
     Menu& toggle(std::string label, bool* v, std::string desc, std::function<void()> onChange = {});
@@ -199,6 +202,7 @@ struct Menu {
     Menu& right(std::function<void()> fn, std::string hint = "Action");  // a second action for the last item, on Right
     Menu& noWrap();                              // the last item (a list) stops at its first and last option
     Menu& onEnter(std::function<void()> fn);     // the last item (a list): run fn on select, not on each change
+    Menu& noSave();                              // the last item isn't remembered between sessions (Remember Options)
 };
 
 int create(const char* title, const char* image = nullptr);
@@ -209,6 +213,8 @@ void open();
 void close();
 bool isOpen();
 void refresh();  // re-run the current menu's rebuild()
+int menuCount();          // every page created so far (ids 0 .. menuCount() - 1)
+void rebuildMenu(int id); // run a dynamic page's rebuild() now, so its rows exist (remember.cpp restores into them)
 int currentMenu();
 void textInput(const std::string& prompt, const std::string& initial, std::function<void(const std::string&)> done);
 bool textInputActive();

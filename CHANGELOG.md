@@ -5,6 +5,24 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Remember Options: the menu keeps your settings between game sessions.** Turn it on in Menu Settings and every
+switch, number and list you set comes back at the next start, saved in `settings.ini`.
+
+Added
+- **Remember Options** (Menu Settings, `src/remember.cpp`; off by default). While it's on, every switch, number and list
+  you set in the menu comes back at the next game start, a few seconds after you're in control, and runs its own change
+  code as if you'd set it in the menu: God Mode, Infinite Ammo, the ESP, densities, locks... It's generic: any page,
+  today's and future ones, is covered with no code of its own. Values are kept in `settings.ini` as
+  `remember.<page>.<row>=<value>` (settings.cpp keeps keys it doesn't own), named by the page title and the row's English
+  label, so a language switch doesn't lose them; written at most every 2 s after a change. **Forget Remembered Options**
+  clears them. Left out: Noclip, Detached Freecam, Ghost Observer, Freeze Player, the game speed and the clock (odd to
+  wake up in), and the pages that save their own values (Menu Settings, Addons and addon pages, Body Shape). For code:
+  `Menu::noSave()` opts a row out, `Menu::remember = false` a page; `ui::menuCount()` / `ui::rebuildMenu()` let dynamic
+  pages be built for the restore. **Checked in game** (2026-12-09, larp): options set, game restarted, 9 restored.
+- **Translations.** The new menu texts and notifications are listed in `data/locales/en-US.ini` for translators.
+
 ## 0.10.1-alpha (2026-12-09)
 
 **Nerr and Vodka, play as or copy any NPC, Saved NPCs, Infinite Fuel and Focus, Criminal Profile, Relationship, six

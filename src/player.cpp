@@ -573,7 +573,8 @@ int buildMenu() {
         .toggle("Invisible", &S.invisible, "Hides your character.", changed(&State::invisible))
         .toggle("Police Ignore You", &S.policeIgnore, "Police won't react to you.", changed(&State::policeIgnore))
         .toggle("Everyone Ignores You", &S.everyoneIgnore, "No ped reacts to you.", changed(&State::everyoneIgnore))
-        .toggle("Freeze Player", &S.freeze, "Locks your character in place.", changed(&State::freeze));
+        .toggle("Freeze Player", &S.freeze, "Locks your character in place.", changed(&State::freeze))
+        .noSave();  // never frozen by itself at a game start (Remember Options)
     firstperson::rows(ui::get(id));
     ui::get(id)
         .action("Bring Other Protagonist", "Moves the other story character in front of you.", [] {

@@ -117,6 +117,7 @@ void save() {
 
 int buildMenu() {
     int id = ui::create("Menu Settings", "menu_settings");
+    ui::get(id).remember = false;  // saved by settingsm::save itself
     int diag = ui::create("Diagnostics", "diagnostics");
     int about = ui::create("About", "about");
     int keysM = ui::create("Hotkeys", "hotkeys");
@@ -150,6 +151,16 @@ int buildMenu() {
                 "EXP options are built on natives whose GTA VI arguments aren't confirmed in game yet. Off: they're locked.", persist)
         .toggle("Clean Recording Mode", &s.cleanMode,
                 "For OBS: while the menu is closed, Kerosene draws nothing (no marker, freecam bar or notifications). Hotkey: see Hotkeys.")
+        .toggle("Remember Options", &remember::enabled(),
+                "Every switch, number and list you set in the menu comes back at the next game start (a few seconds after you're "
+                "in control): God Mode, Infinite Ammo, the ESP, locks, densities... Kept in settings.ini. Noclip, Freecam, Ghost "
+                "Observer, Freeze Player and the clock always start as usual.",
+                [] { remember::setEnabled(remember::enabled()); })
+        .action("Forget Remembered Options", "Clears every remembered option from settings.ini. What's on now stays on "
+                "until you close the game; with Remember Options on, what you change from here is remembered again.", [] {
+            remember::forget();
+            util::notify("Remembered options forgotten");
+        })
         .link("Hotkeys", keysM, "The keys that open the menu, toggle clean recording, Ghost Observer, Noclip and First Person. Press one, then the new key.")
         .link("Diagnostics", diag, "What this game build supports, checked live.")
         .action("Reload Data Files", "Re-read vehicles.txt, peds.txt, bookmarks.txt and locations.txt from the Kerosene folder.", [] {

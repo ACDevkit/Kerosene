@@ -359,6 +359,15 @@ namespace bodyguards {
 inline bool isBodyguard(const Entity& e) { return isBodyguard(toHandle(e)); }
 }  // namespace bodyguards
 namespace settingsm { int buildMenu(); void load(); void save(); }
+// Remember Options (remember.cpp): every remembered row's value kept in settings.ini and restored at the next start. UI fiber.
+namespace remember {
+bool& enabled();          // Menu Settings > Remember Options
+void setEnabled(bool on);
+void load();
+void changed();           // a row changed (ui.cpp's change hook)
+void forget();            // Menu Settings > Forget Remembered Options
+void tick(double now);
+}  // namespace remember
 namespace selftest  { void tick(double now); }
 namespace lab       { void tick(double now); }
 namespace anims     { int buildMenu(); }  // scenario animations (animations.cpp)
