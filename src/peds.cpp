@@ -196,6 +196,7 @@ Ped saveCandidate(bool inspector, std::string* why) {
 // A job: the first save of a model with looks learns them (a few seconds). One save at a time: presses while one runs
 // are ignored instead of queued. slot 0: the first free one.
 bool g_saving = false;
+bool g_copying = false;  // Copy Nearest NPC is running (one at a time)
 // How many slots hold someone: read from saved_npcs.ini at most once a second (the Peds page shows it every frame).
 int savedNpcCount(bool fresh = false) {
     static double at = -1;
@@ -534,6 +535,16 @@ int buildMenu() {
             if (!p.valid()) return util::notify(mission ? "Everyone near you is part of a story scene: use Copy Nearest NPC to become one"
                                                         : "Nobody on foot within 10 m to play as");
             playAs(p);
+        })
+        .action("Copy Nearest NPC", "Become a copy of the person you face within 10 m (else the nearest): their model, in the clothes they wear. "
+                "It works on anyone, the people of a story scene too (who can't be taken over); the person stays where they "
+                "are. Restore Original Character brings you back.", [] {
+            if (g_copying) return util::notify("Still copying: a moment");
+            const Ped p = nearestPerson();
+            if (!p.valid()) return util::notify("Nobody within 10 m to copy");
+            g_copying = true;
+            if (!jobs::post("Copying an NPC", [p] { wardrobe::becomeCopyOf(p); g_copying = false; ui::refresh(); }))
+                g_copying = false;
         })
         .link("Saved NPCs", g_savedNpcsMenu, util::fmt("Save the person you face with their exact outfit, then spawn them again or "
               "become them whenever you like. %d slots, kept between game sessions.", wardrobe::kSavedNpcs))

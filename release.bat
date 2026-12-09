@@ -6,7 +6,9 @@ rem
 rem It builds Kerosene.asi (build.bat), then makes two zips of the same build, same version:
 rem   dist\Kerosene-<version>-victory-darner.zip  VIctory, foxhound, darner: mods\ (ViceHook.dll, Kerosene.asi, Kerosene\)
 rem   dist\Kerosene-<version>-larp.zip            larp (CNF), laid out like larp's own folder: bin\xinput1_4.dll
-rem                                               (ViceHook's loader for larp) and the same mods\
+rem                                               (ViceHook's loader for larp) and the same mods\. The same zip
+rem                                               is for GIMZZY's build, larp-amd, Nerr and Vodka: install.bat
+rem                                               puts the loader in Nerr's runtime\bin, or beside vodka.exe
 rem each with install.bat (the installer: finds the emulator's folder, copies Kerosene in, moves second copies out),
 rem its install guide, the changelog and the licences; their SHA-256 is printed (GitHub also lists it
 rem beside each release file). ViceHook is not built here:
@@ -36,7 +38,7 @@ if not exist "%VICEHOOK_DLL%" (
 )
 if "%VICEHOOK_LOADER%"=="" set "VICEHOOK_LOADER=%~dp0build\xinput1_4.dll"
 if not exist "%VICEHOOK_LOADER%" (
-  echo ViceHook's larp loader not found at %VICEHOOK_LOADER%
+  echo ViceHook's loader for larp, Nerr and Vodka not found at %VICEHOOK_LOADER%
   echo Build ViceHook's ViceHookLoader target and put xinput1_4.dll at build\xinput1_4.dll, or set VICEHOOK_LOADER.
   goto fail
 )

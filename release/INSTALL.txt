@@ -4,8 +4,8 @@ KEROSENE {VERSION}  -  install guide
 A story-mode mod menu for GTA VI (Xbox Series 1.0.2.1), for VIctory, foxhound, darner and Ocean Drive.
 Offline only. It never touches online play.
 
-Playing under larp (CNF), GIMZZY's larp build or larp-amd? Download Kerosene-{VERSION}-larp.zip instead: it is laid out for larp
-and has its own install guide.
+Playing under larp (CNF), GIMZZY's larp build, larp-amd, Nerr or Vodka? Download Kerosene-{VERSION}-larp.zip instead: it is
+laid out for larp and has its own install guide (with Nerr and Vodka sections).
 
 
 EASY INSTALL

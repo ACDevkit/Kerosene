@@ -56,10 +56,29 @@ marked **N/A**, and say what to use instead.
   EXP) checks twice a second and takes the clothes off again; it is session only and switches itself off when you dress.
 - Cash is EXP and for game build 1.0.2.1 only: Player > Add Cash / Set Cash change the wallet through the game's own
   inventory code (not a native), so they switch themselves off on any other build. The game's own cash display shows
-  the new amount the next time it shows cash (a shop or a purchase); the wallet holds at most $20,000 (the game's own limit, above it the shops reject purchases), and you
-  need at least $1 in your wallet first (the game removes an empty cash item). Add BuckMe raises your BuckMe bank account (up to $999,999,999) the same way; Set BuckMe is greyed out because it doesn't work reliably yet. See `research\cash\NOTES.md`.
+  the new amount the next time it shows cash (a shop or a purchase); the wallet holds at most $20,000 (the game's own limit, above it the shops reject purchases), and Set
+  Cash needs at least $1 in your wallet first (the game removes an empty cash item): Add Cash (0.10.1) works from $0, as
+  it pays through the game's own transaction, and pays the character you control (an NPC without a wallet of its own
+  can't take cash). Add BuckMe raises your BuckMe bank account (up to $999,999,999) the same way; Set BuckMe is greyed out because it doesn't work reliably yet. See `research\cash\NOTES.md`.
 - larp only: larp itself can stop with "GPU device removed" after a while (its own GPU work fails). The fix is
   the NVIDIA driver setting 0x001abc0f (GIMZZY's play.cmd offers to set it; for plain larp the CNF announcement has the NVIDIA Profile Inspector steps). See `research\larp\NOTES.md`.
+- Nerr (0.10.1): Kerosene runs there as under larp (it is larp's program, `runtime\bin\larp.exe`), so it uses larp's
+  keys. Nerr's own F4 (its pipeline panel) is also Ghost Observer's key under larp: change one of them in Menu
+  Settings > Hotkeys if they get in each other's way. Nerr's own "Load local DLL and ASI mods" setting must stay off:
+  Kerosene starts through its loader (`runtime\bin\xinput1_4.dll`), and Nerr's could load it a second time. With
+  Menyoo on, Menyoo keeps F7. Tested in game on Nerr 4.0 r5 (menu, noclip, wardrobe, model change, vehicle spawning).
+- Vodka (0.10.1): Kerosene keeps off Vodka's F5 to F10, so the menu is on F4 there (Ghost Observer F2, clean recording
+  F3, First Person F12). Vodka has no `bin` folder: the loader must be beside `vodka.exe`, and one copied into a `bin`
+  folder there does nothing. Vodka's own first person (F7) and Kerosene's are the same view: use one of the two. Works
+  in game under Vodka (2026-12-09; the port is woxa99's, pull request #20).
+- Play as Nearest NPC (0.10.1) works through the Model Changer's control switch, so it shares its limits: it doesn't
+  check for a mission or a cutscene (the guesses for those in the pull request were left out). It only takes the
+  street's own people (population types 1-5) and peds you spawned: taking the prison prologue's inmates (type 8)
+  crashed the game, so in a story scene it finds nobody to take, and Copy Nearest NPC becomes a copy of them instead. It won't take story characters, your bodyguards, animals or anyone in a vehicle,
+  and won't start while you're in a vehicle. Saved NPCs save what a ped wears through the Wardrobe; for a model with
+  looks (the prison's m_int_prolo_f_00 has 72) the first save learns the model's loaded looks on a hidden ped (a few
+  seconds, once, kept in look_items.ini) and picks the look holding the ped's clothes, or the closest one; a ped
+  dressed in pieces from several looks comes back in that closest look.
 - World: Clear Area clears with Kerosene's own deletion and works; its **Spare Story Missions** check (by the game's
   population type) and the game's own `CLEAR_AREA` flags aren't confirmed in game yet, and Traffic / Pedestrian Density,
   Peds Flee, No Random Police and Gravity are EXP (never checked in game). Density changes how many *new* cars and
@@ -67,8 +86,14 @@ marked **N/A**, and say what to use instead.
 - Teleports onto water (rivers, canals, the sea) ask the game for the water height (GET_WATER_HEIGHT_NO_WAVES), not
   checked in game yet. Without an answer you land on the river bed (and swim up), or at sea level where the ground is
   below it. Interiors still land on the building (often the roof) until their spot is fixed.
-- Revealing the map (World > Reveal Map): the fog reveal native needs a fog-map hash and none tried works; the game
-  clears the fog itself, so its scripts don't show the hash. See `research\map\NOTES.md`.
+- Reveal Map (World, 0.10.1) can't be undone: the cleared fog is kept in your save, and the game can only fog the whole
+  map again (places you explored yourself too), so the row asks for a second press. See `research\map\NOTES.md`.
+- Relationship (Player, 0.10.1) can only be set on game build 1.0.2.1 (it widens the range the story allows in the
+  game's memory for the call); elsewhere the page shows the value. Criminal Profile's Irredeemable is the game's
+  "permanent" state; Kerosene takes it away again, and it was tested on a throwaway save, so try it on one first.
+- Lock Cash keeps your story character's wallet, not an NPC's you play as. Lock BuckMe only tops the balance back up
+  (Set BuckMe isn't reliable yet). 6 stars needs Never Wanted off; Clear Wanted Level during a chase may only drop a
+  star while the police still have the crime (Never Wanted ends it).
 - Full screen: ViceHook draws the menu in its own see-through window over the game. Up to 0.9.2 it picked the game's
   window once at start, and the menu could stay hidden in larp's full screen; the ViceHook shipped with 0.10.0 covers
   whichever game window is in front, on any monitor and scaling (checked in full screen on LarpCity 1.2.5 rc1 at

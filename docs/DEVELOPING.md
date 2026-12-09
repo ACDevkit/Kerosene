@@ -19,7 +19,10 @@ How Kerosene is built and where its data comes from. For install and use, see th
 | `locations_fixes.txt` | exact spots saved with Locations > Fix Last Location (they also calibrate the rest) |
 | `themes\*.ini` | custom themes (colours, sizes, PNG images, frame, effects); see `themes\README.txt` |
 | `locales\*.ini` | translations (0.10.0, by xuanwoa): `zh-CN.ini` is Simplified Chinese, `en-US.ini` the English key list translators work from; see [TRANSLATING.md](TRANSLATING.md) |
-| `state.ini` | runtime state used after a hot reload: the freecam camera, noclip and your bodyguards |
+| `look_items.ini` | the pieces of each look of a model, learned by Saved NPCs (0.10.1): `<model key hex>.<look> = item,item,...`; delete it to learn them again |
+| `saved_character_looks.ini` | Peds > Saved Character Looks (0.10.1, from woxa99's pull request #20): `<model key, 16 hex digits>.<look> = 1`, one line per starred look, 150 at most |
+| `saved_npcs.ini` | Peds > Saved NPCs (0.10.1): `npc.N` = `<model name>|<outfit>`, the outfit written as in `outfits.ini`'s `slot.N` (empty after the bar: the model's own look), N 1 to 20 |
+| `state.ini` | runtime state used after a hot reload: the freecam camera, noclip and your bodyguards; your hidden story character while you're another ped (`original_ped`, `original_char`, `original_borrowed` when it's an NPC you took over, and `original_session`, the run of the game it was written in, 0.10.1) |
 
 ### Exact categories from your game files
 
@@ -64,6 +67,25 @@ each place to ViceHook.log.
 - Probe before building: `trace count 10` in `ViceConsole.run` counts every native the game's scripts call for
   10 s (cheap, safe). If the game never calls a native, test it with one `lab.run` line before writing a feature
   on it. Most native names are carried over from GTA V and only `verified-*` entries in the NativeDB are proven.
-- Research folders: `research\larp` (running ViceHook and Kerosene under larp / CNF), `research\cash` (wallet), `research\map` (fog of war, N/A; `BLIPS.md` and `blip_styles.txt` are the game's blip styles and icons behind Game Minimap Blips, decoded by `tools\re\blips\blip_styles.py`),
+- Research folders: `research\larp` (running ViceHook and Kerosene under larp / CNF), `research\cash` (wallet), `research\map` (fog of war: the game's one fog map behind Reveal Map, 0.10.1; `BLIPS.md` and `blip_styles.txt` are the game's blip styles and icons behind Game Minimap Blips, decoded by `tools\re\blips\blip_styles.py`),
   `research\wardrobe` (the game's MetaPed look, its 241 categories, Take Off Everything and how a piece is put on and taken off in place), `research\camera` (the game's first-person view: the camera component, its fields and how Kerosene finds it), `research\weapons` (how a give lands, the carry limits and classes, and how Loadouts swap without drops), `research\wardrobe` (outfit natives, what works and the leads), `research\paint` (vehicle paint and parts, N/A), `research\relationships` (ped attitudes and wanted tuning, untested), `research\visuals` (how the overlay draws
   and captures, what ESP is built on, what's next).
+  0.10.1 adds `research\criminal` and `research\temperament` (Criminal Profile: the condition behind Irredeemable, and the
+  score with its bands and setter), `research\relationship` (Jason and Lucia's relationship and its range),
+  `research\wanted` (the 6th star's score cap) and, in `research\vehicles`, the Key Cloner and fuel.
+
+## Writing the changelog
+
+The website (kerosene.gg/changelog) shows each release collapsed: the bold sentence it starts with, then one line per
+bullet under **Added** (or Fixed / Changed when nothing was added), taken from each bullet's bold lead. So, in
+`CHANGELOG.md`:
+
+- Start the release with a **bold headline** sentence, then a short paragraph.
+- One bullet per feature or fix, starting with a **bold lead** that makes sense on its own ("**Snow and Snow Day**",
+  not "**Snow**"), at most 90 characters; the details follow it. Several bullets about the same feature become one.
+- Sections are plain lines: `Added`, `Fixed`, `Changed`, `Removed`, `Known issues`, `Known limits`, `Not done`,
+  `Research notes`, `Developer notes`. Developer and research notes are folded away and need no bold leads.
+- To pick the summary lines yourself, put `<!-- highlights: One | Two | Three -->` in the release's intro.
+
+`python tools/check_changelog.py` checks the newest release against these rules (`--all` for every release); the release
+command runs it and stops on a problem.

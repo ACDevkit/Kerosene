@@ -8,18 +8,22 @@ rem
 rem  What it does, and nothing else:
 rem   - works only in this folder and your emulator's folder: no admin rights, no internet, no registry;
 rem   - copies Kerosene.asi, ViceHook.dll and the Kerosene folder (from the larp zip also
-rem     bin\xinput1_4.dll, the small loader that starts ViceHook under larp);
+rem     bin\xinput1_4.dll, the small loader that starts ViceHook under larp; under Vodka it goes
+rem     beside vodka.exe instead, which has no bin folder);
 rem   - moves second copies of Kerosene or ViceHook out of the mods folder (an older Kerosene.asi kept
 rem     under another name, ViceVI.asi, "ViceHook - Copy.dll", ...);
 rem   - saves everything it replaces or moves in a Kerosene-backup folder next to the mods folder
 rem     (the last 3 installs are kept), so you can put anything back;
 rem   - keeps your settings, bookmarks and saved outfits (they aren't in the zip);
-rem   - remembers your larp folder in %LOCALAPPDATA%\Kerosene\installer-larp-folder.txt for next time.
+rem   - remembers your larp folder in %LOCALAPPDATA%\Kerosene\installer-larp-folder.txt (Vodka's in
+rem     installer-vodka-folder.txt) for next time.
 rem  Rather do it by hand? INSTALL.txt has the steps.
 rem
 rem  Options (double-clicking needs none):
 rem    install.bat victory, darner or both     which emulator (foxhound and Ocean Drive use VIctory's folder)
 rem    install.bat "D:\Games\larp"              which larp folder (larp zip)
+rem    install.bat "D:\Games\Nerr-Windows-x64"  Nerr's folder works too: Kerosene goes into its runtime folder
+rem    install.bat "D:\Games\vodka"             Vodka's folder works too (the one with vodka.exe; larp zip)
 rem    /y          don't ask; install into what it finds (stops if that isn't clear)
 rem    /nopause    don't wait for a key at the end
 rem =================================================================================================
@@ -35,6 +39,8 @@ set "NOPAUSE="
 set "WANT="
 set "RC=0"
 set "NOTE_SRC="
+set "VODKA="
+set "LARP="
 set /a NDONE=0, NMOVED=0, NC=0
 
 :args
@@ -128,7 +134,7 @@ goto vd_go
 :vd_none
 echo  There's no VIctory or darner folder in "%LOCALAPPDATA%" yet.
 echo  Start your emulator once so it makes its folder, or choose one below to make its mods folder now.
-echo  Playing under larp (CNF), GIMZZY's larp build or larp-amd? Download the larp zip instead.
+echo  Playing under larp (CNF), GIMZZY's larp build, larp-amd, Nerr or Vodka? Download the larp zip instead.
 if defined YES set "RC=1" & goto end
 echo    [1] VIctory, foxhound or Ocean Drive
 echo    [2] darner
@@ -140,7 +146,7 @@ goto vd_go
 
 :vd_bad_option
 echo  "%WANT%" isn't an option for this zip. Use victory, darner or both.
-echo  For larp (CNF), GIMZZY's larp build or larp-amd, download the larp zip: it has its own install.bat.
+echo  For larp (CNF), GIMZZY's larp build, larp-amd, Nerr or Vodka, download the larp zip: it has its own install.bat.
 set "RC=1"
 goto end
 
@@ -155,17 +161,26 @@ goto finish
 
 rem =================================================================================================
 rem  larp (CNF), GIMZZY's larp build, larp-amd: the folder with bin\larp.exe
+rem  Nerr: the same layout one folder down, in Nerr-Windows-x64\runtime (bin\larp.exe, mods\ beside it)
+rem  Vodka (skuza's fork of larp): the folder with vodka.exe. It has no bin folder: the zip's
+rem  bin\xinput1_4.dll goes beside vodka.exe, mods\ next to it (:install_vodka)
+rem  LARP is the folder found, whichever of these it is; :kind says which.
 rem =================================================================================================
 :larp
-echo  This zip is for larp (CNF), GIMZZY's larp build and larp-amd.
+echo  This zip is for larp (CNF), GIMZZY's larp build, larp-amd, Nerr and Vodka.
 echo.
 if defined WANT goto larp_given
-rem Extracted into larp's folder, or into a folder inside it?
+rem Extracted into larp's or Vodka's folder, or into a folder inside it?
 call :is_larp "%SRC%" && goto larp_here
 call :is_larp "%SRC%\.." && goto larp_here
-echo  Looking for larp's folder...
+call :is_vodka "%SRC%" && goto larp_here_vodka
+call :is_vodka "%SRC%\.." && goto larp_here_vodka
+echo  Looking for larp, Nerr and Vodka...
 call :larp_running
+call :vodka_running
 call :larp_remembered
+call :vodka_remembered
+call :vodka_launcher_config
 call :larp_scan
 echo.
 if %NC%==0 goto larp_none
@@ -174,17 +189,26 @@ goto larp_choose
 
 :larp_given
 call :is_larp "%WANT%" && goto larp_go
-echo  "%WANT%" isn't larp's folder: there's no bin\larp.exe in it.
+call :is_vodka "%WANT%" && goto larp_given_vodka
+echo  "%WANT%" isn't larp's or Vodka's folder: there's no bin\larp.exe (runtime\bin\larp.exe for Nerr)
+echo  or vodka.exe in it.
 set "RC=1"
 goto end
+:larp_given_vodka
+set "LARP=%VODKA%"
+goto larp_go
 
+:larp_here_vodka
+set "LARP=%VODKA%"
 :larp_here
-echo  This zip was extracted into larp's folder:
+call :kind "%LARP%"
+echo  This zip was extracted into %KIND%'s folder:
 goto larp_confirm
 
 :larp_found_one
 call set "LARP=%%CAND1%%"
-echo  Found larp:
+call :kind "%LARP%"
+echo  Found %KIND%:
 
 :larp_confirm
 echo    "%LARP%"
@@ -195,12 +219,12 @@ if errorlevel 2 goto larp_ask
 goto larp_go
 
 :larp_none
-echo  Couldn't find larp's folder by itself.
+echo  Couldn't find larp's, Nerr's or Vodka's folder by itself.
 if defined YES set "RC=1" & goto end
 goto larp_ask
 
 :larp_choose
-echo  Found larp in more than one folder:
+echo  Found more than one:
 set /a NN=NC
 if %NN% GTR 9 set /a NN=9
 set /a I=0
@@ -208,7 +232,8 @@ set /a I=0
 set /a I+=1
 if %I% GTR %NN% goto larp_choose_ask
 call set "P=%%CAND%I%%%"
-echo    [%I%] "%P%"
+call :kind "%P%"
+echo    [%I%] %KIND%: "%P%"
 goto larp_choose_list
 :larp_choose_ask
 if defined YES goto larp_too_many
@@ -225,22 +250,25 @@ call set "LARP=%%CAND%PICK%%%"
 goto larp_go
 
 :larp_too_many
-echo  Name the folder to use:  install.bat /y "D:\path\to\larp"
+echo  Name the folder to use:  install.bat /y "D:\path\to\larp"   (or Nerr's, or Vodka's)
 set "RC=1"
 goto end
 
 :larp_ask
 echo.
-echo  Drag larp's folder onto this window (or paste its path), then press Enter.
-echo  It's the folder with series-x.cmd (play.cmd in GIMZZY's build) and a "bin" folder.
+echo  Drag the folder onto this window (or paste its path), then press Enter:
+echo    larp: the folder with series-x.cmd (play.cmd in GIMZZY's build) and a "bin" folder;
+echo    Nerr: the Nerr-Windows-x64 folder (the one with Nerr Launcher.exe);
+echo    Vodka: the folder with vodka.exe and vodka-launcher.exe (or vodka.exe itself).
 echo  Leave it empty and press Enter to quit.
 set "P="
-set /p "P= larp folder: "
+set /p "P= Folder: "
 if not defined P goto cancelled
 set "P=%P:"=%"
 if not defined P goto cancelled
 call :is_larp "%P%" && goto larp_go
-echo  There's no bin\larp.exe in "%P%".
+call :is_vodka "%P%" && goto larp_given_vodka
+echo  There's no bin\larp.exe (runtime\bin\larp.exe for Nerr) or vodka.exe in "%P%".
 goto larp_ask
 
 :larp_all
@@ -249,12 +277,12 @@ set /a J=0
 set /a J+=1
 if %J% GTR %NC% goto finish
 call set "LARP=%%CAND%J%%%"
-call :install_larp "%LARP%"
+call :install_any "%LARP%"
 if "%RC%"=="1" goto finish
 goto larp_all_next
 
 :larp_go
-call :install_larp "%LARP%"
+call :install_any "%LARP%"
 goto finish
 
 
@@ -373,6 +401,11 @@ set "R=%~f1"
 if "%R:~-1%"=="\" set "R=%R:~0,-1%"
 set "LD=%R%\bin\xinput1_4.dll"
 set "LD_SAME="
+rem Nerr: R is Nerr-Windows-x64\runtime; Nerr Launcher.exe is one folder up.
+set "NERR="
+for %%I in ("%R%\..") do set "NROOT=%%~fI"
+if "%NROOT:~-1%"=="\" set "NROOT=%NROOT:~0,-1%"
+if exist "%NROOT%\Nerr Launcher.exe" set "NERR=1"
 call :wait_closed larp.exe
 if "%RC%"=="1" exit /b 1
 call :in_use "%LD%" && goto il_in_use
@@ -404,7 +437,9 @@ rem Kerosene or ViceHook put where nothing loads them (bin\, or larp's folder it
 for %%F in ("%R%\bin\Kerosene.asi" "%R%\Kerosene.asi") do if exist "%%~F" call :to_backup "%%~F" "a Kerosene.asi in the wrong folder"
 for %%F in ("%R%\bin\ViceHook.dll" "%R%\ViceHook.dll") do if exist "%%~F" call :to_backup "%%~F" "a ViceHook.dll in the wrong folder"
 if "%RC%"=="1" exit /b 1
-echo    In game, open the menu with F5 (larp keeps F7 for its first-person view).
+if defined NERR call :nerr_extras
+if "%RC%"=="1" exit /b 1
+if not defined NERR echo    In game, open the menu with F5 (larp keeps F7 for its first-person view).
 if not exist "%LOCALAPPDATA%\Kerosene\" mkdir "%LOCALAPPDATA%\Kerosene" 2>nul
 > "%LOCALAPPDATA%\Kerosene\installer-larp-folder.txt" echo "%R%"
 exit /b 0
@@ -420,12 +455,32 @@ exit /b 1
 echo    Skipped this folder; nothing was changed in it.
 exit /b 0
 
-rem ---- Is %1 larp's folder (or its bin folder)? Sets LARP to larp's folder. ------------------------
+rem ---- Nerr only: notes, and Kerosene copied by hand into Nerr's own folder (nothing loads it there) ---
+:nerr_extras
+if /i "%SRC%"=="%NROOT%" goto nerr_notes
+for %%F in ("%NROOT%\mods\Kerosene.asi" "%NROOT%\mods\ViceHook.dll" "%NROOT%\mods\Kerosene") do if exist "%%~F" call :to_backup "%%~F" "a copy in Nerr's own folder, where nothing loads it,"
+if "%RC%"=="1" exit /b 1
+if exist "%NROOT%\bin\xinput1_4.dll" fc /b "%SRC%\bin\xinput1_4.dll" "%NROOT%\bin\xinput1_4.dll" >nul 2>&1 && call :to_backup "%NROOT%\bin\xinput1_4.dll" "a loader in Nerr's own folder, where nothing loads it,"
+if "%RC%"=="1" exit /b 1
+:nerr_notes
+echo    Nerr: Kerosene is in its runtime folder. Start the game from Nerr Launcher as usual.
+echo    In game, open the menu with F5 (Nerr keeps F7 for Menyoo). Nerr's F4 is its pipeline panel: if
+echo    Ghost Observer's F4 gets in the way, change it in Kerosene's Menu Settings, Hotkeys.
+if /i "%SRC%"=="%NROOT%" echo    You extracted the zip into Nerr's own folder: the bin and mods folders it made there aren't used.
+set "NM="
+findstr /r /i /c:"^ *load_mods *= *on" /c:"^ *load_mods *= *1" /c:"^ *load_mods *= *true" "%R%\options.ini" >nul 2>&1 && set "NM=1"
+for /d %%T in ("%R%\data\*") do findstr /r /i /c:"^ *load_mods *= *on" /c:"^ *load_mods *= *1" /c:"^ *load_mods *= *true" "%%~fT\settings.ini" >nul 2>&1 && set "NM=1"
+if defined NM echo    Note: Nerr's own "Load local DLL and ASI mods" is on. Kerosene doesn't need it: turn it off in Nerr Launcher or F1, or Kerosene may load twice.
+exit /b 0
+
+rem ---- Is %1 larp's folder (or its bin folder, or Nerr's folder)? Sets LARP to larp's folder. -------
 :is_larp
 if "%~1"=="" exit /b 1
 set "P=%~f1"
 if "%P:~-1%"=="\" set "P=%P:~0,-1%"
 if exist "%P%\bin\larp*.exe" goto is_larp_yes
+rem Nerr: its folder has runtime\bin\larp.exe; Kerosene goes into runtime (laid out like larp's folder).
+if exist "%P%\runtime\bin\larp*.exe" set "P=%P%\runtime" & goto is_larp_yes
 if not exist "%P%\larp*.exe" exit /b 1
 for %%I in ("%P%") do set "PN=%%~nxI"
 if /i not "%PN%"=="bin" exit /b 1
@@ -433,6 +488,149 @@ for %%I in ("%P%\..") do set "P=%%~fI"
 if "%P:~-1%"=="\" set "P=%P:~0,-1%"
 :is_larp_yes
 set "LARP=%P%"
+exit /b 0
+
+rem ---- Install into one Vodka folder --------------------------------------------------------------
+rem %1 Vodka's folder (the one with vodka.exe; bin\ when Vodka runs from a bin folder)
+:install_vodka
+if "%~1"=="" set "RC=1" & exit /b 1
+set "R=%~f1"
+if "%R:~-1%"=="\" set "R=%R:~0,-1%"
+set "LD=%R%\xinput1_4.dll"
+set "LD_SAME="
+call :wait_closed vodka.exe
+if "%RC%"=="1" exit /b 1
+rem Vodka releases before the rename ran as larp.exe (beside vodka-launcher.exe).
+if not exist "%R%\vodka.exe" call :wait_closed larp.exe
+if "%RC%"=="1" exit /b 1
+call :in_use "%LD%" && goto iv_in_use
+rem xinput1_4.dll: Kerosene's loader, an older ViceHook loader, or another mod's file of that name?
+rem (Vodka itself doesn't ship one: it uses Windows' own.)
+if not exist "%LD%" goto iv_mods
+fc /b "%SRC%\bin\xinput1_4.dll" "%LD%" >nul 2>&1 && set "LD_SAME=1"
+if defined LD_SAME goto iv_mods
+if exist "%R%\mods\ViceHookLoader.log" goto iv_mods
+if exist "%R%\mods\ViceHook.dll" goto iv_mods
+echo.
+echo  "%R%"
+echo    xinput1_4.dll is already there and it isn't ViceHook's loader (another mod's?).
+echo    Kerosene needs that file. If you go on, the old one is saved in the Kerosene-backup folder.
+if defined YES goto iv_mods
+choice /c YN /n /m "    Replace it? (Y/N) "
+if errorlevel 2 goto iv_skipped
+:iv_mods
+call :install_mods "%R%\mods" "Vodka" "%R%" ""
+if "%RC%"=="1" exit /b 1
+if defined LD_SAME goto iv_loader_ok
+call :save_file "%LD%" "%SRC%\bin\xinput1_4.dll"
+if "%RC%"=="1" exit /b 1
+copy /y "%SRC%\bin\xinput1_4.dll" "%LD%" >nul 2>&1 || goto im_copy_failed
+:iv_loader_ok
+fc /b "%SRC%\bin\xinput1_4.dll" "%LD%" >nul 2>&1 || goto im_copy_failed
+echo    Installed: xinput1_4.dll beside vodka.exe (the zip's bin\xinput1_4.dll: Vodka has no bin folder,
+echo    it loads the copy beside vodka.exe).
+if /i "%SRC%"=="%R%" echo    You extracted the zip into Vodka's folder: the bin folder it made there isn't used.
+rem Kerosene or ViceHook put where nothing loads them (Vodka's folder itself, a bin folder beside it).
+for %%F in ("%R%\Kerosene.asi" "%R%\bin\Kerosene.asi") do if exist "%%~F" call :to_backup "%%~F" "a Kerosene.asi in the wrong folder"
+for %%F in ("%R%\ViceHook.dll" "%R%\bin\ViceHook.dll") do if exist "%%~F" call :to_backup "%%~F" "a ViceHook.dll in the wrong folder"
+if "%RC%"=="1" exit /b 1
+rem The loader looks in the folder above for mods\ViceHook.dll first (that's larp's layout): one there
+rem would start instead of this one.
+for %%I in ("%R%\..") do set "UP=%%~fI"
+if "%UP:~-1%"=="\" set "UP=%UP:~0,-1%"
+if /i not "%UP%"=="%R%" if exist "%UP%\mods\ViceHook.dll" call :vodka_up_warning
+echo    In game, open the menu with F4 (Vodka keeps F5 to F10 for its own keys).
+if not exist "%LOCALAPPDATA%\Kerosene\" mkdir "%LOCALAPPDATA%\Kerosene" 2>nul
+> "%LOCALAPPDATA%\Kerosene\installer-vodka-folder.txt" echo "%R%"
+exit /b 0
+
+:vodka_up_warning
+echo.
+echo    Note: there's another ViceHook.dll in "%UP%\mods" (the folder above Vodka's).
+echo    The loader starts that one, not this install, so Kerosene may be an older copy or not start.
+echo    Move Vodka's folder out of "%UP%", or take that mods folder out of it. Nothing was changed there.
+exit /b 0
+
+:iv_in_use
+echo.
+echo  "%R%"
+echo    xinput1_4.dll is in use: close Vodka, then run install.bat again.
+set "RC=1"
+exit /b 1
+
+:iv_skipped
+echo    Skipped this folder; nothing was changed in it.
+exit /b 0
+
+rem ---- Install into one folder :is_larp or :is_vodka found ------------------------------------------
+:install_any
+call :kind "%~1"
+if "%KIND%"=="Vodka" goto install_any_vodka
+call :install_larp "%~1"
+exit /b
+:install_any_vodka
+call :install_vodka "%~1"
+exit /b
+
+rem ---- Which one is folder %1 (as :is_larp and :is_vodka set it)? Sets KIND: larp, Nerr or Vodka. ----
+:kind
+set "KIND=larp"
+if exist "%~1\vodka.exe" set "KIND=Vodka" & exit /b 0
+if exist "%~1\larp.exe" if exist "%~1\vodka-launcher.exe" set "KIND=Vodka" & exit /b 0
+for %%I in ("%~1\..") do if exist "%%~fI\Nerr Launcher.exe" set "KIND=Nerr"
+exit /b 0
+
+rem ---- Is %1 Vodka's folder (or vodka.exe, or a folder with bin\vodka.exe)? Sets VODKA to the folder
+rem      with vodka.exe in it. An older Vodka runs as larp.exe beside vodka-launcher.exe. -------------
+:is_vodka
+if "%~1"=="" exit /b 1
+set "VP=%~f1"
+if "%VP:~-1%"=="\" set "VP=%VP:~0,-1%"
+if exist "%VP%\" goto is_vodka_dir
+rem A file: vodka.exe itself (dragged onto the window)
+if /i not "%~nx1"=="vodka.exe" exit /b 1
+set "VP=%~dp1"
+set "VP=%VP:~0,-1%"
+:is_vodka_dir
+if exist "%VP%\vodka.exe" goto is_vodka_yes
+if exist "%VP%\larp.exe" if exist "%VP%\vodka-launcher.exe" goto is_vodka_yes
+if not exist "%VP%\bin\vodka.exe" exit /b 1
+set "VP=%VP%\bin"
+:is_vodka_yes
+set "VODKA=%VP%"
+exit /b 0
+
+rem ---- Add the Vodka folder :is_vodka just found to the list ----------------------------------------
+:add_vodka
+call :add_cand "%VODKA%"
+exit /b 0
+
+rem ---- The folder Vodka's launcher plays from (launcher-config.json: paths.larpExe) ------------------
+:vodka_launcher_config
+if defined KEROSENE_LARP_SEARCH exit /b 0
+for /f "delims=" %%P in ('powershell -NoProfile -NonInteractive -Command "foreach ($f in @((Join-Path $env:APPDATA 'app.skuza.vodka\launcher-config.json'), 'F:\UserData\larp-launcher\launcher-config.json')) { if (Test-Path -LiteralPath $f) { try { (Get-Content -Raw -LiteralPath $f | ConvertFrom-Json).paths.larpExe } catch {} } }" 2^>nul') do call :vodka_from_exe "%%P"
+exit /b 0
+:vodka_from_exe
+if "%~1"=="" exit /b 0
+call :is_vodka "%~dp1." && call :add_vodka
+exit /b 0
+
+rem ---- Vodka (or its launcher) running now? Its path names its folder. ------------------------------
+:vodka_running
+if defined KEROSENE_LARP_SEARCH exit /b 0
+for /f "delims=" %%P in ('powershell -NoProfile -NonInteractive -Command "(Get-Process -Name 'vodka*','larp*' -ErrorAction SilentlyContinue).Path" 2^>nul') do call :vodka_from_exe "%%P"
+exit /b 0
+
+rem ---- The Vodka folder used last time --------------------------------------------------------------
+:vodka_remembered
+set "MEMO=%LOCALAPPDATA%\Kerosene\installer-vodka-folder.txt"
+if not exist "%MEMO%" exit /b 0
+set "M="
+set /p M=<"%MEMO%"
+if not defined M exit /b 0
+set "M=%M:"=%"
+if not defined M exit /b 0
+call :is_vodka "%M%" && call :add_vodka
 exit /b 0
 
 rem ---- Add the larp folder :is_larp just found to the list (LARP is read here, after :is_larp set it) --
@@ -478,7 +676,7 @@ if not defined M exit /b 0
 call :is_larp "%M%" && call :add_larp
 exit /b 0
 
-rem ---- Look for bin\larp.exe: Desktop, Downloads, Documents, Games, your user folder, and the top
+rem ---- Look for bin\larp.exe, Nerr's runtime\bin\larp.exe and Vodka's vodka.exe: Desktop, Downloads, Documents, Games, your user folder, and the top
 rem      three folder levels of every fixed drive (not Windows, Program Files, ProgramData or Users). ----
 :larp_scan
 if defined KEROSENE_LARP_SEARCH goto larp_scan_custom
@@ -495,6 +693,8 @@ exit /b 0
 
 :scan
 if exist "%~1\bin\larp*.exe" call :add_cand "%~1"
+if exist "%~1\runtime\bin\larp*.exe" call :add_cand "%~1\runtime"
+call :is_vodka "%~1" && call :add_vodka
 if "%~2"=="0" exit /b 0
 set /a SD=%~2-1
 for /d %%S in ("%~1\*") do call :scan_dir "%%~fS" %SD%
