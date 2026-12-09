@@ -76,7 +76,8 @@ double now();                                  // seconds, high resolution
 const std::string& gameSessionId();            // this run of the game (start time and process id): the same across hot reloads
 // Every pad, merged, in XINPUT_GAMEPAD's layout: buttons (XINPUT_GAMEPAD_* bits), triggers 0..255, sticks with up
 // positive. From ViceHook's getPadState when it has one (XInput pads, and under larp the pads larp reads through
-// SDL, PlayStation pads included), else from XInput. False without a pad.
+// SDL, PlayStation pads included), else from XInput, plus a PlayStation pad read from HID (dualsense). False without
+// a pad.
 struct Pad { WORD buttons; BYTE leftTrigger, rightTrigger; SHORT lx, ly, rx, ry; };
 bool padState(Pad* out);
 
@@ -93,6 +94,14 @@ struct Ini {
     void seti(const std::string& k, int v);
 };
 }  // namespace util
+
+// PlayStation pads (DualSense, DualSense Edge, DualShock 4) read from HID on a thread of their own, for layers that
+// only show XInput pads (VIctory, darner, Ocean Drive without DS4Windows or Steam Input). padState merges them in.
+namespace dualsense {
+void start();
+void stop(bool processExit);  // from DllMain
+bool state(util::Pad* out);   // false: no PlayStation pad connected
+}  // namespace dualsense
 
 // ============================================================================================
 //  i18n

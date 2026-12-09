@@ -145,11 +145,13 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         scriptRegister(module, uiMain);
         scriptRegister(module, jobs::workerMain);
         keyboardHandlerRegister(ui::onKeyboard);
+        dualsense::start();
         break;
     case DLL_PROCESS_DETACH:
         bodyshape::shutdown(reserved != nullptr);  // our pose callbacks off, once no game thread is inside them (no natives)
         firstperson::shutdown();  // puts the game's camera call and view request back (no natives)
         keyboardHandlerUnregister(ui::onKeyboard);
+        dualsense::stop(reserved != nullptr);  // the HID reader thread leaves Kerosene's code first
         scriptUnregister(module);
         instance::release();      // a copy that waits can take the game over (no natives)
         break;

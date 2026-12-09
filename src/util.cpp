@@ -366,9 +366,23 @@ bool util::padState(Pad* out) {
         }
     }
     *out = Pad{};
-    if (hook) return hook(out) != FALSE;
-    if (!xinput) return false;
     bool any = false;
+    Pad ds{};
+    if (dualsense::state(&ds)) {  // a PlayStation pad read from HID, merged like a second pad
+        any = true;
+        *out = ds;
+    }
+    if (hook) {
+        Pad h{};
+        if (!hook(&h)) return any;
+        out->buttons |= h.buttons;
+        out->leftTrigger = std::max(out->leftTrigger, h.leftTrigger);
+        out->rightTrigger = std::max(out->rightTrigger, h.rightTrigger);
+        mergeStick(out->lx, out->ly, h.lx, h.ly);
+        mergeStick(out->rx, out->ry, h.rx, h.ry);
+        return true;
+    }
+    if (!xinput) return any;
     for (DWORD i = 0; i < 4; ++i) {
         XINPUT_STATE s{};
         if (xinput(i, &s) != ERROR_SUCCESS) continue;
