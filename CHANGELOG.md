@@ -5,6 +5,27 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+Changed
+- Player: the wanted rows (Never Wanted, Clear Wanted Level, Wanted Level, Set Wanted Level) moved to a page of their own,
+  **Player > Wanted**, with the new rows below.
+
+Added
+- **Lock Wanted Level** (Player > Wanted): keeps the wanted level where it was locked (or where Set Wanted Level puts it),
+  set back within a second. Never Wanted wins over it.
+- **Lock Cash** (Player > Cash & Bank): keeps the wallet at what it held when locked: spent or picked-up money is set back
+  within 2 s through the same wallet code as Set Cash. Add Cash and Set Cash change the amount it keeps.
+- **Lock BuckMe** (Player > Cash & Bank): keeps the BuckMe balance from going down, topped back up within 2 s through Add
+  BuckMe's code (earned money stays: Set BuckMe isn't reliable, so a higher balance is left alone).
+- **Checked in game** (2026-12-09, larp): the wanted level held at 5 and at 0; the cash held through purchases
+  at $1,760 and $20,000; BuckMe came back after spending.
+- Translations: the new menu texts and notifications are listed in `data/locales/en-US.ini` for translators.
+
+Fixed
+- Set Wanted Level's notification said "Wanted level 0": the game applies the level a moment later, so it now shows the
+  level asked for.
+
 ## 0.10.0-alpha (2026-12-08)
 
 **Addons: other plugins can now add their own pages to Kerosene's menu.** Copy an addon's `.asi` next to `Kerosene.asi`
