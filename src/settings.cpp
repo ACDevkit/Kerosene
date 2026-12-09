@@ -190,6 +190,7 @@ int buildMenu() {
             npc::reset();
             bodyshape::off();
             addons::shutdown();
+            padgate::release();
             ui::close();
             g_unloaded = true;
             util::notify("Kerosene unloaded");

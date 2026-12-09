@@ -312,7 +312,8 @@ How the code is organised, the data files and the research notes are in [docs/DE
   a character's own inventory through the game's transaction, behind Add Cash from $0 and for the character you control
   (0.10.1; the 1.0.2.1 addresses found by woxa99). Also how PlayStation pads are read from HID (which pads, where each
   report keeps its sticks, buttons and triggers), from worldsmith's DualSense support by
-  [Syarx](https://github.com/Syarx), who ported it to Kerosene.
+  [Syarx](https://github.com/Syarx), who ported it to Kerosene; and its controller menu's input gate (the game's 17 pad
+  update calls and what they write, in 1.0.2.1), so the game doesn't get the pad while it works the menu.
 - [ChuangHoward902/first-person-native](https://github.com/ChuangHoward902/first-person-native) (MIT): the camera fields
   and call behind First Person.
 - [openrage](https://github.com/ragetools/openrage) (MIT): the blip natives and names behind Game Minimap Blips.

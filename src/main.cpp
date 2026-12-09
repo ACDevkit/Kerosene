@@ -152,6 +152,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         firstperson::shutdown();  // puts the game's camera call and view request back (no natives)
         keyboardHandlerUnregister(ui::onKeyboard);
         dualsense::stop(reserved != nullptr);  // the HID reader thread leaves Kerosene's code first
+        padgate::release();                    // the game's pad update calls go back (no natives)
         scriptUnregister(module);
         instance::release();      // a copy that waits can take the game over (no natives)
         break;

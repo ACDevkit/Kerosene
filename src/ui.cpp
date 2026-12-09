@@ -1705,13 +1705,18 @@ void tick(double now, float dt) {
         textInputFrame();
         blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
         blockPadControls();
+        if (g_usingPad) padgate::hold(); else padgate::release();
     } else {
         if (g_btn[B_TOGGLE].pressed) { if (g_open) close(); else open(); }
         else if (g_open) navigate();
         if (g_open || (g_blockLinger && anyMenuKeyHeld())) {
             blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
             blockPadControls();
-        } else g_blockLinger = false;
+            if (g_usingPad) padgate::hold(); else padgate::release();  // the pad works the menu: not the game too
+        } else {
+            g_blockLinger = false;
+            padgate::release();
+        }
     }
 
     // Animation

@@ -103,6 +103,13 @@ void stop(bool processExit);  // from DllMain
 bool state(util::Pad* out);   // false: no PlayStation pad connected
 }  // namespace dualsense
 
+// While the pad works the menu, the game's own pad update gets zeros (padgate.cpp; game build 1.0.2.1), so a pad the
+// layer reads itself doesn't drive the character too. hold() each frame; it lets go by itself 3 s after the last.
+namespace padgate {
+void hold();
+void release();
+}  // namespace padgate
+
 // ============================================================================================
 //  i18n
 // ============================================================================================
