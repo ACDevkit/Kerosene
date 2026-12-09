@@ -24,22 +24,68 @@ void heal() {
     }
 }
 
+// Wanted (0.10.1, Gamen0ut, pull request #58). Six stars: the game's cap is 5, and the wanted score is capped too, one point
+// under the 6-star threshold (17011), so a raise to 6 stopped at 5. When the game gives the 6th star itself, a script calls
+// SET_MAX_WANTED_LEVEL(6) and _SET_MAX_WANTED_LEVEL_2(20000) (traced in game: the "_2" native sets the score cap, not a
+// level), so level 6 makes the same two calls; any lower level puts the 5-star cap back. Checked in game (larp): from 0
+// stars, 6 stars on the HUD. research/wanted/NOTES.md.
+constexpr int kSixStarScoreCap = 20000;
+bool g_sixCap = false;          // the cap is at 6 (Set Wanted Level 6)
+bool g_lockWanted = false;      // Lock Wanted Level
+int g_lockedWanted = 0;
+double g_nextWantedLock = 0;
+
+void sixCapOff() {
+    if (!g_sixCap) return;
+    g_sixCap = false;
+    if (!S.neverWanted) PLAYER::SET_MAX_WANTED_LEVEL(5);
+}
 void setWanted(int level) {
     Ped p = game::me();
+    level = std::max(0, std::min(6, level));
     PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
+    if (level == 6) {
+        PLAYER::SET_MAX_WANTED_LEVEL(6);
+        PLAYER::_SET_MAX_WANTED_LEVEL_2(kSixStarScoreCap);
+        g_sixCap = true;
+    } else {
+        sixCapOff();
+    }
     if (level > 0) PLAYER::VI_RAISE_PLAYER_WANTED_LEVEL(p, level);  // only raises, hence the clear first
 }
 
 void neverWantedChanged() {
     Ped p = game::me();
     if (S.neverWanted) {
+        g_sixCap = false;
         g_savedMaxWanted = PLAYER::GET_MAX_WANTED_LEVEL();
         PLAYER::SET_MAX_WANTED_LEVEL(0);
         PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
     } else {
         PLAYER::_SET_DISABLE_PLAYER_WANTED_LEVEL(p, FALSE);
-        PLAYER::SET_MAX_WANTED_LEVEL(g_savedMaxWanted > 0 ? g_savedMaxWanted : 5);
+        PLAYER::SET_MAX_WANTED_LEVEL(g_savedMaxWanted > 0 ? std::min(g_savedMaxWanted, 5) : 5);  // a 6 left by a 6-star chase: back to 5
     }
+}
+
+// Lock Wanted Level: the level is set back within a second when it moves. Never Wanted wins over it.
+void wantedLockTick(const Ped& p, double now) {
+    if (!g_lockWanted || S.neverWanted || now < g_nextWantedLock) return;
+    g_nextWantedLock = now + 1.0;
+    const int lv = PLAYER::GET_PLAYER_WANTED_LEVEL(p);
+    if (lv != g_lockedWanted) {
+        util::log("player: wanted level %d while locked: back to %d", lv, g_lockedWanted);
+        setWanted(g_lockedWanted);
+    }
+}
+std::string wantedText() {
+    static double s_next = 0;
+    static std::string s_text;
+    const double t = util::now();
+    if (t < s_next) return s_text;
+    s_next = t + 0.5;
+    if (S.neverWanted) return s_text = i18n::tr("never");
+    const int lv = PLAYER::GET_PLAYER_WANTED_LEVEL(game::me());
+    return s_text = util::fmt(i18n::tr(lv == 1 ? "%d star" : "%d stars").c_str(), lv) + (g_lockWanted ? " " + i18n::tr("(locked)") : std::string());
 }
 }  // namespace
 
@@ -179,6 +225,24 @@ std::vector<std::string> cashLabels() {
     for (int64_t a : kCashSteps) v.push_back(money(a));
     return v;
 }
+bool g_lockCash = false, g_lockBuck = false, g_refilling = false;
+int64_t g_lockedCash = -1, g_lockedBuck = -1;
+double g_nextMoneyLock = 0;
+int64_t walletNow() {  // your story character's wallet, -1 when it can't be read (or holds no cash item)
+    uint64_t g[2] = {};
+    uint32_t q = 0;
+    return walletRecord(g, &q) ? int64_t(q) : -1;
+}
+int64_t buckNow() {
+    int64_t all[4] = {};
+    return wallet::balances(all) == wallet::Result::Ok ? all[1] : -1;
+}
+// After Add / Set Cash: Lock Cash keeps the new amount.
+void noteCashChanged() {
+    if (!g_lockCash) return;
+    const int64_t c = walletNow();
+    if (c >= 1) g_lockedCash = c;
+}
 int g_buckIdx = 4;  // $100,000
 const int64_t kBuckSteps[] = {1000, 5000, 15000, 50000, 100000, 500000, 1000000, 10000000, 100000000, 999999999};
 std::vector<std::string> buckLabels() {
@@ -202,6 +266,7 @@ void buckChange(bool absolute) {
     const wallet::Result r = absolute ? wallet::set(amount, &before, &after, wallet::Bucket::Bank)
                                       : wallet::add(amount, &before, &after, wallet::Bucket::Bank);
     if (r == wallet::Result::Ok) {
+        if (g_lockBuck) g_lockedBuck = std::max(g_lockedBuck, after);
         util::notify("BuckMe %s -> %s. The game's bank screens show it once you open them", money(before).c_str(), money(after).c_str());
         if (after < before + amount && !absolute) util::notify("BuckMe holds at most %s here", money(wallet::kBuckMeCap).c_str());
     }
@@ -219,6 +284,7 @@ void addCash() {
         int64_t before = 0, after = 0;
         const wallet::Result r = wallet::credit(who, amount, &before, &after);
         if (r == wallet::Result::Ok) {
+            noteCashChanged();
             util::notify("Cash %s -> %s. The game shows it after your next purchase or shop visit", money(before).c_str(), money(after).c_str());
             if (after < before + amount) util::notify("The wallet holds at most %s; bigger purchases come out of your BuckMe account", money(wallet::kWalletCap).c_str());
         } else if (r == wallet::Result::AtLimit) {
@@ -237,6 +303,44 @@ void cashChange(bool absolute) {
         if (after < before + amount && !absolute) util::notify("The wallet holds at most %s; bigger purchases come out of your BuckMe account", money(wallet::kWalletCap).c_str());
     }
     else util::notify("Cash not changed: %s", wallet::text(r));
+    if (r == wallet::Result::Ok) noteCashChanged();
+}
+
+// Lock Cash / Lock BuckMe (0.10.1, Gamen0ut, pull request #58; checked in game: cash held through purchases, BuckMe back
+// after spending). Cash: your story character's wallet is set back to the locked amount every 2 s (spending and earning are
+// both undone); an emptied wallet is paid back in (Add Cash's way) while you're your story character. BuckMe: topped back up
+// when it drops (a higher balance stays). Add / Set change the amounts they keep.
+void moneyLockTick(double now) {
+    if ((!g_lockCash && !g_lockBuck) || now < g_nextMoneyLock) return;
+    g_nextMoneyLock = now + 2.0;
+    if (!wallet::supported()) return;
+    // Cash: only while you're your story character. Its wallet is what's read, and the wallet's set call writes to the
+    // character you control, so as an NPC the lock waits (and picks up again when you're back).
+    if (g_lockCash && g_lockedCash >= 1 && !game::transformed()) {
+        const int64_t c = walletNow();
+        if (c >= 1 && c != g_lockedCash) {
+            util::log("player: cash %lld while locked: back to %lld", (long long)c, (long long)g_lockedCash);
+            wallet::set(g_lockedCash);
+        } else if (c < 1 && !g_refilling && wallet::creditSupported()) {
+            g_refilling = true;  // spent to $0: the cash item is gone, so it's paid back in (a job: it waits for the game)
+            const Ped who = game::me();
+            const int64_t want = g_lockedCash;
+            if (!jobs::post("Refilling locked cash", [who, want] {
+                    int64_t before = 0, after = 0;
+                    const wallet::Result r = wallet::credit(who, want, &before, &after);
+                    util::log("player: locked cash was empty: paid %lld back in (%s)", (long long)want, wallet::text(r));
+                    g_refilling = false;
+                }))
+                g_refilling = false;
+        }
+    }
+    if (g_lockBuck && g_lockedBuck >= 0) {
+        const int64_t b = buckNow();
+        if (b >= 0 && b < g_lockedBuck) {
+            util::log("player: BuckMe %lld while locked: back to %lld", (long long)b, (long long)g_lockedBuck);
+            wallet::add(g_lockedBuck - b, nullptr, nullptr, wallet::Bucket::Bank);
+        }
+    }
 }
 
 // No Ragdoll. SET_PED_CAN_RAGDOLL alone, re-applied every half second, didn't keep you on your feet: at six stars
@@ -426,20 +530,14 @@ int buildMenu() {
     // Rows run in the order a player reaches for them: survival, wanted level, money, then movement, stealth and the rest.
     // Cash & Bank is a page of its own: ten rows used in bursts, not every minute.
     const int cashM = ui::create("Cash & Bank");
+    const int wantedM = ui::create("Wanted Level", "wanted");
     ui::get(id)
         .toggle("God Mode", &S.god, "Invincible and immune to damage. Re-applied every half second, because the game's scripts reset it.",
                 changed(&State::god))
         .action("Heal & Restore Vitals", "Full health and all six vitals.", [] { heal(); util::notify("Healed"); })
         .toggle("Never Wanted", &S.neverWanted, "Keeps your wanted level at zero and the cap at 0 stars.", changed(&State::neverWanted))
-        .action("Clear Wanted Level", "Clears your current wanted level.", [] {
-            PLAYER::CLEAR_PLAYER_WANTED_LEVEL(game::me());
-            util::notify("Wanted level cleared");
-        })
-        .integer("Wanted Level", &S.wanted, 0, 5, 1, "%d stars", "Pick a level, then use Set Wanted Level.")
-        .action("Set Wanted Level", "Clears, then raises your wanted level to the value above.", [] {
-            setWanted(S.wanted);
-            util::notify("Wanted level %d", PLAYER::GET_PLAYER_WANTED_LEVEL(game::me()));
-        })
+        .link("Wanted Level", wantedM, "Clear it, set it from 0 to 6 stars, or lock it.")
+        .val(wantedText)
         .link("Cash & Bank", cashM, "Your wallet and your BuckMe bank balance: see them, add to them, set the wallet.");
     noclip::toggleRow(ui::get(id));
     ui::get(id)
@@ -468,6 +566,32 @@ int buildMenu() {
             util::notify("Brought the other character");
         });
     // ---- Cash & Bank page ----
+    // ---- Wanted Level page (0.10.1, Gamen0ut, pull request #58) ----
+    ui::get(wantedM)
+        .info("Wanted Level", "Your wanted level now.", wantedText)
+        .toggle("Never Wanted", &S.neverWanted, "Keeps your wanted level at zero and the cap at 0 stars. Wins over Lock Wanted Level.",
+                changed(&State::neverWanted))
+        .action("Clear Wanted Level", "Clears your current wanted level (and puts the usual 5-star cap back after 6 stars). During "
+                "a chase the police may still have the crime and come back at a lower level: Never Wanted ends it for good.", [] {
+            sixCapOff();
+            PLAYER::CLEAR_PLAYER_WANTED_LEVEL(game::me());
+            if (g_lockWanted) g_lockedWanted = 0;
+            util::notify("Wanted level cleared");
+        })
+        .integer("Stars", &S.wanted, 0, 6, 1, "%d", "Pick a level, then Set Wanted Level. 6 is the sixth star, above the game's "
+                 "usual cap of 5, the way the game allows it at its highest level.")
+        .action("Set Wanted Level", "Clears, then raises your wanted level to the stars above.", [] {
+            if (S.neverWanted) return util::notify("Never Wanted is on: turn it off first");
+            setWanted(S.wanted);
+            if (g_lockWanted) g_lockedWanted = S.wanted;
+            util::notify(S.wanted == 1 ? "Wanted level %d star" : "Wanted level %d stars", S.wanted);  // the game applies it a moment later
+        })
+        .toggle("Lock Wanted Level", &g_lockWanted, "Keeps your wanted level where it is now (or where Set Wanted Level puts it) "
+                "whatever you do: stars you'd earn or lose are set back within a second. Never Wanted wins over it.", [] {
+            if (!g_lockWanted) return;
+            g_lockedWanted = PLAYER::GET_PLAYER_WANTED_LEVEL(game::me());
+            util::notify("Wanted level locked on %d", g_lockedWanted);
+        });
     ui::get(cashM)
         .info("Cash", "The cash of the character you control, as the game's inventory reports it, refreshed twice a second ($0 when "
               "the wallet is empty, no wallet for an NPC without one of its own). Add Cash and Set Cash below change it.", cashText).exp()
@@ -490,12 +614,30 @@ int buildMenu() {
             .action("Set Cash", ok ? std::string("Sets your story character's wallet to exactly the Cash Amount. An empty wallet ($0) has no cash item "
                                                  "to set: use Add Cash first.") + tail : "Not available: " + why + ".", [] { cashChange(true); });
         if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
+        ui::get(cashM).toggle("Lock Cash", &g_lockCash, "Keeps your story character's wallet at what it holds now: money you spend "
+                              "comes back, money you pick up goes away, within a couple of seconds (spent to $0, it's paid back in). "
+                              "It waits while you play as someone else. Add Cash and Set Cash change the amount it keeps. The game's own "
+                              "cash display catches up after a purchase or a shop visit.", [] {
+            if (!g_lockCash) return;
+            g_lockedCash = walletNow();
+            if (g_lockedCash < 1) { g_lockCash = false; return util::notify("Cash can't be locked now (it can't be read, or it's empty: Add Cash first)"); }
+            util::notify("Cash locked on %s", money(g_lockedCash).c_str());
+        });
+        if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
         const char* buckTail = " Your bank balance is BuckMe plus any savings account; Add raises BuckMe. The row above shows the new balance at once; the "
                                "game's bank screens catch up when you open them. At most $999,999,999. Works through the game's inventory code on game build 1.0.2.1 only.";
         ui::get(cashM)
             .info("BuckMe", "Your bank balance as the game counts it (BuckMe plus any savings account), refreshed once a second. n/a while it can't be read.", buckText).exp()
             .list("BuckMe Amount", &g_buckIdx, buckLabels(), "The amount Add BuckMe adds to your BuckMe balance.").exp()
             .action("Add BuckMe", ok ? std::string("Adds the BuckMe Amount to your BuckMe balance.") + buckTail : "Not available: " + why + ".", [] { buckChange(false); });
+        if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
+        ui::get(cashM).toggle("Lock BuckMe", &g_lockBuck, "Keeps your BuckMe balance from going down: what you spend from it is put "
+                              "back within a couple of seconds (money you earn stays). Add BuckMe raises the amount it keeps.", [] {
+            if (!g_lockBuck) return;
+            g_lockedBuck = buckNow();
+            if (g_lockedBuck < 0) { g_lockBuck = false; return util::notify("BuckMe can't be locked now (it can't be read)"); }
+            util::notify("BuckMe locked on %s", money(g_lockedBuck).c_str());
+        });
         if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
         ui::get(cashM)
             .action("Set BuckMe", "Not available yet: setting the BuckMe balance doesn't work reliably, so it's switched off. Use Add BuckMe.", [] {})
@@ -507,6 +649,8 @@ int buildMenu() {
 void tick(double now) {
     Ped p = game::me();
     if (!p.valid()) return;
+    wantedLockTick(p, now);
+    moneyLockTick(now);
     S.runSpeed = std::max(1.0f, std::min(5.0f, S.runSpeed));
     const float dt = g_lastTick > 0 ? float(now - g_lastTick) : 0.f;
     g_lastTick = now;
