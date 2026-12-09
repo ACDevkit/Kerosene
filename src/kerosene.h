@@ -144,6 +144,7 @@ constexpr int64_t kWalletCap = 20000;       // pocket cash is capped by the game
 const char* text(Result r);
 bool supported(std::string* why = nullptr);
 bool currentSupported(std::string* why = nullptr);
+Result readCurrent(const Ped& ped, int64_t* cash);
 Result addToCurrent(const Ped& ped, int64_t quantity, int64_t* before, int64_t* after);  // worker fiber only
 Result readBucket(Bucket bucket, int64_t* quantity, int* stacks = nullptr);  // the first stack's quantity (BuckMe = the first Bank stack) and how many stacks there are
 Result balances(int64_t out[4]);  // the game's own getters: cash, bank, stash, total (for diagnosis)
@@ -213,6 +214,8 @@ void spawnNamed(const std::string& nameOrKey);  // the Ped Spawner path: model n
 // (a_m_m_beach_00 -> a_m_m_beach_01). dir +1 / -1. Only models the game accepts are returned.
 bool outfitVariant(uint64_t key, int dir, uint64_t* out, std::string* outName);
 std::string nameOf(uint64_t key);  // model name if it's in the lists, else "0x..."
+bool isLookSaved(uint64_t model, int index);
+void toggleSavedLook(uint64_t model, int index);
 }  // namespace peds
 // Playing as an animal (animals.cpp, 0.10.0): attack, jump, call and bird flight for an animal you became in Peds.
 namespace animals {
@@ -366,6 +369,7 @@ void testPedWearOutfit(const Ped& p, int slot);
 void testDressLikeMe(const Ped& p);
 int testPedState(const Ped& p, int what);  // 0 saved pieces (-1 none), 1 pieces Kerosene put on, 2 peds with state
 void testPedLook(const Ped& p, int index);  // Character Looks: look `index` of its model on the ped (posts the job)
+void wearCharacterLook(const Ped& p, int index);  // worker fiber: applies and records a Character Look
 int testPedLastLook(const Ped& p);          // the look Kerosene last put on it (-1 none since)
 std::string testStoryOutfit();                         // what Save Current As Outfit saves for Jason / Lucia
 void testApplyStoryList(const std::string& list);      // Wear Outfit with that list (posts the job)

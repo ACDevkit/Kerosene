@@ -5,6 +5,22 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.10.4-alpha (2026-12-08)
+
+- **Peds > Saved Character Looks** now holds 150 favorites, including the looks you already starred.
+
+## 0.10.3-alpha (2026-12-08)
+
+- **Peds > Ped Spawner > Clothing > Select Nearest Ped** switches the clothing editor to the closest living ped within 40 m.
+
+## 0.10.2-alpha (2026-12-08)
+
+- **Player > Cash & Bank > Add Cash** now credits the character you control through the game's wallet transaction, including from $0. The **Cash** row shows that character's balance.
+
+## 0.10.1-alpha (2026-12-08)
+
+- Press **Right** on a row in **Character Looks** to star or unstar it. **Peds > Saved Character Looks** holds up to 50 favorites across game restarts. Select one to spawn its character in that look.
+
 ## 0.10.0-alpha (2026-12-08)
 
 **Addons: other plugins can now add their own pages to Kerosene's menu.** Copy an addon's `.asi` next to `Kerosene.asi`

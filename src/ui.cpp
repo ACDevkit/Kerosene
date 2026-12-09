@@ -1139,7 +1139,10 @@ void adjust(Item& it, int dir) {
 void activate(Item& it) {
     switch (it.type) {
     case Type::Action:
-        if (gateExperimental(it) && it.fn) it.fn();
+        if (gateExperimental(it) && it.fn) {
+            auto action = it.fn;  // it may rebuild the menu and replace this item
+            action();
+        }
         break;
     case Type::Toggle: adjust(it, +1); break;
     case Type::Link:
@@ -1171,7 +1174,10 @@ void navigate() {
         clampScroll(f, n);
         Item& it = items[size_t(f.sel)];
         if (it.onRight && g_btn[B_RIGHT].pressed && !g_btn[B_SELECT].pressed) {
-            if (gateExperimental(it)) it.onRight();
+            if (gateExperimental(it)) {
+                auto action = it.onRight;  // it may rebuild the menu and replace this item
+                action();
+            }
             return;
         }
         if (it.adjustable()) {

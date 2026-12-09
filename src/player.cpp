@@ -122,7 +122,7 @@ void runBoost(const Ped& p, float mult, float dt) {
 }
 
 // The story wallet is inventory item 7C407083 in slot F8248DC6 of your story character; the record's quantity (+0x30) is the
-// cash on the HUD (2480 -> 2447 when 33 was spent, 2026-12). This read is for the display; wallet.cpp changes it (research\cash\NOTES.md).
+// cash on the HUD (2480 -> 2447 when 33 was spent, 2026-12). The lab uses this record for diagnostics.
 bool walletRecord(uint64_t guid[2], uint32_t* qty) {
     constexpr uint32_t kWalletItem = 0x7C407083u, kWalletSlot = 0xF8248DC6u;
     const int inv = vh::invoke<int>(0x5C09919CEC2DCB5Dull, game::basePed());  // _INVENTORY_GET_INVENTORY_ID_FROM_PED
@@ -137,26 +137,6 @@ bool walletRecord(uint64_t guid[2], uint32_t* qty) {
 }
 
 namespace {
-// Player > Cash: "$12,345", refreshed at most twice a second while the row is on screen.
-std::string cashText() {
-    static double s_next = 0;
-    static std::string s_text;
-    const double t = util::now();
-    if (t < s_next) return s_text;
-    s_next = t + 0.5;
-    uint64_t g[2] = {};
-    uint32_t q = 0;
-    if (!walletRecord(g, &q)) return s_text = "n/a";
-    std::string digits = std::to_string(q), out;
-    for (size_t i = 0; i < digits.size(); ++i) {
-        if (i && (digits.size() - i) % 3 == 0) out += ',';
-        out += digits[i];
-    }
-    return s_text = "$" + out;
-}
-}  // namespace
-
-namespace {
 int g_cashIdx = 3;  // $10,000
 const int64_t kCashSteps[] = {1000, 2500, 5000, 10000, 15000, 20000};
 int64_t cashAmount() {
@@ -169,6 +149,19 @@ std::string money(int64_t v) {
         out += d[i];
     }
     return "$" + out;
+}
+// Refresh while the row is visible, or immediately after the controlled character changes.
+std::string cashText() {
+    static double s_next = 0;
+    static Ped s_ped;
+    static std::string s_text;
+    const Ped ped = game::me();
+    const double t = util::now();
+    if (ped == s_ped && t < s_next) return s_text;
+    s_ped = ped;
+    s_next = t + 0.5;
+    int64_t cash = 0;
+    return s_text = wallet::readCurrent(ped, &cash) == wallet::Result::Ok ? money(cash) : "n/a";
 }
 std::vector<std::string> cashLabels() {
     std::vector<std::string> v;
@@ -204,20 +197,18 @@ void buckChange(bool absolute) {
     else if (r == wallet::Result::AtLimit) util::notify("BuckMe is already at %s", money(wallet::kBuckMeCap).c_str());
     else util::notify("BuckMe not changed: %s", wallet::text(r));
 }
-void cashChange(bool absolute) {
-    const int64_t amount = cashAmount();
+void setCash() {
     int64_t before = 0, after = 0;
-    const wallet::Result r = absolute ? wallet::set(amount, &before, &after) : wallet::add(amount, &before, &after);
-    if (r == wallet::Result::Ok) {
+    const wallet::Result r = wallet::set(cashAmount(), &before, &after);
+    if (r == wallet::Result::Ok)
         util::notify("Cash %s -> %s. The game shows it after your next purchase or shop visit", money(before).c_str(), money(after).c_str());
-        if (after < before + amount && !absolute) util::notify("The wallet holds at most %s; bigger purchases come out of your BuckMe account", money(wallet::kWalletCap).c_str());
-    }
+    else if (r == wallet::Result::NoCashItem) util::notify("Set Cash needs an existing cash item. Use Add Cash to fund an empty wallet.");
     else util::notify("Cash not changed: %s", wallet::text(r));
 }
-void cashToCurrent() {
+void addCash() {
     const Ped target = game::me();
     const int64_t amount = cashAmount();
-    jobs::post("Add Cash to Current Character", [target, amount] {
+    jobs::post("Add Cash", [target, amount] {
         int64_t before = 0, after = 0;
         const wallet::Result result = wallet::addToCurrent(target, amount, &before, &after);
         if (result == wallet::Result::Ok)
@@ -411,27 +402,21 @@ int buildMenu() {
         });
     // ---- Cash & Bank page ----
     ui::get(cashM)
-        .info("Cash", "Your story character's wallet as the game's inventory reports it, refreshed twice a second. Add Cash and Set Cash "
-              "below change it. n/a while it can't be read.", cashText).exp()
-        .list("Cash Amount", &g_cashIdx, cashLabels(), "The amount to add with either Add Cash action or apply with Set Cash. The wallet holds up to $20,000.").exp();
+        .info("Cash", "Spendable cash for the character you control. Refreshes twice a second and shows $0 for an empty wallet.", cashText).exp()
+        .list("Cash Amount", &g_cashIdx, cashLabels(), "The amount to add with Add Cash or apply with Set Cash. The wallet holds up to $20,000.").exp();
     {
-        std::string why;
-        const bool ok = wallet::supported(&why);
-        const char* tail = " The Cash row above shows the new amount at once, but the game's own cash display only catches up after your next "
-                           "purchase or when you open a shop. The wallet holds at most $20,000 (the game's own limit; shops take cash for purchases up to $1,000 "
-                           "and charge bigger ones to your BuckMe account). Needs at least $1 in your wallet first (the game removes an empty cash item). "
-                           "Works through the game's inventory code on game build 1.0.2.1 only.";
-        ui::get(cashM)
-            .action("Add Cash", ok ? std::string("Adds the Cash Amount to your wallet.") + tail : "Not available: " + why + ".", [] { cashChange(false); });
-        if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
         std::string currentWhy;
         const bool currentOk = wallet::currentSupported(&currentWhy);
-        ui::get(cashM).action("Add Cash to Current Character", currentOk
-            ? "Adds the Cash Amount to the character you are controlling if they have a separate spendable wallet. Game build 1.0.2.1 only."
-            : "Not available: " + currentWhy + ".", cashToCurrent);
+        ui::get(cashM).action("Add Cash", currentOk
+            ? "Adds the Cash Amount to the character you control, including from $0. The character needs a spendable wallet. Game build 1.0.2.1 only."
+            : "Not available: " + currentWhy + ".", addCash);
         if (currentOk) ui::get(cashM).exp(); else ui::get(cashM).na();
-        ui::get(cashM)
-            .action("Set Cash", ok ? std::string("Sets your wallet to exactly the Cash Amount.") + tail : "Not available: " + why + ".", [] { cashChange(true); });
+
+        std::string why;
+        const bool ok = wallet::supported(&why);
+        ui::get(cashM).action("Set Cash", ok
+            ? "Sets the story wallet to exactly the Cash Amount. Use Add Cash to fund an empty wallet first. Game build 1.0.2.1 only."
+            : "Not available: " + why + ".", setCash);
         if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
         const char* buckTail = " Your bank balance is BuckMe plus any savings account; Add raises BuckMe. The row above shows the new balance at once; the "
                                "game's bank screens catch up when you open them. At most $999,999,999. Works through the game's inventory code on game build 1.0.2.1 only.";

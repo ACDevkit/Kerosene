@@ -16,6 +16,7 @@ How Kerosene is built and where its data comes from. For install and use, see th
 | `outfits.ini` | saved Wardrobe outfits: `jason_N` / `lucia_N` = worn item ids (hex) and `live:ID` for live-look pieces; `slot.N` = `<model name>|<outfit>`, ten outfits of any model: `look:N` (its character look), `LO:HI` piece keys, `-ID` look pieces not worn, `?ID` pieces that can't be saved (0.10.0; `model.<model name>_N` entries from earlier 0.10.0 builds move into free slots) |
 | `bodyshape.ini` | Body Shape (0.10.0): `jason.` / `lucia.` + `body.<control>`, `size`, `face.<slider>`, `fit.<slider>`, `bounce.<slider>` (percent, or cm for fit), `stand=0` when Stand Straight When Taller is off, and each character's own values (`base.<control id>`, `own_size`), read once; only what differs from the start is written |
 | `saved_npcs.ini` | NPC slots 1–20, stored as `person1=MODEL,OUTFIT` with hexadecimal model and outfit keys |
+| `saved_character_looks.ini` | Up to 150 starred Character Looks, stored as `MODEL.LOOK=1` with a hexadecimal model key and decimal look index |
 | `clothes_off.ini` | Backups for Player > Restore Clothes, keyed by game session, character handle, and model |
 | `locations.txt` | the 1,414 named places of Locations (region, district, category, flags); add your own lines |
 | `locations_fixes.txt` | exact spots saved with Locations > Fix Last Location (they also calibrate the rest) |

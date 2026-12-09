@@ -41,6 +41,13 @@ Ped g_last;
 std::string g_lastName;
 struct SavedNpc { uint64_t model = 0; uint32_t outfit = 0; };
 std::array<SavedNpc, 20> g_savedNpcs;
+constexpr int kMaxSavedLooks = 150;
+struct SavedLook {
+    uint64_t model = 0;
+    int index = -1;
+    bool operator==(const SavedLook& other) const { return model == other.model && index == other.index; }
+};
+std::vector<SavedLook> g_savedLooks;
 
 struct Character { uint32_t hash; const char* name; };
 // joaat hashes the shipped scripts pass to the persistent-character natives (ScriptHook VI's
@@ -79,9 +86,13 @@ void pruneSpawned() {
 }
 
 // A ped of this model, on the ground in front of you, kept as a mission entity so it doesn't stream out.
-void spawnBeside(uint64_t key, const std::string& label, std::optional<uint32_t> savedOutfit = std::nullopt) {
-    const bool dropPrev = !savedOutfit && g_despawnPrev;
-    jobs::post(("Spawning " + label).c_str(), [key, label, dropPrev, savedOutfit] {
+void spawnBeside(uint64_t key, const std::string& label, std::optional<uint32_t> savedOutfit = std::nullopt,
+                 std::optional<int> savedLook = std::nullopt) {
+    const bool savedAppearance = savedOutfit.has_value() || savedLook.has_value();
+    const bool dropPrev = !savedAppearance && g_despawnPrev;
+    jobs::post(("Spawning " + label).c_str(), [key, label, savedAppearance, dropPrev, savedOutfit, savedLook] {
+        std::string why;
+        if (savedLook && !looks::supported(&why)) return util::notify("Character Looks: %s", i18n::tr(why).c_str());
         const bool loaded = game::loadModel(key, 6000);
         util::log("ped spawn \"%s\": key 0x%016llX loaded %d ped %d", label.c_str(), (unsigned long long)key, loaded, game::modelIsPed(key));
         if (!game::modelIsPed(key)) {
@@ -107,7 +118,7 @@ void spawnBeside(uint64_t key, const std::string& label, std::optional<uint32_t>
         if (!ok || !game::exists(p)) return util::notify("Couldn't spawn %s (ViceHook.log)", label.c_str());
         ENTITY::SET_ENTITY_AS_MISSION_ENTITY(p, TRUE, TRUE);
         ENTITY::SET_ENTITY_HEADING(p, heading);
-        if (savedOutfit) {
+        if (savedAppearance) {
             TASK::TASK_STAND_STILL(p, -1);
             PED::SET_PED_KEEP_TASK(p, TRUE);
         }
@@ -120,6 +131,7 @@ void spawnBeside(uint64_t key, const std::string& label, std::optional<uint32_t>
         g_last = p;
         g_lastName = label;
         npc::select(p);  // 0.10.0: the NPC Inspector (and its Clothing page) works on the ped you just made
+        if (savedLook) return wardrobe::wearCharacterLook(p, *savedLook);
         if (savedOutfit && *savedOutfit && !game::applyPedOutfit(p, *savedOutfit))
             return util::notify("Spawned %s, but the saved outfit couldn't be applied (ViceHook.log)", label.c_str());
         util::notify("Spawned %s", label.c_str());
@@ -214,6 +226,49 @@ int buildSavedNpcs() {
     return id;
 }
 
+std::wstring savedLooksPath() { return util::dataDir() + L"saved_character_looks.ini"; }
+
+void loadSavedLooks() {
+    util::Ini ini;
+    ini.load(savedLooksPath());
+    g_savedLooks.clear();
+    for (const auto& entry : ini.kv) {
+        if (g_savedLooks.size() >= kMaxSavedLooks) break;
+        if (entry.second != "1") continue;
+        const std::string& key = entry.first;
+        const size_t separator = key.find('.');
+        if (separator == std::string::npos) continue;
+        const char* end = key.data() + key.size();
+        const char* dot = key.data() + separator;
+        SavedLook look;
+        const auto model = std::from_chars(key.data(), dot, look.model, 16);
+        const auto index = std::from_chars(dot + 1, end, look.index);
+        if (model.ec == std::errc{} && model.ptr == dot && index.ec == std::errc{} && index.ptr == end &&
+            look.model && look.index >= 0 && !isLookSaved(look.model, look.index)) g_savedLooks.push_back(look);
+    }
+}
+
+int buildSavedLooks() {
+    loadSavedLooks();
+    const int id = ui::create("Saved Character Looks");
+    ui::get(id).rebuild = [](ui::Menu& menu) {
+        if (g_savedLooks.empty()) {
+            menu.info("No saved looks", "Press Right on a look in Character Looks to star it here.");
+            return;
+        }
+        for (const SavedLook& look : g_savedLooks) {
+            const std::string label = models::prettyName(nameOf(look.model));
+            menu.action(label, "Select to spawn this character in the saved look. Press Right to remove the star.", [look, label] {
+                    spawnBeside(look.model, label, std::nullopt, look.index);
+                })
+                .right([look] { toggleSavedLook(look.model, look.index); })
+                .val([index = look.index] { return util::fmt("Look %d", index); })
+                .exp();
+        }
+    };
+    return id;
+}
+
 // Story character: spawn (or find) the persistent character, return its ped.
 Ped characterPed(const Character& c) {
     Entity pc = PERSCHAR::_CREATE_PERSISTENT_CHARACTER(c.hash);
@@ -270,6 +325,32 @@ void search(int menuId) {
 }
 
 }  // namespace
+
+bool isLookSaved(uint64_t model, int index) {
+    return std::find(g_savedLooks.begin(), g_savedLooks.end(), SavedLook{model, index}) != g_savedLooks.end();
+}
+
+void toggleSavedLook(uint64_t model, int index) {
+    if (!model || index < 0) return;
+    const SavedLook look{model, index};
+    std::vector<SavedLook> updated = g_savedLooks;
+    const auto found = std::find(updated.begin(), updated.end(), look);
+    const bool removing = found != updated.end();
+    if (removing) updated.erase(found);
+    else {
+        if (updated.size() >= kMaxSavedLooks) return util::notify("Saved Character Looks is full. Remove a star first.");
+        updated.push_back(look);
+    }
+
+    util::Ini ini;
+    for (const SavedLook& entry : updated)
+        ini.set(util::fmt("%016llX.%d", (unsigned long long)entry.model, entry.index), "1");
+    if (!ini.save(savedLooksPath(), "# Kerosene saved character looks: model key (hex) and look index\n"))
+        return util::notify("Couldn't save Character Looks favorites");
+    g_savedLooks.swap(updated);
+    util::notify(removing ? "Removed look %d from Saved Character Looks" : "Starred look %d in Saved Character Looks", index);
+    ui::refresh();
+}
 
 std::string nameOf(uint64_t key) {
     const models::Model* m = models::find(models::PEDS, key);
@@ -328,6 +409,7 @@ int buildMenu() {
     g_searchMenu = ui::create("Search Peds", "ped_search");
     g_charMenu = ui::create("Story Characters", "story_characters");
     const int savedNpcs = buildSavedNpcs();
+    const int savedLooks = buildSavedLooks();
     g_animalMenu = ui::create("Animals", "ped_animals");
     g_animalCtlMenu = ui::create("Animal Controls", "animal_controls");
 
@@ -346,6 +428,9 @@ int buildMenu() {
             });
         })
         .link("Saved NPCs", savedNpcs, "Save nearby NPCs and respawn them with their outfits. 20 persistent slots.")
+        .link("Saved Character Looks", savedLooks,
+              util::fmt("Spawn a character in a starred look. Press Right in Character Looks to save up to %d.", kMaxSavedLooks))
+        .val([] { return util::fmt("%zu / %d", g_savedLooks.size(), kMaxSavedLooks); })
         .info("Current Model", "The model you're playing as.", [] { return nameOf(game::modelOf(game::me())); });
 
     auto fillCategories = [](ui::Menu& m, bool spawn) {

@@ -1730,7 +1730,22 @@ void addLiveCategories(ui::Menu& m, int group, const Body& body) {
     }
 }
 
-// The rows of the live wardrobe page (the Wardrobe for a model you became, or NPC Inspector > Clothing).
+void selectNearestClothingPed() {
+    if (!game::exists(game::me())) return util::notify("No player character is available");
+    constexpr float radius = 40.f;
+    const Ped story = game::basePed();
+    for (const Ped& p : game::nearbyPeds(radius, 512)) {
+        if (p == story || !alive(p)) continue;
+        npc::select(p);
+        pedClothingFor(p, "");
+        util::notify("Selected %s for clothing", pedLabel(p).c_str());
+        ui::refresh();
+        return;
+    }
+    util::notify("No living peds within %.0f m", radius);
+}
+
+// The rows of the live wardrobe page (the Wardrobe for a model you became, or a selected NPC's Clothing page).
 void liveRows(ui::Menu& m) {
     const Ped p = liveTarget();
     const bool ok = alive(p);
@@ -1738,8 +1753,10 @@ void liveRows(ui::Menu& m) {
     const bool can = metaped::canWear(&why);
     m.info(g_liveMode == Live::Self ? "Character" : "Ped",
            g_liveMode == Live::Self ? "The model you control (became in Peds). Jason and Lucia use their own wardrobe here."
-                                    : "The ped selected in the NPC Inspector (or the one you spawned last in Peds).",
+                                    : "The ped whose clothes you're editing.",
            [] { return pedLabel(liveTarget()); });
+    if (g_liveMode == Live::Npc)
+        m.action("Select Nearest Ped", "Select the closest living ped within 40 m for this clothing editor.", selectNearestClothingPed);
     if (!can) m.info("Clothing", why, [] { return i18n::tr("unavailable"); }).na();
     m.link("Wearing Now", g_liveWearing, i18n::tr("Every piece on this ped, its own clothes included. Select one to take it off."))
         .val([] {
@@ -1901,6 +1918,7 @@ void buildLiveMenus() {
         }
         const int n = int(ids.size());
         const std::string model = modelName(p);
+        const uint64_t modelKey = game::modelOf(p);
         m.action("Next Look", util::fmt("Put on the next of this model's %d looks (after the last one, the first again).", n), [] { liveNextLook(); })
             .val([n] {
                 const int last = liveLastLook();
@@ -1909,10 +1927,15 @@ void buildLiveMenus() {
             .exp();
         for (int i = 0; i < n; ++i) {
             m.action(util::fmt("Look %d", i),
-                     util::fmt("Puts look %d of %s on (outfit:%s#look=%d, id 0x%08X): the whole look, in place of what it wears.", i, pedLabel(p).c_str(),
+                     util::fmt("Puts look %d of %s on (outfit:%s#look=%d, id 0x%08X). Press Right to star or unstar it.", i, pedLabel(p).c_str(),
                                model.c_str(), i, ids[size_t(i)]),
                      [i] { liveLook(i); })
-                .val([i] { return liveLastLook() == i ? i18n::tr("Put On") : std::string(); })
+                .right([modelKey, i] { peds::toggleSavedLook(modelKey, i); })
+                .val([modelKey, i] {
+                    const bool starred = peds::isLookSaved(modelKey, i);
+                    if (liveLastLook() == i) return i18n::tr(starred ? "Starred / Put On" : "Put On");
+                    return starred ? i18n::tr("Starred") : std::string();
+                })
                 .exp();
         }
         m.info("Note", i18n::tr("The game's own dressing puts the whole look on, where the ped stands. When the game dresses the ped again itself "
@@ -2286,6 +2309,7 @@ void pedClothingFor(const Ped& p, const std::string&) {
     g_npc = p;
     if (g_liveCat >= 0) ui::get(g_liveCat).filter.clear();
 }
+void wearCharacterLook(const Ped& p, int index) { lookOnPed(p, pedLabel(p), index); }
 // Simulator and lab: the pages' jobs, on the ped given (the NPC side).
 void testPedWear(const Ped& p, uint32_t id) {
     pedClothingFor(p, "");

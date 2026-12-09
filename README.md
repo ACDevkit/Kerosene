@@ -1,4 +1,4 @@
-# Kerosene v0.10.0-alpha
+# Kerosene v0.10.4-alpha
 
 <img width="2560" height="1369" alt="darner v2026 12 02 03-test_5KqHjylS3Q" src="https://github.com/user-attachments/assets/b0f86cd1-7500-45b1-8f2f-5f3111240581" />
 
@@ -89,6 +89,8 @@ ViceHook loaded twice) made every action happen twice before 0.9.1: two cars per
 - **NPC Inspector:** scan nearby peds, then freeze, clone, arm, swap outfits, **dress them** (Clothing: the whole
   wardrobe for that ped), or make them flee / attack
 - **Peds:** Play as Nearest NPC takes control of the closest eligible NPC within 10 m. Restore Original Character switches back. Saved NPCs keeps 20 models and outfits between sessions. Select an empty slot or press Right to save the closest NPC. Select a filled slot to spawn it ahead of you.
+- **Saved Character Looks:** Press Right on a look in **Peds > Ped Spawner > Clothing > Character Looks** to star or unstar it. **Peds > Saved Character Looks** keeps up to 150 favorites between sessions. Select one to spawn the character in that look.
+- **Select Nearest Ped** in **Peds > Ped Spawner > Clothing** switches the editor to the closest living ped within 40 m.
 - **Player clothing:** Take Off All Clothes and Restore Clothes apply to the character you currently control, including a borrowed NPC. The backup survives trainer reloads during the same game session.
 - **Director tools:** freecam, Ghost Observer, Clean Recording Mode for OBS, slow-mo, time of day, every
   weather type of the game (set at once and kept), rain, wind and snow (EXP), Speedometer, Visuals and Game Minimap Blips
@@ -186,7 +188,7 @@ marked **N/A**, and say what to use instead. The full list, with the reasons, is
   but not taken off. Clothing on NPCs, spawned peds and models (0.10.0) is EXP: a piece made for another body may not show,
   and the game can dress an ambient ped again when it reloads it.
 - Aborting a mission or skipping a checkpoint directly, hiding the game's own HUD, revealing the map.
-- Cash is EXP on game build 1.0.2.1, with a $20,000 wallet cap. **Player > Cash & Bank > Add Cash to Current Character** requires the controlled character to have their own spendable wallet. Set BuckMe is greyed out. See [research/cash/NOTES.md](research/cash/NOTES.md).
+- **Player > Cash & Bank > Add Cash** credits the controlled character's own spendable wallet, including from $0. Cash features are EXP on game build 1.0.2.1, with a $20,000 wallet cap. Set BuckMe is greyed out. See [research/cash/NOTES.md](research/cash/NOTES.md).
 - Vehicle Spawner > Placement > On the Road is EXP (the game's road nodes, not yet checked in game); Beside You is the default.
 - World: Clear Area works; Spare Story Missions and the game's own `CLEAR_AREA` flags aren't confirmed in game, and densities, Peds Flee, No Random Police and Gravity are EXP.
 - Body Shape is EXP and for Jason and Lucia only (never a model you became); don't run it together with the Modmee

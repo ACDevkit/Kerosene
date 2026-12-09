@@ -54,11 +54,8 @@ marked **N/A**, and say what to use instead.
   (pick it again in Peds); Put Clothes Back dresses Jason or Lucia in their wardrobe outfit in place. Take Off
   Everything is one pass: a safe house, an interior or a respawn dresses the character again. Stay Undressed (0.9.2,
   EXP) checks twice a second and takes the clothes off again; it is session only and switches itself off when you dress.
-- Cash is EXP and for game build 1.0.2.1 only: Player > Add Cash / Set Cash change the wallet through the game's own
-  inventory code (not a native), so they switch themselves off on any other build. The game's own cash display shows
-  the new amount the next time it shows cash (a shop or a purchase); the wallet holds at most $20,000 (the game's own limit, above it the shops reject purchases), and you
-  need at least $1 in your wallet first (the game removes an empty cash item). Add BuckMe raises your BuckMe bank account (up to $999,999,999) the same way; Set BuckMe is greyed out because it doesn't work reliably yet. See `research\cash\NOTES.md`.
-- **Player > Cash & Bank > Add Cash to Current Character** is EXP on game build 1.0.2.1 and uses the controlled character's own spendable wallet. An NPC that lacks a separate wallet cannot receive spendable cash through this action.
+- Cash is EXP on game build 1.0.2.1. **Player > Cash & Bank > Add Cash** credits the controlled character's own spendable wallet, including from $0, up to $20,000. An NPC needs a separate spendable wallet to receive cash. The game's cash display may update on the next shop visit or purchase.
+- **Set Cash** works on the story wallet's existing cash item. Use **Add Cash** first if the wallet is empty. **Add BuckMe** raises the bank balance up to $999,999,999. **Set BuckMe** is greyed out. See `research\cash\NOTES.md`.
 - larp only: larp itself can stop with "GPU device removed" after a while (its own GPU work fails). The fix is
   the NVIDIA driver setting 0x001abc0f (GIMZZY's play.cmd offers to set it; for plain larp the CNF announcement has the NVIDIA Profile Inspector steps). See `research\larp\NOTES.md`.
 - World: Clear Area clears with Kerosene's own deletion and works; its **Spare Story Missions** check (by the game's

@@ -245,6 +245,18 @@ bool guardedPersonalBalance(uint64_t inventory, int64_t* balance) {
     }
 }
 
+Result findCurrentWallet(const Ped& ped, WalletOwner* owner) {
+    if (ped != game::me() || !game::exists(ped)) return Result::NoPlayer;
+    if (!guardedWalletOwner(ped, owner) || !owner->inventory || !readable(owner->query, 8)) return Result::NoPersonalWallet;
+    if (game::transformed()) {
+        WalletOwner story;
+        const Ped original = game::basePed();
+        if (original == ped || !guardedWalletOwner(original, &story) || owner->inventory == story.inventory ||
+            owner->query == story.query || (owner->storage == story.storage && owner->id == story.id)) return Result::NoPersonalWallet;
+    }
+    return Result::Ok;
+}
+
 // Submit through the checked owner's inventory query. The game can create the cash item on credit.
 // This transaction path is documented by worldsmith by worldsmithh.
 Result guardedCredit(const WalletOwner& owner, int64_t amount) {
@@ -414,20 +426,26 @@ bool currentSupported(std::string* why) {
     return ok;
 }
 
+Result readCurrent(const Ped& ped, int64_t* cash) {
+    if (g_faulted) return Result::Faulted;
+    if (!currentSupported()) return Result::Unsupported;
+    WalletOwner owner;
+    const Result result = findCurrentWallet(ped, &owner);
+    if (result != Result::Ok) return result;
+    int64_t balance = 0;
+    if (!guardedPersonalBalance(owner.inventory, &balance)) return faulted("the character wallet balance getter");
+    if (balance < 0 || balance > kMaxCash) return Result::Invalid;
+    if (cash) *cash = balance;
+    return Result::Ok;
+}
+
 Result addToCurrent(const Ped& ped, int64_t amount, int64_t* beforeOut, int64_t* afterOut) {
     if (g_faulted) return Result::Faulted;
     if (!currentSupported()) return Result::Unsupported;
     if (amount < 1) return Result::Invalid;
-    if (ped != game::me() || !game::exists(ped)) return Result::NoPlayer;
-
     WalletOwner current;
-    if (!guardedWalletOwner(ped, &current) || !current.inventory || !readable(current.query, 8)) return Result::NoPersonalWallet;
-    if (game::transformed()) {
-        WalletOwner story;
-        const Ped original = game::basePed();
-        if (original == ped || !guardedWalletOwner(original, &story) || current.inventory == story.inventory ||
-            current.query == story.query || (current.storage == story.storage && current.id == story.id)) return Result::NoPersonalWallet;
-    }
+    const Result owner = findCurrentWallet(ped, &current);
+    if (owner != Result::Ok) return owner;
 
     int64_t before = 0;
     if (!guardedPersonalBalance(current.inventory, &before)) return faulted("the character wallet balance getter");
@@ -513,6 +531,7 @@ Result read(int64_t*) { return Result::Unsupported; }
 Result add(int64_t, int64_t*, int64_t*, Bucket) { return Result::Unsupported; }
 Result set(int64_t, int64_t*, int64_t*, Bucket) { return Result::Unsupported; }
 bool currentSupported(std::string* why) { return supported(why); }
+Result readCurrent(const Ped&, int64_t*) { return Result::Unsupported; }
 Result addToCurrent(const Ped&, int64_t, int64_t*, int64_t*) { return Result::Unsupported; }
 #endif
 
