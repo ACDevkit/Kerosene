@@ -85,6 +85,7 @@ void load() {
         util::toast("%s: %s is %s, so it's %s now", ui::hotkeyLabel(h), was.c_str(), who.c_str(), ui::keyName(ui::hotkey(h)).c_str());
     }
     addons::readSettings(ini);
+    quick::readSettings(ini);
     // Clean recording mode always starts off, so a fresh game never hides the menu's notifications.
 }
 
@@ -108,6 +109,7 @@ void save() {
     for (int i = 0; i < int(ui::Hotkey::Count); ++i)
         ini.set(ui::hotkeyIniKey(ui::Hotkey(i)), s.keys[i] ? ui::keyName(s.keys[i]) : std::string("auto"));
     addons::writeSettings(ini);
+    quick::writeSettings(ini);
     ini.save(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
                      "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key): F1-F12, Home, End, Page Up, Page Down, Delete,\n"
                      "# Num *, Num /, Num -, Num +, Scroll Lock, Pause, or auto (F7/F8/F9/F11/F5; F6/F10/F9/F11/F5 under darner;\n"
@@ -151,6 +153,7 @@ int buildMenu() {
         .toggle("Clean Recording Mode", &s.cleanMode,
                 "For OBS: while the menu is closed, Kerosene draws nothing (no marker, freecam bar or notifications). Hotkey: see Hotkeys.")
         .link("Hotkeys", keysM, "The keys that open the menu, toggle clean recording, Ghost Observer, Noclip and First Person. Press one, then the new key.")
+        .link("Quick Menu", quick::buildSettings(), "The key and pad combo that open your Quick Menu, and clearing it. Q (pad: X) on any row adds it.")
         .link("Diagnostics", diag, "What this game build supports, checked live.")
         .action("Reload Data Files", "Re-read vehicles.txt, peds.txt, bookmarks.txt and locations.txt from the Kerosene folder.", [] {
             models::load();

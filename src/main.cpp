@@ -26,11 +26,13 @@ void buildMenus() {
     const int timeM = world::buildTime();
     const int mission = world::buildMission();
     const int addonsM = addons::buildMenu();
+    const int quickM = quick::buildMenu();
     const int settingsM = settingsm::buildMenu();
 
     ui::get(creator).link("Saved Locations", marks, "Your named X, Y, Z bookmarks.");
     ui::get(pedM).link("Animations", animsM, "Every scenario animation in the game, on you or the peds around you.");
     ui::get(home)
+        .link("Quick Menu", quickM, "Up to ten rows you picked: press Q (pad: X / square) on any row to add it or take it off.")
         .link("Player", playerM, "God mode, invisibility, noclip, first person, wanted level, cash, vitals.")
         .link("Weapons", weaponsM, "Every weapon by name, loadouts, infinite ammo, explosive rounds and gun modes.")
         .link("Vehicle Spawner", spawner, "Every vehicle in the game by category, spawn inside, despawn previous.")
