@@ -5,7 +5,8 @@
 [![Watch the Kerosene 0.9.0 showcase](https://img.youtube.com/vi/_8GTZNQ_laI/maxresdefault.jpg)](https://www.youtube.com/watch?v=_8GTZNQ_laI)
 
 A story-mode menu for **GTA VI** (Xbox Series build **1.0.2.1**) running under **VIctory**, **foxhound**,
-**darner**, **larp** (listed as CNF, including forks of it such as GIMZZY's build and **larp-amd**) or **Ocean Drive**, built on the **ViceHook** SDK. Offline only.
+**darner**, **larp** (listed as CNF, including forks of it such as GIMZZY's build and **larp-amd**), **Ocean Drive**,
+or **Vodka**, built on the **ViceHook** SDK. Offline only.
 
 **[Download the latest release](https://github.com/ACDevkit/Kerosene/releases/latest)** · [kerosene.gg](https://kerosene.gg)
 
@@ -133,6 +134,16 @@ on the main menu (0.10.0, the addon API by [NaVAWU](https://github.com/NaVAWU),
   [kerosene.gg/addons](https://kerosene.gg/addons/)): installing, a first addon in a few minutes, how it works and the
   full reference.
 
+## Vodka on Windows
+
+Use `Kerosene-<version>-vodka.zip` for Xbox Series game build 1.0.2.1. With the game closed,
+copy `xinput1_4.dll` and the `mods` folder from the zip beside `vodka.exe`. Back up any existing
+`xinput1_4.dll` beside the executable before replacing it. Launch through Vodka and press **F4**
+in story mode, or use **RB + D-pad Left** (**R1 + Left** on PlayStation).
+
+The other defaults on Vodka are **F3** for Clean Recording Mode, **F2** for Ghost Observer,
+**F11** for Noclip, and **F12** for First Person. Vodka uses F5 through F10 for its own controls.
+
 ## Controls
 
 | | Keyboard | Pad (Xbox / PlayStation) |
@@ -203,11 +214,12 @@ marked **N/A**, and say what to use instead. The full list, with the reasons, is
 2. Double-click `build.bat`. It finds the compiler, builds against the ViceHook SDK in `sdk\vicehook`, and writes
    `build\Kerosene.asi`.
 
-`release.bat` does the same, then makes the two install zips in `dist\` (`Kerosene-<version>-victory-darner.zip`, and
-`Kerosene-<version>-larp.zip` laid out for larp; it prints their SHA-256, which GitHub also lists beside each file) (it expects the `ViceHook.dll` to ship at
-`build\ViceHook.dll`, or `VICEHOOK_DLL`, and ViceHook's larp loader at `build\xinput1_4.dll`, or `VICEHOOK_LOADER`). To build against another ViceHook SDK, set `VICEHOOK_SDK` to the folder
-with `inc\natives.h`. The version lives in `src\version.h`: bump it and add a `CHANGELOG.md` entry for every build
-you hand out.
+`release.bat` builds the trainer, creates the VIctory/darner, larp, and Vodka install zips in `dist\`, and
+prints their SHA-256 hashes. It takes `ViceHook.dll` from `build\ViceHook.dll` or `VICEHOOK_DLL`, and the
+Vodka-capable ViceHook loader from `build\xinput1_4.dll` or `VICEHOOK_LOADER`. Apply
+[`release/vicehook-vodka-loader.patch`](release/vicehook-vodka-loader.patch) in ViceHook's `larp-support`
+checkout before building the `ViceHookLoader` target. To build against another ViceHook SDK,
+set `VICEHOOK_SDK` to the folder with `inc\natives.h`.
 
 How the code is organised, the data files and the research notes are in [docs/DEVELOPING.md](docs/DEVELOPING.md). Writing your own menu pages as an addon: [docs/ADDONS.md](docs/ADDONS.md); the examples are in `examples\`.
 

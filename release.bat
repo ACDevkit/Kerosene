@@ -1,14 +1,15 @@
 @echo off
-rem Kerosene - make the ready-to-install release zips: dist\Kerosene-<version>-victory-darner.zip and dist\Kerosene-<version>-larp.zip
+rem Kerosene - make the ready-to-install release zips for VIctory/darner, larp and Vodka.
 rem
 rem   Double-click this file.
 rem
-rem It builds Kerosene.asi (build.bat), then makes two zips of the same build, same version:
+rem It builds Kerosene.asi (build.bat), then packages the same build for three layouts:
 rem   dist\Kerosene-<version>-victory-darner.zip  VIctory, foxhound, darner: mods\ (ViceHook.dll, Kerosene.asi, Kerosene\)
 rem   dist\Kerosene-<version>-larp.zip            larp (CNF), laid out like larp's own folder: bin\xinput1_4.dll
 rem                                               (ViceHook's loader for larp) and the same mods\
-rem each with install.bat (the installer: finds the emulator's folder, copies Kerosene in, moves second copies out),
-rem its install guide, the changelog and the licences; their SHA-256 is printed (GitHub also lists it
+rem   dist\Kerosene-<version>-vodka.zip           Vodka: xinput1_4.dll and mods\ beside vodka.exe
+rem The VIctory/darner and larp zips include install.bat. All zips include an install guide,
+rem the changelog and the licences; their SHA-256 is printed (GitHub also lists it
 rem beside each release file). ViceHook is not built here:
 rem put the files you ship at build\ViceHook.dll and build\xinput1_4.dll, or set VICEHOOK_DLL and
 rem VICEHOOK_LOADER to their paths.
@@ -36,7 +37,7 @@ if not exist "%VICEHOOK_DLL%" (
 )
 if "%VICEHOOK_LOADER%"=="" set "VICEHOOK_LOADER=%~dp0build\xinput1_4.dll"
 if not exist "%VICEHOOK_LOADER%" (
-  echo ViceHook's larp loader not found at %VICEHOOK_LOADER%
+  echo ViceHook's loader not found at %VICEHOOK_LOADER%
   echo Build ViceHook's ViceHookLoader target and put xinput1_4.dll at build\xinput1_4.dll, or set VICEHOOK_LOADER.
   goto fail
 )
@@ -44,10 +45,12 @@ if not exist "%VICEHOOK_LOADER%" (
 rem ---- 3. Lay out the packages ----------------------------------------------------------------
 set "NAME=Kerosene-%VER%-victory-darner"
 set "LNAME=Kerosene-%VER%-larp"
+set "VNAME=Kerosene-%VER%-vodka"
 set "STAGE=%~dp0dist\%NAME%"
 set "LSTAGE=%~dp0dist\%LNAME%"
-for %%D in ("%STAGE%" "%LSTAGE%") do if exist "%%~D" rmdir /s /q "%%~D"
-for %%Z in ("dist\%NAME%.zip" "dist\%LNAME%.zip") do if exist "%%~Z" del /q "%%~Z"
+set "VSTAGE=%~dp0dist\%VNAME%"
+for %%D in ("%STAGE%" "%LSTAGE%" "%VSTAGE%") do if exist "%%~D" rmdir /s /q "%%~D"
+for %%Z in ("dist\%NAME%.zip" "dist\%LNAME%.zip" "dist\%VNAME%.zip") do if exist "%%~Z" del /q "%%~Z"
 mkdir "%STAGE%\mods\Kerosene" "%STAGE%\licenses" || goto fail
 copy /y build\Kerosene.asi "%STAGE%\mods\" >nul || goto fail
 copy /y "%VICEHOOK_DLL%" "%STAGE%\mods\ViceHook.dll" >nul || goto fail
@@ -58,17 +61,20 @@ copy /y sdk\vicehook\LICENSE "%STAGE%\licenses\ViceHook-LICENSE.txt" >nul || got
 copy /y sdk\vicehook\NOTICE.md "%STAGE%\licenses\ViceHook-NOTICE.md" >nul || goto fail
 copy /y release\THIRD-PARTY.txt "%STAGE%\licenses\THIRD-PARTY.txt" >nul || goto fail
 copy /y release\WorldSmith-NOTICE.md "%STAGE%\licenses\WorldSmith-NOTICE.md" >nul || goto fail
-rem The larp package: the same mods, changelog and licences, plus bin\xinput1_4.dll.
+rem larp puts the loader in bin; Vodka puts it beside vodka.exe.
 xcopy /e /i /q /y "%STAGE%" "%LSTAGE%" >nul || goto fail
+xcopy /e /i /q /y "%STAGE%" "%VSTAGE%" >nul || goto fail
 mkdir "%LSTAGE%\bin" || goto fail
 copy /y "%VICEHOOK_LOADER%" "%LSTAGE%\bin\xinput1_4.dll" >nul || goto fail
+copy /y "%VICEHOOK_LOADER%" "%VSTAGE%\xinput1_4.dll" >nul || goto fail
 copy /y release\INSTALL.txt "%STAGE%\INSTALL.txt" >nul || goto fail
 copy /y release\INSTALL-larp.txt "%LSTAGE%\INSTALL.txt" >nul || goto fail
+copy /y release\INSTALL-vodka.txt "%VSTAGE%\INSTALL.txt" >nul || goto fail
 rem The installer is the same file in both zips: it sees bin\xinput1_4.dll beside it in the larp zip.
 copy /y release\install.bat "%STAGE%\install.bat" >nul || goto fail
 copy /y release\install.bat "%LSTAGE%\install.bat" >nul || goto fail
 rem The version goes into the install guides' first line and the installer.
-for %%P in ("%STAGE%\INSTALL.txt" "%LSTAGE%\INSTALL.txt" "%STAGE%\install.bat" "%LSTAGE%\install.bat") do (
+for %%P in ("%STAGE%\INSTALL.txt" "%LSTAGE%\INSTALL.txt" "%VSTAGE%\INSTALL.txt" "%STAGE%\install.bat" "%LSTAGE%\install.bat") do (
   powershell -NoProfile -Command "$p='%%~P'; (Get-Content -Raw $p).Replace('{VERSION}','%VER%') | Set-Content -NoNewline $p" || goto fail
 )
 
@@ -76,12 +82,13 @@ rem ---- 4. Zip ----------------------------------------------------------------
 rem Windows 10 and 11 ship tar.exe, which writes a standard zip.
 tar -a -c -f "%~dp0dist\%NAME%.zip" -C "%STAGE%" install.bat INSTALL.txt CHANGELOG.md mods licenses || goto fail
 tar -a -c -f "%~dp0dist\%LNAME%.zip" -C "%LSTAGE%" install.bat INSTALL.txt CHANGELOG.md bin mods licenses || goto fail
-for %%N in ("%NAME%" "%LNAME%") do (
+tar -a -c -f "%~dp0dist\%VNAME%.zip" -C "%VSTAGE%" INSTALL.txt CHANGELOG.md xinput1_4.dll mods licenses || goto fail
+for %%N in ("%NAME%" "%LNAME%" "%VNAME%") do (
   powershell -NoProfile -Command "'%%~N.zip  sha256:' + (Get-FileHash -Algorithm SHA256 '%~dp0dist\%%~N.zip').Hash.ToLower()" || goto fail
 )
 
 echo.
-echo Made dist\%NAME%.zip and dist\%LNAME%.zip
+echo Made dist\%NAME%.zip, dist\%LNAME%.zip and dist\%VNAME%.zip
 goto done
 
 :fail

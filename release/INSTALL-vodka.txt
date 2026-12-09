@@ -1,0 +1,30 @@
+KEROSENE {VERSION} - Vodka (Windows x64)
+==========================================
+
+For offline GTA VI story mode, Xbox Series build 1.0.2.1.
+
+1. Close the game. Open the folder containing vodka.exe.
+2. Back up any xinput1_4.dll beside vodka.exe before replacing it.
+3. Copy xinput1_4.dll and the mods folder from this zip into that folder.
+   Merge mods with your existing folder to keep settings and saved presets.
+   Keep just one Kerosene.asi in mods. Your layout should be
+
+       vodka.exe
+       xinput1_4.dll
+       mods\ViceHook.dll
+       mods\Kerosene.asi
+       mods\Kerosene\
+
+4. Use Play in the Vodka launcher. In story mode, press F4 to open Kerosene
+   or use RB + D-pad Left (R1 + Left on PlayStation).
+
+The other Kerosene defaults are F3 for Clean Recording Mode, F2 for Ghost
+Observer, F11 for Noclip, and F12 for First Person. You can change them in
+Menu Settings > Hotkeys. Vodka uses F5 through F10 for its own controls.
+
+If the menu doesn't open, check mods\ViceHookLoader.log for the loader
+result and mods\ViceHook.log for the Kerosene ready line and menu key.
+
+To remove Kerosene, close the game and remove mods\Kerosene.asi. If Kerosene
+was your only ViceHook mod, also remove the supplied xinput1_4.dll and restore
+your previous copy if you backed one up. Keep mods\Kerosene to retain settings.

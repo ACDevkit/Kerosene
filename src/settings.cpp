@@ -111,7 +111,8 @@ void save() {
     ini.save(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
                      "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key): F1-F12, Home, End, Page Up, Page Down, Delete,\n"
                      "# Num *, Num /, Num -, Num +, Scroll Lock, Pause, or auto (F7/F8/F9/F11/F5; F6/F10/F9/F11/F5 under darner;\n"
-                     "# F5/F8/F4/F11/F12 under larp). Not the emulator's own keys: darner F1-F3/F7/F8, larp F6/F7/F9/F10 (and F2).\n");
+                     "# F5/F8/F4/F11/F12 under larp; F4/F3/F2/F11/F12 under Vodka).\n"
+                     "# Reserved keys: darner F1-F3/F7/F8, larp F6/F7/F9/F10 (and F2), Vodka F5-F10.\n");
 }
 
 int buildMenu() {
@@ -245,7 +246,7 @@ int buildMenu() {
                 });
         }
         m.action("Reset Hotkeys", "Back to automatic: F7 / F8 / F9 / F11 / F5 under VIctory, F6 / F10 / F9 / F11 / F5 under darner (it uses F7 and F8), "
-                 "F5 / F8 / F4 / F11 / F12 under larp (it uses F6, F7, F9 and F10).", [] {
+                 "F5 / F8 / F4 / F11 / F12 under larp, and F4 / F3 / F2 / F11 / F12 under Vodka.", [] {
                 for (int& k : ui::settings.keys) k = 0;
                 save();
                 util::notify("Hotkeys reset: %s / %s / %s / %s / %s", ui::keyName(ui::hotkey(ui::Hotkey::Menu)).c_str(),
@@ -256,7 +257,7 @@ int buildMenu() {
             .info("Pad", "On a pad the menu opens with RB + d-pad left (R1 + left on PlayStation). Not changeable.",
                   [] { return std::string("RB + Left"); })
             .info("Emulator", "The automatic keys depend on it: darner uses F1-F3, F7 and F8 for its own menus; larp F6 (mouse), "
-                  "F7 (first person), F9 and F10 (GIMZZY's build F2 too). Those keys can't be hotkeys.",
+                  "F7 (first person), F9 and F10 (GIMZZY's build F2 too). Vodka reserves F5 through F10.",
                   [] { return std::string(ui::layerName()); });
     };
 
