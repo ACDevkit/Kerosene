@@ -4,6 +4,9 @@
 // input, ViceHook's GetAsyncKeyState hook answers "nothing pressed" to every caller except ViceHook
 // itself (vicehook/src/input.cpp), plugins included. The handler is fed from the real key state, only
 // while the game window has focus, once per game frame.
+//
+// Translations (0.10.0): menu text translated where items are made and drawn, wide-character widths and cuts,
+// non-Latin titles in the normal font, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
 #include <sstream>
 
@@ -79,7 +82,7 @@ const int kChristmasAccent = 5;
 
 // ---- custom themes: Kerosene\themes\*.ini (see themes\README.txt) ----
 namespace {
-struct CustomTheme { std::string file, name; };
+struct CustomTheme { std::string file, name; };  // file: "x.ini" in themes\, or "<addon id>/x.ini" in the addon's own themes folder
 std::vector<CustomTheme> g_custom;
 int g_applied = -1;                 // settings.accent the th:: values were last built for
 std::string g_appliedFile;
@@ -95,6 +98,16 @@ struct ThemeLook {
 ThemeLook g_look;
 std::map<std::string, int> g_texCache;
 std::wstring themesDir() { return util::dataDir() + L"themes\\"; }
+// Where a theme file (and the images next to it) lives.
+std::wstring themeDirOf(const std::string& file) {
+    const size_t s = file.find('/');
+    return s == std::string::npos ? themesDir() : util::dataDir() + L"addons\\" + util::toWide(file.substr(0, s)) + L"\\themes\\";
+}
+std::wstring themePathOf(const std::string& file) {
+    const size_t s = file.find('/');
+    return themeDirOf(file) + util::toWide(s == std::string::npos ? file : file.substr(s + 1));
+}
+std::wstring g_imageDir;  // the applied theme's folder: its images are found there
 
 bool parseColor(std::string v, uint32_t* out) {
     v = util::trim(v);
@@ -126,7 +139,7 @@ float pngAspect(const std::wstring& path) {
 int themeImage(const util::Ini& ini, const char* key, float* aspect = nullptr) {
     std::string v = util::trim(ini.get(key));
     if (v.empty()) return -1;
-    std::wstring path = themesDir() + util::toWide(v);
+    std::wstring path = (g_imageDir.empty() ? themesDir() : g_imageDir) + util::toWide(v);
     if (aspect) *aspect = pngAspect(path);
     auto it = g_texCache.find(util::toUtf8(path));
     if (it != g_texCache.end()) return it->second;
@@ -166,7 +179,8 @@ void applyTheme() {
         return;
     }
     const CustomTheme& ct = g_custom[size_t(idx - kAccentCount)];
-    const std::wstring path = themesDir() + util::toWide(ct.file);
+    const std::wstring path = themePathOf(ct.file);
+    g_imageDir = themeDirOf(ct.file);
     util::Ini ini;
     ini.load(path);
     g_appliedFile = ct.file;
@@ -233,7 +247,7 @@ void watchTheme() {  // drawMenu only
     if (g_appliedFile.empty() || now < g_nextWatch) return;
     g_nextWatch = now + 1.0;
     FILETIME t;
-    if (fileTime(themesDir() + util::toWide(g_appliedFile), &t) && CompareFileTime(&t, &g_appliedTime) != 0) {
+    if (fileTime(themePathOf(g_appliedFile), &t) && CompareFileTime(&t, &g_appliedTime) != 0) {
         g_texCache.clear();  // images may have changed too (the old textures stay with ViceHook)
         applyTheme();
     }
@@ -270,6 +284,26 @@ int reloadThemes() {
             found.push_back(t);
         } while (FindNextFileW(h, &fd));
         FindClose(h);
+    }
+    // Themes of addons: "<addon name>: <name>", and never replacing a built-in or another theme.
+    for (const auto& src : addons::themeSources()) {
+        const std::wstring dir = util::dataDir() + L"addons\\" + util::toWide(src.first) + L"\\themes\\";
+        WIN32_FIND_DATAW ad;
+        HANDLE ah = FindFirstFileW((dir + L"*.ini").c_str(), &ad);
+        if (ah == INVALID_HANDLE_VALUE) continue;
+        int n = 0;
+        do {
+            if ((ad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || ++n > 50) continue;
+            CustomTheme t;
+            t.file = src.first + "/" + util::toUtf8(ad.cFileName);
+            util::Ini ini;
+            ini.load(dir + ad.cFileName);
+            std::string nm = util::trim(ini.get("name"));
+            if (nm.empty()) nm = util::toUtf8(ad.cFileName).substr(0, util::toUtf8(ad.cFileName).size() - 4);
+            t.name = src.second + ": " + nm;
+            found.push_back(t);
+        } while (FindNextFileW(ah, &ad));
+        FindClose(ah);
     }
     std::sort(found.begin(), found.end(), [](const CustomTheme& a, const CustomTheme& b) { return util::lower(a.name) < util::lower(b.name); });
     g_custom = found;
@@ -326,8 +360,8 @@ static Item& addItem(Menu& m, Type t, std::string label, std::string desc) {
     m.items.emplace_back();
     Item& it = m.items.back();
     it.type = t;
-    it.label = std::move(label);
-    it.desc = std::move(desc);
+    it.label = i18n::tr(label);
+    it.desc = i18n::tr(desc);
     return it;
 }
 Menu& Menu::action(std::string l, std::string d, std::function<void()> fn) {
@@ -619,9 +653,11 @@ static void pollPad() {
 }
 
 // Full-screen check (0.9.2). ViceHook draws the menu in its own see-through window ("ViceHookOverlay") laid over the
-// game window, shown only while the window it picked as the game's is in front. If the menu is open, the game is in
-// front, and that window still isn't showing, the menu can't be seen: say why in the log (once per open), so a
-// report shows which window was in front and whether it fills the screen (exclusive full screen hides such windows).
+// game window. Before the ViceHook build shipped with 0.10.0 it picked that window once at start and showed the menu
+// only while it was in front, so under larp's full screen (a borderless window) the menu could stay hidden; the new
+// build covers whichever game window is in front and logs it ("overlay: ..." lines). If the menu is open, the game is
+// in front, and the overlay still isn't showing, say why in the log (once per open): which window was in front,
+// whether it fills the screen, and which window the overlay covers.
 static void overlayWatch(double now, bool open) {
     static double s_hiddenSince = 0;
     static bool s_logged = false;
@@ -654,8 +690,8 @@ static void overlayWatch(double now, bool open) {
     const bool fills = wr.left <= mr.left && wr.top <= mr.top && wr.right >= mr.right && wr.bottom >= mr.bottom;
     HWND owner = f.hwnd ? GetWindow(f.hwnd, GW_OWNER) : nullptr;
     util::log("menu open but ViceHook's overlay isn't showing: game window %p (class %ls, %ldx%ld%s, style 0x%08lX), "
-              "overlay %s, drawn over window %p%s. If the game is in full screen, switch it to borderless / windowed "
-              "full screen (Alt+Enter on larp) and keep Windows' full-screen optimizations on for larp.exe.",
+              "overlay %s, drawn over window %p%s. Use the ViceHook.dll from the latest Kerosene download (its log has "
+              "an \"overlay: ready\" line); with it, the overlay: lines above say why the menu is hidden.",
               (void*)fg, cls, wr.right - wr.left, wr.bottom - wr.top, fills ? ", fills the screen" : "",
               (unsigned long)GetWindowLongW(fg, GWL_STYLE), f.hwnd ? "exists" : "not created", (void*)owner,
               owner && owner != fg ? " (not the window in front: ViceHook picked another window)" : "");
@@ -775,7 +811,7 @@ void textInputFrame() {
 
 void textInput(const std::string& prompt, const std::string& initial, std::function<void(const std::string&)> done) {
     g_text.active = true;
-    g_text.prompt = prompt;
+    g_text.prompt = i18n::tr(prompt);
     g_text.value = initial;
     g_text.done = std::move(done);
 }
@@ -826,6 +862,15 @@ void text(const std::string& s, float x, float cy, float size, uint32_t c, int a
 }
 
 namespace {
+// Pricedown only has Latin glyphs.  UTF-8 text is rendered by ViceHook's normal
+// font instead, so translated headings remain visible when a non-English locale
+// is selected (and this also handles future locales without special casing them).
+bool hasNonAscii(const std::string& s) {
+    for (unsigned char c : s)
+        if (c >= 0x80) return true;
+    return false;
+}
+
 void textShadow(const std::string& s, float x, float cy, float size, uint32_t c, int align) {
     text(s, x + PX(1), cy + PY(1), size, th::Shadow, align);
     text(s, x, cy, size, c, align);
@@ -852,24 +897,84 @@ void hgrad(float x, float y, float w, float h, uint32_t l, uint32_t r) {
         rect(a / g_winW, y, (b - a) / g_winW, h, LerpColor(l, r, (i + 0.5f) / steps));
     }
 }
-float estW(const std::string& s, float size) { return float(util::utf8Len(s)) * size * th::CharW * (g_winH / g_winW); }
+float utf8Units(const std::string& s) {
+    float units = 0.f;
+    for (size_t i = 0; i < s.size();) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        uint32_t cp = c;
+        size_t n = 1;
+        if ((c & 0xE0) == 0xC0 && i + 1 < s.size()) { cp = (c & 0x1F) << 6 | (static_cast<unsigned char>(s[i + 1]) & 0x3F); n = 2; }
+        else if ((c & 0xF0) == 0xE0 && i + 2 < s.size()) {
+            cp = (c & 0x0F) << 12 | (static_cast<unsigned char>(s[i + 1]) & 0x3F) << 6 |
+                 (static_cast<unsigned char>(s[i + 2]) & 0x3F); n = 3;
+        } else if ((c & 0xF8) == 0xF0 && i + 3 < s.size()) {
+            cp = (c & 0x07) << 18 | (static_cast<unsigned char>(s[i + 1]) & 0x3F) << 12 |
+                 (static_cast<unsigned char>(s[i + 2]) & 0x3F) << 6 | (static_cast<unsigned char>(s[i + 3]) & 0x3F); n = 4;
+        }
+        units += (cp >= 0x1100 && (cp <= 0x115F || cp >= 0x2E80)) ? 2.f : 1.f;
+        i += n;
+    }
+    return units;
+}
+float estW(const std::string& s, float size) { return utf8Units(s) * size * th::CharW * (g_winH / g_winW); }
 std::string fit(const std::string& s, float maxW, float size) {
     if (estW(s, size) <= maxW) return s;
-    float cw = size * th::CharW * (g_winH / g_winW);
-    int n = int(maxW / cw) - 2;
-    return n > 0 ? util::utf8Prefix(s, size_t(n)) + "..." : std::string("...");
+    const float unit = size * th::CharW * (g_winH / g_winW);
+    const float room = std::max(0.f, maxW - unit * 3.f);
+    float used = 0.f;
+    size_t end = 0;
+    while (end < s.size()) {
+        const unsigned char c = static_cast<unsigned char>(s[end]);
+        const size_t n = (c & 0x80) == 0 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : 4;
+        const std::string one = s.substr(end, std::min(n, s.size() - end));
+        const float w = unit * utf8Units(one);
+        if (used + w > room) break;
+        used += w;
+        end += n;
+    }
+    return end ? s.substr(0, end) + "..." : std::string("...");
 }
+// Breaks at spaces, and between the characters of wide (CJK) text, which has no spaces; a run of narrow text too
+// long for a line on its own (a long word, a path) is cut by character instead of ending in "...".
 std::vector<std::string> wrap(const std::string& s, float maxW, float size, size_t maxLines) {
     std::vector<std::string> lines;
     std::string cur;
     bool overflow = false;
+    auto u8len = [](unsigned char c) -> size_t { return (c & 0x80) == 0 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : 4; };
+    // One piece onto the current line, or a new line; false once maxLines are full (the rest is dropped).
+    auto place = [&](const std::string& piece, bool space) {
+        if (overflow) return false;
+        const std::string trial = cur.empty() ? piece : cur + (space ? " " : "") + piece;
+        if (cur.empty() || estW(trial, size) <= maxW) { cur = trial; return true; }
+        lines.push_back(cur);
+        cur = piece;
+        if (lines.size() == maxLines) overflow = true;
+        return !overflow;
+    };
+    auto placeRun = [&](const std::string& run, bool space) {  // narrow text: whole if it fits a line, else by character
+        if (estW(run, size) <= maxW) return place(run, space);
+        for (size_t i = 0; i < run.size();) {
+            const size_t n = std::min(u8len(static_cast<unsigned char>(run[i])), run.size() - i);
+            if (!place(run.substr(i, n), space && i == 0)) return false;
+            i += n;
+        }
+        return true;
+    };
     for (const std::string& w : util::split(s, ' ')) {
         if (w.empty()) continue;
-        std::string trial = cur.empty() ? w : cur + " " + w;
-        if (cur.empty() || estW(trial, size) <= maxW) { cur = trial; continue; }
-        lines.push_back(cur);
-        cur = w;
-        if (lines.size() == maxLines) { overflow = true; break; }
+        bool space = true;  // a space before this word's first piece
+        std::string run;
+        for (size_t i = 0; i < w.size() && !overflow;) {
+            const size_t n = std::min(u8len(static_cast<unsigned char>(w[i])), w.size() - i);
+            const std::string ch = w.substr(i, n);
+            i += n;
+            if (utf8Units(ch) < 2.f) { run += ch; continue; }
+            if (!run.empty()) { placeRun(run, space); space = false; run.clear(); }
+            place(ch, space);
+            space = false;
+        }
+        if (!run.empty()) placeRun(run, space);
+        if (overflow) break;
     }
     if (!overflow && !cur.empty()) lines.push_back(cur);
     if (overflow && !lines.empty()) lines.back() = fit(lines.back() + " ...", maxW, size);
@@ -1091,7 +1196,7 @@ std::string valueText(const Item& it) {
     switch (it.type) {
     case Type::Int: return util::fmt(it.fmt ? it.fmt : "%d", *it.i);
     case Type::Float: return util::fmt(it.fmt ? it.fmt : "%.2f", *it.f);
-    case Type::List: return it.opts.empty() ? "-" : it.opts[size_t(*it.i) % it.opts.size()];
+    case Type::List: return it.opts.empty() ? "-" : i18n::tr(it.opts[size_t(*it.i) % it.opts.size()]);
     default: return it.value ? it.value() : std::string();
     }
 }
@@ -1113,7 +1218,8 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
     const uint32_t acc = accent();
     float end = right;
     if (it.badge == Badge::NA) {
-        badge("N/A", right, cy, th::NA);
+        const std::string na = i18n::tr("N/A");
+        badge(na.c_str(), right, cy, th::NA);
         return right - PX(52);
     }
     switch (it.type) {
@@ -1124,8 +1230,9 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
         rect(tx, ty, tw, PY(1), on ? WithA(th::On, 0x90) : 0xFFFFFF18);
         float kw = PX(12), kh = PY(10);
         rect(on ? tx + tw - kw - PX(2) : tx + PX(2), cy - kh * 0.5f, kw, kh, on ? th::On : th::Off);
-        text(on ? "ON" : "OFF", tx - PX(8), cy, th::TextSmall, on ? th::On : th::Off, 2);
-        end = tx - PX(8) - estW("OFF", th::TextSmall) - PX(8);
+        const std::string state = i18n::tr(on ? "ON" : "OFF");
+        text(state, tx - PX(8), cy, th::TextSmall, on ? th::On : th::Off, 2);
+        end = tx - PX(8) - estW(state, th::TextSmall) - PX(8);
         break;
     }
     case Type::Int:
@@ -1172,7 +1279,8 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
     }
     }
     if (it.badge == Badge::Exp) {
-        badge("EXP", end, cy, th::Exp);
+        const std::string exp = i18n::tr("EXP");
+        badge(exp.c_str(), end, cy, th::Exp);
         end -= PX(44);
     }
     return end;
@@ -1180,7 +1288,8 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
 
 std::string breadcrumb(float maxW) {
     std::vector<std::string> parts;
-    for (size_t i = 0; i < g_nav.size(); ++i) parts.push_back(i == 0 ? std::string("HOME") : util::upper(get(g_nav[i].menu).title));
+    for (size_t i = 0; i < g_nav.size(); ++i)
+        parts.push_back(i == 0 ? i18n::tr("HOME") : util::upper(i18n::tr(get(g_nav[i].menu).title)));
     auto join = [&](size_t from) {
         std::string s = from > 0 ? "... > " : "";
         for (size_t i = from; i < parts.size(); ++i) s += (i > from ? "  >  " : "") + parts[i];
@@ -1312,8 +1421,8 @@ void drawMenu() {
         float h = th::TitleH * 0.66f, tw = h * th::TitleAspect * (g_winH / g_winW);
         drawImage(tt, SnapX(x + th::PadX), SnapY(tcy - h * 0.5f), tw, h, g_alpha);
     } else {
-        std::string title = g_nav.size() == 1 ? std::string("MAIN MENU") : util::upper(m.title);
-        if (pd::ready()) {
+        std::string title = g_nav.size() == 1 ? i18n::tr("MAIN MENU") : util::upper(i18n::tr(m.title));
+        if (pd::ready() && !hasNonAscii(title)) {
             float cap = th::TitleH * 0.50f;
             const float tw = pd::width(title, cap), room = w * 0.68f;
             if (tw > room) cap *= room / tw;
@@ -1340,7 +1449,7 @@ void drawMenu() {
     rect(x, y, w, listH, th::Panel);
     if (g_look.background >= 0) drawImage(g_look.background, x, y, w, listH, g_alpha * g_look.backgroundAlpha);
     if (n == 0) {
-        text(m.filter.empty() ? "(empty)" : "(no matches)", x + w * 0.5f, y + th::RowH * 0.5f, th::TextRow, th::TextMuted, 1);
+        text(i18n::tr(m.filter.empty() ? "(empty)" : "(no matches)"), x + w * 0.5f, y + th::RowH * 0.5f, th::TextRow, th::TextMuted, 1);
     } else {
         float hy = y + g_hl * th::RowH;
         if (g_look.selection >= 0) drawImage(g_look.selection, x, hy, w, th::RowH, g_alpha * g_look.selectionAlpha);
@@ -1376,10 +1485,11 @@ void drawMenu() {
 
     // 5. Description
     const Item* cur = n > 0 ? &m.items[size_t(f.sel)] : nullptr;
-    std::string desc = cur ? cur->desc : std::string("Nothing here yet.");
+    std::string desc = cur ? cur->desc : i18n::tr("Nothing here yet.");
     if (cur && cur->badge == Badge::Exp)
-        desc += settings.experimental ? "  [EXP: built on natives not yet checked in game]" : "  [EXP: locked, see Menu Settings]";
-    if (jobs::busy()) desc = std::string("Working: ") + jobs::current() + "...   " + desc;
+        desc += settings.experimental ? "  [" + i18n::tr("EXP: built on natives not yet checked in game") + "]"
+                                       : "  [" + i18n::tr("EXP: locked, see Menu Settings") + "]";
+    if (jobs::busy()) desc = i18n::tr("Working: ") + i18n::tr(jobs::current()) + "...   " + desc;
     // Wrapped once per text and width, not every frame.
     static std::string s_descKey;
     static float s_descW = -1.f;
@@ -1412,19 +1522,17 @@ void drawMenu() {
         hgrad(x, y + fh * 2.f + PY(2), w, PY(2), acc, acc2);
         float r1 = y + PY(2) + fh * 0.5f, r2 = r1 + fh;
         if (!g_usingPad) {
-            footerCell("Up/Down: Navigate", x, w * 0.5f, r1, true);
-            const char* hint = alternate ? "Right: Action" : page ? "Left/Right: Page" : "Left/Right: Adjust";
-            footerCell(hint, x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
-            footerCell("Enter: Select", x, w / 3.f, r2, true);
-            footerCell("Backspace: Back", x + w / 3.f, w / 3.f, r2, true);
-            footerCell((keyName(hotkey(Hotkey::Menu)) + ": Close").c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
+            footerCell(i18n::tr("Up/Down: Navigate").c_str(), x, w * 0.5f, r1, true);
+            footerCell(i18n::tr(alternate ? "Right: Action" : page ? "Left/Right: Page" : "Left/Right: Adjust").c_str(), x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
+            footerCell(i18n::tr("Enter: Select").c_str(), x, w / 3.f, r2, true);
+            footerCell(i18n::tr("Backspace: Back").c_str(), x + w / 3.f, w / 3.f, r2, true);
+            footerCell((keyName(hotkey(Hotkey::Menu)) + ": " + i18n::tr("Close")).c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
         } else {
-            footerCell("D-Pad: Navigate", x, w * 0.5f, r1, true);
-            const char* hint = alternate ? "D-Pad Right: Action" : page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust";
-            footerCell(hint, x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
-            footerCell("A: Select", x, w / 3.f, r2, true);
-            footerCell("B: Back", x + w / 3.f, w / 3.f, r2, true);
-            footerCell("RB+Left: Close", x + w * 2.f / 3.f, w / 3.f, r2, true);
+            footerCell(i18n::tr("D-Pad: Navigate").c_str(), x, w * 0.5f, r1, true);
+            footerCell(i18n::tr(alternate ? "D-Pad Right: Action" : page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust").c_str(), x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
+            footerCell(i18n::tr("A: Select").c_str(), x, w / 3.f, r2, true);
+            footerCell(i18n::tr("B: Back").c_str(), x + w / 3.f, w / 3.f, r2, true);
+            footerCell(i18n::tr("RB+Left: Close").c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
         }
         y += fh * 2.f + PY(4);
     } else {
@@ -1450,7 +1558,7 @@ void drawMenu() {
         rect(bx + PX(12), by + PY(32), bw - PX(24), PY(28), 0x1A1428FF);
         bool caret = std::fmod(util::now(), 1.0) < 0.55;
         text(fit(g_text.value, bw - PX(48), th::TextRow) + (caret ? "|" : " "), bx + PX(20), by + PY(46), th::TextRow, th::TextSel, 0);
-        text("Type, Enter to save, Esc to cancel", bx + bw - PX(12), by + PY(74), th::TextFooter, th::TextMuted, 2);
+        text(i18n::tr("Type, Enter to save, Esc to cancel"), bx + bw - PX(12), by + PY(74), th::TextFooter, th::TextMuted, 2);
     }
     g_alpha = 1.f;
 }

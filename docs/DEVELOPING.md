@@ -13,12 +13,14 @@ How Kerosene is built and where its data comes from. For install and use, see th
 | `scenarios.txt` | `Label|0xHASH` for NPC scenarios |
 | `settings.ini` | menu position, colours, hotkeys (`menu_key`, `clean_key`, `ghost_key`, `noclip_key`, `first_person_key`), First Person in vehicles (`first_person_vehicles`), Christmas snow on / off (`snow`), noclip speed and transparency, the selected theme (`theme_file`), speedometer (`speedo_*`), Visuals (`vis_*`), experimental lock, and the freecam camera hash once found |
 | `banner.png` | header logo; `titles\<menu>.png` (1024x128, transparent) adds per-menu title art. `pricedown\` holds the heading letters |
-| `outfits.ini` | saved Wardrobe outfits |
+| `outfits.ini` | saved Wardrobe outfits: `jason_N` / `lucia_N` = worn item ids (hex) and `live:ID` for live-look pieces; `slot.N` = `<model name>|<outfit>`, ten outfits of any model: `look:N` (its character look), `LO:HI` piece keys, `-ID` look pieces not worn, `?ID` pieces that can't be saved (0.10.0; `model.<model name>_N` entries from earlier 0.10.0 builds move into free slots) |
+| `bodyshape.ini` | Body Shape (0.10.0): `jason.` / `lucia.` + `body.<control>`, `size`, `face.<slider>`, `fit.<slider>`, `bounce.<slider>` (percent, or cm for fit), `stand=0` when Stand Straight When Taller is off, and each character's own values (`base.<control id>`, `own_size`), read once; only what differs from the start is written |
 | `saved_npcs.ini` | NPC slots 1–20, stored as `person1=MODEL,OUTFIT` with hexadecimal model and outfit keys |
 | `clothes_off.ini` | Backups for Player > Restore Clothes, keyed by game session, character handle, and model |
 | `locations.txt` | the 1,414 named places of Locations (region, district, category, flags); add your own lines |
 | `locations_fixes.txt` | exact spots saved with Locations > Fix Last Location (they also calibrate the rest) |
 | `themes\*.ini` | custom themes (colours, sizes, PNG images, frame, effects); see `themes\README.txt` |
+| `locales\*.ini` | translations (0.10.0, by xuanwoa): `zh-CN.ini` is Simplified Chinese, `en-US.ini` the English key list translators work from; see [TRANSLATING.md](TRANSLATING.md) |
 | `state.ini` | runtime state used after a hot reload: the freecam camera, noclip and your bodyguards |
 
 ### Exact categories from your game files
@@ -36,13 +38,18 @@ Then *Menu Settings > Reload Data Files* (or restart).
 `src/version.h` (version), `core.h` (the hook-free core: `util` / `jobs` / `models` / `ui`), `engine.h` (what
 features need from the game, in Kerosene's own types), `engine_vicehook.cpp` (the only place engine calls become
 ViceHook natives), `builds/` (numbers that belong to one game build, picked at runtime), `kerosene.h` (core + the
-hook, for files not yet moved), one file per feature area, `main.cpp` (entry, two script fibers). Features on the
+hook, for files not yet moved), one file per feature area, `i18n.cpp` (translations: `i18n::tr` for menu text, `i18n::name` for data names;
+0.10.0, by xuanwoa), `addons.cpp` (the addon API of `include/kerosene_addon.h`: other plugins' pages under Addons,
+`docs/ADDONS.md`; 0.10.0, by NaVAWU), `bodyshape.cpp` (Wardrobe > Body Shape: body controls, size and a
+hook on the game's skeleton posing for face, fit, bounce and standing; 0.10.0, from the Modmee Character Editor, KLVS
+and Z-ROX), `main.cpp` (entry, two script fibers). Features on the
 engine can't call natives at all; `src/ENGINE.md` explains moving a feature, adding a build or swapping the hook,
 and `python tools/check_layers.py` shows how far the move has got. Slow work (spawning, model loading, ground
 probing) runs on a second fiber so the menu never freezes. `tests/sim` runs the whole plugin against a
 simulated game and checks every native call's cell count against the NativeDB (`tests/sim/run_sim.sh`). It also
 plays the game's side of the issues it guards: a second start of the plugin (#9), a sinking spawn and parked cars (#8),
-combat, damage and relationship groups for the bodyguards (#10). `KEROSENE_SIM_LAYER=larp` (or `larp-migrate`, with an
+combat, damage and relationship groups for the bodyguards (#10), fake addons for the addon API (`addons_test.cpp`) and the Body Shape menu with a simulated Jason and Lucia
+(`bodyshape_test.cpp`). `KEROSENE_SIM_LAYER=larp` (or `larp-migrate`, with an
 old `settings.ini`) runs it as larp, for the hotkeys (#5). `KEROSENE_SIM_TP=1` runs the teleports (`teleport.cpp`) against simulated
 terrain (hills, a river, the sea, a place off the map) and collision that only streams in around the player: every
 place in `locations.txt` has to land and hold. In game, `tpcheck nature` in `lab.run` does the same for real and logs

@@ -16,6 +16,9 @@
 //    guard by accident, one the game still turns on you is put back on your side (one that keeps turning is sent
 //    away), one with you in its line of fire steps aside, and nobody on your side is ever a foe.
 // Guard references are kept in state.ini so a hot reload keeps control of them.
+//
+// Translations (0.10.0): the guards' status text in the selected language, by xuanwoa (github.com/xuanwoa, pull
+// request #15).
 #include "core.h"
 #include "engine.h"
 
@@ -891,14 +894,14 @@ int buildMenu() {
             .toggle("Back Up Your Shots", &g_assist, "Whoever you shoot at joins that same fight.")
             .toggle("Ride With You", &g_rideAlong, "Get in your vehicle's free seats, and out when you get out.")
             .toggle("Keep Up", &g_keepUp, "A guard left behind after you teleport is put back beside you once the shooting stops.")
-            .info("Orders", "Hold Position or Follow Me.", [] { return std::string(g_hold ? "Holding position" : "Following you"); });
+            .info("Orders", "Hold Position or Follow Me.", [] { return i18n::tr(g_hold ? "Holding position" : "Following you"); });
         int n = 0;
         for (const Guard& g : g_guards) {
             if (!ent::exists(g.ped)) continue;
             const Handle p = g.ped;
             const bool dead = g.deadAt != 0;
             m.info(util::fmt("%d. %s", ++n, g.name.c_str()), "One of your bodyguards: health and distance.", [p, dead] {
-                if (dead || !ent::exists(p) || ent::isDead(p)) return std::string("Down");
+                if (dead || !ent::exists(p) || ent::isDead(p)) return i18n::tr("Down");
                 return util::fmt("HP %d  %.0f m", ent::health(p), engine::dist(ent::position(p), ent::position(wd::player())));
             });
         }

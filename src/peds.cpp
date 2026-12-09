@@ -8,16 +8,33 @@
 // * Story characters: the game's persistent characters (_CREATE_PERSISTENT_CHARACTER, _FORCE_SPAWN_PERSCHAR,
 //   _GET_PERSCHAR_PED_INDEX). ScriptHook VI confirmed that path in game for player_jason (run 39).
 // Clothing, hair and cosmetics for Jason and Lucia are the Wardrobe (wardrobe.cpp). Numbered outfit
-// variants of any other ped (a_m_..._00 -> _01) are outfitVariant(), used by the NPC Inspector.
+// variants of any other ped (a_m_..._00 -> _01) are outfitVariant(), used by the NPC Inspector. A model's own looks
+// (cs_mandy's looks 0 to N) are Wardrobe > Character Looks (looks.cpp, 0.10.0, pull request #26): the model changer
+// says how many there are when you become a model with more than one.
+//
+// Translations (0.10.0): ped, character and category names in the selected language, by xuanwoa (github.com/xuanwoa,
+// pull request #15).
 #include "kerosene.h"
 #include <array>
 #include <charconv>
 #include <optional>
 
+#include <algorithm>
+
 namespace peds {
 namespace {
-int g_catMenu = -1, g_searchMenu = -1, g_charMenu = -1, g_spawnMenu = -1;
+int g_catMenu = -1, g_searchMenu = -1, g_charMenu = -1, g_spawnMenu = -1, g_animalMenu = -1, g_animalCtlMenu = -1;
 int g_cat = 0;
+// Animals (0.10.0): their categories in peds.txt are "Animals/<class>/<habitat>"; the Animals page groups them by class
+// (Mammals, Birds, Reptiles, Fish, Amphibians, Crustaceans & Insects) and by habitat (Land, Water, Sky). A page of
+// several categories at once is g_pick (g_cat = -1).
+std::vector<int> g_pick;
+std::string g_pickTitle;
+bool isAnimalCategory(const std::string& c) { return c.rfind("Animals/", 0) == 0 || c == "Animals"; }
+std::string part(const std::string& c, int i) {
+    const std::vector<std::string> v = util::split(c, '/');
+    return size_t(i) < v.size() ? v[size_t(i)] : std::string();
+}
 bool g_showRejected = false, g_spawnHere = false, g_despawnPrev = false;
 std::vector<Ped> g_spawned;
 Ped g_last;
@@ -36,15 +53,24 @@ const Character kCharacters[] = {
     {0xD22B5422u, nullptr}, {0x032E1164u, nullptr}, {0x187E483Au, nullptr}, {0x275465E6u, nullptr},
     {0x507456D5u, nullptr}, {0x72516FA9u, nullptr},
 };
-std::string charName(const Character& c) { return c.name ? std::string(c.name) : util::fmt("Character 0x%08X", c.hash); }
+std::string charName(const Character& c) { return c.name ? i18n::name("category", c.name, c.name) : util::fmt("Character 0x%08X", c.hash); }
 
 bool shown(const models::Model& m) { return m.state >= 0 || g_showRejected; }
+
+// After a model change (worker fiber): says who you are, and where to find the model's own looks when it has several
+// (Wardrobe > Character Looks, looks.cpp; 0.10.0, pull request #26).
+void becameNote(const std::string& label) {
+    const int n = looks::count(game::me());
+    if (n > 1) util::notify("You are now %s: %d looks in Wardrobe > Character Looks", label.c_str(), n);
+    else util::notify("You are now %s", label.c_str());
+}
 
 void become(uint64_t key, const std::string& label) {
     jobs::post(("Changing model to " + label).c_str(), [key, label] {
         if (!game::modelIsPed(key)) return util::notify("%s is not a ped model in this game build", label.c_str());
-        if (game::setPlayerModel(key)) util::notify("You are now %s", label.c_str());
-        else util::notify("The game didn't switch to %s (ViceHook.log)", label.c_str());
+        if (!game::setPlayerModel(key)) return util::notify("The game didn't switch to %s (ViceHook.log)", label.c_str());
+        becameNote(label);
+        if (animals::controlling()) animals::becameAnimal(game::me());
     });
 }
 
@@ -93,6 +119,7 @@ void spawnBeside(uint64_t key, const std::string& label, std::optional<uint32_t>
         g_spawned.push_back(p);
         g_last = p;
         g_lastName = label;
+        npc::select(p);  // 0.10.0: the NPC Inspector (and its Clothing page) works on the ped you just made
         if (savedOutfit && *savedOutfit && !game::applyPedOutfit(p, *savedOutfit))
             return util::notify("Spawned %s, but the saved outfit couldn't be applied (ViceHook.log)", label.c_str());
         util::notify("Spawned %s", label.c_str());
@@ -202,6 +229,15 @@ Ped characterPed(const Character& c) {
     return Ped{};
 }
 
+// A model's English name: peds.txt's name= (the animals have one), else the model name made readable.
+std::string label(const models::Model& m) {
+    const size_t at = m.setup.find("name=");
+    if (at != std::string::npos) {
+        const size_t end = m.setup.find(';', at);
+        return m.setup.substr(at + 5, end == std::string::npos ? std::string::npos : end - at - 5);
+    }
+    return models::prettyName(m.name);
+}
 void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::string& filter) {
     auto& all = models::list(models::PEDS);
     std::string f = util::lower(filter);
@@ -209,14 +245,18 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
     for (int i : idx) {
         const models::Model& m = all[size_t(i)];
         if (!shown(m)) continue;
-        if (!f.empty() && util::lower(m.name).find(f) == std::string::npos) continue;
+        if (!f.empty() && util::lower(m.name).find(f) == std::string::npos && util::lower(label(m)).find(f) == std::string::npos &&
+            util::lower(i18n::name("ped", m.name, label(m))).find(f) == std::string::npos)
+            continue;
         if (std::find(seen.begin(), seen.end(), m.key) != seen.end()) continue;
         seen.push_back(m.key);
         uint64_t key = m.key;
-        std::string pretty = models::prettyName(m.name);
+        std::string pretty = i18n::name("ped", m.name, label(m));
         const char* st = m.state > 0 ? "accepted by the game" : m.state < 0 ? "REJECTED by this game build" : "not checked yet";
         const bool spawn = g_spawnHere;
-        menu.action(pretty, util::fmt("%s this ped. Model \"%s\", key 0x%016llX, %s.", spawn ? "Spawn" : "Become", m.name.c_str(), (unsigned long long)key, st),
+        const std::string verb = i18n::tr(spawn ? "Spawn" : "Become");
+        const std::string status = i18n::tr(st);
+        menu.action(pretty, util::fmt("%s this ped. Model \"%s\", key 0x%016llX, %s.", verb.c_str(), m.name.c_str(), (unsigned long long)key, status.c_str()),
                     [key, pretty, spawn] { if (spawn) spawnBeside(key, pretty); else become(key, pretty); });
         if (m.state < 0) menu.na();
     }
@@ -233,7 +273,7 @@ void search(int menuId) {
 
 std::string nameOf(uint64_t key) {
     const models::Model* m = models::find(models::PEDS, key);
-    return m ? m->name : util::fmt("0x%016llX", (unsigned long long)key);
+    return m ? i18n::name("ped", m->name, label(*m)) : util::fmt("0x%016llX", (unsigned long long)key);
 }
 
 // Outfits of the same ped: first the numbered siblings (x_00, x_01...), else the same character family
@@ -288,6 +328,8 @@ int buildMenu() {
     g_searchMenu = ui::create("Search Peds", "ped_search");
     g_charMenu = ui::create("Story Characters", "story_characters");
     const int savedNpcs = buildSavedNpcs();
+    g_animalMenu = ui::create("Animals", "ped_animals");
+    g_animalCtlMenu = ui::create("Animal Controls", "animal_controls");
 
     ui::get(id)
         .link("Ped Spawner", g_spawnMenu, "Spawn any ped in front of you: every category in the list, from story characters to animals.")
@@ -312,10 +354,24 @@ int buildMenu() {
          });
         auto& cats = models::categories(models::PEDS);
         auto& all = models::list(models::PEDS);
+        bool animalsListed = false;
         for (size_t c = 0; c < cats.size(); ++c) {
             int n = 0;
             for (int i : cats[c].items) n += shown(all[size_t(i)]) ? 1 : 0;
             if (n == 0) continue;
+            if (isAnimalCategory(cats[c].name)) {  // one Animals row: by class and habitat on its own page
+                if (animalsListed) continue;
+                animalsListed = true;
+                int total = 0;
+                for (size_t d = 0; d < cats.size(); ++d)
+                    if (isAnimalCategory(cats[d].name))
+                        for (int i : cats[d].items) total += shown(all[size_t(i)]) ? 1 : 0;
+                m.link("Animals", g_animalMenu, util::fmt(i18n::tr(spawn ? "%d animals by class (mammals, birds, reptiles, fish...) and habitat (land, water, sky). Select one to spawn it."
+                                                                         : "%d animals by class (mammals, birds, reptiles, fish...) and habitat (land, water, sky). Select one to become it.").c_str(), total),
+                       [spawn] { g_spawnHere = spawn; })
+                    .val([total] { return util::fmt("%d", total); });
+                continue;
+            }
             int ci = int(c);
             m.link(cats[c].name, g_catMenu, util::fmt(spawn ? "%d peds. Select one to spawn it in front of you." : "%d models.", n), [ci, spawn] {
                  g_cat = ci;
@@ -332,6 +388,10 @@ int buildMenu() {
 
     ui::get(g_spawnMenu).rebuild = [fillCategories](ui::Menu& m) {
         m.toggle("Despawn Previous", &g_despawnPrev, "Delete the last ped this spawner made when you spawn the next one.")
+            .link("Clothing", wardrobe::pedClothingMenu(),
+                  "Dress the ped you spawned last: any piece from the catalog, what it wears, Take Off Everything, Put Clothes Back, outfits.",
+                  [] { pruneSpawned(); if (game::exists(g_last)) { npc::select(g_last); wardrobe::pedClothingFor(g_last, ""); } })
+            .exp()
             .action("Delete Last Spawned", "Remove the last ped this spawner made.", [] {
                 pruneSpawned();
                 if (!game::exists(g_last)) return util::notify("Nothing to delete");
@@ -373,12 +433,54 @@ int buildMenu() {
     };
     ui::get(g_catMenu).rebuild = [](ui::Menu& m) {
         auto& cats = models::categories(models::PEDS);
+        if (g_cat == -1) {  // several categories at once (an animal class or habitat)
+            m.title = g_pickTitle;
+            m.action("Search in " + m.title, "Filter this category by name.", [] { search(ui::currentMenu()); });
+            if (!m.filter.empty()) m.action("Clear Search", "Show the whole category.", [] { ui::get(ui::currentMenu()).filter.clear(); ui::refresh(); });
+            addModelItems(m, g_pick, m.filter);
+            return;
+        }
         if (g_cat < 0 || g_cat >= int(cats.size())) return;
-        m.title = cats[size_t(g_cat)].name;
+        m.title = i18n::name("category", cats[size_t(g_cat)].name, cats[size_t(g_cat)].name);
         m.action("Search in " + m.title, "Filter this category by name.", [] { search(ui::currentMenu()); });
         if (!m.filter.empty()) m.action("Clear Search", "Show the whole category.", [] { ui::get(ui::currentMenu()).filter.clear(); ui::refresh(); });
         addModelItems(m, cats[size_t(g_cat)].items, m.filter);
     };
+    // Animals: by class, by habitat, all of them, and the controls for playing as one.
+    ui::get(g_animalMenu).rebuild = [](ui::Menu& m) {
+        auto& cats = models::categories(models::PEDS);
+        auto& all = models::list(models::PEDS);
+        auto collect = [&](int field, const std::string& want) {  // field 1 class, 2 habitat; "" every animal
+            std::vector<int> v;
+            for (const models::Category& c : cats)
+                if (isAnimalCategory(c.name) && (want.empty() || part(c.name, field) == want))
+                    for (int i : c.items) v.push_back(i);
+            std::sort(v.begin(), v.end(), [&](int a, int b) { return label(all[size_t(a)]) < label(all[size_t(b)]); });
+            return v;
+        };
+        auto row = [&](const std::string& title, int field, const std::string& want, const char* desc) {
+            const std::vector<int> v = collect(field, want);
+            int n = 0;
+            for (int i : v) n += shown(all[size_t(i)]) ? 1 : 0;
+            if (!n) return;
+            const std::string shownTitle = i18n::name("category", title.c_str(), title);
+            m.link(shownTitle, g_catMenu, util::fmt(i18n::tr(desc).c_str(), n), [v, shownTitle] {
+                 g_cat = -1;
+                 g_pick = v;
+                 g_pickTitle = shownTitle;
+                 ui::get(g_catMenu).filter.clear();
+             })
+                .val([n] { return util::fmt("%d", n); });
+        };
+        static const char* const kClasses[] = {"Mammals", "Birds", "Reptiles", "Fish", "Amphibians", "Crustaceans & Insects"};
+        for (const char* c : kClasses) row(c, 1, c, "%d animals.");
+        row("Land", 2, "Land", "%d animals that live on land.");
+        row("Water", 2, "Water", "%d animals that live in the water: become one in the water.");
+        row("Sky", 2, "Sky", "%d birds and bats that fly.");
+        row("All Animals", 0, "", "%d animals, A to Z.");
+        m.link("Animal Controls", g_animalCtlMenu, i18n::tr("Attack, jump, call and fly when you're an animal: keys, pad and buttons."));
+    };
+    ui::get(g_animalCtlMenu).rebuild = [](ui::Menu& m) { animals::rows(m); };
     ui::get(g_searchMenu).rebuild = [](ui::Menu& m) {
         m.action("Search...", "Type part of a model name, e.g. \"police\" or \"shark\".", [] { search(g_searchMenu); })
             .val([] { return ui::get(g_searchMenu).filter.empty() ? std::string("(type)") : "\"" + ui::get(g_searchMenu).filter + "\""; });
@@ -405,7 +507,7 @@ int buildMenu() {
                   Ped p = characterPed(cc);
                   uint64_t key = game::exists(p) ? game::modelOf(p) : 0;
                   if (!key) return util::notify("%s isn't available at this point of the story", nm.c_str());
-                  if (game::setPlayerModel(key)) util::notify("You are now %s", nm.c_str());
+                  if (game::setPlayerModel(key)) becameNote(nm);
                   else util::notify("The game didn't switch to %s", nm.c_str());
               });
           }).exp();

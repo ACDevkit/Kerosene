@@ -21,6 +21,13 @@ constexpr uint64_t kVehicleResolveRva = 0x00D35050; // CVehicle* (const guid16*)
 constexpr uint64_t kModCompRva = 0x04E681D0;        // CVehicleModComponent* (uint32 ecs handle), the one VISE reads through
 constexpr uint64_t kModCompC1ERva = 0x04E68150;     // the same component through the ECS accessor
 constexpr uint64_t kPartGetRva = 0x01244DC0;        // void (uint32* out, uint32 ecs handle, uint32 slot hash)
+// The game's own "add this item to the car" (0.10.0): (CVehicleModComponent* via the ECS accessor, const item def*, uint32
+// flag, bool). Applying a preset calls it for each new part (0x03815BE0, flag as given, then 1); it has no kit check,
+// unlike the fit native. If the item is waiting to be taken off, adding it keeps it. Its first bytes are checked.
+constexpr uint64_t kAddPartRva = 0x03D1E560;
+const uint8_t kAddPartSig[] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53,
+                               0x48, 0x81, 0xEC, 0x58, 0x04, 0x00, 0x00, 0x48, 0x89, 0xCE};
+using AddPartFn = void(__fastcall*)(uint64_t comp, uint64_t def, uint32_t flag, uint8_t b);
 
 using ResolveFn = uint64_t(__fastcall*)(const void*);
 using CompFn = uint64_t(__fastcall*)(uint32_t);
@@ -121,6 +128,42 @@ uint32_t kit(const Info& info) {
     return k;
 }
 
+// The parts fitted now: CVehicleModComponent +0x304 count, +0x308 array of item defs, each def's hash at +0x20 (the
+// layout the game's apply-preset routine 0x03815BE0 walks).
+bool parts(const Info& info, std::vector<Part>* out) {
+    out->clear();
+    const uint64_t c = info.compC1E;
+    uint32_t n = 0;
+    uint64_t arr = 0;
+    if (!check() || !c || !peek(c + 0x304, &n, 4) || n > 1024 || !peek(c + 0x308, &arr, 8)) return false;
+    if (n && !arr) return false;
+    for (uint32_t i = 0; i < n; ++i) {
+        Part p;
+        if (!peek(arr + 8ull * i, &p.def, 8) || !p.def || !peek(p.def + 0x20, &p.hash, 4)) return false;
+        out->push_back(p);
+    }
+    return true;
+}
+
+bool addPart(const Info& info, uint64_t def) {
+    static int s_sig = 0;  // 0 unchecked, 1 matches, -1 doesn't
+    if (!check() || !info.compC1E || !def) return false;
+    if (!s_sig) {
+        uint8_t got[sizeof kAddPartSig] = {};
+        s_sig = peek(g_base + kAddPartRva, got, sizeof got) && memcmp(got, kAddPartSig, sizeof got) == 0 ? 1 : -1;
+        if (s_sig < 0) util::log("vmods: the game's add-part routine isn't where 1.0.2.1 has it: parts can't be put back");
+    }
+    if (s_sig < 0) return false;
+    __try {
+        reinterpret_cast<AddPartFn>(g_base + kAddPartRva)(info.compC1E, def, 0, 1);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        s_sig = -1;  // never again this session
+        util::log("vmods: the game's add-part routine faulted: switched off for this session");
+        return false;
+    }
+}
+
 #else  // the simulator, and builds that aren't MSVC
 bool inspect(const Entity&, Info* out) {
     *out = Info{};
@@ -131,6 +174,11 @@ bool slot(const Info&, uint32_t, uint32_t* out) {
     return false;
 }
 uint32_t kit(const Info&) { return 0; }
+bool parts(const Info&, std::vector<Part>* out) {
+    out->clear();
+    return false;
+}
+bool addPart(const Info&, uint64_t) { return false; }
 #endif
 
 }  // namespace vmods
