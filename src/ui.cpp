@@ -400,6 +400,10 @@ Menu& Menu::info(std::string l, std::string d, std::function<std::string()> v) {
 Menu& Menu::exp() { if (!items.empty()) items.back().badge = Badge::Exp; return *this; }
 Menu& Menu::na() { if (!items.empty()) items.back().badge = Badge::NA; return *this; }
 Menu& Menu::val(std::function<std::string()> v) { if (!items.empty()) items.back().value = std::move(v); return *this; }
+Menu& Menu::right(std::function<void()> fn, std::string hint) {
+    if (!items.empty()) items.back().onRight = std::move(fn), items.back().rightHint = std::move(hint);
+    return *this;
+}
 
 static void runRebuild(int id) {
     Menu& m = get(id);
@@ -1165,7 +1169,10 @@ void adjust(Item& it, int dir) {
 void activate(Item& it) {
     switch (it.type) {
     case Type::Action:
-        if (gateExperimental(it) && it.fn) it.fn();
+        if (gateExperimental(it) && it.fn) {
+            auto action = it.fn;  // a copy: the action may rebuild the menu, which replaces this item (woxa99, #20)
+            action();
+        }
         break;
     case Type::Toggle: adjust(it, +1); break;
     case Type::Link:
@@ -1196,14 +1203,24 @@ void navigate() {
         }
         clampScroll(f, n);
         Item& it = items[size_t(f.sel)];
+        // A row with a second action (Menu::right): one press of Right runs it, held Right doesn't repeat it, and Right
+        // doesn't page that row's list.
+        if (it.onRight && g_btn[B_RIGHT].pressed && !g_btn[B_SELECT].pressed) {
+            if (gateExperimental(it)) {
+                auto action = it.onRight;  // a copy: the action may rebuild the menu, which replaces this item
+                action();
+            }
+            return;
+        }
         if (it.adjustable()) {
+            // One of the two: an adjustment may refresh the page, and `it` is gone after that.
             if (g_btn[B_LEFT].fired) adjust(it, -1);
-            if (g_btn[B_RIGHT].fired) adjust(it, +1);
+            else if (g_btn[B_RIGHT].fired) adjust(it, +1);
         } else if (n > th::MaxVisible) {
             // Long lists: Left / Right jump a page.
             int page = th::MaxVisible - 1;
             if (g_btn[B_LEFT].fired) { f.sel = std::max(0, f.sel - page); g_snap = true; }
-            if (g_btn[B_RIGHT].fired) { f.sel = std::min(n - 1, f.sel + page); g_snap = true; }
+            if (!it.onRight && g_btn[B_RIGHT].fired) { f.sel = std::min(n - 1, f.sel + page); g_snap = true; }
             clampScroll(f, n);
         }
         if (g_btn[B_SELECT].pressed) { activate(items[size_t(f.sel)]); return; }  // may push / pop
@@ -1536,7 +1553,8 @@ void drawMenu() {
     // 6. Footer
     if (settings.showHints) {
         bool adj = cur && cur->adjustable();
-        bool page = !adj && n > th::MaxVisible;
+        const bool alternate = cur && bool(cur->onRight);
+        bool page = !adj && !alternate && n > th::MaxVisible;
         float fh = th::FooterRowH;
         rect(x, y, w, fh * 2.f + PY(4), th::FooterBg);
         if (g_look.footer >= 0) drawImage(g_look.footer, x, y, w, fh * 2.f + PY(4), g_alpha);
@@ -1544,13 +1562,15 @@ void drawMenu() {
         float r1 = y + PY(2) + fh * 0.5f, r2 = r1 + fh;
         if (!g_usingPad) {
             footerCell(i18n::tr("Up/Down: Navigate").c_str(), x, w * 0.5f, r1, true);
-            footerCell(i18n::tr(page ? "Left/Right: Page" : "Left/Right: Adjust").c_str(), x + w * 0.5f, w * 0.5f, r1, adj || page);
+            footerCell((alternate ? i18n::tr("Right") + ": " + i18n::tr(cur->rightHint) : i18n::tr(page ? "Left/Right: Page" : "Left/Right: Adjust")).c_str(),
+                       x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
             footerCell(i18n::tr("Enter: Select").c_str(), x, w / 3.f, r2, true);
             footerCell(i18n::tr("Backspace: Back").c_str(), x + w / 3.f, w / 3.f, r2, true);
             footerCell((keyName(hotkey(Hotkey::Menu)) + ": " + i18n::tr("Close")).c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
         } else {
             footerCell(i18n::tr("D-Pad: Navigate").c_str(), x, w * 0.5f, r1, true);
-            footerCell(i18n::tr(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust").c_str(), x + w * 0.5f, w * 0.5f, r1, adj || page);
+            footerCell((alternate ? i18n::tr("D-Pad Right") + ": " + i18n::tr(cur->rightHint) : i18n::tr(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust")).c_str(),
+                       x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
             footerCell(i18n::tr("A: Select").c_str(), x, w / 3.f, r2, true);
             footerCell(i18n::tr("B: Back").c_str(), x + w / 3.f, w / 3.f, r2, true);
             footerCell(i18n::tr("RB+Left: Close").c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
