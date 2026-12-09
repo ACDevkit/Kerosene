@@ -14,6 +14,10 @@ State S;
 double g_nextSlow = 0;
 double g_lastTick = 0;  // Run Speed frame time
 int g_savedMaxWanted = -1;
+bool g_sixStars = false;  // Wanted > 6 Stars (see setWanted)
+// Locks (see locksTick).
+bool g_lockWanted = false, g_lockCash = false, g_lockBuck = false;
+int g_lockedWanted = 0;
 
 void heal() {
     Ped p = game::me();
@@ -24,21 +28,41 @@ void heal() {
     }
 }
 
+// 6 stars: the game's cap is 5, and the wanted score is capped too, one point under the 6-star threshold (17011), so a
+// raise to 6 stops at 5. When the game allows the 6th star itself, a script calls SET_MAX_WANTED_LEVEL(6) and
+// _SET_MAX_WANTED_LEVEL_2(20000) (traced in game: the "_2" native sets the score cap, not a level), so 6 does the same.
+constexpr int kSixStarScoreCap = 20000;
+
 void setWanted(int level) {
     Ped p = game::me();
     PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
+    if (level >= 6) {
+        PLAYER::SET_MAX_WANTED_LEVEL(6);
+        PLAYER::_SET_MAX_WANTED_LEVEL_2(kSixStarScoreCap);
+    }
     if (level > 0) PLAYER::VI_RAISE_PLAYER_WANTED_LEVEL(p, level);  // only raises, hence the clear first
+}
+
+void sixStarsOff(bool keepLevel) {  // back to the game's 5-star cap (and 5 stars if you're at 6)
+    if (!g_sixStars) return;
+    g_sixStars = false;
+    if (g_lockWanted && g_lockedWanted > 5) g_lockedWanted = 5;
+    if (keepLevel) return;
+    Ped p = game::me();
+    if (PLAYER::GET_PLAYER_WANTED_LEVEL(p) > 5) setWanted(5);
+    if (!S.neverWanted) PLAYER::SET_MAX_WANTED_LEVEL(5);
 }
 
 void neverWantedChanged() {
     Ped p = game::me();
     if (S.neverWanted) {
+        sixStarsOff(true);
         g_savedMaxWanted = PLAYER::GET_MAX_WANTED_LEVEL();
         PLAYER::SET_MAX_WANTED_LEVEL(0);
         PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
     } else {
         PLAYER::_SET_DISABLE_PLAYER_WANTED_LEVEL(p, FALSE);
-        PLAYER::SET_MAX_WANTED_LEVEL(g_savedMaxWanted > 0 ? g_savedMaxWanted : 5);
+        PLAYER::SET_MAX_WANTED_LEVEL(g_savedMaxWanted > 0 ? std::min(g_savedMaxWanted, 5) : 5);
     }
 }
 }  // namespace
@@ -157,9 +181,6 @@ std::string cashText() {
 
 namespace {
 int g_cashIdx = 3;  // $10,000
-// Locks (see locksTick).
-bool g_lockWanted = false, g_lockCash = false, g_lockBuck = false;
-int g_lockedWanted = 0;
 int64_t g_lockedCash = -1, g_lockedBuck = -1;
 const int64_t kCashSteps[] = {1000, 2500, 5000, 10000, 15000, 20000};
 std::string money(int64_t v) {
@@ -231,10 +252,15 @@ int64_t buckNow() {
     return wallet::balances(all) == wallet::Result::Ok ? all[1] : -1;
 }
 void locksTick(Ped p, double now) {
-    if (g_lockWanted && !S.neverWanted && now >= g_nextWantedLock) {
+    if ((g_lockWanted || g_sixStars) && !S.neverWanted && now >= g_nextWantedLock) {
         g_nextWantedLock = now + 1.0;
         const int lv = PLAYER::GET_PLAYER_WANTED_LEVEL(p);
-        if (lv != g_lockedWanted) {
+        if (g_sixStars) {
+            if (lv != 6) {
+                util::log("player: wanted level %d with 6 Stars on: back to 6", lv);
+                setWanted(6);
+            }
+        } else if (lv != g_lockedWanted) {
             util::log("player: wanted level %d while locked: back to %d", lv, g_lockedWanted);
             setWanted(g_lockedWanted);
         }
@@ -411,7 +437,7 @@ int buildMenu() {
         .toggle("God Mode", &S.god, "Invincible and immune to damage. Re-applied every half second, because the game's scripts reset it.",
                 changed(&State::god))
         .action("Heal & Restore Vitals", "Full health and all six vitals.", [] { heal(); util::notify("Healed"); })
-        .link("Wanted", wantedM, "Never Wanted, the wanted level, and a lock.")
+        .link("Wanted", wantedM, "Never Wanted, the wanted level up to 6 stars, and a lock.")
         .link("Cash & Bank", cashM, "Your wallet and your BuckMe bank balance: see them, add to them, set the wallet.");
     noclip::toggleRow(ui::get(id));
     ui::get(id)
@@ -435,11 +461,15 @@ int buildMenu() {
     ui::get(wantedM)
         .toggle("Never Wanted", &S.neverWanted, "Keeps your wanted level at zero and the cap at 0 stars.", changed(&State::neverWanted))
         .action("Clear Wanted Level", "Clears your current wanted level.", [] {
+            sixStarsOff(true);
             PLAYER::CLEAR_PLAYER_WANTED_LEVEL(game::me());
+            if (!S.neverWanted) PLAYER::SET_MAX_WANTED_LEVEL(5);
             util::notify("Wanted level cleared");
         })
         .integer("Wanted Level", &S.wanted, 0, 5, 1, "%d stars", "Pick a level, then use Set Wanted Level.")
         .action("Set Wanted Level", "Clears, then raises your wanted level to the value above.", [] {
+            sixStarsOff(true);
+            if (!S.neverWanted) PLAYER::SET_MAX_WANTED_LEVEL(5);
             setWanted(S.wanted);
             if (g_lockWanted) g_lockedWanted = S.wanted;
             util::notify("Wanted level %d", S.wanted);  // the game applies it a moment later: reading it now gives 0
@@ -449,6 +479,16 @@ int buildMenu() {
             if (!g_lockWanted) return;
             g_lockedWanted = PLAYER::GET_PLAYER_WANTED_LEVEL(game::me());
             util::notify("Wanted level locked on %d", g_lockedWanted);
+        })
+        .toggle("6 Stars", &g_sixStars, "The sixth star, above the game's usual cap of 5: on, you're at 6 stars and kept there "
+                "(set back within a second), the way the game allows it at its highest level. Off: back to 5 stars and the "
+                "usual cap. Never Wanted, Clear Wanted Level and Set Wanted Level turn it off.", [] {
+            if (!g_sixStars) { g_sixStars = true; sixStarsOff(false); return util::notify("6 Stars off: back to 5 stars"); }
+            if (S.neverWanted) { g_sixStars = false; return util::notify("Never Wanted is on: turn it off for 6 stars"); }
+            setWanted(6);
+            if (g_lockWanted) g_lockedWanted = 6;
+            util::log("player: 6 Stars on (cap 6, score cap %d)", kSixStarScoreCap);
+            util::notify("6 stars");
         });
 
     // ---- Cash & Bank page ----

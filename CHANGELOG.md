@@ -14,11 +14,18 @@ Changed
 Added
 - **Lock Wanted Level** (Player > Wanted): keeps the wanted level where it was locked (or where Set Wanted Level puts it),
   set back within a second. Never Wanted wins over it.
+- **6 Stars** (Player > Wanted): the sixth star, above the usual cap of 5, kept while it's on (set back within a second);
+  off goes back to 5 stars. The Wanted Level picker stays 0 to 5. A raise to 6 used to stop at 5 because the wanted score
+  is capped one point under the 6-star threshold (17011). When the game allows the 6th star itself, a script calls
+  `SET_MAX_WANTED_LEVEL(6)` and `_SET_MAX_WANTED_LEVEL_2(20000)` (traced in game: despite its name, the second sets the
+  score cap), so 6 Stars makes the same two calls before `VI_RAISE_PLAYER_WANTED_LEVEL`. Never Wanted, Clear Wanted Level
+  and Set Wanted Level turn it off.
 - **Lock Cash** (Player > Cash & Bank): keeps the wallet at what it held when locked: spent or picked-up money is set back
   within 2 s through the same wallet code as Set Cash. Add Cash and Set Cash change the amount it keeps.
 - **Lock BuckMe** (Player > Cash & Bank): keeps the BuckMe balance from going down, topped back up within 2 s through Add
   BuckMe's code (earned money stays: Set BuckMe isn't reliable, so a higher balance is left alone).
-- **Checked in game** (2026-12-09, larp): the wanted level held at 5 and at 0; the cash held through purchases
+- **Checked in game** (2026-12-09 / 10, larp): from 0 stars, the two calls and the raise gave 6 stars on the HUD (score
+  17011); the wanted level held at 5 and at 0; the cash held through purchases
   at $1,760 and $20,000; BuckMe came back after spending.
 - Translations: the new menu texts and notifications are listed in `data/locales/en-US.ini` for translators.
 
