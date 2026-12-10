@@ -1675,6 +1675,27 @@ void hideFromCapture(bool on) {
 }
 int captureState() { return g_capState; }
 
+// ViceHook's VH_BLOCK_PAD_NAV keeps the d-pad, A and B from an XInput pad away from the game, but not a pad the layer
+// reads itself (VIctory reads a DualSense on its own, and larp through SDL): the game's character still jumped and
+// the phone still opened while that pad worked the menu. So the game is also told, each frame the menu has the
+// pad, to ignore the controls the menu's buttons would trigger. Method and list from worldsmith by worldsmithh and
+// the worldsmith contributors (GPL-3.0-or-later; its controller menu).
+static void blockPadControls() {
+    constexpr uint64_t kDisableControlAction = 0xF863094301664992ull;  // (padIndex, control hash, BOOL)
+    static const char* const kControls[] = {
+        "INPUT_FRONTEND_UP", "INPUT_FRONTEND_DOWN", "INPUT_FRONTEND_LEFT", "INPUT_FRONTEND_RIGHT",
+        "INPUT_FRONTEND_ACCEPT", "INPUT_FRONTEND_CANCEL", "INPUT_FRONTEND_LB", "INPUT_FRONTEND_RB",
+        "INPUT_SCRIPT_PAD_UP", "INPUT_SCRIPT_PAD_DOWN", "INPUT_SCRIPT_PAD_LEFT", "INPUT_SCRIPT_PAD_RIGHT",
+        "INPUT_SCRIPT_RDOWN", "INPUT_SCRIPT_RRIGHT", "INPUT_SCRIPT_RLEFT", "INPUT_PHONE", "INPUT_JUMP",
+    };
+    static uint32_t hashes[std::size(kControls)] = {};
+    if (!game::nativeOk(kDisableControlAction)) return;
+    for (size_t i = 0; i < std::size(kControls); ++i) {
+        if (!hashes[i]) hashes[i] = util::joaat(kControls[i]);
+        vh::invoke<void>(kDisableControlAction, 0, hashes[i], TRUE);
+    }
+}
+
 void tick(double now, float dt) {
     displayCaptureTick(now);
     updateInput(now);
@@ -1683,11 +1704,19 @@ void tick(double now, float dt) {
     if (g_text.active) {
         textInputFrame();
         blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
+        blockPadControls();
+        if (g_usingPad) padgate::hold(); else padgate::release();
     } else {
         if (g_btn[B_TOGGLE].pressed) { if (g_open) close(); else open(); }
         else if (g_open) navigate();
-        if (g_open || (g_blockLinger && anyMenuKeyHeld())) blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
-        else g_blockLinger = false;
+        if (g_open || (g_blockLinger && anyMenuKeyHeld())) {
+            blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
+            blockPadControls();
+            if (g_usingPad) padgate::hold(); else padgate::release();  // the pad works the menu: not the game too
+        } else {
+            g_blockLinger = false;
+            padgate::release();
+        }
     }
 
     // Animation

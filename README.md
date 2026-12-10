@@ -188,9 +188,12 @@ view), F9 and F10 (GIMZZY's build also F2); Vodka F5 to F10. Those can't be Kero
 Nerr uses F1 to F4 (settings, FPS advisor, performance panel, pipeline panel), F7 (Menyoo) and F9 (mouse) itself:
 Kerosene runs there with larp's keys, so if Ghost Observer's F4 gets in the way, change it in Menu Settings > Hotkeys.
 Pads: Xbox pads (and anything DS4Windows or Steam shows as one) under every layer; under larp, larp-amd, GIMZZY's build, Nerr and Vodka
-also every pad larp reads itself, PlayStation pads included. **Ocean Drive** doesn't pick up a PlayStation pad by itself:
-start DS4Windows (or Steam Input) first, as under VIctory. larp reads PlayStation pads only when `SDL3.dll` is in
-its `bin` folder (larp doesn't ship it); without it, use DS4Windows or Steam Input there too.
+also every pad larp reads itself, PlayStation pads included. Kerosene also reads a **PlayStation pad** (DualSense,
+DualSense Edge, DualShock 4; USB or Bluetooth) itself, under every layer, so its menu, noclip, freecam and animal
+controls work with one without DS4Windows or Steam Input. The game itself still only sees XInput pads: to play the
+game with a PlayStation pad under VIctory, darner or **Ocean Drive**, start DS4Windows (or Steam Input) first. larp
+reads PlayStation pads only when `SDL3.dll` is in its `bin` folder (larp doesn't ship it); without it, use DS4Windows
+or Steam Input there too.
 
 **Menu not showing in full screen?** Fixed in 0.10.0: install the whole zip, `ViceHook.dll` included (the old ViceHook
 picked the game's window once at start and could keep the menu hidden in larp's full screen). The new ViceHook.log
@@ -198,8 +201,9 @@ starts with an `overlay: ready` line; if the menu still doesn't show, its `overl
 your report.
 
 **Pad doesn't open the menu?** Since 0.9.2 Kerosene reads the pad itself as well as through ViceHook, so RB + d-pad
-left opens the menu in full screen too (before, a pad could do nothing in full screen on some larp builds). Under larp,
-PlayStation pads still need `SDL3.dll` (above).
+left opens the menu in full screen too (before, a pad could do nothing in full screen on some larp builds). A
+PlayStation pad works the menu even without `SDL3.dll` or DS4Windows; `ViceHook.log` says `pad: DualSense found over USB`
+(or Bluetooth) when Kerosene reads one itself.
 
 Text prompts (bookmark names, searches, coordinates): type, Enter saves, Esc cancels.
 
@@ -306,7 +310,10 @@ How the code is organised, the data files and the research notes are in [docs/DE
   Fuel (0.10.1).
 - worldsmith by worldsmithh and the worldsmith contributors (GPL-3.0-or-later, used as research, no code taken): how to pay
   a character's own inventory through the game's transaction, behind Add Cash from $0 and for the character you control
-  (0.10.1; the 1.0.2.1 addresses found by woxa99).
+  (0.10.1; the 1.0.2.1 addresses found by woxa99). Also how PlayStation pads are read from HID (which pads, where each
+  report keeps its sticks, buttons and triggers), from worldsmith's DualSense support by
+  [Syarx](https://github.com/Syarx), who ported it to Kerosene; and its controller menu's input gate (the game's 17 pad
+  update calls and what they write, in 1.0.2.1), so the game doesn't get the pad while it works the menu.
 - [ChuangHoward902/first-person-native](https://github.com/ChuangHoward902/first-person-native) (MIT): the camera fields
   and call behind First Person.
 - [openrage](https://github.com/ragetools/openrage) (MIT): the blip natives and names behind Game Minimap Blips.
