@@ -5,6 +5,17 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Police Siren: a police siren on any vehicle, run with the horn.**
+
+### Added
+
+- **Police Siren (Vehicle Options).** Gives the vehicle you're in a police siren, lights and sound: the horn turns it on
+  and off, as in a police car, and its look doesn't change. It works on cars and motorbikes. A police car's siren comes
+  with four parts every police preset shares; Kerosene puts those on the vehicle with the game's own add routine. The
+  first time in a session it looks for them in memory (about 2 s). Game build 1.0.2.1 only.
+
 ## 0.10.1-alpha (2026-12-09)
 
 **Nerr and Vodka, play as or copy any NPC, Saved NPCs, Infinite Fuel and Focus, Criminal Profile, Relationship, six

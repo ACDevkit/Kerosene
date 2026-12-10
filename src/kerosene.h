@@ -236,6 +236,12 @@ bool refuel(const Vehicle& v);
 bool& infinite();                      // Vehicle Options > Infinite Fuel
 void tick(double now);
 }  // namespace vfuel
+// Police Siren (siren.cpp, Vehicle Options): the four parts every police car's siren comes with, put on any car with
+// the game's own add routine; the horn then runs it, as in a police car. Build 1.0.2.1 only.
+namespace siren {
+bool supported();
+void add(const Vehicle& v);  // worker fiber job: finds the parts once (about 3 s), adds the missing ones, tells the user
+}  // namespace siren
 namespace vehicles {
 int buildSpawner();
 int buildOptions();

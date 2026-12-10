@@ -764,6 +764,13 @@ int buildOptions() {
         })
         .toggle("Infinite Fuel", &vfuel::infinite(), "The vehicle you're in never runs out of fuel: its tank is kept full "
                 "(any vehicle you get into while this is on). Off: it burns fuel again from where it is.")
+        .action("Police Siren", "Gives the vehicle you're in a police siren: the horn turns it on and off, as in a police car. "
+                "Its look doesn't change. The first time takes about 3 seconds (Kerosene looks for the game's siren parts). It "
+                "stays on that vehicle.", [] {
+            Vehicle v = needVehicle();
+            if (v.valid()) siren::add(v);
+        })
+        .exp()
         .toggle("Indestructible", &g_god, "Your vehicle can't be damaged and its tyres can't burst.", [] {
             Vehicle v = game::vehicle();
             if (!g_god && v.valid()) {
