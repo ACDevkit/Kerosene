@@ -774,10 +774,10 @@ static void updateInput(double now) {
         case B_DOWN:   return padDirFree(0x0002) ? any({VK_DOWN, VK_NUMPAD2, VK_GAMEPAD_DPAD_DOWN}) : any({VK_DOWN, VK_NUMPAD2});
         case B_LEFT: {
             auto r = any({VK_LEFT, VK_NUMPAD4});
-            if (!rb) { r.first = r.first || g_down[VK_GAMEPAD_DPAD_LEFT]; r.second = r.second || g_pressedNow[VK_GAMEPAD_DPAD_LEFT]; }
+            if (!rb && padDirFree(0x0004)) { r.first = r.first || g_down[VK_GAMEPAD_DPAD_LEFT]; r.second = r.second || g_pressedNow[VK_GAMEPAD_DPAD_LEFT]; }
             return r;
         }
-        case B_RIGHT:  return any({VK_RIGHT, VK_NUMPAD6, VK_GAMEPAD_DPAD_RIGHT});
+        case B_RIGHT:  return padDirFree(0x0008) ? any({VK_RIGHT, VK_NUMPAD6, VK_GAMEPAD_DPAD_RIGHT}) : any({VK_RIGHT, VK_NUMPAD6});
         case B_SELECT: return any({VK_RETURN, VK_NUMPAD5, VK_GAMEPAD_A});
         case B_BACK:   return any({VK_BACK, VK_NUMPAD0, VK_GAMEPAD_B});
         case B_TOGGLE: {

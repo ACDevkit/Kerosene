@@ -16,7 +16,7 @@
 namespace quick {
 namespace {
 constexpr size_t kMax = 10;
-constexpr WORD kUp = 0x0001, kDown = 0x0002, kLB = 0x0100, kRB = 0x0200;  // XINPUT_GAMEPAD_* bits
+constexpr WORD kUp = 0x0001, kDown = 0x0002, kLeft = 0x0004, kRight = 0x0008, kR3 = 0x0080, kLB = 0x0100, kRB = 0x0200;  // XINPUT_GAMEPAD_* bits
 
 struct Entry {
     std::string menu, row;  // page title and row label, both in English
@@ -34,6 +34,10 @@ const struct { WORD mask; const char* name; } kCombos[] = {
     {kRB | kDown, "RB + d-pad down"},
     {kLB | kUp, "LB + d-pad up"},
     {kRB | kUp, "RB + d-pad up"},
+    {kR3 | kUp, "R3 + d-pad up"},
+    {kR3 | kDown, "R3 + d-pad down"},
+    {kR3 | kLeft, "R3 + d-pad left"},
+    {kR3 | kRight, "R3 + d-pad right"},
 };
 const int kKeyChoices[] = {VK_F1, VK_F2, VK_F3, VK_F4, VK_F5, VK_F6, VK_F7, VK_F8, VK_F9, VK_F10, VK_F11, VK_F12,
                            VK_HOME, VK_END, VK_PRIOR, VK_NEXT, VK_DELETE, VK_MULTIPLY, VK_DIVIDE, VK_SUBTRACT,
