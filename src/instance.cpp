@@ -265,6 +265,13 @@ bool heartbeat(double now) {
 
 bool owner() { return !g_shared || g_owner; }
 
+// Any thread (pads.cpp's reader): the shared block's owner is another copy (after a hot reload, the new one).
+bool otherCopyOwns() {
+    if (!g_shared || !g_self) return false;
+    const int64_t o = g_shared->owner;
+    return o != 0 && o != g_self;
+}
+
 void rescan() {
     if (owner()) scan();
 }

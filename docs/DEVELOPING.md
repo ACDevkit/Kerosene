@@ -11,7 +11,7 @@ How Kerosene is built and where its data comes from. For install and use, see th
 | `bookmarks.txt` | `name|x|y|z|heading` |
 | `loadouts.txt` | your loadouts: `name|weapon hash,weapon hash,...` (hex), written by Weapons > Loadouts |
 | `scenarios.txt` | `Label|0xHASH` for NPC scenarios |
-| `settings.ini` | menu position, colours, hotkeys (`menu_key`, `clean_key`, `ghost_key`, `noclip_key`, `first_person_key`), First Person in vehicles (`first_person_vehicles`), Christmas snow on / off (`snow`), noclip speed and transparency, the selected theme (`theme_file`), speedometer (`speedo_*`), Visuals (`vis_*`), experimental lock, and the freecam camera hash once found |
+| `settings.ini` | menu position, colours, hotkeys (`menu_key`, `clean_key`, `ghost_key`, `noclip_key`, `first_person_key`), First Person in vehicles (`first_person_vehicles`), Christmas snow on / off (`snow`), noclip speed and transparency, the selected theme (`theme_file`), speedometer (`speedo_*`), Visuals (`vis_*`), experimental lock, the freecam camera hash once found, and the pads (0.10.2): `pad_game_filter=0` (the game's GameInput isn't filtered while the menu is open) , `pad_emulation=0` (a pad the layer doesn't read isn't shown to it as an Xbox pad) and `menu_keys_only=0` (the open menu keeps the whole keyboard from the game, not only its own keys), `keyboard_driving=0` (W and S aren't added as the throttle and brake in the driver's seat) |
 | `banner.png` | header logo; `titles\<menu>.png` (1024x128, transparent) adds per-menu title art. `pricedown\` holds the heading letters |
 | `outfits.ini` | saved Wardrobe outfits: `jason_N` / `lucia_N` = worn item ids (hex) and `live:ID` for live-look pieces; `slot.N` = `<model name>|<outfit>`, ten outfits of any model: `look:N` (its character look), `LO:HI` piece keys, `-ID` look pieces not worn, `?ID` pieces that can't be saved (0.10.0; `model.<model name>_N` entries from earlier 0.10.0 builds move into free slots) |
 | `bodyshape.ini` | Body Shape (0.10.0): `jason.` / `lucia.` + `body.<control>`, `size`, `face.<slider>`, `fit.<slider>`, `bounce.<slider>` (percent, or cm for fit), `stand=0` when Stand Straight When Taller is off, and each character's own values (`base.<control id>`, `own_size`), read once; only what differs from the start is written |
@@ -51,7 +51,10 @@ simulated game and checks every native call's cell count against the NativeDB (`
 plays the game's side of the issues it guards: a second start of the plugin (#9), a sinking spawn and parked cars (#8),
 combat, damage and relationship groups for the bodyguards (#10), fake addons for the addon API (`addons_test.cpp`) and the Body Shape menu with a simulated Jason and Lucia
 (`bodyshape_test.cpp`). `KEROSENE_SIM_LAYER=larp` (or `larp-migrate`, with an
-old `settings.ini`) runs it as larp, for the hotkeys (#5). `KEROSENE_SIM_TP=1` runs the teleports (`teleport.cpp`) against simulated
+old `settings.ini`) runs it as larp, for the hotkeys (#5); `minixs` / `minixs-migrate` as MiniXS (0.10.2), and
+`KEROSENE_SIM_PAD=1` a pad that works the menu through `getPadState` alone. Controllers (`src/pads.cpp`) are tested
+without the game on Windows by `tests\pads\run-pads-test.cmd` (`live` shows what Kerosene reads from your pads);
+`tools\get_sdl3.cmd` puts the pinned SDL 3 in `build\sdl3\` for the larp zip. `KEROSENE_SIM_TP=1` runs the teleports (`teleport.cpp`) against simulated
 terrain (hills, a river, the sea, a place off the map) and collision that only streams in around the player: every
 place in `locations.txt` has to land and hold. In game, `tpcheck nature` in `lab.run` does the same for real and logs
 each place to ViceHook.log.

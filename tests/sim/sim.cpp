@@ -1,6 +1,7 @@
 // Kerosene simulator: runs the real plugin source against a fake GTA VI + ViceHook on Linux.
 // Fibers are ucontext coroutines scheduled once per frame like ViceHook's tick; keys arrive through
 // the registered keyboard handler; every native call is checked against the NativeDB cell count.
+#include <filesystem>
 #include <ucontext.h>
 #include <cstdlib>
 #include <cstdarg>
@@ -23,10 +24,16 @@ std::string simPath(const wchar_t* w) {
     for (; *w; ++w) s += (*w == L'\\') ? '/' : char(*w);
     return s;
 }
-// The game's program (module 0) is larp.exe when KEROSENE_SIM_LAYER is set (larp hotkeys, issue #5); Kerosene's own
-// module (the handle DllMain gets) is the plugin in the mods folder.
+// The game's program (module 0) is larp.exe when KEROSENE_SIM_LAYER is set (larp hotkeys, issue #5), MiniXS.exe when
+// it is minixs or minixs-migrate (a fork of larp, beside the game's files), Nerr's runtime\bin\larp.exe when it is nerr
+// or nerr-migrate (in the run folder, so "Nerr Launcher.exe" two folders up can be found); Kerosene's own module (the
+// handle DllMain gets) is the plugin in the mods folder.
 DWORD GetModuleFileNameW(HMODULE m, wchar_t* b, DWORD) {
-    std::string p = !m && getenv("KEROSENE_SIM_LAYER") ? std::string("C:\\larp\\bin\\larp.exe") : g_root + "mods/Kerosene.asi";
+    const char* layerEnv = getenv("KEROSENE_SIM_LAYER");
+    std::string p = !m && layerEnv ? (strncmp(layerEnv, "minixs", 6) == 0 ? std::string("C:\\Games\\GTA6\\MiniXS.exe")
+                                      : strncmp(layerEnv, "nerr", 4) == 0 ? g_root + "nerr\\runtime\\bin\\larp.exe"
+                                                                          : std::string("C:\\larp\\bin\\larp.exe"))
+                                   : g_root + "mods/Kerosene.asi";
     for (size_t i = 0; i <= p.size(); ++i) b[i] = wchar_t(i < p.size() ? p[i] : 0);
     return DWORD(p.size());
 }
@@ -529,34 +536,165 @@ static bool selectRow(const std::string& label, int maxSteps = 400) {
 }
 static bool open(const std::string& label) { if (!selectRow(label)) return false; tap(VK_RETURN); frames(3); return true; }
 
-// Under larp (KEROSENE_SIM_LAYER=larp, or larp-migrate with an old settings.ini): the automatic keys stay off larp's
-// own (F5 force on-foot, F6 mouse, F7 first person, F8 auto-center, F9 panel, F10 settings), and a saved key that is
-// one of larp's goes back to automatic.
-static int larpRun(const std::string& mode) {
+// ------------------------------------------------------------------ 0.10.2: the pad works the menu (KEROSENE_SIM_PAD=1)
+// The pad reaches Kerosene only through ViceHook's getPadState here (no keyboard-handler events), as it does for a pad
+// the handler doesn't pass on: it must open the menu, move in it, enter a page, go back and close it, while the menu
+// keeps the d-pad, A and B from the game (blockGameInput).
+static WORD g_simPadButtons = 0;
+struct SimPad { WORD buttons; BYTE leftTrigger, rightTrigger; SHORT lx, ly, rx, ry; };  // util::Pad's layout
+static BOOL simGetPadStateFn(SimPad* out) {
+    *out = SimPad{};
+    out->buttons = g_simPadButtons;
+    return TRUE;
+}
+static void padTap(WORD bits, WORD held = 0) {
+    g_simPadButtons = WORD(held | bits); frames(3);
+    g_simPadButtons = held; frames(3);
+}
+static std::string selectedRow() {
+    std::string tmp = g_root + "_probe.txt", found;
+    g_drawOut = fopen(tmp.c_str(), "w"); frame(); fclose(g_drawOut); g_drawOut = nullptr;
+    FILE* f = fopen(tmp.c_str(), "r"); char line[2048];
+    while (fgets(line, sizeof line, f)) {
+        float x, y, sz; unsigned col; int al; char txt[1024] = {0};
+        if (sscanf(line, "T %f %f %f %x %d %1023[^\n]", &x, &y, &sz, &col, &al, txt) == 6 && std::fabs(sz - 0.018f) < 1e-4 &&
+            col == 0xFFFFFFFFu && al == 0)
+            found = txt;
+    }
+    fclose(f);
+    return found;
+}
+static int padRun() {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; W[PLAYER] = pl;
-    if (mode == "larp-migrate") {
+    simGetPadState() = reinterpret_cast<FARPROC>(&simGetPadStateFn);
+    printf("== 0.10.2: a pad works the menu (through getPadState only)\n");
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(10);
+    const WORD kUp = 0x0001, kDown = 0x0002, kLeft = 0x0004, kA = 0x1000, kB = 0x2000, kRB = 0x0200;
+    g_simPadButtons = kRB; frames(3);
+    padTap(kLeft, kRB);
+    g_simPadButtons = 0; frames(3);
+    CHECK((g_block & VH_BLOCK_PAD_NAV) && (g_block & VH_BLOCK_KEYBOARD), "RB + d-pad left opens the menu (d-pad, A, B kept from the game)");
+    const std::string first = selectedRow();
+    padTap(kDown);
+    const std::string second = selectedRow();
+    CHECK(!first.empty() && !second.empty() && first != second, "d-pad down moves the selection (%s -> %s)", first.c_str(), second.c_str());
+    padTap(kUp);
+    CHECK(selectedRow() == first, "d-pad up moves it back (%s)", first.c_str());
+    padTap(kDown);
+    padTap(kA);
+    const std::string inside = selectedRow();
+    CHECK(!inside.empty() && inside != second, "A opens the page (%s -> %s)", second.c_str(), inside.c_str());
+    padTap(kB);
+    CHECK(selectedRow() == second, "B goes back to it (%s)", second.c_str());
+    // Held: the selection repeats, as with the keyboard.
+    g_simPadButtons = kDown; frames(60); g_simPadButtons = 0; frames(3);
+    const std::string after = selectedRow();
+    CHECK(after != second, "holding d-pad down keeps moving (%s)", after.c_str());
+    CHECK(g_block & VH_BLOCK_PAD_NAV, "still kept from the game while the menu is open");
+    g_simPadButtons = kRB; frames(3);
+    padTap(kLeft, kRB);
+    g_simPadButtons = 0; frames(5);
+    CHECK(!(g_block & VH_BLOCK_PAD_NAV), "RB + d-pad left closes it, and the game gets the pad back");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
+// Under MiniXS (KEROSENE_SIM_LAYER=minixs, or minixs-migrate with the menu saved on F1): named "MiniXS (larp)", menu on
+// F4, and MiniXS's own keys (F1 / F10 menu, F3 panel, F5 force on-foot, F6 mouse, F7 first person, F8 auto-center, F12
+// screenshot) can't be hotkeys.
+static int miniXSRun(const std::string& mode) {
+    printf("== MiniXS: hotkeys (%s)\n", mode.c_str());
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(10);
+    std::string ready; for (auto& l : g_logs) if (l.find(" ready (game ") != std::string::npos) ready = l;
+    CHECK(ready.find("MiniXS (larp)") != std::string::npos && ready.find("F4 opens the menu") != std::string::npos,
+          "the start line: %s", ready.c_str());
+    if (mode == "minixs-migrate") {
+        bool logged = false; for (auto& l : g_logs) logged = logged || l.find("menu_key = F1 is MiniXS's settings menu; using F4 instead") != std::string::npos;
+        bool f5 = false; for (auto& l : g_logs) f5 = f5 || l.find("clean_key = F5 is MiniXS's force on-foot toggle") != std::string::npos;
+        CHECK(logged && f5, "a saved F1 menu key and an F5 clean key go back to automatic (F4, F2), said in the log");
+    }
+    for (int vk : {VK_F1, VK_F3, VK_F5, VK_F7, VK_F8, VK_F10, VK_F12}) {
+        tap(vk); frames(5);
+        CHECK(!(g_block & VH_BLOCK_KEYBOARD), "F%d (MiniXS's own) doesn't open the menu", vk - VK_F1 + 1);
+    }
+    tap(VK_F4); frames(5);
+    CHECK(g_block & VH_BLOCK_KEYBOARD, "F4 opens it");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
+// Under Nerr (KEROSENE_SIM_LAYER=nerr, or nerr-migrate with Ghost Observer saved on F4): larp.exe in runtime\bin with
+// "Nerr Launcher.exe" two folders up, named "Nerr (larp)": menu F5, clean F8, Ghost Observer Home, and Nerr's own
+// F1-F4 (settings, FPS advisor, panels), F7 (Menyoo) and F9 (mouse) can't be hotkeys.
+static int nerrRun(const std::string& mode) {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; W[PLAYER] = pl;
+    std::filesystem::create_directories(g_root + "nerr/runtime/bin");
+    { FILE* f = fopen((g_root + "nerr/Nerr Launcher.exe").c_str(), "w"); fclose(f); }
+    if (mode == "nerr-migrate") {
         FILE* f = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "w");
-        fprintf(f, "menu_key=F5\nclean_key=F8\n");
+        fprintf(f, "ghost_key=F4\n");
         fclose(f);
     }
-    printf("== issue #5 / #43: hotkeys under larp (%s)\n", mode.c_str());
+    printf("== Nerr: hotkeys of its own (%s)\n", mode.c_str());
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(10);
+    std::string ready; for (auto& l : g_logs) if (l.find(" ready (game ") != std::string::npos) ready = l;
+    CHECK(ready.find("Nerr (larp)") != std::string::npos && ready.find("F5 opens the menu") != std::string::npos,
+          "the start line: %s", ready.c_str());
+    if (mode == "nerr-migrate") {
+        bool logged = false; for (auto& l : g_logs) logged = logged || l.find("ghost_key = F4 is Nerr's pipeline panel; using Home instead") != std::string::npos;
+        CHECK(logged, "a Ghost Observer key saved on F4 (Nerr's pipeline panel) goes to Home, said in the log");
+    }
+    for (int vk : {VK_F1, VK_F2, VK_F3, VK_F4, VK_F7, VK_F9}) {
+        tap(vk); frames(5);
+        CHECK(!(g_block & VH_BLOCK_KEYBOARD), "F%d (Nerr's own) doesn't open the menu", vk - VK_F1 + 1);
+    }
+    tap(VK_F5); frames(5);
+    CHECK(g_block & VH_BLOCK_KEYBOARD, "F5 opens it");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
+// Under larp (KEROSENE_SIM_LAYER=larp, or larp-migrate with an old settings.ini): the automatic keys (F4 menu, F3 clean,
+// F1 Ghost Observer) stay off larp's own (F5 force on-foot, F6 mouse, F7 first person, F8 auto-center, F9 panel, F10
+// settings), and a saved key that is one of larp's goes back to automatic. PR #49 (Marek-Codex), issues #43 and #39.
+static int larpRun(const std::string& mode) {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; W[PLAYER] = pl;
+    const bool miniXS = mode.compare(0, 6, "minixs") == 0;
+    if (mode == "larp-migrate") {  // 0.10.1's keys saved (F5 menu, F8 clean: #43), and an F7 menu key from before 0.9.1 (#5)
+        FILE* f = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "w");
+        fprintf(f, "menu_key=F5\nclean_key=F8\nghost_key=F7\n");
+        fclose(f);
+    }
+    if (mode == "minixs-migrate") {  // a menu key saved on F1, MiniXS's own menu, and F5, its force on-foot
+        FILE* f = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "w");
+        fprintf(f, "menu_key=F1\nclean_key=F5\n");
+        fclose(f);
+    }
+    if (miniXS) return miniXSRun(mode);
+    if (mode.compare(0, 4, "nerr") == 0) return nerrRun(mode);
+    printf("== issues #5, #43, #39 (PR #49): hotkeys under larp (%s)\n", mode.c_str());
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
     frames(10);
     const bool migrate = mode == "larp-migrate";
-    const int menuVk = VK_F4;
     std::string ready; for (auto& l : g_logs) if (l.find(" ready (game ") != std::string::npos) ready = l;
     CHECK(ready.find("larp (CNF)") != std::string::npos && ready.find("F4 opens the menu") != std::string::npos,
           "the start line: %s", ready.c_str());
     if (migrate) {
-        bool logged = false; for (auto& l : g_logs) logged = logged || l.find("menu_key = F5 is larp's force on-foot toggle; using F4 instead") != std::string::npos;
+        auto logged = [](const char* s) { for (auto& l : g_logs) if (l.find(s) != std::string::npos) return true; return false; };
         bool told = false; for (auto& n : g_notes) told = told || n.find("F5 is larp's force on-foot toggle, so it's F4 now") != std::string::npos;
-        CHECK(logged && told, "a saved F5 menu key goes back to automatic, said in the log and a notification");
+        CHECK(logged("menu_key = F5 is larp's force on-foot toggle; using F4 instead") && told,
+              "a saved F5 menu key goes back to automatic (F4), said in the log and a notification");
+        CHECK(logged("clean_key = F8 is larp's vehicle camera auto-center; using F3 instead"), "a saved F8 clean key goes to F3");
+        CHECK(logged("ghost_key = F7 is larp's first-person view; using F1 instead"), "a saved F7 key goes back too (F1)");
     }
-    tap(VK_F5); frames(5);
-    CHECK(!(g_block & VH_BLOCK_KEYBOARD), "F5 (larp's force on-foot toggle) doesn't open the menu");
-    tap(VK_F7); frames(5);
-    CHECK(!(g_block & VH_BLOCK_KEYBOARD), "F7 (larp's first-person view) doesn't open the menu");
-    tap(menuVk); frames(5);
+    for (int vk : {VK_F5, VK_F7, VK_F8}) {
+        tap(vk); frames(5);
+        CHECK(!(g_block & VH_BLOCK_KEYBOARD), "F%d (larp's own) doesn't open the menu", vk - VK_F1 + 1);
+    }
+    tap(VK_F4); frames(5);
     CHECK(g_block & VH_BLOCK_KEYBOARD, "F4 opens it");
     FILE* f = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "r"); char line[256]; std::string menuLine;
     if (f) { while (fgets(line, sizeof line, f)) if (strncmp(line, "menu_key=", 9) == 0) menuLine = line; fclose(f); }
@@ -660,6 +798,7 @@ int main() {
     for (auto& n : kNDB) g_ndb[n.id] = &n;
     if (const char* l = getenv("KEROSENE_SIM_LAYER")) return larpRun(l);
     if (getenv("KEROSENE_SIM_TP")) return tpRun();
+    if (getenv("KEROSENE_SIM_PAD")) return padRun();
     // fake game content
     FILE* vf = fopen("/tmp/veh_names.txt", "r"); char buf[256];
     while (fgets(buf, sizeof buf, vf)) { std::string s(buf); while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back(); g_vehKeys.insert(mkey(s)); }

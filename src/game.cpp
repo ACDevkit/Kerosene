@@ -50,6 +50,12 @@ struct QuietSpawn {
 Ped me() { return PLAYER::PLAYER_PED_ID(); }
 int player() { return PLAYER::GET_PLAYER_INDEX(); }
 Vehicle vehicle() { return PED::GET_VEHICLE_PED_IS_USING(me(), FALSE); }
+bool driverSeat() {
+    const Ped p = me();
+    if (!PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) return false;
+    const Vehicle v = vehicle();
+    return exists(v) && VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, -1) == p;
+}
 Entity mover() {
     Vehicle v = vehicle();
     return v.valid() ? v : me();

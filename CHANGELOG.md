@@ -5,6 +5,121 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.10.2-alpha (2026-12-10)
+
+**Every controller works in the menu and the game with nothing to install, WASD drives with the menu open and keeps
+driving under larp (the menu left larp's F5), darner loads Kerosene again, the installer asks one simple question, and update.bat keeps every copy up to date.** Also new: Vehicle Mods (custom paint in any colour, live, and nitrous), MiniXS and bandaid.
+
+Thanks to [Marek-Codex](https://github.com/Marek-Codex) ([#49](https://github.com/ACDevkit/Kerosene/pull/49), co-author:
+the larp F5 / F8 clash behind [#43](https://github.com/ACDevkit/Kerosene/issues/43) and
+[#39](https://github.com/ACDevkit/Kerosene/issues/39); [#23](https://github.com/ACDevkit/Kerosene/pull/23), co-author:
+live custom paint and nitrous), and to chithung666, linivx2 and Gamen0ut for the reports and
+the workaround.
+
+Fixed
+- **A pad that works in the game but not in the menu.** Kerosene now reads DualShock 4, DualSense, DualSense Edge and
+  Switch Pro pads itself (HID, USB or Bluetooth, read only), so they work the menu under every layer.
+- **The d-pad moving the game while the menu is open.** The game's own pad input (GameInput) no longer gets the d-pad,
+  A and B while the menu is open, whatever reads the pad. `pad_game_filter=0` turns it off.
+- **Kerosene not loading under darner v2026.12.08.01 and newer (#60).** That darner loads mods only with
+  `DARNER_MODS=1` in its `darner-settings.txt`. `install.bat` adds it (and takes out `DARNER_NO_MODS`), keeping your
+  other settings and saving the old file; it follows darner's home (`%LOCALAPPDATA%\darner`, the folder picked in
+  darner's F1 menu, or `DARNER_HOME`) wherever darner.exe is. Confirmed by the reporter.
+- **W and S stopping driving after opening the menu under larp (#43, #39).** larp's builds since 2026-12-06 (LarpCity,
+  MiniXS, Vodka, bandaid) use F5 to force on-foot mode and F8 for the vehicle camera's auto-center, and Kerosene's menu
+  was on F5: every opening flipped force on-foot, so after an odd number W and S stopped driving while A and D steered.
+  Under larp the keys are now F4 menu, F3 clean recording, F1 Ghost Observer, F11 noclip, F12 First Person, and F5 and
+  F8 are larp's; a saved F5 or F8 goes back to automatic with a notification. Nerr keeps F1 to F4 (its panels), so it
+  gets keys of its own (F5 menu, F8 clean recording, Home Ghost Observer), and MiniXS too (F4 menu, F2 clean, Home
+  Ghost Observer, End First Person: it also uses F1, F3, F10 and F12). From PR #49 by Marek-Codex (co-author).
+- **settings.ini losing the Visuals settings.** Its header stuck to the first setting on every save; fixed, and files
+  already written that way are read back correctly.
+
+Added
+- **Vehicle Mods** (in Vehicle Options), the start of vehicle modification. Custom paint in any colour,
+  primary and secondary, live as you change it (Live Paint on), or with Apply Paint; 13 presets, Secondary Same As
+  Primary and Restore Original Paint. The colour is matched to the nearest of the game's own paints (about 4,000, read
+  from its mod-item catalog) and fitted the way the mod shop does, so it stays on the car. Nitrous fits or takes off the
+  basic nitrous part; **Unlimited Nitrous** (EXP) fits it if needed and keeps the tank full, and Refill Nitrous fills it
+  once; turning Unlimited off or changing car takes back what Kerosene fitted. A car that can't be modded says so. From
+  PR #23 by Marek-Codex (co-author); paint catalog offsets and nitrous natives from letilav0/VISE (MIT). To confirm in
+  game; engine, brakes and gearbox parts stay N/A.
+- **No DS4Windows or Steam Input needed in the game.** Under VIctory, foxhound, Ocean Drive and darner, a pad the layer
+  can't read is shown to it as an Xbox pad, inside the game, only then, and never next to a real Xbox pad, DS4Windows
+  or Steam Input. `pad_emulation=0` turns it off.
+- **SDL3.dll for larp builds without one.** The larp zip carries the official SDL 3.4.22 and `install.bat` adds it only
+  where there's none, so plain larp reads PlayStation and Switch pads. A layer's own is never replaced.
+- **Button labels that follow the pad:** cross / circle / R1 on PlayStation, B / A / R on Nintendo (8BitDo in Switch
+  mode too).
+- **WASD with the menu open.** Only the menu's own keys (arrows, numpad, Enter, Backspace, the menu key) are kept from
+  the game, on every layer; typing, setting a hotkey, freecam and noclip still keep every key. `menu_keys_only=0` brings
+  back the old whole-keyboard block.
+- **W and S drive on every layer.** In the driver's seat, where a layer leaves W / S as the stick, Kerosene adds the
+  throttle and brake; a layer that gets it right is unchanged. A backstop to the F5 fix above (larp's force on-foot left
+  on, a seat the layer misreads). `keyboard_driving=0` turns it off.
+- **update.bat, the updater.** In the zip and in the Kerosene folder of every install: double-click it (game closed)
+  and it finds every copy of Kerosene on the PC (as install.bat finds the layers, plus every folder install.bat
+  installed into, noted in `%LOCALAPPDATA%\Kerosene\installs.txt`), shows each one's version and asks first. Older
+  copies get the newest release from GitHub (git.kerosene.gg, its mirror, when GitHub doesn't answer; pre-releases
+  count): only the zip they need is downloaded, checked against the release's SHA-256 list, and that release's own
+  install.bat puts it in, so every layer's files go where the new version puts them and the old ones go to
+  Kerosene-backup. Never anywhere new unless you paste a folder (`update.bat "<folder>"`), never a downgrade, nothing
+  when all is current; `/check` only shows what it would do. It works from 0.10.2 on: install 0.10.2 by hand once.
+- **A simpler installer.** Double-clicked, `install.bat` asks: [1] Find my game for me, or [2] I'll paste the folder
+  (the one you start the game from; it works out where mods go and tells you if you need the other zip). Every "found
+  it" question also offers P to paste another folder. `install.bat "<folder>"` does the same.
+- **MiniXS** (`MiniXS.exe`, a fork of larp): menu on F4, installed into `%LOCALAPPDATA%\larp\mods` with no loader
+  (`install.bat minixs` from either zip).
+- **bandaid** (dasidk/bandaid, a larp fork run from source): menu on F4, installed beside `target\release\bandaid.exe`
+  as for Vodka; larp built from source the same way. Supported from its README, not tried in game yet.
+
+Changed
+- **A mirror at git.kerosene.gg.** [git.kerosene.gg/ACDevKit/Kerosene](https://git.kerosene.gg/ACDevKit/Kerosene)
+  mirrors [GitHub](https://github.com/ACDevkit/Kerosene), which stays Kerosene's home (code, releases, issues); each
+  release's files are on both, and kerosene.gg's download links and update.bat use whichever is up.
+- **Up-to-date menu descriptions.** The main menu's descriptions list what each menu has now, and Menu Settings > About
+  credits larp's hotkeys and Vehicle Mods (Marek-Codex) and SDL 3. Vehicle Mods is in Vehicle Options, so the main menu keeps its 18 entries.
+
+Known limits
+- The in-game Xbox-pad emulation passed every test outside the game but hasn't been seen in a game yet on VIctory,
+  foxhound or Ocean Drive; bandaid hasn't been tried in game. KNOWN-LIMITS says what to send if either doesn't work.
+- A darner update that resets its settings can take `DARNER_MODS=1` out again: run `install.bat` again (or
+  `update.bat`).
+- Some antivirus programs distrust a batch file that downloads: `update.bat` is plain text (open it in Notepad), only
+  downloads from GitHub or git.kerosene.gg over HTTPS, and installs nothing it can't check against the release's
+  SHA-256 list. If one blocks it, install the new zip with `install.bat` as before.
+- Vehicle Mods hasn't been tried in game yet. Paint lands on the nearest of the game's own paints, so a colour can be a
+  shade off; a vehicle that can't be modded ignores it (the menu says so). Unlimited Nitrous and Refill Nitrous are EXP:
+  their natives come from VISE's static research.
+
+Developer notes
+- New `src/pads.cpp`: the HID reader (its own thread and module reference, ends 3 s after the last read), and nine x64
+  stubs in memory of their own, never freed, that let go by themselves 0.4 s after Kerosene stops and are shared after
+  a hot reload: GameInput's GetGamepadState (menu buttons, and the W / S triggers), GetKeyCount and GetKeyState; XInput's
+  GetState, GetCapabilities and SetState (the emulation); GetAsyncKeyState / GetKeyState, GetKeyboardState and
+  GetRawInputData (menu keys). All checked with Windows' calling convention. `pads::block` is now the one way to keep
+  input from the game; `game::driverSeat()` drives the W / S check.
+- Tests: `tests\pads\run-pads-test.cmd` (filters, reader, emulation, keyboard driving; `live` shows your pads), the
+  simulator's `KEROSENE_SIM_PAD=1` and `KEROSENE_SIM_LAYER=larp / larp-migrate / minixs / minixs-migrate / nerr /
+  nerr-migrate` (each layer's keys, and saved keys that are the layer's own going back to automatic), and installer cases for MiniXS (M1-M7), SDL 3
+  (S1-S6), darner (D1-D10), a pasted / named folder (P1-P8) and bandaid (B1-B7).
+- `tools\get_sdl3.cmd` fetches the pinned SDL release (SHA-256 checked) for `release.bat` and `test_build.cmd`; no DLL
+  goes into the repository. `test_build.cmd` also covers MiniXS, bandaid and darner's `DARNER_MODS`.
+- New `src/vehcustom.cpp` (the Vehicle Mods page) and, in `src/vehmods.cpp`, `vmods::paints()` / `nearestPaint()`: the
+  game's paint items read once from its mod-item catalog inside SEH (1.0.2.1 only, at most 3 tries). Notes in
+  `research/paint/NOTES.md`.
+- `install.bat /list` and `/which "<folder>"` (for update.bat; they change nothing) print one line per copy:
+  `KEROSENE-INSTALL|layer|zip|what to pass to install.bat|mods folder|version`. The version comes from the
+  `KEROSENE-VERSION:<version>:` string Kerosene.asi now carries (main.cpp), or for older builds from its
+  `v<version>` string. The installer writes `Kerosene\version.txt` and notes each mods folder in `installs.txt`.
+- `release.bat` puts `update.bat` in both zips and in `mods\Kerosene` (with `mods\Kerosene\updater\install.bat`),
+  and writes `dist\Kerosene-<version>-SHA256SUMS.txt`, which must be attached to the release with the zips
+  (`tools\publish_release.ps1 -Assets`): update.bat skips a release without it. Tests: installer cases I1-I4 and
+  update.bat cases U1-U15 in `tests\installer\run-tests.cmd` (a local release feed stands in for the servers:
+  `KEROSENE_UPDATE_FEED`).
+- Logs: `pads:` and `keyboard:` lines say how input reaches the menu and the game; `vehicle mods:` lines say what was
+  painted or fitted, and `vmods:` the paint catalog count per slot.
+
 ## 0.10.1-alpha (2026-12-09)
 
 **Nerr and Vodka, play as or copy any NPC, Saved NPCs, Infinite Fuel and Focus, Criminal Profile, Relationship, six

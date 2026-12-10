@@ -7,6 +7,11 @@ ViceHook (MIT) - https://github.com/0x000NULL/vicehook
   and SDL 3 pads, offered upstream as a pull request.
   Licence: ViceHook-LICENSE.txt. Its own third-party notes: ViceHook-NOTICE.md.
 
+SDL 3 (zlib) - https://libsdl.org, https://github.com/libsdl-org/SDL
+  In the larp zip only: sdl3\SDL3.dll, the official Windows x64 build of SDL 3.4.22, unchanged. install.bat puts it
+  into larp's bin folder only when there is no SDL3.dll there, so larp reads PlayStation, Switch and other pads.
+  Licence: SDL3-LICENSE.txt.
+
 GTA VI NativeDB from ScriptHook VI (CC BY 4.0) - https://github.com/modpapi/scripthook-vi
   Native names and signatures, through ViceHook's natives.h, compiled into Kerosene.asi.
   https://creativecommons.org/licenses/by/4.0/
@@ -35,6 +40,14 @@ Fuel natives (MIT) - letilav0/VISE (docs/re-deep/vehicle-physics-controls-1.0.2.
   Refuel and Infinite Fuel (0.10.1, pull request #54) use the natives and argument meanings VISE records for game build
   1.0.2.1: _SET_PETROL_LEVEL_FRACTION 0x27AF2B2CB362AC7B, _SET_MIN_PETROL_LEVEL_FRACTION 0x6B5AE56CDDA2D72A and
   _GET_VEHICLE_PETROL_CAPACITY_AND_LEVEL 0x9D3825FF88C2ACF0. Kerosene's code (src/fuel.cpp) is its own.
+  https://github.com/letilav0/VISE
+
+Vehicle Mods: paint catalog and nitrous (MIT) - letilav0/VISE (docs/re-deep/vehicle-paints-cosmetics-1.0.2.1.md,
+  docs/re-deep/vehicle-physics-controls-1.0.2.1.md, plugins/vise-menu/src/trainer.cpp)
+  Custom paint and nitrous (0.10.2, from Marek-Codex's pull request #23) use the mod-item catalog offsets, slot hashes
+  and nitrous natives VISE records for game build 1.0.2.1: g_ModItemCatalog 0x0AB83EB8, g_ItemDatabaseBase 0x0AB83EC0,
+  _GET_PURCHASABLE_PAINT_RGB 0xCC9674C536710C5C, _HAS_NITROUS 0xCAC43A3DF62352DD, _SET_NITROUS_LEVEL 0xF8608BD96BB7A1E7
+  and _OVERRIDE_NITROUS_CAPACITY 0x20040CD6E8318D64. Kerosene's code (src/vehmods.cpp, src/vehcustom.cpp) is its own.
   https://github.com/letilav0/VISE
 
 Relationship and Criminal Profile (MIT) - oakboat/gta6master (src/player_progress.cpp)

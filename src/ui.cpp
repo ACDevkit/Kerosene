@@ -8,6 +8,7 @@
 // Translations (0.10.0): menu text translated where items are made and drawn, wide-character widths and cuts,
 // non-Latin titles in the normal font, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
+#include <cstring>
 #include <sstream>
 
 #include <deque>
@@ -481,11 +482,24 @@ const char* const kHotkeyLabels[] = {"Open / Close Menu", "Clean Recording Mode"
 const char* const kHotkeyIni[] = {"menu_key", "clean_key", "ghost_key", "noclip_key", "first_person_key"};
 const int kAutoVictory[] = {VK_F7, VK_F8, VK_F9, VK_F11, VK_F5};
 const int kAutoDarner[] = {VK_F6, VK_F10, VK_F9, VK_F11, VK_F5};
-// larp uses F5 (toggles force on-foot mode / disables keyboard_driving), F6 (lets the mouse go, in its mouse-and-keyboard
-// mode), F7 (its first-person view, since 4.3), F8 (cycles vehicle camera auto-center), F9 (its performance panel) and
-// F10 (its settings menu); GIMZZY's build F2 (lets the mouse go). Read in larp/larp-amd's source
-// (crates/larp-hle/src/modules/gameinput.rs, gameinput/mouse.rs).
+// larp and its forks (0.10.2, PR #49 by Marek-Codex; issues #43 and #39). larp uses F6 (lets the mouse go, in its
+// mouse-and-keyboard mode), F7 (its first-person view, since 4.3), F9 (its performance panel) and F10 (its settings
+// menu); GIMZZY's build F2 (lets the mouse go). Read in larp-amd's source, 2026-12-06 (crates/larp-hle/src/modules/
+// gameinput.rs, gameinput/mnk.rs; issue #5). larpcity/larp added F5 (force on-foot: W and S stop being the throttle and
+// brake, commit eca5641) and F8 (vehicle camera auto-center, 4494143) in gameinput/mouse.rs on 2026-12-06, and its
+// forks (LarpCity, MiniXS, Vodka, bandaid) have them too: Kerosene's menu on F5 flipped force on-foot with every
+// opening, so W and S stopped driving after an odd number (#43, #39). So under larp the menu is F4, clean recording F3,
+// Ghost Observer F1, and F5 and F8 are larp's. Applies to larp, GIMZZY's build, larp-amd, LarpCity and bandaid.
 const int kAutoLarp[] = {VK_F4, VK_F3, VK_F1, VK_F11, VK_F12};
+// Nerr (larp one folder down, runtime\bin\larp.exe beside "Nerr Launcher.exe") keeps F1 to F4 (settings, FPS advisor,
+// performance and pipeline panels), F7 (Menyoo) and F9 (the mouse) itself, so larp's F4 / F3 / F1 can't be its keys:
+// the menu stays on F5 there (tested on Nerr 4.0 r5 in 0.10.1; its larp has no force on-foot key: no such text in its
+// larp.exe, 2026-12-10), clean recording F8, Ghost Observer Home.
+const int kAutoNerr[] = {VK_F5, VK_F8, VK_HOME, VK_F11, VK_F12};
+// MiniXS (Androtim/MiniXS, read 2026-12-10: crates/larp-hle/src/modules/gameinput.rs, gameinput/mouse.rs) uses F1 and
+// F10 (its menu), F3 (its performance panel), F5 (force on-foot), F6 (mouse capture), F7 (first person), F8 (vehicle
+// camera auto-center) and F12 (screenshots); F9 it leaves to PresentMon.
+const int kAutoMiniXS[] = {VK_F4, VK_F2, VK_HOME, VK_F11, VK_END};
 // Vodka (skuza's fork of larp) uses F5 (force on-foot), F6 (cursor lock), F7 (first person), F8 (vehicle camera
 // auto-center), F9 (performance HUD) and F10 (settings menu), plus [ and ] for aim sensitivity and Alt+Enter. Read in
 // Vodka's source, 2026-12-09 (crates/larp-hle/src/modules/gameinput.rs, gameinput/mnk.rs, settings/menu.rs).
@@ -502,20 +516,63 @@ double g_captureSince = 0;
 int g_swallowUp = 0;        // the captured key: its release is not a press for the menu
 }  // namespace
 
+// The program the game runs in: its file name (no folder), and the folder it is in (ending in a slash).
+static void programPath(std::wstring& folder, std::wstring& name) {
+    std::wstring path(32768, L'\0');  // long paths too: a cut-off path would name the wrong program
+    const DWORD length = GetModuleFileNameW(nullptr, path.data(), DWORD(path.size()));
+    if (length == 0 || length >= path.size()) return;
+    path.resize(length);
+    const size_t slash = path.find_last_of(L"\\/");
+    folder = slash == std::wstring::npos ? std::wstring() : path.substr(0, slash + 1);
+    name = path.substr(slash == std::wstring::npos ? 0 : slash + 1);
+}
+// MiniXS: a fork of larp (MiniXS.exe, beside the game's own files; its mods in %LOCALAPPDATA%\larp\mods). Its
+// settings are larp's (LARP_* variables, F7 its first-person view, F10 its menu) plus F1 for the same menu and F3 for
+// its performance panel (read in its settings.ini, 2026-12-10).
+bool underMiniXS() {
+    static const bool detected = [] {
+        std::wstring folder, name;
+        programPath(folder, name);
+        return _wcsnicmp(name.c_str(), L"minixs", 6) == 0;
+    }();
+    return detected;
+}
+// bandaid (dasidk/bandaid): a fork of larp built from source, bandaid.exe in its target\release folder. Its keys are
+// larp's (LARP_* switches, F10 its settings menu and the mouse release, F9 its performance panel, F7 its optional
+// first-person view; read in its README, 2026-12-10).
+static bool underBandaid() {
+    static const bool detected = [] {
+        std::wstring folder, name;
+        programPath(folder, name);
+        return _wcsnicmp(name.c_str(), L"bandaid", 7) == 0;
+    }();
+    return detected;
+}
+// Nerr: larp.exe in Nerr-Windows-x64\runtime\bin, with "Nerr Launcher.exe" two folders up.
+static bool underNerr() {
+    static const bool detected = [] {
+        std::wstring folder, name;
+        programPath(folder, name);
+        if (folder.empty() || _wcsnicmp(name.c_str(), L"larp", 4) != 0) return false;
+        const DWORD a = GetFileAttributesW((folder + L"..\\..\\Nerr Launcher.exe").c_str());
+        return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+    }();
+    return detected;
+}
 // The layer, by the name of the program the game runs in: vodka*.exe (Vodka), darner*.exe, larp*.exe (listed as
-// CNF), else VIctory. Vodka is a fork of larp, and its releases before the rename shipped the runtime as larp.exe:
-// a larp*.exe with vodka-launcher.exe beside it is Vodka (it has Vodka's keys, not larp's).
+// CNF), minixs*.exe (MiniXS) and bandaid*.exe (bandaid; both forks of larp: larp's keys), else VIctory. Vodka is a fork of larp, and its releases
+// before the rename shipped the runtime as larp.exe: a larp*.exe with vodka-launcher.exe beside it is Vodka (it has
+// Vodka's keys, not larp's).
 Layer layer() {
     static const Layer detected = [] {
-        std::wstring path(32768, L'\0');  // long paths too: a cut-off path would name the wrong program
-        const DWORD length = GetModuleFileNameW(nullptr, path.data(), DWORD(path.size()));
-        if (length == 0 || length >= path.size()) return Layer::Victory;
-        path.resize(length);
-        const size_t slash = path.find_last_of(L"\\/");
-        const std::wstring folder = slash == std::wstring::npos ? std::wstring() : path.substr(0, slash + 1);
-        const wchar_t* name = path.c_str() + (slash == std::wstring::npos ? 0 : slash + 1);
+        std::wstring folder, nameBuf;
+        programPath(folder, nameBuf);
+        if (nameBuf.empty()) return Layer::Victory;
+        const wchar_t* name = nameBuf.c_str();
         if (_wcsnicmp(name, L"vodka", 5) == 0) return Layer::Vodka;
         if (_wcsnicmp(name, L"darner", 6) == 0) return Layer::Darner;
+        if (_wcsnicmp(name, L"minixs", 6) == 0) return Layer::Larp;
+        if (_wcsnicmp(name, L"bandaid", 7) == 0) return Layer::Larp;
         if (_wcsnicmp(name, L"larp", 4) == 0) {
             const DWORD a = GetFileAttributesW((folder + L"vodka-launcher.exe").c_str());
             return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY) ? Layer::Vodka : Layer::Larp;
@@ -528,7 +585,7 @@ bool underDarner() { return layer() == Layer::Darner; }
 const char* layerName() {
     switch (layer()) {
         case Layer::Darner: return "darner";
-        case Layer::Larp: return "larp (CNF)";
+        case Layer::Larp: return underMiniXS() ? "MiniXS (larp)" : underBandaid() ? "bandaid (larp)" : underNerr() ? "Nerr (larp)" : "larp (CNF)";
         case Layer::Vodka: return "Vodka";
         default: return "VIctory";
     }
@@ -560,13 +617,28 @@ bool reservedKey(int vk, std::string* who) {
                       : vk == VK_F3 ? "darner's stats panel" : vk == VK_F7 ? "darner's hard GPU flush" : "darner's soft GPU flush";
         return true;
     }
-    if (layer() == Layer::Larp &&
-        (vk == VK_F2 || vk == VK_F5 || vk == VK_F6 || vk == VK_F7 || vk == VK_F8 || vk == VK_F9 || vk == VK_F10)) {
-        if (who) *who = vk == VK_F2 ? "the mouse release in GIMZZY's larp" : vk == VK_F5 ? "larp's force on-foot toggle"
-                      : vk == VK_F6 ? "larp's mouse release" : vk == VK_F7 ? "larp's first-person view"
-                      : vk == VK_F8 ? "larp's vehicle camera auto-center" : vk == VK_F9 ? "larp's performance panel"
-                      : "larp's settings menu";
-        return true;
+    if (layer() == Layer::Larp) {
+        struct Taken { int vk; const char* who; };
+        static const Taken kLarp[] = {
+            {VK_F2, "the mouse release in GIMZZY's larp"}, {VK_F5, "larp's force on-foot toggle"},
+            {VK_F6, "larp's mouse release"}, {VK_F7, "larp's first-person view"},
+            {VK_F8, "larp's vehicle camera auto-center"}, {VK_F9, "larp's performance panel"},
+            {VK_F10, "larp's settings menu"}, {0, nullptr}};
+        static const Taken kNerr[] = {
+            {VK_F1, "Nerr's settings"}, {VK_F2, "Nerr's FPS advisor"}, {VK_F3, "Nerr's performance panel"},
+            {VK_F4, "Nerr's pipeline panel"}, {VK_F6, "larp's mouse release"}, {VK_F7, "Nerr's Menyoo"},
+            {VK_F9, "Nerr's mouse release"}, {VK_F10, "larp's settings menu"}, {0, nullptr}};
+        static const Taken kMiniXS[] = {
+            {VK_F1, "MiniXS's settings menu"}, {VK_F3, "MiniXS's performance panel"},
+            {VK_F5, "MiniXS's force on-foot toggle"}, {VK_F6, "MiniXS's mouse capture"},
+            {VK_F7, "MiniXS's first-person view"}, {VK_F8, "MiniXS's vehicle camera auto-center"},
+            {VK_F10, "MiniXS's settings menu"}, {VK_F12, "MiniXS's screenshot"}, {0, nullptr}};
+        const Taken* t = underMiniXS() ? kMiniXS : underNerr() ? kNerr : kLarp;
+        for (; t->vk; ++t)
+            if (t->vk == vk) {
+                if (who) *who = t->who;
+                return true;
+            }
     }
     return false;
 }
@@ -575,7 +647,7 @@ static bool pickedKey(int vk) { return vk && !keyName(vk).empty() && !reservedKe
 int autoHotkey(Hotkey h) {
     switch (layer()) {
         case Layer::Darner: return kAutoDarner[int(h)];
-        case Layer::Larp: return kAutoLarp[int(h)];
+        case Layer::Larp: return (underMiniXS() ? kAutoMiniXS : underNerr() ? kAutoNerr : kAutoLarp)[int(h)];
         case Layer::Vodka: return kAutoVodka[int(h)];
         default: return kAutoVictory[int(h)];
     }
@@ -1589,9 +1661,20 @@ void drawMenu() {
             footerCell(i18n::tr("D-Pad: Navigate").c_str(), x, w * 0.5f, r1, true);
             footerCell((alternate ? i18n::tr("D-Pad Right") + ": " + i18n::tr(cur->rightHint) : i18n::tr(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust")).c_str(),
                        x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
-            footerCell(i18n::tr("A: Select").c_str(), x, w / 3.f, r2, true);
-            footerCell(i18n::tr("B: Back").c_str(), x + w / 3.f, w / 3.f, r2, true);
-            footerCell(i18n::tr("RB+Left: Close").c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
+            // The labels of the pad in use: Xbox A / B / RB, PlayStation cross / circle / R1, Nintendo B / A / R (by
+            // position: the bottom button selects, as A does on Xbox). The translated Xbox labels with the button swapped.
+            const int fam = util::padFamily();
+            auto relabel = [](std::string s, const char* from, const char* to) {
+                const size_t n = std::strlen(from);
+                if (s.compare(0, n, from) == 0) s.replace(0, n, to);
+                return s;
+            };
+            const char* sel = fam == 1 ? "\xE2\x9C\x95" : fam == 2 ? "B" : "A";   // cross (U+2715)
+            const char* back = fam == 1 ? "\xE2\x97\x8B" : fam == 2 ? "A" : "B";  // circle (U+25CB)
+            const char* shoulder = fam == 1 ? "R1" : fam == 2 ? "R" : "RB";
+            footerCell(relabel(i18n::tr("A: Select"), "A", sel).c_str(), x, w / 3.f, r2, true);
+            footerCell(relabel(i18n::tr("B: Back"), "B", back).c_str(), x + w / 3.f, w / 3.f, r2, true);
+            footerCell(relabel(i18n::tr("RB+Left: Close"), "RB", shoulder).c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
         }
         y += fh * 2.f + PY(4);
     } else {
@@ -1685,12 +1768,17 @@ void tick(double now, float dt) {
 
     if (g_text.active) {
         textInputFrame();
-        blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
+        pads::block(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);  // typing: every key
     } else {
         if (g_btn[B_TOGGLE].pressed) { if (g_open) close(); else open(); }
         else if (g_open) navigate();
-        if (g_open || (g_blockLinger && anyMenuKeyHeld())) blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
-        else g_blockLinger = false;
+        if (g_open || (g_blockLinger && anyMenuKeyHeld())) {
+            // Only the menu's own keys (WASD still walks and drives), every key while a hotkey is being set; the pad's
+            // d-pad, A and B whichever way the layer reads the pad (pads.cpp).
+            pads::block((g_capturing ? VH_BLOCK_KEYBOARD : pads::kBlockMenuKeys) | VH_BLOCK_PAD_NAV);
+        } else {
+            g_blockLinger = false;
+        }
     }
 
     // Animation

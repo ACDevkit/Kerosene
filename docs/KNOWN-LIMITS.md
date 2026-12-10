@@ -3,8 +3,12 @@
 These need a native function GTA VI 1.0.2.1 doesn't have, or one nobody has found yet. The rows are in the menu,
 marked **N/A**, and say what to use instead.
 
-- Custom RGB vehicle paint, liveries and part upgrades (engine power and top speed work). The mod shop's own script
-  fits them, and the game ignores the same calls from a plugin outside the shop.
+- Liveries and part upgrades (engine power and top speed work). Custom paint and nitrous are in Vehicle Mods since
+  0.10.2: they fit the game's own mod items with the four-cell fit (vehicle, item, false). Paint is matched to the
+  nearest of the game's own paints (about 4,000 in 1.0.2.1), so an exact RGB value can land a shade off. A vehicle with
+  no mod component (some can't be modded) ignores the calls: the menu says so. Performance parts are items of each
+  model's own kit, still to be mapped. Unlimited Nitrous is EXP: its natives come from VISE's static research, not yet
+  checked in game here.
 - Wardrobe for NPCs, spawned peds and models you became (0.10.0, EXP, build 1.0.2.1 only): NPC Inspector > Clothing, Peds >
   Spawner > Clothing and the Wardrobe while you're a model work on the ped's live look through the game's own loader.
   The catalog is Jason's and Lucia's: a piece made for another body may not show (the notification says so). The game
@@ -62,11 +66,46 @@ marked **N/A**, and say what to use instead.
   can't take cash). Add BuckMe raises your BuckMe bank account (up to $999,999,999) the same way; Set BuckMe is greyed out because it doesn't work reliably yet. See `research\cash\NOTES.md`.
 - larp only: larp itself can stop with "GPU device removed" after a while (its own GPU work fails). The fix is
   the NVIDIA driver setting 0x001abc0f (GIMZZY's play.cmd offers to set it; for plain larp the CNF announcement has the NVIDIA Profile Inspector steps). See `research\larp\NOTES.md`.
-- Nerr (0.10.1): Kerosene runs there as under larp (it is larp's program, `runtime\bin\larp.exe`), so it uses larp's
-  keys. Nerr's own F4 (its pipeline panel) is also Ghost Observer's key under larp: change one of them in Menu
-  Settings > Hotkeys if they get in each other's way. Nerr's own "Load local DLL and ASI mods" setting must stay off:
+- Nerr (0.10.1): Kerosene runs there as under larp (it is larp's program, `runtime\bin\larp.exe`). Since 0.10.2 it has
+  keys of its own (menu F5, clean recording F8, Ghost Observer Home), since Nerr keeps F1 to F4, F7 and F9; Nerr's larp
+  showed no force on-foot key (checked 2026-12-10). If a later Nerr adds one on F5, move the menu in Menu Settings >
+  Hotkeys. Nerr's own "Load local DLL and ASI mods" setting must stay off:
   Kerosene starts through its loader (`runtime\bin\xinput1_4.dll`), and Nerr's could load it a second time. With
   Menyoo on, Menyoo keeps F7. Tested in game on Nerr 4.0 r5 (menu, noclip, wardrobe, model change, vehicle spawning).
+- Controllers (0.10.2): Kerosene reads Xbox pads (through ViceHook's XInput), PlayStation pads (DualShock 4, DualSense,
+  DualSense Edge) and Switch Pro pads (8BitDo in Switch mode too) for the menu itself, USB or Bluetooth. Other
+  DirectInput pads (a generic USB pad, an 8BitDo in D-input mode) reach the menu only through a layer that reads them
+  with `SDL3.dll` (larp and its forks). A pad hidden by HidHide reaches it only as the Xbox pad DS4Windows makes of it.
+- bandaid (0.10.2) is supported from its README, not tried in game: the loader beside `target\release\bandaid.exe`
+  assumes bandaid loads `xinput1_4.dll` from its own folder as larp and Vodka do, and ViceHook finds the game in it as
+  in larp. If the menu doesn't open there, send `target\release\mods\ViceHook.log` (or say there's no
+  `ViceHookLoader.log` in that mods folder: then bandaid didn't load the loader). A `cargo clean` deletes Kerosene.
+- darner v2026.12.08.01 and newer load the mods folder only with `DARNER_MODS=1` in `darner-settings.txt` (issue #60).
+  `install.bat` adds it to darner's home (`%LOCALAPPDATA%\darner`, the DARNER FOLDER picked in darner's F1 menu, or
+  `DARNER_HOME`), which is where darner.exe reads it wherever darner.exe itself is. A darner update that resets its
+  settings can take it out again: Kerosene then doesn't load at all, so it can't tell you; run `install.bat` again or add
+  the line by hand. darner's source / script folder (the one with `.darner-root` and `Play-Darner.cmd`) applies a
+  `darner-settings.txt` of its own at every start: `install.bat "<that folder>"` adds the line there too; the installer
+  doesn't search for such folders by itself. A Windows environment variable doesn't work.
+- Keyboard with the menu open (0.10.2): only the menu's keys are kept from the game, through the layer's own keyboard
+  imports (GetAsyncKeyState, GetKeyState, GetKeyboardState, GetRawInputData in its .exe, the DLLs beside it and the game
+  image) and the game's GameInput keyboard reading. A layer that reads the keyboard some other way could still see the
+  arrows and Enter while you work the menu; if none of its keyboard imports is found at all, the menu keeps the whole
+  keyboard from the game, as before (Kerosene's log says which: `keyboard:` lines). `menu_keys_only=0` keeps it whole anyway.
+- W and S in a vehicle (0.10.2): where the layer leaves them out, Kerosene adds full throttle or brake through the
+  game's GameInput pad reading; it has no half throttle, and a layer that has no stand-in pad at all (the game reading
+  the keyboard itself) gets nothing added. A layer that made W the left stick still also pushes the stick, so in an
+  aircraft W pitches the nose as well as adding throttle (the layer's mapping, not Kerosene's).
+- Controllers in the game (0.10.2): a pad the layer doesn't read is shown to it as an Xbox pad (XInput slot 1), so its
+  in-game prompts are Xbox ones, and rumble and the light bar aren't passed on to the pad yet (the game's rumble is
+  accepted and dropped). Kerosene decides once per run, from what the layer's GameInput hands the game while you press
+  buttons with the menu closed; a layer that reads the pad only some of the time (a hot-plugged pad it picks up later)
+  could get it twice for that run: `pad_emulation=0` in `settings.ini` turns the emulation off. It needs the layer to
+  read pads through XInput imports (VIctory, foxhound, Ocean Drive, darner do) and the game's GameInput to be found.
+  `SDL3.dll` goes only into a larp that has none, so a larp build that ships an old one keeps it.
+- MiniXS (0.10.2): Kerosene's menu is on F4 there (clean recording F2, Ghost Observer Home, First Person End): MiniXS
+  keeps F1 and F10 (its menu), F3 (its panel), F5 (force on-foot), F6, F7, F8 and F12 (read in its source). Its mods
+  folder is `%LOCALAPPDATA%\larp\mods`. Works in game (0.10.2).
 - Vodka (0.10.1): Kerosene keeps off Vodka's F5 to F10, so the menu is on F4 there (Ghost Observer F2, clean recording
   F3, First Person F12). Vodka has no `bin` folder: the loader must be beside `vodka.exe`, and one copied into a `bin`
   folder there does nothing. Vodka's own first person (F7) and Kerosene's are the same view: use one of the two. Works

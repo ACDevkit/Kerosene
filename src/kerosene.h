@@ -58,6 +58,7 @@ namespace game {
 Ped me();
 int player();
 Vehicle vehicle();         // the vehicle the player is using, or none
+bool driverSeat();         // sitting in the driver's seat of a vehicle now (not getting in or out)
 Entity mover();            // the vehicle when driving, else the player
 bool exists(const Entity& e);
 bool isPed(const Entity& e);
@@ -176,16 +177,23 @@ Result credit(const Ped& who, int64_t amount, int64_t* before = nullptr, int64_t
 // Vehicle mod parts read through the game's own code (vehmods.cpp): research for the lab command `vmod`.
 namespace vmods {
 struct Info { uint64_t entity = 0, vehicle = 0; uint32_t ecs = 0; uint64_t comp = 0, compC1E = 0; };
-struct PaintItem { uint32_t item = 0, slot = 0; uint8_t r = 0, g = 0, b = 0; };
 bool inspect(const Entity& veh, Info* out);                       // false off build 1.0.2.1
 bool slot(const Info& info, uint32_t slotHash, uint32_t* out);    // the item fitted in a slot (0: none); false without a mod component
 uint32_t kit(const Info& info);                                   // its mod kit (fittedModKitHash), 0 if unknown
 struct Part { uint64_t def = 0; uint32_t hash = 0; };             // a fitted item: the game's item def and its hash
 bool parts(const Info& info, std::vector<Part>* out);             // the parts fitted now (false: can't be read)
 bool addPart(const Info& info, uint64_t def);                     // the game's own add, no kit check (1.0.2.1 only)
+// The game's paint items (0.10.2, PR #23 by Marek-Codex): every mod item of the item database that is a paint, with
+// the slot it goes in and its colour, read once from the game (1.0.2.1 only; empty elsewhere or if it can't be read).
+struct PaintItem { uint32_t item = 0, slot = 0; uint8_t r = 0, g = 0, b = 0; };
 const std::vector<PaintItem>& paints();
-const PaintItem* nearestPaint(uint32_t slotHash, int r, int g, int b);
+const PaintItem* nearestPaint(uint32_t slotHash, int r, int g, int b);  // the closest colour for that slot, or null
 }  // namespace vmods
+// Vehicle Mods (vehcustom.cpp, 0.10.2): live custom paint and nitrous through the game's own mod items.
+namespace vcustom {
+int buildMenu();
+void tick(double now);
+}  // namespace vcustom
 // Vehicle presets (vehpresets.cpp, 0.9.2): a police / taxi / news car is the plain model with one of the game's
 // police (taxi, news) presets applied, which puts it on that kit with its parts and livery.
 namespace vpresets {
@@ -536,6 +544,7 @@ namespace instance {
 bool waitForTurn();          // UI fiber, before anything else: returns once this copy runs the game (WAITs meanwhile)
 bool heartbeat(double now);  // UI fiber, every frame: false when another copy took the game over (then wait again)
 bool owner();                // this copy runs the game
+bool otherCopyOwns();        // any thread: another copy runs the game now (a hot reload's new copy)
 void rescan();               // UI fiber: look for new plugins now
 void release();              // DllMain detach: give the game back
 std::string status();        // Diagnostics

@@ -22,6 +22,7 @@ This page has three parts: [using addons](#using-addons) (installing one, switch
    - larp (CNF), GIMZZY's build and larp-amd: the `mods` folder in larp's own folder
    - Nerr: `Nerr-Windows-x64\runtime\mods` (not Nerr's `runtime\mods\Menyoo` folder)
    - Vodka: the `mods` folder beside `vodka.exe`
+   - MiniXS: `%LOCALAPPDATA%\larp\mods`
 2. Start the game, or press **Insert** in game: ViceHook reloads every plugin, the new one included. (ViceHook only
    loads plugins at those two moments, so a file copied in while the game runs waits until then.)
 3. Open the menu and go to **Addons**. Each addon is listed by name: select it to open its pages. A corner message
