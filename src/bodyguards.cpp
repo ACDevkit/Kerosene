@@ -166,6 +166,7 @@ struct Guard {
     int afterYou = 0;           // ticks in a row it fired while the game reported you as its target
     double clearedTraceAt = 0;  // last "target cleared, following" trace line, at most one per 5 s
     double armAt = 0;           // last weapon check, so a lost gun is replaced without probing every regroup
+    double unarmedLogAt = 0;    // last "no gun, not chasing" line, once per guard per 30 s
     // Gang pursuit is separate from g_foes: no foe cap, cleanup, forget timer or order timeout applies to it.
     Handle pursue;                 // gang or hostile ped this guard is chasing or fighting
     int pursueKind = 0;            // 1 gang, 2 hostile; hostiles are assigned first
@@ -486,21 +487,26 @@ int gunsHeld(const Handle& p, int set, uint32_t* first) {
     return n;
 }
 
-// Arm one guard. Collection give is safe on either fiber; item gives wait, so only the worker calls allowItems.
-// A main-thread caller (recruit, menu) leaves the fallback to a worker job instead of stalling the game thread.
-void armNow(const Handle& p, bool allowItems) {
+// A ped holding any gun from our tables is armed for a fight even when the current-weapon read is 0.
+bool hasWeaponForFight(const Handle& p) {
+    if (pd::heldWeapon(p) != 0) return true;
+    for (const auto& row : kSetWeapons)
+        for (const SetWeapon& w : row)
+            if (w.hash && pd::hasWeapon(p, w.hash)) return true;
+    return false;
+}
+
+// Arm one guard with one resolved game set. Collection give is safe on either fiber; item gives wait, so only
+// the worker calls allowItems. A main-thread caller leaves the fallback to a worker job instead of stalling.
+void armNowSet(const Handle& p, int set, bool allowItems) {
     if (!p.valid() || !ent::exists(p) || pd::isDown(p)) return;
-    const int set = weaponSet();
-    if (set == kWeaponNone) {
-        util::log("bodyguards: %s armed: own weapons (no loadout), holding %08X", ref(p).c_str(), pd::heldWeapon(p));
-        return;
-    }
     uint32_t first = 0;
     const int wanted = setWeapons(set, &first);
+    if (wanted <= 0) return;
     pd::giveWeaponSet(p, set);
     uint32_t haveFirst = 0;
     int have = gunsHeld(p, set, &haveFirst);
-    if (have > 0) {
+    if (have >= wanted) {
         pd::setCurrentWeapon(p, haveFirst);
         pd::setCombatAbility(p, 2);
         pd::setCombatRange(p, 2);
@@ -509,16 +515,16 @@ void armNow(const Handle& p, bool allowItems) {
         return;
     }
     const uint32_t held = pd::heldWeapon(p);
-    util::log("bodyguards: %s set %d gave no gun (%d/%d, held %08X); %s", ref(p).c_str(), set, have, wanted, held,
-              allowItems ? "trying explicit weapon items" : "fallback queued");
+    util::log("bodyguards: %s set %d gave %d/%d guns (held %08X); %s", ref(p).c_str(), set, have, wanted, held,
+              allowItems ? "giving missing items" : "fallback queued");
     if (!allowItems) {
-        if (!jobs::post("Arming a bodyguard", [p] { armNow(p, true); }))
+        if (!jobs::post("Arming a bodyguard", [p, set] { armNowSet(p, set, true); }))
             util::log("bodyguards: %s fallback not queued: job queue full", ref(p).c_str());
         return;
     }
     int given = 0;
     for (const SetWeapon& w : kSetWeapons[set]) {
-        if (!w.hash) continue;
+        if (!w.hash || pd::hasWeapon(p, w.hash)) continue;
         if (pd::giveWeaponItem(p, w.hash)) ++given;
         else util::log("bodyguards: %s item %s (%08X) failed", ref(p).c_str(), w.name, w.hash);
     }
@@ -534,12 +540,28 @@ void armNow(const Handle& p, bool allowItems) {
     }
 }
 
+void armNow(const Handle& p, bool allowItems) {
+    if (!p.valid() || !ent::exists(p) || pd::isDown(p)) return;
+    int set = weaponSet();
+    if (set == kWeaponNone) {
+        if (hasWeaponForFight(p)) {
+            util::log("bodyguards: %s armed: own weapons (no loadout), holding %08X", ref(p).c_str(),
+                      pd::heldWeapon(p));
+            return;
+        }
+        const int sets = pd::weaponSetCount();
+        if (sets <= 0) return;
+        set = std::min(kDefaultWeaponSet, sets - 1);
+        const char* name = set < sets ? pd::weaponSetNames()[set] : "default";
+        util::log("bodyguards: %s own weapons: none held, giving %s", ref(p).c_str(), name);
+    }
+    armNowSet(p, set, allowItems);
+}
+
 void armAllAsync(const char* label) {
     if (g_guards.empty()) return;
-    if (g_weapon == kWeaponNone) {
-        util::log("bodyguards: Own Weapons selected (no loadout); existing guards keep their current weapons");
-        return;
-    }
+    if (g_weapon == kWeaponNone)
+        util::log("bodyguards: Own Weapons selected; unarmed guards get the default loadout, armed guards keep their guns");
     if (!jobs::post(label, [] {
             for (Guard& g : g_guards)
                 if (g.deadAt == 0 && ent::exists(g.ped)) armNow(g.ped, true);
@@ -1902,11 +1924,23 @@ void think(double now) {
         if (g.pursue.valid()) updatePursuit(g, preempting, now, here, gangR, riding, gv);
         if (!preempting && !g.pursue.valid() && !pursuitCands.empty() && pursuitCanStart && !riding &&
             !g.regrouping && !g.stepping && !gv.valid() && pursuingCount() < std::min(g_gangPoint, kMax)) {
-            // The nearest candidate may be cooling for this guard: try the next one rather than idling.
-            for (const PursuitCand& c : pursuitCands) {
-                if (!beginPursuit(g, c, now)) continue;
-                updatePursuit(g, false, now, here, gangR, riding, gv);
-                break;
+            if (!hasWeaponForFight(g.ped)) {
+                // A chase without any weapon only ends in "no combat": arm first, and skip pursuit this tick.
+                if (now - g.unarmedLogAt >= 30.0) {
+                    util::log("bodyguards: %s pursue skip: no gun, arming fallback", ref(g.ped).c_str());
+                    g.unarmedLogAt = now;
+                }
+                if (now - g.armAt > 5.0) {
+                    g.armAt = now;
+                    armNow(g.ped, false);
+                }
+            } else {
+                // The nearest candidate may be cooling for this guard: try the next one rather than idling.
+                for (const PursuitCand& c : pursuitCands) {
+                    if (!beginPursuit(g, c, now)) continue;
+                    updatePursuit(g, false, now, here, gangR, riding, gv);
+                    break;
+                }
             }
         }
 
@@ -2269,7 +2303,7 @@ int buildMenu() {
     ui::get(hire).rebuild = [presets, weaponsL, health](ui::Menu& m) {
         g_weaponChoice = (g_weapon == kWeaponNone || g_weapon >= pd::weaponSetCount()) ? pd::weaponSetCount() : g_weapon;
         m.list("Guard Type", &g_preset, presets, "Who you hire. Mixed outfits where the game has more than one. No police: in this game they turn on you when you're wanted.")
-            .list(i18n::tr("Weapons"), &g_weaponChoice, weaponsL, i18n::tr("The game's weapon loadout each new guard carries. Own Weapons issues no loadout: guards keep whatever their preset spawned with."),
+            .list(i18n::tr("Weapons"), &g_weaponChoice, weaponsL, i18n::tr("The game's weapon loadout each new guard carries. Own Weapons keeps preset guns, and a guard with no gun gets the default loadout."),
                   [] {
                       const int sets = pd::weaponSetCount();
                       g_weapon = g_weaponChoice >= sets ? kWeaponNone : g_weaponChoice;
