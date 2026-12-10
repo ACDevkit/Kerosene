@@ -22,6 +22,7 @@ How Kerosene is built and where its data comes from. For install and use, see th
 | `look_items.ini` | the pieces of each look of a model, learned by Saved NPCs (0.10.1): `<model key hex>.<look> = item,item,...`; delete it to learn them again |
 | `saved_character_looks.ini` | Peds > Saved Character Looks (0.10.1, from woxa99's pull request #20): `<model key, 16 hex digits>.<look> = 1`, one line per starred look, 150 at most |
 | `saved_npcs.ini` | Peds > Saved NPCs (0.10.1): `npc.N` = `<model name>|<outfit>`, the outfit written as in `outfits.ini`'s `slot.N` (empty after the bar: the model's own look), N 1 to 20 |
+| `body_layers.ini` | Wardrobe > Body Layers (0.10.2): the layers of Jason's and Lucia's body taken off, kept off between sessions: `<model key hex>.<item hex> = <category> <key lo> <key hi> <key gender> <keyed>`; delete it to have them all back |
 | `state.ini` | runtime state used after a hot reload: the freecam camera, noclip and your bodyguards; your hidden story character while you're another ped (`original_ped`, `original_char`, `original_borrowed` when it's an NPC you took over, and `original_session`, the run of the game it was written in, 0.10.1) |
 
 ### Exact categories from your game files
