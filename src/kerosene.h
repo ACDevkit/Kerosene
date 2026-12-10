@@ -563,5 +563,6 @@ void load();                // read settings and mapmarkers.txt once, at startup
 void tick(double now);      // nearest-marker pass every 500 ms, time-sliced
 void draw();                // markers and optional edge hints, with Kerosene's public ui helpers
 void reset();               // Turn Everything Off and Unload
+void shutdown();            // DLL detach: forget the marker list and blips (no natives, no files)
 int buildMenu(int visualsMenu);  // the Map ESP page, linked from Visuals
 }

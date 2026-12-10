@@ -7,7 +7,7 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
 
 ## Unreleased
 
-- **Map ESP** (Visuals > Map ESP): 8,797 static world markers from the Open GTA 6 Map (CC BY 4.0), in five groups, with range, max shown, distance, marker style, opacity and off-screen edge hints. Loaded from `mods\Kerosene\mapmarkers.txt`; no game memory reads, no natives, and marker selection is time-sliced.
+- **Map ESP** (Visuals > Map ESP): 8,797 static world markers from the Open GTA 6 Map (CC BY 4.0), in five groups, with range, max shown, distance, marker style, opacity and off-screen edge hints. Loaded from `mods\Kerosene\mapmarkers.txt`; no game memory reads, and marker selection is time-sliced. Two options, both off by default: **Show on Radar** puts the markers as small dots on the overlay radar, and **Game Map Blips** makes the nearest 10 to 60 (default 30) real blips on the minimap and pause map, three at a time, with the game's own blip styles per group. Blips go when the option is turned off, in Clean Recording Mode, on Turn Everything Off, or after a native fault (that switches them off for the session); a blip native is the only thing Map ESP calls, and only with Game Map Blips on.
 
 ## 0.10.2-alpha (2026-12-10)
 

@@ -259,6 +259,64 @@ void remove(int& blip) {
     HUD::REMOVE_BLIP(Any(reinterpret_cast<uintptr_t>(cell)));
     blip = 0;
 }
+// Guarded copies: a fault in one of the three natives switches that one off until the game restarts (one log line).
+namespace {
+bool g_addOff = false, g_existsOff = false, g_removeOff = false;
+// __try can't sit in a function with C++ objects that unwind, so each guard is a small plain wrapper.
+bool tryAdd(Vec3 at, uint32_t style, int* out) {
+    __try {
+        *out = addAt(at, style);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool tryExists(int blip, bool* out) {
+    __try {
+        *out = exists(blip);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool tryRemove(int& blip) {
+    __try {
+        remove(blip);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+}  // namespace
+bool guardOff() { return g_addOff || g_existsOff || g_removeOff; }
+int addGuarded(Vec3 at, uint32_t style) {
+    if (g_addOff) return 0;
+    int h = 0;
+    if (!tryAdd(at, style, &h)) {
+        g_addOff = true;
+        util::log("engine: BLIP_ADD_FOR_COORDS faulted; guarded blips off for this session");
+        return 0;
+    }
+    return h;
+}
+bool existsGuarded(int blip) {
+    if (g_existsOff) return false;
+    bool e = false;
+    if (!tryExists(blip, &e)) {
+        g_existsOff = true;
+        util::log("engine: DOES_BLIP_EXIST faulted; guarded blips off for this session");
+        return false;
+    }
+    return e;
+}
+void removeGuarded(int& blip) {
+    if (g_removeOff) { blip = 0; return; }
+    if (!tryRemove(blip)) {
+        g_removeOff = true;
+        util::log("engine: REMOVE_BLIP faulted; guarded blips off for this session");
+        blip = 0;
+    }
+}
 }  // namespace blips
 
 // ---- assets ----------------------------------------------------------------------------------
