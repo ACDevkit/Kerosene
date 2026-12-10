@@ -5,6 +5,18 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Grip: hold your vehicle to the road.**
+
+### Added
+
+- **Grip (Vehicle Options, 1x-5x).** A downforce for the vehicle you drive, like heavier gravity: each frame it's on
+  the ground it's pushed down along its own down axis (into the road, on slopes and banked turns too), more with speed
+  (full from about 72 km/h) so a standing car doesn't sink. More grip in corners, less rolling over; 3x works well, 5x
+  is a lot. Nothing in the air, so jumps fall as usual; boats, aircraft and trailers are left alone. No grip or
+  downforce native exists in this build: it's an impulse relative to the mass, so it feels the same on a bike and a truck.
+
 ## 0.10.1-alpha (2026-12-09)
 
 **Nerr and Vodka, play as or copy any NPC, Saved NPCs, Infinite Fuel and Focus, Criminal Profile, Relationship, six

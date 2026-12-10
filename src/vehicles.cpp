@@ -52,9 +52,38 @@ int g_topSpeed = 0;    // percent added (MODIFY_VEHICLE_TOP_SPEED)
 double g_nextSlow = 0;
 const float kPower[] = {1.0f, 1.5f, 2.0f, 3.0f, 5.0f, 10.0f, 25.0f, 50.0f};
 const char* const kPowerNames[] = {"x1 (stock)", "x1.5", "x2", "x3", "x5", "x10", "x25", "x50"};
+float g_grip = 1.0f;   // Grip (Unreleased): 1 = stock
 int g_rgb[6] = {255, 62, 165, 46, 230, 255};  // primary R G B, secondary R G B (kept for when a setter exists)
 
 bool shown(const models::Model& m) { return m.state >= 0 || g_showRejected; }
+
+// Grip (Unreleased, Vehicle Options). No per-vehicle grip, downforce or gravity amount in this build (only
+// SET_VEHICLE_GRAVITY on / off and the world's SET_GRAVITY_LEVEL), so Kerosene adds a downforce: each frame the vehicle
+// you're in is on the ground, it's pushed down along its own down axis (into the road, also on a slope or a banked
+// turn) by (Grip - 1) x g of extra speed per second, like heavier gravity. It builds with speed (full from 20 m/s, about
+// 72 km/h) as a car's aero does, so a car standing still doesn't sink into its suspension. In the air nothing is
+// pushed (jumps fall as usual). APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS, an impulse relative to the mass: one of 3 on a
+// standing Gauntlet gave it 2.0 m/s up at once (2026-12-10), so the same Grip feels the same on a bike and a truck.
+// Boats, aircraft and trailers are left alone (a plane held to the runway couldn't take off).
+constexpr float kGripFull = 20.f;  // m/s: the downforce is full from this speed
+bool gripApplies(const Vehicle& v) {
+    static Vehicle s_v;
+    static bool s_ok = false;
+    if (v != s_v) {
+        s_v = v;
+        const uint64_t key = game::modelOf(v);
+        const models::Model* m = models::find(models::VEHICLES, key);
+        const std::string c = m ? m->category : std::string();
+        s_ok = !game::modelIsBoat(key) && c != "Boats" && c != "Helicopters" && c != "Planes" && c != "Trailers & Trains";
+    }
+    return s_ok;
+}
+void downforce(const Vehicle& v, float dt) {
+    if (ENTITY::IS_ENTITY_IN_AIR(v) || !gripApplies(v)) return;
+    const float k = std::min(1.f, ENTITY::GET_ENTITY_SPEED(v) / kGripFull);
+    const float dv = (g_grip - 1.f) * 9.81f * k * k * dt;
+    if (dv > 0.f) ENTITY::APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS(v, 1, game::vec(0.f, 0.f, -dv), FALSE, TRUE, TRUE, FALSE);
+}
 
 std::string modelDesc(const models::Model& m) {
     const char* st = m.state > 0 ? "accepted by the game" : m.state < 0 ? "REJECTED by this game build" : "not checked yet";
@@ -776,6 +805,10 @@ int buildOptions() {
             Vehicle v = game::vehicle();
             if (g_power == 0 && v.valid()) VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE(v, 1.0f);
         })
+        .real("Grip", &g_grip, 1.0f, 5.0f, 0.5f, "%.1fx", "Holds the vehicle you drive to the road: a downforce like heavier "
+              "gravity, growing with speed (full from about 72 km/h), for more grip in corners and less rolling over. 1x is "
+              "stock; 3x works well, 5x is a lot. Not on boats, aircraft or trailers, and nothing in the air.")
+        .exp()
         .integer("Top Speed Boost", &g_topSpeed, 0, 100, 5, "+%d%%",
                  "Raises the top speed by this percentage, in every vehicle you get into (checked in game with the "
                  "Speedometer's peak speed).", [] {
@@ -855,9 +888,14 @@ void tick(double now) {
         g_nextPrune = now + 2.0;
         prune();
     }
+    static double s_last = 0;
+    const float dt = float(std::max(0.0, std::min(0.1, now - s_last)));
+    s_last = now;
     Vehicle v = game::vehicle();
     if (!v.valid()) return;
     if (g_power > 0) VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE(v, kPower[g_power]);
+    g_grip = std::max(1.0f, std::min(5.0f, g_grip));
+    if (g_grip > 1.01f) downforce(v, dt);
     if (now < g_nextSlow) return;
     g_nextSlow = now + 0.5;
     if (g_god) {
