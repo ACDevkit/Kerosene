@@ -319,6 +319,8 @@ void dismissAll();
 void logState();
 void logEsp();           // lab bg esp: ESP ped flags and side/group, to explain auto-attack skips
 void labTrace(bool on);  // lab bg trace on|off: what each guard does in a fight, in ViceHook.log
+void labInside();        // lab bg inside: one interior probe dump (natives/roof/verdict/hysteresis)
+void labStation(int mode = -1, int count = -1);  // lab bg station [wait|patrol|off] [N]; -1: dump only
   // lab: each guard's group, relationship, distance, combat state
 }  // namespace bodyguards
 namespace peds {

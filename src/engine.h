@@ -57,6 +57,24 @@ std::vector<Handle> nearbyVehicles(float radius, int max);  // not the one you'r
 std::vector<Handle> pedsNear(Handle ped, int max);       // the game's nearby list of any ped (yours is short, ~16)
 std::vector<Handle> vehiclesNear(Handle ped, int max);   // the vehicles in that ped's nearby list
 bool groundZ(Vec3 at, float* z);
+// Is the player inside? Four probes: the interior id/room/scene natives (unverified in this game, so each one is
+// fault-guarded) and a roof test: groundZ always probes from z=1000, so a ground above the player means cover.
+// A positive native sample needs 2 of 3 probes to agree. If the natives fault or disagree with the outdoors roof
+// test, fallback is set and positive follows the roof test. Neither probe answering leaves positive false and
+// nativeAnswered/roofKnown false; a caller can then keep doing what it was doing.
+struct Inside {
+    int id = 0;               // GET_INTERIOR_FROM_ENTITY (0: none)
+    int valid = 0;            // IS_VALID_INTERIOR(id)
+    uint64_t room = 0;        // GET_ROOM_KEY_FROM_ENTITY
+    int scene = 0;            // IS_INTERIOR_SCENE
+    float roofZ = 0;          // ground probe from z=1000
+    bool roof = false;        // roofZ > player z + 2.5 m
+    bool roofKnown = false;   // the ground probe answered
+    bool nativeAnswered = false;  // at least one of the three interior natives answered
+    bool fallback = false;    // natives faulted or were outvoted by the outdoor roof test
+    bool positive = false;    // inside by the 2-of-3 vote, or by the roof test in fallback
+};
+bool inside(Inside* out);
 bool waypoint(Vec3* out);                           // false: no waypoint set (z may be 0: not loaded yet)
 void clock(int* hours, int* minutes);               // the game's time of day
 bool playerAiming();                                // free aiming with a weapon (corroborated, not verified)
@@ -122,6 +140,8 @@ void clearTasks(Handle p, bool immediately);
 void fight(Handle p, Handle target);
 void follow(Handle p, Handle leader, Vec3 offset, float pace);  // pace: 1 walk, 2 run, 3 sprint
 void standStill(Handle p);
+bool goToCoord(Handle p, Vec3 at, float speed, Handle veh = Handle{}, bool stopRange = false, uint32_t hash = 0, float stopDistance = 0.f);
+bool faceCoord(Handle p, Vec3 at, int ms);
 void leaveVehicle(Handle p);
 bool putInVehicle(Handle p, Handle vehicle, int seat);
 void registerTarget(Handle p, Handle target);       // tells a fighting ped about another enemy
