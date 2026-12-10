@@ -588,36 +588,41 @@ void save() {
     ini.save(util::dataDir() + L"settings.ini", "Kerosene settings");
 }
 
-void buildRows(ui::Menu& m) {
+int g_catMenu = -1, g_screenMenu = -1, g_radarMenu = -1;
+
+void buildCategoryRows(ui::Menu& m) {
     auto sv = [] { save(); };
     std::vector<std::string> groups;
     for (int i = 0; i < G_COUNT; ++i) groups.push_back(i18n::tr(kGroupNames[i]));
-    std::vector<std::string> styles;
-    for (int i = 0; i < kStyleCount; ++i) styles.push_back(i18n::tr(kStyleNames[i]));
-    std::vector<std::string> blipStyles;
-    for (int i = 0; i < kBlipStyleCount; ++i) blipStyles.push_back(i18n::tr(kBlipStyleNames[i]));
-    if (g_missing)
-        m.info(i18n::tr("Map markers"), i18n::tr("Copy mapmarkers.txt into mods\\Kerosene to use this page."),
-               [] { return i18n::tr("file missing"); })
-            .na();
-    else
-        m.info(i18n::tr("Map markers"), i18n::tr("Open GTA 6 Map / gtadb.org markers, CC BY 4.0."),
-               [] { return util::fmt(i18n::tr("%zu markers").c_str(), g_markers.size()); });
-    m.toggle(i18n::tr("Map ESP"), &S.enabled,
-             i18n::tr("Static world markers around you, from mods\\Kerosene\\mapmarkers.txt."), sv)
-        .toggle(i18n::tr("Show on screen"), &S.screen,
-                i18n::tr("Draw markers in the 3D view. Turn off to keep only radar dots / map blips."), sv)
-        .toggle(groups[G_LOOT], &S.group[G_LOOT], i18n::tr("Show the loot markers (gold)."), sv)
+    m.toggle(groups[G_LOOT], &S.group[G_LOOT], i18n::tr("Show the loot markers (gold)."), sv)
         .toggle(groups[G_COLLECTIBLE], &S.group[G_COLLECTIBLE], i18n::tr("Show the collectible markers (cyan)."), sv)
         .toggle(groups[G_WEAPON], &S.group[G_WEAPON], i18n::tr("Show the weapon markers (orange)."), sv)
         .toggle(groups[G_ACTIVITY], &S.group[G_ACTIVITY], i18n::tr("Show the activity markers (light green)."), sv)
-        .toggle(groups[G_OTHER], &S.group[G_OTHER], i18n::tr("Show the other markers (grey)."), sv)
+        .toggle(groups[G_OTHER], &S.group[G_OTHER], i18n::tr("Show the other markers (grey)."), sv);
+}
+
+void buildScreenRows(ui::Menu& m) {
+    auto sv = [] { save(); };
+    std::vector<std::string> styles;
+    for (int i = 0; i < kStyleCount; ++i) styles.push_back(i18n::tr(kStyleNames[i]));
+    m.toggle(i18n::tr("Show on screen"), &S.screen,
+             i18n::tr("Draw markers in the 3D view. Turn off to keep only radar dots / map blips."), sv)
         .integer(i18n::tr("Range"), &S.range, 25, 1000, 25, "%d m", i18n::tr("Only markers this close are selected."), sv)
         .integer(i18n::tr("Max shown"), &S.maxShown, 10, 60, 5, "%d", i18n::tr("Nearest markers drawn."), sv)
         .toggle(i18n::tr("Show distance"), &S.showDist, i18n::tr("Append \"NN m\" to the marker label."), sv)
         .toggle(i18n::tr("Off-screen arrows"), &S.arrows, i18n::tr("Show an edge arrow toward markers you can't see."), sv)
-        .toggle(i18n::tr("Show on Radar"), &S.radarDots,
-                i18n::tr("Small dots in the group colours on Kerosene's overlay radar (Visuals > Radar must be on)."), sv)
+        .list(i18n::tr("Marker style"), &S.style, styles,
+              i18n::tr("Dot, corner ticks, a full frame, or just the label."), sv)
+        .integer(i18n::tr("Marker opacity"), &S.alpha, 20, 100, 10, "%d %%",
+                 i18n::tr("Marker and label opacity, per cent."), sv);
+}
+
+void buildRadarRows(ui::Menu& m) {
+    auto sv = [] { save(); };
+    std::vector<std::string> blipStyles;
+    for (int i = 0; i < kBlipStyleCount; ++i) blipStyles.push_back(i18n::tr(kBlipStyleNames[i]));
+    m.toggle(i18n::tr("Show on Radar"), &S.radarDots,
+             i18n::tr("Small dots in the group colours on Kerosene's overlay radar (Visuals > Radar must be on)."), sv)
         .toggle(i18n::tr("Game Map Blips"), &S.blips,
                 i18n::tr("The nearest markers as the game's own blips on the minimap and pause map. Group colours via blip styles."),
                 sv)
@@ -636,11 +641,36 @@ void buildRows(ui::Menu& m) {
         .list(i18n::tr("Other blip style"), &S.blipStyle[G_OTHER], blipStyles,
               i18n::tr("The game's own blip style for other markers."), sv)
         .toggle(i18n::tr("Experimental: bigger blips"), &S.bigBlips,
-                i18n::tr("Scale each new blip up. Not yet tested in game; a fault disables only the scale."), sv)
-        .list(i18n::tr("Marker style"), &S.style, styles,
-              i18n::tr("Dot, corner ticks, a full frame, or just the label."), sv)
-        .integer(i18n::tr("Marker opacity"), &S.alpha, 20, 100, 10, "%d %%",
-                 i18n::tr("Marker and label opacity, per cent."), sv);
+                i18n::tr("Scale each new blip up. Not yet tested in game; a fault disables only the scale."), sv);
+}
+
+void buildRows(ui::Menu& m) {
+    auto sv = [] { save(); };
+    if (g_missing)
+        m.info(i18n::tr("Map markers"), i18n::tr("Copy mapmarkers.txt into mods\\Kerosene to use this page."),
+               [] { return i18n::tr("file missing"); })
+            .na();
+    else
+        m.info(i18n::tr("Map markers"), i18n::tr("Open GTA 6 Map / gtadb.org markers, CC BY 4.0."),
+               [] { return util::fmt(i18n::tr("%zu markers").c_str(), g_markers.size()); });
+    m.toggle(i18n::tr("Map ESP"), &S.enabled,
+             i18n::tr("Static world markers around you, from mods\\Kerosene\\mapmarkers.txt."), sv)
+        .link(i18n::tr("Categories"), g_catMenu,
+              i18n::tr("Loot, collectible, weapon, activity and other marker groups."))
+        .val([] {
+            int n = 0;
+            for (int i = 0; i < G_COUNT; ++i) n += S.group[i] ? 1 : 0;
+            return util::fmt("%d/%d", n, int(G_COUNT));
+        })
+        .link(i18n::tr("On Screen"), g_screenMenu,
+              i18n::tr("3D markers: range, count, distance, arrows, style and opacity."))
+        .val([] { return i18n::tr(S.screen ? "On" : "Off"); })
+        .link(i18n::tr("Radar & Pause Map"), g_radarMenu,
+              i18n::tr("Overlay radar dots and the game's own minimap and pause-map blips."))
+        .val([] {
+            if (S.blips) return std::string(i18n::tr("Game Map Blips"));
+            return std::string(i18n::tr(S.radarDots ? "Show on Radar" : "Off"));
+        });
 }
 
 }  // namespace
@@ -764,6 +794,12 @@ void shutdown() {
 
 int buildMenu(int visualsMenu) {
     const int id = ui::create(i18n::tr("Map ESP").c_str(), "mapesp");
+    g_catMenu = ui::create(i18n::tr("Categories").c_str(), "mapesp_categories");
+    ui::get(g_catMenu).rebuild = [](ui::Menu& m) { buildCategoryRows(m); };
+    g_screenMenu = ui::create(i18n::tr("On Screen").c_str(), "mapesp_screen");
+    ui::get(g_screenMenu).rebuild = [](ui::Menu& m) { buildScreenRows(m); };
+    g_radarMenu = ui::create(i18n::tr("Radar & Pause Map").c_str(), "mapesp_radar");
+    ui::get(g_radarMenu).rebuild = [](ui::Menu& m) { buildRadarRows(m); };
     ui::get(id).rebuild = [](ui::Menu& m) { buildRows(m); };
     if (visualsMenu >= 0)
         ui::get(visualsMenu).link(i18n::tr("Map ESP"), id,
