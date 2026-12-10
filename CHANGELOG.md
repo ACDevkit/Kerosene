@@ -14,6 +14,9 @@ Added
 - **Auto-attack Ped ESP Hostiles:** engage peds Ped ESP marks hostile, that are shooting, or that fight your guards, inside `vis_ped_dist`.
 - **Pursue Gang Peds and Pursue Hostiles (experimental):** send up to `Point Guards` guards after gang or hostile targets within `Pursuit Radius`, with provoke / retry / give-up states and `bg esp`, `bg trace` diagnostics.
 - **Formation Spacing:** Tight, Normal, Loose and Wide offsets for the follow formation, with matching regroup and catch-up thresholds.
+- **Pursuit cooldown:** a failed chase leaves the target alone for 30 s instead of re-issuing every 6 s; dead guards are cleaned up and no longer saved.
+- **Wait outside or patrol when you go inside (experimental):** guards hold the entrance or walk a loop around the building within a defend radius, then rejoin you outside. `bg inside` and `bg station` show the probe and posts.
+- **Climb and vault when stuck (experimental):** an opt-in stall fallback that probes the obstacle and issues a climb, vault or straight go-to, with drop, water and give-up limits. `bg path` and `bg climb` show the state and raw probe.
 
 Fixed
 - **Bodyguards stop following after a fight:** ordered foes now expire, targets clear and re-task as soon as the foe list empties, and one `after you` reading no longer triggers a reclaim loop.

@@ -22,6 +22,7 @@
 #include "core.h"
 #include "engine.h"
 
+#include <cmath>
 #include <cstring>
 
 namespace bodyguards {
@@ -182,6 +183,18 @@ struct Guard {
     double wpAt = 0;                  // last time it made progress towards the point
     double stationAt = 0;             // last station task (also throttles re-issuing it)
     double stationLogAt = 0;          // one post/wp line per guard per 5 s
+    // Climb / vault stall fallback. Episode = one stuck episode; it resets when the guard moves or reaches its goal.
+    double climbAt = 0;               // last climb/straight attempt
+    double climbEpisodeAt = 0;        // first attempt in this episode
+    double climbLogAt = 0;            // one bg path line per guard per 5 s
+    double climbApplyAt = 0;          // last capability re-apply in regroup
+    int climbTries = 0;               // attempts in this episode
+    bool climbGivenUp = false;        // this episode has used its tries/time
+    bool climbGiveupPending = false;  // a give-up line waiting for the 5 s log gap
+    Vec3 climbFrom;                   // guard position when the episode started
+    float climbGoalDist = 0;          // distance to its goal when the episode started
+    wd::ShapeResult climbProbe;       // last raw LOS probe, for lab bg path
+    double climbProbeAt = 0;
 };
 std::vector<Guard> g_guards;
 
@@ -215,6 +228,10 @@ double g_nextTrace = 0;
 double g_nextEspLog = 0;  // Ped ESP assault engagement log: at most once per 10 s
 bool g_espWasOn = false;  // rising edge of the option/feed, for the first engagement line
 
+int g_climb = 0;              // Climb & Vault: 0 off (default), 1 on
+int g_drop = 0;               // deliberate drop height, 0..3 m; 0 never drops
+bool g_avoidWater = true;     // refuse climb attempts near or into water
+int g_climbGiveup = 4;        // seconds before a stuck episode gives up, 2..10
 int g_station = 0;            // When You Go Inside: 0 off, 1 wait outside, 2 patrol
 int g_stationMode = 0;        // mode the current stationing was applied with; a real change re-applies posts
 int g_stationPatrol = 2;      // how many of the squad walk the ring; 0: everybody waits
@@ -299,6 +316,10 @@ void save() {
     ini.set("bg_gang_point", util::fmt("%d", g_gangPoint));
     ini.set("bg_gang_radius", util::fmt("%d", g_gangRadius));
     ini.set("bg_spacing", util::fmt("%d", g_spacing));
+    ini.set("bg_climb", util::fmt("%d", g_climb));
+    ini.set("bg_drop", util::fmt("%d", g_drop));
+    ini.set("bg_avoid_water", util::fmt("%d", g_avoidWater ? 1 : 0));
+    ini.set("bg_climb_giveup", util::fmt("%d", g_climbGiveup));
     ini.set("bg_station", util::fmt("%d", g_station));
     ini.set("bg_station_patrol", util::fmt("%d", g_stationPatrol));
     ini.set("bg_station_radius", util::fmt("%d", g_stationRadius));
@@ -370,6 +391,17 @@ void makeOurs(const Handle& p, uint32_t side) {
 }
 
 // Everything that makes a ped one of yours. No waits: callable from either fiber.
+void applyClimb(const Handle& p) {
+    if (!ent::exists(p)) return;
+    ent::setCanClimb(p, g_climb != 0);
+    ent::setCanAutoVault(p, g_climb != 0);
+}
+
+void applyClimbAll() {
+    for (const Guard& g : g_guards)
+        if (g.deadAt == 0 && ent::exists(g.ped)) applyClimb(g.ped);
+}
+
 void enlist(const Handle& p, bool arm) {
     ent::keep(p);
     const Handle m = wd::player();
@@ -391,6 +423,7 @@ void enlist(const Handle& p, bool arm) {
     // A ped created into gunfire is already fleeing by the time we get the handle. Drop that task
     // before the watchdog gives them a real one, or the first thing they do is run.
     pd::clearTasks(p, true);
+    applyClimb(p);
     if (arm && g_weapon < pd::weaponSetCount()) pd::giveWeaponSet(p, g_weapon);
     else if (arm)
         util::log("bodyguards: weapon set %d doesn't exist; %s gets no new weapons", g_weapon, ref(p).c_str());
@@ -656,6 +689,88 @@ bool beginPursuit(Guard& g, const PursuitCand& c, double now) {
     return true;
 }
 
+// One guarded attempt to get a stalled guard over/around what is blocking it. Returns true when it issued a
+// climb or a straight go-to task, so the caller must not overwrite it with the normal follow refresh.
+bool tryClimb(Guard& g, const Vec3& at, double now, const Vec3& goal, float goalDist, float pace,
+              const Handle& gv) {
+    if (g_climb == 0) return false;
+    if (g_stationed || g.station != Guard::Station::None) return false;  // station has its own patrol
+    if (gv.valid() || g.ride.valid() || pd::inAnyVehicle(g.ped)) return false;
+    if (pd::isRagdoll(g.ped) || pd::isFalling(g.ped) || pd::isDown(g.ped)) return false;
+    if (goalDist <= 0.1f) return false;
+
+    // Water/drop guard: the ground probe is false over water, and groundZ always probes from z=1000.
+    float gz = 0.f;
+    if (!wd::groundZ(at, &gz)) return false;
+    const float drop = at.z - gz;
+    if (drop > float(g_drop) + 0.05f) return false;
+    const bool water = pd::inWater(g.ped) || pd::isSwimming(g.ped);
+    if (g_avoidWater && water) return false;
+    const float h = pd::heightAboveGround(g.ped);
+    if (h < 0.f || h >= 1.2f) return false;
+
+    // Episode: starts on the first attempt, restarts after the guard actually moves >1 m or reaches spaced(3)
+    // of its goal. A guard that never moves keeps the same tries/give-up clock.
+    const bool moved = g.climbEpisodeAt > 0 && engine::dist(at, g.climbFrom) > 1.0f;
+    const bool reached = g.climbEpisodeAt > 0 && goalDist <= spaced(3.f);
+    if (g.climbEpisodeAt == 0 || moved || reached) {
+        g.climbEpisodeAt = now;
+        g.climbTries = 0;
+        g.climbGivenUp = false;
+        g.climbGiveupPending = false;
+        g.climbFrom = at;
+        g.climbGoalDist = goalDist;
+    }
+    if (g.climbGivenUp) {
+        if (g.climbGiveupPending && now - g.climbLogAt >= 5.0) {
+            util::log("bg path: %s give up after %d tries (%.1f s) obstacle none", g.name.c_str(), g.climbTries,
+                      now - g.climbEpisodeAt);
+            g.climbLogAt = now;
+            g.climbGiveupPending = false;
+        }
+        return false;
+    }
+    if (g.climbTries >= 3 || now - g.climbEpisodeAt >= double(g_climbGiveup)) {
+        g.climbGivenUp = true;
+        if (now - g.climbLogAt >= 5.0) {
+            util::log("bg path: %s give up after %d tries (%.1f s) obstacle none", g.name.c_str(), g.climbTries,
+                      now - g.climbEpisodeAt);
+            g.climbLogAt = now;
+        } else {
+            g.climbGiveupPending = true;
+        }
+        return false;
+    }
+    if (g.climbAt > 0 && now - g.climbAt < 2.5) return false;
+
+    // Chest-high LOS probe: only "hit within 2.5 m" is interpreted; the raw cells are kept for lab bg path.
+    const Vec3 from{at.x, at.y, at.z + 1.0f}, to{goal.x, goal.y, goal.z + 1.0f};
+    wd::ShapeResult probe;
+    const bool answered = wd::losProbe(from, to, &probe, g.ped);
+    g.climbProbe = probe;
+    g.climbProbeAt = now;
+    const bool obstacle = answered && probe.hit && probe.distance >= 0.f && probe.distance <= 2.5f;
+
+    ++g.climbTries;
+    g.climbAt = now;
+    g.followPace = 0;
+    g.taskedAt = now;
+    bool issued = false;
+    if (obstacle) {
+        pd::faceCoord(g.ped, probe.point, 0);
+        issued = pd::taskClimb(g.ped, false);
+    }
+    if (!issued) pd::goToCoord(g.ped, goal, pace, Handle{}, false, 0, 0.f);
+
+    if (now - g.climbLogAt >= 5.0) {
+        const std::string obs = obstacle ? util::fmt("%.1f", probe.distance) : "none";
+        util::log("bg path: %s %s tries %d obstacle %s drop %.1f water %d", g.name.c_str(),
+                  obstacle ? "climb" : "straight", g.climbTries, obs.c_str(), drop, water ? 1 : 0);
+        g.climbLogAt = now;
+    }
+    return true;
+}
+
 // Chase until the target is close or shoots, then use a chase-capable combat profile. A neutral target is made
 // to fight back once; the 2 s retry and 6 s no-combat check prove the task actually took.
 void updatePursuit(Guard& g, bool preempting, double now, const Vec3& here, int radius, bool riding, const Handle& gv) {
@@ -707,7 +822,14 @@ void updatePursuit(Guard& g, bool preempting, double now, const Vec3& here, int 
         g.pursueProgressAt = now;
     }
     if (now - g.pursueAt > kPursueTimeout) return endPursuit(g, "timeout", now);
-    if (now - g.pursueProgressAt > kPursueStall) return endPursuit(g, "stalled", now);
+    if (now - g.pursueProgressAt > kPursueStall) {
+        const Vec3 pt = ent::position(p);
+        if (tryClimb(g, ent::position(g.ped), now, pt, engine::dist(ent::position(g.ped), pt), 3.f, gv)) {
+            g.pursueProgressAt = now;  // the climb/straight attempt is a new progress window
+            return;
+        }
+        return endPursuit(g, "stalled", now);
+    }
     // A zero offset settles at the task's stop distance beside the target; aim just in front so it closes in.
     if (g.followPace != 3 || now - g.taskedAt > 1.0) {
         pd::follow(g.ped, p, Vec3{0.f, 1.5f, 0.f}, 3.f);
@@ -1147,6 +1269,12 @@ bool reclaim(Guard& g, const Handle& m, double now, const char* why) {
     ent::clearDamage(g.ped);  // forget who hurt it, or it picks you again
     harden(g.ped);
     brace(g.ped);
+    applyClimb(g.ped);
+    g.climbAt = 0;
+    g.climbEpisodeAt = 0;
+    g.climbTries = 0;
+    g.climbGivenUp = false;
+    g.climbGiveupPending = false;
     g.target = Handle{};
     g.followPace = 0;
     g.regrouping = g.stepping = false;
@@ -1168,6 +1296,10 @@ void regroup() {
         // Resetting combat style in the middle of a firefight restarts the shooting animation.
         if (g_foes.empty()) harden(g.ped);
         makeOurs(g.ped, side);
+        if (now - g.climbApplyAt > 0.5) {  // cheap, but no need to re-apply every regroup
+            applyClimb(g.ped);
+            g.climbApplyAt = now;
+        }
         // In a fight the group follow task cancels combat, so they only rejoin the group once it's over.
         if (g_hold || g_stationed || !group.valid() || !g_foes.empty()) continue;
         if (!pd::inGroup(g.ped, group)) pd::joinGroup(g.ped, group);
@@ -1189,6 +1321,13 @@ void loadSaved() {
     if (!gr.empty()) g_gangRadius = clampi(atoi(gr.c_str()), 25, 500);  // ESP range caps it at use (gangRadius())
     const std::string spacing = ini.get("bg_spacing");
     if (!spacing.empty()) g_spacing = clampi(atoi(spacing.c_str()), 0, 3);  // missing: keep Normal
+    // Missing keys keep the climb defaults: off, no deliberate drop, avoid water, 4 s give-up.
+    const std::string cl = ini.get("bg_climb"), dr = ini.get("bg_drop");
+    const std::string aw = ini.get("bg_avoid_water"), cg = ini.get("bg_climb_giveup");
+    if (!cl.empty()) g_climb = clampi(atoi(cl.c_str()), 0, 1);
+    if (!dr.empty()) g_drop = clampi(atoi(dr.c_str()), 0, 3);
+    if (!aw.empty()) g_avoidWater = clampi(atoi(aw.c_str()), 0, 1) != 0;
+    if (!cg.empty()) g_climbGiveup = clampi(atoi(cg.c_str()), 2, 10);
     // Missing keys keep the defaults: off, two patrollers, 6 m ring, 25 m defend radius.
     const std::string st = ini.get("bg_station"), sp = ini.get("bg_station_patrol");
     const std::string sr = ini.get("bg_station_radius"), sl = ini.get("bg_station_leash");
@@ -1619,11 +1758,17 @@ void think(double now) {
             const bool refresh = g.followPace == 0 || drifted || (bolting && cooled) ||
                                  (pace != g.followPace && cooled) || (g.stuckSince != 0 && now - g.stuckSince > 1.5);
             if (refresh) {
-                if (bolting) pd::clearTasks(g.ped, true);
-                pd::follow(g.ped, m, off, float(pace));
-                g.followPace = pace;
-                g.taskedAt = now;
-                g.stuckSince = 0;
+                const Vec3 goal = slotPos(m, mySlot);
+                const bool climbTried =
+                    g.stuckSince != 0 && now - g.stuckSince >= 1.5 &&
+                    tryClimb(g, at, now, goal, engine::dist(at, goal), float(pace), gv);
+                if (!climbTried) {
+                    if (bolting) pd::clearTasks(g.ped, true);
+                    pd::follow(g.ped, m, off, float(pace));
+                    g.followPace = pace;
+                    g.taskedAt = now;
+                    g.stuckSince = 0;
+                }
             }
         }
         g.lastDist = engine::dist(at, here);
@@ -1758,6 +1903,37 @@ void labStation(int mode, int count) {
     }
 }
 
+// bg path: one line per guard with the climb settings, state reads and last raw shape-test cells.
+void labPath() {
+    const double now = util::now();
+    util::log("bg path: climb %d drop %d avoidWater %d giveup %d", g_climb, g_drop, g_avoidWater ? 1 : 0, g_climbGiveup);
+    for (const Guard& g : g_guards) {
+        if (!ent::exists(g.ped)) continue;
+        const wd::ShapeResult& p = g.climbProbe;
+        util::log("bg path: %s climb %d drop %d avoidWater %d climbing %d vaulting %d falling %d ragdoll %d height %.2f water %d swimming %d pace %d stuck %.1f tries %d last %.1f givenUp %d answered %d status %d hit %d hitRaw %016llX:%016llX end %016llX:%016llX normal %016llX:%016llX ent %016llX:%016llX dist %.2f point %.1f %.1f %.1f",
+                  g.name.c_str(), g_climb, g_drop, g_avoidWater ? 1 : 0, pd::isClimbing(g.ped) ? 1 : 0,
+                  pd::isVaulting(g.ped) ? 1 : 0, pd::isFalling(g.ped) ? 1 : 0, pd::isRagdoll(g.ped) ? 1 : 0,
+                  pd::heightAboveGround(g.ped), pd::inWater(g.ped) ? 1 : 0, pd::isSwimming(g.ped) ? 1 : 0,
+                  g.followPace, g.stuckSince > 0 ? now - g.stuckSince : 0.0, g.climbTries,
+                  g.climbAt > 0 ? now - g.climbAt : -1.0, g.climbGivenUp ? 1 : 0, p.answered ? 1 : 0, p.status,
+                  p.hit ? 1 : 0, (unsigned long long)p.hitRaw[0], (unsigned long long)p.hitRaw[1],
+                  (unsigned long long)p.endRaw[0], (unsigned long long)p.endRaw[1],
+                  (unsigned long long)p.normalRaw[0], (unsigned long long)p.normalRaw[1],
+                  (unsigned long long)p.entityRaw[0], (unsigned long long)p.entityRaw[1], p.distance,
+                  p.point.x, p.point.y, p.point.z);
+    }
+}
+
+// bg climb on|off|drop N: change the climb settings, re-apply to live guards, save.
+void labClimb(const std::string& mode, int drop) {
+    if (mode == "on") g_climb = 1;
+    else if (mode == "off") g_climb = 0;
+    else if (mode == "drop" && drop >= 0) g_drop = clampi(drop, 0, 3);
+    applyClimbAll();
+    save();
+    util::log("bg path: climb %d drop %d avoidWater %d giveup %d", g_climb, g_drop, g_avoidWater ? 1 : 0, g_climbGiveup);
+}
+
 void dismissAll() {
     if (g_stationed) exitStation("dismissed", util::now());
     for (Guard& g : g_guards) {
@@ -1774,10 +1950,11 @@ void spawnSquad(int n) { spawn(n); }
 void logState() {
     const Handle m = wd::player();
     const Handle group = pd::groupOf(m);
-    util::log("bg: me %s rel %08X group %s wanted %d foes %zu spacing %s %.1fx station %s (%d/%d r %d leash %d) inside %d%s build %u%s",
+    util::log("bg: me %s rel %08X group %s wanted %d foes %zu spacing %s %.1fx station %s (%d/%d r %d leash %d) inside %d climb %d drop %d water %d giveup %d%s build %u%s",
               ref(m).c_str(), pd::side(m), ref(group).c_str(), wd::wantedLevel(), g_foes.size(),
               kSpacingNames[clampi(g_spacing, 0, 3)], spacingScale(), kStationModes[clampi(g_station, 0, 2)],
               g_stationPatrol, patrolCount(), g_stationRadius, g_stationLeash, g_inside ? 1 : 0,
+              g_climb, g_drop, g_avoidWater ? 1 : 0, g_climbGiveup,
               g_haveEntrance ? util::fmt(" entrance %.1f %.1f %.1f", g_entrance.x, g_entrance.y, g_entrance.z).c_str() : "",
               engine::build::id(), engine::build::known() ? "" : " (no table: using the newest)");
     for (const Foe& f : g_foes) {
@@ -1799,14 +1976,15 @@ void logState() {
                   g.hurtYouAt > 0 ? now - g.hurtYouAt : -1.0);
         const Handle pursuit = g.pursue;
         const float pursueD = pursuit.valid() && ent::exists(pursuit) ? engine::dist(ent::position(pursuit), ent::position(m)) : -1.f;
-        util::log("bg: %s %s pace %d flee %d dead %d member %d rel %08X relToMe %d dist %.1f hp %d veh %d combat %d target %s pursue %s %s/%s %.0f m station %s post %.1f %.1f %.1f postDist %.1f wp %d",
+        util::log("bg: %s %s pace %d flee %d dead %d member %d rel %08X relToMe %d dist %.1f hp %d veh %d combat %d target %s pursue %s %s/%s %.0f m station %s post %.1f %.1f %.1f postDist %.1f wp %d climb %d/%d",
                   g.name.c_str(), ref(g.ped).c_str(), g.followPace, pd::isFleeing(g.ped) ? 1 : 0, ent::isDead(g.ped) ? 1 : 0,
                   pd::inGroup(g.ped, group) ? 1 : 0, pd::side(g.ped), pd::relationTo(g.ped, m),
                   engine::dist(ent::position(g.ped), ent::position(m)), ent::health(g.ped), pd::vehicleUsing(g.ped).valid() ? 1 : 0,
                   g.target.valid() && pd::inCombatWith(g.ped, g.target) ? 1 : 0, g.target.valid() ? ref(g.target).c_str() : "-",
                   pursuit.valid() ? ref(pursuit).c_str() : "-", pursueKindName(g.pursueKind), pursuePhaseName(g.pursuePhase), pursueD,
                   stationName(g.station), g.post.x, g.post.y, g.post.z,
-                  g.station == Guard::Station::None ? -1.f : engine::dist(ent::position(g.ped), g.post), g.wp);
+                  g.station == Guard::Station::None ? -1.f : engine::dist(ent::position(g.ped), g.post), g.wp,
+                  g.climbTries, g.climbGivenUp ? 1 : 0);
     }
 }
 
@@ -1836,10 +2014,11 @@ int buildMenu() {
     std::vector<std::string> presets, weaponsL(setNames, setNames + pd::weaponSetCount()), health(kHealthNames, kHealthNames + 4);
     std::vector<std::string> spacing{i18n::tr("Tight"), i18n::tr("Normal"), i18n::tr("Loose"), i18n::tr("Wide")};
     std::vector<std::string> stationModes{i18n::tr("Off"), i18n::tr("Wait outside"), i18n::tr("Patrol")};
+    std::vector<std::string> climbModes{i18n::tr("Off"), i18n::tr("On")};
     for (const Preset& p : kPresets) presets.push_back(p.label);
     weaponsL.push_back("Unarmed");
 
-    ui::get(id).rebuild = [presets, weaponsL, health, spacing, stationModes](ui::Menu& m) {
+    ui::get(id).rebuild = [presets, weaponsL, health, spacing, stationModes, climbModes](ui::Menu& m) {
         m.list("Guard Type", &g_preset, presets, "Who you hire. Mixed outfits where the game has more than one. No police: in this game they turn on you when you're wanted.")
             .list("Weapons", &g_weapon, weaponsL, "The game's weapon loadout each new guard carries.")
             .list("Toughness", &g_health, health, "Health of every guard, applied to the ones you have too.", [] { applyHealth(); })
@@ -2019,6 +2198,33 @@ int buildMenu() {
                      i18n::tr("How far from its post a guard may engage a threat while you are inside."),
                      [] {
                          g_stationLeash = clampi(g_stationLeash, 10, 60);
+                         g_dirty = true;
+                         save();
+                     })
+            .list(i18n::tr("Climb & Vault (Experimental)"), &g_climb, climbModes,
+                  i18n::tr("Let guards climb and vault when they get stuck behind a wall or fence. The natives are unverified; every call is fault-guarded."),
+                  [] {
+                      g_climb = clampi(g_climb, 0, 1);
+                      applyClimbAll();
+                      g_dirty = true;
+                      save();
+                      util::log("bodyguards: climb %s", g_climb ? "on" : "off");
+                  })
+            .integer(i18n::tr("Drop From Ledges"), &g_drop, 0, 3, 1, "%d m",
+                     i18n::tr("How far a stuck guard may deliberately drop. 0 never drops."), [] {
+                         g_drop = clampi(g_drop, 0, 3);
+                         g_dirty = true;
+                         save();
+                     })
+            .toggle(i18n::tr("Avoid Water"), &g_avoidWater,
+                    i18n::tr("Refuse a climb or drop when the guard or its landing ground is in water."), [] {
+                        g_dirty = true;
+                        save();
+                    })
+            .integer(i18n::tr("Climb Give Up"), &g_climbGiveup, 2, 10, 1, "%d s",
+                     i18n::tr("How long a stuck guard keeps trying before it gives up and waits for the normal follow task."),
+                     [] {
+                         g_climbGiveup = clampi(g_climbGiveup, 2, 10);
                          g_dirty = true;
                          save();
                      })
