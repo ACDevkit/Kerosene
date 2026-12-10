@@ -29,10 +29,25 @@ enum Group { G_LOOT, G_COLLECTIBLE, G_WEAPON, G_ACTIVITY, G_OTHER, G_COUNT };
 const uint32_t kGroupColours[G_COUNT] = {0xffd040u, 0x40e0ffu, 0xff7406u, 0x80ff80u, 0xc0c0c0u};
 const char* const kGroupNames[G_COUNT] = {"Loot", "Collectible", "Weapon", "Activity", "Other"};
 const char* const kGroupKeys[G_COUNT] = {"loot", "collectible", "weapon", "activity", "other"};
+// The names of Visuals' kBlipStyles, in the same order. Only these are offered as game blip styles.
+const char* const kBlipStyleNames[] = {
+    "blip_style_friendly", "blip_style_cop_persistent", "blip_style_heat_vehicle", "blip_style_companion", "blip_style_dead",
+    "blip_style_investigation", "blip_style_temporary_vehicle", "blip_style_objective", "blip_style_mission", "blip_style_activity",
+    "blip_style_safehouse", "blip_style_store", "blip_style_personal_vehicle", "blip_style_waypoint"};
+constexpr int kBlipStyleCount = int(sizeof(kBlipStyleNames) / sizeof(kBlipStyleNames[0]));
+enum BlipStyle { BS_FRIENDLY = 0, BS_COP, BS_HEAT, BS_COMPANION, BS_DEAD, BS_INVESTIGATION, BS_TEMP_VEHICLE, BS_OBJECTIVE,
+                 BS_MISSION, BS_ACTIVITY, BS_SAFEHOUSE, BS_STORE, BS_PERSONAL_VEHICLE, BS_WAYPOINT };
+// Tested picks: pink and grey stand apart from the visible blue/teal groups. Loot and weapon remain unconfirmed on the pause map.
+const int kDefaultBlipStyle[G_COUNT] = {BS_OBJECTIVE, BS_COMPANION, BS_INVESTIGATION, BS_ACTIVITY, BS_FRIENDLY};
 const char* const kStyleNames[] = {"Dot", "Corners", "Frame", "Label only"};
 constexpr int kStyleCount = 4;
 constexpr double kScanEvery = 0.5;
 constexpr double kSliceMs = 0.30;
+constexpr float kBlipKeep = 1.1f;         // a blip is only removed for distance beyond Blip range + 10 %
+constexpr double kBlipRetarget = 2.0;    // the wanted set is recomputed at most this often while moving
+constexpr float kBlipMoved = 50.f;       // or once the player has moved this far from the last target
+constexpr double kBlipBudgetMs = 0.5;    // stop adding/removing when this much was spent in blip natives this tick
+constexpr int kExistsPerTick = 8;        // cap on exists checks in one tick during the spread-out 5 s sweep
 constexpr size_t kLabelChars = 48;
 constexpr float kTextSize = 0.0135f;
 
@@ -47,7 +62,11 @@ struct Settings {
     int alpha = 60;                                                // vis_map_alpha, 20..100 %
     bool radarDots = false;                                        // vis_map_radar: dots on Visuals' overlay radar
     bool blips = false;                                            // vis_map_blips: the game's minimap / pause map
-    int blipMax = 30;                                              // vis_map_blips_max, 10..60
+    int blipMax = 30;                                              // vis_map_blips_max, 10..200
+    bool screen = true;                                            // vis_map_screen: draw markers in the 3D view
+    int blipRange = 1000;                                          // vis_map_blips_range, 100..3000 m (blips only)
+    int blipStyle[G_COUNT] = {BS_OBJECTIVE, BS_COMPANION, BS_INVESTIGATION, BS_ACTIVITY, BS_FRIENDLY};  // vis_map_blip_style_*
+    bool bigBlips = false;                                         // vis_map_blips_big: experimental SET_BLIP_SCALE
 };
 Settings S;
 
@@ -161,7 +180,8 @@ void beginScan(const Vector3& at) {
     Scan& s = g_scan;
     s.i = 0;
     s.at = at;
-    s.r2 = float(S.range) * float(S.range);
+    const float reach = std::max(float(S.range), S.blips ? float(S.blipRange) * kBlipKeep : 0.f);
+    s.r2 = reach * reach;
     s.n = std::max(S.maxShown, S.blips ? S.blipMax : 0);  // the overlay draws the first Max shown; blips the first Max blips
     s.cands.clear();
     s.active = true;
@@ -259,12 +279,13 @@ void edgeMarker(const Shown& s, const Vector3& me, uint32_t c, float a, const st
 }
 
 void drawMarkers() {
-    if (!S.enabled || ui::hidden() || g_shown.empty()) return;
+    if (!S.enabled || !S.screen || ui::hidden() || g_shown.empty()) return;
     const Ped p = game::me();
     if (!p.valid()) return;
     const Vector3 me = game::coords(p);
     int drawn = 0;
     for (const Shown& s : g_shown) {
+        if (s.d > float(S.range)) break;   // the list is nearest first; the rest are outside Range
         if (drawn++ >= S.maxShown) break;  // the scan may hold more (Max blips); the overlay keeps its own cap
         float a = float(S.alpha) / 100.f;
         a = std::max(0.f, std::min(1.f, a));
@@ -285,21 +306,69 @@ void drawMarkers() {
 
 // ---- game minimap / pause-map blips -------------------------------------------------------------------
 // One game blip (a point blip made with BLIP_ADD_FOR_COORDS, the call Visuals' Minimap Blips already uses) per
-// selected marker, nearest Max blips first. At most kBlipsPerTick are added per tick; blips whose marker left the
-// set are removed; everything goes when the option, Map ESP or Clean Recording Mode turns off. The three natives run
-// behind SEH (engine::blips::*Guarded): a fault switches Map ESP blips off for the session.
-// Styles: only names already in Visuals' kBlipStyles list (seen drawing in game); the icon is the style's own. The
-// data has no per-marker sprite.
-constexpr int kBlipsPerTick = 3;
-struct MarkerBlip { size_t idx = 0; int blip = 0; };
+// selected marker. Adds and removals share a 0.5 ms budget per tick; exists checks are swept over 5 s and the wanted
+// set retargets at most every 2 s or after 50 m of movement. Everything goes when the option, Map ESP or Clean
+// Recording Mode turns off. The natives run behind SEH (engine::blips::*Guarded): a fault switches Map ESP blips off
+// for the session. Styles come from Visuals' kBlipStyles list and are chosen per group; the icon is the style's own.
+// The data has no per-marker sprite.
+constexpr int kMaxBlips = 200;
+struct MarkerBlip { size_t idx = 0; int blip = 0; int style = 0; };
 std::vector<MarkerBlip> g_blips;
-bool g_blipOff = false;    // a blip native faulted this session
-bool g_blipForce = false;  // sync on the next tick even without a new pass (after a clear, or adds still pending)
+bool g_blipCapHit = false;  // the game refused an add: no more than g_blipCapAt this session
+size_t g_blipCapAt = 0;
+bool g_blipOff = false;     // a blip native faulted this session
+bool g_blipForce = false;   // sync on the next tick even without a new pass (after a clear, or adds still pending)
 int g_blipAdds = 0, g_blipRemoves = 0;
 bool g_blipLeftoversDone = false;
 double g_blipFirst = 0;
 
+// QPC around each guarded call: per-window max and average for each kind, plus the exists-check count.
+struct OpStat {
+    double total = 0, max = 0;
+    int ops = 0;
+    void add(double ms) { total += ms; max = std::max(max, ms); ++ops; }
+    void reset() { total = max = 0; ops = 0; }
+};
+OpStat g_addStat, g_removeStat, g_existsStat;
+
+// Fixed storage for the wanted set: no per-frame allocation, and the cap is 200.
+size_t g_blipWantIdx[kMaxBlips];
+float g_blipWantD[kMaxBlips], g_blipWantX[kMaxBlips], g_blipWantY[kMaxBlips];
+int g_blipWantStyle[kMaxBlips];
+size_t g_blipWantN = 0;
+double g_blipLastTarget = 0;
+float g_blipTargetX = 0, g_blipTargetY = 0;
+uint64_t g_blipCfgSig = 0;
+
+// One full exists sweep spread over 5 s, at most 8 checks in one tick.
+size_t g_existsCursor = 0;
+double g_existsSweepStart = 0;
+
 std::wstring blipFile() { return util::dataDir() + L"mapesp_blips.txt"; }
+// Every guarded native goes through these so the 30 s timing line sees all of them, including leftovers.
+int timedAdd(engine::Vec3 at, uint32_t style) {
+    const double t = qpcMs();
+    const int h = engine::blips::addGuarded(at, style);
+    g_addStat.add(qpcMs() - t);
+    return h;
+}
+bool timedExists(int blip) {
+    const double t = qpcMs();
+    const bool ok = engine::blips::existsGuarded(blip);
+    g_existsStat.add(qpcMs() - t);
+    return ok;
+}
+void timedRemove(int& blip) {
+    const double t = qpcMs();
+    engine::blips::removeGuarded(blip);
+    g_removeStat.add(qpcMs() - t);
+}
+bool timedScale(int blip, float scale) {
+    const double t = qpcMs();
+    const bool ok = engine::blips::setScaleGuarded(blip, scale);
+    g_addStat.add(qpcMs() - t);  // the experimental size is part of the cost of an add
+    return ok;
+}
 void blipsWrite() {
     std::string t = util::fmt("%lu\n", (unsigned long)GetCurrentProcessId());
     for (const MarkerBlip& b : g_blips) t += util::fmt("%d\n", b.blip);
@@ -314,58 +383,171 @@ void blipsLeftovers() {
     int removed = 0;
     for (size_t i = 1; i < lines.size(); ++i) {
         int b = atoi(lines[i].c_str());
-        if (engine::blips::existsGuarded(b)) { engine::blips::removeGuarded(b); ++removed; }
+        if (timedExists(b)) { timedRemove(b); ++removed; }
     }
     if (removed) util::log("map: removed %d blips left by the copy before a reload", removed);
     util::writeFile(blipFile(), util::fmt("%lu\n", (unsigned long)GetCurrentProcessId()));
 }
 void blipsClear() {
-    if (g_blips.empty()) return;
-    for (MarkerBlip& b : g_blips) { engine::blips::removeGuarded(b.blip); ++g_blipRemoves; }
+    // Immediate: reset, off, clean mode and faults do not use the per-tick budget.
+    for (MarkerBlip& b : g_blips) { timedRemove(b.blip); ++g_blipRemoves; }
+    const bool had = !g_blips.empty();
     g_blips.clear();
-    blipsWrite();
+    g_blipWantN = 0;
+    g_existsCursor = 0;
+    g_existsSweepStart = 0;
+    if (had) blipsWrite();
     g_blipForce = true;
 }
-// Style per group (Visuals' kBlipStyles names): loot white store, collectible teal companion, weapon dark red
-// heat_vehicle, activity lavender, other light blue friendly.
-uint32_t blipStyle(int group) {
-    static const uint32_t styles[G_COUNT] = {util::joaat("blip_style_store"), util::joaat("blip_style_companion"),
-                                             util::joaat("blip_style_heat_vehicle"), util::joaat("blip_style_activity"),
-                                             util::joaat("blip_style_friendly")};
-    return styles[group >= 0 && group < G_COUNT ? group : G_OTHER];
+int styleIndex(const std::string& name) {
+    for (int i = 0; i < kBlipStyleCount; ++i)
+        if (name == kBlipStyleNames[i]) return i;
+    return -1;
 }
-void blipsSync(bool published, float z) {
-    if (!published && !g_blipForce) return;
-    g_blipForce = false;
-    const size_t want = std::min(g_shown.size(), size_t(S.blipMax));
-    bool changed = false;
-    auto wanted = [&](size_t idx) {
-        for (size_t i = 0; i < want; ++i)
-            if (g_shown[i].idx == idx) return true;
-        return false;
-    };
-    for (size_t i = 0; i < g_blips.size();) {
-        MarkerBlip& b = g_blips[i];
-        const bool gone = !wanted(b.idx);
-        if (gone || (published && !engine::blips::existsGuarded(b.blip))) {
-            if (gone) { engine::blips::removeGuarded(b.blip); ++g_blipRemoves; }
-            g_blips.erase(g_blips.begin() + i);
-            changed = true;
-        } else {
-            ++i;
+uint64_t blipCfgSig() {
+    uint64_t h = 1469598103934665603ull;
+    for (int g = 0; g < G_COUNT; ++g) {
+        for (char c : util::fmt("%d|", S.blipStyle[g])) { h ^= uint8_t(c); h *= 1099511628211ull; }
+    }
+    h ^= uint64_t(S.blipMax) * 0x9e3779b97f4a7c15ull;
+    h ^= uint64_t(uint32_t(S.blipRange)) * 0xbf58476d1ce4e5b9ull;
+    h ^= uint64_t(S.bigBlips ? 1 : 0) * 0x94d049bb133111ebull;
+    return h;
+}
+uint32_t blipStyle(int style) {
+    static const uint32_t styles[kBlipStyleCount] = {
+        util::joaat("blip_style_friendly"), util::joaat("blip_style_cop_persistent"),
+        util::joaat("blip_style_heat_vehicle"), util::joaat("blip_style_companion"), util::joaat("blip_style_dead"),
+        util::joaat("blip_style_investigation"), util::joaat("blip_style_temporary_vehicle"),
+        util::joaat("blip_style_objective"), util::joaat("blip_style_mission"), util::joaat("blip_style_activity"),
+        util::joaat("blip_style_safehouse"), util::joaat("blip_style_store"),
+        util::joaat("blip_style_personal_vehicle"), util::joaat("blip_style_waypoint")};
+    return styles[style >= 0 && style < kBlipStyleCount ? style : BS_FRIENDLY];
+}
+void buildWant(float px, float py, double now) {
+    const bool retarget = !g_blipWantN || g_blipCfgSig != blipCfgSig() || now - g_blipLastTarget >= kBlipRetarget ||
+                          std::hypot(px - g_blipTargetX, py - g_blipTargetY) > kBlipMoved;
+    if (!retarget) return;
+    g_blipLastTarget = now;
+    g_blipTargetX = px;
+    g_blipTargetY = py;
+    g_blipCfgSig = blipCfgSig();
+    g_blipWantN = 0;
+    // Keep what is already on the map: no churn when the player is near the same place or a setting did not change.
+    for (const MarkerBlip& b : g_blips) {
+        if (g_blipWantN >= size_t(S.blipMax)) break;
+        for (const Shown& s : g_shown) {
+            if (s.idx != b.idx) continue;
+            if (s.d <= float(S.blipRange) * kBlipKeep && S.blipStyle[s.group] == b.style) {
+                g_blipWantIdx[g_blipWantN] = s.idx;
+                g_blipWantD[g_blipWantN] = s.d;
+                g_blipWantX[g_blipWantN] = s.x;
+                g_blipWantY[g_blipWantN] = s.y;
+                g_blipWantStyle[g_blipWantN] = S.blipStyle[s.group];
+                ++g_blipWantN;
+            }
+            break;
         }
     }
-    int added = 0;
-    for (size_t i = 0; i < want && !engine::blips::guardOff(); ++i) {
-        const Shown& s = g_shown[i];
+    // Fill the rest with the nearest markers inside Blip range, in the order the time-sliced scan produced.
+    for (const Shown& s : g_shown) {
+        if (s.d > float(S.blipRange)) continue;
         bool have = false;
-        for (const MarkerBlip& b : g_blips) if (b.idx == s.idx) { have = true; break; }
+        for (size_t i = 0; i < g_blipWantN; ++i) if (g_blipWantIdx[i] == s.idx) { have = true; break; }
         if (have) continue;
-        if (added >= kBlipsPerTick) { g_blipForce = true; break; }  // more to add: carry on next tick
-        ++added;
-        const int h = engine::blips::addGuarded(engine::Vec3{s.x, s.y, z}, blipStyle(s.group));
-        if (h) { g_blips.push_back({s.idx, h}); ++g_blipAdds; changed = true; }
+        if (g_blipWantN < size_t(S.blipMax)) {
+            g_blipWantIdx[g_blipWantN] = s.idx;
+            g_blipWantD[g_blipWantN] = s.d;
+            g_blipWantX[g_blipWantN] = s.x;
+            g_blipWantY[g_blipWantN] = s.y;
+            g_blipWantStyle[g_blipWantN] = S.blipStyle[s.group];
+            ++g_blipWantN;
+            continue;
+        }
+        // At the cap a new marker only wins if it is >10 % or 50 m closer than the farthest blip.
+        size_t worst = 0;
+        for (size_t i = 1; i < g_blipWantN; ++i)
+            if (g_blipWantD[i] > g_blipWantD[worst]) worst = i;
+        const float worstD = g_blipWantD[worst];
+        if (!(s.d + std::min(worstD * 0.10f, 50.f) < worstD)) continue;
+        g_blipWantIdx[worst] = s.idx;
+        g_blipWantD[worst] = s.d;
+        g_blipWantX[worst] = s.x;
+        g_blipWantY[worst] = s.y;
+        g_blipWantStyle[worst] = S.blipStyle[s.group];
     }
+}
+void blipsSync(bool published, double now, float z, float px, float py) {
+    if (!published && !g_blipForce) return;
+    g_blipForce = false;
+    buildWant(px, py, now);
+
+    // Exists checks are spread over a 5 s sweep, at most 8 in one tick, inside the same time budget.
+    if (g_blips.empty()) { g_existsSweepStart = now; g_existsCursor = 0; }
+    else {
+        if (!g_existsSweepStart) g_existsSweepStart = now;
+        if (now - g_existsSweepStart >= 5.0) { g_existsSweepStart = now; g_existsCursor = 0; }
+        size_t end = std::min(g_blips.size(), g_existsCursor + size_t(kExistsPerTick));
+        int checks = 0;
+        for (; g_existsCursor < end && checks < kExistsPerTick && !engine::blips::guardOff(); ++g_existsCursor, ++checks) {
+            if (!timedExists(g_blips[g_existsCursor].blip)) {
+                g_blips.erase(g_blips.begin() + g_existsCursor);
+                --end;
+                if (g_existsCursor < end) --g_existsCursor;
+            }
+        }
+        if (g_existsCursor >= g_blips.size()) g_existsCursor = 0;
+    }
+
+    const size_t cap = std::min(size_t(S.blipMax), g_blipCapHit ? g_blipCapAt : size_t(S.blipMax));
+    double spent = 0;
+    int ops = 0;
+    bool changed = false;
+    auto canOp = [&] { return ops == 0 || spent < kBlipBudgetMs; };
+
+    // Remove blips that are no longer wanted, outside Blip range + 10 %, or changed style. At most the time budget.
+    for (size_t i = 0; i < g_blips.size() && canOp() && !engine::blips::guardOff();) {
+        MarkerBlip& b = g_blips[i];
+        bool keep = b.blip != 0;
+        for (size_t w = 0; w < g_blipWantN; ++w) {
+            if (g_blipWantIdx[w] != b.idx || g_blipWantStyle[w] != b.style) continue;
+            if (g_blipWantD[w] <= float(S.blipRange) * kBlipKeep) keep = true;
+            break;
+        }
+        if (keep) { ++i; continue; }
+        const double t = qpcMs();
+        timedRemove(b.blip);
+        spent += qpcMs() - t;
+        ++ops;
+        ++g_blipRemoves;
+        g_blips.erase(g_blips.begin() + i);
+        changed = true;
+    }
+    if (g_blips.size() > cap) g_blipForce = true;
+
+    // Add the nearest wanted markers with room left, still inside the budget and never past a cap hit.
+    for (size_t w = 0; w < g_blipWantN && g_blips.size() < cap && canOp() && !engine::blips::guardOff(); ++w) {
+        bool have = false;
+        for (const MarkerBlip& b : g_blips) if (b.idx == g_blipWantIdx[w] && b.style == g_blipWantStyle[w]) { have = true; break; }
+        if (have) continue;
+        const double t = qpcMs();
+        const int h = timedAdd(engine::Vec3{g_blipWantX[w], g_blipWantY[w], z}, blipStyle(g_blipWantStyle[w]));
+        spent += qpcMs() - t;
+        ++ops;
+        if (!h) {
+            // The game refused an add (its own blip cap): log once and do not retry above this count this session.
+            if (!g_blipCapHit) util::log("map: the game refused a blip; Map ESP stops at %zu blips this session", g_blips.size());
+            g_blipCapHit = true;
+            g_blipCapAt = g_blips.size();
+            break;
+        }
+        if (S.bigBlips) timedScale(h, 1.5f);
+        g_blips.push_back({g_blipWantIdx[w], h, g_blipWantStyle[w]});
+        ++g_blipAdds;
+        changed = true;
+    }
+    if (g_blipWantN > g_blips.size() || g_blips.size() > cap) g_blipForce = true;
+
     if (engine::blips::guardOff() && !g_blipOff) {
         g_blipOff = true;
         util::log("map: a blip native faulted; Map ESP blips are off for this session");
@@ -392,6 +574,11 @@ void save() {
     ini.seti("vis_map_radar", S.radarDots ? 1 : 0);
     ini.seti("vis_map_blips", S.blips ? 1 : 0);
     ini.seti("vis_map_blips_max", S.blipMax);
+    ini.seti("vis_map_screen", S.screen ? 1 : 0);
+    ini.seti("vis_map_blips_range", S.blipRange);
+    for (int i = 0; i < G_COUNT; ++i)
+        ini.set(std::string("vis_map_blip_style_") + kGroupKeys[i], kBlipStyleNames[S.blipStyle[i]]);
+    ini.seti("vis_map_blips_big", S.bigBlips ? 1 : 0);
     ini.save(util::dataDir() + L"settings.ini", "Kerosene settings");
 }
 
@@ -401,6 +588,8 @@ void buildRows(ui::Menu& m) {
     for (int i = 0; i < G_COUNT; ++i) groups.push_back(i18n::tr(kGroupNames[i]));
     std::vector<std::string> styles;
     for (int i = 0; i < kStyleCount; ++i) styles.push_back(i18n::tr(kStyleNames[i]));
+    std::vector<std::string> blipStyles;
+    for (int i = 0; i < kBlipStyleCount; ++i) blipStyles.push_back(i18n::tr(kBlipStyleNames[i]));
     if (g_missing)
         m.info(i18n::tr("Map markers"), i18n::tr("Copy mapmarkers.txt into mods\\Kerosene to use this page."),
                [] { return i18n::tr("file missing"); })
@@ -410,6 +599,8 @@ void buildRows(ui::Menu& m) {
                [] { return util::fmt(i18n::tr("%zu markers").c_str(), g_markers.size()); });
     m.toggle(i18n::tr("Map ESP"), &S.enabled,
              i18n::tr("Static world markers around you, from mods\\Kerosene\\mapmarkers.txt."), sv)
+        .toggle(i18n::tr("Show on screen"), &S.screen,
+                i18n::tr("Draw markers in the 3D view. Turn off to keep only radar dots / map blips."), sv)
         .toggle(groups[G_LOOT], &S.group[G_LOOT], i18n::tr("Show the loot markers (gold)."), sv)
         .toggle(groups[G_COLLECTIBLE], &S.group[G_COLLECTIBLE], i18n::tr("Show the collectible markers (cyan)."), sv)
         .toggle(groups[G_WEAPON], &S.group[G_WEAPON], i18n::tr("Show the weapon markers (orange)."), sv)
@@ -424,8 +615,22 @@ void buildRows(ui::Menu& m) {
         .toggle(i18n::tr("Game Map Blips"), &S.blips,
                 i18n::tr("The nearest markers as the game's own blips on the minimap and pause map. Group colours via blip styles."),
                 sv)
-        .integer(i18n::tr("Max blips"), &S.blipMax, 10, 60, 5, "%d",
+        .integer(i18n::tr("Max blips"), &S.blipMax, 10, 200, 10, "%d",
                  i18n::tr("Most game blips Map ESP makes at once (nearest markers first)."), sv)
+        .integer(i18n::tr("Blip range"), &S.blipRange, 100, 3000, 100, "%d m",
+                 i18n::tr("Only markers this close become game blips. Radar and on-screen markers keep their own range."), sv)
+        .list(i18n::tr("Loot blip style"), &S.blipStyle[G_LOOT], blipStyles,
+              i18n::tr("The game's own blip style for loot markers."), sv)
+        .list(i18n::tr("Collectible blip style"), &S.blipStyle[G_COLLECTIBLE], blipStyles,
+              i18n::tr("The game's own blip style for collectible markers."), sv)
+        .list(i18n::tr("Weapon blip style"), &S.blipStyle[G_WEAPON], blipStyles,
+              i18n::tr("The game's own blip style for weapon markers."), sv)
+        .list(i18n::tr("Activity blip style"), &S.blipStyle[G_ACTIVITY], blipStyles,
+              i18n::tr("The game's own blip style for activity markers."), sv)
+        .list(i18n::tr("Other blip style"), &S.blipStyle[G_OTHER], blipStyles,
+              i18n::tr("The game's own blip style for other markers."), sv)
+        .toggle(i18n::tr("Experimental: bigger blips"), &S.bigBlips,
+                i18n::tr("Scale each new blip up. Not yet tested in game; a fault disables only the scale."), sv)
         .list(i18n::tr("Marker style"), &S.style, styles,
               i18n::tr("Dot, corner ticks, a full frame, or just the label."), sv)
         .integer(i18n::tr("Marker opacity"), &S.alpha, 20, 100, 10, "%d %%",
@@ -448,7 +653,14 @@ void load() {
         S.alpha = std::max(20, std::min(100, ini.geti("vis_map_alpha", 60)));
         S.radarDots = ini.geti("vis_map_radar", 0) != 0;
         S.blips = ini.geti("vis_map_blips", 0) != 0;
-        S.blipMax = std::max(10, std::min(60, ini.geti("vis_map_blips_max", 30)));
+        S.blipMax = std::max(10, std::min(200, ini.geti("vis_map_blips_max", 30)));
+        S.screen = ini.geti("vis_map_screen", 1) != 0;
+        S.blipRange = std::max(100, std::min(3000, ini.geti("vis_map_blips_range", 1000)));
+        for (int i = 0; i < G_COUNT; ++i) {
+            const std::string name = ini.get(std::string("vis_map_blip_style_") + kGroupKeys[i], kBlipStyleNames[kDefaultBlipStyle[i]]);
+            S.blipStyle[i] = std::max(0, styleIndex(name));
+        }
+        S.bigBlips = ini.geti("vis_map_blips_big", 0) != 0;
     }
     loadData();  // the data file itself: once, when Kerosene starts
 }
@@ -458,7 +670,7 @@ bool radarOn() { return S.enabled && S.radarDots && !g_shown.empty(); }
 void forRadar(const std::function<void(float, float, uint32_t)>& fn) {
     int n = 0;
     for (const Shown& s : g_shown) {
-        if (n++ >= S.maxShown) break;  // the same markers the overlay draws
+        if (s.d > float(S.range) || n++ >= S.maxShown) break;  // the same markers the overlay draws
         fn(s.x, s.y, kGroupColours[s.group]);
     }
 }
@@ -481,14 +693,15 @@ void tick(double now) {
     }
     if (!me.valid()) { blipsClear(); return; }
     const double t0 = qpcMs();
-    if (!g_scan.active && now >= g_nextScan) beginScan(game::coords(me));
+    const Vector3 pos = game::coords(me);
+    if (!g_scan.active && now >= g_nextScan) beginScan(pos);
     const bool published = g_scan.active && stepScan(now);
     // Blips follow the same rules as Visuals' minimap blips: gone when off, in Clean Recording Mode (unless it is
     // set to show there), and once a native has faulted.
     if (!S.blips || g_blipOff || !engine::blips::available() || (ui::hidden() && !visuals::showInClean()))
         blipsClear();
     else
-        blipsSync(published, game::coords(me).z);
+        blipsSync(published, now, pos.z, pos.x, pos.y);
     const double ms = qpcMs() - t0;
     g_tickTotal += ms;
     ++g_tickCount;
@@ -496,14 +709,23 @@ void tick(double now) {
     if (!g_statSince) g_statSince = now;
     const double window = g_earlyLogged ? 30.0 : 5.0;
     if (now - g_statSince >= window) {
-        util::log("map: tick %.1f ms total, %.3f ms avg, %.3f ms max; scan %.1f ms; %d passes, %d shown, %zu markers; blips %zu (+%d -%d)",
+        const std::string capTxt = g_blipCapHit ? util::fmt(" (cap hit at %zu)", g_blipCapAt) : std::string();
+        util::log("map: tick %.1f ms total, %.3f ms avg, %.3f ms max; scan %.1f ms; %d passes, %d shown, %zu markers; "
+                  "blips %zu/%d%s (+%d -%d); add max %.3f ms avg %.3f, remove max %.3f ms avg %.3f, "
+                  "exists max %.3f ms avg %.3f (%d checks)",
                   g_tickTotal, g_tickCount ? g_tickTotal / g_tickCount : 0.0, g_tickMax, g_scanMs, g_passes,
-                  int(g_shown.size()), g_markers.size(), g_blips.size(), g_blipAdds, g_blipRemoves);
+                  int(g_shown.size()), g_markers.size(), g_blips.size(), S.blipMax, capTxt.c_str(), g_blipAdds,
+                  g_blipRemoves, g_addStat.max, g_addStat.ops ? g_addStat.total / g_addStat.ops : 0.0,
+                  g_removeStat.max, g_removeStat.ops ? g_removeStat.total / g_removeStat.ops : 0.0,
+                  g_existsStat.max, g_existsStat.ops ? g_existsStat.total / g_existsStat.ops : 0.0, g_existsStat.ops);
         g_lastMax = g_tickMax;
         g_statSince = now;
         g_tickTotal = g_tickMax = g_scanMs = 0;
         g_tickCount = g_passes = 0;
         g_blipAdds = g_blipRemoves = 0;
+        g_addStat.reset();
+        g_removeStat.reset();
+        g_existsStat.reset();
         g_earlyLogged = 1;
     }
 }

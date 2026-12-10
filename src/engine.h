@@ -171,6 +171,7 @@ bool guardOff();
 int addGuarded(Vec3 at, uint32_t style);            // 0: refused, or off
 bool existsGuarded(int blip);                       // false when off
 void removeGuarded(int& blip);                      // sets it to 0, also when remove is off
+bool setScaleGuarded(int blip, float scale);        // optional; a fault disables only the scale, never all blips
 }  // namespace blips
 
 // ---- models (worker) -------------------------------------------------------------------------
