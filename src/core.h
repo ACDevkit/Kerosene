@@ -168,8 +168,8 @@ struct Item {
     int target = -1;
     Badge badge = Badge::None;
     std::function<std::string()> value;  // optional right-hand text (Action/Info/Link)
-    std::function<void()> onRight;       // optional second action, on one press of Right (woxa99, #20): Saved NPCs
-    std::string rightHint;               // what it does, for the footer ("Save Here")
+    std::function<void()> onLeft, onRight;  // optional actions on a single Left or Right press
+    std::string leftHint, rightHint;        // labels for the controls in the footer
     bool wrap = true;                    // List: past the last option back to the first (noWrap(): stops at the ends)
     std::function<void()> enter;         // List: on select (Enter / A), as opposed to fn after each change (Gamen0ut, #55)
     bool adjustable() const { return type == Type::Toggle || type == Type::Int || type == Type::Float || type == Type::List; }
@@ -196,7 +196,8 @@ struct Menu {
     Menu& exp();                       // marks the last item experimental (EXP badge)
     Menu& na();                        // marks the last item unavailable (N/A badge, does nothing)
     Menu& val(std::function<std::string()> v);  // right-hand text for the last item
-    Menu& right(std::function<void()> fn, std::string hint = "Action");  // a second action for the last item, on Right
+    Menu& left(std::function<void()> fn, std::string hint = "Action");
+    Menu& right(std::function<void()> fn, std::string hint = "Action");
     Menu& noWrap();                              // the last item (a list) stops at its first and last option
     Menu& onEnter(std::function<void()> fn);     // the last item (a list): run fn on select, not on each change
 };
@@ -316,3 +317,4 @@ void draw();
 void reset();      // Turn Everything Off / Unload: every visual off, Hide From Capture off
 void dumpMinimap();  // lab mmdump: what Game Minimap Blips sees (every police ped, and the counts) to ViceHook.log
 }  // namespace visuals
+

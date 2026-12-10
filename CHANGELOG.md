@@ -22,6 +22,10 @@ and [Kyuhl](https://github.com/Kyuhl) ([#48](https://github.com/ACDevkit/Kerosen
 freeze, then a crash, under Nerr when a Bluetooth controller disconnected.
 
 Added
+- **Save uncatalogued clothing.** From a character or NPC's **Wardrobe > Wearing Now**, press **Right** on an unlisted piece and give it a name. Individually loadable pieces are added to `Kerosene\saved_pieces.ini` and appear under Saved Pieces.
+- **Manage Saved Pieces.** Press **Right** to rename a saved piece, or press **Left** twice to delete it from the catalog.
+- **Use saved pieces on Jason and Lucia**, and open the full **Body Shape** editor for humanoid NPCs. NPC body settings persist per model, and the menu shows the NPC's name.
+- **Body Shape > Presets** has ten save slots each for Jason, Lucia, and every NPC model. Press **Right** to save or overwrite a slot, then select a filled slot to load it.
 - **Nerr support.** The larp zip works on Nerr (Nerr-Windows-x64, 4.0 r5): Nerr keeps larp's layout in its `runtime`
   folder. `install.bat` finds Nerr by itself (searching, the running game, or the Nerr folder dragged onto it, also
   its `runtime` or `runtime\bin` folder) and installs into `runtime`; Kerosene copied by hand into Nerr's own folder,
@@ -1266,3 +1270,4 @@ Added
 ## 0.1.0 (2026-12-02)
 
 CustomMenu: UI framework only (themed menu, submenus, scrolling, four control types, placeholder sections).
+
