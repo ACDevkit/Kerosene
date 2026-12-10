@@ -141,6 +141,9 @@ struct State {
     bool god = false, invisible = false, freeze = false, policeIgnore = false, everyoneIgnore = false;
     bool neverWanted = false, noRagdoll = false, stamina = false, focus = false;  // focus: Unlimited Focus (0.10.1)
     float runSpeed = 1.0f;
+    bool superJump = false;  // Super Jump (Unreleased)
+    bool jumpForward = false;  // Super Jump at 45 degrees, the way you're heading
+    float jumpHeight = 5.0f;  // metres a super jump reaches
     int wanted = 0;
 };
 void runBoost(const Ped& p, float mult, float dt);  // Run Speed, every frame (dt: seconds since the last call)

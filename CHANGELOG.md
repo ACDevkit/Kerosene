@@ -5,6 +5,19 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Super Jump: jump up to 50 m, keep your run, and land on your feet.**
+
+### Added
+
+- **Super Jump, with a height from 2 to 50 m (Player).** A normal jump goes up to the height you set. You keep the speed
+  you ran with through the whole flight, you can't be hurt or knocked down from the take-off until a second after
+  landing, and a landing from any height is on your feet. A wall in the way stops the push along the ground. Up to about
+  20 m you get close to the height set; higher, the game cuts the climb near the top (50 m reaches about 38 m).
+- **Jump Forward (45°).** Super jumps leave at 45 degrees, the way you're running (or facing when standing): as fast
+  forward as up, for long flights across the map.
+
 ## 0.10.1-alpha (2026-12-09)
 
 **Nerr and Vodka, play as or copy any NPC, Saved NPCs, Infinite Fuel and Focus, Criminal Profile, Relationship, six

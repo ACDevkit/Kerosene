@@ -455,10 +455,170 @@ void recoverStuckFall(const Ped& p, double now) {
 
 State& state() { return S; }
 
+// Super Jump (Player). No super-jump native in this build (only IS_PED_JUMPING, TASK_JUMP), so the jump is the game's own
+// and Kerosene shapes it (all of it found in game on 1.0.2.1 under larp, 2026-12-10, from per-frame logs):
+//   - take-off: once the jump has left the ground, the upward speed is set to what reaches the height asked (v = sqrt(2 g h))
+//     for the first 0.12 s in the air; Jump Forward sets as much speed forward, the way you're running or facing (45 degrees);
+//   - the flight: a moment in, the game ignores SET_ENTITY_VELOCITY, pulls a jumping ped down about 3x normal gravity (a
+//     "15 m" jump topped out at 6 m), cuts the climb when it switches to falling (about 1 s in) and brakes the run. A push
+//     (APPLY_FORCE_TO_ENTITY, world directions) still works, so each frame Kerosene pushes what's missing from the flight it
+//     wants: normal gravity up and down, and the take-off speed along the ground. Measured: a push of 1 adds about 0.2 m/s
+//     in a frame; gains of 2 / 4 (cap 25) swung the speed between +24 and -26 m/s, 0.3 / 0.5 (cap 4) was steady but too
+//     weak, 0.8 / 2 (4 along the ground), cap 20 holds the run (26-28 of 31 m/s at 45 degrees) and gets near the height
+//     (20 m: about 17; 50 m: about 38, the cut at the top costs the rest). The game's reading flips by about 3 m/s every
+//     other frame, so two frames are averaged;
+//   - a wall: six frames in a row covering under a third of the distance asked, and the push along the ground stops (a
+//     high enough jump lets the game climb it instead);
+//   - the landing: falling faster than 15 m/s, the last few metres are slowed to 12 m/s, and on touchdown from 3.5 m or
+//     more the game's high-fall tasks are cleared at once (it ragdolled from 19 m up even with ragdoll blocked), the way No
+//     Ragdoll's high-fall recovery does it (lemonteaau, #16).
+// From the take-off until a second after landing you can't be hurt and don't ragdoll; what God Mode / No Ragdoll keep on
+// their own is left as they want it.
+namespace {
+constexpr float kGravity = 9.81f;
+constexpr float kLiftTime = 0.12f;
+constexpr float kSafeFall = 15.f, kLandSpeed = 12.f;  // m/s
+// The in-air push: per m/s missing (P), per m/s x s (I), its cap (see above).
+constexpr float kPushP = 0.8f, kPushI = 2.0f, kPushMax = 20.f;
+constexpr float kPushIGround = 4.0f;  // along the ground (2.0 kept the run at 75%)
+struct Jump {
+    Ped ped;
+    bool active = false, lifted = false;
+    float inAir = 0.f, landed = 0.f;
+    float hx = 0.f, hy = 0.f;  // the speed along the ground to keep in the flight
+    bool carry = false;
+    int blocked = 0;           // frames in a row that covered much less than asked
+    Vector3 last{};            // where the last frame was
+    float topZ = 0.f;          // the highest point of the jump
+    float up = 0.f, flight = 0.f;  // the take-off's upward speed, and the time since (the flight is computed from them)
+    float ix = 0.f, iy = 0.f, iz = 0.f;  // the push's integral terms
+    Vector3 prevV{};                     // last frame's reading (two are averaged)
+    bool havePrev = false;
+    float dx = 0.f, dy = 0.f;  // Jump Forward: the way you're heading at the take-off (unit)
+};
+Jump g_jump;
+
+void jumpProtect(const Ped& p, bool on) {
+    if (on) {
+        ENTITY::SET_ENTITY_INVINCIBLE(p, TRUE);
+        ENTITY::SET_ENTITY_CAN_BE_DAMAGED(p, FALSE);
+        holdUp(p);
+        return;
+    }
+    if (!S.god) { ENTITY::SET_ENTITY_INVINCIBLE(p, FALSE); ENTITY::SET_ENTITY_CAN_BE_DAMAGED(p, TRUE); }
+    if (!S.noRagdoll) letGo(p);
+}
+
+void jumpEnd() {
+    if (g_jump.active && g_jump.ped.valid() && game::exists(g_jump.ped)) jumpProtect(g_jump.ped, false);
+    g_jump.active = g_jump.lifted = false;
+}
+
+void superJump(const Ped& p, float height, float dt) {
+    Jump& j = g_jump;
+    if (p != j.ped) { jumpEnd(); j = Jump{}; j.ped = p; }
+    dt = std::max(0.f, std::min(0.1f, dt));
+    const bool air = ENTITY::IS_ENTITY_IN_AIR(p) || PED::IS_PED_FALLING(p);
+    if (!j.active) {
+        if (!PED::IS_PED_JUMPING(p) || !PED::IS_PED_ON_FOOT(p) || PED::IS_PED_SWIMMING(p) || PED::IS_PED_CLIMBING(p) ||
+            PED::IS_PED_RAGDOLL(p) || noclip::active() || S.freeze)
+            return;
+        j.active = true;
+        j.lifted = false;
+        j.inAir = j.landed = 0.f;
+        j.hx = j.hy = 0.f;
+        j.carry = false;
+        j.blocked = 0;
+        {  // the way you're heading: where you're moving, or where you face when standing
+            const Vector3 v0 = vh::invoke<Vector3>(0x95BE623A0D24F67Eull, p, FALSE);
+            const float h0 = std::hypot(v0.x, v0.y);
+            const Vector3 fw = ENTITY::GET_ENTITY_FORWARD_VECTOR(p);
+            const float hf = std::max(0.001f, std::hypot(fw.x, fw.y));
+            j.dx = h0 > 1.f ? v0.x / h0 : fw.x / hf;
+            j.dy = h0 > 1.f ? v0.y / h0 : fw.y / hf;
+        }
+        j.last = game::coords(p);
+        j.topZ = j.last.z;
+        jumpProtect(p, true);
+    }
+    holdUp(p);  // every frame of the jump: the landing mustn't knock you down
+    if (!j.lifted) {
+        if (!air) {
+            if (!PED::IS_PED_JUMPING(p)) jumpEnd();  // the jump never left the ground (blocked, cancelled)
+            return;
+        }
+        j.inAir += dt;
+        const Vector3 v = vh::invoke<Vector3>(0x95BE623A0D24F67Eull, p, FALSE);  // GET_ENTITY_SPEED_VECTOR, world space
+        const float up = std::sqrt(2.f * kGravity * std::max(1.f, height));
+        if (S.jumpForward) {  // 45 degrees: as fast forward as up, the way you were heading
+            j.hx = j.dx * up;
+            j.hy = j.dy * up;
+            ENTITY::SET_ENTITY_VELOCITY(p, game::vec(j.hx, j.hy, std::max(v.z, up)));
+        } else {
+            if (v.z < up) ENTITY::SET_ENTITY_VELOCITY(p, game::vec(v.x, v.y, up));
+            if (std::hypot(v.x, v.y) > std::hypot(j.hx, j.hy)) j.hx = v.x, j.hy = v.y;  // the take-off's speed along the ground
+        }
+        if (j.inAir >= kLiftTime) {
+            j.lifted = true;
+            j.carry = std::hypot(j.hx, j.hy) > 0.5f;
+            j.up = up;
+            j.flight = 0.f;
+            j.ix = j.iy = j.iz = 0.f;
+            j.havePrev = false;
+        }
+        return;
+    }
+    const Vector3 at = game::coords(p);
+    if (air) {
+        j.landed = 0.f;
+        j.topZ = std::max(j.topZ, at.z);
+        Vector3 v = vh::invoke<Vector3>(0x95BE623A0D24F67Eull, p, FALSE);
+        j.flight += dt;
+        if (j.carry) {
+            const float want = std::hypot(j.hx, j.hy) * dt, moved = std::hypot(at.x - j.last.x, at.y - j.last.y);
+            j.blocked = (want > 0.02f && moved < want / 3.f) ? j.blocked + 1 : 0;
+            if (j.blocked >= 6) j.carry = false;  // against a wall: let it be
+        }
+        // The push: what's missing from the flight Kerosene wants, in world directions; the integral terms carry the steady
+        // part (the game's extra gravity and braking), all capped. Up and down always, along the ground while moving freely.
+        Vector3 m = v;
+        if (j.havePrev) { m.x = 0.5f * (v.x + j.prevV.x); m.y = 0.5f * (v.y + j.prevV.y); m.z = 0.5f * (v.z + j.prevV.z); }
+        j.prevV = v;
+        j.havePrev = true;
+        const float ex = j.carry ? j.hx - m.x : 0.f, ey = j.carry ? j.hy - m.y : 0.f;
+        const float ez = v.z < -kSafeFall ? 0.f : (j.up - kGravity * j.flight) - m.z;
+        auto clampPush = [](float x) { return std::max(-kPushMax, std::min(kPushMax, x)); };
+        j.ix = j.carry ? clampPush(j.ix + ex * dt) : 0.f;
+        j.iy = j.carry ? clampPush(j.iy + ey * dt) : 0.f;
+        j.iz = clampPush(j.iz + ez * dt);
+        const float fx = clampPush(kPushP * ex + kPushIGround * j.ix), fy = clampPush(kPushP * ey + kPushIGround * j.iy);
+        const float fz = clampPush(kPushP * ez + kPushI * j.iz);
+        ENTITY::APPLY_FORCE_TO_ENTITY(p, 1, game::vec(fx, fy, fz), game::vec(0, 0, 0), 0, FALSE, TRUE, TRUE, FALSE, TRUE);
+        bool set = false;
+        if (v.z < -kSafeFall) {
+            float gz = 0.f;
+            if (game::groundZ(at, &gz) && at.z - gz < std::max(4.f, -v.z * 0.25f) && at.z > gz - 1.f) { v.z = -kLandSpeed; set = true; }
+        }
+        if (set) ENTITY::SET_ENTITY_VELOCITY(p, game::vec(v.x, v.y, v.z));
+        j.last = at;
+        return;
+    }
+    j.last = at;
+    if (j.landed == 0.f && j.topZ - at.z >= 3.5f) {  // touchdown from high up: no high-fall flailing, no ragdoll
+        TASK::CLEAR_PED_TASKS_IMMEDIATELY(p, FALSE, FALSE);
+        ENTITY::SET_ENTITY_VELOCITY(p, game::vec(0.f, 0.f, 0.f));
+        j.topZ = at.z;
+    }
+    j.landed += dt;
+    if (j.landed >= 1.0f) jumpEnd();  // a second on the ground: the landing is over
+}
+}  // namespace
+
 void applyOffs(const State& b) {
     Ped p = game::me();
     if (!p.valid()) return;
     if (b.god && !S.god) { ENTITY::SET_ENTITY_INVINCIBLE(p, FALSE); ENTITY::SET_ENTITY_CAN_BE_DAMAGED(p, TRUE); }
+    if (b.superJump && !S.superJump) jumpEnd();
     if (b.invisible && !S.invisible) ENTITY::SET_ENTITY_VISIBLE(p, TRUE);
     if (b.freeze && !S.freeze) ENTITY::FREEZE_ENTITY_POSITION(p, FALSE);
     if (b.policeIgnore && !S.policeIgnore) PLAYER::SET_POLICE_IGNORE_PLAYER(p, FALSE);
@@ -570,6 +730,13 @@ int buildMenu() {
         .toggle("No Ragdoll", &S.noRagdoll, "You don't fall over when hit, explosions included.", changed(&State::noRagdoll))
         .real("Run Speed", &S.runSpeed, 1.0f, 5.0f, 0.25f, "%.2fx", "How fast you walk, run and sprint on foot, up to 5x (2x is a fast sprint, 5x keeps up with traffic). You're pushed along the way you're moving while you're on the ground; a jump keeps your speed but never adds to it.",
               [] { if (std::fabs(S.runSpeed - 1.f) <= 0.001f) PED::SET_PED_MOVE_RATE_OVERRIDE(game::me(), 1.0f); })
+        .toggle("Super Jump", &S.superJump, "Your jumps go up to the height below. You can't be hurt or knocked down from the "
+                "take-off until a second after landing.", changed(&State::superJump))
+        .real("Jump Height", &S.jumpHeight, 2.0f, 50.0f, 1.0f, "%.0f m", "How high a super jump goes, in metres (a normal jump is "
+              "under 1 m; 10 m clears a house). Up to about 20 m you get close to it; higher, the game cuts the climb near the "
+              "top (50 m reaches about 38 m).")
+        .toggle("Jump Forward (45°)", &S.jumpForward, "Super jumps leave at 45 degrees, the way you're running (or facing): "
+                "as fast forward as up. You land about four times the jump height away (15 m: about 60 m).")
         .toggle("Invisible", &S.invisible, "Hides your character.", changed(&State::invisible))
         .toggle("Police Ignore You", &S.policeIgnore, "Police won't react to you.", changed(&State::policeIgnore))
         .toggle("Everyone Ignores You", &S.everyoneIgnore, "No ped reacts to you.", changed(&State::everyoneIgnore))
@@ -672,6 +839,11 @@ void tick(double now) {
     const float dt = g_lastTick > 0 ? float(now - g_lastTick) : 0.f;
     g_lastTick = now;
     if (std::fabs(S.runSpeed - 1.f) > 0.001f) runBoost(p, S.runSpeed, dt);
+    S.jumpHeight = std::max(2.0f, std::min(50.0f, S.jumpHeight));
+    if (S.superJump || g_jump.active) {
+        if (S.superJump) superJump(p, S.jumpHeight, dt);
+        else jumpEnd();
+    }
     if (S.neverWanted) {
         PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
         PLAYER::_SET_DISABLE_PLAYER_WANTED_LEVEL(p, TRUE);
