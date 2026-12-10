@@ -51,7 +51,9 @@ marked **N/A**, and say what to use instead.
   taken off on screen (the game keeps them): the menu says so; put another on instead. Take Off Everything (0.9.2, EXP)
   works on the live character instead, through the game's MetaPed code (build 1.0.2.1 only): everything but the body comes off, and a
   model with no body under its clothes only loses its accessories. Nothing puts a borrowed model's clothes back yet
-  (pick it again in Peds); Put Clothes Back dresses Jason or Lucia in their wardrobe outfit in place. Take Off
+  (pick it again in Peds); Put Clothes Back dresses Jason or Lucia in place in exactly what they wore at Take Off Everything
+  (kept per character in `outfits.ini` until put back; a piece with no key the game keeps and not in the catalog can't
+  go back), else in their wardrobe outfit. Take Off
   Everything is one pass: a safe house, an interior or a respawn dresses the character again. Stay Undressed (0.9.2,
   EXP) checks twice a second and takes the clothes off again; it is session only and switches itself off when you dress.
 - Cash is EXP and for game build 1.0.2.1 only: Player > Add Cash / Set Cash change the wallet through the game's own

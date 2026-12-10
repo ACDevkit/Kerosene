@@ -5,6 +5,30 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Wearing Now switches pieces back on, and Put Clothes Back puts back exactly what was worn.**
+
+Added
+- **Wardrobe > Wearing Now is an on/off list** (Jason and Lucia). Each piece the character has on is listed **On**; a
+  piece you switch off there stays listed **Off**, on the same row. Select a piece to switch it: On comes off, Off puts
+  that same piece back on in place. The rows keep one order (category, then name), so nothing moves when you switch one.
+  The Off pieces are kept per character in `outfits.ini` (`jason_wearing_off`, `lucia_wearing_off`) until they're back
+  on or the character is dressed again (Put Clothes Back, an outfit, the story outfit); a piece taken off in Clothing
+  isn't listed, and one the loaded save doesn't own isn't shown.
+- **One Take Off Everything / Put Clothes Back row** (Jason and Lucia): it reads Take Off Everything while they're
+  dressed and Put Clothes Back while what they wore at Take Off Everything is kept. Meanwhile Wearing Now lists those
+  pieces, Off (or On once back), and selecting one puts just that piece back on; when all are back on, the row reads
+  Take Off Everything again.
+
+Fixed
+- **Put Clothes Back dressed Jason or Lucia in their wardrobe outfit, not what they wore.** The wardrobe's worn flags
+  don't always match the live look, so after Take Off Everything they came
+  back in other clothes. Take Off Everything now keeps what was worn per character in `outfits.ini`
+  (`jason_undressed`, `lucia_undressed`, kept through a game restart) and Put Clothes Back puts exactly that back, in
+  one press, pieces with no key of their own included. With nothing kept, it dresses them in their wardrobe outfit as
+  before.
+
 ## 0.10.1-alpha (2026-12-09)
 
 **Nerr and Vodka, play as or copy any NPC, Saved NPCs, Infinite Fuel and Focus, Criminal Profile, Relationship, six
