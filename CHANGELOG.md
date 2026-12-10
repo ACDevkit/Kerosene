@@ -26,6 +26,7 @@ Fixed
 - **Bodyguard weapon loadouts:** the last Weapons entry is an explicit Unarmed choice, issued loadouts are verified with `HAS_PED_GOT_WEAPON`, and a guard that loses its set is re-armed (`bg arm`, `bg rearm`).
 - **Pursuit churn after repeat failures:** a target now cools down 30 s for the guard, 90 s squad-wide after a second failure and 300 s after a third, and the skip log says how long, how many failures and whose cooldown it is. Failures within one 15 s burst count as one episode, stale cooldowns decay, gang targets cap at 90 s, guards try the next candidate instead of idling, a fresh squad clears the memo, and duplicate start lines are suppressed. The Weapons entry "Unarmed" is now **Own Weapons**, which issues no loadout.
 - **Guards that spawn without a gun:** Own Weapons now gives the default set when a guard has nothing, partial loadouts fill their missing guns via item gives, the queued fallback keeps the resolved set, and pursuit waits until a guard has a weapon instead of chasing to a `no combat` end.
+- **Melee loadout:** a new Melee Weapons entry issues machetes, bats, knives, crowbars or knuckles as item gives, treats melee as armed for pursuit, and closes to 2.5 m before engaging with a 0.8 m chase stop.
 
 Known limits
 - **Pursuit can end `no combat`:** on game 1.0.2.1 `IS_PED_IN_COMBAT` often reads 0 for a guard that is actually shooting, so a 6 s no-combat give-up can fire during a real fight. See `docs/KNOWN-LIMITS.md`.

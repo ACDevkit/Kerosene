@@ -36,7 +36,8 @@ namespace cb = engine::combat;
 
 constexpr int kMax = 7;  // one per formation slot; the game's group took 12 in a test, so this is our limit
 constexpr int kDefaultWeaponSet = 1;
-constexpr int kWeaponNone = -1;  // own weapons: no loadout issued; never a set index
+constexpr int kWeaponNone = -1;   // own weapons: no loadout issued; never a set index
+constexpr int kWeaponMelee = 100; // item-only melee loadout; never an index into the four game sets
 constexpr float kCatchUp = 30.f, kThreatRadius = 70.f;
 constexpr float kLineClear = 0.9f, kStep = 2.2f;  // you within 0.9 m of a guard's shot: it steps 2.2 m aside
 constexpr int kTurnsToBanish = 3;                  // turned on you this often in 30 s: sent away
@@ -455,8 +456,25 @@ constexpr SetWeapon kSetWeapons[4][3] = {
     {{0xB6617F6Eu, "Automatic Pistol", 38}, {0x5C8D3FBBu, "Combat SMG", 68}, {0x88996B66u, "Compact Assault Rifle", 71}},
 };
 
+// Melee has no game collection. These are item-only gives from weapons_default.inc; the alt hash is only
+// tried when the primary is not held after the item give. Hashes and names are not yet verified in game.
+struct MeleeWeapon {
+    uint32_t hash;
+    uint32_t alt;
+    const char* name;
+};
+constexpr MeleeWeapon kMeleeWeapons[] = {
+    {0xED6E6008u, 0, "Machete"},
+    {0x185AE7B8u, 0x29E48687u, "Baseball Bat"},
+    {0x4969611Cu, 0, "Combat Knife"},
+    {0xD39BACD9u, 0, "Crowbar"},
+    {0xE9578D10u, 0, "Brass Knuckles"},
+};
+constexpr int kMeleeCount = int(sizeof(kMeleeWeapons) / sizeof(kMeleeWeapons[0]));
+
 int weaponSet() {
     const int sets = pd::weaponSetCount();
+    if (g_weapon == kWeaponMelee) return kWeaponMelee;
     if (g_weapon == kWeaponNone || sets <= 0) return kWeaponNone;
     return (g_weapon >= 0 && g_weapon < sets) ? g_weapon : std::min(kDefaultWeaponSet, sets - 1);
 }
@@ -487,18 +505,89 @@ int gunsHeld(const Handle& p, int set, uint32_t* first) {
     return n;
 }
 
-// A ped holding any gun from our tables is armed for a fight even when the current-weapon read is 0.
+// Count distinct melee weapons the ped actually has, preferring the primary hash but accepting the alt.
+int meleeHeld(const Handle& p, uint32_t* first) {
+    int n = 0;
+    *first = 0;
+    for (const MeleeWeapon& w : kMeleeWeapons) {
+        uint32_t have = 0;
+        if (pd::hasWeapon(p, w.hash)) have = w.hash;
+        else if (w.alt && pd::hasWeapon(p, w.alt)) have = w.alt;
+        if (!have) continue;
+        ++n;
+        if (!*first) *first = have;
+    }
+    return n;
+}
+
+bool isMeleeHash(uint32_t h) {
+    if (!h) return false;
+    for (const MeleeWeapon& w : kMeleeWeapons)
+        if (h == w.hash || (w.alt && h == w.alt)) return true;
+    return false;
+}
+
+// A ped holding melee is armed for pursuit even though it has no gun.
 bool hasWeaponForFight(const Handle& p) {
     if (pd::heldWeapon(p) != 0) return true;
     for (const auto& row : kSetWeapons)
         for (const SetWeapon& w : row)
             if (w.hash && pd::hasWeapon(p, w.hash)) return true;
+    for (const MeleeWeapon& w : kMeleeWeapons)
+        if (pd::hasWeapon(p, w.hash) || (w.alt && pd::hasWeapon(p, w.alt))) return true;
     return false;
+}
+
+// True when the ped is actually holding a melee weapon (not merely carrying one while holding a gun).
+bool meleeFighter(const Handle& p) { return isMeleeHash(pd::heldWeapon(p)); }
+
+// Melee is item-only: there is no game collection for it. Item gives wait, so the main thread queues this.
+void armNowMelee(const Handle& p, bool allowItems) {
+    if (!p.valid() || !ent::exists(p) || pd::isDown(p)) return;
+    uint32_t first = 0;
+    int have = meleeHeld(p, &first);
+    if (have < kMeleeCount && !allowItems) {
+        if (have > 0) {
+            pd::setCurrentWeapon(p, first);
+            pd::setCombatAbility(p, 2);
+            pd::setCombatRange(p, 0);
+        }
+        util::log("bodyguards: %s melee %d/%d held; missing items queued", ref(p).c_str(), have, kMeleeCount);
+        if (!jobs::post("Arming a bodyguard", [p] { armNowMelee(p, true); }))
+            util::log("bodyguards: %s melee fallback not queued: job queue full", ref(p).c_str());
+        return;
+    }
+    for (const MeleeWeapon& w : kMeleeWeapons) {
+        if (pd::hasWeapon(p, w.hash) || (w.alt && pd::hasWeapon(p, w.alt))) continue;
+        if (pd::giveWeaponItem(p, w.hash) && pd::hasWeapon(p, w.hash)) continue;
+        if (w.alt && pd::giveWeaponItem(p, w.alt) && pd::hasWeapon(p, w.alt)) {
+            util::log("bodyguards: %s melee alt %08X used for %s (main %08X failed)", ref(p).c_str(), w.alt, w.name,
+                      w.hash);
+            continue;
+        }
+        util::log("bodyguards: %s melee item %s (%08X) failed", ref(p).c_str(), w.name, w.hash);
+    }
+    have = meleeHeld(p, &first);
+    if (have > 0) {
+        // Prefer the machete, then the bat, then whatever melee item was actually obtained.
+        uint32_t pick = first;
+        if (pd::hasWeapon(p, kMeleeWeapons[0].hash)) pick = kMeleeWeapons[0].hash;
+        else if (pd::hasWeapon(p, kMeleeWeapons[1].hash)) pick = kMeleeWeapons[1].hash;
+        else if (kMeleeWeapons[1].alt && pd::hasWeapon(p, kMeleeWeapons[1].alt)) pick = kMeleeWeapons[1].alt;
+        pd::setCurrentWeapon(p, pick);
+        pd::setCombatAbility(p, 2);
+        pd::setCombatRange(p, 0);
+        util::log("bodyguards: %s armed: melee (%d/%d, holding %08X)", ref(p).c_str(), have, kMeleeCount,
+                  pd::heldWeapon(p));
+    } else {
+        util::log("bodyguards: %s STILL UNARMED after melee item gives", ref(p).c_str());
+    }
 }
 
 // Arm one guard with one resolved game set. Collection give is safe on either fiber; item gives wait, so only
 // the worker calls allowItems. A main-thread caller leaves the fallback to a worker job instead of stalling.
 void armNowSet(const Handle& p, int set, bool allowItems) {
+    if (set == kWeaponMelee) return;  // never index the four game-set tables with the melee sentinel
     if (!p.valid() || !ent::exists(p) || pd::isDown(p)) return;
     uint32_t first = 0;
     const int wanted = setWeapons(set, &first);
@@ -543,6 +632,10 @@ void armNowSet(const Handle& p, int set, bool allowItems) {
 void armNow(const Handle& p, bool allowItems) {
     if (!p.valid() || !ent::exists(p) || pd::isDown(p)) return;
     int set = weaponSet();
+    if (set == kWeaponMelee) {
+        armNowMelee(p, allowItems);
+        return;
+    }
     if (set == kWeaponNone) {
         if (hasWeaponForFight(p)) {
             util::log("bodyguards: %s armed: own weapons (no loadout), holding %08X", ref(p).c_str(),
@@ -983,7 +1076,9 @@ void updatePursuit(Guard& g, bool preempting, double now, const Vec3& here, int 
         g.pursueHurtAt = now;  // losing health proves the fight even when IS_PED_IN_COMBAT reads 0
     } else if (hp > g.pursueHp) g.pursueHp = hp;
     const bool targetHurt = g.pursueHurtAt != 0 && now - g.pursueHurtAt <= kPursueNoCombatAfter;
-    if (gd <= float(kGangCombatRange) || pd::isShooting(p)) {
+    const bool melee = meleeFighter(g.ped);
+    const float engageRange = melee ? 2.5f : float(kGangCombatRange);
+    if (gd <= engageRange || pd::isShooting(p)) {
         g.pursuePhase = 2;
         const bool engaged = pd::inCombatWith(g.ped, p) || pd::isShooting(g.ped) || targetHurt;
         const bool quiet = g.target == p && now - g.taskedAt >= 6.0 && !engaged;
@@ -1016,8 +1111,9 @@ void updatePursuit(Guard& g, bool preempting, double now, const Vec3& here, int 
         return endPursuit(g, "stalled", now);
     }
     // A zero offset settles at the task's stop distance beside the target; aim just in front so it closes in.
+    // Melee must actually reach the target, so it stops much closer than a ranged guard.
     if (g.followPace != 3 || now - g.taskedAt > 1.0) {
-        pd::follow(g.ped, p, Vec3{0.f, 1.5f, 0.f}, 3.f);
+        pd::follow(g.ped, p, Vec3{0.f, melee ? 0.5f : 1.5f, 0.f}, melee ? 0.8f : 3.f);
         g.followPace = 3;
         g.taskedAt = now;
     }
@@ -1517,13 +1613,15 @@ void loadSaved() {
     if (!gr.empty()) g_gangRadius = clampi(atoi(gr.c_str()), 25, 500);  // ESP range caps it at use (gangRadius())
     const std::string spacing = ini.get("bg_spacing");
     if (!spacing.empty()) g_spacing = clampi(atoi(spacing.c_str()), 0, 3);  // missing: keep Normal
-    // Weapon: 0..count-1 are real sets, count is the Own Weapons entry. A stale/out-of-range value falls
-    // back to the default set instead of silently leaving every new guard unarmed.
+    // Weapon: 0..count-1 are real sets; -1 is Own Weapons (no loadout); 100 is Melee. A stale/out-of-range
+    // value falls back to the default set instead of silently leaving every new guard unarmed.
     const std::string wp = ini.get("bg_weapon");
     if (!wp.empty()) {
         const int sets = pd::weaponSetCount(), v = atoi(wp.c_str());
         if (v == kWeaponNone) {
-            g_weapon = kWeaponNone;  // Own Weapons (no loadout)
+            g_weapon = kWeaponNone;  // explicit Own Weapons (no loadout)
+        } else if (v == kWeaponMelee) {
+            g_weapon = kWeaponMelee;  // explicit Melee (item-only loadout)
         } else if (v >= 0 && v < sets) {
             g_weapon = v;
         } else {
@@ -2139,14 +2237,17 @@ void labStation(int mode, int count) {
 void labArm() {
     const int set = weaponSet();
     uint32_t first = 0;
-    const int wanted = setWeapons(set, &first);
-    util::log("bg arm: selected %d (%s), %d weapons in the set, %d guards, explicit none %d", g_weapon,
-              set == kWeaponNone ? "Own Weapons" : pd::weaponSetNames()[set],
-              wanted, int(g_guards.size()), g_weapon == kWeaponNone ? 1 : 0);
+    const bool melee = set == kWeaponMelee;
+    const int wanted = melee ? kMeleeCount : setWeapons(set, &first);
+    const char* name = set == kWeaponNone ? "Own Weapons" :
+                       melee ? "Melee" :
+                       set >= 0 && set < pd::weaponSetCount() ? pd::weaponSetNames()[set] : "default";
+    util::log("bg arm: selected %d (%s), %d weapons in the set, %d guards, explicit none %d", g_weapon, name, wanted,
+              int(g_guards.size()), g_weapon == kWeaponNone ? 1 : 0);
     for (const Guard& g : g_guards) {
         if (!ent::exists(g.ped)) continue;
         uint32_t haveFirst = 0;
-        const int have = set == kWeaponNone ? 0 : gunsHeld(g.ped, set, &haveFirst);
+        const int have = set == kWeaponNone ? 0 : melee ? meleeHeld(g.ped, &haveFirst) : gunsHeld(g.ped, set, &haveFirst);
         util::log("bg arm: %s set %d has %d/%d, held %08X", ref(g.ped).c_str(), set, have, wanted, pd::heldWeapon(g.ped));
     }
     armAllAsync("Arming bodyguards");
@@ -2280,6 +2381,7 @@ int buildMenu() {
     std::vector<std::string> stationModes{i18n::tr("Off"), i18n::tr("Wait outside"), i18n::tr("Patrol")};
     std::vector<std::string> climbModes{i18n::tr("Off"), i18n::tr("On")};
     for (const Preset& p : kPresets) presets.push_back(p.label);
+    weaponsL.push_back(i18n::tr("Melee"));
     weaponsL.push_back(i18n::tr("Own Weapons"));
 
     const int status = ui::create("Status");
@@ -2301,12 +2403,16 @@ int buildMenu() {
     };
 
     ui::get(hire).rebuild = [presets, weaponsL, health](ui::Menu& m) {
-        g_weaponChoice = (g_weapon == kWeaponNone || g_weapon >= pd::weaponSetCount()) ? pd::weaponSetCount() : g_weapon;
+        const int sets = pd::weaponSetCount();
+        g_weaponChoice = g_weapon == kWeaponNone ? sets + 1 : g_weapon == kWeaponMelee ? sets : g_weapon;
+        if (g_weaponChoice < 0 || g_weaponChoice > sets + 1) g_weaponChoice = std::min(kDefaultWeaponSet, std::max(0, sets - 1));
         m.list("Guard Type", &g_preset, presets, "Who you hire. Mixed outfits where the game has more than one. No police: in this game they turn on you when you're wanted.")
-            .list(i18n::tr("Weapons"), &g_weaponChoice, weaponsL, i18n::tr("The game's weapon loadout each new guard carries. Own Weapons keeps preset guns, and a guard with no gun gets the default loadout."),
+            .list(i18n::tr("Weapons"), &g_weaponChoice, weaponsL, i18n::tr("The game's weapon loadout each new guard carries. Melee gives only the melee weapons; Own Weapons keeps preset guns, and a guard with no gun gets the default loadout."),
                   [] {
                       const int sets = pd::weaponSetCount();
-                      g_weapon = g_weaponChoice >= sets ? kWeaponNone : g_weaponChoice;
+                      if (g_weaponChoice == sets) g_weapon = kWeaponMelee;
+                      else if (g_weaponChoice > sets) g_weapon = kWeaponNone;
+                      else g_weapon = g_weaponChoice;
                       armAllAsync("Arming bodyguards");
                       save();
                   })
