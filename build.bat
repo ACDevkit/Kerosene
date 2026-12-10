@@ -76,6 +76,13 @@ if errorlevel 1 (
 set "VHLIBDIR=%~dp0build"
 :have_lib
 
+echo Testing larp's pad page...
+if not exist build\tests mkdir build\tests
+cl /nologo /std:c++17 /EHsc /utf-8 /W3 /Isrc /Fobuild\tests\ tests\larppad\larppad_test.cpp src\larppad.cpp /Fe:build\tests\larppad_test.exe >nul
+if errorlevel 1 goto fail
+build\tests\larppad_test.exe
+if errorlevel 1 goto fail
+
 rem ---- 3. Kerosene.asi -------------------------------------------------------------------------
 echo Building Kerosene.asi...
 cl /nologo /std:c++17 /O2 /EHsc /MT /LD /utf-8 /W3 /D_CRT_SECURE_NO_WARNINGS /I"%VICEHOOK_SDK%\inc" /Isrc /Fobuild\ src\*.cpp /link /LIBPATH:"%VHLIBDIR%" ViceHook.lib user32.lib gdi32.lib /OUT:build\Kerosene.asi

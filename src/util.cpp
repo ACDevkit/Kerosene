@@ -5,6 +5,8 @@
 #include "kerosene.h"
 #include <xinput.h>
 
+#include "larppad.h"
+
 #include <algorithm>
 #include <cstdlib>
 
@@ -351,6 +353,27 @@ void mergeStick(SHORT& x, SHORT& y, SHORT nx, SHORT ny) {
 }
 }  // namespace
 
+// larp maps its page at its first pad poll, which can be after Kerosene starts: looked for once a second until found.
+static larppad::Page* larpPage() {
+    static larppad::Page* page = nullptr;
+    static DWORD lookedAt = GetTickCount() - 1000;
+    if (page || ui::layer() != ui::Layer::Larp) return page;
+    const DWORD now = GetTickCount();
+    if (now - lookedAt < 1000) return nullptr;
+    lookedAt = now;
+    MEMORY_BASIC_INFORMATION mbi{};
+    const void* at = reinterpret_cast<const void*>(larppad::kPageAddress);
+    if (!VirtualQuery(at, &mbi, sizeof mbi) || mbi.State != MEM_COMMIT || !(mbi.Protect & PAGE_READWRITE)) return nullptr;
+    auto* p = reinterpret_cast<larppad::Page*>(larppad::kPageAddress);
+    if (!larppad::valid(*p)) return nullptr;
+    util::log("larp's pad page found (version %u): PlayStation pads work the menu", p->version);
+    return page = p;
+}
+
+void util::larpPadHold(bool menuHasPad) {
+    if (larppad::Page* page = larpPage()) larppad::hold(*page, menuHasPad);
+}
+
 bool util::padState(Pad* out) {
     static_assert(sizeof(Pad) == sizeof(XINPUT_GAMEPAD), "Pad has XINPUT_GAMEPAD's layout");
     static GetPadStateFn hook = nullptr;
@@ -366,19 +389,25 @@ bool util::padState(Pad* out) {
         }
     }
     *out = Pad{};
-    if (hook) return hook(out) != FALSE;
-    if (!xinput) return false;
     bool any = false;
-    for (DWORD i = 0; i < 4; ++i) {
-        XINPUT_STATE s{};
-        if (xinput(i, &s) != ERROR_SUCCESS) continue;
+    if (hook) {
+        any = hook(out) != FALSE;  // fills all of *out
+    } else if (xinput) {
+        for (DWORD i = 0; i < 4; ++i) {
+            XINPUT_STATE s{};
+            if (xinput(i, &s) != ERROR_SUCCESS) continue;
+            any = true;
+            const XINPUT_GAMEPAD& g = s.Gamepad;
+            out->buttons |= g.wButtons;
+            out->leftTrigger = std::max(out->leftTrigger, g.bLeftTrigger);
+            out->rightTrigger = std::max(out->rightTrigger, g.bRightTrigger);
+            mergeStick(out->lx, out->ly, g.sThumbLX, g.sThumbLY);
+            mergeStick(out->rx, out->ry, g.sThumbRX, g.sThumbRY);
+        }
+    }
+    if (larppad::Page* page = larpPage()) {
+        out->buttons |= larppad::toXInput(page->buttons);  // buttons only: the page has no sticks or triggers
         any = true;
-        const XINPUT_GAMEPAD& g = s.Gamepad;
-        out->buttons |= g.wButtons;
-        out->leftTrigger = std::max(out->leftTrigger, g.bLeftTrigger);
-        out->rightTrigger = std::max(out->rightTrigger, g.bRightTrigger);
-        mergeStick(out->lx, out->ly, g.sThumbLX, g.sThumbLY);
-        mergeStick(out->rx, out->ry, g.sThumbRX, g.sThumbRY);
     }
     return any;
 }

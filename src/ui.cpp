@@ -1682,13 +1682,14 @@ void tick(double now, float dt) {
 
     if (g_text.active) {
         textInputFrame();
-        blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
     } else {
         if (g_btn[B_TOGGLE].pressed) { if (g_open) close(); else open(); }
         else if (g_open) navigate();
-        if (g_open || (g_blockLinger && anyMenuKeyHeld())) blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
-        else g_blockLinger = false;
     }
+    const bool menuHasPad = g_text.active || g_open || (g_blockLinger && anyMenuKeyHeld());
+    if (menuHasPad) blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
+    else g_blockLinger = false;
+    util::larpPadHold(menuHasPad);
 
     // Animation
     float target = g_open ? 1.f : 0.f, step = dt / 0.14f;

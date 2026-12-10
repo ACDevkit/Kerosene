@@ -79,6 +79,9 @@ const std::string& gameSessionId();            // this run of the game (start ti
 // SDL, PlayStation pads included), else from XInput. False without a pad.
 struct Pad { WORD buttons; BYTE leftTrigger, rightTrigger; SHORT lx, ly, rx, ry; };
 bool padState(Pad* out);
+// Tells larp (its shared pad page) whether the menu has the pad this frame, so the game doesn't get the d-pad, A, B,
+// LB and RB. Call once per frame.
+void larpPadHold(bool menuHasPad);
 
 // key=value file with [no sections]; keeps unknown keys when saving.
 struct Ini {

@@ -5,6 +5,18 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**A PlayStation pad larp reads over HID works the menu, through larp's shared pad page.**
+
+Added
+- **The menu works with PlayStation pads larp reads itself over HID** (no `SDL3.dll`, so the light bar and adaptive
+  triggers keep working). With `LARP_TRAINER=1`, larp publishes every host pad's buttons on a shared page; Kerosene
+  finds it (looked for once a second until larp maps it), merges its buttons into the pad it reads, and while the
+  menu has the pad it sets the page's `menu_open` and beats its heartbeat, so larp keeps the d-pad, cross, circle, L1
+  and R1 from the game. If Kerosene stops, the heartbeat stops and larp lets go of the pad within a second. The page
+  has no sticks or triggers, so only the buttons reach the menu from it.
+
 ## 0.10.1-alpha (2026-12-09)
 
 **Nerr and Vodka, play as or copy any NPC, Saved NPCs, Infinite Fuel and Focus, Criminal Profile, Relationship, six

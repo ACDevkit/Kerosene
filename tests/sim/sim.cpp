@@ -2,6 +2,12 @@
 // Fibers are ucontext coroutines scheduled once per frame like ViceHook's tick; keys arrive through
 // the registered keyboard handler; every native call is checked against the NativeDB cell count.
 #include <ucontext.h>
+#include <sys/mman.h>
+#if !defined(MAP_ANON) && defined(MAP_ANONYMOUS)
+#define MAP_ANON MAP_ANONYMOUS
+#elif !defined(MAP_ANON) && defined(__APPLE__)
+#define MAP_ANON 0x1000  // hidden by _XOPEN_SOURCE on macOS
+#endif
 #include <cstdlib>
 #include <cstdarg>
 #include <cmath>
@@ -15,6 +21,7 @@
 #include "windows.h"
 #include "main.h"
 #include "native_db.inc"
+#include "larppad.h"
 
 double g_simTime = 100.0;
 static std::string g_root = getenv("KEROSENE_SIM_ROOT") ? getenv("KEROSENE_SIM_ROOT") : "run/";
@@ -531,6 +538,8 @@ static bool open(const std::string& label) { if (!selectRow(label)) return false
 
 // Under larp (KEROSENE_SIM_LAYER=larp, or larp-migrate with an old settings.ini): the automatic keys stay off larp's
 // own (F6 mouse, F7 first person, F9 panel, F10 settings), and a saved key that is one of larp's goes back to automatic.
+static larppad::Page* g_larpPage = nullptr;  // larp's pad page (LARP_TRAINER=1), mapped where larp maps it
+
 static int larpRun(const std::string& mode) {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; W[PLAYER] = pl;
     if (mode == "larp-migrate") {  // what the issue's reporter and diefallen had: the menu on F7, First Person moved to F5
@@ -558,6 +567,18 @@ static int larpRun(const std::string& mode) {
     FILE* f = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "r"); char line[256]; std::string menuLine;
     if (f) { while (fgets(line, sizeof line, f)) if (strncmp(line, "menu_key=", 9) == 0) menuLine = line; fclose(f); }
     (void)menuLine;
+    tap(menuVk); frames(5);
+
+    printf("== larp's pad page: a PlayStation pad works the menu\n");
+    larppad::Page& page = *g_larpPage;
+    { int found = 0; for (auto& l : g_logs) found += l.find("larp's pad page found") != std::string::npos;
+      CHECK(found == 1, "larp's pad page found once (%d log lines)", found); }
+    page.buttons = 0x800 | 0x100; frames(3); page.buttons = 0; frames(3);
+    CHECK(g_block & VH_BLOCK_PAD_NAV, "R1 + d-pad left on larp's page opens the menu");
+    { uint32_t beat = page.heartbeat; frames(2);
+      CHECK(page.menuOpen == 1 && page.heartbeat != beat, "menu open: larp is told to keep the pad (menuOpen %u)", page.menuOpen); }
+    page.buttons = 0x800 | 0x100; frames(3); page.buttons = 0; frames(30);
+    CHECK(!(g_block & VH_BLOCK_PAD_NAV) && page.menuOpen == 0, "menu closed from the page: larp gets the pad back (menuOpen %u)", page.menuOpen);
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
@@ -655,6 +676,13 @@ void simType(const char* s) { type(s); }
 
 int main() {
     for (auto& n : kNDB) g_ndb[n.id] = &n;
+    // larp's pad page (LARP_TRAINER=1), mapped where larp maps it.
+    void* at = mmap(reinterpret_cast<void*>(larppad::kPageAddress), 4096, PROT_READ | PROT_WRITE,
+                    MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0);
+    if (at == MAP_FAILED) { printf("FAIL could not map larp's pad page\n"); return 1; }
+    g_larpPage = static_cast<larppad::Page*>(at);
+    g_larpPage->magic = larppad::kMagic;
+    g_larpPage->version = 1;
     if (const char* l = getenv("KEROSENE_SIM_LAYER")) return larpRun(l);
     if (getenv("KEROSENE_SIM_TP")) return tpRun();
     // fake game content
@@ -701,6 +729,9 @@ int main() {
     CHECK(vchk >= 327, "every vehicle checked (%d IS_MODEL_A_VEHICLE calls)", vchk);
     CHECK(pchk >= 2319, "every ped checked (%d IS_MODEL_A_PED calls)", pchk);
     { const Call* c = lastCall("IS_MODEL_A_PED"); CHECK(c && c->cells.size() == 1 && (c->cells[0] >> 32) != 0, "model natives get the full 64-bit key (0x%016llX)", c ? (unsigned long long)c->cells[0] : 0ull); }
+
+    { int found = 0; for (auto& l : g_logs) found += l.find("larp's pad page found") != std::string::npos;
+      CHECK(found == 0 && g_larpPage->menuOpen == 0, "not under larp: its pad page is left alone (%d log lines)", found); }
 
     printf("== menu open, home\n");
     tap(VK_F7); frames(20);
