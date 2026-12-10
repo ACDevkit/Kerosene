@@ -53,14 +53,18 @@ bool keyFree(int vk) {
 
 // The row a saved entry names; a page that builds its rows on entry is built once per Quick Menu build first, so
 // its values are current. Null when the row isn't there now.
+// Only on entering the Quick Menu: a refresh while it's open (every action that finishes refreshes the page) reuses
+// the pages' rows, whose values are read live anyway. Rebuilding them then (the Wardrobe reads the whole wardrobe)
+// held the game's frame right as the action's notification came up.
 std::vector<char> g_built;
+bool g_refresh = false;  // this build is a refresh of the open Quick Menu
 const ui::Item* resolve(const Entry& e) {
     g_built.resize(size_t(ui::menuCount()));
     for (int id = 0; id < ui::menuCount(); ++id) {
         if (id == g_page) continue;
         ui::Menu& m = ui::get(id);
         if (m.title != e.menu) continue;
-        if (m.rebuild && !g_built[size_t(id)]) {
+        if (m.rebuild && !g_built[size_t(id)] && (!g_refresh || m.items.empty())) {
             g_built[size_t(id)] = 1;
             ui::rebuildMenu(id);
         }
@@ -79,6 +83,8 @@ int find(const std::string& menu, const std::string& row) {
 std::string shown(const Entry& e) { return i18n::tr(e.row) + " (" + i18n::tr(e.menu) + ")"; }
 
 void build(ui::Menu& m) {
+    const double t0 = util::now();
+    g_refresh = ui::currentMenu() == g_page;
     g_rowEntry.clear();
     g_built.assign(size_t(ui::menuCount()), 0);
     for (size_t i = 0; i < g_entries.size(); ++i) {
@@ -97,6 +103,8 @@ void build(ui::Menu& m) {
         m.info("Nothing here yet", "Press Q (pad: X / square) on any row of the menu to add it here, up to ten: actions, "
                                    "on/off rows, sliders or whole pages. Q again takes it off. Set the key or pad combo "
                                    "that opens this page in Menu Settings > Quick Menu.");
+    const double ms = (util::now() - t0) * 1000.0;
+    if (ms > 30.0) util::log("quick: the Quick Menu took %.0f ms to build (%s)", ms, g_refresh ? "refresh" : "entered");
 }
 }  // namespace
 
