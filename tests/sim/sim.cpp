@@ -530,31 +530,34 @@ static bool selectRow(const std::string& label, int maxSteps = 400) {
 static bool open(const std::string& label) { if (!selectRow(label)) return false; tap(VK_RETURN); frames(3); return true; }
 
 // Under larp (KEROSENE_SIM_LAYER=larp, or larp-migrate with an old settings.ini): the automatic keys stay off larp's
-// own (F6 mouse, F7 first person, F9 panel, F10 settings), and a saved key that is one of larp's goes back to automatic.
+// own (F5 force on-foot, F6 mouse, F7 first person, F8 auto-center, F9 panel, F10 settings), and a saved key that is
+// one of larp's goes back to automatic.
 static int larpRun(const std::string& mode) {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; W[PLAYER] = pl;
-    if (mode == "larp-migrate") {  // what the issue's reporter and diefallen had: the menu on F7, First Person moved to F5
+    if (mode == "larp-migrate") {
         FILE* f = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "w");
-        fprintf(f, "menu_key=F7\nfirst_person_key=F5\n");
+        fprintf(f, "menu_key=F5\nclean_key=F8\n");
         fclose(f);
     }
-    printf("== issue #5: hotkeys under larp (%s)\n", mode.c_str());
+    printf("== issue #5 / #43: hotkeys under larp (%s)\n", mode.c_str());
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
     frames(10);
     const bool migrate = mode == "larp-migrate";
-    const int menuVk = migrate ? VK_F4 : VK_F5;
+    const int menuVk = VK_F4;
     std::string ready; for (auto& l : g_logs) if (l.find(" ready (game ") != std::string::npos) ready = l;
-    CHECK(ready.find("larp (CNF)") != std::string::npos && ready.find(migrate ? "F4 opens the menu" : "F5 opens the menu") != std::string::npos,
+    CHECK(ready.find("larp (CNF)") != std::string::npos && ready.find("F4 opens the menu") != std::string::npos,
           "the start line: %s", ready.c_str());
     if (migrate) {
-        bool logged = false; for (auto& l : g_logs) logged = logged || l.find("menu_key = F7 is larp's first-person view; using F4 instead") != std::string::npos;
-        bool told = false; for (auto& n : g_notes) told = told || n.find("F7 is larp's first-person view, so it's F4 now") != std::string::npos;
-        CHECK(logged && told, "a saved F7 menu key goes back to automatic, said in the log and a notification (F5 is your First Person, so F4)");
+        bool logged = false; for (auto& l : g_logs) logged = logged || l.find("menu_key = F5 is larp's force on-foot toggle; using F4 instead") != std::string::npos;
+        bool told = false; for (auto& n : g_notes) told = told || n.find("F5 is larp's force on-foot toggle, so it's F4 now") != std::string::npos;
+        CHECK(logged && told, "a saved F5 menu key goes back to automatic, said in the log and a notification");
     }
+    tap(VK_F5); frames(5);
+    CHECK(!(g_block & VH_BLOCK_KEYBOARD), "F5 (larp's force on-foot toggle) doesn't open the menu");
     tap(VK_F7); frames(5);
     CHECK(!(g_block & VH_BLOCK_KEYBOARD), "F7 (larp's first-person view) doesn't open the menu");
     tap(menuVk); frames(5);
-    CHECK(g_block & VH_BLOCK_KEYBOARD, "%s opens it", migrate ? "F4" : "F5");
+    CHECK(g_block & VH_BLOCK_KEYBOARD, "F4 opens it");
     FILE* f = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "r"); char line[256]; std::string menuLine;
     if (f) { while (fgets(line, sizeof line, f)) if (strncmp(line, "menu_key=", 9) == 0) menuLine = line; fclose(f); }
     (void)menuLine;

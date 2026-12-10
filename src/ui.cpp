@@ -481,11 +481,11 @@ const char* const kHotkeyLabels[] = {"Open / Close Menu", "Clean Recording Mode"
 const char* const kHotkeyIni[] = {"menu_key", "clean_key", "ghost_key", "noclip_key", "first_person_key"};
 const int kAutoVictory[] = {VK_F7, VK_F8, VK_F9, VK_F11, VK_F5};
 const int kAutoDarner[] = {VK_F6, VK_F10, VK_F9, VK_F11, VK_F5};
-// larp uses F6 (lets the mouse go, in its mouse-and-keyboard mode), F7 (its first-person view, since 4.3), F9 (its
-// performance panel) and F10 (its settings menu); GIMZZY's build F2 (lets the mouse go). Read in larp-amd's source,
-// 2026-12-06 (crates/larp-hle/src/modules/gameinput.rs, gameinput/mnk.rs; issue #5). F8 is only taken by larp's
-// diagnostics builds.
-const int kAutoLarp[] = {VK_F5, VK_F8, VK_F4, VK_F11, VK_F12};
+// larp uses F5 (toggles force on-foot mode / disables keyboard_driving), F6 (lets the mouse go, in its mouse-and-keyboard
+// mode), F7 (its first-person view, since 4.3), F8 (cycles vehicle camera auto-center), F9 (its performance panel) and
+// F10 (its settings menu); GIMZZY's build F2 (lets the mouse go). Read in larp/larp-amd's source
+// (crates/larp-hle/src/modules/gameinput.rs, gameinput/mouse.rs).
+const int kAutoLarp[] = {VK_F4, VK_F3, VK_F1, VK_F11, VK_F12};
 // Vodka (skuza's fork of larp) uses F5 (force on-foot), F6 (cursor lock), F7 (first person), F8 (vehicle camera
 // auto-center), F9 (performance HUD) and F10 (settings menu), plus [ and ] for aim sensitivity and Alt+Enter. Read in
 // Vodka's source, 2026-12-09 (crates/larp-hle/src/modules/gameinput.rs, gameinput/mnk.rs, settings/menu.rs).
@@ -560,9 +560,12 @@ bool reservedKey(int vk, std::string* who) {
                       : vk == VK_F3 ? "darner's stats panel" : vk == VK_F7 ? "darner's hard GPU flush" : "darner's soft GPU flush";
         return true;
     }
-    if (layer() == Layer::Larp && (vk == VK_F2 || vk == VK_F6 || vk == VK_F7 || vk == VK_F9 || vk == VK_F10)) {
-        if (who) *who = vk == VK_F2 ? "the mouse release in GIMZZY's larp" : vk == VK_F6 ? "larp's mouse release"
-                      : vk == VK_F7 ? "larp's first-person view" : vk == VK_F9 ? "larp's performance panel" : "larp's settings menu";
+    if (layer() == Layer::Larp &&
+        (vk == VK_F2 || vk == VK_F5 || vk == VK_F6 || vk == VK_F7 || vk == VK_F8 || vk == VK_F9 || vk == VK_F10)) {
+        if (who) *who = vk == VK_F2 ? "the mouse release in GIMZZY's larp" : vk == VK_F5 ? "larp's force on-foot toggle"
+                      : vk == VK_F6 ? "larp's mouse release" : vk == VK_F7 ? "larp's first-person view"
+                      : vk == VK_F8 ? "larp's vehicle camera auto-center" : vk == VK_F9 ? "larp's performance panel"
+                      : "larp's settings menu";
         return true;
     }
     return false;
