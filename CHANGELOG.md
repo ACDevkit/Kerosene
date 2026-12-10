@@ -5,6 +5,18 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Vehicle Jump: make the vehicle you drive hop with a key.**
+
+### Added
+
+- **Vehicle Jump (Vehicle Options, with its own hotkey).** Turn it on, then press the Vehicle Jump hotkey while driving:
+  the vehicle hops to the height set in Vehicle Jump Height (1-10 m, 3 m by default). It's an upward kick relative to
+  the vehicle's mass, so the height is the same on a bike and a truck; only from the ground, not on boats or aircraft,
+  once a second at most. The hotkey is new in Menu Settings > Hotkeys (`vehicle_jump_key`): F3 under larp, F6 under
+  VIctory, F12 under darner, F1 under Vodka, the keys each one leaves free.
+
 ## 0.10.1-alpha (2026-12-09)
 
 **Nerr and Vodka, play as or copy any NPC, Saved NPCs, Infinite Fuel and Focus, Criminal Profile, Relationship, six

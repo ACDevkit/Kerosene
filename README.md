@@ -111,7 +111,7 @@ To remove Kerosene from Vodka, delete `xinput1_4.dll` and the `mods` folder besi
   Every vehicle goes to a clear spot (never into another car), one at a time with Despawn Previous, or parked side by
   side up to a limit without it. Spawned vehicles come without a tracker (No Trackers, on by default), and Vehicle
   Options > Remove Tracker takes it off any car you're in. They start without the Key Cloner too (No Key Needed), and
-  Vehicle Options has Unlock (No Key), Refuel and Infinite Fuel (0.10.1)
+  Vehicle Options has Unlock (No Key), Refuel and Infinite Fuel (0.10.1), and Vehicle Jump (a hotkey hop, 1-10 m)
 - **Player and weapons:** god mode, No Ragdoll (explosions included), Run Speed up to 5x, Unlimited Focus and Refill Focus (0.10.1), invisibility, the wanted level up to 6 stars with a lock, Jason's and Lucia's **Criminal Profile** and their **Relationship** (set and lock them, 0.10.1), Noclip, First Person (even in vehicles), cash and bank (with Lock Cash and Lock BuckMe), every weapon by name, infinite ammo, explosive / incendiary rounds, one-hit kills, **Loadouts**
 - **Bodyguards:** armed guards that follow you, ride with you and stay and fight, and never turn on you (police outfits can't be guards in this game)
 - **Wardrobe:** the game's whole 6,311-piece clothing catalog by name, for anyone: Jason and Lucia from their wardrobe,
@@ -178,11 +178,12 @@ on the main menu (0.10.0, the addon API by [NaVAWU](https://github.com/NaVAWU),
 | Noclip on / off | F11* | |
 | First Person on / off | F5 (F12 under larp and Vodka, which have their own on F7)* | |
 | Clean recording mode | F8 (F10 under darner, F3 under Vodka)* | |
+| Vehicle Jump (when on in Vehicle Options) | F6 (F12 under darner, F3 under larp, F1 under Vodka)* | |
 | Noclip | WASD (where the camera looks), Space/E up, Ctrl/Q down, Shift fast, Alt slow | left stick, triggers |
 | Freecam | WASD, Space/E up, Ctrl/Q down, Shift fast, Alt slow, mouse or arrows look, Z/X zoom | left stick, triggers, right stick look |
 
 \* Hotkeys can be changed in Menu Settings > Hotkeys (press a row, then the new key) or in `Kerosene\settings.ini`
-(`menu_key`, `clean_key`, `ghost_key`, `noclip_key`, `first_person_key`: F1-F12, Home, End, Page Up, Page Down, Delete, Num * / - +, Scroll Lock,
+(`menu_key`, `clean_key`, `ghost_key`, `noclip_key`, `first_person_key`, `vehicle_jump_key`: F1-F12, Home, End, Page Up, Page Down, Delete, Num * / - +, Scroll Lock,
 Pause, or `auto`). darner uses F1-F3, F7 and F8 for its own menus; larp F6 (lets the mouse go), F7 (its first-person
 view), F9 and F10 (GIMZZY's build also F2); Vodka F5 to F10. Those can't be Kerosene hotkeys there; ViceHook uses ` and Insert.
 Nerr uses F1 to F4 (settings, FPS advisor, performance panel, pipeline panel), F7 (Menyoo) and F9 (mouse) itself:
