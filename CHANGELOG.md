@@ -5,6 +5,23 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Locations land at hotel doors and beside buildings, not on their roofs.**
+
+Fixed
+- **Locations put you on the roof of hotels and other buildings.** A Locations place is a map pin with no height, and
+  the ground probe answers the highest surface there: a building's roof. Now a roof gives way to the street beside the
+  building: the game's ped navigation is asked for a safe spot on the ground (`GET_SAFE_COORD_FOR_PED`); one within 40 m
+  and at least 3 m lower is used. A walkable roof (a rooftop bar, a pool deck) answers a spot on the roof, so it is asked
+  again from under the roof, 8 m deeper each time. Never for Nature & Landmarks places (from inside a hill the answer is
+  its slope). No answer: the roof stays, and the log says why. Waypoints and coordinates are unchanged.
+
+Added
+- **Walk-in hotels land at their door, facing it** (`locations_surveyed.txt`, 7 hotels, X Hotel among them): door spots from
+  the game's own map data, written by `tools/gen_surveyed.py`. A Fix Last Location for the same place still wins, and
+  the calibration neither moves nor uses these spots.
+
 ## 0.10.1-alpha (2026-12-09)
 
 **Nerr and Vodka, play as or copy any NPC, Saved NPCs, Infinite Fuel and Focus, Criminal Profile, Relationship, six

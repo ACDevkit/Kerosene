@@ -127,7 +127,8 @@ To remove Kerosene from Vodka, delete `xinput1_4.dll` and the `mods` folder besi
 - **Director tools:** freecam, Ghost Observer, Clean Recording Mode for OBS, slow-mo, time of day, every
   weather type of the game (set at once and kept), rain, wind and snow (EXP), Speedometer, Visuals and Game Minimap Blips
 - **World:** Clear Area, Reveal Map (0.10.1), freeze traffic, riots, teleport bookmarks, 1,414 named Locations, 1,424 scenario animations.
-  Every teleport lands you on the ground (or the water), never under it
+  Every teleport lands you on the ground (or the water), never under it; a building's roof gives way to the street
+  beside it, and the walk-in hotels land at their door
 - **Languages:** English and Simplified Chinese (Menu Settings > Language), translated by [xuanwoa](https://github.com/xuanwoa)
 - **Addons:** other people's pages in the menu. Drop an addon's `.asi` next to `Kerosene.asi` and it shows under
   **Addons**, switched on and off in Addon Settings, with every call guarded (see [Addons](#addons))
