@@ -2204,7 +2204,25 @@ int buildMenu() {
     for (const Preset& p : kPresets) presets.push_back(p.label);
     weaponsL.push_back("Unarmed");
 
-    ui::get(id).rebuild = [presets, weaponsL, health, spacing, stationModes, climbModes](ui::Menu& m) {
+    const int status = ui::create("Status");
+    const int hire = ui::create("Hire");
+    const int orders = ui::create("Orders");
+    const int behaviour = ui::create("Behaviour");
+    const int targets = ui::create("Targets & Pursuit");
+    const int station = ui::create("When You Go Inside (Experimental)");
+    const int climb = ui::create("Climb & Vault (Experimental)");
+    const int guards = ui::create("Your Guards");
+
+    ui::get(status).rebuild = [](ui::Menu& m) {
+        m.info("Orders", "Hold Position or Follow Me.", [] {
+            if (g_hold) return i18n::tr("Holding position");
+            if (g_stationed) return i18n::tr(g_station == 2 ? "Patrolling outside" : "Waiting outside");
+            if (g_inside) return i18n::tr("You are inside");
+            return i18n::tr("Following you");
+        }).info("Guards", "Guards alive and the squad limit.", [] { return util::fmt("%d / %d", alive(), kMax); });
+    };
+
+    ui::get(hire).rebuild = [presets, weaponsL, health](ui::Menu& m) {
         g_weaponChoice = (g_weapon == kWeaponNone || g_weapon >= pd::weaponSetCount()) ? pd::weaponSetCount() : g_weapon;
         m.list("Guard Type", &g_preset, presets, "Who you hire. Mixed outfits where the game has more than one. No police: in this game they turn on you when you're wanted.")
             .list("Weapons", &g_weaponChoice, weaponsL, "The game's weapon loadout each new guard carries. The last entry, Unarmed, is an explicit choice: no weapon is issued.",
@@ -2216,13 +2234,6 @@ int buildMenu() {
                   })
             .list("Toughness", &g_health, health, "Health of every guard, applied to the ones you have too.", [] { applyHealth(); })
             .integer("Squad Size", &g_count, 1, kMax, 1, "%d", "How many Spawn Squad hires.")
-            .list(i18n::tr("Formation Spacing"), &g_spacing, spacing,
-                  i18n::tr("How far guards keep from you while following. Tight stays close; Wide spreads them out. Combat and pursuit are unaffected."),
-                  [] {
-                      g_spacing = clampi(g_spacing, 0, 3);
-                      util::log("bodyguards: formation spacing %s (%.1fx)", kSpacingNames[g_spacing], spacingScale());
-                      save();
-                  })
             .action("Spawn Squad", "Hire the squad above. They spawn in formation around you, or in your vehicle's free seats.",
                     [] { spawn(g_count); })
             .val([] { return util::fmt("%d / %d", alive(), kMax); })
@@ -2244,72 +2255,83 @@ int buildMenu() {
                 pd::clearTasks(t, false);
                 enlist(t, true);
                 g_guards.push_back(g);
-                // Someone you (or your guards) were fighting: the squad stops, it's one of you now.
                 g_foes.erase(std::remove_if(g_foes.begin(), g_foes.end(), [&](const Foe& f) { return f.ped == t; }), g_foes.end());
                 save();
                 util::notify("%s works for you now", g.name.c_str());
-            })
-            // ---- orders ----
-            .action("Attack Aimed Target", "Aim at a ped, open the menu and press this (within 20 s): every guard goes for it until it's dead.", [] {
-                const Handle t = wd::recentAimedPed(20.0);
-                if (!ent::isPed(t) || isGuard(t) || pd::isPlayer(t)) {
-                    int free = 0, lock = 0, cone = 0, how = 0;
-                    wd::aimDiagnostics(&free, &lock, &cone, &how);
-                    return util::notify(i18n::tr("Aim at a ped first, then press this (free %d, lock %d, cone %d)").c_str(), free, lock, cone);
-                }
-                const double now = util::now();
-                markFoe(t, now, true);
-                int n = 0;
-                for (Guard& g : g_guards) if (g.deadAt == 0 && ent::exists(g.ped)) { fight(g, t, now, true); ++n; }
-                util::notify(n ? "Guards attacking" : "You have no bodyguards");
-            })
-            .action("Follow Me", "Call off every fight and fall in behind you. They still defend you if attacked again.", [] {
-                g_hold = false;
-                if (g_stationed) exitStation("follow me", util::now());
-                g_foes.clear();
-                for (Guard& g : g_guards) {
-                    if (g.deadAt != 0 || !ent::exists(g.ped)) continue;
-                    g.target = Handle{};
-                    g.followPace = 0;
-                    g.regrouping = false;
-                    pd::clearTasks(g.ped, false);
-                }
-                regroup();
-                ui::refresh();
-            })
-            .action("Hold Position", "They stay where they are and guard the spot until you say Follow Me.", [] {
-                if (g_stationed) exitStation("hold position", util::now());
-                g_hold = true;
-                for (Guard& g : g_guards) {
-                    if (g.deadAt != 0 || !ent::exists(g.ped)) continue;
-                    pd::leaveGroup(g.ped);
-                    g.followPace = 0;
-                    pd::standStill(g.ped);
-                }
-                ui::refresh();
-            }).exp()
-            .action("Bring Guards to Me", "Move every guard into formation around you.", [] {
-                if (g_stationed) exitStation("brought to you", util::now());
-                const Handle me = wd::player();
-                int slot = 0;
-                for (Guard& g : g_guards) {
-                    if (g.deadAt != 0 || !ent::exists(g.ped)) continue;
-                    if (pd::vehicleUsing(g.ped).valid()) { ++slot; continue; }
-                    ent::teleport(g.ped, slotPos(me, slot++));
-                    ent::setHeading(g.ped, ent::heading(me));
-                }
-            })
-            .action("Dismiss All", "Send every bodyguard away (they're removed).", [] {
-                const size_t n = g_guards.size();
-                dismissAll();
-                util::notify(n ? "Bodyguards dismissed" : "You have no bodyguards");
-            })
-            // ---- behaviour ----
-            .toggle("Defend You", &g_defend, "The whole squad splits up and shoots anyone shooting you or a guard, from beside you. They don't run off.")
+            });
+    };
+
+    ui::get(orders).rebuild = [](ui::Menu& m) {
+        m.action("Attack Aimed Target", "Aim at a ped, open the menu and press this (within 20 s): every guard goes for it until it's dead.", [] {
+            const Handle t = wd::recentAimedPed(20.0);
+            if (!ent::isPed(t) || isGuard(t) || pd::isPlayer(t)) {
+                int free = 0, lock = 0, cone = 0, how = 0;
+                wd::aimDiagnostics(&free, &lock, &cone, &how);
+                return util::notify(i18n::tr("Aim at a ped first, then press this (free %d, lock %d, cone %d)").c_str(), free, lock, cone);
+            }
+            const double now = util::now();
+            markFoe(t, now, true);
+            int n = 0;
+            for (Guard& g : g_guards) if (g.deadAt == 0 && ent::exists(g.ped)) { fight(g, t, now, true); ++n; }
+            util::notify(n ? "Guards attacking" : "You have no bodyguards");
+        }).action("Follow Me", "Call off every fight and fall in behind you. They still defend you if attacked again.", [] {
+            g_hold = false;
+            if (g_stationed) exitStation("follow me", util::now());
+            g_foes.clear();
+            for (Guard& g : g_guards) {
+                if (g.deadAt != 0 || !ent::exists(g.ped)) continue;
+                g.target = Handle{};
+                g.followPace = 0;
+                g.regrouping = false;
+                pd::clearTasks(g.ped, false);
+            }
+            regroup();
+            ui::refresh();
+        }).action("Hold Position", "They stay where they are and guard the spot until you say Follow Me.", [] {
+            if (g_stationed) exitStation("hold position", util::now());
+            g_hold = true;
+            for (Guard& g : g_guards) {
+                if (g.deadAt != 0 || !ent::exists(g.ped)) continue;
+                pd::leaveGroup(g.ped);
+                g.followPace = 0;
+                pd::standStill(g.ped);
+            }
+            ui::refresh();
+        }).exp().action("Bring Guards to Me", "Move every guard into formation around you.", [] {
+            if (g_stationed) exitStation("brought to you", util::now());
+            const Handle me = wd::player();
+            int slot = 0;
+            for (Guard& g : g_guards) {
+                if (g.deadAt != 0 || !ent::exists(g.ped)) continue;
+                if (pd::vehicleUsing(g.ped).valid()) { ++slot; continue; }
+                ent::teleport(g.ped, slotPos(me, slot++));
+                ent::setHeading(g.ped, ent::heading(me));
+            }
+        }).action("Dismiss All", "Send every bodyguard away (they're removed).", [] {
+            const size_t n = g_guards.size();
+            dismissAll();
+            util::notify(n ? "Bodyguards dismissed" : "You have no bodyguards");
+        });
+    };
+
+    ui::get(behaviour).rebuild = [spacing](ui::Menu& m) {
+        m.toggle("Defend You", &g_defend, "The whole squad splits up and shoots anyone shooting you or a guard, from beside you. They don't run off.")
             .toggle("Back Up Your Shots", &g_assist, "Whoever you shoot at joins that same fight.")
-            .toggle(i18n::tr("Auto-attack Ped ESP Hostiles"), &g_espAssault,
-                    i18n::tr("Guards engage peds Ped ESP marks hostile, peds that are shooting, or peds fighting your guards, within Ped ESP's vis_ped_dist range. Does nothing while Ped ESP is off."),
-                    [] { save(); })
+            .toggle("Ride With You", &g_rideAlong, "Get in your vehicle's free seats, and out when you get out.")
+            .toggle("Keep Up", &g_keepUp, "A guard left behind after you teleport is put back beside you once the shooting stops.")
+            .list(i18n::tr("Formation Spacing"), &g_spacing, spacing,
+                  i18n::tr("How far guards keep from you while following. Tight stays close; Wide spreads them out. Combat and pursuit are unaffected."),
+                  [] {
+                      g_spacing = clampi(g_spacing, 0, 3);
+                      util::log("bodyguards: formation spacing %s (%.1fx)", kSpacingNames[g_spacing], spacingScale());
+                      save();
+                  });
+    };
+
+    ui::get(targets).rebuild = [](ui::Menu& m) {
+        m.toggle(i18n::tr("Auto-attack Ped ESP Hostiles"), &g_espAssault,
+                 i18n::tr("Guards engage peds Ped ESP marks hostile, peds that are shooting, or peds fighting your guards, within Ped ESP's vis_ped_dist range. Does nothing while Ped ESP is off."),
+                 [] { save(); })
             .info(i18n::tr("Ped ESP Hostiles"), i18n::tr("Where the auto-attack targets come from."), [] {
                 if (!visuals::pedEspOn()) return i18n::tr("Ped ESP: off");
                 int n = 0, hostile = 0, shooting = 0;
@@ -2362,70 +2384,41 @@ int buildMenu() {
                     }
                 }
                 return util::fmt(i18n::tr("%d gang, %d hostile in range, %d pursuing").c_str(), gang, hostile, pursuingCount());
-            })
-            .toggle("Ride With You", &g_rideAlong, "Get in your vehicle's free seats, and out when you get out.")
-            .toggle("Keep Up", &g_keepUp, "A guard left behind after you teleport is put back beside you once the shooting stops.")
-            .list(i18n::tr("When You Go Inside"), &g_station, stationModes,
-                  i18n::tr("Guards stay at the door, or walk a loop around the building, and rejoin you when you come out. Experimental."),
-                  [] {
-                      // Posts are re-applied in stationThink when g_station actually differs from the mode the
-                      // visit started with; a menu callback must never cancel them.
-                      g_dirty = true;
-                      save();
-                  })
+            });
+    };
+
+    ui::get(station).rebuild = [stationModes](ui::Menu& m) {
+        m.list(i18n::tr("When You Go Inside"), &g_station, stationModes,
+               i18n::tr("Guards stay at the door, or walk a loop around the building, and rejoin you when you come out. Experimental."),
+               [] {
+                   g_dirty = true;
+                   save();
+               })
             .integer(i18n::tr("Guards Who Patrol"), &g_stationPatrol, 0, kMax, 1, "%d",
                      i18n::tr("How many walk a loop around the building. Zero means everyone waits at the door."),
-                     [] {
-                         g_stationPatrol = clampi(g_stationPatrol, 0, kMax);
-                         g_dirty = true;
-                         save();
-                     })
+                     [] { g_stationPatrol = clampi(g_stationPatrol, 0, kMax); g_dirty = true; save(); })
             .integer(i18n::tr("Patrol Radius"), &g_stationRadius, 2, 15, 1, "%d m",
                      i18n::tr("How far from the door the patrol loop reaches. Points on a roof or a drop are dropped."),
-                     [] {
-                         g_stationRadius = clampi(g_stationRadius, 2, 15);
-                         g_dirty = true;
-                         save();
-                     })
+                     [] { g_stationRadius = clampi(g_stationRadius, 2, 15); g_dirty = true; save(); })
             .integer(i18n::tr("Defend Radius"), &g_stationLeash, 10, 60, 5, "%d m",
                      i18n::tr("How far from its post a guard may engage a threat while you are inside."),
-                     [] {
-                         g_stationLeash = clampi(g_stationLeash, 10, 60);
-                         g_dirty = true;
-                         save();
-                     })
-            .list(i18n::tr("Climb & Vault (Experimental)"), &g_climb, climbModes,
-                  i18n::tr("Let guards climb and vault when they get stuck behind a wall or fence. The natives are unverified; every call is fault-guarded."),
-                  [] {
-                      g_climb = clampi(g_climb, 0, 1);
-                      applyClimbAll();
-                      g_dirty = true;
-                      save();
-                      util::log("bodyguards: climb %s", g_climb ? "on" : "off");
-                  })
+                     [] { g_stationLeash = clampi(g_stationLeash, 10, 60); g_dirty = true; save(); });
+    };
+
+    ui::get(climb).rebuild = [climbModes](ui::Menu& m) {
+        m.list(i18n::tr("Climb & Vault (Experimental)"), &g_climb, climbModes,
+               i18n::tr("Let guards climb and vault when they get stuck behind a wall or fence. The natives are unverified; every call is fault-guarded."),
+               [] { g_climb = clampi(g_climb, 0, 1); applyClimbAll(); g_dirty = true; save(); util::log("bodyguards: climb %s", g_climb ? "on" : "off"); })
             .integer(i18n::tr("Drop From Ledges"), &g_drop, 0, 3, 1, "%d m",
-                     i18n::tr("How far a stuck guard may deliberately drop. 0 never drops."), [] {
-                         g_drop = clampi(g_drop, 0, 3);
-                         g_dirty = true;
-                         save();
-                     })
+                     i18n::tr("How far a stuck guard may deliberately drop. 0 never drops."), [] { g_drop = clampi(g_drop, 0, 3); g_dirty = true; save(); })
             .toggle(i18n::tr("Avoid Water"), &g_avoidWater,
-                    i18n::tr("Refuse a climb or drop when the guard or its landing ground is in water."), [] {
-                        g_dirty = true;
-                        save();
-                    })
+                    i18n::tr("Refuse a climb or drop when the guard or its landing ground is in water."), [] { g_dirty = true; save(); })
             .integer(i18n::tr("Climb Give Up"), &g_climbGiveup, 2, 10, 1, "%d s",
                      i18n::tr("How long a stuck guard keeps trying before it gives up and waits for the normal follow task."),
-                     [] {
-                         g_climbGiveup = clampi(g_climbGiveup, 2, 10);
-                         g_dirty = true;
-                         save();
-                     })
-            .info("Orders", "Hold Position or Follow Me.", [] {
-                if (g_stationed) return i18n::tr(g_station == 2 ? "Patrolling outside" : "Waiting outside");
-                if (g_station != 0 && g_inside) return i18n::tr("You are inside");
-                return i18n::tr(g_hold ? "Holding position" : "Following you");
-            });
+                     [] { g_climbGiveup = clampi(g_climbGiveup, 2, 10); g_dirty = true; save(); });
+    };
+
+    ui::get(guards).rebuild = [](ui::Menu& m) {
         int n = 0;
         for (const Guard& g : g_guards) {
             if (!ent::exists(g.ped)) continue;
@@ -2437,8 +2430,26 @@ int buildMenu() {
             });
         }
     };
+
+    ui::get(id).rebuild = [status, hire, orders, behaviour, targets, station, climb, guards](ui::Menu& m) {
+        m.link(i18n::tr("Status"), status, i18n::tr("How the squad is doing right now."))
+            .val([] { return util::fmt("%d / %d", alive(), kMax); })
+            .link(i18n::tr("Hire"), hire, i18n::tr("Spawn or recruit guards, and choose what they carry."))
+            .link(i18n::tr("Orders"), orders, i18n::tr("Attack, follow, hold, come back or dismiss."))
+            .link(i18n::tr("Behaviour"), behaviour, i18n::tr("Defend, back up your shots, ride along, keep up and formation spacing."))
+            .val([] { return i18n::tr(g_defend ? "Defend on" : "Defend off"); })
+            .link(i18n::tr("Targets & Pursuit"), targets, i18n::tr("Ped ESP hostiles, pursuits, gang targets and the pursuit radius."))
+            .val([] { return util::fmt(i18n::tr("Pursuing %d").c_str(), pursuingCount()); })
+            .link(i18n::tr("When You Go Inside (Experimental)"), station, i18n::tr("What guards do while you are inside: wait, or patrol a ring."))
+            .val([] { return i18n::tr(g_station == 2 ? "Patrol" : g_station == 1 ? "Wait outside" : "Off"); })
+            .link(i18n::tr("Climb & Vault (Experimental)"), climb, i18n::tr("Let stuck guards climb, vault and drop from ledges."))
+            .val([] { return i18n::tr(g_climb ? "On" : "Off"); })
+            .link(i18n::tr("Your Guards"), guards, i18n::tr("Every bodyguard's health and distance."))
+            .val([] { return util::fmt("%d", alive()); });
+    };
     return id;
 }
+
 
 void tick(double now) {
     if (!g_loaded) {

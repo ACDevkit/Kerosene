@@ -17,11 +17,14 @@ Added
 - **Pursuit cooldown:** a failed chase leaves the target alone for 30 s instead of re-issuing every 6 s; dead guards are cleaned up and no longer saved.
 - **Wait outside or patrol when you go inside (experimental):** guards hold the entrance or walk a loop around the building within a defend radius, then rejoin you outside. `bg inside` and `bg station` show the probe and posts.
 - **Climb and vault when stuck (experimental):** an opt-in stall fallback that probes the obstacle and issues a climb, vault or straight go-to, with drop, water and give-up limits. `bg path` and `bg climb` show the state and raw probe.
+- **Bodyguard menu submenus:** Status, Hire, Orders, Behaviour, Targets & Pursuit, When You Go Inside, Climb & Vault and Your Guards keep the page short instead of one long list.
 
 Fixed
 - **Bodyguards stop following after a fight:** ordered foes now expire, targets clear and re-task as soon as the foe list empties, and one `after you` reading no longer triggers a reclaim loop.
 - **Recruit / Attack Aimed Target with aim assist:** the aimed-ped lookup no longer depends on free aim alone, and a failed lookup says which method found nothing.
 - **Silent bodyguard spawn failures:** refused, busy and failed spawns now log why.
+- **Bodyguard weapon loadouts:** the last Weapons entry is an explicit Unarmed choice, issued loadouts are verified with `HAS_PED_GOT_WEAPON`, and a guard that loses its set is re-armed (`bg arm`, `bg rearm`).
+- **Pursuit churn after repeat failures:** a target now cools down 30 s for the guard, 90 s squad-wide after a second failure and 300 s after a third, and the skip log says how long, how many failures and whose cooldown it is.
 
 Known limits
 - **Pursuit can end `no combat`:** on game 1.0.2.1 `IS_PED_IN_COMBAT` often reads 0 for a guard that is actually shooting, so a 6 s no-combat give-up can fire during a real fight. See `docs/KNOWN-LIMITS.md`.
