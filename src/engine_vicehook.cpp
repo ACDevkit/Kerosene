@@ -44,6 +44,13 @@ int wantedLevel() {
 bool playerShooting() { return PED::IS_PED_SHOOTING(game::me()) != FALSE; }
 H aimedEntity() { return Hd(game::aimedEntity()); }
 H recentAimedPed(double maxAge) { return Hd(game::recentAimedPed(maxAge)); }
+void aimDiagnostics(int* free, int* lock, int* cone, int* how) {
+    const game::AimInfo& a = game::lastAim();
+    if (free) *free = a.free ? 1 : 0;
+    if (lock) *lock = a.lock ? 1 : 0;
+    if (cone) *cone = a.cone ? 1 : 0;
+    if (how) *how = a.how;
+}
 std::vector<H> nearbyPeds(float radius, int max) {
     std::vector<H> out;
     for (const Ped& p : game::nearbyPeds(radius, max)) out.push_back(Hd(p));
