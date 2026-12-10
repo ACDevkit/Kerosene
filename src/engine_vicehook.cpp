@@ -261,7 +261,7 @@ void remove(int& blip) {
 }
 // Guarded copies: a fault in one of the three natives switches that one off until the game restarts (one log line).
 namespace {
-bool g_addOff = false, g_existsOff = false, g_removeOff = false;
+bool g_addOff = false, g_existsOff = false, g_removeOff = false, g_scaleOff = false;
 // __try can't sit in a function with C++ objects that unwind, so each guard is a small plain wrapper.
 bool tryAdd(Vec3 at, uint32_t style, int* out) {
     __try {
@@ -283,6 +283,13 @@ bool tryRemove(int& blip) {
     __try {
         remove(blip);
         return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool tryScale(int blip, float scale) {
+    __try {
+        return setScale(blip, scale);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -316,6 +323,16 @@ void removeGuarded(int& blip) {
         util::log("engine: REMOVE_BLIP faulted; guarded blips off for this session");
         blip = 0;
     }
+}
+// Bigger blips are optional and independent: a scale fault switches only the scale off, never blips.
+bool setScaleGuarded(int blip, float scale) {
+    if (g_scaleOff) return false;
+    if (!tryScale(blip, scale)) {
+        g_scaleOff = true;
+        util::log("engine: SET_BLIP_SCALE faulted; bigger blips off for this session");
+        return false;
+    }
+    return true;
 }
 }  // namespace blips
 
