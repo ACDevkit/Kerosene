@@ -76,6 +76,71 @@ std::vector<H> vehiclesNear(H ped, int max) {
     return out;
 }
 bool groundZ(Vec3 at, float* z) { return game::groundZ(toVector3(at), z); }
+// Interior natives: none has been confirmed in this game's SDK. Each call is existence-checked and SEH-guarded;
+// a fault leaves that probe unanswered instead of taking the game down.
+namespace {
+constexpr uint64_t kInterior = 0xA89B909E4BE89767ull, kValidInterior = 0xA6086093FE83E4CEull,
+                   kRoomKey = 0x14AD5039F891B91Full, kInteriorScene = 0xAF04EFE13F20E9E6ull;
+}  // namespace
+bool inside(Inside* out) {
+    Inside r;
+    const Entity e = toEntity(player());
+    if (game::nativeOk(kInterior)) {
+        __try {
+            r.id = INTERIOR::GET_INTERIOR_FROM_ENTITY(e);
+            r.nativeAnswered = true;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            r.fallback = true;
+        }
+    } else {
+        r.fallback = true;
+    }
+    if (r.id > 0 && game::nativeOk(kValidInterior)) {
+        __try {
+            r.valid = INTERIOR::IS_VALID_INTERIOR(r.id) != FALSE ? 1 : 0;
+            r.nativeAnswered = true;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            r.fallback = true;
+        }
+    }
+    if (game::nativeOk(kRoomKey)) {
+        __try {
+            r.room = uint64_t(INTERIOR::GET_ROOM_KEY_FROM_ENTITY(e));
+            r.nativeAnswered = true;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            r.fallback = true;
+        }
+    } else {
+        r.fallback = true;
+    }
+    if (game::nativeOk(kInteriorScene)) {
+        __try {
+            r.scene = INTERIOR::IS_INTERIOR_SCENE(e) != FALSE ? 1 : 0;
+            r.nativeAnswered = true;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            r.fallback = true;
+        }
+    } else {
+        r.fallback = true;
+    }
+
+    const Vector3 p = game::coords(e);
+    float gz = 0.f;
+    if (groundZ(toVec3(p), &gz)) {
+        r.roofKnown = true;
+        r.roofZ = gz;
+        r.roof = gz > p.z + 2.5f;
+    }
+
+    if (!r.fallback) {
+        const int yes = (r.id > 0 && r.valid ? 1 : 0) + (r.room != 0 ? 1 : 0) + (r.scene != 0 ? 1 : 0);
+        r.positive = yes >= 2;
+    } else {
+        r.positive = r.roof;
+    }
+    if (out) *out = r;
+    return r.positive;
+}
 bool waypoint(Vec3* out) {
     if (!HUD::IS_WAYPOINT_ACTIVE()) return false;  // the pair Teleport to Waypoint uses (tested in game)
     *out = toVec3(MAP::_GET_WAYPOINT_COORDS());
@@ -192,6 +257,28 @@ void follow(H p, H leader, Vec3 off, float pace) {
     TASK::TASK_FOLLOW_TO_OFFSET_OF_ENTITY(E(p), E(leader), toVector3(off), pace, -1, 0.75f, TRUE, FALSE, FALSE, FALSE, FALSE);
 }
 void standStill(H p) { TASK::TASK_STAND_STILL(E(p), -1); }
+namespace {
+constexpr uint64_t kGoToCoord = 0x8705C177A43BB734ull, kFaceCoord = 0xF53C7A8EE2256CF5ull;
+}  // namespace
+bool goToCoord(H p, Vec3 at, float speed, H veh, bool stopRange, uint32_t hash, float stopDistance) {
+    if (!game::nativeOk(kGoToCoord)) return false;
+    __try {
+        TASK::TASK_GO_TO_COORD_ANY_MEANS(E(p), toVector3(at), speed, E(veh), stopRange ? TRUE : FALSE,
+                                         static_cast<Hash>(hash), stopDistance);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool faceCoord(H p, Vec3 at, int ms) {
+    if (!game::nativeOk(kFaceCoord)) return false;
+    __try {
+        TASK::TASK_TURN_PED_TO_FACE_COORD(E(p), toVector3(at), ms);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
 void leaveVehicle(H p) { TASK::TASK_LEAVE_ANY_VEHICLE(E(p), 0, 0); }
 bool putInVehicle(H p, H v, int seat) {
     PED::SET_PED_INTO_VEHICLE(E(p), E(v), seat);
