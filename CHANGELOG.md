@@ -7,8 +7,7 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
 
 ## 0.10.2-alpha (2026-12-10)
 
-**Every controller works in the menu and the game with nothing to install, WASD drives with the menu open and keeps
-driving under larp (the menu left larp's F5), darner loads Kerosene again, the installer asks one simple question, and update.bat keeps every copy up to date.** Also new: Vehicle Mods (custom paint in any colour, live, and nitrous), MiniXS and bandaid.
+**Vehicle Mods (live custom paint and nitrous), every controller working in the menu and the game with nothing to install, WASD driving with the menu open and under larp (the menu left larp's F5), darner loading Kerosene again, a one-question installer, and update.bat keeping every copy up to date.** Also new: MiniXS and bandaid.
 
 Thanks to [Marek-Codex](https://github.com/Marek-Codex) ([#49](https://github.com/ACDevkit/Kerosene/pull/49), co-author:
 the larp F5 / F8 clash behind [#43](https://github.com/ACDevkit/Kerosene/issues/43) and

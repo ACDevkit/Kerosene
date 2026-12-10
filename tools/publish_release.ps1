@@ -45,7 +45,7 @@ $Forge = $Forge.TrimEnd('/')
 $files = @($Assets.Split(';') | Where-Object { $_.Trim() } | ForEach-Object { (Resolve-Path -LiteralPath $_.Trim()).Path })
 if (-not (Test-Path -LiteralPath $NotesFile)) { Fail "Missing the release notes: $NotesFile"; exit 1 }
 $NotesFile = (Resolve-Path -LiteralPath $NotesFile).Path
-$notes = Get-Content -LiteralPath $NotesFile -Raw -Encoding UTF8
+$notes = [string][IO.File]::ReadAllText((Resolve-Path -LiteralPath $NotesFile).ProviderPath, [Text.Encoding]::UTF8)
 if (-not $files.Count) { Fail 'No files to attach (-Assets).'; exit 1 }
 
 # Windows PowerShell 5.1 turns a program's error output into a stopping error when it's redirected and
