@@ -328,6 +328,8 @@ namespace {
 std::deque<Menu> g_menus;  // deque: references stay valid while menus are created during building
 struct Frame { int menu; int sel; int top; };
 std::vector<Frame> g_nav;
+std::vector<Frame> g_mainNav;  // where the full menu was when a page was opened straight (the Quick Menu's combo)
+bool g_navStraight = false;    // g_nav is such a page's, not the full menu's own
 bool g_open = false, g_blockLinger = false;
 float g_fade = 0.f, g_hl = 0.f;
 bool g_snap = true;
@@ -355,11 +357,13 @@ static void refreshThemeLists(const std::vector<std::string>& names) {
             if (it.i == &settings.accent) it.opts = names;
 }
 int currentMenu() { return g_nav.empty() ? -1 : g_nav.back().menu; }
+int menuCount() { return int(g_menus.size()); }
 
 static Item& addItem(Menu& m, Type t, std::string label, std::string desc) {
     m.items.emplace_back();
     Item& it = m.items.back();
     it.type = t;
+    it.key = label;
     it.label = i18n::tr(label);
     it.desc = i18n::tr(desc);
     return it;
@@ -415,6 +419,10 @@ static void runRebuild(int id) {
     }
 }
 
+void rebuildMenu(int id) {
+    if (id >= 0 && id < int(g_menus.size())) runRebuild(id);
+}
+
 void push(int id) {
     if (id < 0 || id >= int(g_menus.size())) return;
     runRebuild(id);
@@ -437,10 +445,25 @@ void refresh() {
     clampScroll(g_nav.back(), int(get(g_nav.back().menu).items.size()));
 }
 void open() {
+    if (g_navStraight) {  // the menu key or combo goes back to where the full menu was, not to the Quick Menu
+        g_nav.swap(g_mainNav);
+        g_mainNav.clear();
+        g_navStraight = false;
+    }
     if (g_nav.empty()) push(0);
     else refresh();
     g_open = true;
     reloadThemes();  // pick up theme files added while the menu was closed
+    g_snap = true;
+}
+void openAt(int id) {
+    if (!g_navStraight) g_mainNav.swap(g_nav);
+    g_navStraight = true;
+    g_nav.clear();
+    push(0);
+    if (id > 0) push(id);
+    g_open = true;
+    reloadThemes();
     g_snap = true;
 }
 void close() { g_open = false; g_blockLinger = true; }
@@ -660,15 +683,27 @@ static bool gameInFront() {
     return fg && pid == GetCurrentProcessId();
 }
 
+static WORD g_padHeld = 0;  // pad buttons held this frame (pollPad)
+
+// A d-pad direction that is part of the Quick Menu's pad combo doesn't move the menu while the combo's other buttons
+// are held, so the combo opens and closes the Quick Menu without stepping a row.
+static bool padDirFree(WORD dir) {
+    const WORD c = quick::padCombo();
+    if (!(c & dir)) return true;
+    const WORD rest = WORD(c & ~dir);
+    return (g_padHeld & rest) != rest;
+}
+
 static void pollPad() {
     static const struct { WORD bit; int vk; } kMap[] = {
         {0x0001, VK_GAMEPAD_DPAD_UP}, {0x0002, VK_GAMEPAD_DPAD_DOWN}, {0x0004, VK_GAMEPAD_DPAD_LEFT},
         {0x0008, VK_GAMEPAD_DPAD_RIGHT}, {0x0200, VK_GAMEPAD_RIGHT_SHOULDER}, {0x1000, VK_GAMEPAD_A},
-        {0x2000, VK_GAMEPAD_B},
+        {0x2000, VK_GAMEPAD_B}, {0x4000, VK_GAMEPAD_X},
     };
     static WORD s_last = 0;
     util::Pad pad{};
     const WORD now = (util::padState(&pad) && gameInFront() && !g_capturing) ? pad.buttons : 0;
+    g_padHeld = now;
     for (const auto& m : kMap) {
         const bool was = (s_last & m.bit) != 0, is = (now & m.bit) != 0;
         if (is && !was) {
@@ -744,14 +779,14 @@ static void updateInput(double now) {
             return std::make_pair(h, p);
         };
         switch (b) {
-        case B_UP:     return any({VK_UP, VK_NUMPAD8, VK_GAMEPAD_DPAD_UP});
-        case B_DOWN:   return any({VK_DOWN, VK_NUMPAD2, VK_GAMEPAD_DPAD_DOWN});
+        case B_UP:     return padDirFree(0x0001) ? any({VK_UP, VK_NUMPAD8, VK_GAMEPAD_DPAD_UP}) : any({VK_UP, VK_NUMPAD8});
+        case B_DOWN:   return padDirFree(0x0002) ? any({VK_DOWN, VK_NUMPAD2, VK_GAMEPAD_DPAD_DOWN}) : any({VK_DOWN, VK_NUMPAD2});
         case B_LEFT: {
             auto r = any({VK_LEFT, VK_NUMPAD4});
-            if (!rb) { r.first = r.first || g_down[VK_GAMEPAD_DPAD_LEFT]; r.second = r.second || g_pressedNow[VK_GAMEPAD_DPAD_LEFT]; }
+            if (!rb && padDirFree(0x0004)) { r.first = r.first || g_down[VK_GAMEPAD_DPAD_LEFT]; r.second = r.second || g_pressedNow[VK_GAMEPAD_DPAD_LEFT]; }
             return r;
         }
-        case B_RIGHT:  return any({VK_RIGHT, VK_NUMPAD6, VK_GAMEPAD_DPAD_RIGHT});
+        case B_RIGHT:  return padDirFree(0x0008) ? any({VK_RIGHT, VK_NUMPAD6, VK_GAMEPAD_DPAD_RIGHT}) : any({VK_RIGHT, VK_NUMPAD6});
         case B_SELECT: return any({VK_RETURN, VK_NUMPAD5, VK_GAMEPAD_A});
         case B_BACK:   return any({VK_BACK, VK_NUMPAD0, VK_GAMEPAD_B});
         case B_TOGGLE: {
@@ -1239,6 +1274,9 @@ void navigate() {
             clampScroll(f, n);
         }
         if (g_btn[B_SELECT].pressed) { activate(items[size_t(f.sel)]); return; }  // may push / pop
+        // Q (pad: X / square): this row on the Quick Menu, or off it. The keyboard doesn't reach the game while the
+        // menu is open; the pad's X does (ViceHook blocks only the d-pad, A and B).
+        if (g_pressedNow['Q'] || g_pressedNow[VK_GAMEPAD_X]) { quick::toggle(f.menu, f.sel); return; }
     }
     if (g_btn[B_BACK].pressed) pop();
 }
@@ -1684,7 +1722,10 @@ void tick(double now, float dt) {
         textInputFrame();
         blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
     } else {
-        if (g_btn[B_TOGGLE].pressed) { if (g_open) close(); else open(); }
+        if (quick::openPressed(g_padHeld) && !g_capturing && quick::page() > 0) {
+            if (g_open && currentMenu() == quick::page()) close();
+            else openAt(quick::page());
+        } else if (g_btn[B_TOGGLE].pressed) { if (g_open) close(); else open(); }
         else if (g_open) navigate();
         if (g_open || (g_blockLinger && anyMenuKeyHeld())) blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
         else g_blockLinger = false;

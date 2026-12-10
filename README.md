@@ -174,6 +174,8 @@ on the main menu (0.10.0, the addon API by [NaVAWU](https://github.com/NaVAWU),
 | Change value / page long lists | Left / Right (Num 4 / 6) | d-pad left / right |
 | Select | Enter (Num 5) | A (cross) |
 | Back | Backspace (Num 0) | B (circle) |
+| Add to / take off the Quick Menu | Q | X (square) |
+| Open / close the Quick Menu | the key you pick in Menu Settings > Quick Menu | the combo you pick there |
 | Ghost Observer on / off | F9 (F4 under larp and its forks, F2 under Vodka)* | |
 | Noclip on / off | F11* | |
 | First Person on / off | F5 (F12 under larp and Vodka, which have their own on F7)* | |
@@ -202,6 +204,13 @@ left opens the menu in full screen too (before, a pad could do nothing in full s
 PlayStation pads still need `SDL3.dll` (above).
 
 Text prompts (bookmark names, searches, coordinates): type, Enter saves, Esc cancels.
+
+**Quick Menu.** Press **Q** (pad: **X** / square) on any row to put it on the Quick Menu, up to ten: an action
+(Teleport to Waypoint), an on/off row (God Mode), a slider or list, or a whole page (Wardrobe). Q again takes it off,
+on its own page or on the Quick Menu. **Quick Menu** is the first row of the main menu, and the key and pad combo you
+pick in Menu Settings > Quick Menu open the menu straight on it (again closes it). Rows there work as on their own
+page; a page opens from it and Back comes back. Saved in `settings.ini`. The pad's X still reaches the game while the
+menu is open (ViceHook blocks only the d-pad, A and B), so a gun may reload.
 
 ## Badges
 
@@ -306,7 +315,8 @@ How the code is organised, the data files and the research notes are in [docs/DE
   Fuel (0.10.1).
 - worldsmith by worldsmithh and the worldsmith contributors (GPL-3.0-or-later, used as research, no code taken): how to pay
   a character's own inventory through the game's transaction, behind Add Cash from $0 and for the character you control
-  (0.10.1; the 1.0.2.1 addresses found by woxa99).
+  (0.10.1; the 1.0.2.1 addresses found by woxa99). Also the Quick Menu's idea, from worldsmith's quick menu by
+  [Syarx](https://github.com/Syarx), who wrote Kerosene's.
 - [ChuangHoward902/first-person-native](https://github.com/ChuangHoward902/first-person-native) (MIT): the camera fields
   and call behind First Person.
 - [openrage](https://github.com/ragetools/openrage) (MIT): the blip natives and names behind Game Minimap Blips.

@@ -157,6 +157,7 @@ enum class Badge : uint8_t { None, Exp, NA };
 struct Item {
     Type type = Type::Action;
     std::string label, desc;
+    std::string key;           // the label as written, in English: how the Quick Menu finds this row again
     std::function<void()> fn;  // Action: on select. Toggle/Int/Float/List: after a change. Link: before entering.
     bool* b = nullptr;
     int* i = nullptr;
@@ -210,6 +211,9 @@ void close();
 bool isOpen();
 void refresh();  // re-run the current menu's rebuild()
 int currentMenu();
+int menuCount();
+void rebuildMenu(int id);  // run a dynamic menu's rebuild() now
+void openAt(int id);       // open the menu straight on this page (Back goes to the main menu)
 void textInput(const std::string& prompt, const std::string& initial, std::function<void(const std::string&)> done);
 bool textInputActive();
 
@@ -282,6 +286,18 @@ extern const char* const kAccentNames[];
 extern const int kAccentCount;
 extern const int kChristmasAccent;
 }  // namespace ui
+
+// Quick Menu (quick.cpp): up to ten rows you pick with Q (pad: X), opened with one key or pad combo.
+namespace quick {
+int buildMenu();                    // the Quick Menu page
+int buildSettings();                // Menu Settings > Quick Menu
+int page();                         // the Quick Menu page's id (-1 before buildMenu)
+void toggle(int menu, int row);     // Q / pad X on a row: on the Quick Menu, or off it
+bool openPressed(WORD padHeld);     // its key or pad combo went down this frame
+WORD padCombo();                    // its pad combo (XINPUT_GAMEPAD_* bits), 0: none
+void readSettings(const util::Ini& ini);
+void writeSettings(util::Ini& ini);
+}  // namespace quick
 
 // ============================================================================================
 //  features on the engine (no hook types in their API)
