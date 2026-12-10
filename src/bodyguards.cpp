@@ -43,7 +43,8 @@ constexpr int kTurnsToBanish = 3;                  // turned on you this often i
 constexpr int kGangCombatRange = 20;               // close enough to stop chasing and stand-and-fight
 constexpr double kPursueTimeout = 30.0, kPursueStall = 6.0, kPursueLogGap = 5.0;
 constexpr double kPursueRetryAfter = 2.0, kPursueNoCombatAfter = 6.0;
-constexpr double kPursueCooldown = 30.0;  // no re-picking the same target straight after a failed engagement
+constexpr double kPursueCooldown = 30.0;  // first failure; repeated failures on one target escalate
+constexpr double kPursueCooldown2 = 90.0, kPursueCooldown3 = 300.0;
 constexpr int kPursueMemo = 32, kProvokeMemo = 8, kPursueKindGang = 1, kPursueKindHostile = 2;
 // When You Go Inside: 4 Hz sampling, 40 samples (10 s). Interior probes are noisy at a doorway, so entering
 // needs three consecutive positives with the same id twice, and leaving needs five negatives (or the player
@@ -276,30 +277,47 @@ uint32_t copSide() {
 
 std::string ref(const Handle& e) { return util::fmt("%016llX:%016llX", (unsigned long long)e.a, (unsigned long long)e.b); }
 
-// Recent pursuit refusals. A guard that ended "no combat" or "stalled" leaves its own entry; a target that went out
-// of range, entered a vehicle or timed out gets one entry that keeps every guard off it. Fixed storage, no allocation.
+// Recent pursuit refusals. Each target keeps one entry with a failure count shared by the squad: the first failure
+// cools that guard for 30 s, the second makes it squad-wide for 90 s, the third and later for 300 s.
 struct PursueMemo {
     Handle target;
-    Handle guard;  // invalid: applies to all guards
+    Handle guard;       // the guard that first failed; ignored once squad is set
     double until = 0;
+    int failures = 0;
+    bool squad = false;
+    bool logged = false;  // the one skip line for this cooldown was already written
 };
 PursueMemo g_pursueMemo[kPursueMemo];
 
-bool pursuitCooling(const Handle& target, const Handle& guard, double now) {
-    for (const PursueMemo& m : g_pursueMemo)
-        if (m.until > now && m.target == target && (!m.guard.valid() || m.guard == guard)) return true;
-    return false;
+PursueMemo* coolingMemo(const Handle& target, const Handle& guard, double now) {
+    PursueMemo* best = nullptr;
+    for (PursueMemo& m : g_pursueMemo)
+        if (m.until > now && m.target == target && (m.squad || m.guard == guard))
+            if (!best || m.until > best->until) best = &m;
+    return best;
 }
 
-void rememberPursuit(const Handle& target, const Handle& guard, double now) {
-    PursueMemo* slot = &g_pursueMemo[0];
-    for (PursueMemo& m : g_pursueMemo) {
-        if (m.until <= now) { slot = &m; break; }
-        if (m.until < slot->until) slot = &m;
+void rememberPursuit(const Handle& target, const Handle& guard, double now, bool squadWide) {
+    PursueMemo* carry = nullptr;
+    for (PursueMemo& m : g_pursueMemo)
+        if (m.target == target && (!carry || m.until > carry->until)) carry = &m;
+    const int failures = (carry ? carry->failures : 0) + 1;
+    const bool squad = squadWide || failures >= 2;
+    const double cooldown = failures >= 3 ? kPursueCooldown3 : failures == 2 ? kPursueCooldown2 : kPursueCooldown;
+    PursueMemo* slot = carry;
+    if (!slot) {
+        slot = &g_pursueMemo[0];
+        for (PursueMemo& m : g_pursueMemo) {
+            if (m.until <= now) { slot = &m; break; }
+            if (m.until < slot->until) slot = &m;
+        }
     }
     slot->target = target;
     slot->guard = guard;
-    slot->until = now + kPursueCooldown;
+    slot->until = now + cooldown;
+    slot->failures = failures;
+    slot->squad = squad;
+    slot->logged = false;
 }
 
 void save() {
@@ -746,15 +764,23 @@ bool provokeTarget(const Handle& p, const Handle& guard, double now) {
 
 void endPursuit(Guard& g, const char* reason, double now, bool keepTarget = false) {
     if (!g.pursue.valid()) return;
-    if (now - g.pursueLogAt >= kPursueLogGap) {
+    bool logEnd = now - g.pursueLogAt >= kPursueLogGap;
+    if (std::strcmp(reason, "target down") == 0) {
+        // One target going down ends every pursuing guard's episode in the same tick; log it once per target.
+        static Handle lastTarget;
+        static double lastAt = 0;
+        if (lastTarget == g.pursue && now - lastAt < 1.0) logEnd = false;
+        else { lastTarget = g.pursue; lastAt = now; }
+    }
+    if (logEnd) {
         util::log("bodyguards: pursue end %s: %s", g.name.c_str(), reason);
         g.pursueLogAt = now;
     }
     if (std::strcmp(reason, "no combat") == 0 || std::strcmp(reason, "stalled") == 0)
-        rememberPursuit(g.pursue, g.ped, now);  // this guard leaves this target alone for a while
+        rememberPursuit(g.pursue, g.ped, now, false);  // guard first, squad after a second failure
     else if (std::strcmp(reason, "vehicle") == 0 || std::strcmp(reason, "range") == 0 ||
              std::strcmp(reason, "timeout") == 0)
-        rememberPursuit(g.pursue, Handle{}, now);  // nobody chases a car, a target far away or a timed-out chase
+        rememberPursuit(g.pursue, g.ped, now, true);  // no guard should try a car, a far target or a timed-out chase
     g.pursue = Handle{};
     if (!keepTarget) g.target = Handle{};  // a real threat keeps its own combat target below
     g.taskedAt = 0;
@@ -770,10 +796,11 @@ void endPursuit(Guard& g, const char* reason, double now, bool keepTarget = fals
 }
 
 bool beginPursuit(Guard& g, const PursuitCand& c, double now) {
-    if (pursuitCooling(c.ped, g.ped, now)) {
-        if (now - g.pursueLogAt >= kPursueLogGap) {
-            util::log("bodyguards: pursue skip %s: cooldown", ref(c.ped).c_str());
-            g.pursueLogAt = now;
+    if (PursueMemo* m = coolingMemo(c.ped, g.ped, now)) {
+        if (!m->logged) {  // one line per target per cooldown, not per guard per tick
+            util::log("bodyguards: pursue skip %s: cooldown %ds (%d failures, %s)", ref(c.ped).c_str(),
+                      int(m->until - now + 0.5), m->failures, m->squad ? "squad" : "guard");
+            m->logged = true;
         }
         return false;
     }
@@ -893,7 +920,7 @@ void updatePursuit(Guard& g, bool preempting, double now, const Vec3& here, int 
     if (wd::wantedLevel() >= 3) return endPursuit(g, "wanted", now);
     if (preempting) return endPursuit(g, "threat", now, true);
     if (!ent::exists(p)) return endPursuit(g, "gone", now);
-    if (pd::isDown(p)) return endPursuit(g, "down", now);
+    if (pd::isDown(p)) return endPursuit(g, "target down", now);
     const Handle group = pd::groupOf(wd::player());
     if (p == wd::player() || isGuard(p) || (group.valid() && pd::inGroup(p, group))) return endPursuit(g, "ally", now);
     const Vec3 tp = ent::position(p), at = ent::position(g.ped);
@@ -1573,7 +1600,7 @@ void think(double now) {
         }
         if (g.deadAt == 0 && ent::isDead(g.ped)) {
             g.deadAt = now;
-            endPursuit(g, "down", now);
+            endPursuit(g, "guard down", now);
             g.target = Handle{};
             g.pursueHp = 0;
             g.pursueHurtAt = 0;
