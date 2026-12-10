@@ -24,7 +24,7 @@ Fixed
 - **Recruit / Attack Aimed Target with aim assist:** the aimed-ped lookup no longer depends on free aim alone, and a failed lookup says which method found nothing.
 - **Silent bodyguard spawn failures:** refused, busy and failed spawns now log why.
 - **Bodyguard weapon loadouts:** the last Weapons entry is an explicit Unarmed choice, issued loadouts are verified with `HAS_PED_GOT_WEAPON`, and a guard that loses its set is re-armed (`bg arm`, `bg rearm`).
-- **Pursuit churn after repeat failures:** a target now cools down 30 s for the guard, 90 s squad-wide after a second failure and 300 s after a third, and the skip log says how long, how many failures and whose cooldown it is.
+- **Pursuit churn after repeat failures:** a target now cools down 30 s for the guard, 90 s squad-wide after a second failure and 300 s after a third, and the skip log says how long, how many failures and whose cooldown it is. Failures within one 15 s burst count as one episode, stale cooldowns decay, gang targets cap at 90 s, guards try the next candidate instead of idling, a fresh squad clears the memo, and duplicate start lines are suppressed. The Weapons entry "Unarmed" is now **Own Weapons**, which issues no loadout.
 
 Known limits
 - **Pursuit can end `no combat`:** on game 1.0.2.1 `IS_PED_IN_COMBAT` often reads 0 for a guard that is actually shooting, so a 6 s no-combat give-up can fire during a real fight. See `docs/KNOWN-LIMITS.md`.

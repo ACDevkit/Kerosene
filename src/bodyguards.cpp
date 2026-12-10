@@ -36,7 +36,7 @@ namespace cb = engine::combat;
 
 constexpr int kMax = 7;  // one per formation slot; the game's group took 12 in a test, so this is our limit
 constexpr int kDefaultWeaponSet = 1;
-constexpr int kWeaponNone = -1;  // explicit Unarmed; never a set index
+constexpr int kWeaponNone = -1;  // own weapons: no loadout issued; never a set index
 constexpr float kCatchUp = 30.f, kThreatRadius = 70.f;
 constexpr float kLineClear = 0.9f, kStep = 2.2f;  // you within 0.9 m of a guard's shot: it steps 2.2 m aside
 constexpr int kTurnsToBanish = 3;                  // turned on you this often in 30 s: sent away
@@ -283,11 +283,17 @@ struct PursueMemo {
     Handle target;
     Handle guard;       // the guard that first failed; ignored once squad is set
     double until = 0;
+    double lastFailure = 0;  // the last failure in this episode; close failures are one episode, not seven
     int failures = 0;
+    int kind = 0;
     bool squad = false;
     bool logged = false;  // the one skip line for this cooldown was already written
 };
 PursueMemo g_pursueMemo[kPursueMemo];
+
+void clearPursueMemo() {
+    for (PursueMemo& m : g_pursueMemo) m = PursueMemo{};
+}
 
 PursueMemo* coolingMemo(const Handle& target, const Handle& guard, double now) {
     PursueMemo* best = nullptr;
@@ -297,13 +303,10 @@ PursueMemo* coolingMemo(const Handle& target, const Handle& guard, double now) {
     return best;
 }
 
-void rememberPursuit(const Handle& target, const Handle& guard, double now, bool squadWide) {
+void rememberPursuit(const Handle& target, const Handle& guard, double now, bool squadWide, int kind) {
     PursueMemo* carry = nullptr;
     for (PursueMemo& m : g_pursueMemo)
         if (m.target == target && (!carry || m.until > carry->until)) carry = &m;
-    const int failures = (carry ? carry->failures : 0) + 1;
-    const bool squad = squadWide || failures >= 2;
-    const double cooldown = failures >= 3 ? kPursueCooldown3 : failures == 2 ? kPursueCooldown2 : kPursueCooldown;
     PursueMemo* slot = carry;
     if (!slot) {
         slot = &g_pursueMemo[0];
@@ -312,10 +315,23 @@ void rememberPursuit(const Handle& target, const Handle& guard, double now, bool
             if (m.until < slot->until) slot = &m;
         }
     }
+    // Seven guards can all fail the same target within a few seconds. That is one bad episode, not seven.
+    const bool burst = carry && now - carry->lastFailure <= 15.0;
+    int failures = carry ? carry->failures : 0;
+    if (!burst) {
+        // A target retried much later starts fresh at 30 s instead of inheriting a stale 300 s blackout.
+        if (carry && carry->until < now - 60.0) failures = 0;
+        ++failures;
+    }
+    const bool squad = squadWide || failures >= 2;
+    double cooldown = failures >= 3 ? kPursueCooldown3 : failures == 2 ? kPursueCooldown2 : kPursueCooldown;
+    if (kind == kPursueKindGang && squad) cooldown = std::min(cooldown, 90.0);  // gangs never get the 300 s tier
     slot->target = target;
     slot->guard = guard;
     slot->until = now + cooldown;
+    slot->lastFailure = now;
     slot->failures = failures;
+    slot->kind = kind;
     slot->squad = squad;
     slot->logged = false;
 }
@@ -476,7 +492,7 @@ void armNow(const Handle& p, bool allowItems) {
     if (!p.valid() || !ent::exists(p) || pd::isDown(p)) return;
     const int set = weaponSet();
     if (set == kWeaponNone) {
-        util::log("bodyguards: %s armed: Unarmed (explicit)", ref(p).c_str());
+        util::log("bodyguards: %s armed: own weapons (no loadout), holding %08X", ref(p).c_str(), pd::heldWeapon(p));
         return;
     }
     uint32_t first = 0;
@@ -521,7 +537,7 @@ void armNow(const Handle& p, bool allowItems) {
 void armAllAsync(const char* label) {
     if (g_guards.empty()) return;
     if (g_weapon == kWeaponNone) {
-        util::log("bodyguards: Unarmed selected (explicit); existing guards keep their current weapons");
+        util::log("bodyguards: Own Weapons selected (no loadout); existing guards keep their current weapons");
         return;
     }
     if (!jobs::post(label, [] {
@@ -777,10 +793,10 @@ void endPursuit(Guard& g, const char* reason, double now, bool keepTarget = fals
         g.pursueLogAt = now;
     }
     if (std::strcmp(reason, "no combat") == 0 || std::strcmp(reason, "stalled") == 0)
-        rememberPursuit(g.pursue, g.ped, now, false);  // guard first, squad after a second failure
+        rememberPursuit(g.pursue, g.ped, now, false, g.pursueKind);  // guard first, squad after a second failure
     else if (std::strcmp(reason, "vehicle") == 0 || std::strcmp(reason, "range") == 0 ||
              std::strcmp(reason, "timeout") == 0)
-        rememberPursuit(g.pursue, g.ped, now, true);  // no guard should try a car, a far target or a timed-out chase
+        rememberPursuit(g.pursue, g.ped, now, true, g.pursueKind);  // no guard should try a car, a far target or a timed-out chase
     g.pursue = Handle{};
     if (!keepTarget) g.target = Handle{};  // a real threat keeps its own combat target below
     g.taskedAt = 0;
@@ -818,11 +834,21 @@ bool beginPursuit(Guard& g, const PursuitCand& c, double now) {
     g.pursueHurtAt = 0;
     g.taskedAt = 0;
     g.followPace = 0;
-    if (now - g.pursueLogAt >= kPursueLogGap) {
-        util::log("bodyguards: pursue %s -> %s (%s, %.0f m)", g.name.c_str(), ref(c.ped).c_str(),
-                  pursueKindName(c.kind), c.d);
-        g.pursueLogAt = now;
+    // A guard can be re-begun in the same tick (end -> begin), and two guards can share a display name.
+    // Remember the actual guard handle + target briefly so one episode writes one start line.
+    struct Echo { Handle guard, target; double at; };
+    static Echo echoes[8];
+    static int nextEcho = 0;
+    bool echo = false;
+    for (const Echo& e : echoes)
+        if (e.guard == g.ped && e.target == c.ped && now - e.at < 0.05) { echo = true; break; }
+    if (!echo && now - g.pursueLogAt >= kPursueLogGap) {
+        util::log("bodyguards: pursue %s (%s) -> %s (%s, %.0f m)", g.name.c_str(), ref(g.ped).c_str(),
+                  ref(c.ped).c_str(), pursueKindName(c.kind), c.d);
+        echoes[nextEcho] = Echo{g.ped, c.ped, now};
+        nextEcho = (nextEcho + 1) % 8;
     }
+    g.pursueLogAt = now;  // also stops a second start line for the same attempt
     return true;
 }
 
@@ -1469,13 +1495,13 @@ void loadSaved() {
     if (!gr.empty()) g_gangRadius = clampi(atoi(gr.c_str()), 25, 500);  // ESP range caps it at use (gangRadius())
     const std::string spacing = ini.get("bg_spacing");
     if (!spacing.empty()) g_spacing = clampi(atoi(spacing.c_str()), 0, 3);  // missing: keep Normal
-    // Weapon: 0..count-1 are real sets, count is the explicit Unarmed entry. A stale/out-of-range value falls
+    // Weapon: 0..count-1 are real sets, count is the Own Weapons entry. A stale/out-of-range value falls
     // back to the default set instead of silently leaving every new guard unarmed.
     const std::string wp = ini.get("bg_weapon");
     if (!wp.empty()) {
         const int sets = pd::weaponSetCount(), v = atoi(wp.c_str());
         if (v == kWeaponNone) {
-            g_weapon = kWeaponNone;  // explicit Unarmed
+            g_weapon = kWeaponNone;  // Own Weapons (no loadout)
         } else if (v >= 0 && v < sets) {
             g_weapon = v;
         } else {
@@ -1876,8 +1902,12 @@ void think(double now) {
         if (g.pursue.valid()) updatePursuit(g, preempting, now, here, gangR, riding, gv);
         if (!preempting && !g.pursue.valid() && !pursuitCands.empty() && pursuitCanStart && !riding &&
             !g.regrouping && !g.stepping && !gv.valid() && pursuingCount() < std::min(g_gangPoint, kMax)) {
-            if (beginPursuit(g, pursuitCands.front(), now))
+            // The nearest candidate may be cooling for this guard: try the next one rather than idling.
+            for (const PursuitCand& c : pursuitCands) {
+                if (!beginPursuit(g, c, now)) continue;
                 updatePursuit(g, false, now, here, gangR, riding, gv);
+                break;
+            }
         }
 
         // A pursuing guard's target is its own state, not a stale foe: exempt from the fight-over handoff.
@@ -1949,7 +1979,10 @@ void think(double now) {
         util::notify("%s kept turning on you: sent away", name.c_str());
         sentAway = true;
     }
-    if (sentAway) save();
+    if (sentAway) {
+        clearPursueMemo();  // a sent-away guard leaves no cooldown behind for the fresh squad
+        save();
+    }
 }
 
 void spawn(int n) {
@@ -2009,6 +2042,7 @@ void spawn(int n) {
             util::log("bodyguards: hired %s (%016llX): group %08X, home %08X -> group %08X, home %08X", name.c_str(),
                       (unsigned long long)key, wasSide, wasHome, pd::side(p), pd::homeSide(p));
             if (veh.valid() && g_rideAlong) seat(g, veh);
+            if (g_guards.empty()) clearPursueMemo();  // a fresh squad is not bound by the dismissed one's cooldowns
             g_guards.push_back(g);
             ++made;
         }
@@ -2073,7 +2107,7 @@ void labArm() {
     uint32_t first = 0;
     const int wanted = setWeapons(set, &first);
     util::log("bg arm: selected %d (%s), %d weapons in the set, %d guards, explicit none %d", g_weapon,
-              set == kWeaponNone ? "Unarmed" : pd::weaponSetNames()[set],
+              set == kWeaponNone ? "Own Weapons" : pd::weaponSetNames()[set],
               wanted, int(g_guards.size()), g_weapon == kWeaponNone ? 1 : 0);
     for (const Guard& g : g_guards) {
         if (!ent::exists(g.ped)) continue;
@@ -2128,6 +2162,7 @@ void dismissAll() {
     }
     g_guards.clear();
     g_foes.clear();
+    clearPursueMemo();
     save();
 }
 
@@ -2172,6 +2207,15 @@ void logState() {
                   g.station == Guard::Station::None ? -1.f : engine::dist(ent::position(g.ped), g.post), g.wp,
                   g.climbTries, g.climbGivenUp ? 1 : 0);
     }
+    const double memoNow = util::now();
+    std::string memo;
+    for (const PursueMemo& m : g_pursueMemo) {
+        if (m.until <= memoNow) continue;
+        if (!memo.empty()) memo += " | ";
+        memo += util::fmt("%s %s f%d %s %.0fs", ref(m.target).c_str(), pursueKindName(m.kind), m.failures,
+                          m.squad ? "squad" : "guard", m.until - memoNow);
+    }
+    util::log("bg: pursue memo %s", memo.empty() ? "none" : memo.c_str());
 }
 
 // One line, up to ten peds: the ESP flags and the side/group values behind the auto-attack's skip decisions.
@@ -2202,7 +2246,7 @@ int buildMenu() {
     std::vector<std::string> stationModes{i18n::tr("Off"), i18n::tr("Wait outside"), i18n::tr("Patrol")};
     std::vector<std::string> climbModes{i18n::tr("Off"), i18n::tr("On")};
     for (const Preset& p : kPresets) presets.push_back(p.label);
-    weaponsL.push_back("Unarmed");
+    weaponsL.push_back(i18n::tr("Own Weapons"));
 
     const int status = ui::create("Status");
     const int hire = ui::create("Hire");
@@ -2225,7 +2269,7 @@ int buildMenu() {
     ui::get(hire).rebuild = [presets, weaponsL, health](ui::Menu& m) {
         g_weaponChoice = (g_weapon == kWeaponNone || g_weapon >= pd::weaponSetCount()) ? pd::weaponSetCount() : g_weapon;
         m.list("Guard Type", &g_preset, presets, "Who you hire. Mixed outfits where the game has more than one. No police: in this game they turn on you when you're wanted.")
-            .list("Weapons", &g_weaponChoice, weaponsL, "The game's weapon loadout each new guard carries. The last entry, Unarmed, is an explicit choice: no weapon is issued.",
+            .list(i18n::tr("Weapons"), &g_weaponChoice, weaponsL, i18n::tr("The game's weapon loadout each new guard carries. Own Weapons issues no loadout: guards keep whatever their preset spawned with."),
                   [] {
                       const int sets = pd::weaponSetCount();
                       g_weapon = g_weaponChoice >= sets ? kWeaponNone : g_weaponChoice;
@@ -2254,6 +2298,7 @@ int buildMenu() {
                     return util::notify("Police can't be bodyguards: the game turns them on you when you're wanted");
                 pd::clearTasks(t, false);
                 enlist(t, true);
+                if (g_guards.empty()) clearPursueMemo();
                 g_guards.push_back(g);
                 g_foes.erase(std::remove_if(g_foes.begin(), g_foes.end(), [&](const Foe& f) { return f.ped == t; }), g_foes.end());
                 save();
