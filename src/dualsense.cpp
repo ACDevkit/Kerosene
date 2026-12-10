@@ -13,6 +13,7 @@
 
 #ifdef _MSC_VER
 #include <cfgmgr32.h>
+#include <dbt.h>
 #include <hidsdi.h>
 #pragma comment(lib, "hid.lib")
 #pragma comment(lib, "cfgmgr32.lib")
@@ -117,6 +118,25 @@ bool find(Found* f) {
     return false;
 }
 
+// Looking for a pad means opening every HID device (keyboards, mice, headsets...), which holds the same device
+// stack the game and the layer read their input from: done every 2 s, it can stutter the game (the game lagged
+// more with this branch, 2026-12-10).
+// So it's done once, then again only when Windows says a HID device arrived (a message-only window of this thread,
+// registered for HID device interfaces), and once 2 s after a pad was lost. Without the window: every 30 s.
+bool g_arrived = false;  // this thread only
+LRESULT CALLBACK watchProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_DEVICECHANGE && wp == DBT_DEVICEARRIVAL) g_arrived = true;
+    return DefWindowProcW(w, msg, wp, lp);
+}
+// Window messages that came in; true when a device arrived.
+bool pump() {
+    MSG m;
+    while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
+    const bool a = g_arrived;
+    g_arrived = false;
+    return a;
+}
+
 // Reads reports until the pad goes away or Kerosene unloads.
 void read(const Found& f) {
     HANDLE ev = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -128,7 +148,9 @@ void read(const Found& f) {
         ResetEvent(ev);
         if (!ReadFile(f.h, buf.data(), DWORD(buf.size()), nullptr, &ov) && GetLastError() != ERROR_IO_PENDING) break;
         HANDLE waits[2] = {ev, g_wake};
-        const DWORD w = WaitForMultipleObjects(2, waits, FALSE, INFINITE);
+        DWORD w;
+        // Window messages are handled while waiting: Windows waits on this thread's window when a device arrives.
+        while ((w = MsgWaitForMultipleObjects(2, waits, FALSE, INFINITE, QS_ALLINPUT)) == WAIT_OBJECT_0 + 2) pump();
         DWORD n = 0;
         if (w != WAIT_OBJECT_0) {  // unloading
             CancelIoEx(f.h, &ov);
@@ -142,16 +164,53 @@ void read(const Found& f) {
 }
 
 DWORD WINAPI run(LPVOID) {
-    while (!g_stop.load()) {
-        Found f;
-        if (find(&f)) {
-            read(f);
-            CloseHandle(f.h);
-            g_main.store(0);
-            g_news.store(2 | (f.model == Model::DualShock4 ? 4 : 0));
-        }
-        if (WaitForSingleObject(g_wake, 2000) == WAIT_OBJECT_0) break;  // look again every 2 s
+    HINSTANCE inst = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCWSTR>(&watchProc), &inst);
+    const wchar_t* const kClass = L"KeroseneHidWatch";
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = watchProc;
+    wc.hInstance = inst;
+    wc.lpszClassName = kClass;
+    RegisterClassW(&wc);  // already there after a hot reload: fine
+    HWND win = CreateWindowExW(0, kClass, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, inst, nullptr);
+    HDEVNOTIFY note = nullptr;
+    if (win) {
+        DEV_BROADCAST_DEVICEINTERFACE_W f{};
+        f.dbcc_size = sizeof f;
+        f.dbcc_devicetype = DBT_DEVTYP_DEVICEINTERFACE;
+        HidD_GetHidGuid(&f.dbcc_classguid);
+        note = RegisterDeviceNotificationW(win, &f, DEVICE_NOTIFY_WINDOW_HANDLE);
     }
+    bool scan = true, retry = false;
+    while (!g_stop.load()) {
+        if (scan) {
+            scan = false;
+            pump();  // an arrival from before this look is covered by it
+            Found f;
+            if (find(&f)) {
+                read(f);
+                CloseHandle(f.h);
+                g_main.store(0);
+                g_news.store(2 | (f.model == Model::DualShock4 ? 4 : 0));
+                retry = true;  // once more in 2 s (a read that failed with the pad still there)
+                continue;
+            }
+            retry = false;
+        }
+        const DWORD r = MsgWaitForMultipleObjects(1, &g_wake, FALSE, !note ? 30000 : retry ? 2000 : INFINITE, QS_ALLINPUT);
+        if (r == WAIT_OBJECT_0) break;  // unloading
+        if (r == WAIT_OBJECT_0 + 1) {
+            if (!pump()) continue;
+            // A pad brings several interfaces at once: let them all arrive, then look once.
+            if (WaitForSingleObject(g_wake, 500) == WAIT_OBJECT_0) break;
+            pump();
+        }
+        scan = true;
+    }
+    if (note) UnregisterDeviceNotification(note);
+    if (win) DestroyWindow(win);
+    UnregisterClassW(kClass, inst);
     g_out.store(true);  // past this, only the return: DllMain may let the module go
     return 0;
 }
