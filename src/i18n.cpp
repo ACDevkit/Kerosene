@@ -19,8 +19,26 @@
 
 namespace i18n {
 namespace {
+struct Lang {
+    const char* code;
+    const char* label;
+};
+// Native names, so the language list stays readable in every locale.
+const Lang kLangs[] = {
+    {"en-US", "English (US)"},
+    {"zh-CN", "简体中文"},
+    {"pt-BR", "Português (Brasil)"},
+};
+const int kLangCount = int(sizeof(kLangs) / sizeof(kLangs[0]));
+
 std::string g_language = "en-US";
 std::map<std::string, std::string> g_active;  // the selected language's entries; empty for English
+
+bool supported(const std::string& code) {
+    for (const Lang& lang : kLangs)
+        if (code == lang.code) return true;
+    return false;
+}
 
 uint64_t fnv1a(std::string_view s) {
     uint64_t h = 14695981039346656037ull;
@@ -104,7 +122,7 @@ bool hasPercentN(const std::string& s) {
 }  // namespace
 
 bool setLanguage(const std::string& requested) {
-    const std::string selected = requested == "zh-CN" ? "zh-CN" : "en-US";
+    const std::string selected = supported(requested) ? requested : "en-US";
     g_active.clear();
     if (selected != "en-US") {
         const std::map<std::string, std::string> english = readLocale("en-US.ini");
@@ -136,7 +154,23 @@ bool load() {
 
 const std::string& language() { return g_language; }
 
-std::vector<std::string> languages() { return {"English (US)", "简体中文"}; }
+std::vector<std::string> languages() {
+    std::vector<std::string> out;
+    out.reserve(kLangCount);
+    for (const Lang& lang : kLangs) out.emplace_back(lang.label);
+    return out;
+}
+
+const char* languageCode(int index) {
+    if (index < 0 || index >= kLangCount) return "en-US";
+    return kLangs[index].code;
+}
+
+int languageIndex(const std::string& code) {
+    for (int i = 0; i < kLangCount; ++i)
+        if (code == kLangs[i].code) return i;
+    return 0;
+}
 
 std::string tr(std::string_view source) {
     if (source.empty()) return {};

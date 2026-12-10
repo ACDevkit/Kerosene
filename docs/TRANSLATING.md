@@ -14,10 +14,11 @@ The locale files are in `data/locales/`:
   code and the data files themselves (so renaming something in `vehicles.txt` shows at once), and reads `en-US.ini`
   only to check that each translation keeps the same format placeholders.
 - `zh-CN.ini` contains the Simplified Chinese overrides.
+- `pt-BR.ini` contains the Brazilian Portuguese overrides.
 
 If a target-language key is missing, the English text is shown. A translation whose placeholders (`%d`, `%s`...)
 don't match its `en-US.ini` entry, or that has a `%` and no `en-US.ini` entry, is skipped at load (the log says
-which) and English is shown, because a mismatched placeholder would crash the game. The supported language values in `settings.ini` are `en-US` and `zh-CN`; an unsupported value
+which) and English is shown, because a mismatched placeholder would crash the game. The supported language values in `settings.ini` are `en-US`, `zh-CN` and `pt-BR`; an unsupported value
 falls back to English.
 
 Locale files are UTF-8 text files with one `key=value` entry per line. Lines beginning with `#` or `;` are comments.
