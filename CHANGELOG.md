@@ -5,6 +5,24 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Bodyguards follow again after fights, find aimed peds with aim assist, and can chase Ped ESP targets and form up at four spacings.** These are optional, off by default except Normal spacing.
+
+Added
+- **Aimed-ped fallbacks:** free aim, the game's lock-on target, then a 12-degree / 60 m camera cone, with `bg aim` diagnostics.
+- **Auto-attack Ped ESP Hostiles:** engage peds Ped ESP marks hostile, that are shooting, or that fight your guards, inside `vis_ped_dist`.
+- **Pursue Gang Peds and Pursue Hostiles (experimental):** send up to `Point Guards` guards after gang or hostile targets within `Pursuit Radius`, with provoke / retry / give-up states and `bg esp`, `bg trace` diagnostics.
+- **Formation Spacing:** Tight, Normal, Loose and Wide offsets for the follow formation, with matching regroup and catch-up thresholds.
+
+Fixed
+- **Bodyguards stop following after a fight:** ordered foes now expire, targets clear and re-task as soon as the foe list empties, and one `after you` reading no longer triggers a reclaim loop.
+- **Recruit / Attack Aimed Target with aim assist:** the aimed-ped lookup no longer depends on free aim alone, and a failed lookup says which method found nothing.
+- **Silent bodyguard spawn failures:** refused, busy and failed spawns now log why.
+
+Known limits
+- **Pursuit can end `no combat`:** on game 1.0.2.1 `IS_PED_IN_COMBAT` often reads 0 for a guard that is actually shooting, so a 6 s no-combat give-up can fire during a real fight. See `docs/KNOWN-LIMITS.md`.
+
 ## 0.10.2-alpha (2026-12-10)
 
 **Vehicle Mods (live custom paint and nitrous), every controller working in the menu and the game with nothing to install, WASD driving with the menu open and under larp (the menu left larp's F5), darner loading Kerosene again, a one-question installer, and update.bat keeping every copy up to date.** Also new: MiniXS and bandaid.

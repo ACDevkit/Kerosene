@@ -150,6 +150,7 @@ marked **N/A**, and say what to use instead.
 - Bodyguards: police outfits can't be bodyguards. In this game a police model won't fight police and goes after you
   when the police come for you, whatever Kerosene sets (its group, law flags, combat profile), so the SWAT types are gone
   and a cop can't be recruited (0.9.1). See `research\bodyguards\POLICE.md`.
+- Bodyguards: Pursue Gang Peds and Pursue Hostiles are experimental. On game 1.0.2.1 `IS_PED_IN_COMBAT` often reads 0 for a guard that is firing, so a pursuit that has reached its target can end `no combat` after 6 s (21 of 36 chases in testing); health loss and shooting are checked as well, but cannot prove combat in every case. Ped ESP must be on with the Ped / Gangs categories enabled; ESP's 64-ped view and category filters can hide a target. All gang pursuit can start a fight with a peaceful gang member and raise your wanted level.
 - No Trackers (0.9.2, checked in game): a tracker is a part from the car's factory preset. Kerosene takes it off with
   the game's own remove-part native. If a build ignores that call from a plugin, a plain spawn is put on a tracker-free preset (its paint and trim can differ from what the game picked), but a police
   version keeps its police preset and so its tracker (you're told), and so do the 16 models whose every preset has one

@@ -35,6 +35,10 @@ constexpr int kMax = 7;  // one per formation slot; the game's group took 12 in 
 constexpr float kCatchUp = 30.f, kThreatRadius = 70.f;
 constexpr float kLineClear = 0.9f, kStep = 2.2f;  // you within 0.9 m of a guard's shot: it steps 2.2 m aside
 constexpr int kTurnsToBanish = 3;                  // turned on you this often in 30 s: sent away
+constexpr int kGangCombatRange = 20;               // close enough to stop chasing and stand-and-fight
+constexpr double kPursueTimeout = 30.0, kPursueStall = 6.0, kPursueLogGap = 5.0;
+constexpr double kPursueRetryAfter = 2.0, kPursueNoCombatAfter = 6.0;
+constexpr int kProvokeMemo = 8, kPursueKindGang = 1, kPursueKindHostile = 2;
 
 // Stand and shoot: no flee decision, no cover, no charge, no chase, no backing off, no flinching.
 // The security models use the game's GUARD combat profiles, which can be overwhelmed and have a 30%
@@ -66,6 +70,26 @@ const cb::Style& standAndFight() {
                      {V::PinnedDownModeratelySuppressedAmount, -1.f}, {V::StartStandAndFireDistance, 250.f},
                      {V::MaxShootingDistance, 100.f}, {V::TriggerChargeTimeFar, 100000.f},
                      {V::TriggerChargeTimeNear, 100000.f}};
+        return st;
+    }();
+    return s;
+}
+
+// Pursuit targets start neutral: a stationary combat task is ignored once they walk away. Keep the same
+// no-flee/no-cover discipline but allow advancing and chasing on foot until one of ours actually engages.
+const cb::Style& chaseFight() {
+    static const cb::Style s = [] {
+        using F = cb::Flag;
+        using V = cb::Float;
+        cb::Style st = standAndFight();
+        st.movement = cb::Movement::WillAdvance;
+        st.off.erase(std::remove(st.off.begin(), st.off.end(), F::CanChaseTargetOnFoot), st.off.end());
+        st.on.push_back(F::CanChaseTargetOnFoot);
+        for (auto& fv : st.floats) {
+            if (fv.first == V::StartStandAndFireDistance) fv.second = 20.f;
+            if (fv.first == V::MinimumDistanceToTarget) fv.second = 2.f;
+            if (fv.first == V::MaxShootingDistance) fv.second = 80.f;
+        }
         return st;
     }();
     return s;
@@ -123,6 +147,19 @@ struct Guard {
     int firingAtYou = 0;        // ticks in a row it fired with you in front of it and no foe there
     int afterYou = 0;           // ticks in a row it fired while the game reported you as its target
     double clearedTraceAt = 0;  // last "target cleared, following" trace line, at most one per 5 s
+    // Gang pursuit is separate from g_foes: no foe cap, cleanup, forget timer or order timeout applies to it.
+    Handle pursue;                 // gang or hostile ped this guard is chasing or fighting
+    int pursueKind = 0;            // 1 gang, 2 hostile; hostiles are assigned first
+    int pursuePhase = 0;           // 1 chase, 2 fight (combat task issued)
+    double pursueAt = 0;           // startedAt: assigned here; chase timeout only
+    double pursueProgressAt = 0;   // last time the guard got closer (chase only)
+    double pursueLogAt = 0;        // one start/end line per guard per 5 s
+    double pursueFightAt = 0;      // when the combat task was issued, for the 2 s retry / 6 s no-combat check
+    bool pursueRetried = false;    // one retry only
+    bool pursueProvoked = false;   // target was made to fight back (for bg trace)
+    float pursueLastDist = 0;      // guard-to-target distance at pursueProgressAt
+    int pursueHp = 0;              // target health at the last pursuit tick, for engagement proof
+    double pursueHurtAt = 0;       // last time that health dropped (keeps a shooting fight from ending "no combat")
 };
 std::vector<Guard> g_guards;
 
@@ -133,6 +170,7 @@ struct Foe {
     double seen = 0;
     bool ordered = false;  // Attack Aimed Target: everyone's priority until it ages out
     double orderedAt = 0;  // when that order was given
+    bool direct = false;   // attacking or hurting you/your guards: preempts any pursuit of a different ped
 };
 std::vector<Foe> g_foes;
 constexpr double kForget = 8.0;
@@ -141,6 +179,11 @@ constexpr double kOrderTimeout = 45.0;
 int g_preset = 0, g_weapon = 1, g_health = 1, g_count = 2;  // weapon: a weapon-set index, or the last entry for none
 bool g_defend = true, g_assist = true, g_rideAlong = true, g_keepUp = true, g_hold = false;
 bool g_espAssault = false;  // Auto-attack Ped ESP Hostiles; off unless the menu turns it on
+bool g_gangPursue = false;    // Pursue Gang Peds: off unless the menu turns it on
+bool g_hostilePursue = false; // Pursue Hostiles: off unless the menu turns it on
+int g_gangTargets = 0;      // 0: all gang peds, 1: hostile/shooting/fighting a guard only
+int g_gangPoint = kMax;     // how many guards may chase gang peds; real threats always win
+int g_gangRadius = 80;      // clamped to 25 .. visuals::pedEspRange() when used
 Handle g_leader;
 double g_nextThink = 0, g_nextRegroup = 0, g_nextRegister = 0;
 bool g_loaded = false, g_dirty = false;  // dirty: the guard list changed, refresh the open menu (UI fiber)
@@ -151,7 +194,7 @@ double g_nextEspLog = 0;  // Ped ESP assault engagement log: at most once per 10
 bool g_espWasOn = false;  // rising edge of the option/feed, for the first engagement line
 
 int clampi(int v, int lo, int hi) { return std::max(lo, std::min(v, hi)); }
-
+int gangRadius() { return clampi(g_gangRadius, 25, std::max(25, visuals::pedEspRange())); }
 
 // The game's police relationship group (GTA V's name, the same hash in this game). A ped made in it is a police
 // model, and a police model can't be a bodyguard (research/bodyguards/POLICE.md): the game won't let it fight
@@ -172,6 +215,11 @@ void save() {
     ini.load(util::dataDir() + L"state.ini");
     ini.set("bodyguards", v);
     ini.set("bg_esp_hostiles", g_espAssault ? "1" : "0");
+    ini.set("bg_gang_pursue", g_gangPursue ? "1" : "0");
+    ini.set("bg_hostile_pursue", g_hostilePursue ? "1" : "0");
+    ini.set("bg_gang_targets", util::fmt("%d", g_gangTargets));
+    ini.set("bg_gang_point", util::fmt("%d", g_gangPoint));
+    ini.set("bg_gang_radius", util::fmt("%d", g_gangRadius));
     ini.set("bg_spacing", util::fmt("%d", g_spacing));
     ini.save(util::dataDir() + L"state.ini", "# Kerosene runtime state (used to recover after a hot reload)\n");
 }
@@ -303,7 +351,7 @@ bool seat(Guard& g, const Handle& v) {
     return true;
 }
 
-void fight(Guard& g, const Handle& t, double now, bool clear) {
+void fight(Guard& g, const Handle& t, double now, bool clear, bool pursuing = false) {
     // Clearing every tick, which a stuck flee flag used to do under heavy fire, snaps the ped to idle
     // and back: they stand in place and twitch. Clear only on a direct order.
     if (clear) pd::clearTasks(g.ped, true);
@@ -312,12 +360,12 @@ void fight(Guard& g, const Handle& t, double now, bool clear) {
     g.taskedAt = now;
     g.regrouping = false;
     pd::fight(g.ped, t);
-    cb::apply(g.ped, standAndFight());  // the task loads the profile's own settings; put "stand here, never flee" back
+    cb::apply(g.ped, pursuing ? chaseFight() : standAndFight());  // task loads its own profile; put ours back
 }
 
 // refresh: this ped is hostile right now, so the forget-timer starts over. A ped only "in combat" because
 // our guards are shooting them is recorded once and then ages out, so a downed body doesn't pin the squad.
-void markFoe(const Handle& p, double now, bool ordered = false, bool refresh = true) {
+void markFoe(const Handle& p, double now, bool ordered = false, bool refresh = true, bool direct = false) {
     for (Foe& f : g_foes)
         if (f.ped == p) {
             if (refresh) f.seen = now;
@@ -325,10 +373,18 @@ void markFoe(const Handle& p, double now, bool ordered = false, bool refresh = t
                 if (!f.ordered || refresh) f.orderedAt = now;
                 f.ordered = true;
             }
+            if (direct) f.direct = true;  // never downgrade an actual attack to a mere pursuit target
             return;
         }
-    g_foes.push_back({p, now, ordered, ordered ? now : 0.0});
+    g_foes.push_back({p, now, ordered, ordered ? now : 0.0, direct});
 }
+
+bool isDirectFoe(const Handle& p) {
+    for (const Foe& f : g_foes)
+        if (f.ped == p) return f.direct;
+    return false;
+}
+
 bool isFoe(const Handle& p) {
     for (const Foe& f : g_foes) if (f.ped == p) return true;
     return false;
@@ -395,6 +451,179 @@ void markEspHostiles(double now) {
         g_nextEspLog = now + 10.0;
     }
     g_espWasOn = true;
+}
+
+// Pursuit reads the same ESP snapshot as the ESP hostiles option, but its targets have their own per-guard
+// state and give-up rules: no 105 m foe cleanup, 8/45 s expiry, 24-foe cap or stand-still combat profile applies.
+struct PursuitCand { Handle ped; float d; int kind; };
+const char* pursueKindName(int kind) { return kind == kPursueKindHostile ? "hostile" : "gang"; }
+const char* pursuePhaseName(int phase) { return phase == 2 ? "fight" : "chase"; }
+
+void collectPursuitCands(std::vector<PursuitCand>& out) {
+    out.clear();
+    if ((!g_gangPursue && !g_hostilePursue) || g_hold || wd::wantedLevel() >= 3 || !visuals::pedEspOn()) return;
+    const Handle me = wd::player();
+    const Handle group = pd::groupOf(me);
+    const Vec3 here = ent::position(me);
+    const bool squadOnFoot = !wd::playerVehicle().valid();
+    const int radius = gangRadius();
+    const auto add = [&](const Handle& p, float d, int kind) {
+        if (int(out.size()) >= kMax || d > float(radius)) return;
+        if (!p.valid() || !ent::exists(p) || p == me || isGuard(p) || pd::isDown(p)) return;
+        if (group.valid() && pd::inGroup(p, group)) return;
+        if (squadOnFoot && pd::inAnyVehicle(p)) return;  // a guard on foot cannot chase a car
+        for (PursuitCand& c : out)
+            if (c.ped == p) { c.kind = std::max(c.kind, kind); return; }
+        out.push_back({p, d, kind});
+    };
+    if (g_hostilePursue) {
+        visuals::forPeds([&](const visuals::PedFlags& f) {
+            if (f.dead) return;
+            Handle p = f.h;
+            if (f.hostile || f.shooting || inCombatWithSquad(p)) add(p, f.d, kPursueKindHostile);
+        });
+        for (const Foe& f : g_foes)
+            add(f.ped, engine::dist(ent::position(f.ped), here), kPursueKindHostile);
+    }
+    if (g_gangPursue) {
+        visuals::forPeds([&](const visuals::PedFlags& f) {
+            if (f.dead || f.cat != visuals::kPedCatGang) return;
+            Handle p = f.h;
+            if (g_gangTargets == 1 && !(f.hostile || f.shooting || inCombatWithSquad(p))) return;
+            add(p, f.d, kPursueKindGang);
+        });
+    }
+    // Hostiles first: a hostile or an existing foe is a better pursuit than a peaceful gang member.
+    std::sort(out.begin(), out.end(), [](const PursuitCand& a, const PursuitCand& b) {
+        if (a.kind != b.kind) return a.kind > b.kind;
+        return a.d < b.d;
+    });
+}
+
+// Fixed memo: make one neutral target fight back per 5 s, no matter how many guards surround it.
+Handle g_provokeTargets[kProvokeMemo];
+double g_provokeAt[kProvokeMemo] = {};
+
+bool provokeTarget(const Handle& p, const Handle& guard, double now) {
+    int slot = -1, oldest = 0;
+    for (int i = 0; i < kProvokeMemo; ++i) {
+        if (g_provokeTargets[i] == p) { slot = i; break; }
+        if (g_provokeAt[i] < g_provokeAt[oldest]) oldest = i;
+    }
+    if (slot < 0) { slot = oldest; g_provokeTargets[slot] = p; g_provokeAt[slot] = 0; }
+    if (now - g_provokeAt[slot] < 5.0) return false;
+    pd::registerTarget(guard, p);
+    pd::fight(p, guard);  // existing wrapper: TASK_COMBAT_PED on the target, toward the nearest guard
+    g_provokeAt[slot] = now;
+    return true;
+}
+
+void endPursuit(Guard& g, const char* reason, double now, bool keepTarget = false) {
+    if (!g.pursue.valid()) return;
+    if (now - g.pursueLogAt >= kPursueLogGap) {
+        util::log("bodyguards: pursue end %s: %s", g.name.c_str(), reason);
+        g.pursueLogAt = now;
+    }
+    g.pursue = Handle{};
+    if (!keepTarget) g.target = Handle{};  // a real threat keeps its own combat target below
+    g.taskedAt = 0;
+    g.followPace = 0;
+    g.pursueKind = 0;
+    g.pursuePhase = 0;
+    g.pursueFightAt = 0;
+    g.pursueRetried = false;
+    g.pursueProvoked = false;
+    g.pursueLastDist = 0;
+    g.pursueHp = 0;
+    g.pursueHurtAt = 0;
+}
+
+void beginPursuit(Guard& g, const PursuitCand& c, double now) {
+    g.pursue = c.ped;
+    g.target = Handle{};
+    g.pursueKind = c.kind;
+    g.pursuePhase = 1;
+    g.pursueAt = now;
+    g.pursueProgressAt = now;
+    g.pursueFightAt = 0;
+    g.pursueRetried = false;
+    g.pursueProvoked = false;
+    g.pursueLastDist = engine::dist(ent::position(c.ped), ent::position(g.ped));
+    g.pursueHp = ent::exists(c.ped) ? ent::health(c.ped) : 0;
+    g.pursueHurtAt = 0;
+    g.taskedAt = 0;
+    g.followPace = 0;
+    if (now - g.pursueLogAt >= kPursueLogGap) {
+        util::log("bodyguards: pursue %s -> %s (%s, %.0f m)", g.name.c_str(), ref(c.ped).c_str(),
+                  pursueKindName(c.kind), c.d);
+        g.pursueLogAt = now;
+    }
+}
+
+// Chase until the target is close or shoots, then use a chase-capable combat profile. A neutral target is made
+// to fight back once; the 2 s retry and 6 s no-combat check prove the task actually took.
+void updatePursuit(Guard& g, bool preempting, double now, const Vec3& here, int radius, bool riding, const Handle& gv) {
+    if (!g.pursue.valid()) return;
+    const Handle p = g.pursue;
+    const bool active = g.pursueKind == kPursueKindHostile ? g_hostilePursue : g_gangPursue;
+    if (!active) return endPursuit(g, "off", now);
+    if (g_hold) return endPursuit(g, "hold", now);
+    if (wd::wantedLevel() >= 3) return endPursuit(g, "wanted", now);
+    if (preempting) return endPursuit(g, "threat", now, true);
+    if (!ent::exists(p)) return endPursuit(g, "gone", now);
+    if (pd::isDown(p)) return endPursuit(g, "down", now);
+    const Handle group = pd::groupOf(wd::player());
+    if (p == wd::player() || isGuard(p) || (group.valid() && pd::inGroup(p, group))) return endPursuit(g, "ally", now);
+    const Vec3 tp = ent::position(p), at = ent::position(g.ped);
+    const float pdist = engine::dist(tp, here);
+    const float gd = engine::dist(at, tp);
+    if (pdist > float(radius) * 1.5f) return endPursuit(g, "range", now);
+    if (riding || (!gv.valid() && pd::inAnyVehicle(p))) return endPursuit(g, "vehicle", now);
+    const bool squadEngaged = inCombatWithSquad(p);
+    const int hp = ent::exists(p) ? ent::health(p) : 0;
+    if (g.pursueHp > 0 && hp < g.pursueHp) {
+        g.pursueHp = hp;
+        g.pursueHurtAt = now;  // losing health proves the fight even when IS_PED_IN_COMBAT reads 0
+    } else if (hp > g.pursueHp) g.pursueHp = hp;
+    const bool targetHurt = g.pursueHurtAt != 0 && now - g.pursueHurtAt <= kPursueNoCombatAfter;
+    if (gd <= float(kGangCombatRange) || pd::isShooting(p)) {
+        g.pursuePhase = 2;
+        const bool engaged = pd::inCombatWith(g.ped, p) || pd::isShooting(g.ped) || targetHurt;
+        const bool quiet = g.target == p && now - g.taskedAt >= 6.0 && !engaged;
+        const bool retry = !g.pursueRetried && g.pursueFightAt > 0 &&
+                           now - g.pursueFightAt >= kPursueRetryAfter && !engaged;
+        if (g.target != p || quiet || retry) {
+            fight(g, p, now, false, true);  // chase-capable profile, not standAndFight()
+            if (g.pursueFightAt == 0) g.pursueFightAt = now;
+            if (retry) g.pursueRetried = true;
+            if (!squadEngaged) g.pursueProvoked = provokeTarget(p, g.ped, now);
+        }
+        g.followPace = 0;
+        // Once a combat task was issued, chase timeout/stall no longer apply: only the checks above and below.
+        if (!engaged && g.pursueFightAt > 0 && now - g.pursueFightAt >= kPursueNoCombatAfter)
+            return endPursuit(g, "no combat", now);
+        return;
+    }
+    g.pursuePhase = 1;
+    if (gd < g.pursueLastDist - 0.5f) {
+        g.pursueLastDist = gd;
+        g.pursueProgressAt = now;
+    }
+    if (now - g.pursueAt > kPursueTimeout) return endPursuit(g, "timeout", now);
+    if (now - g.pursueProgressAt > kPursueStall) return endPursuit(g, "stalled", now);
+    // A zero offset settles at the task's stop distance beside the target; aim just in front so it closes in.
+    if (g.followPace != 3 || now - g.taskedAt > 1.0) {
+        pd::follow(g.ped, p, Vec3{0.f, 1.5f, 0.f}, 3.f);
+        g.followPace = 3;
+        g.taskedAt = now;
+    }
+    g.target = Handle{};  // the chase task is not a combat target; g_foes.empty() handoff must not clear pursuit
+}
+
+int pursuingCount() {
+    int n = 0;
+    for (const Guard& g : g_guards) if (g.deadAt == 0 && g.pursue.valid()) ++n;
+    return n;
 }
 
 // You stand in the shot from `from` to `to`: within kLineClear of the line, between the two.
@@ -473,6 +702,13 @@ void loadSaved() {
     util::Ini ini;
     ini.load(util::dataDir() + L"state.ini");
     g_espAssault = ini.get("bg_esp_hostiles") == "1";
+    g_gangPursue = ini.get("bg_gang_pursue") == "1";
+    g_hostilePursue = ini.get("bg_hostile_pursue") == "1";
+    g_gangTargets = clampi(atoi(ini.get("bg_gang_targets").c_str()), 0, 1);
+    // Missing keys keep the defaults (all guards, 80 m) instead of clamping atoi("")=0 up to the minimum.
+    const std::string gp = ini.get("bg_gang_point"), gr = ini.get("bg_gang_radius");
+    if (!gp.empty()) g_gangPoint = clampi(atoi(gp.c_str()), 1, kMax);
+    if (!gr.empty()) g_gangRadius = clampi(atoi(gr.c_str()), 25, 500);  // ESP range caps it at use (gangRadius())
     const std::string spacing = ini.get("bg_spacing");
     if (!spacing.empty()) g_spacing = clampi(atoi(spacing.c_str()), 0, 3);  // missing: keep Normal
     for (const std::string& s : util::split(ini.get("bodyguards"), ',')) {
@@ -526,12 +762,14 @@ void scanFoes(double now) {
             bool attacks = pd::inCombatWith(p, m);
             for (size_t i = 0; i < hurt.size() && !attacks; ++i) attacks = ent::damagedBy(hurt[i], p);
             if (attacks) {
-                if (!yours.inGroup(p)) markFoe(p, now);
+                if (!yours.inGroup(p)) markFoe(p, now, false, true, true);
                 continue;
             }
             bool fights = pd::isShooting(p);
             for (size_t i = 1; i < side.size() && !fights; ++i) fights = pd::inCombatWith(p, side[i]);
-            if (fights && !yours.with(p)) markFoe(p, now, false, pd::isShooting(p));
+            // Shooting at you specifically (not just at a guard) is also a direct threat.
+            const bool atYou = fights && pd::isShooting(p) && pd::currentTarget(p) == m;
+            if (fights && !yours.with(p)) markFoe(p, now, false, pd::isShooting(p), atYou);
         }
     }
     for (const Handle& e : hurt) ent::clearDamage(e);  // the flags stay set otherwise
@@ -603,6 +841,13 @@ void think(double now) {
     } else {
         markEspHostiles(now);
     }
+    std::vector<PursuitCand> pursuitCands;
+    collectPursuitCands(pursuitCands);
+    const int gangR = gangRadius();
+    const bool pursuitCanStart = (g_gangPursue || g_hostilePursue) && !g_hold &&
+                                 wd::wantedLevel() < 3 && visuals::pedEspOn();
+    const bool hostilePursuit = g_hostilePursue && !g_hold && wd::wantedLevel() < 3 &&
+                                visuals::pedEspOn();
     const bool tell = now >= g_nextRegister;
     // Ordered targets first, then whoever is closest to you. Stable enough that the squad does not
     // reshuffle every shot. Each guard keeps one until that ped is down, then takes the next free one.
@@ -623,7 +868,7 @@ void think(double now) {
     std::vector<Handle> taken;
     int slot = 0;
     // lab bg trace on: what each guard does in a fight, as the game reports it, every 2 s.
-    const bool trace = g_trace && !g_foes.empty() && now >= g_nextTrace;
+    const bool trace = g_trace && (!g_foes.empty() || pursuingCount() > 0) && now >= g_nextTrace;
     if (trace) {
         g_nextTrace = now + 2.0;
         std::string fs;
@@ -637,12 +882,22 @@ void think(double now) {
         if (trace && ent::exists(g.ped)) {
             const Handle cur = pd::currentTarget(g.ped);
             const char* whose = !cur.valid() ? "nobody" : cur == m ? "YOU" : cur == g.target ? "ours" : isGuard(cur) ? "a guard" : "another";
-            util::log("bg fight:   %s %s: ours %s, game's %s (%s), firing %d, in that fight %d, sees it %d, group %08X home %08X%s%s",
+            util::log("bg fight:   %s %s: ours %s, game's %s (%s), firing %d, in that fight %d, sees it %d, group %08X home %08X pursue %s%s%s",
                       g.name.c_str(), ref(g.ped).c_str(), g.target.valid() ? ref(g.target).c_str() : "-",
                       cur.valid() ? ref(cur).c_str() : "-", whose, pd::isShooting(g.ped) ? 1 : 0,
                       g.target.valid() && pd::inCombatWith(g.ped, g.target) ? 1 : 0,
                       g.target.valid() && pd::canSee(g.ped, g.target) ? 1 : 0, pd::side(g.ped), pd::homeSide(g.ped),
+                      g.pursue.valid() ? ref(g.pursue).c_str() : "-",
                       g.regrouping ? ", regrouping" : "", g.stepping ? ", stepping aside" : "");
+        }
+        if (trace && g.pursue.valid() && ent::exists(g.pursue)) {
+            const Handle p = g.pursue;
+            const Vec3 tp = ent::position(p);
+            util::log("bg pursue: %s -> %s %s %.1f %.1f %s %d %d %d %d", g.name.c_str(), ref(p).c_str(),
+                      pursueKindName(g.pursueKind), engine::dist(tp, here),
+                      engine::dist(ent::position(g.ped), tp), pursuePhaseName(g.pursuePhase),
+                      pd::inCombatWith(g.ped, p) ? 1 : 0, pd::inCombatWith(p, g.ped) ? 1 : 0,
+                      pd::isShooting(g.ped) ? 1 : 0, g.pursueProvoked ? 1 : 0);
         }
         const int mySlot = slot++;
         const Handle gv = pd::vehicleUsing(g.ped);
@@ -658,8 +913,9 @@ void think(double now) {
         //    nothing) or it hurt you;
         //  * shooting one of our foes, it hurt you and the game says you're its fight.
         // A hit alone while it shoots one of our foes is a stray round: you're in its line of fire, and it steps
-        // aside (below). A turned guard is put back on your side and forgets you.
-        if (g.target.valid() && !isFoe(g.target)) g.target = Handle{};
+        // aside (below). Ignore the target reading while our own live foe is near you and in front of the guard:
+        // the shot is going at the foe. A turned guard is put back on your side and forgets you.
+        if (g.target.valid() && !isFoe(g.target) && g.target != g.pursue) g.target = Handle{};
         const bool fightingYou = pd::inCombatWith(g.ped, m);
         g.fightingYou = fightingYou ? g.fightingYou + 1 : 0;
         const bool hurtYou = g.hurtYouAt == now;
@@ -719,7 +975,7 @@ void think(double now) {
         // Fight. One combat task, kept until that target is down. Not while riding in your moving vehicle:
         // a combat task gets them out.
         const bool riding = veh.valid() && gv == veh && ent::speed(veh) > 3.f;
-        if (!g_foes.empty()) {
+        if (!g_foes.empty() || g.pursue.valid()) {
             const Handle group = pd::groupOf(m);
             if (group.valid() && pd::inGroup(g.ped, group)) pd::leaveGroup(g.ped);
             // A defensive sphere makes them path around you. That path is the "running away".
@@ -730,8 +986,10 @@ void think(double now) {
         const Vec3 off = slotOffset(mySlot);
         const float fromSlot = engine::dist2d(at, ent::offset(m, off.x, off.y, 0.f));
         const bool youMoving = ent::speed(m) > 1.5f;
-        const bool onFootFight = !g_foes.empty() && !g_hold && !veh.valid() && !gv.valid();
-        if (onFootFight && !g.regrouping && fromSlot > 7.f && now - g.taskedAt > 1.5) {
+        // Pursuing guards are exempt from regroup/formation: their chase task is their formation.
+        const bool onFootFight = !g_foes.empty() && !g_hold && !veh.valid() && !gv.valid() && !g.pursue.valid();
+        const bool combatStance = !g_hold && !veh.valid() && !gv.valid() && (!g_foes.empty() || g.pursue.valid());
+        if (onFootFight && !g.regrouping && fromSlot > spaced(7.f) && now - g.taskedAt > 1.5) {
             pd::follow(g.ped, m, off, 3.f);
             g.regrouping = true;
             g.stepping = false;
@@ -743,14 +1001,18 @@ void think(double now) {
         }
         // You're in its line of fire (it stands still to shoot, and you may walk in front of it), or it just hit
         // you: a couple of steps aside, then it fights again from there.
-        if (g.stepping && (!onFootFight || now >= g.stepUntil || engine::dist2d(at, ent::offset(m, g.stepOff.x, g.stepOff.y, 0.f)) < 0.8f)) {
+        if (g.stepping && (!combatStance || now >= g.stepUntil || engine::dist2d(at, ent::offset(m, g.stepOff.x, g.stepOff.y, 0.f)) < 0.8f)) {
             g.stepping = false;
             g.target = Handle{};
             g.taskedAt = 0;
-        } else if (onFootFight && g.target.valid() && !g.regrouping && !g.stepping && now - g.stepAt > 2.5) {
+        } else if (combatStance && g.target.valid() && !g.regrouping && !g.stepping && now - g.stepAt > 2.5) {
             const Vec3 to = ent::position(g.target);
             if (hurtYou || inLineOfFire(at, to, here)) stepAside(g, m, at, to, here, now);
         }
+        // A different foe that is shooting/hurting you (or a guard) preempts pursuit. A foe that IS this
+        // guard's pursuit assignment is not a preemption: the chase is what made it a foe.
+        bool preempting = g.target.valid() && isFoe(g.target) &&
+                          (!hostilePursuit || !(g.pursue.valid() && g.target == g.pursue) || isDirectFoe(g.target));
         if (!riding && !cands.empty() && !g.regrouping && !g.stepping) {
             const auto takenAlready = [&](const Handle& p) {
                 for (const Handle& u : taken) if (u == p) return true;
@@ -770,10 +1032,28 @@ void think(double now) {
             // Only nudge a guard who has gone quiet. Never clear: clearing under fire is the twitch.
             const bool quiet = cooled && best.valid() && best == g.target && !pd::isShooting(g.ped) &&
                                !pd::inCombatWith(g.ped, best);
-            if (best.valid() && (lost || quiet)) fight(g, best, now, false);
+            // With Pursue Hostiles on, a distant non-direct foe is the chase assignment, not an immediate fight.
+            const bool farHostile = hostilePursuit && best.valid() && !isDirectFoe(best) &&
+                                    engine::dist(ent::position(best), here) > float(kGangCombatRange);
+            if (best.valid() && (lost || quiet) && !farHostile) {
+                const bool assignedPursuit = hostilePursuit && g.pursue.valid() && best == g.pursue &&
+                                             !isDirectFoe(best);
+                fight(g, best, now, false, assignedPursuit);  // keep the chase profile on a pursuit assignment
+                // A non-direct foe we are already pursuing stays a pursuit; it is not a new threat.
+                if (!assignedPursuit) preempting = true;
+            }
+        }
+        // Only a guard with no preemption may chase. Several guards may share one target: targets are not
+        // removed from the candidate list as they are handed out. Hostile candidates sort ahead of gang peds.
+        if (g.pursue.valid()) updatePursuit(g, preempting, now, here, gangR, riding, gv);
+        if (!preempting && !g.pursue.valid() && !pursuitCands.empty() && pursuitCanStart && !riding &&
+            !g.regrouping && !g.stepping && !gv.valid() && pursuingCount() < std::min(g_gangPoint, kMax)) {
+            beginPursuit(g, pursuitCands.front(), now);
+            updatePursuit(g, false, now, here, gangR, riding, gv);
         }
 
-        if (g_foes.empty()) {
+        // A pursuing guard's target is its own state, not a stale foe: exempt from the fight-over handoff.
+        if (g_foes.empty() && (!g.pursue.valid() || g.target != g.pursue)) {
             // The fight is over: hand the guard straight back to the follow block below, on this tick.
             // Without this, a stale target can hold it in place until the next isFoe pass notices.
             if (hadTarget && g_trace && !g_hold && !veh.valid() && !gv.valid() &&
@@ -786,7 +1066,7 @@ void think(double now) {
             g.taskedAt = 0;
         }
         // Keep Up: only once the fight is over (you teleported, or a guard got stuck far behind).
-        if (g_keepUp && !g_hold && grounded && !gv.valid() && g_foes.empty()) {
+        if (g_keepUp && !g_hold && grounded && !gv.valid() && g_foes.empty() && !g.pursue.valid()) {
             const float d = engine::dist(at, here);
             if (d > spaced(kCatchUp) && now - g.leashAt > 4.0) {
                 ent::teleport(g.ped, slotPos(m, mySlot));
@@ -799,7 +1079,7 @@ void think(double now) {
         // Follow when there is nobody to shoot. A guard keeping up with a sprint falls back, and
         // that must not reset the task every tick.
         if (gv.valid() || g.target.valid() || g.regrouping || g.stepping) g.followPace = 0;
-        if (!g_hold && !g.target.valid() && !g.regrouping && !g.stepping && !veh.valid() && !gv.valid()) {
+        if (!g_hold && !g.pursue.valid() && !g.target.valid() && !g.regrouping && !g.stepping && !veh.valid() && !gv.valid()) {
             const float d = engine::dist(at, here);
             const float gs = ent::speed(g.ped);
             const bool bolting = g.followPace == 0 && g.lastDist > 1.f && d > g.lastDist + spaced(1.2f) && gs > 3.f;
@@ -950,11 +1230,14 @@ void logState() {
         util::log("bg:   %s fighting you %d, turned on you %d times in 30 s, stepping aside %d, last hit you %.1f s ago",
                   ref(g.ped).c_str(), pd::inCombatWith(g.ped, m) ? 1 : 0, turned, g.stepping ? 1 : 0,
                   g.hurtYouAt > 0 ? now - g.hurtYouAt : -1.0);
-        util::log("bg: %s %s pace %d flee %d dead %d member %d rel %08X relToMe %d dist %.1f hp %d veh %d combat %d target %s", g.name.c_str(),
-                  ref(g.ped).c_str(), g.followPace, pd::isFleeing(g.ped) ? 1 : 0, ent::isDead(g.ped) ? 1 : 0,
+        const Handle pursuit = g.pursue;
+        const float pursueD = pursuit.valid() && ent::exists(pursuit) ? engine::dist(ent::position(pursuit), ent::position(m)) : -1.f;
+        util::log("bg: %s %s pace %d flee %d dead %d member %d rel %08X relToMe %d dist %.1f hp %d veh %d combat %d target %s pursue %s %s/%s %.0f m",
+                  g.name.c_str(), ref(g.ped).c_str(), g.followPace, pd::isFleeing(g.ped) ? 1 : 0, ent::isDead(g.ped) ? 1 : 0,
                   pd::inGroup(g.ped, group) ? 1 : 0, pd::side(g.ped), pd::relationTo(g.ped, m),
                   engine::dist(ent::position(g.ped), ent::position(m)), ent::health(g.ped), pd::vehicleUsing(g.ped).valid() ? 1 : 0,
-                  g.target.valid() && pd::inCombatWith(g.ped, g.target) ? 1 : 0, g.target.valid() ? ref(g.target).c_str() : "-");
+                  g.target.valid() && pd::inCombatWith(g.ped, g.target) ? 1 : 0, g.target.valid() ? ref(g.target).c_str() : "-",
+                  pursuit.valid() ? ref(pursuit).c_str() : "-", pursueKindName(g.pursueKind), pursuePhaseName(g.pursuePhase), pursueD);
     }
 }
 
@@ -1091,6 +1374,49 @@ int buildMenu() {
                     if (p.shooting) ++shooting;
                 });
                 return util::fmt(i18n::tr("%d peds, %d hostile, %d shooting, %d m").c_str(), n, hostile, shooting, visuals::pedEspRange());
+            })
+            .toggle(i18n::tr("Pursue Hostiles"), &g_hostilePursue,
+                    i18n::tr("Chases peds Ped ESP marks hostile and current foes instead of waiting for them to come close. Needs Ped ESP on; shares Point Guards and Pursuit Radius. (Experimental)"),
+                    [] { save(); })
+            .toggle(i18n::tr("Pursue Gang Peds"), &g_gangPursue,
+                    i18n::tr("Send guards after gang peds in Ped ESP's gang category, within the pursuit radius. \"All gang\" starts fights with peaceful gang members and can raise your wanted level. Needs Ped ESP on with the Gangs category enabled. (Experimental)"),
+                    [] { save(); })
+            .list(i18n::tr("Gang Targets"), &g_gangTargets,
+                  {i18n::tr("All gang"), i18n::tr("Threatening only")},
+                  i18n::tr("All gang pursues every gang ped in range. Threatening only waits for hostile, shooting, or a ped fighting a guard."),
+                  [] { save(); })
+            .integer(i18n::tr("Point Guards"), &g_gangPoint, 1, kMax, 1, "%d",
+                     i18n::tr("How many of the squad may chase pursuit targets. Real threats aimed at you always take priority."),
+                     [] { g_gangPoint = clampi(g_gangPoint, 1, kMax); save(); })
+            .integer(i18n::tr("Pursuit Radius"), &g_gangRadius, 25, std::max(25, visuals::pedEspRange()), 5, "%d m",
+                     i18n::tr("How far from you a pursuit target may be before pursuit starts or continues. Ped ESP's vis_ped_dist is the upper limit."),
+                     [] { g_gangRadius = gangRadius(); save(); })
+            .info(i18n::tr("Pursuit"), i18n::tr("Pursuit targets in range and guards currently pursuing."), [] {
+                int gang = 0, hostile = 0;
+                if (visuals::pedEspOn()) {
+                    const int radius = gangRadius();
+                    std::vector<Handle> counted;
+                    visuals::forPeds([&](const visuals::PedFlags& p) {
+                        if (p.d > float(radius)) return;
+                        Handle h = p.h;
+                        const bool gangPed = p.cat == visuals::kPedCatGang;
+                        const bool hostilePed = p.hostile || p.shooting || inCombatWithSquad(h);
+                        if (!gangPed && !hostilePed) return;
+                        for (const Handle& c : counted) if (c == h) return;
+                        counted.push_back(h);
+                        if (gangPed) ++gang;
+                        if (hostilePed) ++hostile;
+                    });
+                    for (const Foe& f : g_foes) {
+                        if (!f.ped.valid() || !ent::exists(f.ped)) continue;
+                        const float d = engine::dist(ent::position(f.ped), ent::position(wd::player()));
+                        if (d > float(radius)) continue;
+                        bool seen = false;
+                        for (const Handle& c : counted) if (c == f.ped) { seen = true; break; }
+                        if (!seen) ++hostile;
+                    }
+                }
+                return util::fmt(i18n::tr("%d gang, %d hostile in range, %d pursuing").c_str(), gang, hostile, pursuingCount());
             })
             .toggle("Ride With You", &g_rideAlong, "Get in your vehicle's free seats, and out when you get out.")
             .toggle("Keep Up", &g_keepUp, "A guard left behind after you teleport is put back beside you once the shooting stops.")
