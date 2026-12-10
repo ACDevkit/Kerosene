@@ -22,6 +22,8 @@
 #include "core.h"
 #include "engine.h"
 
+#include <cstring>
+
 namespace bodyguards {
 namespace {
 using engine::Handle;
@@ -38,7 +40,8 @@ constexpr int kTurnsToBanish = 3;                  // turned on you this often i
 constexpr int kGangCombatRange = 20;               // close enough to stop chasing and stand-and-fight
 constexpr double kPursueTimeout = 30.0, kPursueStall = 6.0, kPursueLogGap = 5.0;
 constexpr double kPursueRetryAfter = 2.0, kPursueNoCombatAfter = 6.0;
-constexpr int kProvokeMemo = 8, kPursueKindGang = 1, kPursueKindHostile = 2;
+constexpr double kPursueCooldown = 30.0;  // no re-picking the same target straight after a failed engagement
+constexpr int kPursueMemo = 32, kProvokeMemo = 8, kPursueKindGang = 1, kPursueKindHostile = 2;
 
 // Stand and shoot: no flee decision, no cover, no charge, no chase, no backing off, no flinching.
 // The security models use the game's GUARD combat profiles, which can be overwhelmed and have a 30%
@@ -207,10 +210,39 @@ uint32_t copSide() {
 
 std::string ref(const Handle& e) { return util::fmt("%016llX:%016llX", (unsigned long long)e.a, (unsigned long long)e.b); }
 
+// Recent pursuit refusals. A guard that ended "no combat" or "stalled" leaves its own entry; a target that went out
+// of range, entered a vehicle or timed out gets one entry that keeps every guard off it. Fixed storage, no allocation.
+struct PursueMemo {
+    Handle target;
+    Handle guard;  // invalid: applies to all guards
+    double until = 0;
+};
+PursueMemo g_pursueMemo[kPursueMemo];
+
+bool pursuitCooling(const Handle& target, const Handle& guard, double now) {
+    for (const PursueMemo& m : g_pursueMemo)
+        if (m.until > now && m.target == target && (!m.guard.valid() || m.guard == guard)) return true;
+    return false;
+}
+
+void rememberPursuit(const Handle& target, const Handle& guard, double now) {
+    PursueMemo* slot = &g_pursueMemo[0];
+    for (PursueMemo& m : g_pursueMemo) {
+        if (m.until <= now) { slot = &m; break; }
+        if (m.until < slot->until) slot = &m;
+    }
+    slot->target = target;
+    slot->guard = guard;
+    slot->until = now + kPursueCooldown;
+}
+
 void save() {
     g_dirty = true;
     std::string v;
-    for (const Guard& g : g_guards) v += (v.empty() ? "" : ",") + ref(g.ped);
+    for (const Guard& g : g_guards) {
+        if (g.deadAt != 0) continue;  // a body waiting for cleanup is not a squad member on reload
+        v += (v.empty() ? "" : ",") + ref(g.ped);
+    }
     util::Ini ini;
     ini.load(util::dataDir() + L"state.ini");
     ini.set("bodyguards", v);
@@ -524,6 +556,11 @@ void endPursuit(Guard& g, const char* reason, double now, bool keepTarget = fals
         util::log("bodyguards: pursue end %s: %s", g.name.c_str(), reason);
         g.pursueLogAt = now;
     }
+    if (std::strcmp(reason, "no combat") == 0 || std::strcmp(reason, "stalled") == 0)
+        rememberPursuit(g.pursue, g.ped, now);  // this guard leaves this target alone for a while
+    else if (std::strcmp(reason, "vehicle") == 0 || std::strcmp(reason, "range") == 0 ||
+             std::strcmp(reason, "timeout") == 0)
+        rememberPursuit(g.pursue, Handle{}, now);  // nobody chases a car, a target far away or a timed-out chase
     g.pursue = Handle{};
     if (!keepTarget) g.target = Handle{};  // a real threat keeps its own combat target below
     g.taskedAt = 0;
@@ -538,7 +575,14 @@ void endPursuit(Guard& g, const char* reason, double now, bool keepTarget = fals
     g.pursueHurtAt = 0;
 }
 
-void beginPursuit(Guard& g, const PursuitCand& c, double now) {
+bool beginPursuit(Guard& g, const PursuitCand& c, double now) {
+    if (pursuitCooling(c.ped, g.ped, now)) {
+        if (now - g.pursueLogAt >= kPursueLogGap) {
+            util::log("bodyguards: pursue skip %s: cooldown", ref(c.ped).c_str());
+            g.pursueLogAt = now;
+        }
+        return false;
+    }
     g.pursue = c.ped;
     g.target = Handle{};
     g.pursueKind = c.kind;
@@ -558,6 +602,7 @@ void beginPursuit(Guard& g, const PursuitCand& c, double now) {
                   pursueKindName(c.kind), c.d);
         g.pursueLogAt = now;
     }
+    return true;
 }
 
 // Chase until the target is close or shoots, then use a chase-capable combat profile. A neutral target is made
@@ -811,6 +856,11 @@ void think(double now) {
         }
         if (g.deadAt == 0 && ent::isDead(g.ped)) {
             g.deadAt = now;
+            endPursuit(g, "down", now);
+            g.target = Handle{};
+            g.pursueHp = 0;
+            g.pursueHurtAt = 0;
+            changed = true;
             g_dirty = true;
             util::notify("Bodyguard down (%d left)", alive());
         }
@@ -1048,8 +1098,8 @@ void think(double now) {
         if (g.pursue.valid()) updatePursuit(g, preempting, now, here, gangR, riding, gv);
         if (!preempting && !g.pursue.valid() && !pursuitCands.empty() && pursuitCanStart && !riding &&
             !g.regrouping && !g.stepping && !gv.valid() && pursuingCount() < std::min(g_gangPoint, kMax)) {
-            beginPursuit(g, pursuitCands.front(), now);
-            updatePursuit(g, false, now, here, gangR, riding, gv);
+            if (beginPursuit(g, pursuitCands.front(), now))
+                updatePursuit(g, false, now, here, gangR, riding, gv);
         }
 
         // A pursuing guard's target is its own state, not a stale foe: exempt from the fight-over handoff.
