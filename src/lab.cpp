@@ -1120,6 +1120,15 @@ void run(const std::vector<std::string>& lines) {
                 const int n = mode.empty() || arg(3).empty() ? -1 : int(parseU64(arg(3)));
                 bodyguards::labStation(m, n);
             }
+            else if (sub == "path") bodyguards::labPath();
+            else if (sub == "climb") {
+                // bg climb on|off|drop N; no args dumps the settings.
+                const std::string mode = arg(2);
+                const int drop = arg(3).empty() ? -1 : int(parseU64(arg(3)));
+                if (mode.empty() || mode == "on" || mode == "off" || mode == "drop")
+                    bodyguards::labClimb(mode, drop);
+                else util::log("lab: bg climb: use on|off|drop N");
+            }
             else if (sub == "aim") {
                 int how = 0;
                 game::aimedEntity(&how);

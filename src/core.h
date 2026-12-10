@@ -321,6 +321,8 @@ void logEsp();           // lab bg esp: ESP ped flags and side/group, to explain
 void labTrace(bool on);  // lab bg trace on|off: what each guard does in a fight, in ViceHook.log
 void labInside();        // lab bg inside: one interior probe dump (natives/roof/verdict/hysteresis)
 void labStation(int mode = -1, int count = -1);  // lab bg station [wait|patrol|off] [N]; -1: dump only
+void labPath();                                  // lab bg path: climb/vault state and raw shape-test cells
+void labClimb(const std::string& mode, int drop);  // lab bg climb on|off|drop N
   // lab: each guard's group, relationship, distance, combat state
 }  // namespace bodyguards
 namespace peds {
