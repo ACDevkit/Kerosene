@@ -245,7 +245,8 @@ its version info (Properties > Details), made from `src/version.h`. Details, the
   letilav0 and [KillianG/gta6-mod-sdk](https://github.com/KillianG/gta6-mod-sdk) (MIT); [VIper](https://github.com/viper-community/viper);
   [DurtyFree's GTA VI data dumps](https://github.com/DurtyFree/gta-vi-data-dumps) (also the check that all 327 vehicles are listed,
   and the ped categories);
-  menyoo-dx12 (MIT, the part lists' method, via #128); worldsmith by worldsmithh;
+  menyoo-dx12 (MIT, the part lists' method, via #128); worldsmith by worldsmithh (also the idea of switching
+  each layer of the body off and on and its list of the pubic hair items, behind Wardrobe > Body Layers);
   [first-person-native](https://github.com/ChuangHoward902/first-person-native) (MIT); [openrage](https://github.com/ragetools/openrage)
   (MIT); [oakboat/gta6master](https://github.com/oakboat/gta6master) (MIT); and the emulators' own sources (LarpCity,
   larp-amd, MiniXS, Vodka, larp-dilih, foxhound, kilo-nvidia, darner, Ocean Drive).
