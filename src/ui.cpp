@@ -328,6 +328,8 @@ namespace {
 std::deque<Menu> g_menus;  // deque: references stay valid while menus are created during building
 struct Frame { int menu; int sel; int top; };
 std::vector<Frame> g_nav;
+std::vector<Frame> g_mainNav;  // where the full menu was when a page was opened straight (the Quick Menu's combo)
+bool g_navStraight = false;    // g_nav is such a page's, not the full menu's own
 bool g_open = false, g_blockLinger = false;
 float g_fade = 0.f, g_hl = 0.f;
 bool g_snap = true;
@@ -443,6 +445,11 @@ void refresh() {
     clampScroll(g_nav.back(), int(get(g_nav.back().menu).items.size()));
 }
 void open() {
+    if (g_navStraight) {  // the menu key or combo goes back to where the full menu was, not to the Quick Menu
+        g_nav.swap(g_mainNav);
+        g_mainNav.clear();
+        g_navStraight = false;
+    }
     if (g_nav.empty()) push(0);
     else refresh();
     g_open = true;
@@ -450,6 +457,8 @@ void open() {
     g_snap = true;
 }
 void openAt(int id) {
+    if (!g_navStraight) g_mainNav.swap(g_nav);
+    g_navStraight = true;
     g_nav.clear();
     push(0);
     if (id > 0) push(id);
