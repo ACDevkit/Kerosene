@@ -330,6 +330,7 @@ struct OpStat {
     void reset() { total = max = 0; ops = 0; }
 };
 OpStat g_addStat, g_removeStat, g_existsStat;
+double g_blipWriteMax = 0;  // building the leftovers text; the file write is on the worker
 
 // Fixed storage for the wanted set: no per-frame allocation, and the cap is 200.
 size_t g_blipWantIdx[kMaxBlips];
@@ -370,9 +371,14 @@ bool timedScale(int blip, float scale) {
     return ok;
 }
 void blipsWrite() {
+    const double t0 = qpcMs();
     std::string t = util::fmt("%lu\n", (unsigned long)GetCurrentProcessId());
     for (const MarkerBlip& b : g_blips) t += util::fmt("%d\n", b.blip);
-    util::writeFile(blipFile(), t);
+    g_blipWriteMax = std::max(g_blipWriteMax, qpcMs() - t0);  // build time; the write itself is on the worker
+    // The hot-reload file is written by the worker fiber: no disk call on the UI tick.
+    std::string toWrite = t;  // the lambda moves this, so t stays intact for the fallback
+    if (!jobs::post("Map blip file", [t = std::move(toWrite)] { util::writeFile(blipFile(), t); }))
+        util::writeFile(blipFile(), t);  // queue full: rare, and better than losing the hot-reload record
 }
 // A hot reload (ViceHook's Insert) unloads this copy without removing its blips: take away what the last copy of
 // this game process wrote down.
@@ -711,11 +717,11 @@ void tick(double now) {
     if (now - g_statSince >= window) {
         const std::string capTxt = g_blipCapHit ? util::fmt(" (cap hit at %zu)", g_blipCapAt) : std::string();
         util::log("map: tick %.1f ms total, %.3f ms avg, %.3f ms max; scan %.1f ms; %d passes, %d shown, %zu markers; "
-                  "blips %zu/%d%s (+%d -%d); add max %.3f ms avg %.3f, remove max %.3f ms avg %.3f, "
-                  "exists max %.3f ms avg %.3f (%d checks)",
+                  "blips %zu/%d%s (+%d -%d); write build max %.3f ms; add max %.3f ms avg %.3f, "
+                  "remove max %.3f ms avg %.3f, exists max %.3f ms avg %.3f (%d checks)",
                   g_tickTotal, g_tickCount ? g_tickTotal / g_tickCount : 0.0, g_tickMax, g_scanMs, g_passes,
                   int(g_shown.size()), g_markers.size(), g_blips.size(), S.blipMax, capTxt.c_str(), g_blipAdds,
-                  g_blipRemoves, g_addStat.max, g_addStat.ops ? g_addStat.total / g_addStat.ops : 0.0,
+                  g_blipRemoves, g_blipWriteMax, g_addStat.max, g_addStat.ops ? g_addStat.total / g_addStat.ops : 0.0,
                   g_removeStat.max, g_removeStat.ops ? g_removeStat.total / g_removeStat.ops : 0.0,
                   g_existsStat.max, g_existsStat.ops ? g_existsStat.total / g_existsStat.ops : 0.0, g_existsStat.ops);
         g_lastMax = g_tickMax;
@@ -723,6 +729,7 @@ void tick(double now) {
         g_tickTotal = g_tickMax = g_scanMs = 0;
         g_tickCount = g_passes = 0;
         g_blipAdds = g_blipRemoves = 0;
+        g_blipWriteMax = 0;
         g_addStat.reset();
         g_removeStat.reset();
         g_existsStat.reset();
