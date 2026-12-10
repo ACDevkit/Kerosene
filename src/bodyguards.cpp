@@ -107,6 +107,8 @@ struct Guard {
     std::vector<double> turns;  // when it turned on you, the last 30 s
     bool banished = false;      // turned on you too often: removed after this tick
     int firingAtYou = 0;        // ticks in a row it fired with you in front of it and no foe there
+    int afterYou = 0;           // ticks in a row it fired while the game reported you as its target
+    double clearedTraceAt = 0;  // last "target cleared, following" trace line, at most one per 5 s
 };
 std::vector<Guard> g_guards;
 
@@ -115,10 +117,13 @@ std::vector<Guard> g_guards;
 struct Foe {
     Handle ped;
     double seen = 0;
-    bool ordered = false;  // Attack Aimed Target: everyone's priority until it's dead
+    bool ordered = false;  // Attack Aimed Target: everyone's priority until it ages out
+    double orderedAt = 0;  // when that order was given
 };
 std::vector<Foe> g_foes;
 constexpr double kForget = 8.0;
+// An order must not pin the squad forever: after this long, even a priority target is dropped.
+constexpr double kOrderTimeout = 45.0;
 int g_preset = 0, g_weapon = 1, g_health = 1, g_count = 2;  // weapon: a weapon-set index, or the last entry for none
 bool g_defend = true, g_assist = true, g_rideAlong = true, g_keepUp = true, g_hold = false;
 Handle g_leader;
@@ -151,6 +156,14 @@ void save() {
 
 bool isGuard(const Handle& e) {
     for (const Guard& g : g_guards) if (g.ped == e) return true;
+    return false;
+}
+
+// A foe still assigned to a live guard. Keeps an ordered target in the list while that guard is
+// actually after it, even if the game stops reporting it as hostile for a moment.
+bool isSquadTarget(const Handle& p) {
+    for (const Guard& g : g_guards)
+        if (g.deadAt == 0 && g.target == p) return true;
     return false;
 }
 
@@ -216,6 +229,9 @@ void enlist(const Handle& p, bool arm) {
         pd::joinGroup(p, group);
         // The game's own "catch up to the leader" teleport is the pop that looks like a respawn.
         pd::setGroupTeleport(p, group, false);
+    } else {
+        util::log("bodyguards: %s not put in the player's group: %s", ref(p).c_str(),
+                  g_hold ? "hold position is on" : "no player ped group");
     }
     harden(p);
     ent::setHealth(p, maxHealth());
@@ -224,6 +240,8 @@ void enlist(const Handle& p, bool arm) {
     // before the watchdog gives them a real one, or the first thing they do is run.
     pd::clearTasks(p, true);
     if (arm && g_weapon < pd::weaponSetCount()) pd::giveWeaponSet(p, g_weapon);
+    else if (arm)
+        util::log("bodyguards: weapon set %d doesn't exist; %s gets no new weapons", g_weapon, ref(p).c_str());
 }
 
 void applyHealth() {
@@ -281,10 +299,17 @@ void markFoe(const Handle& p, double now, bool ordered = false, bool refresh = t
     for (Foe& f : g_foes)
         if (f.ped == p) {
             if (refresh) f.seen = now;
-            f.ordered = f.ordered || ordered;
+            if (ordered) {
+                if (!f.ordered || refresh) f.orderedAt = now;
+                f.ordered = true;
+            }
             return;
         }
-    g_foes.push_back({p, now, ordered});
+    g_foes.push_back({p, now, ordered, ordered ? now : 0.0});
+}
+bool isFoe(const Handle& p) {
+    for (const Foe& f : g_foes) if (f.ped == p) return true;
+    return false;
 }
 
 // Who is with you. Someone in your ped group (another script's bodyguards, a second copy of Kerosene's squad) is
@@ -436,8 +461,10 @@ void scanFoes(double now) {
     const Vec3 here = ent::position(m);
     g_foes.erase(std::remove_if(g_foes.begin(), g_foes.end(), [&](const Foe& f) {
         if (!ent::exists(f.ped) || pd::isDown(f.ped) || isGuard(f.ped)) return true;  // a recruited foe is one of yours now
-        if (f.ordered) return false;
-        return now - f.seen > kForget || engine::dist(ent::position(f.ped), here) > kThreatRadius * 1.5f;
+        if (engine::dist(ent::position(f.ped), here) > kThreatRadius * 1.5f) return true;
+        if (!f.ordered) return now - f.seen > kForget;
+        if (now - f.orderedAt > kOrderTimeout) return true;
+        return now - f.seen > kForget && !isSquadTarget(f.ped);
     }), g_foes.end());
 }
 
@@ -518,6 +545,7 @@ void think(double now) {
     }
     for (Guard& g : g_guards) {
         if (g.deadAt != 0) continue;
+        const bool hadTarget = g.target.valid();  // for the target-cleared/following trace below
         if (trace && ent::exists(g.ped)) {
             const Handle cur = pd::currentTarget(g.ped);
             const char* whose = !cur.valid() ? "nobody" : cur == m ? "YOU" : cur == g.target ? "ours" : isGuard(cur) ? "a guard" : "another";
@@ -534,9 +562,9 @@ void think(double now) {
         brace(g.ped);
 
         // Loyal. It has turned on you if:
-        //  * you are who it's after (its current target) and it's firing: what a police model's law response shows
-        //    (in game its chase is not "combat" and its shots may miss, so nothing else fired). Firing, so a target
-        //    reading that only means "the ped it follows" can never send a quiet guard away;
+        //  * you are who it's after (its current target) and it's firing twice in a row: what a police model's law
+        //    response shows (in game its chase is not "combat" and its shots may miss, so nothing else fired). One
+        //    reading can also mean "the ped it follows" or a shot at a foe in front of you, so it isn't enough;
         //  * it's firing while facing you, and not at the foe we gave it;
         //  * with nobody of ours to shoot, the game says it's fighting you (twice running, so one odd reading does
         //    nothing) or it hurt you;
@@ -550,20 +578,25 @@ void think(double now) {
         const bool busy = g.target.valid();
         const bool firing = pd::isShooting(g.ped);
         const bool afterYou = firing && pd::currentTarget(g.ped) == m;
+        g.afterYou = afterYou ? g.afterYou + 1 : 0;
+        const bool turnedOnYou = g.afterYou >= 2 || hurtYou;
         // Firing with you in front of it and no foe there, twice running: a guard still firing at a foe that just went
         // down past you (seen in game) is not turning, the next tick it has a new foe or has stopped.
         bool youInFront = !afterYou && firing && engine::dist(at, here) < 60.f && pd::facing(g.ped, m, 15.f);
         for (size_t i = 0; i < cands.size() && youInFront; ++i) youInFront = !pd::facing(g.ped, cands[i].ped, 30.f);
         g.firingAtYou = youInFront ? g.firingAtYou + 1 : 0;
         const bool firingAtYou = g.firingAtYou >= 2;
-        if (afterYou || firingAtYou || (busy ? (hurtYou && fightingYou) : (g.fightingYou >= 2 || hurtYou))) {
-            const std::string why = util::fmt("after you %d, firing at you %d, fighting you %d, hurt you %d", afterYou ? 1 : 0,
+        const bool shootingFoe = busy && ent::exists(g.target) && !pd::isDown(g.target) &&
+                                 engine::dist(ent::position(g.target), here) <= 40.f && pd::facing(g.ped, g.target, 30.f);
+        if (!shootingFoe && (turnedOnYou || firingAtYou || (busy ? (hurtYou && fightingYou) : (g.fightingYou >= 2 || hurtYou)))) {
+            const std::string why = util::fmt("after you %d, firing at you %d, fighting you %d, hurt you %d", g.afterYou,
                                               firingAtYou ? 1 : 0, fightingYou ? 1 : 0, hurtYou ? 1 : 0);
             if (!reclaim(g, m, now, why.c_str())) {
                 g.banished = true;
                 continue;
             }
             g.firingAtYou = 0;
+            g.afterYou = 0;
         }
 
         // Ride with you: give the group AI a moment to walk in, then seat them.
@@ -652,7 +685,18 @@ void think(double now) {
             if (best.valid() && (lost || quiet)) fight(g, best, now, false);
         }
 
-        if (g_foes.empty()) g.regrouping = g.stepping = false;
+        if (g_foes.empty()) {
+            // The fight is over: hand the guard straight back to the follow block below, on this tick.
+            // Without this, a stale target can hold it in place until the next isFoe pass notices.
+            if (hadTarget && g_trace && !g_hold && !veh.valid() && !gv.valid() &&
+                (g.clearedTraceAt == 0 || now - g.clearedTraceAt >= 5.0)) {
+                util::log("bg: %s target cleared, following (foes %zu)", g.name.c_str(), g_foes.size());
+                g.clearedTraceAt = now;
+            }
+            g.regrouping = g.stepping = false;
+            g.target = Handle{};
+            g.taskedAt = 0;
+        }
         // Keep Up: only once the fight is over (you teleported, or a guard got stuck far behind).
         if (g_keepUp && !g_hold && grounded && !gv.valid() && g_foes.empty()) {
             const float d = engine::dist(at, here);
@@ -706,22 +750,36 @@ void think(double now) {
 
 void spawn(int n) {
     const int room = kMax - int(g_guards.size()) - g_pending;
-    if (room <= 0) return util::notify(g_pending ? "Still hiring: wait a moment" : "You already have %d bodyguards (the most)", kMax);
+    if (room <= 0) {
+        util::log("bodyguards: no spawn: %d guards + %d pending, max %d (asked for %d)",
+                  int(g_guards.size()), g_pending, kMax, n);
+        return util::notify(g_pending ? "Still hiring: wait a moment" : "You already have %d bodyguards (the most)", kMax);
+    }
     n = std::min(n, room);
     g_pending += n;
     const int preset = g_preset;
-    jobs::post(n == 1 ? "Spawning a bodyguard" : "Spawning bodyguards", [n, preset] {
+    // No ViceHook native may run on the game thread: ped creation is queued for the worker script fiber.
+    util::log("bodyguards: spawn(%d): queuing worker-fiber job; preset \"%s\", %d guards, %d pending",
+              n, kPresets[preset].label, int(g_guards.size()), g_pending);
+    if (!jobs::post(n == 1 ? "Spawning a bodyguard" : "Spawning bodyguards", [n, preset] {
         int made = 0, police = 0;
         for (int i = 0; i < n; ++i) {
             --g_pending;
-            if (int(g_guards.size()) >= kMax) continue;
+            if (int(g_guards.size()) >= kMax) {
+                util::log("bodyguards: hire %d/%d skipped: the squad is full", i + 1, n);
+                continue;
+            }
             std::string name;
             const uint64_t key = presetModel(preset, int(g_guards.size()), &name);
             if (!key) {
                 g_pending -= n - i - 1;
+                util::log("bodyguards: no %s model for slot %d: this game build rejects the preset models",
+                          kPresets[preset].label, int(g_guards.size()));
                 return util::notify("This game build rejects the %s models", kPresets[preset].label);
             }
-            engine::assets::loadModel(key, 6000);
+            if (!engine::assets::loadModel(key, 6000))
+                util::log("bodyguards: model %016llX (%s) didn't report loaded; creating the ped anyway",
+                          (unsigned long long)key, name.c_str());
             const Handle m = wd::player();
             const Handle veh = wd::playerVehicle();
             const int slot = int(g_guards.size());
@@ -730,7 +788,7 @@ void spawn(int n) {
             const bool ok = engine::assets::createPed(key, pos, ent::heading(m), &p);
             engine::assets::releaseModel(key);
             if (!ok || !ent::exists(p)) {
-                util::log("bodyguards: couldn't create %s", name.c_str());
+                util::log("bodyguards: couldn't create %s (%016llX) at slot %d", name.c_str(), (unsigned long long)key, slot);
                 continue;
             }
             const uint32_t wasSide = pd::side(p), wasHome = pd::homeSide(p);
@@ -751,10 +809,14 @@ void spawn(int n) {
             ++made;
         }
         save();
+        util::log("bodyguards: spawn job finished: %d hired, %d police, %d guards, %d pending",
+                  made, police, int(g_guards.size()), g_pending);
         if (made == 0 && police > 0) return util::notify("%s are police in this game: police can't be bodyguards", kPresets[preset].label);
         if (made == 0) return util::notify("Couldn't spawn bodyguards (ViceHook.log)");
         util::notify(made == 1 ? "Bodyguard ready (%d with you)" : "%d bodyguards ready", made == 1 ? alive() : made);
-    });
+    })) {
+        util::log("bodyguards: spawn(%d) not queued: the worker-fiber job queue is full; no guard was created", n);
+    }
 }
 }  // namespace
 
@@ -826,7 +888,11 @@ int buildMenu() {
             .action("Recruit Aimed Ped", "Aim at any ped (not police), open the menu and press this (within 20 s): it joins you as a bodyguard.", [] {
                 if (int(g_guards.size()) + g_pending >= kMax) return util::notify("You already have %d bodyguards", kMax);
                 const Handle t = wd::recentAimedPed(20.0);
-                if (!ent::isPed(t) || pd::isPlayer(t)) return util::notify("Aim at a ped first, then press this");
+                if (!ent::isPed(t) || pd::isPlayer(t)) {
+                    int free = 0, lock = 0, cone = 0, how = 0;
+                    wd::aimDiagnostics(&free, &lock, &cone, &how);
+                    return util::notify(i18n::tr("Aim at a ped first, then press this (free %d, lock %d, cone %d)").c_str(), free, lock, cone);
+                }
                 if (isGuard(t)) return util::notify("That's already one of your bodyguards");
                 Guard g;
                 g.ped = t;
@@ -844,7 +910,11 @@ int buildMenu() {
             // ---- orders ----
             .action("Attack Aimed Target", "Aim at a ped, open the menu and press this (within 20 s): every guard goes for it until it's dead.", [] {
                 const Handle t = wd::recentAimedPed(20.0);
-                if (!ent::isPed(t) || isGuard(t) || pd::isPlayer(t)) return util::notify("Aim at a ped first, then press this");
+                if (!ent::isPed(t) || isGuard(t) || pd::isPlayer(t)) {
+                    int free = 0, lock = 0, cone = 0, how = 0;
+                    wd::aimDiagnostics(&free, &lock, &cone, &how);
+                    return util::notify(i18n::tr("Aim at a ped first, then press this (free %d, lock %d, cone %d)").c_str(), free, lock, cone);
+                }
                 const double now = util::now();
                 markFoe(t, now, true);
                 int n = 0;

@@ -49,8 +49,9 @@ Handle player();                                    // the ped you control
 Handle playerVehicle();                             // the vehicle you're using, or none
 int wantedLevel();
 bool playerShooting();
-Handle aimedEntity();                               // what you're free-aiming at right now
+Handle aimedEntity();                               // what you're aiming at right now (free aim, lock-on, cone)
 Handle recentAimedPed(double maxAgeSeconds);        // the ped you aim at, or aimed at within that time
+void aimDiagnostics(int* free, int* lock, int* cone, int* how);  // flags from the last aim probe
 std::vector<Handle> nearbyPeds(float radius, int max);  // not you, not other players; nearest first
 std::vector<Handle> nearbyVehicles(float radius, int max);  // not the one you're in; nearest first
 std::vector<Handle> pedsNear(Handle ped, int max);       // the game's nearby list of any ped (yours is short, ~16)

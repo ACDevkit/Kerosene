@@ -1108,10 +1108,22 @@ void run(const std::vector<std::string>& lines) {
             const Vector3 p = game::coords(game::mover());
             util::log("lab: at %.1f %.1f %.1f heading %.1f", p.x, p.y, p.z, game::heading(game::mover()));
         } else if (cmd == "bg") {
-            // bg spawn N | bg state | bg dismiss | bg enemy (an unarmed ped 12 m ahead attacks you) | bg jump M (you move M m ahead)
+            // bg spawn N | bg state | bg aim | bg dismiss | bg enemy (an unarmed ped 12 m ahead attacks you) | bg jump M (you move M m ahead)
             const std::string sub = arg(1);
             if (sub == "spawn") bodyguards::spawnSquad(std::max(1, int(parseU64(arg(2)))));
             else if (sub == "state") bodyguards::logState();
+            else if (sub == "aim") {
+                int how = 0;
+                game::aimedEntity(&how);
+                const game::AimInfo& a = game::lastAim();
+                const auto hx = [](const Entity& e) {
+                    return util::fmt("%llX:%llX", (unsigned long long)e.a, (unsigned long long)e.b);
+                };
+                util::log("lab: bg aim: player %d free %d %s lock %d %s cone %d %s nearest %s %.1f m %.1f deg winner %d %s",
+                          game::player(), a.free ? 1 : 0, hx(a.freePed).c_str(), a.lock ? 1 : 0, hx(a.lockPed).c_str(),
+                          a.cone ? 1 : 0, hx(a.conePed).c_str(), hx(a.nearestPed).c_str(), a.nearestDist, a.nearestAngle,
+                          how, hx(a.ped).c_str());
+            }
             else if (sub == "dismiss") bodyguards::dismissAll();
             else if (sub == "trace") bodyguards::labTrace(arg(2) != "off");  // bg trace [on|off]
             else if (sub == "enemy") {
