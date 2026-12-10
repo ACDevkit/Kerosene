@@ -54,9 +54,37 @@ void toast(const char* f, ...) {
 }
 
 std::string upper(std::string s) {
-    for (char& c : s)
-        if (c >= 'a' && c <= 'z') c = char(c - 32);
-    return s;
+    // ASCII plus Latin-1 letters, so French headings (Paramètres du menu) become
+    // PARAMÈTRES DU MENU. Other scripts, including Chinese, have no case and stay as they are.
+    std::string out;
+    out.reserve(s.size());
+    for (size_t i = 0; i < s.size();) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        if (c < 0x80) {
+            out.push_back(c >= 'a' && c <= 'z' ? char(c - 32) : char(c));
+            ++i;
+            continue;
+        }
+        if ((c & 0xE0) == 0xC0 && i + 1 < s.size()) {
+            const unsigned char c2 = static_cast<unsigned char>(s[i + 1]);
+            const unsigned cp = (unsigned(c & 0x1F) << 6) | (c2 & 0x3F);
+            unsigned up = cp;
+            if (cp >= 0xE0 && cp <= 0xF6) up = cp - 0x20;        // à-ö
+            else if (cp >= 0xF8 && cp <= 0xFE) up = cp - 0x20;   // ø-þ
+            if (up == cp) {
+                out.push_back(char(c));
+                out.push_back(char(c2));
+            } else {
+                out.push_back(char(0xC0 | (up >> 6)));
+                out.push_back(char(0x80 | (up & 0x3F)));
+            }
+            i += 2;
+            continue;
+        }
+        out.push_back(char(c));
+        ++i;
+    }
+    return out;
 }
 
 std::string lower(std::string s) {
