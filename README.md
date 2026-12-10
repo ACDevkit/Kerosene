@@ -189,8 +189,10 @@ Nerr uses F1 to F4 (settings, FPS advisor, performance panel, pipeline panel), F
 Kerosene runs there with larp's keys, so if Ghost Observer's F4 gets in the way, change it in Menu Settings > Hotkeys.
 Pads: Xbox pads (and anything DS4Windows or Steam shows as one) under every layer; under larp, larp-amd, GIMZZY's build, Nerr and Vodka
 also every pad larp reads itself, PlayStation pads included. **Ocean Drive** doesn't pick up a PlayStation pad by itself:
-start DS4Windows (or Steam Input) first, as under VIctory. larp reads PlayStation pads only when `SDL3.dll` is in
-its `bin` folder (larp doesn't ship it); without it, use DS4Windows or Steam Input there too.
+start DS4Windows (or Steam Input) first, as under VIctory. A PlayStation pad larp reads itself over HID (no `SDL3.dll`
+in its `bin` folder, which keeps the light bar and adaptive triggers) reaches Kerosene through larp's shared pad page:
+set `$env:LARP_TRAINER = '1'` in `launch.ps1`. While the menu is open larp then keeps the d-pad, cross, circle, L1 and
+R1 from the game. ViceHook.log says `larp's pad page found` once it is in use.
 
 **Menu not showing in full screen?** Fixed in 0.10.0: install the whole zip, `ViceHook.dll` included (the old ViceHook
 picked the game's window once at start and could keep the menu hidden in larp's full screen). The new ViceHook.log
@@ -199,7 +201,7 @@ your report.
 
 **Pad doesn't open the menu?** Since 0.9.2 Kerosene reads the pad itself as well as through ViceHook, so RB + d-pad
 left opens the menu in full screen too (before, a pad could do nothing in full screen on some larp builds). Under larp,
-PlayStation pads still need `SDL3.dll` (above).
+PlayStation pads need `LARP_TRAINER=1` or `SDL3.dll` (above).
 
 Text prompts (bookmark names, searches, coordinates): type, Enter saves, Esc cancels.
 
