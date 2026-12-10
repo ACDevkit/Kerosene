@@ -35,6 +35,80 @@ bool g_lockWanted = false;      // Lock Wanted Level
 int g_lockedWanted = 0;
 double g_nextWantedLock = 0;
 
+// ---- Clear wanted and heat ------------------------------------------------------------------
+// GTA VI's police don't run on the GTA V wanted level alone: CLEAR_PLAYER_WANTED_LEVEL by itself leaves the law faction's
+// crime records and the player's standing with it, and the stars come back. This clears the player's active incident,
+// the law records and standing (also with the faction the game reports, and the vehicle you're in), the outfit /
+// appearance heat categories, police reports and the wanted difficulty. The native ids, their arguments and their order
+// follow worldsmith by worldsmithh (core/src/wanted.rs clear_all, GPL-3.0-or-later; see release/THIRD-PARTY.txt).
+namespace heat {
+constexpr uint64_t kLaw = 0x11CA4541;  // the law faction
+
+struct Records { uint64_t crimes = 0, standing = 0; };
+
+Records read(const Ped& p) {
+    auto cat = [&](uint64_t c) { return vh::invoke<uint64_t>(0x15FA506FF1BA23FFull, p, c, uint64_t(0), uint64_t(0), uint64_t(1)) & 0xFF; };
+    Records r;
+    r.crimes = cat(0) | cat(4);
+    r.standing = vh::invoke<uint64_t>(0x1DF6322485C715F2ull, p, kLaw, p, uint64_t(1)) & 0xFFFFFFFFull;
+    return r;
+}
+
+void clearLaw(const Entity& e, uint64_t faction) {
+    vh::invoke<void>(0xD2E370F78B14A944ull, e, faction, uint64_t(0), uint64_t(0));
+}
+
+// Returns a one-line summary for the log.
+std::string clearAll() {
+    const Ped p = game::me();
+    if (!p.valid()) return "no player character right now";
+    const Records before = read(p);
+
+    // The player's active incident, if any.
+    const int incident = int(vh::invoke<uint64_t>(0xC6083B9EAAA46238ull, p, uint64_t(0), uint64_t(0)));
+    if (incident != -1 && (vh::invoke<uint64_t>(0x2BEDDB95C60D4E45ull, uint64_t(int64_t(incident)), uint64_t(0)) & 0xFF))
+        vh::invoke<void>(0x9551F511A302F0F2ull, uint64_t(int64_t(incident)));  // DELETE_INCIDENT
+
+    PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
+    vh::invoke<void>(0xA69A47FF7FACE4E7ull, p, kLaw, uint64_t(0), uint64_t(1));
+    vh::invoke<void>(0x26C0FED09E467C98ull, p);
+    clearLaw(p, kLaw);
+    const uint64_t faction = vh::invoke<uint64_t>(0x9AB9EA8A6F0865ECull, Entity{}) & 0xFFFFFFFFull;
+    if (faction != 0 && faction != kLaw) clearLaw(p, faction);
+
+    // Heat categories 0-4 (outfit, appearance...) on you and on the vehicle you're using.
+    Vehicle v = vh::invoke<Entity>(0xE5D157829F6B52FEull, p, uint64_t(0));  // GET_VEHICLE_PED_IS_USING
+    const bool inVeh = v.a != 0;
+    for (int which = 0; which < (inVeh ? 2 : 1); ++which) {
+        const Entity& e = which ? v : p;
+        for (uint64_t c = 0; c < 5; ++c) vh::invoke<void>(0x86C2F731EA528E4Dull, e, c, uint64_t(0), uint64_t(0));
+    }
+    if (inVeh) clearLaw(v, kLaw);
+
+    vh::invoke<void>(0xDE5E897C76041647ull, p, uint64_t(1));
+    vh::invoke<void>(0xDE5E897C76041647ull, p, uint64_t(0));
+    vh::invoke<void>(0x0E31A388B1913533ull, p, kLaw);
+    vh::invoke<void>(0x765EEACC6CBCDD50ull, p, kLaw, p);
+    vh::invoke<void>(0x18C604751D80CE34ull, p, uint64_t(0), uint64_t(0));
+    vh::invoke<void>(0x7174F351F9D2EB0Eull, p);  // RESET_WANTED_LEVEL_DIFFICULTY
+    vh::invoke<void>(0xF5035A70634ED585ull);
+    vh::invoke<void>(0x898F4E904B06F050ull);    // CANCEL_ALL_POLICE_REPORTS
+
+    const Records after = read(p);
+    const std::string s = util::fmt("records %llX -> %llX, law standing %llX -> %llX%s%s", (unsigned long long)before.crimes,
+                                    (unsigned long long)after.crimes, (unsigned long long)before.standing,
+                                    (unsigned long long)after.standing, incident != -1 ? ", incident removed" : "",
+                                    inVeh ? ", vehicle too" : "");
+    util::log("wanted: clear wanted and heat: %s", s.c_str());
+    return s;
+}
+
+// Crime records only: the law standing is also the criminal status (Player > Wanted Level > Set Criminal Status), which
+// may be set on purpose, so Never Wanted's re-check leaves it alone (an explicit clear still resets it).
+bool left(const Ped& p) { return read(p).crimes != 0; }
+}  // namespace heat
+double g_nextHeatCheck = 0;
+
 void sixCapOff() {
     if (!g_sixCap) return;
     g_sixCap = false;
@@ -43,7 +117,7 @@ void sixCapOff() {
 void setWanted(int level) {
     Ped p = game::me();
     level = std::max(0, std::min(6, level));
-    PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
+    if (level == 0) heat::clearAll(); else PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
     if (level == 6) {
         PLAYER::SET_MAX_WANTED_LEVEL(6);
         PLAYER::_SET_MAX_WANTED_LEVEL_2(kSixStarScoreCap);
@@ -60,7 +134,7 @@ void neverWantedChanged() {
         g_sixCap = false;
         g_savedMaxWanted = PLAYER::GET_MAX_WANTED_LEVEL();
         PLAYER::SET_MAX_WANTED_LEVEL(0);
-        PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
+        heat::clearAll();
     } else {
         PLAYER::_SET_DISABLE_PLAYER_WANTED_LEVEL(p, FALSE);
         PLAYER::SET_MAX_WANTED_LEVEL(g_savedMaxWanted > 0 ? std::min(g_savedMaxWanted, 5) : 5);  // a 6 left by a 6-star chase: back to 5
@@ -306,6 +380,44 @@ void cashChange(bool absolute) {
     if (r == wallet::Result::Ok) noteCashChanged();
 }
 
+// Remove Cash / Remove BuckMe: a Set to (what the game reports now - amount). wallet::set lowers the stacks safely (the
+// first cash stack for the wallet; for the bank the stacks from the last one, savings before BuckMe, each keeping at
+// least 1). The bank total also counts money outside any stack that can't be removed, so when the full amount can't
+// go, Remove BuckMe halves it until the game accepts it.
+void removeCash() {
+    const int64_t amount = kCashSteps[std::max(0, std::min(g_cashIdx, int(sizeof kCashSteps / sizeof *kCashSteps) - 1))];
+    int64_t now = 0, before = 0, after = 0;
+    wallet::Result r = wallet::read(&now);
+    if (r == wallet::Result::Ok) {
+        if (now <= 1) return util::notify("Cash is already at $1, the least the wallet can hold");
+        r = wallet::set(std::max<int64_t>(1, now - amount), &before, &after);  // $1 stays: at $0 the game deletes the cash item
+    }
+    if (r != wallet::Result::Ok) return util::notify("Cash not changed: %s", wallet::text(r));
+    noteCashChanged();
+    util::notify("Cash %s -> %s. The game shows it after your next purchase or shop visit", money(before).c_str(), money(after).c_str());
+}
+void removeBuck() {
+    const int64_t amount = kBuckSteps[std::max(0, std::min(g_buckIdx, int(sizeof kBuckSteps / sizeof *kBuckSteps) - 1))];
+    int64_t all[4] = {}, before = 0, after = 0;
+    wallet::Result r = wallet::balances(all);
+    if (r == wallet::Result::Ok) {
+        if (all[1] <= 1) return util::notify("BuckMe is already empty");
+        for (int64_t take = std::min(amount, all[1] - 1); take >= 1; take /= 2) {
+            r = wallet::set(all[1] - take, &before, &after, wallet::Bucket::Bank);
+            if (r != wallet::Result::Invalid) break;
+        }
+    }
+    if (r == wallet::Result::Ok) {
+        if (g_lockBuck) g_lockedBuck = after;  // Lock BuckMe keeps the lower balance
+        util::notify("BuckMe %s -> %s. The game's bank screens show it once you open them", money(before).c_str(), money(after).c_str());
+        if (before - after < amount) util::notify("That's as low as it goes: each account keeps $1, and the game holds a little outside them");
+    } else if (r == wallet::Result::Invalid) {
+        util::notify("BuckMe can't go any lower: each account keeps $1, and the game holds a little outside them");
+    } else {
+        util::notify("BuckMe not changed: %s", wallet::text(r));
+    }
+}
+
 // Lock Cash / Lock BuckMe (0.10.1, Gamen0ut, pull request #58; checked in game: cash held through purchases, BuckMe back
 // after spending). Cash: your story character's wallet is set back to the locked amount every 2 s (spending and earning are
 // both undone); an emptied wallet is paid back in (Add Cash's way) while you're your story character. BuckMe: topped back up
@@ -523,6 +635,17 @@ double g_nextFocus = 0;
 
 int buildMenu() {
     int id = ui::create("Player", "player");
+    persist::bind("player_god", S.god);
+    persist::bind("player_invisible", S.invisible);
+    persist::bind("player_police_ignore", S.policeIgnore);
+    persist::bind("player_everyone_ignore", S.everyoneIgnore);
+    persist::bind("player_never_wanted", S.neverWanted);
+    persist::bind("player_no_ragdoll", S.noRagdoll);
+    persist::bind("player_stamina", S.stamina);
+    persist::bind("player_focus", S.focus);
+    persist::bind("player_run_speed", S.runSpeed, 1.0f, 5.0f);
+    persist::bind("player_cash_amount", g_cashIdx, 0, int(sizeof kCashSteps / sizeof *kCashSteps) - 1);
+    persist::bind("player_buckme_amount", g_buckIdx, 0, int(sizeof kBuckSteps / sizeof *kBuckSteps) - 1);
     // Each toggle remembers the state before the change so applyOffs() can undo exactly that.
     auto changed = [](bool State::*flag) {
         return [flag] { State b = S; b.*flag = !(S.*flag); applyOffs(b); };
@@ -536,8 +659,11 @@ int buildMenu() {
     ui::get(id)
         .toggle("God Mode", &S.god, "Invincible and immune to damage. Re-applied every half second, because the game's scripts reset it.",
                 changed(&State::god))
-        .action("Heal & Restore Vitals", "Full health and all six vitals.", [] { heal(); util::notify("Healed"); })
-        .toggle("Never Wanted", &S.neverWanted, "Keeps your wanted level at zero and the cap at 0 stars.", changed(&State::neverWanted))
+        .action("Heal & Restore Vitals", "Full health and all six vitals.", [] { heal(); util::notify("Healed"); });
+    extras::survivalRows(ui::get(id));  // Fast Health Regeneration, Armour Vest
+    ui::get(id)
+        .toggle("Never Wanted", &S.neverWanted, "Keeps your wanted level at zero and the cap at 0 stars, and clears the police's records "
+                "of you whenever they come back.", changed(&State::neverWanted))
         .link("Wanted Level", wantedM, "Clear it, set it from 0 to 6 stars, or lock it.")
         .val(wantedText)
         .link("Cash & Bank", cashM, "Your wallet and your BuckMe bank balance: see them, add to them, set the wallet.")
@@ -586,14 +712,15 @@ int buildMenu() {
     // ---- Wanted Level page (0.10.1, Gamen0ut, pull request #58) ----
     ui::get(wantedM)
         .info("Wanted Level", "Your wanted level now.", wantedText)
-        .toggle("Never Wanted", &S.neverWanted, "Keeps your wanted level at zero and the cap at 0 stars. Wins over Lock Wanted Level.",
+        .toggle("Never Wanted", &S.neverWanted, "Keeps your wanted level at zero and the cap at 0 stars, and clears the police's records "
+                "of you whenever they come back. Wins over Lock Wanted Level.",
                 changed(&State::neverWanted))
-        .action("Clear Wanted Level", "Clears your current wanted level (and puts the usual 5-star cap back after 6 stars). During "
-                "a chase the police may still have the crime and come back at a lower level: Never Wanted ends it for good.", [] {
+        .action("Clear Wanted Level", "Clears your stars and what the police remember of you: crime records, law standing, outfit and "
+                "appearance heat, police reports (and puts the usual 5-star cap back after 6 stars), so the chase doesn't come back.", [] {
             sixCapOff();
-            PLAYER::CLEAR_PLAYER_WANTED_LEVEL(game::me());
+            heat::clearAll();
             if (g_lockWanted) g_lockedWanted = 0;
-            util::notify("Wanted level cleared");
+            util::notify("Wanted level and heat cleared");
         })
         .integer("Stars", &S.wanted, 0, 6, 1, "%d", "Pick a level, then Set Wanted Level. 6 is the sixth star, above the game's "
                  "usual cap of 5, the way the game allows it at its highest level.")
@@ -609,10 +736,11 @@ int buildMenu() {
             g_lockedWanted = PLAYER::GET_PLAYER_WANTED_LEVEL(game::me());
             util::notify("Wanted level locked on %d", g_lockedWanted);
         });
+    extras::policeRows(ui::get(wantedM));  // Criminal Status, Set / Lock Criminal Status
     ui::get(cashM)
         .info("Cash", "The cash of the character you control, as the game's inventory reports it, refreshed twice a second ($0 when "
-              "the wallet is empty, no wallet for an NPC without one of its own). Add Cash and Set Cash below change it.", cashText).exp()
-        .list("Cash Amount", &g_cashIdx, cashLabels(), "The amount Add Cash adds, or Set Cash sets your wallet to. GTA VI caps pocket cash at $20,000 per character: above that, shops reject your purchases.").exp();
+              "the wallet is empty, no wallet for an NPC without one of its own). Add Cash, Remove Cash and Set Cash below change it.", cashText).exp()
+        .list("Cash Amount", &g_cashIdx, cashLabels(), "The amount Add Cash adds, Remove Cash takes away, or Set Cash sets your wallet to. GTA VI caps pocket cash at $20,000 per character: above that, shops reject your purchases.").exp();
     {
         std::string why;
         const bool ok = wallet::supported(&why);
@@ -626,6 +754,10 @@ int buildMenu() {
                                                          "and for an NPC or model you play as that has a wallet of its own.") + tail
                                            : std::string("Adds the Cash Amount to your wallet (it needs at least $1 in it first).") + tail,
                     [] { addCash(); });
+        if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
+        ui::get(cashM)
+            .action("Remove Cash", ok ? std::string("Takes the Cash Amount out of your story character's wallet. $1 always stays: at $0 the game "
+                    "removes the cash item.") + tail : "Not available: " + why + ".", [] { removeCash(); });
         if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
         ui::get(cashM)
             .action("Set Cash", ok ? std::string("Sets your story character's wallet to exactly the Cash Amount. An empty wallet ($0) has no cash item "
@@ -645,8 +777,13 @@ int buildMenu() {
                                "game's bank screens catch up when you open them. At most $999,999,999. Works through the game's inventory code on game build 1.0.2.1 only.";
         ui::get(cashM)
             .info("BuckMe", "Your bank balance as the game counts it (BuckMe plus any savings account), refreshed once a second. n/a while it can't be read.", buckText).exp()
-            .list("BuckMe Amount", &g_buckIdx, buckLabels(), "The amount Add BuckMe adds to your BuckMe balance.").exp()
+            .list("BuckMe Amount", &g_buckIdx, buckLabels(), "The amount Add BuckMe adds to, or Remove BuckMe takes from, your BuckMe balance.").exp()
             .action("Add BuckMe", ok ? std::string("Adds the BuckMe Amount to your BuckMe balance.") + buckTail : "Not available: " + why + ".", [] { buckChange(false); });
+        if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
+        ui::get(cashM)
+            .action("Remove BuckMe", ok ? std::string("Takes the BuckMe Amount out of your bank balance (any savings account first, then BuckMe; each "
+                    "account keeps at least $1, and a little money the game holds outside the accounts can't be removed).") + buckTail
+                    : "Not available: " + why + ".", [] { removeBuck(); });
         if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
         ui::get(cashM).toggle("Lock BuckMe", &g_lockBuck, "Keeps your BuckMe balance from going down: what you spend from it is put "
                               "back within a couple of seconds (money you earn stays). Add BuckMe raises the amount it keeps.", [] {
@@ -675,6 +812,10 @@ void tick(double now) {
     if (S.neverWanted) {
         PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
         PLAYER::_SET_DISABLE_PLAYER_WANTED_LEVEL(p, TRUE);
+        if (now >= g_nextHeatCheck) {  // the police's records came back: clear them the full way again
+            g_nextHeatCheck = now + 2.0;
+            if (heat::left(p)) heat::clearAll();
+        }
     }
     if (S.noRagdoll) {
         if (p != g_heldPed) {  // switched character or became another ped: the one left behind can fall again

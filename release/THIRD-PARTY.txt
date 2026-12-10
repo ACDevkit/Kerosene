@@ -24,6 +24,12 @@ Paying a character (GPL-3.0-or-later, used as research) - worldsmith by worldsmi
   credited through the game's own transaction call, which creates the cash item when there is none (so it works from
   $0). The addresses for game build 1.0.2.1 were found by woxa99 (github.com/woxa99, pull request #20). No worldsmith
   code is included; Kerosene's code (src/wallet.cpp) is its own.
+  Also the method behind these rows (GPL-3.0-or-later; core/src/wanted.rs, toggles.rs, mission.rs): the full wanted and
+  heat clear behind Clear Wanted Level and Never Wanted (Player > Wanted Level), Criminal Status, Fast Health
+  Regeneration and Armour Vest (Player), Weapons Anywhere (Weapons), Nitrous, Always Clean and Make It Filthy (Vehicle
+  Options), Auto-Skip When You Fail (Mission). The native ids, their arguments and the order of the calls are
+  worldsmith's findings; Kerosene's code (src/extras.cpp, src/player.cpp) is its own.
+  https://github.com/worldsmithh/WorldSmithTrainerVI
 
 Vehicle unlock without the Key Cloner (MIT) - oakboat/gta6master (src/vehicle_spawn.cpp); letilav0/VISE does the same
   (unlock_and_clear_hotwire). No Key Needed and Unlock (No Key) (0.10.1, from Gamen0ut's pull request #54) make the

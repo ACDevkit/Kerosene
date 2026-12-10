@@ -284,6 +284,16 @@ void reset() {
 
 int buildWorld() {
     int id = ui::create("World", "world");
+    persist::bind("world_clear_radius", g_clearR, 0, int(sizeof kClearNames / sizeof *kClearNames) - 1);
+    persist::bind("world_clear_what", g_clearWhat, 0, int(sizeof kClearWhatNames / sizeof *kClearWhatNames) - 1);
+    persist::bind("world_spare_missions", g_spareMission);
+    persist::bind("world_keep_clear", g_keepClear);
+    persist::bind("world_riot_includes_you", g_riotPlayer);
+    persist::bind("world_traffic", g_traffic, 0, int(sizeof kDensityNames / sizeof *kDensityNames) - 1);
+    persist::bind("world_peds", g_peds, 0, int(sizeof kDensityNames / sizeof *kDensityNames) - 1);
+    persist::bind("world_flee", g_flee);
+    persist::bind("world_no_police", g_noCops);
+    persist::bind("world_gravity", g_gravity, 0, int(sizeof kGravity / sizeof *kGravity) - 1);
     ui::get(id)
         .list("Clear Radius", &g_clearR, names(kClearNames), "How far around you Clear Area and Keep Area Clear reach.")
         .list("Clear What", &g_clearWhat, names(kClearWhatNames),
@@ -390,12 +400,15 @@ int buildMission() {
                 "Not possible yet: no mission, checkpoint or script-flow native has been identified in GTA VI 1.0.2.1. "
                 "Force Mission Fail is the working route.", {}).na()
         .action("Skip to Next Checkpoint", "Not possible yet: no checkpoint native in this build.", {}).na();
+    extras::missionRows(ui::get(id));  // Auto-Skip When You Fail
     return id;
 }
 
 void tick(double now) {
     Ped me = game::me();
     if (!me.valid()) return;
+    static bool s_loaded = false;  // gravity remembered from last time: a switch, applied once
+    if (!s_loaded) { s_loaded = true; if (g_gravity != 0) MISC::SET_GRAVITY_LEVEL(g_gravity); }
     // Every frame. SET_TIME_SCALE is held while slowed (as ViceMenu does) and set back to 1.0 once.
     static bool s_slowed = false;
     if (std::fabs(g_speed - 1.f) > 0.001f) { MISC::SET_TIME_SCALE(g_speed); s_slowed = true; }

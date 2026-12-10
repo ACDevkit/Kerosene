@@ -88,6 +88,14 @@ void load() {
     // Clean recording mode always starts off, so a fresh game never hides the menu's notifications.
 }
 
+const char* header() {
+    return "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
+           "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key): F1-F12, Home, End, Page Up, Page Down, Delete,\n"
+           "# Num *, Num /, Num -, Num +, Scroll Lock, Pause, or auto (F7/F8/F9/F11/F5; F6/F10/F9/F11/F5 under darner;\n"
+           "# F5/F8/F4/F11/F12 under larp; F4/F3/F2/F11/F12 under Vodka).\n"
+           "# Not the emulator's own keys: darner F1-F3/F7/F8, larp F6/F7/F9/F10 (and F2), Vodka F5-F10.\n";
+}
+
 void save() {
     util::Ini ini;
     ini.load(path());  // keep keys other modules store here (freecam_cam_hash)
@@ -108,11 +116,7 @@ void save() {
     for (int i = 0; i < int(ui::Hotkey::Count); ++i)
         ini.set(ui::hotkeyIniKey(ui::Hotkey(i)), s.keys[i] ? ui::keyName(s.keys[i]) : std::string("auto"));
     addons::writeSettings(ini);
-    ini.save(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
-                     "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key): F1-F12, Home, End, Page Up, Page Down, Delete,\n"
-                     "# Num *, Num /, Num -, Num +, Scroll Lock, Pause, or auto (F7/F8/F9/F11/F5; F6/F10/F9/F11/F5 under darner;\n"
-                     "# F5/F8/F4/F11/F12 under larp; F4/F3/F2/F11/F12 under Vodka).\n"
-                     "# Not the emulator's own keys: darner F1-F3/F7/F8, larp F6/F7/F9/F10 (and F2), Vodka F5-F10.\n");
+    ini.save(path(), header());
 }
 
 int buildMenu() {
@@ -168,6 +172,7 @@ int buildMenu() {
             world::reset();
             visuals::reset();
             npc::reset();
+            extras::reset();
             util::notify("All Kerosene effects off");
             addons::event(KEROSENE_EVENT_EFFECTS_OFF);
         })
@@ -188,6 +193,7 @@ int buildMenu() {
             world::reset();
             visuals::reset();
             npc::reset();
+            extras::reset();
             bodyshape::off();
             addons::shutdown();
             ui::close();
@@ -321,6 +327,10 @@ int buildMenu() {
         .info("Reveal Map", "The game's one fog map, found in the running game: Kyuhl (github.com/Kyuhl), pull request #48.")
         .info("Add Cash from $0", "Paying the character you control through the game's own transaction: the method from worldsmith by "
               "worldsmithh and the worldsmith contributors (GPL-3.0-or-later), the 1.0.2.1 addresses found by woxa99. Kerosene's code is its own.")
+        .info("Wanted, Police and More", "The full wanted and heat clear behind Clear Wanted Level and Never Wanted, Criminal Status, Fast "
+              "Health Regeneration, Armour Vest, Weapons Anywhere, Nitrous, Always Clean, Make It Filthy and Auto-Skip When You Fail "
+              "follow the methods of worldsmith by worldsmithh (github.com/worldsmithh/WorldSmithTrainerVI, GPL-3.0-or-later); "
+              "Remove Cash, Remove BuckMe and remembered options: SixEyedVixen. See THIRD-PARTY.txt.")
         .info("Body Shape", "Body sliders, size, face, fit and bounce: the Modmee Character Editor by Modmee (github.com/Modmee), built on the research of KLVS and Z-ROX; body control names from SixNG by holdmysocks.")
         .info("Offline Only", "Story mode only. Kerosene never touches online play.");
     return id;

@@ -358,7 +358,14 @@ void tick(double now);      // UI fiber, every frame: the watch after a landing
 namespace bodyguards {
 inline bool isBodyguard(const Entity& e) { return isBodyguard(toHandle(e)); }
 }  // namespace bodyguards
-namespace settingsm { int buildMenu(); void load(); void save(); }
+namespace settingsm { int buildMenu(); void load(); void save(); const char* header(); }  // header(): the comment block at the top of settings.ini
+// Remembered options (persist.cpp): bind() reads the saved value now and saves the variable whenever it changes.
+namespace persist {
+void bind(const char* key, bool& v);
+void bind(const char* key, int& v, int lo, int hi);
+void bind(const char* key, float& v, float lo, float hi);
+void tick(double now);
+}
 namespace selftest  { void tick(double now); }
 namespace lab       { void tick(double now); }
 namespace anims     { int buildMenu(); }  // scenario animations (animations.cpp)
@@ -382,6 +389,17 @@ bool raise(const Ped& p, int to = kMost);    // only ever raises; true when all 
 bool restore(const Ped& p);                  // back to 2 / 2 / 1 with plain writes (nothing carried is taken away)
 }  // developer command file (lab.cpp)
 // Clothing, hair and cosmetics of the story characters, through their inventory (wardrobe.cpp).
+// Criminal status, health regeneration, armour, weapons anywhere, nitrous, clean / filthy and auto-skip (extras.cpp).
+// Each group of rows is placed in the menu it belongs to; state, saving and ticking live in extras.cpp.
+namespace extras {
+void reset();  // every one of these options off, the game's own values back (Turn Everything Off, Unload)
+void survivalRows(ui::Menu& m);  // Player: Fast Health Regeneration, Armour Vest
+void policeRows(ui::Menu& m);    // Player > Wanted Level: Criminal Status, Set / Lock Criminal Status
+void weaponRows(ui::Menu& m);    // Weapons > Bullets & Gun Modes: Weapons Anywhere
+void vehicleRows(ui::Menu& m);   // Vehicle Options: Nitrous, Always Clean, Make It Filthy
+void missionRows(ui::Menu& m);   // Mission: Auto-Skip When You Fail
+void tick(double now);
+}
 namespace wardrobe {
 struct Owned { uint32_t item = 0, slot = 0; bool worn = false; uint64_t guid[2] = {}; };
 struct Contents { int inv = -1; uint32_t characterSlot = 0; int male = -1; uint64_t wardrobe[2] = {}; std::vector<Owned> items; };
