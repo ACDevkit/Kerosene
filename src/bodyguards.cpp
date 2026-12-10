@@ -2373,6 +2373,102 @@ void logEsp() {
     util::log("%s", s.c_str());
 }
 
+// Shared quick-action rows. The root menu and the Hire/Orders submenus call these, so labels, callbacks
+// and settings stay identical while the most-used orders are also available one press from the root.
+void spawnSquadRow(ui::Menu& m) {
+    m.action("Spawn Squad", "Hire the squad above. They spawn in formation around you, or in your vehicle's free seats.",
+             [] { spawn(g_count); });
+}
+
+void squadSizeRow(ui::Menu& m) {
+    m.integer("Squad Size", &g_count, 1, kMax, 1, "%d", "How many Spawn Squad hires.");
+}
+
+void weaponsRow(ui::Menu& m, const std::vector<std::string>& names) {
+    const int sets = pd::weaponSetCount();
+    g_weaponChoice = g_weapon == kWeaponNone ? sets + 1 : g_weapon == kWeaponMelee ? sets : g_weapon;
+    if (g_weaponChoice < 0 || g_weaponChoice > sets + 1) g_weaponChoice = std::min(kDefaultWeaponSet, std::max(0, sets - 1));
+    m.list(i18n::tr("Weapons"), &g_weaponChoice, names,
+           i18n::tr("The game's weapon loadout each new guard carries. Melee gives only the melee weapons; Own Weapons keeps preset guns, and a guard with no gun gets the default loadout."),
+           [] {
+               const int sets = pd::weaponSetCount();
+               if (g_weaponChoice == sets) g_weapon = kWeaponMelee;
+               else if (g_weaponChoice > sets) g_weapon = kWeaponNone;
+               else g_weapon = g_weaponChoice;
+               armAllAsync("Arming bodyguards");
+               save();
+           });
+}
+
+void attackAimedTargetRow(ui::Menu& m) {
+    m.action("Attack Aimed Target", "Aim at a ped, open the menu and press this (within 20 s): every guard goes for it until it's dead.", [] {
+        const Handle t = wd::recentAimedPed(20.0);
+        if (!ent::isPed(t) || isGuard(t) || pd::isPlayer(t)) {
+            int free = 0, lock = 0, cone = 0, how = 0;
+            wd::aimDiagnostics(&free, &lock, &cone, &how);
+            return util::notify(i18n::tr("Aim at a ped first, then press this (free %d, lock %d, cone %d)").c_str(), free, lock, cone);
+        }
+        const double now = util::now();
+        markFoe(t, now, true);
+        int n = 0;
+        for (Guard& g : g_guards) if (g.deadAt == 0 && ent::exists(g.ped)) { fight(g, t, now, true); ++n; }
+        util::notify(n ? "Guards attacking" : "You have no bodyguards");
+    });
+}
+
+void followMeRow(ui::Menu& m) {
+    m.action("Follow Me", "Call off every fight and fall in behind you. They still defend you if attacked again.", [] {
+        g_hold = false;
+        if (g_stationed) exitStation("follow me", util::now());
+        g_foes.clear();
+        for (Guard& g : g_guards) {
+            if (g.deadAt != 0 || !ent::exists(g.ped)) continue;
+            g.target = Handle{};
+            g.followPace = 0;
+            g.regrouping = false;
+            pd::clearTasks(g.ped, false);
+        }
+        regroup();
+        ui::refresh();
+    });
+}
+
+void holdPositionRow(ui::Menu& m) {
+    m.action("Hold Position", "They stay where they are and guard the spot until you say Follow Me.", [] {
+        if (g_stationed) exitStation("hold position", util::now());
+        g_hold = true;
+        for (Guard& g : g_guards) {
+            if (g.deadAt != 0 || !ent::exists(g.ped)) continue;
+            pd::leaveGroup(g.ped);
+            g.followPace = 0;
+            pd::standStill(g.ped);
+        }
+        ui::refresh();
+    }).exp();
+}
+
+void bringGuardsRow(ui::Menu& m) {
+    m.action("Bring Guards to Me", "Move every guard into formation around you.", [] {
+        if (g_stationed) exitStation("brought to you", util::now());
+        const Handle me = wd::player();
+        int slot = 0;
+        for (Guard& g : g_guards) {
+            if (g.deadAt != 0 || !ent::exists(g.ped)) continue;
+            if (pd::vehicleUsing(g.ped).valid()) { ++slot; continue; }
+            ent::teleport(g.ped, slotPos(me, slot++));
+            ent::setHeading(g.ped, ent::heading(me));
+        }
+    });
+}
+
+void dismissAllRow(ui::Menu& m) {
+    m.action("Dismiss All", "Send every bodyguard away (they're removed).", [] {
+        const size_t n = g_guards.size();
+        dismissAll();
+        util::notify(n ? "Bodyguards dismissed" : "You have no bodyguards");
+    });
+}
+
 int buildMenu() {
     const int id = ui::create("Bodyguards", "bodyguards");
     const char* const* setNames = pd::weaponSetNames();
@@ -2403,24 +2499,12 @@ int buildMenu() {
     };
 
     ui::get(hire).rebuild = [presets, weaponsL, health](ui::Menu& m) {
-        const int sets = pd::weaponSetCount();
-        g_weaponChoice = g_weapon == kWeaponNone ? sets + 1 : g_weapon == kWeaponMelee ? sets : g_weapon;
-        if (g_weaponChoice < 0 || g_weaponChoice > sets + 1) g_weaponChoice = std::min(kDefaultWeaponSet, std::max(0, sets - 1));
-        m.list("Guard Type", &g_preset, presets, "Who you hire. Mixed outfits where the game has more than one. No police: in this game they turn on you when you're wanted.")
-            .list(i18n::tr("Weapons"), &g_weaponChoice, weaponsL, i18n::tr("The game's weapon loadout each new guard carries. Melee gives only the melee weapons; Own Weapons keeps preset guns, and a guard with no gun gets the default loadout."),
-                  [] {
-                      const int sets = pd::weaponSetCount();
-                      if (g_weaponChoice == sets) g_weapon = kWeaponMelee;
-                      else if (g_weaponChoice > sets) g_weapon = kWeaponNone;
-                      else g_weapon = g_weaponChoice;
-                      armAllAsync("Arming bodyguards");
-                      save();
-                  })
-            .list("Toughness", &g_health, health, "Health of every guard, applied to the ones you have too.", [] { applyHealth(); })
-            .integer("Squad Size", &g_count, 1, kMax, 1, "%d", "How many Spawn Squad hires.")
-            .action("Spawn Squad", "Hire the squad above. They spawn in formation around you, or in your vehicle's free seats.",
-                    [] { spawn(g_count); })
-            .val([] { return util::fmt("%d / %d", alive(), kMax); })
+        m.list("Guard Type", &g_preset, presets, "Who you hire. Mixed outfits where the game has more than one. No police: in this game they turn on you when you're wanted.");
+        weaponsRow(m, weaponsL);
+        m.list("Toughness", &g_health, health, "Health of every guard, applied to the ones you have too.", [] { applyHealth(); });
+        squadSizeRow(m);
+        spawnSquadRow(m);
+        m.val([] { return util::fmt("%d / %d", alive(), kMax); })
             .action("Spawn One Bodyguard", "Hire a single guard.", [] { spawn(1); })
             .action("Recruit Aimed Ped", "Aim at any ped (not police), open the menu and press this (within 20 s): it joins you as a bodyguard.", [] {
                 if (int(g_guards.size()) + g_pending >= kMax) return util::notify("You already have %d bodyguards", kMax);
@@ -2447,56 +2531,11 @@ int buildMenu() {
     };
 
     ui::get(orders).rebuild = [](ui::Menu& m) {
-        m.action("Attack Aimed Target", "Aim at a ped, open the menu and press this (within 20 s): every guard goes for it until it's dead.", [] {
-            const Handle t = wd::recentAimedPed(20.0);
-            if (!ent::isPed(t) || isGuard(t) || pd::isPlayer(t)) {
-                int free = 0, lock = 0, cone = 0, how = 0;
-                wd::aimDiagnostics(&free, &lock, &cone, &how);
-                return util::notify(i18n::tr("Aim at a ped first, then press this (free %d, lock %d, cone %d)").c_str(), free, lock, cone);
-            }
-            const double now = util::now();
-            markFoe(t, now, true);
-            int n = 0;
-            for (Guard& g : g_guards) if (g.deadAt == 0 && ent::exists(g.ped)) { fight(g, t, now, true); ++n; }
-            util::notify(n ? "Guards attacking" : "You have no bodyguards");
-        }).action("Follow Me", "Call off every fight and fall in behind you. They still defend you if attacked again.", [] {
-            g_hold = false;
-            if (g_stationed) exitStation("follow me", util::now());
-            g_foes.clear();
-            for (Guard& g : g_guards) {
-                if (g.deadAt != 0 || !ent::exists(g.ped)) continue;
-                g.target = Handle{};
-                g.followPace = 0;
-                g.regrouping = false;
-                pd::clearTasks(g.ped, false);
-            }
-            regroup();
-            ui::refresh();
-        }).action("Hold Position", "They stay where they are and guard the spot until you say Follow Me.", [] {
-            if (g_stationed) exitStation("hold position", util::now());
-            g_hold = true;
-            for (Guard& g : g_guards) {
-                if (g.deadAt != 0 || !ent::exists(g.ped)) continue;
-                pd::leaveGroup(g.ped);
-                g.followPace = 0;
-                pd::standStill(g.ped);
-            }
-            ui::refresh();
-        }).exp().action("Bring Guards to Me", "Move every guard into formation around you.", [] {
-            if (g_stationed) exitStation("brought to you", util::now());
-            const Handle me = wd::player();
-            int slot = 0;
-            for (Guard& g : g_guards) {
-                if (g.deadAt != 0 || !ent::exists(g.ped)) continue;
-                if (pd::vehicleUsing(g.ped).valid()) { ++slot; continue; }
-                ent::teleport(g.ped, slotPos(me, slot++));
-                ent::setHeading(g.ped, ent::heading(me));
-            }
-        }).action("Dismiss All", "Send every bodyguard away (they're removed).", [] {
-            const size_t n = g_guards.size();
-            dismissAll();
-            util::notify(n ? "Bodyguards dismissed" : "You have no bodyguards");
-        });
+        attackAimedTargetRow(m);
+        followMeRow(m);
+        holdPositionRow(m);
+        bringGuardsRow(m);
+        dismissAllRow(m);
     };
 
     ui::get(behaviour).rebuild = [spacing](ui::Menu& m) {
@@ -2616,7 +2655,16 @@ int buildMenu() {
         }
     };
 
-    ui::get(id).rebuild = [status, hire, orders, behaviour, targets, station, climb, guards](ui::Menu& m) {
+    ui::get(id).rebuild = [status, hire, orders, behaviour, targets, station, climb, guards, weaponsL](ui::Menu& m) {
+        spawnSquadRow(m);
+        squadSizeRow(m);
+        weaponsRow(m, weaponsL);
+        attackAimedTargetRow(m);
+        followMeRow(m);
+        holdPositionRow(m);
+        bringGuardsRow(m);
+        dismissAllRow(m);
+
         m.link(i18n::tr("Status"), status, i18n::tr("How the squad is doing right now."))
             .val([] { return util::fmt("%d / %d", alive(), kMax); })
             .link(i18n::tr("Hire"), hire, i18n::tr("Spawn or recruit guards, and choose what they carry."))
