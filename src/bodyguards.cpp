@@ -35,6 +35,8 @@ namespace wd = engine::world;
 namespace cb = engine::combat;
 
 constexpr int kMax = 7;  // one per formation slot; the game's group took 12 in a test, so this is our limit
+constexpr int kDefaultWeaponSet = 1;
+constexpr int kWeaponNone = -1;  // explicit Unarmed; never a set index
 constexpr float kCatchUp = 30.f, kThreatRadius = 70.f;
 constexpr float kLineClear = 0.9f, kStep = 2.2f;  // you within 0.9 m of a guard's shot: it steps 2.2 m aside
 constexpr int kTurnsToBanish = 3;                  // turned on you this often in 30 s: sent away
@@ -162,6 +164,7 @@ struct Guard {
     int firingAtYou = 0;        // ticks in a row it fired with you in front of it and no foe there
     int afterYou = 0;           // ticks in a row it fired while the game reported you as its target
     double clearedTraceAt = 0;  // last "target cleared, following" trace line, at most one per 5 s
+    double armAt = 0;           // last weapon check, so a lost gun is replaced without probing every regroup
     // Gang pursuit is separate from g_foes: no foe cap, cleanup, forget timer or order timeout applies to it.
     Handle pursue;                 // gang or hostile ped this guard is chasing or fighting
     int pursueKind = 0;            // 1 gang, 2 hostile; hostiles are assigned first
@@ -211,7 +214,7 @@ std::vector<Foe> g_foes;
 constexpr double kForget = 8.0;
 // An order must not pin the squad forever: after this long, even a priority target is dropped.
 constexpr double kOrderTimeout = 45.0;
-int g_preset = 0, g_weapon = 1, g_health = 1, g_count = 2;  // weapon: a weapon-set index, or the last entry for none
+int g_preset = 0, g_weapon = kDefaultWeaponSet, g_weaponChoice = kDefaultWeaponSet, g_health = 1, g_count = 2;  // weapon: set index, or kWeaponNone
 bool g_defend = true, g_assist = true, g_rideAlong = true, g_keepUp = true, g_hold = false;
 bool g_espAssault = false;  // Auto-attack Ped ESP Hostiles; off unless the menu turns it on
 bool g_gangPursue = false;    // Pursue Gang Peds: off unless the menu turns it on
@@ -316,6 +319,7 @@ void save() {
     ini.set("bg_gang_point", util::fmt("%d", g_gangPoint));
     ini.set("bg_gang_radius", util::fmt("%d", g_gangRadius));
     ini.set("bg_spacing", util::fmt("%d", g_spacing));
+    ini.set("bg_weapon", util::fmt("%d", g_weapon));
     ini.set("bg_climb", util::fmt("%d", g_climb));
     ini.set("bg_drop", util::fmt("%d", g_drop));
     ini.set("bg_avoid_water", util::fmt("%d", g_avoidWater ? 1 : 0));
@@ -402,7 +406,115 @@ void applyClimbAll() {
         if (g.deadAt == 0 && ent::exists(g.ped)) applyClimb(g.ped);
 }
 
-void enlist(const Handle& p, bool arm) {
+// Explicit loadouts per menu set. All hashes come from src/weapons_default.inc (the same table weapons.cpp uses),
+// so names and assets are known to exist in this game build; line numbers are for the report, not runtime.
+struct SetWeapon {
+    uint32_t hash;
+    const char* name;
+    int sourceLine;
+};
+constexpr SetWeapon kSetWeapons[4][3] = {
+    {{0x5875B5DCu, "Klose K17", 166}, {0xF802B279u, "Pump Action Shotgun", 211}, {0, nullptr, 0}},
+    {{0x58A6DAA2u, "Klose K17 MCD", 167}, {0x98FD64C0u, "Duke Mustang .357 Revolver", 93}, {0x5C8D3FBBu, "Combat SMG", 68}},
+    {{0xE1697765u, "KZ-59 Assault Rifle", 163}, {0xF83634D3u, "Combat Shotgun", 69}, {0xBD56DB74u, "Heavy Sniper Rifle", 153}},
+    {{0xB6617F6Eu, "Automatic Pistol", 38}, {0x5C8D3FBBu, "Combat SMG", 68}, {0x88996B66u, "Compact Assault Rifle", 71}},
+};
+
+int weaponSet() {
+    const int sets = pd::weaponSetCount();
+    if (g_weapon == kWeaponNone || sets <= 0) return kWeaponNone;
+    return (g_weapon >= 0 && g_weapon < sets) ? g_weapon : std::min(kDefaultWeaponSet, sets - 1);
+}
+
+int setWeapons(int set, uint32_t* first) {
+    int n = 0;
+    *first = 0;
+    if (set < 0 || set >= 4) return 0;
+    for (const SetWeapon& w : kSetWeapons[set]) {
+        if (!w.hash) continue;
+        if (!*first) *first = w.hash;
+        ++n;
+    }
+    return n;
+}
+
+// Count the guns of this set the ped actually has, and the first one it can hold.
+int gunsHeld(const Handle& p, int set, uint32_t* first) {
+    int n = 0;
+    *first = 0;
+    if (set < 0 || set >= 4) return 0;
+    for (const SetWeapon& w : kSetWeapons[set]) {
+        if (w.hash && pd::hasWeapon(p, w.hash)) {
+            if (!*first) *first = w.hash;
+            ++n;
+        }
+    }
+    return n;
+}
+
+// Arm one guard. Collection give is safe on either fiber; item gives wait, so only the worker calls allowItems.
+// A main-thread caller (recruit, menu) leaves the fallback to a worker job instead of stalling the game thread.
+void armNow(const Handle& p, bool allowItems) {
+    if (!p.valid() || !ent::exists(p) || pd::isDown(p)) return;
+    const int set = weaponSet();
+    if (set == kWeaponNone) {
+        util::log("bodyguards: %s armed: Unarmed (explicit)", ref(p).c_str());
+        return;
+    }
+    uint32_t first = 0;
+    const int wanted = setWeapons(set, &first);
+    pd::giveWeaponSet(p, set);
+    uint32_t haveFirst = 0;
+    int have = gunsHeld(p, set, &haveFirst);
+    if (have > 0) {
+        pd::setCurrentWeapon(p, haveFirst);
+        pd::setCombatAbility(p, 2);
+        pd::setCombatRange(p, 2);
+        util::log("bodyguards: %s armed: set %d (%d/%d weapons, holding %08X)", ref(p).c_str(), set, have, wanted,
+                  pd::heldWeapon(p));
+        return;
+    }
+    const uint32_t held = pd::heldWeapon(p);
+    util::log("bodyguards: %s set %d gave no gun (%d/%d, held %08X); %s", ref(p).c_str(), set, have, wanted, held,
+              allowItems ? "trying explicit weapon items" : "fallback queued");
+    if (!allowItems) {
+        if (!jobs::post("Arming a bodyguard", [p] { armNow(p, true); }))
+            util::log("bodyguards: %s fallback not queued: job queue full", ref(p).c_str());
+        return;
+    }
+    int given = 0;
+    for (const SetWeapon& w : kSetWeapons[set]) {
+        if (!w.hash) continue;
+        if (pd::giveWeaponItem(p, w.hash)) ++given;
+        else util::log("bodyguards: %s item %s (%08X) failed", ref(p).c_str(), w.name, w.hash);
+    }
+    have = gunsHeld(p, set, &haveFirst);
+    if (have > 0) {
+        pd::setCurrentWeapon(p, haveFirst);
+        pd::setCombatAbility(p, 2);
+        pd::setCombatRange(p, 2);
+        util::log("bodyguards: %s armed after item fallback: set %d (%d/%d, gave %d, holding %08X)", ref(p).c_str(),
+                  set, have, wanted, given, pd::heldWeapon(p));
+    } else {
+        util::log("bodyguards: %s STILL UNARMED after set %d and %d item gives", ref(p).c_str(), set, given);
+    }
+}
+
+void armAllAsync(const char* label) {
+    if (g_guards.empty()) return;
+    if (g_weapon == kWeaponNone) {
+        util::log("bodyguards: Unarmed selected (explicit); existing guards keep their current weapons");
+        return;
+    }
+    if (!jobs::post(label, [] {
+            for (Guard& g : g_guards)
+                if (g.deadAt == 0 && ent::exists(g.ped)) armNow(g.ped, true);
+        })) {
+        util::log("bodyguards: re-arm not queued: job queue full");
+    }
+}
+
+void enlist(const Handle& p, bool arm, bool allowItems = false) {
     ent::keep(p);
     const Handle m = wd::player();
     makeOurs(p, pd::side(m));
@@ -424,9 +536,7 @@ void enlist(const Handle& p, bool arm) {
     // before the watchdog gives them a real one, or the first thing they do is run.
     pd::clearTasks(p, true);
     applyClimb(p);
-    if (arm && g_weapon < pd::weaponSetCount()) pd::giveWeaponSet(p, g_weapon);
-    else if (arm)
-        util::log("bodyguards: weapon set %d doesn't exist; %s gets no new weapons", g_weapon, ref(p).c_str());
+    if (arm) armNow(p, allowItems);
 }
 
 void applyHealth() {
@@ -1275,6 +1385,8 @@ bool reclaim(Guard& g, const Handle& m, double now, const char* why) {
     g.climbTries = 0;
     g.climbGivenUp = false;
     g.climbGiveupPending = false;
+    armNow(g.ped, false);  // a reclaimed guard keeps a gun: put the selected set back if it lost it
+    g.armAt = now;
     g.target = Handle{};
     g.followPace = 0;
     g.regrouping = g.stepping = false;
@@ -1300,6 +1412,15 @@ void regroup() {
             applyClimb(g.ped);
             g.climbApplyAt = now;
         }
+        if (now - g.armAt > 5.0) {
+            g.armAt = now;
+            const int set = weaponSet();
+            uint32_t first = 0;
+            if (set != kWeaponNone && gunsHeld(g.ped, set, &first) == 0) {
+                util::log("bodyguards: %s lost its weapon set %d, re-arming", ref(g.ped).c_str(), set);
+                armNow(g.ped, false);
+            }
+        }
         // In a fight the group follow task cancels combat, so they only rejoin the group once it's over.
         if (g_hold || g_stationed || !group.valid() || !g_foes.empty()) continue;
         if (!pd::inGroup(g.ped, group)) pd::joinGroup(g.ped, group);
@@ -1321,6 +1442,20 @@ void loadSaved() {
     if (!gr.empty()) g_gangRadius = clampi(atoi(gr.c_str()), 25, 500);  // ESP range caps it at use (gangRadius())
     const std::string spacing = ini.get("bg_spacing");
     if (!spacing.empty()) g_spacing = clampi(atoi(spacing.c_str()), 0, 3);  // missing: keep Normal
+    // Weapon: 0..count-1 are real sets, count is the explicit Unarmed entry. A stale/out-of-range value falls
+    // back to the default set instead of silently leaving every new guard unarmed.
+    const std::string wp = ini.get("bg_weapon");
+    if (!wp.empty()) {
+        const int sets = pd::weaponSetCount(), v = atoi(wp.c_str());
+        if (v == kWeaponNone) {
+            g_weapon = kWeaponNone;  // explicit Unarmed
+        } else if (v >= 0 && v < sets) {
+            g_weapon = v;
+        } else {
+            g_weapon = std::min(kDefaultWeaponSet, std::max(0, sets - 1));
+            util::log("bodyguards: bg_weapon %d is out of range (0..%d), using %d", v, sets - 1, g_weapon);
+        }
+    }
     // Missing keys keep the climb defaults: off, no deliberate drop, avoid water, 4 s give-up.
     const std::string cl = ini.get("bg_climb"), dr = ini.get("bg_drop");
     const std::string aw = ini.get("bg_avoid_water"), cg = ini.get("bg_climb_giveup");
@@ -1348,6 +1483,7 @@ void loadSaved() {
         Guard g;
         g.ped = p;
         g.name = models::prettyName(peds::nameOf(ent::model(p)));
+        g.armAt = util::now();  // armAllAsync below does the one check after the reload
         harden(p);
         makeOurs(p, pd::side(wd::player()));
         g_guards.push_back(g);
@@ -1355,6 +1491,7 @@ void loadSaved() {
     if (!g_guards.empty()) {
         util::log("bodyguards: %zu taken back after a reload", g_guards.size());
         regroup();
+        armAllAsync("Arming bodyguards");
     }
     save();
 }
@@ -1841,7 +1978,7 @@ void spawn(int n) {
             Guard g;
             g.ped = p;
             g.name = name;
-            enlist(p, true);
+            enlist(p, true, true);
             util::log("bodyguards: hired %s (%016llX): group %08X, home %08X -> group %08X, home %08X", name.c_str(),
                       (unsigned long long)key, wasSide, wasHome, pd::side(p), pd::homeSide(p));
             if (veh.valid() && g_rideAlong) seat(g, veh);
@@ -1901,6 +2038,28 @@ void labStation(int mode, int count) {
                   stationName(g.station), g.post.x, g.post.y, g.post.z, g.wp,
                   g.station == Guard::Station::None ? -1.f : engine::dist(ent::position(g.ped), g.post));
     }
+}
+
+// bg arm / bg rearm: dump what the selected set should be and what each guard actually has, then (re)arm.
+void labArm() {
+    const int set = weaponSet();
+    uint32_t first = 0;
+    const int wanted = setWeapons(set, &first);
+    util::log("bg arm: selected %d (%s), %d weapons in the set, %d guards, explicit none %d", g_weapon,
+              set == kWeaponNone ? "Unarmed" : pd::weaponSetNames()[set],
+              wanted, int(g_guards.size()), g_weapon == kWeaponNone ? 1 : 0);
+    for (const Guard& g : g_guards) {
+        if (!ent::exists(g.ped)) continue;
+        uint32_t haveFirst = 0;
+        const int have = set == kWeaponNone ? 0 : gunsHeld(g.ped, set, &haveFirst);
+        util::log("bg arm: %s set %d has %d/%d, held %08X", ref(g.ped).c_str(), set, have, wanted, pd::heldWeapon(g.ped));
+    }
+    armAllAsync("Arming bodyguards");
+}
+
+void labRearm() {
+    util::log("bg rearm: %d guards, selected %d", int(g_guards.size()), g_weapon);
+    armAllAsync("Re-arming bodyguards");
 }
 
 // bg path: one line per guard with the climb settings, state reads and last raw shape-test cells.
@@ -2019,8 +2178,15 @@ int buildMenu() {
     weaponsL.push_back("Unarmed");
 
     ui::get(id).rebuild = [presets, weaponsL, health, spacing, stationModes, climbModes](ui::Menu& m) {
+        g_weaponChoice = (g_weapon == kWeaponNone || g_weapon >= pd::weaponSetCount()) ? pd::weaponSetCount() : g_weapon;
         m.list("Guard Type", &g_preset, presets, "Who you hire. Mixed outfits where the game has more than one. No police: in this game they turn on you when you're wanted.")
-            .list("Weapons", &g_weapon, weaponsL, "The game's weapon loadout each new guard carries.")
+            .list("Weapons", &g_weaponChoice, weaponsL, "The game's weapon loadout each new guard carries. The last entry, Unarmed, is an explicit choice: no weapon is issued.",
+                  [] {
+                      const int sets = pd::weaponSetCount();
+                      g_weapon = g_weaponChoice >= sets ? kWeaponNone : g_weaponChoice;
+                      armAllAsync("Arming bodyguards");
+                      save();
+                  })
             .list("Toughness", &g_health, health, "Health of every guard, applied to the ones you have too.", [] { applyHealth(); })
             .integer("Squad Size", &g_count, 1, kMax, 1, "%d", "How many Spawn Squad hires.")
             .list(i18n::tr("Formation Spacing"), &g_spacing, spacing,

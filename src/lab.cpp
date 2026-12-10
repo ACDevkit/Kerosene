@@ -1120,6 +1120,8 @@ void run(const std::vector<std::string>& lines) {
                 const int n = mode.empty() || arg(3).empty() ? -1 : int(parseU64(arg(3)));
                 bodyguards::labStation(m, n);
             }
+            else if (sub == "arm") bodyguards::labArm();
+            else if (sub == "rearm") bodyguards::labRearm();
             else if (sub == "path") bodyguards::labPath();
             else if (sub == "climb") {
                 // bg climb on|off|drop N; no args dumps the settings.
