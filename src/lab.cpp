@@ -1108,10 +1108,11 @@ void run(const std::vector<std::string>& lines) {
             const Vector3 p = game::coords(game::mover());
             util::log("lab: at %.1f %.1f %.1f heading %.1f", p.x, p.y, p.z, game::heading(game::mover()));
         } else if (cmd == "bg") {
-            // bg spawn N | bg state | bg aim | bg dismiss | bg enemy (an unarmed ped 12 m ahead attacks you) | bg jump M (you move M m ahead)
+            // bg spawn N | bg state | bg aim | bg esp | bg dismiss | bg enemy (an unarmed ped 12 m ahead attacks you) | bg jump M (you move M m ahead)
             const std::string sub = arg(1);
             if (sub == "spawn") bodyguards::spawnSquad(std::max(1, int(parseU64(arg(2)))));
             else if (sub == "state") bodyguards::logState();
+            else if (sub == "esp") bodyguards::logEsp();
             else if (sub == "aim") {
                 int how = 0;
                 game::aimedEntity(&how);
