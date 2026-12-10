@@ -18,6 +18,7 @@ Added
 - **Wait outside or patrol when you go inside (experimental):** guards hold the entrance or walk a loop around the building within a defend radius, then rejoin you outside. `bg inside` and `bg station` show the probe and posts.
 - **Climb and vault when stuck (experimental):** an opt-in stall fallback that probes the obstacle and issues a climb, vault or straight go-to, with drop, water and give-up limits. `bg path` and `bg climb` show the state and raw probe.
 - **Bodyguard menu submenus:** Status, Hire, Orders, Behaviour, Targets & Pursuit, When You Go Inside, Climb & Vault and Your Guards keep the page short instead of one long list.
+- **Most-used bodyguard actions at the menu root:** Spawn Squad, Squad Size, Weapons, Attack Aimed Target, Follow Me, Hold Position, Bring Guards to Me and Dismiss All are one press from the root, using the same row builders as the Hire and Orders submenus.
 
 Fixed
 - **Bodyguards stop following after a fight:** ordered foes now expire, targets clear and re-task as soon as the foe list empties, and one `after you` reading no longer triggers a reclaim loop.
