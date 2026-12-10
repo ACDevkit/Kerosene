@@ -2055,8 +2055,9 @@ void storyLiveOff(uint32_t item, uint32_t cat, std::string name) {
 // head, eyes, teeth: taking one off leaves a hole, 0.10.0). Jason and Lucia only: adult bodies.
 // A layer taken off stays off: the game puts the body's layers back when it rebuilds the look (an interior, a respawn,
 // a change of clothes), so it is taken off again within half a second, until it's put back or the game fights it.
+// Kept in body_layers.ini, so they come off again after the game is restarted.
 struct LayerOff { uint64_t model; uint32_t item, cat; metaped::PieceKey key; bool keyed; };
-std::vector<LayerOff> g_layersOff;  // session only, never saved
+std::vector<LayerOff> g_layersOff;
 int g_layersMenu = -1;
 double g_layersNext = 0, g_layersWin = 0;
 int g_layersCount = 0;
@@ -2114,6 +2115,33 @@ std::vector<Layer> bodyLayers(const Ped& p, std::string* why) {
     }
     return out;
 }
+// body_layers.ini: `<model key, 16 hex digits>.<item, 8 hex digits> = <category> <key lo> <key hi> <key gender> <keyed>`.
+std::wstring layersPath() { return util::dataDir() + L"body_layers.ini"; }
+void saveLayers() {
+    util::Ini ini;
+    for (const LayerOff& o : g_layersOff)
+        ini.set(util::fmt("%016llX.%08X", (unsigned long long)o.model, o.item),
+                util::fmt("%08X %016llX %08X %d %d", o.cat, (unsigned long long)o.key.lo, o.key.hi, o.key.gender, o.keyed ? 1 : 0));
+    if (!ini.save(layersPath(), "# Kerosene Body Layers: the layers of Jason's and Lucia's body taken off in Wardrobe > Body Layers, kept off\n"
+                                "# model.item = category key-lo key-hi key-gender keyed (hex; delete a line, or the file, to stop)\n"))
+        util::log("wardrobe: couldn't write body_layers.ini");
+}
+void loadLayers() {
+    g_layersOff.clear();
+    util::Ini ini;
+    if (!ini.load(layersPath())) return;
+    for (const auto& [k, v] : ini.kv) {
+        unsigned long long model = 0, lo = 0;
+        unsigned item = 0, cat = 0, hi = 0;
+        int gender = -1, keyed = 0;
+        if (sscanf(k.c_str(), "%16llx.%8x", &model, &item) != 2 || !model || !item) continue;
+        if (sscanf(v.c_str(), "%x %llx %x %d %d", &cat, &lo, &hi, &gender, &keyed) != 5) continue;
+        metaped::PieceKey key;
+        key.lo = lo, key.hi = hi, key.gender = gender;
+        g_layersOff.push_back({model, item, cat, key, keyed != 0});
+    }
+    if (!g_layersOff.empty()) util::log("wardrobe: body layers: %zu kept off (body_layers.ini)", g_layersOff.size());
+}
 void forgetLayer(uint64_t model, uint32_t item) {
     g_layersOff.erase(std::remove_if(g_layersOff.begin(), g_layersOff.end(), [&](const LayerOff& o) { return o.model == model && o.item == item; }),
                       g_layersOff.end());
@@ -2132,6 +2160,7 @@ void layerOff(const Ped p, const std::string who, const Layer l, const std::stri
     const uint64_t m = game::modelOf(p);
     forgetLayer(m, l.item);
     g_layersOff.push_back({m, l.item, l.cat, key, keyed});
+    saveLayers();
     g_layersWin = util::now(), g_layersCount = 0;
     util::log("wardrobe: body layer %s (%08X, %s) off %s, %s", name.c_str(), l.item, metaped::name(l.cat).c_str(), who.c_str(),
               keyed ? "key kept" : "no key to put it back");
@@ -2143,6 +2172,7 @@ void layerOff(const Ped p, const std::string who, const Layer l, const std::stri
 void layerOn(const Ped p, const std::string who, const Layer l, const std::string name) {
     const uint64_t m = game::modelOf(p);
     forgetLayer(m, l.item);  // first, so the half-second check doesn't take it off again
+    saveLayers();
     if (!alive(p)) return util::notify(i18n::tr("%s is gone").c_str(), who.c_str());
     if (!l.keyed) {
         util::notify(i18n::tr("%s: %s can't be put back on its own: Put Clothes Back or a respawn brings it back").c_str(), who.c_str(), name.c_str());
@@ -2155,6 +2185,7 @@ void layerOn(const Ped p, const std::string who, const Layer l, const std::strin
         util::notify(i18n::tr("%s: %s back on").c_str(), who.c_str(), name.c_str());
     } else {
         g_layersOff.push_back({m, l.item, l.cat, l.key, l.keyed});  // still off: keep the row, so it can be tried again
+        saveLayers();
         util::notify(i18n::tr("%s: the game didn't put %s back").c_str(), who.c_str(), name.c_str());
     }
     ui::refresh();
@@ -2168,6 +2199,7 @@ void layerToggle(const Layer l) {
 }
 
 void buildLayersMenu() {
+    loadLayers();
     g_layersMenu = ui::create("Body Layers", "wardrobe_layers");
     ui::get(g_layersMenu).rebuild = [](ui::Menu& m) {
         Ped p;
@@ -2209,7 +2241,7 @@ void buildLayersMenu() {
             });
         m.info("Note", i18n::tr("Every layer of the body that isn't clothing: pubic and body hair, brows, lashes, skin details, colouring. Layers "
                "the game has no name for show their number: try one to see what it is. A layer taken off stays off (the game "
-               "puts it back when it rebuilds the look; Kerosene takes it off again) until you put it back."),
+               "puts it back when it rebuilds the look; Kerosene takes it off again), also after a restart, until you put it back."),
                [] { return std::string("EXP"); });
     };
 }
@@ -2236,6 +2268,7 @@ void layersTick(double now) {
             util::log("wardrobe: body layers: the game keeps putting them back, left on");
             util::notify(i18n::tr("Body Layers: the game keeps putting them back, so they're left on").c_str());
             g_layersOff.erase(std::remove_if(g_layersOff.begin(), g_layersOff.end(), [m](const LayerOff& x) { return x.model == m; }), g_layersOff.end());
+            saveLayers();
             return ui::refresh();
         }
         std::string why;
