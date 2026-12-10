@@ -5,6 +5,10 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+- **Map ESP** (Visuals > Map ESP): 8,797 static world markers from the Open GTA 6 Map (CC BY 4.0), in five groups, with range, max shown, distance, marker style, opacity and off-screen edge hints. Loaded from `mods\Kerosene\mapmarkers.txt`; no game memory reads, no natives, and marker selection is time-sliced.
+
 ## 0.10.2-alpha (2026-12-10)
 
 **Vehicle Mods (live custom paint and nitrous), every controller working in the menu and the game with nothing to install, WASD driving with the menu open and under larp (the menu left larp's F5), darner loading Kerosene again, a one-question installer, and update.bat keeping every copy up to date.** Also new: MiniXS and bandaid.
