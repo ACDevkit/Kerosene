@@ -121,7 +121,8 @@ extern int simDresses, simAsks, simDressCalls;
 extern std::function<void(const Ped&, int)> simDress;
 }
 namespace npc { void select(const Ped& p); }
-namespace ui { extern const int kChristmasAccent; int themeCount(); }  // ui.cpp (the holiday theme)
+namespace wardrobe { std::string testLabel(uint32_t id); }
+namespace ui { extern const int kChristmasAccent; int themeCount(); bool isOpen(); }  // ui.cpp (the holiday theme)
 namespace simcat {  // the wardrobe catalog, to pick real pieces by category
 struct CatCategory { const char* name; int group; };
 struct CatItem { uint32_t id; uint16_t cat; uint16_t name, variant; uint8_t gender; };
@@ -509,25 +510,100 @@ static void type(const char* s) { for (; *s; ++s) { int vk = (*s >= 'a' && *s <=
 static void shot(const std::string& name) { g_drawOut = fopen((g_root + name + ".txt").c_str(), "w"); frame(); fclose(g_drawOut); g_drawOut = nullptr; }
 static int drawsThisFrame() { g_drawCount = 0; frame(); return g_drawCount; }
 
-// Navigate: select the row whose label starts with `label` in the current menu by scanning recorded text.
+// The selected row in this frame's draw record (drawn in pure white at row text size 0.018) and the value drawn
+// right-aligned beside it.
+struct Selected { std::string label, value; bool found = false; };
+static Selected probeSelected() {
+    std::string tmp = g_root + "_probe.txt";
+    g_drawOut = fopen(tmp.c_str(), "w"); frame(); fclose(g_drawOut); g_drawOut = nullptr;
+    FILE* f = fopen(tmp.c_str(), "r"); char line[2048];
+    Selected sel; float rowY = 0; std::vector<std::pair<float, std::string>> values;
+    while (fgets(line, sizeof line, f)) {
+        float x, y, sz; unsigned col; int al; char txt[1024] = {0};
+        if (sscanf(line, "T %f %f %f %x %d %1023[^\n]", &x, &y, &sz, &col, &al, txt) != 6) continue;
+        if (std::fabs(sz - 0.018f) < 1e-4 && col == 0xFFFFFFFFu && al == 0) sel.label = txt, sel.found = true, rowY = y;
+        if (al == 2) values.push_back({y, txt});
+    }
+    fclose(f);
+    for (auto& v : values) if (sel.found && std::fabs(v.first - rowY) < 0.008f) sel.value = v.second;
+    return sel;
+}
+// Navigate: select the row whose label starts with `label` in the current menu.
 static bool selectRow(const std::string& label, int maxSteps = 400) {
     for (int i = 0; i < maxSteps; ++i) {
-        std::string tmp = g_root + "_probe.txt";
-        g_drawOut = fopen(tmp.c_str(), "w"); frame(); fclose(g_drawOut); g_drawOut = nullptr;
-        // the selected row is drawn in pure white (0xFFFFFFFF) at row text size 0.018
-        FILE* f = fopen(tmp.c_str(), "r"); char line[2048]; bool found = false;
-        while (fgets(line, sizeof line, f)) {
-            float x, y, sz; unsigned col; int al; char txt[1024] = {0};
-            if (sscanf(line, "T %f %f %f %x %d %1023[^\n]", &x, &y, &sz, &col, &al, txt) == 6 && std::fabs(sz - 0.018f) < 1e-4 && col == 0xFFFFFFFFu && al == 0)
-                if (std::string(txt).rfind(label, 0) == 0) found = true;
-        }
-        fclose(f);
-        if (found) return true;
+        if (probeSelected().label.rfind(label, 0) == 0) return true;
         tap(VK_DOWN);
     }
     return false;
 }
 static bool open(const std::string& label) { if (!selectRow(label)) return false; tap(VK_RETURN); frames(3); return true; }
+// A drawn label matches the wanted one exactly, or when the menu cut it short with "..." and the wanted label starts with what is shown.
+static bool labelMatches(const std::string& drawn, const std::string& wanted) {
+    if (drawn == wanted) return true;
+    const bool cut = drawn.size() > 3 && drawn.compare(drawn.size() - 3, 3, "...") == 0;
+    return cut && wanted.rfind(drawn.substr(0, drawn.size() - 3), 0) == 0;
+}
+// The value beside the row labelled exactly `label` (selected on return), "" when the menu has no such row.
+static std::string rowValue(const std::string& label, int maxSteps = 60) {
+    for (int i = 0; i < maxSteps; ++i) {
+        const Selected s = probeSelected();
+        if (s.found && labelMatches(s.label, label)) return s.value;
+        tap(VK_DOWN);
+    }
+    return "";
+}
+// Select the row labelled exactly `label` and press it; nothing is pressed when the menu has no such row.
+static bool pressRow(const std::string& label, int maxSteps = 60) {
+    for (int i = 0; i < maxSteps; ++i) {
+        const Selected s = probeSelected();
+        if (s.found && labelMatches(s.label, label)) { tap(VK_RETURN); return true; }
+        tap(VK_DOWN);
+    }
+    return false;
+}
+// The labels of the rows drawn this frame, top to bottom (left-aligned text at row size).
+static std::vector<std::string> menuRows() {
+    std::string tmp = g_root + "_probe.txt";
+    g_drawOut = fopen(tmp.c_str(), "w"); frame(); fclose(g_drawOut); g_drawOut = nullptr;
+    FILE* f = fopen(tmp.c_str(), "r"); char line[2048]; std::vector<std::pair<float, std::string>> rows;
+    while (fgets(line, sizeof line, f)) {
+        float x, y, sz; unsigned col; int al; char txt[1024] = {0};
+        if (sscanf(line, "T %f %f %f %x %d %1023[^\n]", &x, &y, &sz, &col, &al, txt) != 6) continue;
+        if (std::fabs(sz - 0.018f) < 1e-4 && al == 0) rows.push_back({y, txt});
+    }
+    fclose(f);
+    std::sort(rows.begin(), rows.end(), [](auto& a, auto& b) { return a.first < b.first; });
+    std::vector<std::string> v; for (auto& r : rows) v.push_back(r.second);
+    return v;
+}
+static int rowIndex(const std::vector<std::string>& rows, const std::string& label) {
+    for (size_t i = 0; i < rows.size(); ++i) {
+        if (labelMatches(rows[i], label)) return int(i);
+    }
+    return -1;
+}
+static std::string joinRows(const std::vector<std::string>& rows) { std::string s; for (auto& r : rows) s += r + " | "; return s; }
+static std::string iniValue(const std::string& key, bool* present = nullptr) {
+    std::string v; bool seen = false;
+    FILE* f = fopen((g_root + "mods/Kerosene/outfits.ini").c_str(), "r"); char line[8192];
+    while (f && fgets(line, sizeof line, f)) { std::string s = line; if (s.rfind(key + "=", 0) == 0) { v = s.substr(key.size() + 1); seen = true; } }
+    if (f) fclose(f);
+    while (!v.empty() && (v.back() == '\n' || v.back() == '\r' || v.back() == ' ')) v.pop_back();
+    if (present) *present = seen;
+    return v;
+}
+static bool iniHas(const std::string& key) { bool p = false; iniValue(key, &p); return p; }
+static bool idIn(std::string list, uint32_t id) {
+    char hex[12]; snprintf(hex, sizeof hex, "%08x", id);
+    for (char& c : list) c = char(tolower((unsigned char)c));
+    return list.find(hex) != std::string::npos;
+}
+static void iniDrop(const std::string& key) {
+    std::string rest; FILE* f = fopen((g_root + "mods/Kerosene/outfits.ini").c_str(), "r"); char line[8192];
+    while (f && fgets(line, sizeof line, f)) if (std::string(line).rfind(key + "=", 0) != 0) rest += line;
+    if (f) fclose(f);
+    f = fopen((g_root + "mods/Kerosene/outfits.ini").c_str(), "w"); if (f) { fputs(rest.c_str(), f); fclose(f); }
+}
 
 // Under larp (KEROSENE_SIM_LAYER=larp, or larp-migrate with an old settings.ini): the automatic keys stay off larp's
 // own (F6 mouse, F7 first person, F9 panel, F10 settings), and a saved key that is one of larp's goes back to automatic.
@@ -953,11 +1029,16 @@ int main() {
     CHECK(selectRow("Stop Animation"), "found Stop Animation"); tap(VK_DOWN); tap(VK_DOWN); tap(VK_RETURN); frames(2);
     { const Call* c = lastCall("TASK_START_SCENARIO_IN_PLACE_HASH"); CHECK(c && uint32_t(c->cells[2]) != 0 && int32_t(c->cells[3]) == -1, "a dance scenario started on you (looping)"); }
     tap(VK_BACK); tap(VK_BACK); frames(3);
+    { FILE* f = fopen((g_root + "mods/Kerosene/outfits.ini").c_str(), "a");
+      fprintf(f, "jason_off=%08X\nlucia_off=%08X\n", simcat::pick("Shoes", 1), simcat::pick("Shoes", 1)); fclose(f); }
     CHECK(open("Wardrobe"), "opened Wardrobe");
     frames(3);
+    CHECK(!iniHas("jason_off") && !iniHas("lucia_off"), "E1: the old jason_off / lucia_off lines are removed from outfits.ini when the Wardrobe page opens (jason_off=%s lucia_off=%s)",
+          iniValue("jason_off").c_str(), iniValue("lucia_off").c_str());
     { size_t n = g_notes.size(); CHECK(selectRow("Take Off Everything"), "found Take Off Everything"); tap(VK_RETURN); frames(5);
       CHECK(notedSince("Take Off Everything: needs game build 1.0.2.1", n), "Take Off Everything (issue #13) says why it can't run here (no game code in the simulator), nothing posted");
-      CHECK(selectRow("Put Clothes Back"), "found Put Clothes Back"); }
+      CHECK(selectRow("Take Off Everything", 80) && !selectRow("Put Clothes Back", 80),
+            "E7b: Take Off Everything couldn't run, nothing kept: the row stays Take Off Everything, no Put Clothes Back row"); }
     {   // Stay Undressed: the toggle strips at once, then takes back whatever the game puts on again
         auto J = [](std::initializer_list<const char*> l) { std::vector<uint32_t> v; for (const char* n : l) v.push_back(joaat(n)); return v; };
         size_t n = g_notes.size();
@@ -981,8 +1062,9 @@ int main() {
         frames(60);
         CHECK(metaped::simRemoves == quiet + 2 && !std::count(metaped::simLook.begin(), metaped::simLook.end(), joaat("jackets")), "and again for the next piece");
         n = g_notes.size();
-        CHECK(selectRow("Put Clothes Back"), "found Put Clothes Back"); tap(VK_RETURN); frames(60);
-        CHECK(notedSince("Stay Undressed off", n), "Put Clothes Back switches Stay Undressed off");
+        CHECK(selectRow("Stay Undressed"), "found Stay Undressed to switch it off"); tap(VK_RETURN); frames(60);
+        CHECK(notedSince("Stay Undressed off", n), "selecting Stay Undressed again switches it off (its own toggle row)");
+        if (selectRow("Put Clothes Back", 80)) { tap(VK_RETURN); frames(60); }
         metaped::simLook.push_back(joaat("tshirts"));
         const int off = metaped::simRemoves;
         frames(120);
@@ -1094,6 +1176,332 @@ int main() {
         wardrobe::testWear(hat); frames(600);
         CHECK(notedSince("worn the next time", n), "Jason not in the world: saved in the wardrobe, nobody else dressed");
         metaped::simDress = nullptr;
+        g_inv.clear(); metaped::simOn = false; metaped::simLook.clear(); metaped::simDefs.clear();
+    }
+    {   // Wearing Now is an on/off list: a piece taken off stays in it as Off, and selecting it puts that same piece back
+        auto has = [](const char* c) { return (int)std::count(metaped::simLook.begin(), metaped::simLook.end(), joaat(c)); };
+        const uint32_t shoes = simcat::pick("Shoes"), shoes2 = simcat::pick("Shoes", 1), tee = simcat::pick("T-Shirts & Tops");
+        const std::string shoesL = wardrobe::testLabel(shoes), shoes2L = wardrobe::testLabel(shoes2);
+        CHECK(shoes && shoes2 && tee && shoesL != shoes2L, "two pairs of shoes: %s, %s", shoesL.c_str(), shoes2L.c_str());
+        g_pieceCat = {{shoes, joaat("shoes")}, {shoes2, joaat("altshoes")}, {tee, joaat("tshirts")}};
+        g_inv.clear();
+        invAdd(1, 0, 0x1u, false); invAdd(2, 1, 0x4F31C2D3u, false); invAdd(3, 2, 0x350BCC77u, false); invAdd(4, 3, 0x28B9713Fu, true);
+        invAdd(5, 3, shoes, true); invAdd(6, 3, tee, true); invAdd(7, 3, shoes2, false);
+        const uint64_t you = g_playerPed;
+        { Ent e; e.kind = 0; e.model = mkey("cs_jason_test"); e.x = 10; e.y = 20; e.z = 5; W[0x8888] = e; }
+        g_playerPed = 0x8888;
+        metaped::simOn = true;
+        metaped::simLook = {joaat("heads"), joaat("hair"), joaat("shoes"), joaat("tshirts")};
+        metaped::simDefs = {0, 0, shoes, tee};
+        metaped::simDress = [&](const std::vector<uint32_t>& items) {
+            for (size_t i = metaped::simLook.size(); i-- > 0;)
+                if (metaped::simDefs[i]) { metaped::simLook.erase(metaped::simLook.begin() + i); metaped::simDefs.erase(metaped::simDefs.begin() + i); }
+            for (uint32_t it : items) if (g_pieceCat.count(it)) { metaped::simLook.push_back(g_pieceCat[it]); metaped::simDefs.push_back(it); }
+        };
+        CHECK(open("Wearing Now"), "opened Wearing Now");
+        CHECK(rowValue(shoes2L) != "Off", "E1: the id from the old jason_off line is not listed Off (got \"%s\")", rowValue(shoes2L).c_str());
+        CHECK(rowValue(shoesL) == "On", "the shoes the character has on are listed On");
+        tap(VK_RETURN); frames(400);
+        CHECK(!g_inv[5].worn && !has("shoes") && has("tshirts") == 1, "selected: the shoes come off, the T-shirt stays");
+        CHECK(rowValue(shoesL) == "Off", "the shoes stay in Wearing Now, listed Off (got \"%s\")", rowValue(shoesL).c_str());
+        tap(VK_RETURN); frames(600);
+        CHECK(g_inv[5].worn && has("shoes") == 1 && !g_inv[7].worn && rowValue(shoesL) == "On", "selected again: the same shoes are back on and listed On");
+        tap(VK_RETURN); frames(400);
+        wardrobe::testWear(shoes2); frames(600);
+        CHECK(g_inv[7].worn && !g_inv[5].worn && rowValue(shoes2L) == "On" && rowValue(shoesL) == "Off",
+              "another pair put on from Clothing: it's On, the pair taken off is still Off");
+        CHECK(selectRow(shoesL), "found the Off pair"); tap(VK_RETURN); frames(600);
+        CHECK(g_inv[5].worn && !g_inv[7].worn && has("shoes") == 1 && !has("altshoes"), "flipping the Off pair on swaps them back");
+        CHECK(rowValue(shoes2L) == "", "the pair it replaced wasn't taken off by you: not listed");
+        CHECK(selectRow(shoesL), "found the pair On"); tap(VK_RETURN); frames(400);
+        tap(VK_BACK); frames(3);
+        CHECK(open("Wearing Now") && rowValue(shoesL) == "Off", "still Off after leaving Wearing Now and opening it again");
+        const std::string teeL = wardrobe::testLabel(tee);
+        CHECK(idIn(iniValue("jason_wearing_off"), shoes), "E1: the Off list is kept in outfits.ini as jason_wearing_off (jason_wearing_off=%s)", iniValue("jason_wearing_off").c_str());
+        {
+            const auto rows0 = menuRows();
+            const int at0 = rowIndex(rows0, shoesL);
+            const bool pressed = pressRow(shoesL); frames(600);
+            const auto rows1 = menuRows(); const Selected s1 = probeSelected();
+            CHECK(pressed && g_inv[5].worn && at0 >= 0 && rowIndex(rows1, shoesL) == at0 && rows1 == rows0 && labelMatches(s1.label, shoesL) && s1.value == "On",
+                  "E11: the Off shoes switched On stay on their row (%d -> %d), the rows keep their order, the cursor stays on them (on \"%s\" \"%s\"): %s",
+                  at0, rowIndex(rows1, shoesL), s1.label.c_str(), s1.value.c_str(), joinRows(rows1).c_str());
+            const int at1 = rowIndex(rows1, shoesL);
+            const bool pressed2 = pressRow(shoesL); frames(400);
+            const auto rows2 = menuRows(); const Selected s2 = probeSelected();
+            CHECK(pressed2 && !g_inv[5].worn && at1 >= 0 && rowIndex(rows2, shoesL) == at1 && rows2 == rows1 && labelMatches(s2.label, shoesL) && s2.value == "Off",
+                  "E11: the On shoes switched Off stay on their row (%d -> %d), not moved below the On rows, cursor still on them (on \"%s\" \"%s\"): before %s after %s",
+                  at1, rowIndex(rows2, shoesL), s2.label.c_str(), s2.value.c_str(), joinRows(rows1).c_str(), joinRows(rows2).c_str());
+            const auto teeFirst = menuRows();
+            const bool teePressed = pressRow(teeL); frames(400);
+            const auto teeOff = menuRows(); const Selected s3 = probeSelected();
+            CHECK(teePressed && !g_inv[6].worn && teeOff == teeFirst && labelMatches(s3.label, teeL) && s3.value == "Off",
+                  "E11: the On T-shirt switched Off keeps its row and the cursor (on \"%s\" \"%s\"): before %s after %s",
+                  s3.label.c_str(), s3.value.c_str(), joinRows(teeFirst).c_str(), joinRows(teeOff).c_str());
+            const bool teeBack = pressRow(teeL); frames(600);
+            const auto teeOn = menuRows();
+            CHECK(teeBack && g_inv[6].worn && teeOn == teeFirst, "E11: one fixed order whichever pieces are on: the T-shirt back On, the rows are as before (before %s after %s)",
+                  joinRows(teeFirst).c_str(), joinRows(teeOn).c_str());
+        }
+        wardrobe::testRemove(tee); frames(400);
+        CHECK(!g_inv[6].worn && rowValue(teeL) != "Off" && !idIn(iniValue("jason_wearing_off"), tee),
+              "E3: a piece taken off from Clothing is not listed Off in Wearing Now (got \"%s\", jason_wearing_off=%s)", rowValue(teeL).c_str(), iniValue("jason_wearing_off").c_str());
+        wardrobe::testWear(tee); frames(600);
+        wardrobe::testWear(shoes2); frames(600);
+        CHECK(g_inv[7].worn && rowValue(shoes2L) == "On" && rowValue(shoesL) == "Off", "E6b: the other pair put on from Clothing is On, the pair taken off stays Off");
+        pressRow(shoes2L); frames(400);
+        CHECK(!g_inv[7].worn && rowValue(shoesL) == "Off" && rowValue(shoes2L) == "Off" && idIn(iniValue("jason_wearing_off"), shoes) && idIn(iniValue("jason_wearing_off"), shoes2),
+              "E2: two pairs of shoes switched off: both listed Off, not one per category (\"%s\", \"%s\", jason_wearing_off=%s)",
+              rowValue(shoesL).c_str(), rowValue(shoes2L).c_str(), iniValue("jason_wearing_off").c_str());
+        pressRow(shoesL); frames(600);
+        CHECK(g_inv[5].worn && rowValue(shoesL) == "On" && !idIn(iniValue("jason_wearing_off"), shoes),
+              "E4: the Off pair selected: back on, listed On, out of jason_wearing_off (%s)", iniValue("jason_wearing_off").c_str());
+        wardrobe::testRemove(shoes); frames(400);
+        CHECK(!g_inv[5].worn && rowValue(shoesL) != "Off", "E4: taken off later from Clothing, it isn't listed Off again (got \"%s\")", rowValue(shoesL).c_str());
+        {
+            const std::string outfit = wardrobe::testStoryOutfit();
+            wardrobe::testApplyStoryList(outfit); frames(1200);
+            bool present = false; const std::string off = iniValue("jason_wearing_off", &present);
+            CHECK(rowValue(shoes2L) != "Off" && off.empty(), "E5: changing into a saved outfit clears the Off list (shoes2 \"%s\", jason_wearing_off=%s)",
+                  rowValue(shoes2L).c_str(), off.c_str());
+        }
+        tap(VK_BACK); frames(3);
+        iniDrop("jason_wearing_off");
+        g_playerPed = you;
+        W[0x8888].deleted = true;
+        metaped::simDress = nullptr;
+        g_inv.clear(); metaped::simOn = false; metaped::simLook.clear(); metaped::simDefs.clear();
+    }
+    {   // Put Clothes Back puts back exactly what Take Off Everything took off, not the wardrobe's worn list
+        using Look = std::vector<std::pair<const char*, uint32_t>>;
+        const uint32_t tee = simcat::pick("T-Shirts & Tops", 3), tee2 = simcat::pick("T-Shirts & Tops", 4), pants = simcat::pick("Pants", 2),
+                       shoes = simcat::pick("Shoes", 2), shoes2 = simcat::pick("Shoes", 3), hat = simcat::pick("Hats & Caps", 2),
+                       neck = simcat::pick("Necklaces & Chains"), shades = simcat::pick("Glasses");
+        CHECK(tee && tee2 && pants && shoes && shoes2 && hat && neck && shades, "picked catalog pieces for the snapshot tests");
+        const auto keepCat = g_pieceCat;
+        g_pieceCat = {{tee, joaat("tshirts")}, {tee2, joaat("alttshirts")}, {pants, joaat("pants")}, {shoes, joaat("shoes")},
+                      {shoes2, joaat("altshoes")}, {hat, joaat("hats")}, {neck, joaat("necklaces")}, {shades, joaat("shades")}};
+        auto wardrobeWorn = [&]() {
+            g_inv.clear();
+            invAdd(1, 0, 0x1u, false); invAdd(2, 1, 0x4F31C2D3u, false); invAdd(3, 2, 0x350BCC77u, false); invAdd(4, 3, 0x28B9713Fu, true);
+            invAdd(5, 3, tee, true); invAdd(6, 3, pants, true); invAdd(7, 3, shoes2, true); invAdd(8, 3, hat, false);
+            invAdd(9, 3, shades, false); invAdd(10, 3, tee2, false); };
+        auto setLook = [&](const Look& l) {
+            metaped::simLook = {joaat("heads"), joaat("hair"), joaat("basetops"), joaat("basebottoms")}; metaped::simDefs = {0, 0, 0, 0};
+            for (auto& [c, it] : l) { metaped::simLook.push_back(joaat(c)); metaped::simDefs.push_back(it); } };
+        auto pieces = []() { std::vector<uint64_t> v; for (uint64_t d : metaped::simDefs) if (d) v.push_back(d); std::sort(v.begin(), v.end()); return v; };
+        auto itemsOf = [](const Look& l) { std::vector<uint64_t> v; for (auto& p : l) v.push_back(p.second); std::sort(v.begin(), v.end()); return v; };
+        auto text = [](const std::vector<uint64_t>& v) { std::string s; char b[12]; for (uint64_t x : v) { snprintf(b, sizeof b, "%08X ", uint32_t(x)); s += b; } return s; };
+        auto jasonKeys = []() {
+            std::set<std::string> k; FILE* f = fopen((g_root + "mods/Kerosene/outfits.ini").c_str(), "r"); char line[8192];
+            while (f && fgets(line, sizeof line, f)) { std::string s = line; const size_t eq = s.find('='); if (eq != std::string::npos && s.rfind("jason_", 0) == 0) k.insert(s.substr(0, eq)); }
+            if (f) fclose(f);
+            return k; };
+        auto newKeys = [&](const std::set<std::string>& before) { int n = 0; for (auto& k : jasonKeys()) n += !before.count(k); return n; };
+        auto takeOff = [&]() { const bool ok = selectRow("Take Off Everything", 80); if (ok) tap(VK_RETURN); frames(500); return ok; };
+        auto putBack = [&]() { const bool ok = selectRow("Put Clothes Back", 80); if (ok) tap(VK_RETURN); frames(900); return ok; };
+        const Look first = {{"tshirts", tee}, {"pants", pants}, {"shoes", shoes}, {"hats", hat}, {"necklaces", neck}};
+        const uint64_t you = g_playerPed;
+        { Ent e; e.kind = 0; e.model = mkey("cs_jason_test"); e.x = 10; e.y = 20; e.z = 5; W[0x8888] = e; g_pedOk.insert(e.model); }
+        g_playerPed = 0x8888;
+        metaped::simOn = true;
+        metaped::simDress = [&](const std::vector<uint32_t>& items) {
+            for (size_t i = metaped::simLook.size(); i-- > 0;)
+                if (metaped::simDefs[i]) { metaped::simLook.erase(metaped::simLook.begin() + i); metaped::simDefs.erase(metaped::simDefs.begin() + i); }
+            for (uint32_t it : items) if (g_pieceCat.count(it)) { metaped::simLook.push_back(g_pieceCat[it]); metaped::simDefs.push_back(it); }
+        };
+
+        wardrobeWorn(); setLook(first);
+        const auto keys0 = jasonKeys();
+        CHECK(takeOff() && pieces().empty(), "Take Off Everything strips Jason's five pieces (left: %s)", text(pieces()).c_str());
+        const int snapLines = newKeys(keys0);
+        CHECK(snapLines == 1, "the snapshot is saved in outfits.ini for a game restart: %d new jason_ line(s)", snapLines);
+        CHECK(selectRow("Put Clothes Back", 80) && !selectRow("Take Off Everything", 80) && selectRow("Stay Undressed", 80),
+              "E7: a set kept: the page has Put Clothes Back, no Take Off Everything, and Stay Undressed is still its own row");
+        CHECK(putBack() && pieces() == itemsOf(first), "Put Clothes Back: exactly the five pieces that were on (%s), not the wardrobe's worn list (got %s)",
+              text(itemsOf(first)).c_str(), text(pieces()).c_str());
+        CHECK(snapLines == 1 && newKeys(keys0) == 0, "after Put Clothes Back the snapshot line is gone from outfits.ini (%d before, %d now)", snapLines, newKeys(keys0));
+        CHECK(selectRow("Take Off Everything", 80) && !selectRow("Put Clothes Back", 80) && selectRow("Stay Undressed", 80),
+              "E7: everything back, the set forgotten: Take Off Everything again, no Put Clothes Back row");
+
+        wardrobeWorn(); setLook(first);
+        CHECK(takeOff(), "Take Off Everything before closing the menu");
+        for (int i = 0; i < 8 && ui::isOpen(); ++i) { tap(VK_BACK); frames(3); }
+        const bool closed = !ui::isOpen();
+        frames(30);
+        if (!selectRow("Player", 30)) { tap(VK_F7); frames(10); }
+        CHECK(closed && open("Wardrobe"), "menu closed, opened again, back on the Wardrobe");
+        CHECK(selectRow("Put Clothes Back", 80) && !selectRow("Take Off Everything", 80),
+              "E7: after closing the menu and opening it again the set is still kept: Put Clothes Back, no Take Off Everything");
+        CHECK(putBack() && pieces() == itemsOf(first), "the snapshot survives closing the menu: the same five pieces back (got %s)", text(pieces()).c_str());
+
+        wardrobeWorn(); setLook(first);
+        takeOff();
+        wardrobe::testWear(shades); frames(600);
+        const bool extraOn = std::count(metaped::simDefs.begin(), metaped::simDefs.end(), shades) == 1;
+        CHECK(putBack() && pieces() == itemsOf(first) && extraOn, "glasses put on in between: Put Clothes Back gives the snapshot, the glasses off (glasses were on: %d, got %s)",
+              extraOn, text(pieces()).c_str());
+
+        wardrobeWorn(); setLook(first);
+        takeOff(); takeOff();
+        CHECK(pieces().empty() && putBack() && pieces() == itemsOf(first), "Take Off Everything twice keeps the first snapshot: the five pieces back (got %s)", text(pieces()).c_str());
+
+        wardrobeWorn(); setLook(first);
+        takeOff(); putBack();
+        const Look second = {{"alttshirts", tee2}, {"pants", pants}, {"hats", hat}};
+        wardrobeWorn(); setLook(second);
+        takeOff();
+        CHECK(putBack() && pieces() == itemsOf(second), "a put-back snapshot is used up: the next take-off's look comes back (%s), not the first (got %s)",
+              text(itemsOf(second)).c_str(), text(pieces()).c_str());
+
+        wardrobeWorn(); setLook(first);
+        const size_t n = g_notes.size();
+        CHECK(selectRow("Stay Undressed", 80), "found Stay Undressed"); tap(VK_RETURN); frames(500);
+        CHECK(notedSince("Stay Undressed on", n) && pieces().empty(), "Stay Undressed on strips Jason (left: %s)", text(pieces()).c_str());
+        CHECK(putBack() && pieces() == itemsOf(first), "Stay Undressed counts as taking everything off: Put Clothes Back brings the five pieces back (got %s)",
+              text(pieces()).c_str());
+        CHECK(notedSince("Stay Undressed off", n), "Put Clothes Back switches Stay Undressed off");
+
+        {
+            const std::string teeL = wardrobe::testLabel(tee);
+            wardrobeWorn(); setLook(first);
+            const bool opened = open("Wearing Now"); const bool on = rowValue(teeL) == "On";
+            const bool pressed = on && pressRow(teeL); frames(400);
+            const bool listed = rowValue(teeL) == "Off";
+            tap(VK_BACK); frames(3);
+            CHECK(opened && on && pressed && listed, "E5 setup: the T-shirt switched Off in Wearing Now (%d %d %d %d)", opened, on, pressed, listed);
+            takeOff(); putBack();
+            const std::string off = iniValue("jason_wearing_off");
+            const bool reopened = open("Wearing Now"); const std::string v = rowValue(teeL);
+            tap(VK_BACK); frames(3);
+            CHECK(reopened && v != "Off" && off.empty(), "E5: Put Clothes Back clears the Off list: the T-shirt isn't listed Off (\"%s\"), jason_wearing_off empty (%s)", v.c_str(), off.c_str());
+            iniDrop("jason_wearing_off");
+        }
+        {
+            auto worn = []() { std::vector<int> w; for (auto& [id, r] : g_inv) w.push_back(r.worn); return w; };
+            wardrobeWorn(); setLook(first);
+            takeOff();
+            const auto worn0 = worn();
+            CHECK(open("Wearing Now"), "E8: opened Wearing Now while undressed");
+            std::string vals; bool allOff = true;
+            for (auto& [c, it] : first) { const std::string v = rowValue(wardrobe::testLabel(it)); vals += "\"" + v + "\" "; allOff = allOff && v == "Off"; }
+            CHECK(allOff, "E8: each piece of the kept set is listed Off though the wardrobe still says worn (got %s)", vals.c_str());
+            const std::string hatL = wardrobe::testLabel(hat);
+            const auto rows0 = menuRows(); const int at0 = rowIndex(rows0, hatL);
+            const bool pressed = pressRow(hatL); frames(600);
+            const auto rows1 = menuRows(); const Selected s1 = probeSelected();
+            CHECK(pressed && pieces() == std::vector<uint64_t>{hat} && worn() == worn0 && rowValue(hatL) == "On",
+                  "E9: selecting the Off hat puts just the hat back on the live character, the rest stays off, the wardrobe's worn flags unchanged (got %s)", text(pieces()).c_str());
+            CHECK(at0 >= 0 && rowIndex(rows1, hatL) == at0 && rows1 == rows0 && labelMatches(s1.label, hatL),
+                  "E11: undressed, the hat switched On keeps its row (%d -> %d) and the cursor (on \"%s\"): %s", at0, rowIndex(rows1, hatL), s1.label.c_str(), joinRows(rows1).c_str());
+            pressRow(hatL); frames(400);
+            const auto rows2 = menuRows(); const Selected s2 = probeSelected();
+            CHECK(pieces().empty() && worn() == worn0 && rowValue(hatL) == "Off",
+                  "E9: selected again: the hat comes off the live character and is listed Off, worn flags unchanged (got %s)", text(pieces()).c_str());
+            CHECK(at0 >= 0 && rows2 == rows0 && labelMatches(s2.label, hatL), "E11: undressed, the hat switched Off again keeps its row and the cursor (on \"%s\"): %s",
+                  s2.label.c_str(), joinRows(rows2).c_str());
+            for (auto& [c, it] : first) { if (pressRow(wardrobe::testLabel(it))) frames(600); }
+            CHECK(pieces() == itemsOf(first), "E10: every piece of the set put back one by one from Wearing Now (want %s, got %s)", text(itemsOf(first)).c_str(), text(pieces()).c_str());
+            tap(VK_BACK); frames(3);
+            CHECK(iniValue("jason_undressed").empty(), "E10: then the set is forgotten: the jason_undressed line is empty or gone (%s)", iniValue("jason_undressed").c_str());
+            CHECK(selectRow("Take Off Everything", 80) && !selectRow("Put Clothes Back", 80), "E10: and the page row is Take Off Everything again");
+            const std::string teeL = wardrobe::testLabel(tee);
+            const bool opened = open("Wearing Now"); const bool on = rowValue(teeL) == "On";
+            const bool teePressed = on && pressRow(teeL); frames(400);
+            CHECK(opened && teePressed && !g_inv[5].worn && rowValue(teeL) == "Off" && idIn(iniValue("jason_wearing_off"), tee),
+                  "E10: Wearing Now is back to normal: the T-shirt is On, selecting it takes it off in the wardrobe and lists it Off in jason_wearing_off (%s)",
+                  iniValue("jason_wearing_off").c_str());
+            tap(VK_BACK); frames(3);
+            iniDrop("jason_wearing_off");
+            if (selectRow("Put Clothes Back", 80)) { tap(VK_RETURN); frames(900); }
+        }
+
+        for (auto& k : jasonKeys()) if (!keys0.count(k)) {
+            std::string all; FILE* f = fopen((g_root + "mods/Kerosene/outfits.ini").c_str(), "r"); char line[8192];
+            while (f && fgets(line, sizeof line, f)) if (std::string(line).rfind(k + "=", 0) != 0) all += line;
+            if (f) fclose(f);
+            f = fopen((g_root + "mods/Kerosene/outfits.ini").c_str(), "w"); fputs(all.c_str(), f); fclose(f);
+        }
+        g_playerPed = you;
+        W[0x8888].deleted = true;
+        metaped::simDress = nullptr;
+        g_pieceCat = keepCat;
+        g_inv.clear(); metaped::simOn = false; metaped::simLook.clear(); metaped::simDefs.clear();
+    }
+    {   // Put Clothes Back puts back a piece saved with no key and not in the catalog (?ITEM; Lucia's top in game)
+        const uint32_t tee = simcat::pick("T-Shirts & Tops", 3), pants = simcat::pick("Pants", 2), shoes = simcat::pick("Shoes", 2);
+        uint32_t top = 0xC0FFEE01u;
+        auto inCatalog = [](uint32_t id) { for (const simcat::CatItem& c : simcat::kItems) if (c.id == id) return true; return false; };
+        while (inCatalog(top)) ++top;
+        CHECK(tee && pants && shoes && !inCatalog(top), "picked catalog pieces and a top %08X that isn't in the catalog", top);
+        const auto keepCat = g_pieceCat;
+        g_pieceCat = {{tee, joaat("tshirts")}, {pants, joaat("pants")}, {shoes, joaat("shoes")}, {top, joaat("shirts")}};
+        metaped::simKeyless.insert(top);
+        const std::vector<std::pair<const char*, uint32_t>> look = {{"tshirts", tee}, {"pants", pants}, {"shoes", shoes}, {"shirts", top}};
+        auto setUp = [&]() {
+            g_inv.clear();
+            invAdd(1, 0, 0x1u, false); invAdd(2, 1, 0x4F31C2D3u, false); invAdd(3, 2, 0x350BCC77u, false); invAdd(4, 3, 0x28B9713Fu, true);
+            invAdd(5, 3, tee, true); invAdd(6, 3, pants, true); invAdd(7, 3, shoes, true); invAdd(8, 3, top, true);
+            metaped::simLook = {joaat("heads"), joaat("hair"), joaat("basetops"), joaat("basebottoms")}; metaped::simDefs = {0, 0, 0, 0};
+            for (auto& [c, it] : look) { metaped::simLook.push_back(joaat(c)); metaped::simDefs.push_back(it); } };
+        auto pieces = []() { std::vector<uint64_t> v; for (uint64_t d : metaped::simDefs) if (d) v.push_back(d); std::sort(v.begin(), v.end()); return v; };
+        std::vector<uint64_t> all; for (auto& p : look) all.push_back(p.second); std::sort(all.begin(), all.end());
+        auto text = [](const std::vector<uint64_t>& v) { std::string s; char b[12]; for (uint64_t x : v) { snprintf(b, sizeof b, "%08X ", uint32_t(x)); s += b; } return s; };
+        auto snapLine = []() {
+            std::string v; FILE* f = fopen((g_root + "mods/Kerosene/outfits.ini").c_str(), "r"); char line[8192];
+            while (f && fgets(line, sizeof line, f)) { std::string s = line; if (s.rfind("jason_undressed=", 0) == 0) v = s.substr(16); }
+            if (f) fclose(f);
+            while (!v.empty() && (v.back() == '\n' || v.back() == '\r')) v.pop_back();
+            return v; };
+        auto dropSnap = []() {
+            std::string rest; FILE* f = fopen((g_root + "mods/Kerosene/outfits.ini").c_str(), "r"); char line[8192];
+            while (f && fgets(line, sizeof line, f)) if (std::string(line).rfind("jason_undressed=", 0) != 0) rest += line;
+            if (f) fclose(f);
+            f = fopen((g_root + "mods/Kerosene/outfits.ini").c_str(), "w"); fputs(rest.c_str(), f); fclose(f); };
+        auto takeOff = [&]() { const bool ok = selectRow("Take Off Everything", 80); if (ok) tap(VK_RETURN); frames(500); return ok; };
+        auto putBack = [&]() { const bool ok = selectRow("Put Clothes Back", 80); if (ok) tap(VK_RETURN); frames(900); return ok; };
+        char topTok[16]; snprintf(topTok, sizeof topTok, "?%08X", top);
+        const uint64_t you = g_playerPed;
+        { Ent e; e.kind = 0; e.model = mkey("cs_jason_test"); e.x = 10; e.y = 20; e.z = 5; W[0x8888] = e; g_pedOk.insert(e.model); }
+        g_playerPed = 0x8888;
+        metaped::simOn = true;
+        uint32_t ignored = 0;
+        metaped::simDress = [&](const std::vector<uint32_t>& items) {
+            for (size_t i = metaped::simLook.size(); i-- > 0;)
+                if (metaped::simDefs[i]) { metaped::simLook.erase(metaped::simLook.begin() + i); metaped::simDefs.erase(metaped::simDefs.begin() + i); }
+            for (uint32_t it : items) if (it != ignored && g_pieceCat.count(it)) { metaped::simLook.push_back(g_pieceCat[it]); metaped::simDefs.push_back(it); }
+        };
+        dropSnap();
+
+        setUp();
+        CHECK(takeOff() && pieces().empty(), "Take Off Everything strips Jason, the keyless top too (left: %s)", text(pieces()).c_str());
+        const std::string saved = snapLine();
+        CHECK(saved.find(topTok) != std::string::npos, "the snapshot keeps the keyless top as %s (jason_undressed=%s)", topTok, saved.c_str());
+        CHECK(putBack() && pieces() == all, "one Put Clothes Back: every piece that was on is back, the keyless top included (want %s, got %s)",
+              text(all).c_str(), text(pieces()).c_str());
+        CHECK(snapLine().empty(), "after that the jason_undressed line is gone (%s)", snapLine().c_str());
+        dropSnap();
+
+        setUp();
+        ignored = top;  // the game's dressing doesn't put the top on
+        takeOff();
+        CHECK(snapLine().find(topTok) != std::string::npos, "again: the snapshot keeps the keyless top as %s", topTok);
+        const size_t n = g_notes.size();
+        putBack();
+        const bool topOn = std::count(metaped::simDefs.begin(), metaped::simDefs.end(), uint64_t(top)) > 0;
+        CHECK(!topOn && snapLine().find(topTok) != std::string::npos, "the top didn't go back on: the snapshot stays for another try (jason_undressed=%s)", snapLine().c_str());
+        bool failed = false;
+        for (size_t i = n; i < g_notes.size(); ++i) for (const char* w : {"couldn't", "could not", "didn't", "not back", "failed"}) failed = failed || g_notes[i].find(w) != std::string::npos;
+        std::string said; for (size_t i = n; i < g_notes.size(); ++i) said += g_notes[i] + " | ";
+        CHECK(failed, "and it says something didn't go back on, not success (notes: %s)", said.c_str());
+
+        dropSnap();
+        ignored = 0;
+        metaped::simKeyless.erase(top);
+        g_playerPed = you;
+        W[0x8888].deleted = true;
+        metaped::simDress = nullptr;
+        g_pieceCat = keepCat;
         g_inv.clear(); metaped::simOn = false; metaped::simLook.clear(); metaped::simDefs.clear();
     }
     {   // issue #13: what Take Off Everything sends for removal (metaped::plan), by the game's category names
