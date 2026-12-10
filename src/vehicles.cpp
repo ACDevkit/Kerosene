@@ -52,7 +52,74 @@ int g_topSpeed = 0;    // percent added (MODIFY_VEHICLE_TOP_SPEED)
 double g_nextSlow = 0;
 const float kPower[] = {1.0f, 1.5f, 2.0f, 3.0f, 5.0f, 10.0f, 25.0f, 50.0f};
 const char* const kPowerNames[] = {"x1 (stock)", "x1.5", "x2", "x3", "x5", "x10", "x25", "x50"};
-int g_rgb[6] = {255, 62, 165, 46, 230, 255};  // primary R G B, secondary R G B (kept for when a setter exists)
+int g_rgb[6] = {255, 62, 165, 46, 230, 255};  // primary R G B, secondary R G B
+int g_paintPreset = 0;
+
+struct PaintPreset { const char* name; int r, g, b; };
+constexpr PaintPreset kPaintPresets[] = {
+    {"Crimson Red", 200, 20, 20},
+    {"Blaze Orange", 245, 100, 15},
+    {"Race Yellow", 245, 205, 25},
+    {"Lime Green", 110, 225, 40},
+    {"Racing Green", 15, 95, 40},
+    {"Cyan / Electric", 25, 205, 235},
+    {"Ultra Blue", 20, 75, 225},
+    {"Royal Purple", 125, 35, 200},
+    {"Hot Pink", 245, 55, 155},
+    {"Pure White", 240, 240, 240},
+    {"Metallic Silver", 165, 170, 178},
+    {"Graphite Dark", 48, 52, 58},
+    {"Midnight Black", 12, 12, 14},
+};
+
+constexpr uint64_t kGetModSlot = 0x5F92584040AFFA8Bull;
+constexpr uint64_t kAddModItem = 0xF8D9720AB9633C40ull;
+constexpr uint64_t kRemoveModItem = 0xBAF45734DD937C4Eull;
+constexpr uint32_t kSlotBoost = 0xCF237743u;
+constexpr uint32_t kItemNitrousBasic = 0x587B20F4u;
+constexpr uint32_t kSlotPaint1 = 0xFDB508CBu;
+constexpr uint32_t kSlotPaint2 = 0x96853611u;
+constexpr uint32_t kSlotPaintSec = 0x32A87BF6u;
+
+uint32_t readModSlot(const Vehicle& v, uint32_t slot) {
+    if (!v.valid()) return 0;
+    nativeInit(kGetModSlot);
+    nativePush64(v.a);
+    nativePush64(v.b);
+    nativePush64(slot);
+    return uint32_t(nativeCall()[0]);
+}
+
+void addModItem(const Vehicle& v, uint32_t item) {
+    if (!v.valid() || !item) return;
+    nativeInit(kAddModItem);
+    nativePush64(v.a);
+    nativePush64(v.b);
+    nativePush64(item);
+    nativePush64(0);
+    nativeCall();
+}
+
+void removeModItem(const Vehicle& v, uint32_t item) {
+    if (!v.valid() || !item) return;
+    nativeInit(kRemoveModItem);
+    nativePush64(v.a);
+    nativePush64(v.b);
+    nativePush64(item);
+    nativeCall();
+}
+
+bool applyPaintSlot(const Vehicle& v, uint32_t slot, int r, int g, int b, vmods::PaintItem* applied) {
+    const vmods::PaintItem* p = vmods::nearestPaint(slot, r, g, b);
+    if (!p && slot == kSlotPaint2) p = vmods::nearestPaint(kSlotPaintSec, r, g, b);
+    if (!p) return false;
+    const uint32_t before = readModSlot(v, p->slot);
+    addModItem(v, p->item);
+    util::log("vehicles: paint slot 0x%08X: 0x%08X -> 0x%08X (target %d,%d,%d matched %u,%u,%u)",
+              p->slot, before, p->item, r, g, b, p->r, p->g, p->b);
+    if (applied) *applied = *p;
+    return true;
+}
 
 bool shown(const models::Model& m) { return m.state >= 0 || g_showRejected; }
 
@@ -707,6 +774,8 @@ int buildOptions() {
     int id = ui::create("Vehicle Options", "vehicle_options");
     const int speedo = speedometer::buildMenu();
     std::vector<std::string> powers(std::begin(kPowerNames), std::end(kPowerNames));
+    std::vector<std::string> paintNames;
+    for (const auto& pp : kPaintPresets) paintNames.emplace_back(pp.name);
     ui::get(id)
         .link("Speedometer", speedo, "Your vehicle's speed on screen: units, position, peak speed and an accuracy check.")
         .val([] { return std::string(speedometer::enabled() ? "On" : "Off"); })
@@ -812,21 +881,61 @@ int buildOptions() {
             TASK::CLEAR_PED_TASKS_IMMEDIATELY(game::me(), FALSE, FALSE);
             util::notify(game::deleteEntity(v) ? "Vehicle deleted" : "Couldn't delete the vehicle");
         })
-        // ---- Paint and parts: N/A. They go through the mod shop's own script (item database), see the Apply Custom Paint text. ----
-        .integer("Primary Red", &g_rgb[0], 0, 255, 5, "%d", "Custom primary colour (red).").na()
-        .integer("Primary Green", &g_rgb[1], 0, 255, 5, "%d", "Custom primary colour (green).").na()
-        .integer("Primary Blue", &g_rgb[2], 0, 255, 5, "%d", "Custom primary colour (blue).").na()
-        .integer("Secondary Red", &g_rgb[3], 0, 255, 5, "%d", "Custom secondary colour (red).").na()
-        .integer("Secondary Green", &g_rgb[4], 0, 255, 5, "%d", "Custom secondary colour (green).").na()
-        .integer("Secondary Blue", &g_rgb[5], 0, 255, 5, "%d", "Custom secondary colour (blue).").na()
+        .action("Toggle Nitrous",
+                "Fit or remove basic nitrous boost (0x587B20F4 in slot 0xCF237743) on the vehicle you're in. "
+                "Activate while accelerating (L3 / horn key).", [] {
+            Vehicle v = needVehicle();
+            if (!v.valid()) return;
+            const uint32_t cur = readModSlot(v, kSlotBoost);
+            if (cur != 0) {
+                removeModItem(v, cur);
+                util::notify("Nitrous removed (0x%08X)", cur);
+            } else {
+                addModItem(v, kItemNitrousBasic);
+                util::notify("Nitrous fitted (0x%08X)", kItemNitrousBasic);
+            }
+        })
+        // ---- Paint: runtime-resolved mod items from g_ModItemCatalog + _GET_PURCHASABLE_PAINT_RGB, applied via _ADD_MOD_ITEM_TO_VEHICLE. ----
+        .list("Quick Primary Paint", &g_paintPreset, paintNames,
+              "Applies the nearest purchasable primary paint item from the game's paint catalog right away.", [] {
+            Vehicle v = needVehicle();
+            if (!v.valid()) return;
+            const auto& pp = kPaintPresets[g_paintPreset];
+            g_rgb[0] = pp.r;
+            g_rgb[1] = pp.g;
+            g_rgb[2] = pp.b;
+            vmods::PaintItem out;
+            if (applyPaintSlot(v, kSlotPaint1, pp.r, pp.g, pp.b, &out))
+                util::notify("%s applied (0x%08X: %u,%u,%u)", pp.name, out.item, out.r, out.g, out.b);
+            else
+                util::notify("Paint catalog unavailable on this build (see log)");
+        })
+        .integer("Primary Red", &g_rgb[0], 0, 255, 5, "%d", "Custom primary colour (red).")
+        .integer("Primary Green", &g_rgb[1], 0, 255, 5, "%d", "Custom primary colour (green).")
+        .integer("Primary Blue", &g_rgb[2], 0, 255, 5, "%d", "Custom primary colour (blue).")
+        .integer("Secondary Red", &g_rgb[3], 0, 255, 5, "%d", "Custom secondary colour (red).")
+        .integer("Secondary Green", &g_rgb[4], 0, 255, 5, "%d", "Custom secondary colour (green).")
+        .integer("Secondary Blue", &g_rgb[5], 0, 255, 5, "%d", "Custom secondary colour (blue).")
         .action("Apply Custom Paint",
-                "Not possible yet: GTA VI 1.0.2.1 has no GTA V-style colour setter. Paint and parts are item-database items "
-                "that the mod shop's own script fits, and the game ignores the calls from a plugin outside the shop.",
-                {}).na()
+                "Matches Primary and Secondary RGB sliders to the closest purchasable paint items in the game catalog "
+                "and fits them onto your current vehicle.", [] {
+            Vehicle v = needVehicle();
+            if (!v.valid()) return;
+            vmods::PaintItem p1, p2;
+            const bool ok1 = applyPaintSlot(v, kSlotPaint1, g_rgb[0], g_rgb[1], g_rgb[2], &p1);
+            const bool ok2 = applyPaintSlot(v, kSlotPaint2, g_rgb[3], g_rgb[4], g_rgb[5], &p2);
+            if (ok1 && ok2)
+                util::notify("Paint applied (P:%u,%u,%u  S:%u,%u,%u)", p1.r, p1.g, p1.b, p2.r, p2.g, p2.b);
+            else if (ok1)
+                util::notify("Primary paint applied (%u,%u,%u; no secondary catalog match)", p1.r, p1.g, p1.b);
+            else if (ok2)
+                util::notify("Secondary paint applied (%u,%u,%u; no primary catalog match)", p2.r, p2.g, p2.b);
+            else
+                util::notify("Paint catalog unavailable on this build (see log)");
+        })
         .action("Upgrade Parts (Engine, Brakes, Gearbox)",
-                "Not possible yet: parts are fitted by the mod shop's own script, and the fit / remove calls do nothing "
-                "outside it (checked in 1.0.2.1). Engine Power and Top Speed Boost above are the performance options "
-                "that work.",
+                "Not implemented yet: performance parts use mod-kit items per vehicle model. "
+                "Engine Power, Top Speed Boost and Toggle Nitrous above work on any vehicle.",
                 {}).na();
     return id;
 }
