@@ -83,9 +83,23 @@ const Preset kPresets[] = {
     {"Female Security", {"s_f_x_aa_privatesecurityhighend_00", "s_f_x_di_privatesecurity_00", "s_f_x_aa_securityguard_00"}},
 };
 const char* const kHealthNames[] = {"Normal", "Tough (2x)", "Tank (4x)", "Invincible"};
+const char* const kSpacingNames[] = {"Tight", "Normal", "Loose", "Wide"};
+const float kSpacingScales[] = {0.6f, 1.f, 1.6f, 2.4f};
+int g_spacing = 1;  // Formation Spacing: 1 Normal reproduces the old offsets and thresholds exactly
+float spacingScale() { return kSpacingScales[g_spacing < 0 ? 0 : g_spacing > 3 ? 3 : g_spacing]; }
+float spaced(float d) { return d * spacingScale(); }  // distance thresholds that follow the formation size
 // Formation slots around the leader: x right, y forward (metres).
 const float kSlots[kMax][2] = {{-1.4f, -1.2f}, {1.4f, -1.2f}, {-2.4f, -2.6f}, {2.4f, -2.6f}, {0.f, -3.0f}, {-3.4f, -0.2f}, {3.4f, -0.2f}};
-Vec3 slotOffset(int slot) { return Vec3{kSlots[slot % kMax][0], kSlots[slot % kMax][1], 0.f}; }
+Vec3 slotOffset(int slot) {
+    const float s = spacingScale();
+    float x = kSlots[slot % kMax][0] * s, y = kSlots[slot % kMax][1] * s;
+    const float len = std::sqrt(x * x + y * y);
+    if (len < 1.2f) {  // at Tight, keep guards out of the player's personal space
+        if (len < 0.001f) y = -1.2f;
+        else { x *= 1.2f / len; y *= 1.2f / len; }
+    }
+    return Vec3{x, y, 0.f};
+}
 
 struct Guard {
     Handle ped;
@@ -126,12 +140,18 @@ constexpr double kForget = 8.0;
 constexpr double kOrderTimeout = 45.0;
 int g_preset = 0, g_weapon = 1, g_health = 1, g_count = 2;  // weapon: a weapon-set index, or the last entry for none
 bool g_defend = true, g_assist = true, g_rideAlong = true, g_keepUp = true, g_hold = false;
+bool g_espAssault = false;  // Auto-attack Ped ESP Hostiles; off unless the menu turns it on
 Handle g_leader;
 double g_nextThink = 0, g_nextRegroup = 0, g_nextRegister = 0;
 bool g_loaded = false, g_dirty = false;  // dirty: the guard list changed, refresh the open menu (UI fiber)
 int g_pending = 0;  // hires queued on the worker fiber, not created yet
 bool g_trace = false;     // lab bg trace on: what each guard does in a fight, in ViceHook.log every 2 s
 double g_nextTrace = 0;
+double g_nextEspLog = 0;  // Ped ESP assault engagement log: at most once per 10 s
+bool g_espWasOn = false;  // rising edge of the option/feed, for the first engagement line
+
+int clampi(int v, int lo, int hi) { return std::max(lo, std::min(v, hi)); }
+
 
 // The game's police relationship group (GTA V's name, the same hash in this game). A ped made in it is a police
 // model, and a police model can't be a bodyguard (research/bodyguards/POLICE.md): the game won't let it fight
@@ -151,6 +171,8 @@ void save() {
     util::Ini ini;
     ini.load(util::dataDir() + L"state.ini");
     ini.set("bodyguards", v);
+    ini.set("bg_esp_hostiles", g_espAssault ? "1" : "0");
+    ini.set("bg_spacing", util::fmt("%d", g_spacing));
     ini.save(util::dataDir() + L"state.ini", "# Kerosene runtime state (used to recover after a hot reload)\n");
 }
 
@@ -323,6 +345,58 @@ struct YourSide {
     bool with(const Handle& p) const { return (side != 0 && pd::side(p) == side) || inGroup(p); }
 };
 
+// A ped fighting one of ours is a target even if the ESP's "fighting you" test never fired: in this build the
+// same relationship side can be reported for both, so side is deliberately not used as an ally filter here.
+bool inCombatWithSquad(const Handle& p) {
+    for (const Guard& g : g_guards) {
+        if (g.deadAt != 0 || !ent::exists(g.ped)) continue;
+        if (pd::inCombatWith(p, g.ped)) return true;  // at most one call per live guard, stop on the first hit
+    }
+    return false;
+}
+
+// Order up to 12 new foes from the ESP snapshot. No direct fight(): the existing cands/fight path hands ordered
+// targets out first. refresh=false keeps orderedAt at the first order, so the 45 s timeout still applies instead
+// of being reset every 4 Hz. Counts are logged even when the per-tick caps stop new orders.
+void markEspHostiles(double now) {
+    YourSide yours;
+    int peds = 0, eligible = 0, hostile = 0, shooting = 0, squad = 0;
+    int foeSkips = 0, groupSkips = 0, downSkips = 0, added = 0;
+    visuals::forPeds([&](const visuals::PedFlags& h) {
+        ++peds;
+        Handle p = h.h;
+        if (!p.valid() || !ent::exists(p) || p == wd::player() || pd::isDown(p) || h.dead) {
+            ++downSkips;
+            return;
+        }
+        if (isFoe(p)) {
+            ++foeSkips;
+            return;
+        }
+        if (isGuard(p) || yours.inGroup(p)) {
+            ++groupSkips;
+            return;
+        }
+        const bool byHostile = h.hostile;
+        const bool byShooting = h.shooting;
+        const bool bySquad = !byHostile && !byShooting && inCombatWithSquad(p);
+        if (!byHostile && !byShooting && !bySquad) return;
+        ++eligible;
+        if (byHostile) ++hostile;
+        if (byShooting) ++shooting;
+        if (bySquad) ++squad;
+        if (added >= 12 || g_foes.size() >= 24) return;
+        markFoe(p, now, true, false);
+        ++added;
+    });
+    if ((added > 0 || !g_espWasOn) && now >= g_nextEspLog) {
+        util::log("bodyguards: esp hostiles: peds %d eligible %d (hostile %d, shooting %d, squad %d) skip: foe %d inGroup %d down %d added %d (range %d m)",
+                  peds, eligible, hostile, shooting, squad, foeSkips, groupSkips, downSkips, added, visuals::pedEspRange());
+        g_nextEspLog = now + 10.0;
+    }
+    g_espWasOn = true;
+}
+
 // You stand in the shot from `from` to `to`: within kLineClear of the line, between the two.
 bool inLineOfFire(const Vec3& from, const Vec3& to, const Vec3& you) {
     const float dx = to.x - from.x, dy = to.y - from.y, len2 = dx * dx + dy * dy;
@@ -398,6 +472,9 @@ void loadSaved() {
     g_loaded = true;
     util::Ini ini;
     ini.load(util::dataDir() + L"state.ini");
+    g_espAssault = ini.get("bg_esp_hostiles") == "1";
+    const std::string spacing = ini.get("bg_spacing");
+    if (!spacing.empty()) g_spacing = clampi(atoi(spacing.c_str()), 0, 3);  // missing: keep Normal
     for (const std::string& s : util::split(ini.get("bodyguards"), ',')) {
         if (s.size() < 33 || s[16] != ':') continue;  // 34 with a P: a police guard saved by a 0.9.1 test build
         Handle p;
@@ -472,7 +549,7 @@ void scanFoes(double now) {
 int followPace(const Handle& m, float behind) {
     const float v = ent::speed(m);
     int pace = v < 2.2f ? 1 : v < 5.f ? 2 : 3;
-    if (behind > 7.f) pace = std::min(3, pace + 1);
+    if (behind > spaced(7.f)) pace = std::min(3, pace + 1);
     return pace;
 }
 
@@ -515,6 +592,17 @@ void think(double now) {
     const Vec3 here = ent::position(m);
     const bool grounded = !ent::inAir(m) && !pd::isFalling(m);  // no catching up mid-air
     scanFoes(now);
+    if (!g_espAssault) {
+        g_espWasOn = false;  // the option was turned off: the next feed gets a fresh first line
+    } else if (!visuals::pedEspOn()) {
+        if (now >= g_nextEspLog) {
+            util::log("bodyguards: esp hostiles: Ped ESP is off");
+            g_nextEspLog = now + 10.0;
+        }
+        g_espWasOn = false;
+    } else {
+        markEspHostiles(now);
+    }
     const bool tell = now >= g_nextRegister;
     // Ordered targets first, then whoever is closest to you. Stable enough that the squad does not
     // reshuffle every shot. Each guard keeps one until that ped is down, then takes the next free one.
@@ -648,7 +736,7 @@ void think(double now) {
             g.regrouping = true;
             g.stepping = false;
             g.taskedAt = now;
-        } else if (g.regrouping && (!onFootFight || (fromSlot < 3.f && !youMoving) || fromSlot < 1.5f)) {
+        } else if (g.regrouping && (!onFootFight || (fromSlot < spaced(3.f) && !youMoving) || fromSlot < spaced(1.5f))) {
             g.regrouping = false;
             g.target = Handle{};  // hand out a combat task below
             g.taskedAt = 0;
@@ -700,7 +788,7 @@ void think(double now) {
         // Keep Up: only once the fight is over (you teleported, or a guard got stuck far behind).
         if (g_keepUp && !g_hold && grounded && !gv.valid() && g_foes.empty()) {
             const float d = engine::dist(at, here);
-            if (d > kCatchUp && now - g.leashAt > 4.0) {
+            if (d > spaced(kCatchUp) && now - g.leashAt > 4.0) {
                 ent::teleport(g.ped, slotPos(m, mySlot));
                 ent::setHeading(g.ped, ent::heading(m));
                 g.leashAt = now;
@@ -714,13 +802,13 @@ void think(double now) {
         if (!g_hold && !g.target.valid() && !g.regrouping && !g.stepping && !veh.valid() && !gv.valid()) {
             const float d = engine::dist(at, here);
             const float gs = ent::speed(g.ped);
-            const bool bolting = g.followPace == 0 && g.lastDist > 1.f && d > g.lastDist + 1.2f && gs > 3.f;
+            const bool bolting = g.followPace == 0 && g.lastDist > 1.f && d > g.lastDist + spaced(1.2f) && gs > 3.f;
             const int pace = followPace(m, d);
-            const bool stalled = d > 6.f && gs < 0.3f;
+            const bool stalled = d > spaced(6.f) && gs < 0.3f;
             if (!stalled) g.stuckSince = 0;
             else if (g.stuckSince == 0) g.stuckSince = now;
             const bool cooled = now - g.taskedAt > 1.0;
-            const bool drifted = cooled && d > 4.5f && gs < 0.4f;
+            const bool drifted = cooled && d > spaced(4.5f) && gs < 0.4f;
             const bool refresh = g.followPace == 0 || drifted || (bolting && cooled) ||
                                  (pace != g.followPace && cooled) || (g.stuckSince != 0 && now - g.stuckSince > 1.5);
             if (refresh) {
@@ -842,8 +930,9 @@ void spawnSquad(int n) { spawn(n); }
 void logState() {
     const Handle m = wd::player();
     const Handle group = pd::groupOf(m);
-    util::log("bg: me %s rel %08X group %s wanted %d foes %zu build %u%s", ref(m).c_str(), pd::side(m), ref(group).c_str(),
-              wd::wantedLevel(), g_foes.size(), engine::build::id(), engine::build::known() ? "" : " (no table: using the newest)");
+    util::log("bg: me %s rel %08X group %s wanted %d foes %zu spacing %s %.1fx build %u%s", ref(m).c_str(), pd::side(m),
+              ref(group).c_str(), wd::wantedLevel(), g_foes.size(), kSpacingNames[clampi(g_spacing, 0, 3)],
+              spacingScale(), engine::build::id(), engine::build::known() ? "" : " (no table: using the newest)");
     for (const Foe& f : g_foes) {
         util::log("bg:   foe %s dist %.1f hp %d shoot %d ragdoll %d ordered %d seen %.1f s ago", ref(f.ped).c_str(),
                   engine::dist(ent::position(f.ped), ent::position(m)), ent::health(f.ped), pd::isShooting(f.ped) ? 1 : 0,
@@ -869,18 +958,46 @@ void logState() {
     }
 }
 
+// One line, up to ten peds: the ESP flags and the side/group values behind the auto-attack's skip decisions.
+void logEsp() {
+    const Handle me = wd::player();
+    const Handle group = pd::groupOf(me);
+    std::string s = util::fmt("bg esp: option %d pedEsp %d range %d m mySide %08X", g_espAssault ? 1 : 0,
+                              visuals::pedEspOn() ? 1 : 0, visuals::pedEspRange(), pd::side(me));
+    if (visuals::pedEspOn()) {
+        int n = 0;
+        visuals::forPeds([&](const visuals::PedFlags& h) {
+            if (n >= 10) return;
+            Handle p = h.h;
+            s += util::fmt(" | %s %.1f hostile %d shooting %d inGroup %d side %08X group %s", ref(p).c_str(), h.d,
+                           h.hostile ? 1 : 0, h.shooting ? 1 : 0, group.valid() && pd::inGroup(p, group) ? 1 : 0,
+                           pd::side(p), ref(group).c_str());
+            ++n;
+        });
+    }
+    util::log("%s", s.c_str());
+}
+
 int buildMenu() {
     const int id = ui::create("Bodyguards", "bodyguards");
     const char* const* setNames = pd::weaponSetNames();
     std::vector<std::string> presets, weaponsL(setNames, setNames + pd::weaponSetCount()), health(kHealthNames, kHealthNames + 4);
+    std::vector<std::string> spacing{i18n::tr("Tight"), i18n::tr("Normal"), i18n::tr("Loose"), i18n::tr("Wide")};
     for (const Preset& p : kPresets) presets.push_back(p.label);
     weaponsL.push_back("Unarmed");
 
-    ui::get(id).rebuild = [presets, weaponsL, health](ui::Menu& m) {
+    ui::get(id).rebuild = [presets, weaponsL, health, spacing](ui::Menu& m) {
         m.list("Guard Type", &g_preset, presets, "Who you hire. Mixed outfits where the game has more than one. No police: in this game they turn on you when you're wanted.")
             .list("Weapons", &g_weapon, weaponsL, "The game's weapon loadout each new guard carries.")
             .list("Toughness", &g_health, health, "Health of every guard, applied to the ones you have too.", [] { applyHealth(); })
             .integer("Squad Size", &g_count, 1, kMax, 1, "%d", "How many Spawn Squad hires.")
+            .list(i18n::tr("Formation Spacing"), &g_spacing, spacing,
+                  i18n::tr("How far guards keep from you while following. Tight stays close; Wide spreads them out. Combat and pursuit are unaffected."),
+                  [] {
+                      g_spacing = clampi(g_spacing, 0, 3);
+                      util::log("bodyguards: formation spacing %s (%.1fx)", kSpacingNames[g_spacing], spacingScale());
+                      save();
+                  })
             .action("Spawn Squad", "Hire the squad above. They spawn in formation around you, or in your vehicle's free seats.",
                     [] { spawn(g_count); })
             .val([] { return util::fmt("%d / %d", alive(), kMax); })
@@ -962,6 +1079,19 @@ int buildMenu() {
             // ---- behaviour ----
             .toggle("Defend You", &g_defend, "The whole squad splits up and shoots anyone shooting you or a guard, from beside you. They don't run off.")
             .toggle("Back Up Your Shots", &g_assist, "Whoever you shoot at joins that same fight.")
+            .toggle(i18n::tr("Auto-attack Ped ESP Hostiles"), &g_espAssault,
+                    i18n::tr("Guards engage peds Ped ESP marks hostile, peds that are shooting, or peds fighting your guards, within Ped ESP's vis_ped_dist range. Does nothing while Ped ESP is off."),
+                    [] { save(); })
+            .info(i18n::tr("Ped ESP Hostiles"), i18n::tr("Where the auto-attack targets come from."), [] {
+                if (!visuals::pedEspOn()) return i18n::tr("Ped ESP: off");
+                int n = 0, hostile = 0, shooting = 0;
+                visuals::forPeds([&](const visuals::PedFlags& p) {
+                    ++n;
+                    if (p.hostile) ++hostile;
+                    if (p.shooting) ++shooting;
+                });
+                return util::fmt(i18n::tr("%d peds, %d hostile, %d shooting, %d m").c_str(), n, hostile, shooting, visuals::pedEspRange());
+            })
             .toggle("Ride With You", &g_rideAlong, "Get in your vehicle's free seats, and out when you get out.")
             .toggle("Keep Up", &g_keepUp, "A guard left behind after you teleport is put back beside you once the shooting stops.")
             .info("Orders", "Hold Position or Follow Me.", [] { return i18n::tr(g_hold ? "Holding position" : "Following you"); });
