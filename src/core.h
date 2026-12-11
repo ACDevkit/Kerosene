@@ -181,6 +181,7 @@ enum class Badge : uint8_t { None, Exp, NA };
 struct Item {
     Type type = Type::Action;
     std::string label, desc;
+    std::string key;                     // the English label, before translation: a row's name in settings.ini (keybinds.cpp)
     std::function<void()> fn;  // Action: on select. Toggle/Int/Float/List: after a change. Link: before entering.
     bool* b = nullptr;
     int* i = nullptr;
@@ -227,6 +228,8 @@ struct Menu {
 
 int create(const char* title, const char* image = nullptr);
 Menu& get(int id);
+int menuCount();          // every page created so far (ids 0 .. menuCount() - 1)
+void rebuildMenu(int id); // run a dynamic page's rebuild() now, so its rows exist (keybinds.cpp finds a bound row)
 void push(int id);
 void pop();
 void open();

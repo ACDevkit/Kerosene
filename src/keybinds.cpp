@@ -7,7 +7,7 @@
 // In a Vehicle, and with Keep From Game the game doesn't get the key (where the layer has the keyboard filter the menu
 // uses for WASD, pads.cpp): E can be Speed Boost in a car without also being the game's E.
 //
-// A row is named by its page's title and its English label, as Remember Options names it, so a language switch doesn't
+// A row is named by its page's title and its English label, so a language switch doesn't
 // lose a binding and any page works, today's and future ones and addons. Kept in settings.ini as
 // keybind.N=<modifiers+key>|<when>|<keep>|<page>|<row> (the key as "Alt+E") (settings.cpp keeps keys it doesn't own). UI fiber.
 #include "kerosene.h"
