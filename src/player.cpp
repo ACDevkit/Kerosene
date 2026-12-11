@@ -396,6 +396,13 @@ void letGo(const Ped& p) {
     PED::CLEAR_RAGDOLL_BLOCKING_FLAGS(p, Hash(kRagdollBlock));
 }
 
+// Don't Fall Off: SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE with GTA V's eKnockOffVehicle values (0 default, 1 never). The same
+// native bodyguards' resistKnockdown uses with 1. Held every frame like No Ragdoll, since mounting a bike or a mission
+// may set it back. A character switch gives the ped left behind the default again.
+constexpr int kKnockOffDefault = 0;
+constexpr int kKnockOffNever = 1;
+Ped g_noFallPed;  // the ped Don't Fall Off is held on
+
 void recoverStuckFall(const Ped& p, double now) {
     if (!PED::IS_PED_ON_FOOT(p) || ENTITY::IS_ENTITY_DEAD(p) || S.freeze || noclip::active() ||
         ENTITY::IS_ENTITY_IN_WATER(p) || PED::IS_PED_SWIMMING(p) || PED::IS_PED_DIVING(p) ||
@@ -468,6 +475,12 @@ void applyOffs(const State& b) {
         if (g_heldPed.valid() && g_heldPed != p && game::exists(g_heldPed)) letGo(g_heldPed);
         g_heldPed = Ped{};
         resetFallTrack();
+    }
+    if (b.noFallOff && !S.noFallOff) {
+        PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE(p, kKnockOffDefault);
+        if (g_noFallPed.valid() && g_noFallPed != p && game::exists(g_noFallPed))
+            PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE(g_noFallPed, kKnockOffDefault);
+        g_noFallPed = Ped{};
     }
     if (b.neverWanted != S.neverWanted) neverWantedChanged();
     if (std::fabs(b.runSpeed - 1.f) > 0.001f && std::fabs(S.runSpeed - 1.f) <= 0.001f) PED::SET_PED_MOVE_RATE_OVERRIDE(p, 1.0f);
@@ -568,6 +581,7 @@ int buildMenu() {
         })
         .val(focusText)
         .toggle("No Ragdoll", &S.noRagdoll, "You don't fall over when hit, explosions included.", changed(&State::noRagdoll))
+        .toggle("Don't Fall Off", &S.noFallOff, "You aren't thrown off a bike or motorcycle in a crash or when hit.", changed(&State::noFallOff))
         .real("Run Speed", &S.runSpeed, 1.0f, 5.0f, 0.25f, "%.2fx", "How fast you walk, run and sprint on foot, up to 5x (2x is a fast sprint, 5x keeps up with traffic). You're pushed along the way you're moving while you're on the ground; a jump keeps your speed but never adds to it.",
               [] { if (std::fabs(S.runSpeed - 1.f) <= 0.001f) PED::SET_PED_MOVE_RATE_OVERRIDE(game::me(), 1.0f); })
         .toggle("Invisible", &S.invisible, "Hides your character.", changed(&State::invisible))
@@ -684,6 +698,13 @@ void tick(double now) {
         }
         holdUp(p);  // every frame: see holdUp
         recoverStuckFall(p, now);
+    }
+    if (S.noFallOff) {
+        if (p != g_noFallPed) {  // switched character: the one left behind can be knocked off again
+            if (g_noFallPed.valid() && game::exists(g_noFallPed)) PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE(g_noFallPed, kKnockOffDefault);
+            g_noFallPed = p;
+        }
+        PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE(p, kKnockOffNever);  // every frame: see kKnockOffNever
     }
     if (S.focus && now >= g_nextFocus) {  // a quarter second: Focus drains while you aim, a capped charge keeps it topped up
         g_nextFocus = now + 0.25;

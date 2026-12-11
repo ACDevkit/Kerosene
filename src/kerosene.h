@@ -141,6 +141,7 @@ namespace player {
 struct State {
     bool god = false, invisible = false, freeze = false, policeIgnore = false, everyoneIgnore = false;
     bool neverWanted = false, noRagdoll = false, stamina = false, focus = false;  // focus: Unlimited Focus (0.10.1)
+    bool noFallOff = false;  // Don't Fall Off: never knocked off a bike
     float runSpeed = 1.0f;
     int wanted = 0;
 };
