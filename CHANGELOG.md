@@ -5,6 +5,16 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Heat works while the wanted stars are still on.**
+
+Fixed
+- **Heat did nothing while the wanted stars were still on** ([#113](https://github.com/ACDevkit/Kerosene/issues/113)). Clear
+  Identification and the icon switches said "No heat", and Clear Heat found nothing to clear, until the stars were gone.
+  The police records were there, but their second count (+0xC0) only reaches the first one once the chase ends: 6 / 1
+  or 6 / 5 during it. A record is now taken with a second count from 1 up to the first.
+
 ## 0.11.0-alpha (2026-12-11)
 
 **Become anyone and keep the story, outfits that come back 1:1, any menu row on a key, Auto Drive, Super Jump, Heat,
