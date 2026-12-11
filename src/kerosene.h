@@ -419,6 +419,12 @@ void pageBuilt(int id);   // a dynamic page built its rows (ui.cpp): the first b
 void forget();            // Menu Settings > Forget Remembered Options
 void tick(double now);
 }  // namespace remember
+// Key Bindings (keybinds.cpp, Unreleased): any key runs a menu row with the menu closed. UI fiber.
+namespace keybinds {
+void load();
+int buildMenu();          // Menu Settings > Key Bindings
+void tick(double now);    // after ui::tick: this frame's keys
+}  // namespace keybinds
 namespace selftest  { void tick(double now); }
 namespace lab       { void tick(double now); }
 namespace anims     { int buildMenu(); }  // scenario animations (animations.cpp)

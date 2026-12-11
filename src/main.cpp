@@ -73,6 +73,7 @@ void uiMain() {
     srand(GetTickCount());
     settingsm::load();
     remember::load();
+    keybinds::load();
     speedometer::load();
     visuals::load();
     models::load();

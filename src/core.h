@@ -111,6 +111,9 @@ void keepFromGame();    // this frame: the game's GameInput reading leaves out t
 // without a keyboard filter in this layer kBlockMenuKeys keeps the whole keyboard, as before.
 constexpr uint32_t kBlockMenuKeys = 0x100;
 void block(uint32_t what);
+// This frame: the game doesn't get this one key (Key Bindings' Keep From Game; lapses 0.4 s after the last call). Only
+// where the layer has a keyboard filter (the same one as kBlockMenuKeys): false where it hasn't, and nothing is kept.
+bool blockKey(int vk);
 void tick();            // script thread, every frame: the reader's log lines, the GameInput filter
 void shutdown();        // DllMain detach
 }  // namespace pads
@@ -231,6 +234,8 @@ struct Menu {
 
 int create(const char* title, const char* image = nullptr);
 Menu& get(int id);
+int menuCount();          // every page created so far (ids 0 .. menuCount() - 1)
+void rebuildMenu(int id); // run a dynamic page's rebuild() now, so its rows exist (keybinds.cpp finds a bound row)
 void push(int id);
 void pop();
 void open();
@@ -247,6 +252,12 @@ bool textInputActive();
 void onKeyboard(DWORD key, WORD repeats, BYTE scan, BOOL ext, BOOL alt, BOOL wasDown, BOOL isUp);
 bool keyDown(int vk);
 bool keyPressed(int vk);  // went down this frame
+// Modifiers (Key Bindings' combinations): held when a key was last pressed, held now, held with the key a capture got.
+constexpr int kModCtrl = 1, kModAlt = 2, kModShift = 4;
+int keyMods(int vk);
+int modsNow();
+int capturedMods();
+std::string modsName(int mods);  // "Ctrl+Alt+"; "" for none
 
 void tick(double now, float dt);  // input, navigation, menu drawing
 bool hidden();                    // clean recording mode: draw nothing
@@ -304,6 +315,18 @@ const char* layerName();                    // "VIctory", "darner", "larp (CNF)"
 // The next key pressed goes to `done` (0: Esc, cancelled), not to the menu. Runs on the UI fiber.
 void captureKey(std::function<void(int)> done);
 bool capturingKey();
+// Key Bindings (keybinds.cpp, Unreleased). captureAnyKey: as captureKey, but any key bindKeyName names (letters, digits,
+// Space, Tab, numpad keys the menu doesn't use too). pickRow: the next Enter on a row (not a link) gives its page and
+// index to `done` instead of running it; closing the menu cancels. runRow: runs a row from outside the menu as the menu
+// would (action, switch, list: its next option); false for a row that can't be run that way.
+void captureAnyKey(std::function<void(int)> done);
+std::string bindKeyName(int vk);              // "E", "Space", "F6"; "" for a key a binding can't use
+int bindKeyFromName(const std::string& name); // bindKeyName's inverse; 0 if unknown
+void pickRow(std::function<void(int, int)> done);
+bool pickingRow();
+void cancelPick();
+bool runnable(const Item& it);
+bool runRow(int menu, int index);
 // Themes: the built-in ones (kAccentNames, by settings.accent 0..kAccentCount-1), then every
 // Kerosene\themes\*.ini file, in name order. settings.accent indexes this combined list.
 std::vector<std::string> themeNames();
