@@ -33,6 +33,7 @@ void buildMenus() {
     const int marks = bookmarks::buildMenu();
     const int worldM = world::buildWorld();
     const int visualsM = visuals::buildMenu();
+    mapesp::buildMenu(visualsM);  // the Map ESP page, linked from Visuals
     const int timeM = world::buildTime();
     const int mission = world::buildMission();
     const int addonsM = addons::buildMenu();
@@ -74,6 +75,7 @@ void uiMain() {
     settingsm::load();
     speedometer::load();
     visuals::load();
+    mapesp::load();
     models::load();
     bookmarks::load();
     locations::load();
@@ -124,6 +126,7 @@ void uiMain() {
             teleport::tick(now);
             speedometer::tick(now);
             visuals::tick(now);
+            mapesp::tick(now);
             peds::tick();
             game::transformTick(now);
             npc::tick(now);
@@ -141,6 +144,7 @@ void uiMain() {
             freecam::drawHud();
             noclip::drawHud();
             visuals::draw();
+            mapesp::draw();
             speedometer::draw();
         }
         WAIT(0);
@@ -160,6 +164,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
     case DLL_PROCESS_DETACH:
         pads::shutdown();         // the game gets every pad button back; the HID reader ends (no natives)
         bodyshape::shutdown(reserved != nullptr);  // our pose callbacks off, once no game thread is inside them (no natives)
+        mapesp::shutdown();  // forgets the marker list and blips (no natives and no files touched)
         firstperson::shutdown();  // puts the game's camera call and view request back (no natives)
         keyboardHandlerUnregister(ui::onKeyboard);
         scriptUnregister(module);

@@ -168,6 +168,7 @@ int buildMenu() {
             player::reset();
             world::reset();
             visuals::reset();
+            mapesp::reset();
             npc::reset();
             util::notify("All Kerosene effects off");
             addons::event(KEROSENE_EVENT_EFFECTS_OFF);
@@ -188,6 +189,7 @@ int buildMenu() {
             player::reset();
             world::reset();
             visuals::reset();
+            mapesp::reset();
             npc::reset();
             bodyshape::off();
             addons::shutdown();
@@ -327,6 +329,7 @@ int buildMenu() {
         .info("Hotkeys under larp", "The menu off larp's F5 and F8, and keys of their own for Nerr and MiniXS: Marek-Codex (github.com/Marek-Codex), pull request #49.")
         .info("Vehicle Mods", "Live custom paint from the game's own paint catalog, and nitrous: Marek-Codex, pull request #23, after VISE by letilav0 (MIT).")
         .info("SDL 3", "In the larp zip, for larp builds without one: the official SDL3.dll (zlib licence), libsdl.org.")
+        .info("Map ESP markers", "Open GTA 6 Map (fbritoferreira, https://fbritoferreira.github.io/gta6/) — data CC BY 4.0; underlying landmark data gtadb.org and contributors, CC BY 4.0.")
         .info("Offline Only", "Story mode only. Kerosene never touches online play.");
     return id;
 }
