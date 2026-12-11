@@ -151,6 +151,7 @@ void uiMain() {
             remember::tick(now);
             updates::tick(now);
             weapons::tick(now);
+            aimbot::tick(now);
             vehicles::tick(now);
             wardrobe::tick(now);
             teleport::tick(now);
@@ -174,6 +175,7 @@ void uiMain() {
             freecam::drawHud();
             noclip::drawHud();
             visuals::draw();
+            aimbot::draw();
             speedometer::draw();
         }
         WAIT(0);
@@ -196,6 +198,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         firstperson::shutdown();  // puts the game's camera call and view request back (no natives)
         keyboardHandlerUnregister(ui::onKeyboard);
         scriptUnregister(module);
+        aimbot::shutdown();
         instance::release();      // a copy that waits can take the game over (no natives)
         break;
     }
