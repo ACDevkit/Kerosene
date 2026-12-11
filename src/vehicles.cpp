@@ -705,9 +705,13 @@ int buildSpawner() {
 int buildOptions() {
     int id = ui::create("Vehicle Options", "vehicle_options");
     const int speedo = speedometer::buildMenu();
+    const int autoDrive = vautodrive::buildMenu();
     const int mods = vcustom::buildMenu();
     std::vector<std::string> powers(std::begin(kPowerNames), std::end(kPowerNames));
     ui::get(id)
+        .link("Auto Drive", autoDrive, "Your vehicle drives itself to the waypoint, a saved location or a named place, or cruises "
+              "around: speed, driving style, hotkey.")
+        .val([] { return vautodrive::active() ? i18n::tr("Driving") : std::string(); })
         .link("Speedometer", speedo, "Your vehicle's speed on screen: units, position, peak speed and an accuracy check.")
         .val([] { return std::string(speedometer::enabled() ? "On" : "Off"); })
         .link("Vehicle Mods", mods, "Custom paint (any colour, live, from the game's own paints) and nitrous, unlimited too.")
@@ -820,6 +824,7 @@ void tick(double now) {
     vtrackers::tick(now);
     vnokey::tick(now);
     vfuel::tick(now);
+    vautodrive::tick(now);
     vcustom::tick(now);
     // A vehicle that sinks through the ground in its first second is put back where it was made, once.
     for (size_t i = 0; i < g_watch.size();) {
