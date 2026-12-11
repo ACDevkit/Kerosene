@@ -160,10 +160,11 @@ int buildMenu() {
             util::notify("Data files reloaded");
             addons::event(KEROSENE_EVENT_DATA_RELOADED);
         })
-        .action("Turn Everything Off", "Switch off every Kerosene effect: player, world, visuals, NPC, freecam, noclip.", [] {
+        .action("Turn Everything Off", "Switch off every Kerosene effect: player, world, visuals, NPC, freecam, noclip, Spooner mode.", [] {
             freecam::ghost(false);
             freecam::setActive(false);
             noclip::off();
+            spooner::off();
             firstperson::off();
             player::reset();
             world::reset();
@@ -184,6 +185,7 @@ int buildMenu() {
             freecam::ghost(false);
             freecam::setActive(false);
             noclip::off();
+            spooner::off();
             firstperson::off();
             player::reset();
             world::reset();
@@ -246,14 +248,15 @@ int buildMenu() {
                     return ui::settings.keys[int(h)] ? name : name + " (auto)";
                 });
         }
-        m.action("Reset Hotkeys", "Back to automatic: F7 / F8 / F9 / F11 / F5 under VIctory, F6 / F10 / F9 / F11 / F5 under darner (it uses F7 and F8), "
-                 "F4 / F3 / F1 / F11 / F12 under larp (it uses F5 to F10), F5 / F8 / Home / F11 / F12 under Nerr, "
-                 "F4 / F2 / Home / F11 / End under MiniXS, and F4 / F3 / F2 / F11 / F12 under Vodka.", [] {
+        m.action("Reset Hotkeys", "Back to automatic: F7 / F8 / F9 / F11 / F5 / F6 under VIctory, F6 / F10 / F9 / F11 / F5 / F12 under darner (it uses F7 and F8), "
+                 "F4 / F3 / F1 / F11 / F12 / Home under larp (it uses F5 to F10), F5 / F8 / Home / F11 / F12 / End under Nerr, "
+                 "F4 / F2 / Home / F11 / End / F9 under MiniXS, and F4 / F3 / F2 / F11 / F12 / F1 under Vodka.", [] {
                 for (int& k : ui::settings.keys) k = 0;
                 save();
-                util::notify("Hotkeys reset: %s / %s / %s / %s / %s", ui::keyName(ui::hotkey(ui::Hotkey::Menu)).c_str(),
+                util::notify("Hotkeys reset: %s / %s / %s / %s / %s / %s", ui::keyName(ui::hotkey(ui::Hotkey::Menu)).c_str(),
                              ui::keyName(ui::hotkey(ui::Hotkey::CleanMode)).c_str(), ui::keyName(ui::hotkey(ui::Hotkey::Ghost)).c_str(),
-                             ui::keyName(ui::hotkey(ui::Hotkey::Noclip)).c_str(), ui::keyName(ui::hotkey(ui::Hotkey::FirstPerson)).c_str());
+                             ui::keyName(ui::hotkey(ui::Hotkey::Noclip)).c_str(), ui::keyName(ui::hotkey(ui::Hotkey::FirstPerson)).c_str(),
+                             ui::keyName(ui::hotkey(ui::Hotkey::Spooner)).c_str());
                 ui::refresh();
             })
             .info("Pad", "On a pad the menu opens with RB + d-pad left (R1 + left on PlayStation). Not changeable.",

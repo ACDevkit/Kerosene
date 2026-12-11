@@ -267,19 +267,19 @@ struct Settings {
     bool showHints = true;      // footer key hints
     bool pricedown = true;      // page titles in Pricedown (Kerosene\pricedown letter images)
     std::string language = "en-US";  // locale file selected for the next plugin reload
-    int keys[5] = {0, 0, 0, 0, 0}; // hotkeys by ui::Hotkey; 0: automatic (see hotkey())
+    int keys[6] = {0, 0, 0, 0, 0, 0}; // hotkeys by ui::Hotkey; 0: automatic (see hotkey())
 };
 extern Settings settings;
 
-// Hotkeys, set in Menu Settings > Hotkeys or settings.ini (menu_key, clean_key, ghost_key, noclip_key, first_person_key: a key
-// name such as F6, or auto). Automatic: F7 / F8 / F9 / F11 / F5, but F6 / F10 / F9 / F11 / F5 under darner, which uses F1-F3,
+// Hotkeys, set in Menu Settings > Hotkeys or settings.ini (menu_key, clean_key, ghost_key, noclip_key, first_person_key,
+// spooner_key: a key name such as F6, or auto). The automatic keys per layer are the kAuto* tables in ui.cpp. Automatic: F7 / F8 / F9 / F11 / F5, but F6 / F10 / F9 / F11 / F5 under darner, which uses F1-F3,
 // F7 and F8 itself, and F5 / F8 / F4 / F11 / F12 under larp, which uses F6, F7, F9 and F10 (GIMZZY's build F2 too). A key
 // the emulator uses can't be a hotkey; an automatic key that one you picked has moves to a spare one.
 // Vodka uses F5-F10 (and is told apart from larp by vodka.exe, or vodka-launcher.exe beside an older larp.exe), so
 // its automatic keys are F4 / F3 / F2 / F11 / F12.
 // MiniXS (MiniXS.exe, a fork of larp with its mods in %LOCALAPPDATA%\larp\mods) runs as larp, with larp's keys; it
 // also uses F1 (its menu, with F10) and F3 (its performance panel), so those can't be hotkeys there either.
-enum class Hotkey : uint8_t { Menu, CleanMode, Ghost, Noclip, FirstPerson, Count };
+enum class Hotkey : uint8_t { Menu, CleanMode, Ghost, Noclip, FirstPerson, Spooner, Count };
 int hotkey(Hotkey h);                       // the key in effect
 int autoHotkey(Hotkey h);                   // the automatic key on this emulator
 const char* hotkeyLabel(Hotkey h);          // "Open / Close Menu"

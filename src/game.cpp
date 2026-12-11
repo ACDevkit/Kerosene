@@ -664,6 +664,18 @@ bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out) {
     return true;
 }
 
+// An object (the Spooner), the same way. Addons aren't told: their API has no object kind.
+bool createObject(uint64_t key, Vector3 pos, Object* out) {
+    std::string why;
+    if (!vspawn::object(key, pos, out, &why)) {
+        util::log("create object 0x%016llX: %s; trying ViceHook's spawnObject", (unsigned long long)key, why.c_str());
+        if (!spawnObject(key, pos, out) || !out->valid()) return false;
+    }
+    show(*out);
+    remember(*out);
+    return true;
+}
+
 // ---- ground ---------------------------------------------------------------------------------------
 bool groundZ(Vector3 at, float* z) {
     alignas(16) float found[4] = {};

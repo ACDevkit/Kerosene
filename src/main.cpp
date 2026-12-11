@@ -29,6 +29,7 @@ void buildMenus() {
     const int npcM = npc::buildMenu();
     const int guardsM = bodyguards::buildMenu();
     const int creator = freecam::buildMenu();
+    const int spoonerM = spooner::buildMenu();
     const int locs = locations::buildMenu();
     const int marks = bookmarks::buildMenu();
     const int worldM = world::buildWorld();
@@ -51,6 +52,7 @@ void buildMenus() {
         .link("NPC Inspector", npcM, "Director mode: scan, select, marker, command nearby peds, and dress them from the whole wardrobe.")
         .link("Bodyguards", guardsM, "Armed guards that follow you, ride with you and fight anyone who comes for you.")
         .link("Creator & Freecam", creator, "Ghost Observer, detached freecam, saved locations.")
+        .link("Spooner", spoonerM, "Place objects, vehicles and peds from a free camera: select, drag, turn, edit exactly, attach to vehicles.")
         .link("Locations", locs, "Teleport to 1,400+ named places: search, nearest, by region or category, interiors.")
         .link("Teleport & Bookmarks", marks, "Waypoint, coordinates and your saved spots.")
         .link("World", worldM, "Clear area, freeze traffic and peds, riot mode, density, gravity.")
@@ -104,6 +106,7 @@ void uiMain() {
             if (!recovered && game::me().valid()) {
                 freecam::recoverAfterReload();
                 noclip::recoverAfterReload();
+                spooner::recoverAfterReload();
                 recovered = true;
             }
             pads::tick();       // the pad reader's log lines; the game's GameInput filter (pads.cpp)
@@ -132,6 +135,7 @@ void uiMain() {
             noclip::tick(now, dt);
             animals::tick(now);
             freecam::tick(now, dt);
+            spooner::tick(now, dt);
             firstperson::tick(now);
             selftest::tick(now);
             lab::tick(now);
@@ -140,6 +144,7 @@ void uiMain() {
             npc::drawHud();
             freecam::drawHud();
             noclip::drawHud();
+            spooner::drawHud();
             visuals::draw();
             speedometer::draw();
         }
@@ -159,6 +164,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         break;
     case DLL_PROCESS_DETACH:
         pads::shutdown();         // the game gets every pad button back; the HID reader ends (no natives)
+        spooner::shutdown();      // the game window's messages stop coming to this DLL (no natives)
         bodyshape::shutdown(reserved != nullptr);  // our pose callbacks off, once no game thread is inside them (no natives)
         firstperson::shutdown();  // puts the game's camera call and view request back (no natives)
         keyboardHandlerUnregister(ui::onKeyboard);

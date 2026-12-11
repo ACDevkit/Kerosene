@@ -5,6 +5,28 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Spooner: place objects, vehicles and peds from a free camera** (by [Kyuhl](https://github.com/Kyuhl), first
+released as the [Spooner addon](https://github.com/Kyuhl/spooner-kerosene)).
+
+Added
+- **Spooner** (main menu, and the new **Spooner Mode** hotkey: F6, F12 under darner, Home under larp, End under Nerr,
+  F9 under MiniXS, F1 under Vodka). A free camera with a crosshair and a box around what's under it: left click selects
+  an object, vehicle or ped (a map prop, traffic, or one you spawned), holding drags it with the camera, the wheel
+  pushes it nearer or farther (or flies faster), and Shift / Alt / Ctrl with the wheel turn it. Keys for place on
+  ground, freeze, level, copy, spawn again, attach and delete; every key can be changed on Spooner > Controls.
+- **Spooner > Spawn:** objects from the new `objects.txt`, and every vehicle and ped in Kerosene's lists, at the
+  crosshair, settled on the ground (vehicles on their wheels, peds on their feet). **`objects.txt` is not every object
+  in the game**: GTA VI's lists of model names are obfuscated, so it holds about 2,500 names read from the running game
+  around part of the map, each checked with `IS_MODEL_VALID`. Spawn by Model Name takes any other name or key.
+- **Spooner > Selected:** exact position and rotation, frozen, collision, visible, opacity, duplicate, delete.
+- **Spooner > Attach to Vehicle.** Solid (the default): the Spooner moves it with the vehicle every frame and other
+  vehicles hit it (the game's own attach lets them pass through under every flag); its Moving style gives it the
+  vehicle's speed so they meet it properly. Off: the game's own attach, perfectly smooth.
+- Objects are created like vehicles and peds (`game::createObject`, `vspawn::object`), so World > Clear Area clears
+  them too.
+
 ## 0.10.2-alpha (2026-12-10)
 
 **Vehicle Mods (live custom paint and nitrous), every controller working in the menu and the game with nothing to install, WASD driving with the menu open and under larp (the menu left larp's F5), darner loading Kerosene again, a one-question installer, and update.bat keeping every copy up to date.** Also new: MiniXS and bandaid.
