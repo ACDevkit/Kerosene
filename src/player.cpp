@@ -531,6 +531,7 @@ int buildMenu() {
     // Cash & Bank is a page of its own: ten rows used in bursts, not every minute.
     const int cashM = ui::create("Cash & Bank");
     const int wantedM = ui::create("Wanted Level", "wanted");
+    const int heatM = ui::create("Heat", "heat");
     const int criminalM = criminal::buildMenu();
     const int relationM = relation::buildMenu();
     ui::get(id)
@@ -609,7 +610,25 @@ int buildMenu() {
             if (!g_lockWanted) return;
             g_lockedWanted = PLAYER::GET_PLAYER_WANTED_LEVEL(game::me());
             util::notify("Wanted level locked on %d", g_lockedWanted);
-        });
+        })
+        .link("Heat", heatM, "The police search after a chase (the red stars under the minimap) and what they know about you: clear "
+              "it, or switch the clothing, appearance and vehicle icons off.")
+        .val(heat::levelText);
+    // ---- Heat page: the police records in memory (heat.cpp) ----
+    ui::get(heatM)
+        .info("Heat Level", "The red stars in the police records Kerosene found last: \"-\" before the first heat option is "
+              "used, or when there's no heat.", heat::levelText)
+        .action("Clear Heat", "Ends the police search that follows a chase (the red stars under the minimap) at once: the game "
+                "says \"Heat cleared\". Takes a few seconds: Kerosene looks for the police records in memory.", [] { heat::clearHeat(); })
+        .action("Clear Identification", "Makes the police forget what they know about you: the clothing, appearance and "
+                "vehicle icons go while the search goes on (the three switches below go off). The weapon icon isn't stored: "
+                "it shows while you hold a weapon in the area.", [] { heat::clearIdentification(); })
+        .toggle("Clothing Icon", heat::outfitIcon(), "Off: the police forget your shirt and trousers, and the clothing icon goes. "
+                "On: they're given back. For this heat only: a new heat starts with every icon on.", [] { heat::iconsChanged(); })
+        .toggle("Appearance Icon", heat::faceIcon(), "Off: the police forget your hair, face, hat and glasses, and the appearance "
+                "icon goes. On: they're given back. For this heat only.", [] { heat::iconsChanged(); })
+        .toggle("Vehicle Icon", heat::carIcon(), "Off: the police forget the vehicle they saw you in, and the vehicle icon goes. "
+                "On: it's given back. For this heat only.", [] { heat::iconsChanged(); });
     ui::get(cashM)
         .info("Cash", "The cash of the character you control, as the game's inventory reports it, refreshed twice a second ($0 when "
               "the wallet is empty, no wallet for an NPC without one of its own). Add Cash and Set Cash below change it.", cashText).exp()

@@ -120,6 +120,7 @@ void uiMain() {
             criminal::tick(now);
             relation::tick(now);
             remember::tick(now);
+            heat::tick(now);
             weapons::tick(now);
             vehicles::tick(now);
             wardrobe::tick(now);
