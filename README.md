@@ -20,6 +20,13 @@ A story-mode menu for **GTA VI** (Xbox Series build **1.0.2.1**) running under *
 
 **Community:** [Discord](https://discord.gg/sDN7XhsYy7) · [Fluxer](https://fluxer.gg/FzUNNmdM) · [YouTube](https://www.youtube.com/@GetKerosene) · [X](https://x.com/KEROSENEGG)
 
+| Your build | You download |
+|---|---|
+| **VIctory**, **foxhound**, **Ocean Drive**, **darner** | [`Kerosene-<version>-victory-darner.zip`](https://kerosene.gg/download/victory-darner) |
+| **larp** (CNF) and its forks: GIMZZY's build, **larp-amd**, **Nerr**, **MiniXS**, LarpCity, **bandaid**; also **Vodka** | `Kerosene-<version>-larp.zip` from [kerosene.gg/download](https://kerosene.gg/download/) |
+
+Not sure? Download either one and run `install.bat`: it finds your game and tells you if it's the wrong zip.
+
 **New in 0.10.2: every controller with nothing to install, WASD with the menu open, darner fixed, a simpler installer,
 update.bat, Vehicle Mods, MiniXS and bandaid.**
 - **Controllers:** Xbox, PlayStation (DualShock 4, DualSense, Edge) and Switch Pro pads, USB or Bluetooth, work the menu
