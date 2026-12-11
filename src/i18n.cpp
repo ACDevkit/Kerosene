@@ -28,6 +28,7 @@ const Lang kLangs[] = {
     {"en-US", "English (US)"},
     {"zh-CN", "简体中文"},
     {"pt-BR", "Português (Brasil)"},
+    {"fr-FR", "Français"},
 };
 const int kLangCount = int(sizeof(kLangs) / sizeof(kLangs[0]));
 
