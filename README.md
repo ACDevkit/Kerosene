@@ -317,7 +317,6 @@ marked **N/A**, and say what to use instead. The full list, with the reasons, is
   and the game can dress an ambient ped again when it reloads it.
 - Aborting a mission or skipping a checkpoint directly, hiding the game's own HUD, revealing the map.
 - Cash is EXP, for game build 1.0.2.1 only, wallet up to $20,000; Set BuckMe is greyed out. See [research/cash/NOTES.md](research/cash/NOTES.md).
-- Vehicle Spawner > Placement > On the Road is EXP (the game's road nodes, not yet checked in game); Beside You is the default.
 - World: Clear Area works; Spare Story Missions and the game's own `CLEAR_AREA` flags aren't confirmed in game, and densities, Peds Flee, No Random Police and Gravity are EXP.
 - Body Shape is EXP and for Jason and Lucia only (never a model you became); don't run it together with the Modmee
   Character Editor itself.
