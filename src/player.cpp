@@ -557,8 +557,8 @@ int buildMenu() {
             }
             return s_text;
         })
-        .link("Fitness", fitnessM, "Jason's and Lucia's muscle and weight, the game's own fitness levels: see them, set them "
-              "or pick a body type, or lock them.");
+        .link("Fitness", fitnessM, "Jason's and Lucia's muscle and weight, the game's own fitness levels: see them, set them, "
+              "pick a body type and show it at once, or lock them.");
     noclip::toggleRow(ui::get(id));
     ui::get(id)
         .toggle("Unlimited Stamina", &S.stamina, "Sprint forever.")
