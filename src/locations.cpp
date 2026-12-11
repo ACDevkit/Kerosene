@@ -292,6 +292,21 @@ std::string check(const std::string& category, int first, int count) {
                      category.c_str(), done, ok, water, failed, sank, ok ? int(totalMs / std::max(1, done - failed)) : 0, slowest, slowName.c_str());
 }
 
+std::vector<Place> find(const std::string& query, const Vector3& from, size_t max) {
+    const std::string q = util::lower(util::trim(query));
+    std::vector<std::pair<float, size_t>> hits;
+    for (size_t i = 0; i < g_locs.size(); ++i) {
+        if (!q.empty() && g_locs[i].key.find(q) == std::string::npos) continue;
+        const Vector3 t = target(g_locs[i]);
+        hits.push_back({std::hypot(t.x - from.x, t.y - from.y), i});
+    }
+    std::sort(hits.begin(), hits.end());
+    if (hits.size() > max) hits.resize(max);
+    std::vector<Place> out;
+    for (const auto& h : hits) out.push_back({displayName(g_locs[h.second]), target(g_locs[h.second])});
+    return out;
+}
+
 std::vector<std::string> ids(const std::string& category) {
     std::vector<std::string> out;
     const std::string c = util::lower(category);

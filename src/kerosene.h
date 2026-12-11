@@ -265,6 +265,16 @@ namespace siren {
 bool supported();
 void add(const Vehicle& v);  // worker fiber job: finds the parts once (about 3 s), adds the missing ones, tells the user
 }  // namespace siren
+// Auto Drive (autodrive.cpp): the vehicle you drive takes you to the waypoint, a saved location or a named place, or
+// cruises around (Vehicle Options > Auto Drive).
+namespace vautodrive {
+int buildMenu();
+void start();  // to the waypoint
+void stop();
+void toggle();
+bool active();
+void tick(double now);  // UI fiber, every frame: the hotkey, and stops it on arrival or when you take over
+}  // namespace vautodrive
 namespace vehicles {
 int buildSpawner();
 int buildOptions();
@@ -346,6 +356,9 @@ std::vector<std::string> ids(const std::string& category);  // every id, or thos
 // lab tpcheck: teleport to each place of a category (part of its name, "" for all; or one id), stand 1.5 s, and log
 // whether you landed and stayed on top. Worker fiber only. Returns the summary line.
 std::string check(const std::string& category, int first, int count);
+// Places whose name or area contains `query` (all when empty), nearest `from` first, at most `max` (Auto Drive).
+struct Place { std::string name; Vector3 pos; };
+std::vector<Place> find(const std::string& query, const Vector3& from, size_t max);
 }  // namespace locations
 namespace bookmarks {
 int buildMenu();
@@ -354,6 +367,7 @@ void rememberSpot();  // call right before a teleport of the player: Undo Last T
 void undo();          // Undo Last Teleport
 void tickHotkeys();   // UI fiber, every frame: the Teleport to Waypoint and Undo Last Teleport hotkeys
 void forgetLastSpot();  // the teleport didn't happen after all (you were put back): drop its undo entry
+std::vector<locations::Place> list();  // your saved spots, in order (Auto Drive)
 }  // namespace bookmarks
 // Teleports that land you safely (teleport.cpp): you're held still while the spot's collision streams in, put on the
 // ground (or the water surface), and watched for a moment in case you sink through. Everything that crosses the map
