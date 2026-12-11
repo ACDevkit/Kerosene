@@ -202,7 +202,8 @@ it: run `install.bat` again after one. larp built from source (`target\release\l
   weather type of the game (set at once and kept), rain, wind and snow (EXP), Speedometer, Visuals and Game Minimap Blips
 - **World:** Clear Area, Reveal Map (0.10.1), freeze traffic, riots, teleport bookmarks, 1,414 named Locations, 1,424 scenario animations.
   Every teleport lands you on the ground (or the water), never under it
-- **Languages:** English and Simplified Chinese (Menu Settings > Language), translated by [xuanwoa](https://github.com/xuanwoa)
+- **Languages:** English, Simplified Chinese (translated by [xuanwoa](https://github.com/xuanwoa)) and Persian
+  (right-to-left), in Menu Settings > Language
 - **Addons:** other people's pages in the menu. Drop an addon's `.asi` next to `Kerosene.asi` and it shows under
   **Addons**, switched on and off in Addon Settings, with every call guarded (see [Addons](#addons))
 - Custom themes (`themes\*.ini`), keyboard and Xbox / PlayStation pads
@@ -211,11 +212,12 @@ Every feature, with its status, is in [docs/FEATURES.md](docs/FEATURES.md).
 
 ## Translation
 
-Kerosene ships in English (US) and **Simplified Chinese** (简体中文), translated by [xuanwoa](https://github.com/xuanwoa) (0.10.0, [pull request #15](https://github.com/ACDevkit/Kerosene/pull/15)).
-English is the default. To switch, open **Menu Settings > Language**, pick 简体中文 and restart the game (it's saved
-as `language=zh-CN` in `Kerosene\settings.ini`). Menus, descriptions, notifications, ESP and overlay labels and the
-names of vehicles, peds, weapons, places, animations and wardrobe items are translated; anything that isn't yet
-shows in English.
+Kerosene ships in English (US), **Simplified Chinese** (简体中文), translated by [xuanwoa](https://github.com/xuanwoa) (0.10.0, [pull request #15](https://github.com/ACDevkit/Kerosene/pull/15)), and **Persian** (فارسی), which reads right to left: the menu is mirrored and its text is drawn from the right.
+English is the default. To switch, open **Menu Settings > Language**, pick a language and restart the game (it's saved
+as `language=zh-CN` or `language=fa-IR` in `Kerosene\settings.ini`). Menus, descriptions, notifications, ESP and overlay
+labels and the names of vehicles, peds, weapons, places, animations and wardrobe items are translated; anything that
+isn't yet shows in English. The Persian translation covers the menu text and category labels; vehicle, ped, weapon,
+place, animation and wardrobe names stay in English so the lists stay searchable.
 
 To add or update a translation, follow [docs/TRANSLATING.md](docs/TRANSLATING.md). Translation changes should
 keep game-facing identifiers such as model names, hashes and location IDs unchanged.
@@ -397,6 +399,8 @@ How the code is organised, the data files and the research notes are in [docs/DE
   names of the body controls.
 - [xuanwoa](https://github.com/xuanwoa) ([pull request #15](https://github.com/ACDevkit/Kerosene/pull/15)): the translation system (`src/i18n.cpp`, `data/locales`,
   `docs/TRANSLATING.md`, `tools/validate_locales.py`) and the Simplified Chinese translation.
+- [danialshirali16](https://github.com/danialshirali16): the Persian (fa-IR) translation, and the right-to-left menu
+  (mirrored layout, right-to-left text direction, the language table in `src/i18n.cpp`).
 - [wangziyi12939](https://github.com/wangziyi12939): an independent zh-CN implementation shared on pull request #15
   (CJK text width and wrapping, non-Latin titles in the normal font), which the Chinese wrapping follows.
 - [GTA VI Landmarks Data](https://map.gtadb.org) (CC BY 4.0) by gtadb.org and contributors: the positions in

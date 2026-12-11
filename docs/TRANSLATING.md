@@ -14,11 +14,15 @@ The locale files are in `data/locales/`:
   code and the data files themselves (so renaming something in `vehicles.txt` shows at once), and reads `en-US.ini`
   only to check that each translation keeps the same format placeholders.
 - `zh-CN.ini` contains the Simplified Chinese overrides.
+- `fa-IR.ini` contains the Persian overrides. Persian reads right to left: the menu is mirrored (see `i18n::isRtl`
+  and the mirror in `ui.cpp`) and each right-to-left string is drawn between RIGHT-TO-LEFT MARKs (`i18n::forDisplay`)
+  so the overlay font puts its punctuation at the correct end. A new right-to-left language needs `rtl = true` in
+  the language table in `i18n.cpp`; a left-to-right one needs nothing beyond its file.
 
 If a target-language key is missing, the English text is shown. A translation whose placeholders (`%d`, `%s`...)
 don't match its `en-US.ini` entry, or that has a `%` and no `en-US.ini` entry, is skipped at load (the log says
-which) and English is shown, because a mismatched placeholder would crash the game. The supported language values in `settings.ini` are `en-US` and `zh-CN`; an unsupported value
-falls back to English.
+which) and English is shown, because a mismatched placeholder would crash the game. The supported language values in
+`settings.ini` are `en-US`, `zh-CN` and `fa-IR`; an unsupported value falls back to English.
 
 Locale files are UTF-8 text files with one `key=value` entry per line. Lines beginning with `#` or `;` are comments.
 Do not add duplicate keys.
@@ -92,8 +96,8 @@ The locale validator checks file format and verifies that text placeholders matc
 `build/Kerosene.asi`; it does not create a release package and does not require `ViceHook.dll` to be shipped.
 
 For an in-game check, copy `build/Kerosene.asi` and the repository's `data/` folder as `Kerosene` into the emulator's
-mods folder next to `ViceHook.dll`. Select Simplified Chinese in the generated settings or set `language=zh-CN` in
-`Kerosene/settings.ini`, then open the menu and exercise the changed area.
+mods folder next to `ViceHook.dll`. Select the language in the generated settings or set `language=zh-CN` or
+`language=fa-IR` in `Kerosene/settings.ini`, then open the menu and exercise the changed area.
 
 ## Review checklist
 
