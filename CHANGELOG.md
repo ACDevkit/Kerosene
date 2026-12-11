@@ -5,6 +5,16 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+Added
+- **Addon API 1.2: `spawn_vehicle` and `spawn_ped`.** An addon can create vehicles and peds through Kerosene's own
+  spawner instead of carrying a copy of it (which Kerosene stops as a second copy of itself). Called from inside one
+  of the addon's `post_job` jobs only (`KEROSENE_NOT_IN_JOB` elsewhere); the entity reference comes back as `{a, b}`.
+  At most 64 of an addon's spawns alive at once (*Addon Settings > Limits > Max Spawned Entities*, `addon_max_spawns`).
+  Other addons get `KEROSENE_EVENT_ENTITY_SPAWNED` for them, the addon that spawned doesn't. Addons built for 1.0 and
+  1.1 keep working. See docs/ADDONS.md, *Spawning vehicles and peds*.
+
 ## 0.10.2-alpha (2026-12-10)
 
 **Vehicle Mods (live custom paint and nitrous), every controller working in the menu and the game with nothing to install, WASD driving with the menu open and under larp (the menu left larp's F5), darner loading Kerosene again, a one-question installer, and update.bat keeping every copy up to date.** Also new: MiniXS and bandaid.
