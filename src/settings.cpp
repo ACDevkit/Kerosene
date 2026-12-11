@@ -44,6 +44,52 @@ const NativeCheck kChecks[] = {
 };
 }  // namespace
 
+// Press a hotkey's row, then the new key (Esc cancels). Two hotkeys can't share a key. Also for the pages of the
+// features a hotkey runs.
+void rebindHotkey(ui::Hotkey h) {
+    g_waiting = int(h);
+    ui::refresh();
+    ui::captureKey([h](int vk) {
+        g_waiting = -1;
+        if (!vk) {
+            util::notify("%s unchanged", ui::hotkeyLabel(h));
+            return ui::refresh();
+        }
+        std::string who;
+        if (ui::reservedKey(vk, &who)) {
+            util::notify("%s is %s: pick another key", ui::keyName(vk).c_str(), who.c_str());
+            return ui::refresh();
+        }
+        // A key you picked for another hotkey: change that one first. One an automatic hotkey has:
+        // that one moves to a spare key.
+        int moved = -1;
+        for (int j = 0; j < int(ui::Hotkey::Count); ++j) {
+            if (j == int(h) || ui::hotkey(ui::Hotkey(j)) != vk) continue;
+            if (ui::settings.keys[j]) {
+                util::notify("%s is already %s: change that one first", ui::keyName(vk).c_str(),
+                             ui::hotkeyLabel(ui::Hotkey(j)));
+                return ui::refresh();
+            }
+            moved = j;
+        }
+        ui::settings.keys[int(h)] = vk;
+        save();
+        if (moved >= 0)
+            util::notify("%s: %s (%s moves to %s)", ui::hotkeyLabel(h), ui::keyName(vk).c_str(),
+                         ui::hotkeyLabel(ui::Hotkey(moved)), ui::keyName(ui::hotkey(ui::Hotkey(moved))).c_str());
+        else
+            util::notify("%s: %s", ui::hotkeyLabel(h), ui::keyName(vk).c_str());
+        ui::refresh();
+    });
+}
+
+std::string hotkeyValue(ui::Hotkey h) {
+    if (g_waiting == int(h) && ui::capturingKey()) return std::string("Press a key...");
+    const std::string name = ui::keyName(ui::hotkey(h));
+    if (name.empty()) return std::string("-");  // no key (no automatic one, none picked)
+    return ui::settings.keys[int(h)] ? name : name + " (auto)";
+}
+
 void load() {
     util::Ini ini;
     ini.load(path());
@@ -109,8 +155,9 @@ void save() {
         ini.set(ui::hotkeyIniKey(ui::Hotkey(i)), s.keys[i] ? ui::keyName(s.keys[i]) : std::string("auto"));
     addons::writeSettings(ini);
     ini.save(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
-                     "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key): F1-F12, Home, End, Page Up, Page Down, Delete,\n"
-                     "# Num *, Num /, Num -, Num +, Scroll Lock, Pause, or auto (F7/F8/F9/F11/F5; F6/F10/F9/F11/F5 under darner;\n"
+                     "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key, waypoint_key, undo_teleport_key):\n"
+                     "# F1-F12, B-Z (not W/A/S/D), 0-9, Home, End, Page Up, Page Down, Delete, Num 9, Num *, Num /, Num -, Num +,\n"
+                     "# Num ., Scroll Lock, Pause, ; ' , . / [ ] - =, or auto (F7/F8/F9/F11/F5; F6/F10/F9/F11/F5 under darner;\n"
                      "# F4/F3/F1/F11/F12 under larp; F5/F8/Home/F11/F12 under Nerr; F4/F2/Home/F11/End under MiniXS;\n"
                      "# F4/F3/F2/F11/F12 under Vodka). Not the emulator's own keys: darner F1-F3/F7/F8, larp F2/F5-F10,\n"
                      "# Nerr F1-F4/F6/F7/F9/F10, MiniXS F1/F3/F5-F8/F10/F12, Vodka F5-F10.\n");
@@ -202,53 +249,16 @@ int buildMenu() {
         for (int i = 0; i < int(ui::Hotkey::Count); ++i) {
             const ui::Hotkey h = ui::Hotkey(i);
             m.action(ui::hotkeyLabel(h),
-                     "Press this, then the key you want: F1-F12, Home, End, Page Up/Down, Delete, numpad * / - +, Scroll Lock "
-                     "or Pause. Esc cancels.",
-                     [h] {
-                         g_waiting = int(h);
-                         ui::refresh();
-                         ui::captureKey([h](int vk) {
-                             g_waiting = -1;
-                             if (!vk) {
-                                 util::notify("%s unchanged", ui::hotkeyLabel(h));
-                                 return ui::refresh();
-                             }
-                             std::string who;
-                             if (ui::reservedKey(vk, &who)) {
-                                 util::notify("%s is %s: pick another key", ui::keyName(vk).c_str(), who.c_str());
-                                 return ui::refresh();
-                             }
-                             // A key you picked for another hotkey: change that one first. One an automatic hotkey has:
-                             // that one moves to a spare key.
-                             int moved = -1;
-                             for (int j = 0; j < int(ui::Hotkey::Count); ++j) {
-                                 if (j == int(h) || ui::hotkey(ui::Hotkey(j)) != vk) continue;
-                                 if (ui::settings.keys[j]) {
-                                     util::notify("%s is already %s: change that one first", ui::keyName(vk).c_str(),
-                                                  ui::hotkeyLabel(ui::Hotkey(j)));
-                                     return ui::refresh();
-                                 }
-                                 moved = j;
-                             }
-                             ui::settings.keys[int(h)] = vk;
-                             save();
-                             if (moved >= 0)
-                                 util::notify("%s: %s (%s moves to %s)", ui::hotkeyLabel(h), ui::keyName(vk).c_str(),
-                                              ui::hotkeyLabel(ui::Hotkey(moved)), ui::keyName(ui::hotkey(ui::Hotkey(moved))).c_str());
-                             else
-                                 util::notify("%s: %s", ui::hotkeyLabel(h), ui::keyName(vk).c_str());
-                             ui::refresh();
-                         });
-                     })
-                .val([h] {
-                    if (g_waiting == int(h) && ui::capturingKey()) return std::string("Press a key...");
-                    const std::string name = ui::keyName(ui::hotkey(h));
-                    return ui::settings.keys[int(h)] ? name : name + " (auto)";
-                });
+                     "Press this, then the key you want: F1-F12, a letter (not W, A, S or D), a digit, Home, End, Page Up/Down, "
+                     "Delete, numpad 9 * / - + ., Scroll Lock, Pause or ; ' , . / [ ] - =. A letter or digit also reaches the game. "
+                     "Esc cancels.",
+                     [h] { rebindHotkey(h); })
+                .val([h] { return hotkeyValue(h); });
         }
         m.action("Reset Hotkeys", "Back to automatic: F7 / F8 / F9 / F11 / F5 under VIctory, F6 / F10 / F9 / F11 / F5 under darner (it uses F7 and F8), "
                  "F4 / F3 / F1 / F11 / F12 under larp (it uses F5 to F10), F5 / F8 / Home / F11 / F12 under Nerr, "
-                 "F4 / F2 / Home / F11 / End under MiniXS, and F4 / F3 / F2 / F11 / F12 under Vodka.", [] {
+                 "F4 / F2 / Home / F11 / End under MiniXS, and F4 / F3 / F2 / F11 / F12 under Vodka. Teleport to Waypoint and "
+                 "Undo Last Teleport have no automatic key.", [] {
                 for (int& k : ui::settings.keys) k = 0;
                 save();
                 util::notify("Hotkeys reset: %s / %s / %s / %s / %s", ui::keyName(ui::hotkey(ui::Hotkey::Menu)).c_str(),
