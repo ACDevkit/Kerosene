@@ -7,8 +7,8 @@ marked **N/A**, and say what to use instead.
   0.10.2: they fit the game's own mod items with the four-cell fit (vehicle, item, false). Paint is matched to the
   nearest of the game's own paints (about 4,000 in 1.0.2.1), so an exact RGB value can land a shade off. A vehicle with
   no mod component (some can't be modded) ignores the calls: the menu says so. Performance parts are items of each
-  model's own kit, still to be mapped. Unlimited Nitrous is EXP: its natives come from VISE's static research, not yet
-  checked in game here.
+  model's own kit, still to be mapped. Paint, nitrous, Unlimited Nitrous and Refill Nitrous were checked in game
+  (2026-12-11, under Vodka).
 - Wardrobe for NPCs, spawned peds and models you became (0.10.0, EXP, build 1.0.2.1 only): NPC Inspector > Clothing, Peds >
   Spawner > Clothing and the Wardrobe while you're a model work on the ped's live look through the game's own loader.
   The catalog is Jason's and Lucia's: a piece made for another body may not show (the notification says so). The game

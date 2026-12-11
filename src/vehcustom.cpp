@@ -274,7 +274,6 @@ int buildMenu() {
                 util::notify("Unlimited Nitrous needs natives this game build doesn't have");
             }
         })
-        .exp()
         .action("Refill Nitrous", "Fills the nitrous of the vehicle you're in once.", [] {
             const Vehicle v = game::vehicle();
             if (!game::exists(v)) return util::notify("Get in a vehicle first");
@@ -283,7 +282,6 @@ int buildMenu() {
             vh::invoke<void>(kSetNitrousLevel, v, 1.0f);
             util::notify("Nitrous refilled");
         })
-        .exp()
         .action("Upgrade Parts (Engine, Brakes, Gearbox)",
                 "Not yet: performance parts are mod items of each model's own kit, still to be mapped. Engine Power and "
                 "Top Speed Boost in Vehicle Options work on any vehicle.", {})
