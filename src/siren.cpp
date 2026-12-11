@@ -1,31 +1,34 @@
-// Kerosene - Police Siren (Vehicle Options): a police siren on any car, run with the horn like a police car's.
+// Kerosene - Police Siren (Vehicle > Vehicle Modifications, 0.11.0): a police siren, lights and sound on any car or
+// motorbike, run with the horn like a police car's. From Gamen0ut's pull request #70, reworked.
 //
 // How the game does it (found in game on 1.0.2.1 under larp, 2026-12-10, research\vehicles\NOTES.md):
 //   - a police car is the plain model with a police preset; its siren isn't a native (none in this build sets it, and the
 //     horn turning a police car's siren on and off calls no script native: traced), it comes with its parts;
 //   - four parts every police preset shares (4FD248B1, E98F6CA0, ECEABCD5, 8B99F1D5, no known names) are the siren: put
 //     on a plain off-road car with the game's own add routine (vmods::addPart, no kit check), its horn ran a siren, and
-//     its look didn't change (the lightbar, livery and the rest are other parts).
-// addPart takes the game's item definition, not the hash. The definitions are heap objects loaded with the game (no
-// fixed address, in one block of about 2.3 GB): each starts with its type's pointer (into the game's image), then
-// 0xFFFF, and has its hash at +0x20. A car's own parts are definitions from the same block, so their addresses say where
-// to look: the scan reads near them first, then the rest of their block, 8 MB a frame on the worker fiber, once per
-// session (the four are kept and checked again before each use). Not the car's own types: a sedan's parts are another
-// type than the siren parts (7FFC351D2310 with the image at 7FFC2EDF0000), and a scan for those found nothing.
-// Reading memory: a guarded copy, not VirtualQuery per pointer. Under larp each VirtualQuery costs about 3 ms, so
-// reading a car's 145 parts that way took a second (a status on the menu row that did it froze the game, 2026-12-10).
+//     its look didn't change (the lightbar, livery and the rest are other parts). Also on a sedan and a motorbike.
+// addPart takes the game's item definition, not the hash. Changes from #70:
+//   - the definitions are taken from the game's mod item catalog first (vmods::findItems: the one the paint list reads,
+//     an instant lookup), trusted only when the catalog's entry for one of the car's own parts is the very definition
+//     the car holds; otherwise #70's scan finds them (around the car's own definitions, then their block, 8 MB a frame on
+//     the worker fiber, about 2 s, once a session). The log says which way it went (`siren:` lines);
+//   - the car is read again after the search (a 2 s search could outlive it, or its parts), and the parts are read with
+//     guarded copies by vmods::parts itself, so presets and trackers got #70's speed-up too (VirtualQuery costs about
+//     3 ms a call under larp);
+//   - it builds in the simulator (the MSVC-only code is kept apart), and a refused part says how many went on.
 #include "kerosene.h"
 
 #include <algorithm>
 #include <cstring>
 
 namespace siren {
+
+#if defined(_WIN32) && defined(_MSC_VER)
 namespace {
 constexpr uint32_t kParts[] = {0x4FD248B1u, 0xE98F6CA0u, 0xECEABCD5u, 0x8B99F1D5u};
 constexpr int kCount = int(sizeof kParts / sizeof kParts[0]);
 constexpr uint32_t kHashOff = 0x20;
-constexpr uint64_t kTagAt8 = 0xFFFF;  // the low 16 bits of +0x08 of every item definition seen (the rest varies: 00000002474EFFFF)
-constexpr uint64_t kCompCount = 0x304, kCompList = 0x308;  // CVehicleModComponent: the fitted items (as vmods::parts)
+constexpr uint64_t kTagAt8 = 0xFFFF;  // the low 16 bits of +0x08 of every item definition seen (the rest varies)
 constexpr size_t kChunk = 0x10000, kPerFrame = size_t(8) << 20;
 constexpr uintptr_t kNear = uintptr_t(128) << 20;  // read this far around the car's own definitions first
 constexpr size_t kMaxBlock = size_t(4) << 30;
@@ -65,23 +68,30 @@ bool haveAll() {
     return true;
 }
 
-struct Fitted { uint64_t def; uint32_t hash; };
-
-// The car's fitted items, read with guarded copies.
-bool fitted(const vmods::Info& in, std::vector<Fitted>* out) {
-    out->clear();
-    uint32_t n = 0;
-    uint64_t arr = 0;
-    if (!in.compC1E || !guardedCopy(&n, in.compC1E + kCompCount, 4) || n > 1024 || !guardedCopy(&arr, in.compC1E + kCompList, 8) ||
-        (n && !arr))
+// The catalog way: an entry per item definition. Trusted when the catalog's entry for one of the car's own parts is the
+// definition the car holds (so its entries are the definitions addPart takes), and each found one checks out.
+bool fromCatalog(const std::vector<vmods::Part>& car) {
+    if (car.empty()) return false;
+    const uint32_t probe = car.front().hash;
+    uint32_t hashes[kCount + 1];
+    for (int i = 0; i < kCount; ++i) hashes[i] = kParts[i];
+    hashes[kCount] = probe;
+    uint64_t found[kCount + 1] = {};
+    if (!vmods::findItems(hashes, kCount + 1, found)) {
+        util::log("siren: the item catalog couldn't be read");
         return false;
-    std::vector<uint64_t> defs(n);
-    if (n && !guardedCopy(defs.data(), arr, 8ull * n)) return false;
-    for (uint64_t d : defs) {
-        Fitted f{d, 0};
-        if (!d || !guardedCopy(&f.hash, d + kHashOff, 4)) return false;
-        out->push_back(f);
     }
+    if (found[kCount] != car.front().def) {
+        util::log("siren: the catalog's %08X is %llX, the car's %llX: not the definitions, searching", probe,
+                  (unsigned long long)found[kCount], (unsigned long long)car.front().def);
+        return false;
+    }
+    for (int i = 0; i < kCount; ++i)
+        if (!isDef(found[i], i)) {
+            util::log("siren: %08X isn't in the catalog as a definition (%llX)", kParts[i], (unsigned long long)found[i]);
+            return false;
+        }
+    for (int i = 0; i < kCount; ++i) g_defs[i] = found[i];
     return true;
 }
 
@@ -99,7 +109,7 @@ void scanRange(uintptr_t lo, uintptr_t hi, std::vector<uint8_t>& buf, size_t& fr
         for (uintptr_t p = ok ? (at & ~uintptr_t(15)) : re; p < re; p += kChunk) {
             const size_t len = size_t(std::min<uintptr_t>(kChunk, re - p));
             // Not our own copy of what we just read: it holds the definitions too, and changes with the next chunk
-            // (reading it made the scan keep addresses inside the buffer and find nothing, 2026-12-10).
+            // (reading it made #70's first scan keep addresses inside the buffer and find nothing).
             if (p < own + kChunk && p + len > own) continue;
             if (!guardedCopy(buf.data(), p, len)) continue;
             for (size_t o = 0; o + kHashOff + 4 <= len; o += 16) {
@@ -122,12 +132,13 @@ void scanRange(uintptr_t lo, uintptr_t hi, std::vector<uint8_t>& buf, size_t& fr
     }
 }
 
-void scan(const std::vector<Fitted>& carParts) {
+// #70's way: near the car's own definitions first, then the rest of the blocks they sit in.
+void scan(const std::vector<vmods::Part>& car) {
     std::vector<uint8_t> buf(kChunk);
     size_t frame = 0, total = 0;
     uintptr_t lo = UINTPTR_MAX, hi = 0;
     std::vector<std::pair<uintptr_t, uintptr_t>> blocks;  // the allocations the car's definitions sit in
-    for (const auto& f : carParts) {
+    for (const auto& f : car) {
         lo = std::min<uintptr_t>(lo, f.def);
         hi = std::max<uintptr_t>(hi, f.def);
         MEMORY_BASIC_INFORMATION mi{};
@@ -140,32 +151,44 @@ void scan(const std::vector<Fitted>& carParts) {
     if (hi) scanRange(lo > kNear ? lo - kNear : 0x10000, hi + kNear, buf, frame, total);
     const size_t nearMb = total >> 20;
     for (const auto& b : blocks) if (!haveAll()) scanRange(b.first, b.second, buf, frame, total);
-    util::log("siren: %d block(s), %llu MB read (%llu MB near the car's parts)", int(blocks.size()), (unsigned long long)(total >> 20),
-              (unsigned long long)nearMb);
+    util::log("siren: %d block(s), %llu MB read (%llu MB near the car's parts)", int(blocks.size()),
+              (unsigned long long)(total >> 20), (unsigned long long)nearMb);
+}
+
+bool readCar(const Vehicle& v, vmods::Info* in, std::vector<vmods::Part>* parts) {
+    return game::exists(v) && vmods::inspect(v, in) && in->compC1E && vmods::parts(*in, parts);
 }
 
 void addTo(Vehicle v) {
     vmods::Info in;
-    std::vector<Fitted> now;
-    if (!game::exists(v) || !vmods::inspect(v, &in) || !fitted(in, &now) || now.empty())
-        return util::notify("Police Siren: can't read this vehicle's parts");
+    std::vector<vmods::Part> now;
+    if (!readCar(v, &in, &now)) return util::notify("Police Siren: can't read this vehicle's parts");
     if (!g_imageLo) {
         g_imageLo = reinterpret_cast<uint64_t>(getGameBase());
         g_imageHi = g_imageLo + kImageSize;
     }
     if (!haveAll()) {
         const double t0 = util::now();
-        scan(now);
-        util::log("siren: definitions %s in %.1f s", haveAll() ? "found" : "NOT found", util::now() - t0);
+        const bool catalog = fromCatalog(now);
+        if (!catalog) {
+            if (now.empty()) return util::notify("Police Siren: can't read this vehicle's parts");
+            scan(now);
+        }
+        util::log("siren: definitions %s in %.1f s (%s)", haveAll() ? "found" : "NOT found", util::now() - t0,
+                  catalog ? "the item catalog" : "a memory search");
         if (!haveAll()) return util::notify("Police Siren: the game's siren parts weren't found");
+        // The search waited frames: the car may be gone, or its parts changed. Read it again.
+        if (!readCar(v, &in, &now)) return util::notify("Police Siren: the vehicle is gone");
     }
-    if (!game::exists(v)) return;
     int added = 0, had = 0;
     for (int i = 0; i < kCount; ++i) {
         bool has = false;
         for (const auto& f : now) has = has || f.hash == kParts[i];
         if (has) { ++had; continue; }
-        if (!vmods::addPart(in, g_defs[i])) return util::notify("Police Siren: the game refused the part");
+        if (!vmods::addPart(in, g_defs[i])) {
+            util::log("siren: the game refused %08X after %d added", kParts[i], added);
+            return util::notify(i18n::tr("Police Siren: the game refused a part (%d of 4 on)").c_str(), had + added);
+        }
         ++added;
     }
     util::log("siren: %d part(s) added, %d already on", added, had);
@@ -181,4 +204,10 @@ void add(const Vehicle& v) {
     g_busy = true;
     if (!jobs::post("police siren", [v] { addTo(v); g_busy = false; })) g_busy = false;
 }
+
+#else  // the simulator, and builds that aren't MSVC: no game memory to read
+bool supported() { return false; }
+void add(const Vehicle&) { util::notify("Police Siren: needs game build 1.0.2.1"); }
+#endif
+
 }  // namespace siren

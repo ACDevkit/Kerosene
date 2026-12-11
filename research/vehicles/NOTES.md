@@ -208,7 +208,7 @@ Source: oakboat/gta6master (MIT) src/vehicle_spawn.cpp `submit_vehicle_unlock`; 
 Built and hot-reloaded (ViceHook `reload`). All four checked in game: Vehicle Spawner > No Key Needed (a spawned Coquette D10
 started, no "Clone Key"), Vehicle Options > Unlock (No Key), Refuel (gauge full) and Infinite Fuel (stays full; off: drops again).
 
-## Police siren on any vehicle (2026-12-10, larp, Police Siren in Vehicle Options, src/siren.cpp)
+## Police siren on any vehicle (2026-12-10, larp, Gamen0ut #70; Vehicle > Vehicle Modifications > Police Siren since 0.11.0, src/siren.cpp)
 - No native sets a siren in this build: SET_VEHICLE_SIREN (GTA V 0xF4924635A19EB37D) "is not in this game build". The
   siren natives left are IS_VEHICLE_SIREN_ON, IS_VEHICLE_SIREN_AUDIO_ON, SET_VEHICLE_ACT_AS_IF_HAS_SIREN_ON (did nothing
   for the siren), SET_SIREN_WITH_NO_DRIVER, SET_VEHICLE_HAS_MUTED_SIRENS, SET_SIREN_BYPASS_MP_DRIVER_CHECK.
@@ -224,3 +224,8 @@ started, no "Clone Key"), Vehicle Options > Unlock (No Key), Refuel (gauge full)
   around the car's own definitions (302 MB, 2.3 s at 8 MB a frame), then kept.
 - Under larp VirtualQuery costs about 3 ms a call: vmods::parts (a VirtualQuery per pointer) took about 1 s for 145 parts,
   so a menu row status reading it froze the game at 1 FPS. siren.cpp reads with guarded copies.
+- Kerosene 0.11.0 (the port of #70): the definitions are looked up in the game's mod item catalog first (g_ModItemCatalog
+  +0x18 offsets into g_ItemDatabaseBase, the table the paint list reads; an entry's hash is at +0x20 as in a definition).
+  It's used only when the catalog's entry for one of the car's own parts is the address the car holds; else #70's
+  search. Not yet seen in game which way it goes: the `siren: definitions found in ... (the item catalog | a memory
+  search)` log line says.

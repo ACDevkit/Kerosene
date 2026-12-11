@@ -230,7 +230,7 @@ int buildMenu() {
     int id = ui::create("Creator & Freecam", "creator_freecam");
     ui::get(id)
         .toggle("Ghost Observer Mode", &g_ghost,
-                "One click: freeze + invisible + everyone and police ignore you + detached freecam. Hotkey: Menu Settings > Hotkeys (F9 unless changed).",
+                "One click: freeze + invisible + everyone and police ignore you + detached freecam. Hotkey: Settings > Hotkeys (F9 unless changed).",
                 [] { bool want = g_ghost; g_ghost = !want; ghost(want); })
         .noSave()  // Ghost Observer and the freecam never come back by themselves (Remember Options)
         .toggle("Detached Freecam", &g_wantOn,
@@ -256,8 +256,8 @@ int buildMenu() {
 }
 
 void tick(double now, float dt) {
-    // Hotkey (Menu Settings > Hotkeys; F9 unless changed) toggles Ghost Observer.
-    if (ui::keyPressed(ui::hotkey(ui::Hotkey::Ghost)) && !ui::textInputActive() && !ui::capturingKey()) ghost(!g_ghost);
+    // Hotkey (Settings > Hotkeys; F9 unless changed) toggles Ghost Observer.
+    if (ui::hotkeyPressed(ui::Hotkey::Ghost)) ghost(!g_ghost);
 
     if (g_wantOn && g_mode == OFF) start();
     if (!g_wantOn && g_mode != OFF) stop();

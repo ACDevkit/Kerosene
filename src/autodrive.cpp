@@ -1,5 +1,11 @@
 // Kerosene - Auto Drive: the vehicle you're driving takes you somewhere by itself.
 //
+// 0.11.0, from akarakalp's pull request #94 (cars checked in game by its author; boats, helicopters and planes not yet).
+// Changes from #94: arriving where the game itself clears the waypoint (as GTA does on arrival) is an arrival, not
+// "the waypoint was removed" with the car left rolling at speed; a pad takes the wheel back too (left stick or either
+// trigger), not only the keyboard; Turn Everything Off and Unload stop it (the game's drive task outlived Kerosene);
+// saving speed and style keeps settings.ini's header; Drive to Saved Location shows live distances.
+//
 // The player ped gets the game's own drive task (TASK_VEHICLE_DRIVE_TO_COORD, the call Menyoo's Auto Drive uses in GTA V)
 // with a cruise speed and a driving style: the game's own driver AI does the driving. The natives are in this build's
 // table, but their arguments are GTA V's. Everything it starts it also stops: on arrival, when you press a driving key,
@@ -99,6 +105,7 @@ void saveSettings() {
     if (ini.save(iniPath(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n")) {
         g_savedSpeed = g_speedKmh;
         g_savedStyle = g_style;
+        settingsm::save();  // puts settings.ini's own header back (it keeps the auto_drive_* keys)
     }
 }
 
@@ -227,9 +234,16 @@ bool vehicleNear(const Vector3& p) {
     return false;
 }
 
+// You're driving: a driving key, or on a pad the left stick or either trigger.
 bool driveKeyDown() {
     static const int keys[] = {'W', 'A', 'S', 'D', VK_SPACE, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT};
     for (int k : keys) if (ui::keyDown(k)) return true;
+    util::Pad pad{};
+    if (util::padState(&pad)) {
+        constexpr int kStick = 16000, kTrigger = 60;  // well past the dead zone: a resting stick or finger isn't driving
+        if (std::abs(int(pad.lx)) > kStick || std::abs(int(pad.ly)) > kStick || pad.leftTrigger > kTrigger || pad.rightTrigger > kTrigger)
+            return true;
+    }
     return false;
 }
 
@@ -277,6 +291,12 @@ void begin(Target t, const Vector3& to, const std::string& label) {
                      flatDist(at, g_dest) / 1000.f, key.c_str());
 }
 
+// Where you are: the vehicle you're in, else you.
+Vector3 here() {
+    const Vehicle v = game::vehicle();
+    return v.valid() ? game::coords(v) : game::coords(game::me());
+}
+
 // Aircraft at the end: a helicopter lands, a plane is handed back to you in the air.
 void arrive(const Ped& me, const Vehicle& v, double now) {
     if (g_kind == Kind::Heli) {
@@ -302,6 +322,7 @@ void start() {
 }
 
 void stop() { end("Auto Drive stopped"); }
+void reset() { end(""); }  // Turn Everything Off, Unload: quietly
 
 void toggle() {
     if (active()) stop();
@@ -310,7 +331,7 @@ void toggle() {
 
 void tick(double now) {
     loadSettings();
-    if (ui::keyPressed(ui::hotkey(ui::Hotkey::AutoDrive)) && !ui::textInputActive() && !ui::capturingKey()) toggle();
+    if (ui::hotkeyPressed(ui::Hotkey::AutoDrive)) toggle();
     if (g_phase == Phase::Off) return;
     // Your own keys take over at once (every frame, not only on the checks below), unless the menu has them.
     if (now - g_since > kGrace && !ui::isOpen() && driveKeyDown()) return end("Auto Drive off: you're driving");
@@ -353,7 +374,11 @@ void tick(double now) {
     const Vector3 at = game::coords(v);
     if (g_target == Target::Waypoint) {
         Vector3 wp;
-        if (!waypointNow(&wp)) return end("Auto Drive off: the waypoint was removed");
+        if (!waypointNow(&wp)) {
+            // The game clears a waypoint you reach: near the end that's an arrival, not a waypoint taken away.
+            if (std::min(flatDist(at, g_dest), flatDist(at, g_wp)) < kSlowDown) return arrive(me, v, now);
+            return end("Auto Drive off: the waypoint was removed");
+        }
         if (flatDist(wp, g_wp) > kRetarget) {  // a new waypoint: go there instead
             setTarget(wp, at);
             g_retries = 0;
@@ -406,20 +431,19 @@ int buildMenu() {
     std::vector<std::string> styles;
     for (const Style& s : kStyles) styles.push_back(s.name);
     const int id = ui::create("Auto Drive", "auto_drive");
+    ui::get(id).newIn = "0.11.0";  // NEW on the Auto Drive link until it's opened
     g_savedMenu = ui::create("Drive to Saved Location", "auto_drive_saved");
     g_placesMenu = ui::create("Drive to a Place", "auto_drive_places");
 
     ui::get(g_savedMenu).rebuild = [](ui::Menu& m) {
         const auto marks = bookmarks::list();
         if (marks.empty()) {
-            m.info("Nothing here yet.", "Save a spot in Teleport & Bookmarks > Saved Locations first.");
+            m.info("Nothing here yet.", "Save a spot in Teleport > Saved Locations first.");
             return;
         }
-        const Vehicle v = game::vehicle();
-        const Vector3 at = v.valid() ? game::coords(v) : game::coords(game::me());
         for (const auto& p : marks)
             m.action(p.name, "Drive there by itself.", [p] { begin(Target::Fixed, p.pos, p.name); })
-                .val([p, at] { return util::fmt("%.1f km", flatDist(at, p.pos) / 1000.f); });
+                .val([p] { return util::fmt("%.1f km", flatDist(here(), p.pos) / 1000.f); });  // live, while you drive
     };
     ui::get(g_placesMenu).rebuild = [](ui::Menu& m) {
         const Vehicle v = game::vehicle();
@@ -434,7 +458,7 @@ int buildMenu() {
         if (places.empty()) m.info("No matches", "Nothing in locations.txt matches that.");
         for (const auto& p : places)
             m.action(p.name, "Drive there by itself.", [p] { begin(Target::Fixed, p.pos, p.name); })
-                .val([p, at] { return util::fmt("%.1f km", flatDist(at, p.pos) / 1000.f); });
+                .val([p] { return util::fmt("%.1f km", flatDist(here(), p.pos) / 1000.f); });
     };
 
     ui::get(id)
@@ -464,9 +488,11 @@ int buildMenu() {
             const Vehicle v = game::vehicle();
             return v.valid() ? i18n::tr(kindName(kindOf(v))) : std::string("-");
         })
-        .action("Hotkey", "Starts or stops Auto Drive. Press this, then the key you want (Esc cancels); also in Menu Settings > Hotkeys.",
+        .action("Hotkey", "Starts or stops Auto Drive. Press this, then the key you want (Esc: no key; Backspace cancels), or hold "
+                "one pad button and press another (B alone cancels); also in Settings > Hotkeys. Right clears it.",
                 [] { settingsm::rebindHotkey(ui::Hotkey::AutoDrive); })
-        .val([] { return settingsm::hotkeyValue(ui::Hotkey::AutoDrive); });
+        .val([] { return settingsm::hotkeyValue(ui::Hotkey::AutoDrive); })
+        .right([] { settingsm::clearHotkey(ui::Hotkey::AutoDrive); }, "Clear Hotkey");
     return id;
 }
 
