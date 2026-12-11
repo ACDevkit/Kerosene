@@ -359,7 +359,6 @@ static void refreshThemeLists(const std::vector<std::string>& names) {
 int currentMenu() { return g_nav.empty() ? -1 : g_nav.back().menu; }
 int currentRow() { return g_nav.empty() ? -1 : g_nav.back().sel; }
 std::function<bool(int menu, int row)> rowMarked;
-std::function<std::string(int menu, int row)> rowHint;
 
 static Item& addItem(Menu& m, Type t, std::string label, std::string desc) {
     m.items.emplace_back();
@@ -1663,14 +1662,9 @@ void drawMenu() {
         hgrad(x, y + fh * 2.f + PY(2), w, PY(2), acc, acc2);
         float r1 = y + PY(2) + fh * 0.5f, r2 = r1 + fh;
         if (!g_usingPad) {
-            // An on/off row says what F does on it (Favorites); Enter still switches it.
-            const std::string fav = cur && rowHint ? rowHint(f.menu, f.sel) : std::string();
             footerCell(i18n::tr("Up/Down: Navigate").c_str(), x, w * 0.5f, r1, true);
-            if (!fav.empty() && !alternate)
-                footerCell(fav.c_str(), x + w * 0.5f, w * 0.5f, r1, true);
-            else
-                footerCell((alternate ? i18n::tr("Right") + ": " + i18n::tr(cur->rightHint) : i18n::tr(page ? "Left/Right: Page" : "Left/Right: Adjust")).c_str(),
-                           x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
+            footerCell((alternate ? i18n::tr("Right") + ": " + i18n::tr(cur->rightHint) : i18n::tr(page ? "Left/Right: Page" : "Left/Right: Adjust")).c_str(),
+                       x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
             footerCell(i18n::tr("Enter: Select").c_str(), x, w / 3.f, r2, true);
             footerCell(i18n::tr("Backspace: Back").c_str(), x + w / 3.f, w / 3.f, r2, true);
             footerCell((keyName(hotkey(Hotkey::Menu)) + ": " + i18n::tr("Close")).c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
@@ -1723,15 +1717,10 @@ void drawMenu() {
 }
 }  // namespace
 
-bool setToggle(Item& it, bool on) {
-    if (it.type != Type::Toggle || !it.b || *it.b == on) return false;
-    if (!gateExperimental(it)) return false;
+void setToggle(Item& it, bool on) {
+    if (it.type != Type::Toggle || !it.b || *it.b == on || !gateExperimental(it)) return;
     *it.b = on;
-    if (it.fn) {
-        auto action = it.fn;  // a copy, as in adjust(): the change code may rebuild the page that holds this row
-        action();
-    }
-    return true;
+    if (auto action = it.fn) action();  // a copy, as in adjust(): the change code may rebuild this row's page
 }
 
 // ---------------------------------------------------------------------------------------------

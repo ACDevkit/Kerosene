@@ -115,7 +115,7 @@ void uiMain() {
                 ui::settings.cleanMode = !ui::settings.cleanMode;
                 if (!ui::settings.cleanMode) util::notify("Clean recording mode off");
             }
-            favorites::tick(now);  // before the features: what it switches takes effect this frame
+            favorites::tick();  // before the features: what it switches takes effect this frame
             models::validateSome(40);
             game::learnRotationUnits();
             game::trackAim(now);

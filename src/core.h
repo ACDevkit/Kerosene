@@ -226,17 +226,11 @@ struct Menu {
 int create(const char* title, const char* image = nullptr);
 Menu& get(int id);
 int menuCount();
-void rebuildMenu(int id);  // re-run that menu's rebuild(), if it has one
-// Sets an on/off row as if it were pressed in the menu: the experimental and N/A gates, then its change code.
-// False when it was already that way or the gate refused.
-bool setToggle(Item& it, bool on);
-int currentRow();  // the selected row of the current menu, or -1
-// F on an on/off row of the open menu makes it a favorite (favorites.cpp); kept from the game while the menu is open.
-constexpr int kFavoriteKey = 'F';
-// Set by favorites.cpp: whether a row gets a mark before its label, and the footer's hint for the selected row
-// ("F: Add to Favorites"; empty: the usual hint).
-extern std::function<bool(int menu, int row)> rowMarked;
-extern std::function<std::string(int menu, int row)> rowHint;
+void rebuildMenu(int id);           // re-run that menu's rebuild(), if it has one
+int currentRow();                   // the selected row of the current menu, or -1
+void setToggle(Item& it, bool on);  // as a press in the menu: the EXP / N/A gates, then the row's change code
+constexpr int kFavoriteKey = 'F';   // F on an on/off row of the open menu makes it a favorite (favorites.cpp)
+extern std::function<bool(int menu, int row)> rowMarked;  // set by favorites.cpp: a mark before a row's label
 void push(int id);
 void pop();
 void open();
