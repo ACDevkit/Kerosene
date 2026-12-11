@@ -178,7 +178,7 @@ enum class Badge : uint8_t { None, Exp, NA };
 struct Item {
     Type type = Type::Action;
     std::string label, desc;
-    std::string key;           // the label as written, in English: My Combo keeps a row by it, whatever the language
+    std::string key;           // the label as written, in English: Favorites keeps a row by it, whatever the language
     std::function<void()> fn;  // Action: on select. Toggle/Int/Float/List: after a change. Link: before entering.
     bool* b = nullptr;
     int* i = nullptr;
@@ -230,6 +230,13 @@ void rebuildMenu(int id);  // re-run that menu's rebuild(), if it has one
 // Sets an on/off row as if it were pressed in the menu: the experimental and N/A gates, then its change code.
 // False when it was already that way or the gate refused.
 bool setToggle(Item& it, bool on);
+int currentRow();  // the selected row of the current menu, or -1
+// F on an on/off row of the open menu makes it a favorite (favorites.cpp); kept from the game while the menu is open.
+constexpr int kFavoriteKey = 'F';
+// Set by favorites.cpp: whether a row gets a mark before its label, and the footer's hint for the selected row
+// ("F: Add to Favorites"; empty: the usual hint).
+extern std::function<bool(int menu, int row)> rowMarked;
+extern std::function<std::string(int menu, int row)> rowHint;
 void push(int id);
 void pop();
 void open();

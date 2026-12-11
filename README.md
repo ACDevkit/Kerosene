@@ -187,8 +187,8 @@ it: run `install.bat` again after one. larp built from source (`target\release\l
   any colour, live as you pick it (matched to the nearest of the game's ~4,000 own paints, primary and secondary, 13
   presets, Restore Original Paint), nitrous fitted or taken off, and Unlimited Nitrous
 - **Player and weapons:** god mode, No Ragdoll (explosions included), Run Speed up to 5x, Unlimited Focus and Refill Focus (0.10.1), invisibility, the wanted level up to 6 stars with a lock, Jason's and Lucia's **Criminal Profile** and their **Relationship** (set and lock them, 0.10.1), Noclip, First Person (even in vehicles), cash and bank (with Lock Cash and Lock BuckMe), every weapon by name, infinite ammo, explosive / incendiary rounds, one-hit kills, **Loadouts**
-- **My Combo:** the on/off rows you pick from any page (God Mode, No Ragdoll, Infinite Ammo and No Reload, say),
-  all on with one row, or with one key of your choice, and all off again
+- **Favorites:** F on any on/off row (God Mode, No Ragdoll, Infinite Ammo, No Reload...) makes it a favorite; then
+  one row, or one key of your choice, turns every favorite on, and again all off
 - **Bodyguards:** armed guards that follow you, ride with you and stay and fight, and never turn on you (police outfits can't be guards in this game)
 - **Wardrobe:** the game's whole 6,311-piece clothing catalog by name, for anyone: Jason and Lucia from their wardrobe,
   and since 0.10.0 any other ped (NPCs, peds you spawn, a model you became) on its live look. Put any piece on, owned or
@@ -254,7 +254,8 @@ on the main menu (0.10.0, the addon API by [NaVAWU](https://github.com/NaVAWU),
 | Noclip on / off | F11* | |
 | First Person on / off | F5 (F12 under larp, Nerr and Vodka, End under MiniXS: they have their own on F7)* | |
 | Clean recording mode | F8 (F10 under darner, F3 under larp and Vodka, F2 under MiniXS)* | |
-| My Combo on / off | none until you pick one in My Combo > My Combo Key | |
+| Add / remove a favorite (on/off rows) | F, with the menu open | |
+| Favorites on / off | none until you pick one in Favorites > Favorites Key | |
 | Noclip | WASD (where the camera looks), Space/E up, Ctrl/Q down, Shift fast, Alt slow | left stick, triggers |
 | Freecam | WASD, Space/E up, Ctrl/Q down, Shift fast, Alt slow, mouse or arrows look, Z/X zoom | left stick, triggers, right stick look |
 
@@ -290,8 +291,8 @@ nothing there. Kerosene now reads those pads itself. Its log says how pads reach
 your report if one still doesn't. `tests\pads\run-pads-test.cmd live` shows what Kerosene reads from your pad without
 the game.
 
-**Keyboard while the menu is open (0.10.2):** only the keys the menu uses (arrows, numpad 0 2 4 5 6 8, Enter, Backspace
-and the menu key) are kept from the game, so you can still walk, drive and fly with WASD and the rest while it's open.
+**Keyboard while the menu is open (0.10.2):** only the keys the menu uses (arrows, numpad 0 2 4 5 6 8, Enter, Backspace,
+F for Favorites and the menu key) are kept from the game, so you can still walk, drive and fly with WASD and the rest while it's open.
 Typing in a text box, setting a hotkey, freecam and noclip keep every key, as before. `menu_keys_only=0` in
 `settings.ini` keeps the whole keyboard from the game while the menu is open (0.10.1's way). In the driver's seat, W
 and S are the throttle and brake on every layer, menu open or not: where a layer (MiniXS, say) leaves them as the left
