@@ -18,7 +18,7 @@ How Kerosene is built and where its data comes from. For install and use, see th
 | `locations.txt` | the 1,414 named places of Locations (region, district, category, flags); add your own lines |
 | `locations_fixes.txt` | exact spots saved with Locations > Fix Last Location (they also calibrate the rest) |
 | `themes\*.ini` | custom themes (colours, sizes, PNG images, frame, effects); see `themes\README.txt` |
-| `locales\*.ini` | translations (0.10.0, by xuanwoa): `zh-CN.ini` is Simplified Chinese, `en-US.ini` the English key list translators work from; see [TRANSLATING.md](TRANSLATING.md) |
+| `locales\*.ini` | translations (0.10.0, by xuanwoa): `zh-CN.ini` is Simplified Chinese, `fa-IR.ini` Persian (right to left: the menu is mirrored, see `i18n::isRtl`), `en-US.ini` the English key list translators work from; see [TRANSLATING.md](TRANSLATING.md) |
 | `look_items.ini` | the pieces of each look of a model, learned by Saved NPCs (0.10.1): `<model key hex>.<look> = item,item,...`; delete it to learn them again |
 | `saved_character_looks.ini` | Peds > Saved Character Looks (0.10.1, from woxa99's pull request #20): `<model key, 16 hex digits>.<look> = 1`, one line per starred look, 150 at most |
 | `saved_npcs.ini` | Peds > Saved NPCs (0.10.1): `npc.N` = `<model name>|<outfit>`, the outfit written as in `outfits.ini`'s `slot.N` (empty after the bar: the model's own look), N 1 to 20 |

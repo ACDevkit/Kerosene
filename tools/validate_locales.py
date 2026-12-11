@@ -33,8 +33,11 @@ def main() -> int:
     folder = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parents[1] / "data" / "locales"
     english, en_dupes = read(folder / "en-US.ini")
     errors = [f"duplicate English key: {key} (line {line})" for key, line in en_dupes]
-    for name in ("zh-CN.ini",):
-        values, duplicates = read(folder / name)
+    for path in sorted(folder.glob("*.ini")):
+        if path.name == "en-US.ini":
+            continue
+        name = path.name
+        values, duplicates = read(path)
         errors.extend(f"duplicate {name} key: {key} (line {line})" for key, line in duplicates)
         for key, source in english.items():
             if not key.startswith("text.") or key not in values:
