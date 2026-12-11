@@ -42,7 +42,7 @@ update.bat, Vehicle Mods, MiniXS and bandaid.**
   Kerosene on your PC to the newest release, checked against its SHA-256 list (see [Install](#install)).
 - **New layers:** **MiniXS** and **bandaid** (larp forks, menu on **F4**; see [Install](#install)).
 - **Vehicle Mods** (Vehicle Options > Vehicle Mods): custom paint in any colour, live, from the game's own paints, and
-  nitrous with Unlimited Nitrous (EXP) ([PR #23](https://github.com/ACDevkit/Kerosene/pull/23) by [Marek-Codex](https://github.com/Marek-Codex)).
+  nitrous with Unlimited Nitrous ([PR #23](https://github.com/ACDevkit/Kerosene/pull/23) by [Marek-Codex](https://github.com/Marek-Codex)).
 - **Hotkeys under larp:** the menu moved from F5 to **F4** (clean recording F3, Ghost Observer F1): F5 is larp's force
   on-foot toggle, so opening the menu stopped W and S driving ([#43](https://github.com/ACDevkit/Kerosene/issues/43),
   [#39](https://github.com/ACDevkit/Kerosene/issues/39); [PR #49](https://github.com/ACDevkit/Kerosene/pull/49) by
@@ -317,7 +317,6 @@ marked **N/A**, and say what to use instead. The full list, with the reasons, is
   and the game can dress an ambient ped again when it reloads it.
 - Aborting a mission or skipping a checkpoint directly, hiding the game's own HUD, revealing the map.
 - Cash is EXP, for game build 1.0.2.1 only, wallet up to $20,000; Set BuckMe is greyed out. See [research/cash/NOTES.md](research/cash/NOTES.md).
-- Vehicle Spawner > Placement > On the Road is EXP (the game's road nodes, not yet checked in game); Beside You is the default.
 - World: Clear Area works; Spare Story Missions and the game's own `CLEAR_AREA` flags aren't confirmed in game, and densities, Peds Flee, No Random Police and Gravity are EXP.
 - Body Shape is EXP and for Jason and Lucia only (never a model you became); don't run it together with the Modmee
   Character Editor itself.

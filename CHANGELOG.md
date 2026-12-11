@@ -5,6 +5,20 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Checked in game: Vehicle Mods (paint and nitrous), On the Road placement, Body Shape and animal attacks.**
+
+Changed
+- **Unlimited Nitrous and Refill Nitrous are no longer EXP.** Checked in game on 1.0.2.1 (2026-12-11, under Vodka)
+  with the rest of Vehicle Mods: custom paint (live and Apply Paint) and nitrous fitted and fired all work, and
+  Unlimited Nitrous keeps the tank full while Refill Nitrous fills it once. Docs updated to match.
+- **On the Road placement is no longer EXP.** Vehicle Spawner > Placement > On the Road lines a new vehicle up on the
+  nearest road through the game's road nodes: checked in game (2026-12-11, under Vodka).
+- **Body Shape and animal attacks checked in game.** Wardrobe > Body Shape works on 1.0.2.1 (2026-12-11, under Vodka),
+  and so do becoming a bird and Animal Controls' attack; the docs say so. Both stay EXP for what's still unchecked
+  (Animal Controls' jump, call and flying) and for Body Shape's known limits.
+
 ## 0.10.2-alpha (2026-12-10)
 
 **Vehicle Mods (live custom paint and nitrous), every controller working in the menu and the game with nothing to install, WASD driving with the menu open and under larp (the menu left larp's F5), darner loading Kerosene again, a one-question installer, and update.bat keeping every copy up to date.** Also new: MiniXS and bandaid.

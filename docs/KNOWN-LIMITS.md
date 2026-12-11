@@ -7,8 +7,8 @@ marked **N/A**, and say what to use instead.
   0.10.2: they fit the game's own mod items with the four-cell fit (vehicle, item, false). Paint is matched to the
   nearest of the game's own paints (about 4,000 in 1.0.2.1), so an exact RGB value can land a shade off. A vehicle with
   no mod component (some can't be modded) ignores the calls: the menu says so. Performance parts are items of each
-  model's own kit, still to be mapped. Unlimited Nitrous is EXP: its natives come from VISE's static research, not yet
-  checked in game here.
+  model's own kit, still to be mapped. Paint, nitrous, Unlimited Nitrous and Refill Nitrous were checked in game
+  (2026-12-11, under Vodka).
 - Wardrobe for NPCs, spawned peds and models you became (0.10.0, EXP, build 1.0.2.1 only): NPC Inspector > Clothing, Peds >
   Spawner > Clothing and the Wardrobe while you're a model work on the ped's live look through the game's own loader.
   The catalog is Jason's and Lucia's: a piece made for another body may not show (the notification says so). The game
@@ -24,7 +24,7 @@ marked **N/A**, and say what to use instead.
   it on once); until then it says to pick the look in Character Looks. Wearing Now leaves out pieces in categories
   Kerosene can't name (they may be the body), so an NPC piece in such a category isn't listed.
 - Body Shape (0.10.0, EXP, build 1.0.2.1 only): Jason and Lucia only, never a model you became (those keep the game's
-  body). Not yet checked in game. A body control the game keeps setting itself (one an animation drives) is left to the
+  body). Checked in game (2026-12-11). A body control the game keeps setting itself (one an animation drives) is left to the
   game: the slider stops holding it until you move it again. Size goes from the character's own up to 125%, never
   smaller. Face, fit, bounce and standing need the game's skeleton-posing routine untouched: with another mod that
   hooks it (the Modmee Character Editor itself), they stay off and the page says why; body sliders and size still work.
@@ -37,7 +37,7 @@ marked **N/A**, and say what to use instead.
   carry over); Jason, Lucia and bodyguards aren't swapped.
 - Jason and Lucia: a piece the game won't add to their wardrobe (most unowned ones) is worn on the live look only, so a
   wardrobe change, a safe house or a respawn takes it off again.
-- Animal Controls (0.10.0, EXP): the attack is Kerosene's own pounce and hit; the game's attack task only plays the
+- Animal Controls (0.10.0, EXP; the attack checked in game, 2026-12-11, jump, call and flying not yet): the attack is Kerosene's own pounce and hit; the game's attack task only plays the
   bite clip, and some species may have none (the hit still lands). Calls use the game's bark and warn tasks, so a
   species without one is silent. A bird the game won't fly can be flown with Player > Noclip. Some species may have no attack or sound of their own (fish, insects).
   A water animal can't get along on land: become it in the water. Every animal model in the name list is listed; one
@@ -154,8 +154,6 @@ marked **N/A**, and say what to use instead.
   the game's own remove-part native. If a build ignores that call from a plugin, a plain spawn is put on a tracker-free preset (its paint and trim can differ from what the game picked), but a police
   version keeps its police preset and so its tracker (you're told), and so do the 16 models whose every preset has one
   (Astron, Cavalcade, Dubsta, Hermes, Spritz, Gresley XT, Ripley, Riot, the military ones, Ambulance, Fire Truck, Dibnah).
-- Vehicle Spawner > Placement > On the Road is EXP: the game's road nodes (GET_CLOSEST_VEHICLE_NODE_WITH_HEADING) aren't
-  checked in game yet; Beside You is the default. `lab vplace` shows what a spawn would do.
 - larp only: larp has its own first-person view (F7, and its F10 menu). While it's on, Kerosene's First Person can't
   turn it off: use one of the two.
 - Ped relationship groups (who likes or hates you) and wanted-level tuning: not in the menu yet. Their natives
