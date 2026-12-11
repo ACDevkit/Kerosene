@@ -37,11 +37,13 @@ void buildMenus() {
     const int mission = world::buildMission();
     const int addonsM = addons::buildMenu();
     const int settingsM = settingsm::buildMenu();
+    const int comboM = combo::buildMenu();
 
     ui::get(creator).link("Saved Locations", marks, "Your named X, Y, Z bookmarks.");
     ui::get(pedM).link("Animations", animsM, "Every scenario animation in the game, on you or the peds around you.");
     ui::get(home)
         .link("Player", playerM, "God mode, No Ragdoll, Run Speed up to 5x, noclip, first person, invisibility, wanted level up to 6 stars, cash and bank, Criminal Profile, Relationship, vitals.")
+        .link("My Combo", comboM, "One row, or one key, for the on/off rows you pick from any page: God Mode, No Ragdoll, Infinite Ammo and No Reload together, say.")
         .link("Weapons", weaponsM, "Every weapon by name, loadouts, infinite ammo, explosive rounds and gun modes.")
         .link("Vehicle Spawner", spawner, "Every vehicle in the game by category, police, coast guard, military and taxi versions, no trackers, spawn inside, despawn previous, placement.")
         .link("Vehicle Options", vopts, "Speedometer, Vehicle Mods (paint, nitrous), repair, fuel, performance, indestructible, trackers, presets.")
@@ -74,6 +76,7 @@ void uiMain() {
     settingsm::load();
     speedometer::load();
     visuals::load();
+    combo::load();
     models::load();
     bookmarks::load();
     locations::load();
@@ -112,6 +115,7 @@ void uiMain() {
                 ui::settings.cleanMode = !ui::settings.cleanMode;
                 if (!ui::settings.cleanMode) util::notify("Clean recording mode off");
             }
+            combo::tick(now);  // before the features: what it switches takes effect this frame
             models::validateSome(40);
             game::learnRotationUnits();
             game::trackAim(now);

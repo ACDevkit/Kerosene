@@ -350,6 +350,7 @@ int create(const char* title, const char* image) {
     return int(g_menus.size() - 1);
 }
 Menu& get(int id) { return g_menus[size_t(id)]; }
+int menuCount() { return int(g_menus.size()); }
 static void refreshThemeLists(const std::vector<std::string>& names) {
     for (Menu& m : g_menus)
         for (Item& it : m.items)
@@ -361,6 +362,7 @@ static Item& addItem(Menu& m, Type t, std::string label, std::string desc) {
     m.items.emplace_back();
     Item& it = m.items.back();
     it.type = t;
+    it.key = label;
     it.label = i18n::tr(label);
     it.desc = i18n::tr(desc);
     return it;
@@ -414,6 +416,9 @@ static void runRebuild(int id) {
         m.items.clear();
         m.rebuild(m);
     }
+}
+void rebuildMenu(int id) {
+    if (id >= 0 && id < int(g_menus.size())) runRebuild(id);
 }
 
 void push(int id) {
@@ -1705,6 +1710,17 @@ void drawMenu() {
     g_alpha = 1.f;
 }
 }  // namespace
+
+bool setToggle(Item& it, bool on) {
+    if (it.type != Type::Toggle || !it.b || *it.b == on) return false;
+    if (!gateExperimental(it)) return false;
+    *it.b = on;
+    if (it.fn) {
+        auto action = it.fn;  // a copy, as in adjust(): the change code may rebuild the page that holds this row
+        action();
+    }
+    return true;
+}
 
 // ---------------------------------------------------------------------------------------------
 //  Frame

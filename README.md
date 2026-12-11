@@ -187,6 +187,8 @@ it: run `install.bat` again after one. larp built from source (`target\release\l
   any colour, live as you pick it (matched to the nearest of the game's ~4,000 own paints, primary and secondary, 13
   presets, Restore Original Paint), nitrous fitted or taken off, and Unlimited Nitrous
 - **Player and weapons:** god mode, No Ragdoll (explosions included), Run Speed up to 5x, Unlimited Focus and Refill Focus (0.10.1), invisibility, the wanted level up to 6 stars with a lock, Jason's and Lucia's **Criminal Profile** and their **Relationship** (set and lock them, 0.10.1), Noclip, First Person (even in vehicles), cash and bank (with Lock Cash and Lock BuckMe), every weapon by name, infinite ammo, explosive / incendiary rounds, one-hit kills, **Loadouts**
+- **My Combo:** the on/off rows you pick from any page (God Mode, No Ragdoll, Infinite Ammo and No Reload, say),
+  all on with one row, or with one key of your choice, and all off again
 - **Bodyguards:** armed guards that follow you, ride with you and stay and fight, and never turn on you (police outfits can't be guards in this game)
 - **Wardrobe:** the game's whole 6,311-piece clothing catalog by name, for anyone: Jason and Lucia from their wardrobe,
   and since 0.10.0 any other ped (NPCs, peds you spawn, a model you became) on its live look. Put any piece on, owned or
@@ -252,6 +254,7 @@ on the main menu (0.10.0, the addon API by [NaVAWU](https://github.com/NaVAWU),
 | Noclip on / off | F11* | |
 | First Person on / off | F5 (F12 under larp, Nerr and Vodka, End under MiniXS: they have their own on F7)* | |
 | Clean recording mode | F8 (F10 under darner, F3 under larp and Vodka, F2 under MiniXS)* | |
+| My Combo on / off | none until you pick one in My Combo > My Combo Key | |
 | Noclip | WASD (where the camera looks), Space/E up, Ctrl/Q down, Shift fast, Alt slow | left stick, triggers |
 | Freecam | WASD, Space/E up, Ctrl/Q down, Shift fast, Alt slow, mouse or arrows look, Z/X zoom | left stick, triggers, right stick look |
 

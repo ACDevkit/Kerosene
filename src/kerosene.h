@@ -18,6 +18,7 @@
 //   noclip.cpp     Noclip (on foot and in vehicles)
 //   firstperson.cpp First Person: the game's own first-person view (build 1.0.2.1)
 //   weapons.cpp    Weapons: loadouts (presets, your own, a builder), give one, ammo, gun modes
+//   combo.cpp      My Combo: on/off rows picked from any page, switched together by one row or one key
 //   carry.cpp      Weapon carry classes and limits (build 1.0.2.1)
 //   bookmarks.cpp  Coordinate bookmarks, waypoint, undo last teleport
 //   locations.cpp  1,400+ named places to teleport to (locations.txt)
@@ -305,6 +306,12 @@ void setActive(bool on);
 void off();                   // switch off at once
 void recoverAfterReload();
 }  // namespace noclip
+// My Combo: on/off rows you pick from any page, switched on or off together by one row or one key (combo.cpp).
+namespace combo {
+void load();      // settings.ini: my_combo, my_combo_key
+int buildMenu();  // linked from the main menu
+void tick(double now);
+}  // namespace combo
 // First Person: the game's own first-person view (firstperson.cpp). Build 1.0.2.1 only, checked and guarded.
 namespace firstperson {
 bool supported(std::string* why = nullptr);

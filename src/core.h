@@ -178,6 +178,7 @@ enum class Badge : uint8_t { None, Exp, NA };
 struct Item {
     Type type = Type::Action;
     std::string label, desc;
+    std::string key;           // the label as written, in English: My Combo keeps a row by it, whatever the language
     std::function<void()> fn;  // Action: on select. Toggle/Int/Float/List: after a change. Link: before entering.
     bool* b = nullptr;
     int* i = nullptr;
@@ -224,6 +225,11 @@ struct Menu {
 
 int create(const char* title, const char* image = nullptr);
 Menu& get(int id);
+int menuCount();
+void rebuildMenu(int id);  // re-run that menu's rebuild(), if it has one
+// Sets an on/off row as if it were pressed in the menu: the experimental and N/A gates, then its change code.
+// False when it was already that way or the gate refused.
+bool setToggle(Item& it, bool on);
 void push(int id);
 void pop();
 void open();
