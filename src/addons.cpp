@@ -497,6 +497,7 @@ KeroMenu KEROSENE_CALL api_menu_create(void* ctx, const char* title) {
     a->menus.back().title = clip(title, KEROSENE_MAX_LABEL);
     a->menus.back().ui = ui::create(a->menus.back().title.c_str());
     ui::get(a->menus.back().ui).rebuild = [a, mi](ui::Menu& m) { rebuild(a, mi, m); };
+    ui::get(a->menus.back().ui).remember = false;  // an addon keeps its own values (Save Addon Values)
     return KeroMenu(mi + 1);
 }
 
@@ -1041,6 +1042,8 @@ int buildMenu() {
     g_pageId = ui::create("Addons", "addons");
     g_settingsId = ui::create("Addon Settings", "addon_settings");
     g_limitsId = ui::create("Addon Limits", "addon_limits");
+    ui::get(g_settingsId).remember = false;  // saved in settings.ini by the addon code itself
+    ui::get(g_limitsId).remember = false;
     ui::get(g_pageId).rebuild = rebuildPage;
     ui::get(g_settingsId).rebuild = rebuildSettings;
     ui::get(g_limitsId).rebuild = rebuildLimits;

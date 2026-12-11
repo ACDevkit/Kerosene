@@ -1909,6 +1909,7 @@ void facePage(ui::Menu& m, int sect) {
 
 int buildMenu() {
     load();
+    const int firstPage = ui::menuCount();  // every page made here keeps its values in bodyshape.ini, not Remember Options
     g_root = ui::create("Body Shape", "body_shape");
     for (int g = 0; g < G_COUNT; ++g) {
         g_groupMenu[g] = ui::create(kGroupName[g]);
@@ -2007,6 +2008,7 @@ int buildMenu() {
             util::notify("Body Shape: %s's own body is back", whoName(g_who));
         });
     };
+    for (int id = firstPage; id < ui::menuCount(); ++id) ui::get(id).remember = false;
     return g_root;
 }
 

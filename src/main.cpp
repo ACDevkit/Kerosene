@@ -72,6 +72,7 @@ void uiMain() {
     instance::waitForTurn();  // another copy of Kerosene may already run this game: then nothing below runs
     srand(GetTickCount());
     settingsm::load();
+    remember::load();
     speedometer::load();
     visuals::load();
     models::load();
@@ -118,6 +119,7 @@ void uiMain() {
             player::tick(now);
             criminal::tick(now);
             relation::tick(now);
+            remember::tick(now);
             weapons::tick(now);
             vehicles::tick(now);
             wardrobe::tick(now);
