@@ -125,7 +125,10 @@ bool load();
 bool setLanguage(const std::string& language);
 const std::string& language();
 std::vector<std::string> languages();
+int languageIndex(std::string_view code);  // index into languages(); 0 (English) when unknown
+const char* languageCode(int index);       // "en-US", "zh-CN", "tr-TR"
 std::string tr(std::string_view source);
+std::string heading(std::string_view source);  // tr(), upper-cased for a title (Turkish: i -> \u0130)
 std::string name(const char* domain, std::string_view id, std::string_view fallback);
 std::string nameHash(const char* domain, uint32_t id, std::string_view fallback);
 }  // namespace i18n

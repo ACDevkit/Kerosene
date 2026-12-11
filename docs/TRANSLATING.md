@@ -14,11 +14,12 @@ The locale files are in `data/locales/`:
   code and the data files themselves (so renaming something in `vehicles.txt` shows at once), and reads `en-US.ini`
   only to check that each translation keeps the same format placeholders.
 - `zh-CN.ini` contains the Simplified Chinese overrides.
+- `tr-TR.ini` contains the Turkish overrides.
 
 If a target-language key is missing, the English text is shown. A translation whose placeholders (`%d`, `%s`...)
 don't match its `en-US.ini` entry, or that has a `%` and no `en-US.ini` entry, is skipped at load (the log says
-which) and English is shown, because a mismatched placeholder would crash the game. The supported language values in `settings.ini` are `en-US` and `zh-CN`; an unsupported value
-falls back to English.
+which) and English is shown, because a mismatched placeholder would crash the game. The supported language values
+in `settings.ini` are `en-US`, `zh-CN` and `tr-TR`. An unsupported value falls back to English.
 
 Locale files are UTF-8 text files with one `key=value` entry per line. Lines beginning with `#` or `;` are comments.
 Do not add duplicate keys.
@@ -92,8 +93,8 @@ The locale validator checks file format and verifies that text placeholders matc
 `build/Kerosene.asi`; it does not create a release package and does not require `ViceHook.dll` to be shipped.
 
 For an in-game check, copy `build/Kerosene.asi` and the repository's `data/` folder as `Kerosene` into the emulator's
-mods folder next to `ViceHook.dll`. Select Simplified Chinese in the generated settings or set `language=zh-CN` in
-`Kerosene/settings.ini`, then open the menu and exercise the changed area.
+mods folder next to `ViceHook.dll`. Select the target language in the menu or set its code in
+`Kerosene/settings.ini`. Restart the game or press **Insert** to reload the plugins, then exercise the changed area.
 
 ## Review checklist
 

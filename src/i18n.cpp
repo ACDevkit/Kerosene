@@ -15,11 +15,17 @@
 
 #include <cctype>
 #include <cstring>
+#include <iterator>
 #include <map>
 
 namespace i18n {
 namespace {
-std::string g_language = "en-US";
+struct Language {
+    const char* code;
+    const char* name;
+};
+constexpr Language kLanguages[] = {{"en-US", "English (US)"}, {"zh-CN", "简体中文"}, {"tr-TR", "Türkçe"}};
+std::string g_language = kLanguages[0].code;
 std::map<std::string, std::string> g_active;  // the selected language's entries; empty for English
 
 uint64_t fnv1a(std::string_view s) {
@@ -104,7 +110,7 @@ bool hasPercentN(const std::string& s) {
 }  // namespace
 
 bool setLanguage(const std::string& requested) {
-    const std::string selected = requested == "zh-CN" ? "zh-CN" : "en-US";
+    const std::string selected = languageCode(languageIndex(requested));
     g_active.clear();
     if (selected != "en-US") {
         const std::map<std::string, std::string> english = readLocale("en-US.ini");
@@ -136,11 +142,41 @@ bool load() {
 
 const std::string& language() { return g_language; }
 
-std::vector<std::string> languages() { return {"English (US)", "简体中文"}; }
+std::vector<std::string> languages() {
+    std::vector<std::string> names;
+    for (const auto& option : kLanguages) names.emplace_back(option.name);
+    return names;
+}
+
+int languageIndex(std::string_view code) {
+    for (int i = 0; i < static_cast<int>(std::size(kLanguages)); ++i) {
+        if (code == kLanguages[i].code) return i;
+    }
+    return 0;
+}
+
+const char* languageCode(int index) {
+    if (index < 0 || index >= static_cast<int>(std::size(kLanguages))) return kLanguages[0].code;
+    return kLanguages[index].code;
+}
 
 std::string tr(std::string_view source) {
     if (source.empty()) return {};
     return lookup(textKey(source), source);
+}
+
+std::string heading(std::string_view source) {
+    std::string title = tr(source);
+    if (g_language != "tr-TR" || title.empty()) return util::upper(title);
+
+    const std::wstring wide = util::toWide(title);
+    constexpr DWORD casing = LCMAP_UPPERCASE | LCMAP_LINGUISTIC_CASING;
+    const int length = static_cast<int>(wide.size());
+    const int needed = LCMapStringEx(L"tr-TR", casing, wide.data(), length, nullptr, 0, nullptr, nullptr, 0);
+    if (needed == 0) return title;
+    std::wstring upper(static_cast<size_t>(needed), L'\0');
+    if (LCMapStringEx(L"tr-TR", casing, wide.data(), length, upper.data(), needed, nullptr, nullptr, 0) == 0) return title;
+    return util::toUtf8(upper);
 }
 
 std::string name(const char* domain, std::string_view id, std::string_view fallback) {

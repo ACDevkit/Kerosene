@@ -1410,7 +1410,7 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
     if (it.badge == Badge::Exp) {
         const std::string exp = i18n::tr("EXP");
         badge(exp.c_str(), end, cy, th::Exp);
-        end -= PX(44);
+        end -= std::max(PX(44), estW(exp, th::TextSmall) + PX(18));  // a longer translation (DENEYSEL)
     }
     return end;
 }
@@ -1418,7 +1418,7 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
 std::string breadcrumb(float maxW) {
     std::vector<std::string> parts;
     for (size_t i = 0; i < g_nav.size(); ++i)
-        parts.push_back(i == 0 ? i18n::tr("HOME") : util::upper(i18n::tr(get(g_nav[i].menu).title)));
+        parts.push_back(i == 0 ? i18n::tr("HOME") : i18n::heading(get(g_nav[i].menu).title));
     auto join = [&](size_t from) {
         std::string s = from > 0 ? "... > " : "";
         for (size_t i = from; i < parts.size(); ++i) s += (i > from ? "  >  " : "") + parts[i];
@@ -1550,7 +1550,7 @@ void drawMenu() {
         float h = th::TitleH * 0.66f, tw = h * th::TitleAspect * (g_winH / g_winW);
         drawImage(tt, SnapX(x + th::PadX), SnapY(tcy - h * 0.5f), tw, h, g_alpha);
     } else {
-        std::string title = g_nav.size() == 1 ? i18n::tr("MAIN MENU") : util::upper(i18n::tr(m.title));
+        std::string title = g_nav.size() == 1 ? i18n::tr("MAIN MENU") : i18n::heading(m.title);
         if (pd::ready() && !hasNonAscii(title)) {
             float cap = th::TitleH * 0.50f;
             const float tw = pd::width(title, cap), room = w * 0.68f;
