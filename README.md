@@ -1,18 +1,16 @@
 # Kerosene v0.10.2-alpha
 
 <p align="center">
-  <img src="art/kerosene-banner-transparent.png" alt="Kerosene" width="55%">
+  <img src="https://github.com/user-attachments/assets/eb4a60bf-39e7-4843-a749-6da4acd803c0" alt="Kerosene.gg" width="55%">
 </p>
 
 <p align="center">
-  <img src="art/kerosene-menu-showcase.png" alt="Kerosene menu: main menu, Player, Vehicle Mods, Vehicle Spawner and Menu Settings" width="100%">
+  <img src="https://github.com/user-attachments/assets/161b9acf-558c-43f5-8660-17a0b750fb2b" alt="Kerosene menu: main menu, Player, Vehicle Mods, Vehicle Spawner and Menu Settings" width="100%">
 </p>
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=_8GTZNQ_laI"><b>▶ Watch the Kerosene 0.9.0 showcase</b></a>
 </p>
-
-![Watch the Kerosene 0.9.0 showcase](https://www.youtube.com/watch?v=_8GTZNQ_laI)
 
 A story-mode menu for **GTA VI** (Xbox Series build **1.0.2.1**) running under **VIctory**, **foxhound**,
 **darner**, **larp** (listed as CNF, including forks of it such as GIMZZY's build, **larp-amd**, **Nerr**, **MiniXS**, LarpCity and **bandaid**),
