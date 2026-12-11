@@ -63,7 +63,7 @@ marked **N/A**, and say what to use instead.
   the new amount the next time it shows cash (a shop or a purchase); the wallet holds at most $20,000 (the game's own limit, above it the shops reject purchases), and Set
   Cash needs at least $1 in your wallet first (the game removes an empty cash item): Add Cash (0.10.1) works from $0, as
   it pays through the game's own transaction, and pays the character you control (an NPC without a wallet of its own
-  can't take cash). Add BuckMe raises your BuckMe bank account (up to $999,999,999) the same way; Set BuckMe is greyed out because it doesn't work reliably yet. See `research\cash\NOTES.md`.
+  can't take cash). Add BuckMe and Set BuckMe pay into your BuckMe account the same way, up to the game's own limit for it (it grows with the story). See `research\cash\NOTES.md`.
 - larp only: larp itself can stop with "GPU device removed" after a while (its own GPU work fails). The fix is
   the NVIDIA driver setting 0x001abc0f (GIMZZY's play.cmd offers to set it; for plain larp the CNF announcement has the NVIDIA Profile Inspector steps). See `research\larp\NOTES.md`.
 - Nerr (0.10.1): Kerosene runs there as under larp (it is larp's program, `runtime\bin\larp.exe`). Since 0.10.2 it has
@@ -131,7 +131,7 @@ marked **N/A**, and say what to use instead.
   game's memory for the call); elsewhere the page shows the value. Criminal Profile's Irredeemable is the game's
   "permanent" state; Kerosene takes it away again, and it was tested on a throwaway save, so try it on one first.
 - Lock Cash keeps your story character's wallet, not an NPC's you play as. Lock BuckMe only tops the balance back up
-  (Set BuckMe isn't reliable yet). 6 stars needs Never Wanted off; Clear Wanted Level during a chase may only drop a
+  (up to the account's limit). 6 stars needs Never Wanted off; Clear Wanted Level during a chase may only drop a
   star while the police still have the crime (Never Wanted ends it).
 - Full screen: ViceHook draws the menu in its own see-through window over the game. Up to 0.9.2 it picked the game's
   window once at start, and the menu could stay hidden in larp's full screen; the ViceHook shipped with 0.10.0 covers

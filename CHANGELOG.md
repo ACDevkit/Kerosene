@@ -5,6 +5,18 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**BuckMe money added from the menu can be spent.**
+
+Fixed
+- **BuckMe money you can spend** (Player > Cash & Bank, [#53](https://github.com/ACDevkit/Kerosene/issues/53)). Add
+  BuckMe and Lock BuckMe wrote the number into the account's item: it showed, but the game wouldn't take payments from it.
+  They now pay it in through the game's own transaction, as a deposit does, up to the account's own limit (it grows with
+  the story; the menu says so when you reach it).
+- **Set BuckMe works again.** It also repairs an account filled past its limit by an earlier version: the old amount
+  is replaced with money you can spend.
+
 ## 0.10.2-alpha (2026-12-10)
 
 **Vehicle Mods (live custom paint and nitrous), every controller working in the menu and the game with nothing to install, WASD driving with the menu open and under larp (the menu left larp's F5), darner loading Kerosene again, a one-question installer, and update.bat keeping every copy up to date.** Also new: MiniXS and bandaid.
