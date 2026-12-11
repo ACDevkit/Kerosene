@@ -88,6 +88,12 @@ void rememberSpot() {
 
 void undo() { undoTeleport(); }
 
+void tickHotkeys() {
+    if (ui::textInputActive() || ui::capturingKey()) return;
+    if (ui::keyPressed(ui::hotkey(ui::Hotkey::Waypoint))) waypoint();
+    else if (ui::keyPressed(ui::hotkey(ui::Hotkey::UndoTeleport))) undo();
+}
+
 void forgetLastSpot() {
     if (!g_undo.empty()) g_undo.pop_back();
 }

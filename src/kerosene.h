@@ -352,6 +352,7 @@ int buildMenu();
 void load();
 void rememberSpot();  // call right before a teleport of the player: Undo Last Teleport comes back here
 void undo();          // Undo Last Teleport
+void tickHotkeys();   // UI fiber, every frame: the Teleport to Waypoint and Undo Last Teleport hotkeys
 void forgetLastSpot();  // the teleport didn't happen after all (you were put back): drop its undo entry
 }  // namespace bookmarks
 // Teleports that land you safely (teleport.cpp): you're held still while the spot's collision streams in, put on the
@@ -387,7 +388,13 @@ void tick(double now);      // UI fiber, every frame: the watch after a landing
 namespace bodyguards {
 inline bool isBodyguard(const Entity& e) { return isBodyguard(toHandle(e)); }
 }  // namespace bodyguards
-namespace settingsm { int buildMenu(); void load(); void save(); }
+namespace settingsm {
+int buildMenu();
+void load();
+void save();
+void rebindHotkey(ui::Hotkey h);        // press the new key for h (Esc cancels), as in Menu Settings > Hotkeys
+std::string hotkeyValue(ui::Hotkey h);  // "End", "F4 (auto)", "Press a key...", "-" (none)
+}  // namespace settingsm
 // Remember Options (remember.cpp): every remembered row's value kept in settings.ini and restored at the next start. UI fiber.
 namespace remember {
 bool& enabled();          // Menu Settings > Remember Options

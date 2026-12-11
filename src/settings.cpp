@@ -44,6 +44,52 @@ const NativeCheck kChecks[] = {
 };
 }  // namespace
 
+// Press a hotkey's row, then the new key (Esc cancels). Two hotkeys can't share a key. Also for the pages of the
+// features a hotkey runs.
+void rebindHotkey(ui::Hotkey h) {
+    g_waiting = int(h);
+    ui::refresh();
+    ui::captureKey([h](int vk) {
+        g_waiting = -1;
+        if (!vk) {
+            util::notify("%s unchanged", ui::hotkeyLabel(h));
+            return ui::refresh();
+        }
+        std::string who;
+        if (ui::reservedKey(vk, &who)) {
+            util::notify("%s is %s: pick another key", ui::keyName(vk).c_str(), who.c_str());
+            return ui::refresh();
+        }
+        // A key you picked for another hotkey: change that one first. One an automatic hotkey has:
+        // that one moves to a spare key.
+        int moved = -1;
+        for (int j = 0; j < int(ui::Hotkey::Count); ++j) {
+            if (j == int(h) || ui::hotkey(ui::Hotkey(j)) != vk) continue;
+            if (ui::settings.keys[j]) {
+                util::notify("%s is already %s: change that one first", ui::keyName(vk).c_str(),
+                             ui::hotkeyLabel(ui::Hotkey(j)));
+                return ui::refresh();
+            }
+            moved = j;
+        }
+        ui::settings.keys[int(h)] = vk;
+        save();
+        if (moved >= 0)
+            util::notify("%s: %s (%s moves to %s)", ui::hotkeyLabel(h), ui::keyName(vk).c_str(),
+                         ui::hotkeyLabel(ui::Hotkey(moved)), ui::keyName(ui::hotkey(ui::Hotkey(moved))).c_str());
+        else
+            util::notify("%s: %s", ui::hotkeyLabel(h), ui::keyName(vk).c_str());
+        ui::refresh();
+    });
+}
+
+std::string hotkeyValue(ui::Hotkey h) {
+    if (g_waiting == int(h) && ui::capturingKey()) return std::string("Press a key...");
+    const std::string name = ui::keyName(ui::hotkey(h));
+    if (name.empty()) return std::string("-");  // no key (no automatic one, none picked)
+    return ui::settings.keys[int(h)] ? name : name + " (auto)";
+}
+
 void load() {
     util::Ini ini;
     ini.load(path());

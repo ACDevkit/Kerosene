@@ -113,6 +113,7 @@ void uiMain() {
                 ui::settings.cleanMode = !ui::settings.cleanMode;
                 if (!ui::settings.cleanMode) util::notify("Clean recording mode off");
             }
+            bookmarks::tickHotkeys();
             models::validateSome(40);
             game::learnRotationUnits();
             game::trackAim(now);
