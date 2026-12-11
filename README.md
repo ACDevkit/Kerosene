@@ -202,6 +202,7 @@ it: run `install.bat` again after one. larp built from source (`target\release\l
   weather type of the game (set at once and kept), rain, wind and snow (EXP), Speedometer, Visuals and Game Minimap Blips
 - **World:** Clear Area, Reveal Map (0.10.1), freeze traffic, riots, teleport bookmarks, 1,414 named Locations, 1,424 scenario animations.
   Every teleport lands you on the ground (or the water), never under it
+- **Key Bindings:** any key runs a menu row with the menu closed (E for Speed Boost, a key for God Mode...), always, on foot or in a vehicle, kept from the game if you like (Menu Settings > Key Bindings).
 - **Languages:** English and Simplified Chinese (Menu Settings > Language), translated by [xuanwoa](https://github.com/xuanwoa)
 - **Addons:** other people's pages in the menu. Drop an addon's `.asi` next to `Kerosene.asi` and it shows under
   **Addons**, switched on and off in Addon Settings, with every call guarded (see [Addons](#addons))

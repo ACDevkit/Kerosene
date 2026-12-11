@@ -5,6 +5,23 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Key Bindings: any key, or a combination like Alt+E, runs a row of the menu with the menu closed.**
+
+Added
+- **Key Bindings (Menu Settings).** Any key runs a row of the menu with the menu closed. Add Binding, go to the row on
+  any page (the footer says "Enter: Bind This Row"), press Enter, then the key: from then on the key does what Enter
+  does there. An action runs (Speed Boost), a switch flips with a notification (God Mode: on), a list steps to its next
+  option. Letters and digits work too (E for Speed Boost), alone or with Ctrl, Alt and Shift (Alt+E: a combination
+  only runs with exactly those modifiers held, so E and Alt+E can be two bindings; a Modifier row changes them). Each
+  binding works Always, On Foot or In a Vehicle, and with Keep From Game (on by default) the game doesn't get the key
+  while the binding can run, through the keyboard filter that lets WASD through with the menu open (a layer without one
+  still gets the key). Keys the emulator, ViceHook, a Kerosene hotkey or another binding use are refused. Up to 30, kept
+  in `settings.ini` as `keybind.N`, named by page title and English label, so any page works, addons too, and a
+  language switch doesn't lose them. Numbers and links can't be bound; nothing runs while the menu is open. **Checked
+  in game** (2026-12-11, Vodka): E and Alt+E bound to Speed Boost, in a vehicle.
+
 ## 0.10.2-alpha (2026-12-10)
 
 **Vehicle Mods (live custom paint and nitrous), every controller working in the menu and the game with nothing to install, WASD driving with the menu open and under larp (the menu left larp's F5), darner loading Kerosene again, a one-question installer, and update.bat keeping every copy up to date.** Also new: MiniXS and bandaid.
