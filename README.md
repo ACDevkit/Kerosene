@@ -1,6 +1,8 @@
 # Kerosene v0.10.2-alpha
 
-<img width="2560" height="1369" alt="darner v2026 12 02 03-test_5KqHjylS3Q" src="https://github.com/user-attachments/assets/b0f86cd1-7500-45b1-8f2f-5f3111240581" />
+<img width="1875" height="460" alt="Kerosene gg-logo-transparent" src="https://github.com/user-attachments/assets/eb4a60bf-39e7-4843-a749-6da4acd803c0" />
+<img width="3096" height="2202" alt="image" src="https://github.com/user-attachments/assets/161b9acf-558c-43f5-8660-17a0b750fb2b" />
+
 
 ![Watch the Kerosene 0.9.0 showcase](https://www.youtube.com/watch?v=_8GTZNQ_laI)
 
