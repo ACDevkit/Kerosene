@@ -123,7 +123,7 @@ int buildMenu() {
     int keysM = ui::create("Hotkeys", "hotkeys");
     std::vector<std::string> accents = ui::themeNames();
     ui::Settings& s = ui::settings;
-    g_languageChoice = s.language == "zh-CN" ? 1 : 0;
+    g_languageChoice = i18n::languageIndex(s.language);
     auto persist = [] { save(); };
 
     ui::get(id)
@@ -142,9 +142,9 @@ int buildMenu() {
         .toggle("Footer Key Hints", &s.showHints, "Show the controls under the menu.", persist)
         .toggle("Pricedown Headings", &s.pricedown, "Page titles in the GTA Pricedown font. Off: the overlay's Segoe UI.", persist)
         .list("Language", &g_languageChoice, i18n::languages(), "Saved to settings.ini; reload the plugin for the new language to take effect.", [] {
-            ui::settings.language = g_languageChoice == 1 ? "zh-CN" : "en-US";
+            ui::settings.language = i18n::languageCode(g_languageChoice);
             save();
-            util::notify("Language saved: %s. Reload Kerosene to apply it.", ui::settings.language.c_str());
+            util::notify("Language saved: %s. Reload Kerosene to apply it.", i18n::languages()[size_t(g_languageChoice)].c_str());
         })
         .real("Text Vertical Nudge", &s.textNudge, -0.30f, 0.30f, 0.02f, "%+.2f", "Raise or lower text inside its rows if it sits off-centre on your setup.", persist)
         .toggle("Experimental Options", &s.experimental,

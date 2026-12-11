@@ -125,6 +125,10 @@ bool load();
 bool setLanguage(const std::string& language);
 const std::string& language();
 std::vector<std::string> languages();
+const char* languageCode(int index);      // "en-US", "zh-CN", "fa-IR"
+int languageIndex(const std::string& code);
+bool isRtl();                             // the selected language reads right to left (Persian)
+std::string forDisplay(const std::string& s);  // marks a right-to-left string's base direction for the overlay font
 std::string tr(std::string_view source);
 std::string name(const char* domain, std::string_view id, std::string_view fallback);
 std::string nameHash(const char* domain, uint32_t id, std::string_view fallback);

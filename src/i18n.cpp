@@ -22,6 +22,45 @@ namespace {
 std::string g_language = "en-US";
 std::map<std::string, std::string> g_active;  // the selected language's entries; empty for English
 
+// The languages Kerosene ships with: code, the name shown in Menu Settings > Language (in that language), and whether
+// its script reads right to left. A right-to-left language also gets the menu mirrored (ui.cpp).
+struct Language { const char* code; const char* name; bool rtl; };
+const Language kLanguages[] = {
+    {"en-US", "English (US)", false},
+    {"zh-CN", "简体中文", false},
+    {"fa-IR", "فارسی", true},
+};
+constexpr int kLanguageCount = int(sizeof(kLanguages) / sizeof(kLanguages[0]));
+
+// A right-to-left string (Persian, Arabic, Hebrew) needs its base direction set; the overlay draws with DirectWrite's
+// default (left to right), so a trailing full stop would land on the wrong side. Wrapping the text in RIGHT-TO-LEFT
+// MARKs puts everything between them in one right-to-left run: the punctuation goes to the left end, and Latin names
+// and numbers inside the sentence keep their own order. Strings with no right-to-left letter are left alone (a
+// "%d / %d" counter would be reordered otherwise).
+bool hasRtlScript(std::string_view s) {
+    for (size_t i = 0; i < s.size();) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        uint32_t cp = c;
+        size_t n = 1;
+        if ((c & 0xE0) == 0xC0 && i + 1 < s.size()) {
+            cp = (c & 0x1F) << 6 | (static_cast<unsigned char>(s[i + 1]) & 0x3F);
+            n = 2;
+        } else if ((c & 0xF0) == 0xE0 && i + 2 < s.size()) {
+            cp = (c & 0x0F) << 12 | (static_cast<unsigned char>(s[i + 1]) & 0x3F) << 6 |
+                 (static_cast<unsigned char>(s[i + 2]) & 0x3F);
+            n = 3;
+        } else if ((c & 0xF8) == 0xF0 && i + 3 < s.size()) {
+            cp = (c & 0x07) << 18 | (static_cast<unsigned char>(s[i + 1]) & 0x3F) << 12 |
+                 (static_cast<unsigned char>(s[i + 2]) & 0x3F) << 6 | (static_cast<unsigned char>(s[i + 3]) & 0x3F);
+            n = 4;
+        }
+        if ((cp >= 0x0590 && cp <= 0x08FF) || (cp >= 0xFB1D && cp <= 0xFDFF) || (cp >= 0xFE70 && cp <= 0xFEFF))
+            return true;
+        i += n;
+    }
+    return false;
+}
+
 uint64_t fnv1a(std::string_view s) {
     uint64_t h = 14695981039346656037ull;
     for (unsigned char c : s) {
@@ -103,8 +142,19 @@ bool hasPercentN(const std::string& s) {
 }
 }  // namespace
 
+// Text as it must be drawn: wrapped in RIGHT-TO-LEFT MARKs when the selected language reads right to left and the
+// string has right-to-left letters (see hasRtlScript). Drawing and measuring stay separate, so widths don't change.
+std::string forDisplay(const std::string& s) {
+    if (!isRtl() || s.empty() || !hasRtlScript(s)) return s;
+    static const char kRlm[] = "\xE2\x80\x8F";
+    if (s.compare(0, 3, kRlm) == 0) return s;
+    return std::string(kRlm) + s + kRlm;
+}
+
 bool setLanguage(const std::string& requested) {
-    const std::string selected = requested == "zh-CN" ? "zh-CN" : "en-US";
+    std::string selected = "en-US";
+    for (int i = 0; i < kLanguageCount; ++i)
+        if (requested == kLanguages[i].code) selected = kLanguages[i].code;
     g_active.clear();
     if (selected != "en-US") {
         const std::map<std::string, std::string> english = readLocale("en-US.ini");
@@ -136,7 +186,28 @@ bool load() {
 
 const std::string& language() { return g_language; }
 
-std::vector<std::string> languages() { return {"English (US)", "简体中文"}; }
+std::vector<std::string> languages() {
+    std::vector<std::string> out;
+    for (int i = 0; i < kLanguageCount; ++i) out.emplace_back(kLanguages[i].name);
+    return out;
+}
+
+const char* languageCode(int index) {
+    if (index < 0 || index >= kLanguageCount) index = 0;
+    return kLanguages[index].code;
+}
+
+int languageIndex(const std::string& code) {
+    for (int i = 0; i < kLanguageCount; ++i)
+        if (code == kLanguages[i].code) return i;
+    return 0;
+}
+
+bool isRtl() {
+    for (int i = 0; i < kLanguageCount; ++i)
+        if (g_language == kLanguages[i].code) return kLanguages[i].rtl;
+    return false;
+}
 
 std::string tr(std::string_view source) {
     if (source.empty()) return {};
