@@ -465,6 +465,19 @@ namespace {
 bool g_down[256];
 int g_presses[256];       // presses since last frame (a tap shorter than a frame still counts)
 bool g_pressedNow[256];   // this frame's view
+int g_pressMods[256];     // the modifiers held when each key was last pressed (kModCtrl | kModAlt | kModShift)
+int g_capturedMods = 0;   // the modifiers held with the key a capture got
+int modsFrom(BOOL alt) {
+    int m = 0;
+    if (g_down[VK_CONTROL] || g_down[VK_LCONTROL] || g_down[VK_RCONTROL]) m |= kModCtrl;
+    if (alt || g_down[VK_MENU] || g_down[VK_LMENU] || g_down[VK_RMENU]) m |= kModAlt;
+    if (g_down[VK_SHIFT] || g_down[VK_LSHIFT] || g_down[VK_RSHIFT]) m |= kModShift;
+    return m;
+}
+bool isModifier(int vk) {
+    return vk == VK_CONTROL || vk == VK_LCONTROL || vk == VK_RCONTROL || vk == VK_MENU || vk == VK_LMENU ||
+           vk == VK_RMENU || vk == VK_SHIFT || vk == VK_LSHIFT || vk == VK_RSHIFT;
+}
 bool g_usingPad = false;
 DWORD g_pollPressAt[256] = {};      // when the direct pad poll counted a press (GetTickCount)
 DWORD g_handlerPressAt[256] = {};   // when ViceHook's keyboard handler counted one
@@ -730,12 +743,14 @@ bool pickingRow() { return bool(g_pick); }
 void cancelPick() { g_pick = nullptr; }
 
 // Keyboard handler (script thread). While a key is being captured, key presses go to the capture, not the menu.
-void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL wasDown, BOOL isUp) {
+void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL alt, BOOL wasDown, BOOL isUp) {
     if (key >= 256) return;
     if (g_capturing && !isUp) {
+        if (isModifier(int(key))) { g_down[key] = true; return; }  // held for a binding's combination (Alt+E)
         if (wasDown || isPadKey(int(key))) return;  // auto-repeat (the Enter that started it), pad buttons
         if (key == VK_ESCAPE) g_captured = 0;
-        else if (!(g_captureAny ? bindKeyName(int(key)) : keyName(int(key))).empty()) g_captured = int(key), g_swallowUp = int(key);
+        else if (!(g_captureAny ? bindKeyName(int(key)) : keyName(int(key))).empty())
+            g_captured = int(key), g_swallowUp = int(key), g_capturedMods = g_captureAny ? modsFrom(alt) : 0;
         return;  // a key that can't be a hotkey: keep waiting, and don't let it move the menu
     }
     if (isUp && int(key) == g_swallowUp) {
@@ -751,6 +766,7 @@ void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL wasDown, BOOL isUp) {
             g_handlerPressAt[key] = t;
         }
         ++g_presses[key];
+        g_pressMods[key] = modsFrom(alt);
         g_usingPad = isPadKey(int(key));
     }
 }
@@ -770,6 +786,16 @@ static void captureTick(double now) {
 
 bool keyDown(int vk) { return vk > 0 && vk < 256 && g_down[vk]; }
 bool keyPressed(int vk) { return vk > 0 && vk < 256 && g_pressedNow[vk]; }
+int keyMods(int vk) { return vk > 0 && vk < 256 ? g_pressMods[vk] : 0; }
+int modsNow() { return modsFrom(FALSE); }
+int capturedMods() { return g_capturedMods; }
+std::string modsName(int mods) {
+    std::string s;
+    if (mods & kModCtrl) s += "Ctrl+";
+    if (mods & kModAlt) s += "Alt+";
+    if (mods & kModShift) s += "Shift+";
+    return s;
+}
 
 // The pad, read directly every frame as well (0.9.2). ViceHook only passes pad buttons to the keyboard handler while
 // the window it picked as the game's has focus; under some larp builds in full screen that check fails (reported:

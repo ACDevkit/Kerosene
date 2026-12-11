@@ -241,6 +241,12 @@ bool textInputActive();
 void onKeyboard(DWORD key, WORD repeats, BYTE scan, BOOL ext, BOOL alt, BOOL wasDown, BOOL isUp);
 bool keyDown(int vk);
 bool keyPressed(int vk);  // went down this frame
+// Modifiers (Key Bindings' combinations): held when a key was last pressed, held now, held with the key a capture got.
+constexpr int kModCtrl = 1, kModAlt = 2, kModShift = 4;
+int keyMods(int vk);
+int modsNow();
+int capturedMods();
+std::string modsName(int mods);  // "Ctrl+Alt+"; "" for none
 
 void tick(double now, float dt);  // input, navigation, menu drawing
 bool hidden();                    // clean recording mode: draw nothing
