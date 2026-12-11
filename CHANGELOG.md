@@ -5,6 +5,17 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Vehicle Jump: the vehicle you drive hops, on a key you bind.**
+
+Added
+- **Vehicle Jump (Vehicle Options).** The vehicle you drive hops to the height set in Vehicle Jump Height (1-10 m, 3 m
+  by default). It's an upward kick relative to the vehicle's mass, so the height is the same on a bike and a truck;
+  only from the ground, not on boats or aircraft, once a second at most. It's a row to bind to a key in Menu Settings >
+  Key Bindings (#109: Add Binding, then Vehicle Jump; In a Vehicle), not a hotkey of its own, so it takes none of the
+  keys the emulators leave free (Spooner, #106, uses those). Replaces #72, which had its own hotkey.
+
 ## 0.10.2-alpha (2026-12-10)
 
 **Vehicle Mods (live custom paint and nitrous), every controller working in the menu and the game with nothing to install, WASD driving with the menu open and under larp (the menu left larp's F5), darner loading Kerosene again, a one-question installer, and update.bat keeping every copy up to date.** Also new: MiniXS and bandaid.

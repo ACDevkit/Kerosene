@@ -185,7 +185,7 @@ it: run `install.bat` again after one. larp built from source (`target\release\l
   Options > Remove Tracker takes it off any car you're in. They start without the Key Cloner too (No Key Needed), and
   Vehicle Options has Unlock (No Key), Refuel and Infinite Fuel (0.10.1). **Vehicle Mods** (0.10.2): custom paint in
   any colour, live as you pick it (matched to the nearest of the game's ~4,000 own paints, primary and secondary, 13
-  presets, Restore Original Paint), nitrous fitted or taken off, and Unlimited Nitrous
+  presets, Restore Original Paint), nitrous fitted or taken off, and Unlimited Nitrous; Vehicle Jump (a hop, 1-10 m, on a key you bind)
 - **Player and weapons:** god mode, No Ragdoll (explosions included), Run Speed up to 5x, Unlimited Focus and Refill Focus (0.10.1), invisibility, the wanted level up to 6 stars with a lock, Jason's and Lucia's **Criminal Profile** and their **Relationship** (set and lock them, 0.10.1), Noclip, First Person (even in vehicles), cash and bank (with Lock Cash and Lock BuckMe), every weapon by name, infinite ammo, explosive / incendiary rounds, one-hit kills, **Loadouts**
 - **Bodyguards:** armed guards that follow you, ride with you and stay and fight, and never turn on you (police outfits can't be guards in this game)
 - **Wardrobe:** the game's whole 6,311-piece clothing catalog by name, for anyone: Jason and Lucia from their wardrobe,

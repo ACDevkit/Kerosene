@@ -55,6 +55,25 @@ const char* const kPowerNames[] = {"x1 (stock)", "x1.5", "x2", "x3", "x5", "x10"
 
 bool shown(const models::Model& m) { return m.state >= 0 || g_showRejected; }
 
+// Vehicle Jump (Unreleased, Vehicle Options: a row to run, or to bind to a key in Menu Settings > Key Bindings). The
+// vehicle you drive hops: while it's on the ground, it gets an upward kick of sqrt(2 g h) m/s, h the height set, as an impulse relative to its mass
+// (APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS: one of 3 on a standing Gauntlet gave it 2.0 m/s up at once, 2026-12-10), so
+// the same height on a bike and a truck. In world up, so a car on a slope still goes up. Not in the air, not on a boat
+// or an aircraft, and once a second at most.
+float g_vjumpHeight = 3.0f;
+double g_vjumpNext = 0;
+constexpr double kVJumpCooldown = 1.0;
+void vehicleJump(const Vehicle& v, double now) {
+    if (now < g_vjumpNext || ENTITY::IS_ENTITY_IN_AIR(v)) return;
+    const uint64_t key = game::modelOf(v);
+    const models::Model* m = models::find(models::VEHICLES, key);
+    const std::string c = m ? m->category : std::string();
+    if (game::modelIsBoat(key) || c == "Boats" || c == "Helicopters" || c == "Planes" || c == "Trailers & Trains") return;
+    const float up = std::sqrt(2.f * 9.81f * std::max(1.f, std::min(10.f, g_vjumpHeight)));
+    ENTITY::APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS(v, 1, game::vec(0.f, 0.f, up), FALSE, FALSE, TRUE, FALSE);
+    g_vjumpNext = now + kVJumpCooldown;
+}
+
 std::string modelDesc(const models::Model& m) {
     const char* st = m.state > 0 ? "accepted by the game" : m.state < 0 ? "REJECTED by this game build" : "not checked yet";
     const std::string category = i18n::name("category", m.category, m.category);
@@ -777,6 +796,13 @@ int buildOptions() {
             Vehicle v = game::vehicle();
             if (g_power == 0 && v.valid()) VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE(v, 1.0f);
         })
+        .action("Vehicle Jump", "The vehicle you drive hops, while it's on the ground. Bind it to a key in Menu Settings > "
+                "Key Bindings (Add Binding, then this row). Not on boats or aircraft; once a second at most.", [] {
+            Vehicle v = needVehicle();
+            if (v.valid()) vehicleJump(v, util::now());
+        })
+        .exp()
+        .real("Vehicle Jump Height", &g_vjumpHeight, 1.0f, 10.0f, 0.5f, "%.1f m", "How high Vehicle Jump lifts the vehicle, in metres.")
         .integer("Top Speed Boost", &g_topSpeed, 0, 100, 5, "+%d%%",
                  "Raises the top speed by this percentage, in every vehicle you get into (checked in game with the "
                  "Speedometer's peak speed).", [] {
