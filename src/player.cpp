@@ -533,6 +533,7 @@ int buildMenu() {
     const int wantedM = ui::create("Wanted Level", "wanted");
     const int criminalM = criminal::buildMenu();
     const int relationM = relation::buildMenu();
+    const int fitnessM = fitness::buildMenu();
     ui::get(id)
         .toggle("God Mode", &S.god, "Invincible and immune to damage. Re-applied every half second, because the game's scripts reset it.",
                 changed(&State::god))
@@ -555,7 +556,9 @@ int buildMenu() {
                 s_text = v >= 0.f && v <= 100.f ? util::fmt("%.0f", v) : std::string();
             }
             return s_text;
-        });
+        })
+        .link("Fitness", fitnessM, "Jason's and Lucia's muscle and weight, the game's own fitness levels: see them, set them "
+              "or pick a body type, or lock them.");
     noclip::toggleRow(ui::get(id));
     ui::get(id)
         .toggle("Unlimited Stamina", &S.stamina, "Sprint forever.")

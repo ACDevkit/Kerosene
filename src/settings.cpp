@@ -321,6 +321,8 @@ int buildMenu() {
         .info("Reveal Map", "The game's one fog map, found in the running game: Kyuhl (github.com/Kyuhl), pull request #48.")
         .info("Add Cash from $0", "Paying the character you control through the game's own transaction: the method from worldsmith by "
               "worldsmithh and the worldsmith contributors (GPL-3.0-or-later), the 1.0.2.1 addresses found by woxa99. Kerosene's code is its own.")
+        .info("Fitness", "Which of the game's stats are muscle and weight, and its body type table: the method from worldsmith by "
+              "worldsmithh and the worldsmith contributors (GPL-3.0-or-later). Kerosene's code is its own.")
         .info("Body Shape", "Body sliders, size, face, fit and bounce: the Modmee Character Editor by Modmee (github.com/Modmee), built on the research of KLVS and Z-ROX; body control names from SixNG by holdmysocks.")
         .info("Offline Only", "Story mode only. Kerosene never touches online play.");
     return id;

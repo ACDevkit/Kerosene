@@ -306,7 +306,8 @@ How the code is organised, the data files and the research notes are in [docs/DE
   Fuel (0.10.1).
 - worldsmith by worldsmithh and the worldsmith contributors (GPL-3.0-or-later, used as research, no code taken): how to pay
   a character's own inventory through the game's transaction, behind Add Cash from $0 and for the character you control
-  (0.10.1; the 1.0.2.1 addresses found by woxa99).
+  (0.10.1; the 1.0.2.1 addresses found by woxa99). Also which of the game's stats hold muscle and weight, and its body
+  type table, behind Fitness.
 - [ChuangHoward902/first-person-native](https://github.com/ChuangHoward902/first-person-native) (MIT): the camera fields
   and call behind First Person.
 - [openrage](https://github.com/ragetools/openrage) (MIT): the blip natives and names behind Game Minimap Blips.
