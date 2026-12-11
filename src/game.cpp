@@ -853,6 +853,7 @@ Vector3 norm(Vector3 v) {
 }  // namespace
 
 bool rotIsDegrees() { return g_units != 2; }
+bool rotUnitsKnown() { return g_units != 0; }
 
 void learnRotationUnits() {
     if (g_units != 0 || !CAM::IS_GAMEPLAY_CAM_RENDERING()) return;

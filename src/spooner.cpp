@@ -7,7 +7,7 @@
 // Spooner Mode can be changed (Spooner > Controls). Pages: spawn objects (objects.txt), vehicles and peds (Kerosene's
 // own lists), edit the selected one exactly, attach it to a vehicle, and the list of everything the Spooner touched.
 //
-// Rotations: the camera's units are game::rotIsDegrees(); entity rotations are learnt from the first entity read
+// Rotations: the camera's units are settled when Spooner Mode starts (g_camDeg); entity rotations are learnt from the first entity read
 // (radians on build 1.0.2.1). The pages show degrees.
 //
 // The mouse (tested in game on larp, 2026-12-11): the left and right buttons are polled each frame with win32u's
@@ -534,8 +534,12 @@ bool g_on = false, g_want = false;
 HWND g_hwnd = nullptr;
 const wchar_t* kStateFile = L"state.ini";
 
-float camRad(float v) { return game::rotIsDegrees() ? v * 0.0174532925f : v; }
-float camGame(float rad) { return game::rotIsDegrees() ? rad * 57.2957795f : rad; }
+// The camera's units, settled when Spooner Mode starts: Kerosene's if it has learnt them, else from the gameplay camera's
+// angles (radians never pass +-3.2). Guessing degrees in a radians game leaves the view right but flying flat and
+// off the mouse, as the movement uses the angles 57 times too small.
+bool g_camDeg = false;
+float camRad(float v) { return g_camDeg ? v * 0.0174532925f : v; }
+float camGame(float rad) { return g_camDeg ? rad * 57.2957795f : rad; }
 Vector3 camDir() {
     return vec(-std::sin(g_cam.yaw) * std::cos(g_cam.pitch), std::cos(g_cam.yaw) * std::cos(g_cam.pitch), std::sin(g_cam.pitch));
 }
@@ -637,6 +641,7 @@ bool enter() {
     const Ped p = game::me();
     if (!exists(p)) { util::notify("Spooner: no player yet"); return false; }
     const Vector3 gp = CAM::GET_GAMEPLAY_CAM_COORD(), gr = CAM::GET_GAMEPLAY_CAM_ROT(2);
+    g_camDeg = game::rotUnitsKnown() ? game::rotIsDegrees() : (std::fabs(gr.x) > 3.2f || std::fabs(gr.z) > 6.4f);
     g_cam.pos = gp;
     g_cam.yaw = camRad(gr.z);
     g_cam.pitch = camRad(gr.x);
