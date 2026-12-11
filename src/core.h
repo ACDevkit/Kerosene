@@ -125,6 +125,8 @@ bool load();
 bool setLanguage(const std::string& language);
 const std::string& language();
 std::vector<std::string> languages();
+const char* languageCode(int index);   // settings.ini code for a Language list index
+int languageIndex(const std::string& code);
 std::string tr(std::string_view source);
 std::string name(const char* domain, std::string_view id, std::string_view fallback);
 std::string nameHash(const char* domain, uint32_t id, std::string_view fallback);
