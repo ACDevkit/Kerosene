@@ -444,7 +444,17 @@ void open() {
     reloadThemes();  // pick up theme files added while the menu was closed
     g_snap = true;
 }
-void close() { g_open = false; g_blockLinger = true; }
+namespace {
+std::function<void(int, int)> g_pick;  // pickRow: the next Enter on a row (not a link) picks it
+}  // namespace
+void close() {
+    g_open = false;
+    g_blockLinger = true;
+    if (g_pick) {
+        g_pick = nullptr;
+        util::notify("Key binding cancelled");
+    }
+}
 bool isOpen() { return g_open; }
 bool hidden() { return settings.cleanMode && !g_open; }
 
@@ -511,6 +521,7 @@ const int kSpare[] = {VK_F5, VK_F4, VK_F12, VK_F11, VK_F8, VK_F3, VK_F6, VK_F9, 
 
 std::function<void(int)> g_captureDone;
 bool g_capturing = false;
+bool g_captureAny = false;  // captureAnyKey: letters, digits and the rest of bindKeyName's keys count too
 int g_captured = -1;        // set by the keyboard handler, handed to g_captureDone on the UI fiber
 double g_captureSince = 0;
 int g_swallowUp = 0;        // the captured key: its release is not a press for the menu
@@ -674,12 +685,49 @@ int hotkey(Hotkey h) {
 const char* hotkeyLabel(Hotkey h) { return kHotkeyLabels[int(h)]; }
 const char* hotkeyIniKey(Hotkey h) { return kHotkeyIni[int(h)]; }
 void captureKey(std::function<void(int)> done) {
+    g_captureAny = false;
     g_captureDone = std::move(done);
     g_captured = -1;
     g_captureSince = util::now();
     g_capturing = true;
 }
 bool capturingKey() { return g_capturing; }
+void captureAnyKey(std::function<void(int)> done) {
+    captureKey(std::move(done));
+    g_captureAny = true;
+}
+
+// Keys a key binding can use: every hotkey key, plus letters, digits, Space, Tab and the numpad keys the menu doesn't
+// use. Not the menu's own (arrows, Enter, Backspace, numpad 0 2 4 5 6 8), Esc, or ViceHook's (` console, Insert reload).
+std::string bindKeyName(int vk) {
+    std::string n = keyName(vk);
+    if (!n.empty()) return n;
+    if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9')) return std::string(1, char(vk));
+    switch (vk) {
+    case VK_SPACE: return "Space";
+    case VK_TAB: return "Tab";
+    case VK_NUMPAD1: return "Num 1";
+    case VK_NUMPAD3: return "Num 3";
+    case VK_NUMPAD7: return "Num 7";
+    case VK_NUMPAD9: return "Num 9";
+    case VK_DECIMAL: return "Num .";
+    }
+    return "";
+}
+int bindKeyFromName(const std::string& name) {
+    const std::string n = util::lower(util::trim(name));
+    if (n.empty()) return 0;
+    if (int vk = keyFromName(n)) return vk;
+    for (int vk = 1; vk < 256; ++vk) {
+        const std::string k = bindKeyName(vk);
+        if (!k.empty() && util::lower(k) == n) return vk;
+    }
+    return 0;
+}
+
+void pickRow(std::function<void(int, int)> done) { g_pick = std::move(done); }
+bool pickingRow() { return bool(g_pick); }
+void cancelPick() { g_pick = nullptr; }
 
 // Keyboard handler (script thread). While a key is being captured, key presses go to the capture, not the menu.
 void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL wasDown, BOOL isUp) {
@@ -687,7 +735,7 @@ void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL wasDown, BOOL isUp) {
     if (g_capturing && !isUp) {
         if (wasDown || isPadKey(int(key))) return;  // auto-repeat (the Enter that started it), pad buttons
         if (key == VK_ESCAPE) g_captured = 0;
-        else if (!keyName(int(key)).empty()) g_captured = int(key), g_swallowUp = int(key);
+        else if (!(g_captureAny ? bindKeyName(int(key)) : keyName(int(key))).empty()) g_captured = int(key), g_swallowUp = int(key);
         return;  // a key that can't be a hotkey: keep waiting, and don't let it move the menu
     }
     if (isUp && int(key) == g_swallowUp) {
@@ -1313,11 +1361,56 @@ void navigate() {
             if (!it.onRight && g_btn[B_RIGHT].fired) { f.sel = std::min(n - 1, f.sel + page); g_snap = true; }
             clampScroll(f, n);
         }
+        if (g_btn[B_SELECT].pressed && g_pick && items[size_t(f.sel)].type != Type::Link) {
+            auto done = std::move(g_pick);  // Key Bindings: this row is the one to bind, not to run
+            g_pick = nullptr;
+            done(f.menu, f.sel);
+            return;
+        }
         if (g_btn[B_SELECT].pressed) { activate(items[size_t(f.sel)]); return; }  // may push / pop
     }
     if (g_btn[B_BACK].pressed) pop();
 }
 
+}  // namespace
+
+// Key Bindings: a row run from outside the menu, the way the menu would run it. An action runs, a switch flips, a list
+// steps to its next option (or runs what Enter does on it). Numbers, links and info rows can't be run this way.
+bool runnable(const Item& it) {
+    return it.type == Type::Action || it.type == Type::Toggle || it.type == Type::List;
+}
+bool runRow(int menu, int index) {
+    if (menu < 0 || menu >= menuCount()) return false;
+    std::vector<Item>& items = get(menu).items;
+    if (index < 0 || index >= int(items.size())) return false;
+    Item& it = items[size_t(index)];
+    if (!runnable(it)) return false;
+    const std::string label = it.label;
+    switch (it.type) {
+    case Type::Action: activate(it); break;
+    case Type::Toggle: {
+        bool* v = it.b;
+        if (!gateExperimental(it)) break;
+        adjust(it, +1);  // may rebuild the page: `it` is gone after this
+        util::notify("%s: %s", label.c_str(), i18n::tr(*v ? "on" : "off").c_str());
+        break;
+    }
+    case Type::List:
+        if (it.enter) { activate(it); break; }
+        {
+            int* v = it.i;
+            const std::vector<std::string> opts = it.opts;
+            if (!gateExperimental(it)) break;
+            adjust(it, +1);
+            if (*v >= 0 && *v < int(opts.size())) util::notify("%s: %s", label.c_str(), i18n::tr(opts[size_t(*v)]).c_str());
+        }
+        break;
+    default: break;
+    }
+    return true;
+}
+
+namespace {
 // ---------------------------------------------------------------------------------------------
 //  Rendering
 // ---------------------------------------------------------------------------------------------
@@ -1654,7 +1747,7 @@ void drawMenu() {
             footerCell(i18n::tr("Up/Down: Navigate").c_str(), x, w * 0.5f, r1, true);
             footerCell((alternate ? i18n::tr("Right") + ": " + i18n::tr(cur->rightHint) : i18n::tr(page ? "Left/Right: Page" : "Left/Right: Adjust")).c_str(),
                        x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
-            footerCell(i18n::tr("Enter: Select").c_str(), x, w / 3.f, r2, true);
+            footerCell(i18n::tr(g_pick ? "Enter: Bind This Row" : "Enter: Select").c_str(), x, w / 3.f, r2, true);
             footerCell(i18n::tr("Backspace: Back").c_str(), x + w / 3.f, w / 3.f, r2, true);
             footerCell((keyName(hotkey(Hotkey::Menu)) + ": " + i18n::tr("Close")).c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
         } else {
@@ -1672,7 +1765,7 @@ void drawMenu() {
             const char* sel = fam == 1 ? "\xE2\x9C\x95" : fam == 2 ? "B" : "A";   // cross (U+2715)
             const char* back = fam == 1 ? "\xE2\x97\x8B" : fam == 2 ? "A" : "B";  // circle (U+25CB)
             const char* shoulder = fam == 1 ? "R1" : fam == 2 ? "R" : "RB";
-            footerCell(relabel(i18n::tr("A: Select"), "A", sel).c_str(), x, w / 3.f, r2, true);
+            footerCell(relabel(i18n::tr(g_pick ? "A: Bind This Row" : "A: Select"), "A", sel).c_str(), x, w / 3.f, r2, true);
             footerCell(relabel(i18n::tr("B: Back"), "B", back).c_str(), x + w / 3.f, w / 3.f, r2, true);
             footerCell(relabel(i18n::tr("RB+Left: Close"), "RB", shoulder).c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
         }

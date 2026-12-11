@@ -370,6 +370,12 @@ namespace bodyguards {
 inline bool isBodyguard(const Entity& e) { return isBodyguard(toHandle(e)); }
 }  // namespace bodyguards
 namespace settingsm { int buildMenu(); void load(); void save(); }
+// Key Bindings (keybinds.cpp, Unreleased): any key runs a menu row with the menu closed. UI fiber.
+namespace keybinds {
+void load();
+int buildMenu();          // Menu Settings > Key Bindings
+void tick(double now);    // after ui::tick: this frame's keys
+}  // namespace keybinds
 namespace selftest  { void tick(double now); }
 namespace lab       { void tick(double now); }
 namespace anims     { int buildMenu(); }  // scenario animations (animations.cpp)

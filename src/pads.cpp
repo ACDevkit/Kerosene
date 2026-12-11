@@ -1662,6 +1662,13 @@ void block(uint32_t what) {
     if (what & VH_BLOCK_PAD_NAV) keepFromGame();
 }
 
+bool blockKey(int vk) {
+    if (vk <= 0 || vk >= 256 || !keyFilterOn()) return false;
+    g_keyReq[vk >> 3] |= BYTE(1 << (vk & 7));
+    g_keyReqAny = true;
+    return true;
+}
+
 void shutdown() {
     g_stop.store(true);  // the reader ends at its next wake-up (it holds its own reference to Kerosene.asi)
     for (StubData* d : g_stubs) d->until = 0, d->injUntil = 0;  // the game's own buttons and triggers again at once; the
@@ -1687,6 +1694,7 @@ void block(uint32_t what) {  // the simulator: ViceHook's flags (no keyboard fil
     if (what & kBlockMenuKeys) vh |= VH_BLOCK_KEYBOARD;
     if (vh) blockGameInput(vh);
 }
+bool blockKey(int) { return false; }
 void shutdown() {}
 }  // namespace pads
 

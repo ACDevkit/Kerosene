@@ -121,6 +121,7 @@ int buildMenu() {
     int diag = ui::create("Diagnostics", "diagnostics");
     int about = ui::create("About", "about");
     int keysM = ui::create("Hotkeys", "hotkeys");
+    int bindM = keybinds::buildMenu();
     std::vector<std::string> accents = ui::themeNames();
     ui::Settings& s = ui::settings;
     g_languageChoice = s.language == "zh-CN" ? 1 : 0;
@@ -152,6 +153,8 @@ int buildMenu() {
         .toggle("Clean Recording Mode", &s.cleanMode,
                 "For OBS: while the menu is closed, Kerosene draws nothing (no marker, freecam bar or notifications). Hotkey: see Hotkeys.")
         .link("Hotkeys", keysM, "The keys that open the menu, toggle clean recording, Ghost Observer, Noclip and First Person. Press one, then the new key.")
+        .link("Key Bindings", bindM, "Any key runs a menu row with the menu closed: an action, a switch or a list (E for Speed Boost, "
+              "a key for God Mode...). Add Binding, go to the row, press Enter, then the key.")
         .link("Diagnostics", diag, "What this game build supports, checked live.")
         .action("Reload Data Files", "Re-read vehicles.txt, peds.txt, bookmarks.txt and locations.txt from the Kerosene folder.", [] {
             models::load();

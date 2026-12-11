@@ -72,6 +72,7 @@ void uiMain() {
     instance::waitForTurn();  // another copy of Kerosene may already run this game: then nothing below runs
     srand(GetTickCount());
     settingsm::load();
+    keybinds::load();
     speedometer::load();
     visuals::load();
     models::load();
@@ -112,6 +113,7 @@ void uiMain() {
                 ui::settings.cleanMode = !ui::settings.cleanMode;
                 if (!ui::settings.cleanMode) util::notify("Clean recording mode off");
             }
+            keybinds::tick(now);
             models::validateSome(40);
             game::learnRotationUnits();
             game::trackAim(now);
