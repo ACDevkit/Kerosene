@@ -929,6 +929,13 @@ bool textInputActive() { return g_text.active; }
 // ---------------------------------------------------------------------------------------------
 namespace {
 float g_winW = 1920.f, g_winH = 1080.f, g_alpha = 1.f;
+// Right-to-left menus (Persian): while drawMenu builds the menu, x is mirrored inside the menu's own box, and text
+// alignment with it. Glyphs are never flipped: a right-aligned label at x becomes a left-aligned one at the mirrored
+// x, so the row's contents swap sides while every string still reads the right way round.
+bool g_mirror = false;
+float g_mirrorL = 0.f, g_mirrorR = 1.f;
+float MirrorX(float x, float w = 0.f) { return g_mirror ? (g_mirrorL + g_mirrorR - x - w) : x; }
+int MirrorAlign(int align) { return !g_mirror ? align : (align == 0 ? 2 : align == 2 ? 0 : align); }
 
 void updateWindowMetrics() {
     HWND fg = GetForegroundWindow();
@@ -956,6 +963,7 @@ float winAspect() { return g_winW / g_winH; }
 void rect(float x, float y, float w, float h, uint32_t c) {
     c = Faded(c);
     if ((c & 0xFFu) == 0) return;
+    x = MirrorX(x, w);
     float x0 = SnapX(x), y0 = SnapY(y), x1 = SnapX(x + w), y1 = SnapY(y + h);
     if (x1 <= x0) x1 = x0 + PX(1);
     if (y1 <= y0) y1 = y0 + PY(1);
@@ -965,7 +973,13 @@ void rect(float x, float y, float w, float h, uint32_t c) {
 void text(const std::string& s, float x, float cy, float size, uint32_t c, int align) {
     c = Faded(c);
     if ((c & 0xFFu) == 0 || s.empty()) return;
-    drawText(s.c_str(), x, cy - size * (th::CapCentre - settings.textNudge), size, c, align);
+    const std::string shown = i18n::forDisplay(s);  // base direction for Persian: see i18n::forDisplay
+    drawText(shown.c_str(), MirrorX(x), cy - size * (th::CapCentre - settings.textNudge), size, c, MirrorAlign(align));
+}
+
+// drawImage with the menu mirror applied (the picture itself is never flipped).
+void image(int texture, float x, float y, float w, float h, float opacity) {
+    drawImage(texture, MirrorX(x, w), y, w, h, opacity);
 }
 
 namespace {
@@ -1184,7 +1198,9 @@ float width(const std::string& s, float capH) {
 // Draws s with its capitals centred on cy; align 0 left, 1 centre, 2 right.
 void draw(const std::string& s, float x, float cy, float capH, Set set, float opacity, int align) {
     const float sy = capH / g_cap, sx = sy * (g_winH / g_winW);
-    float pen = x - (align == 1 ? width(s, capH) * 0.5f : align == 2 ? width(s, capH) : 0.f);
+    const float W = width(s, capH);
+    float pen = x - (align == 1 ? W * 0.5f : align == 2 ? W : 0.f);
+    pen = MirrorX(pen, W);  // right-to-left menus: the title block sits on the other side too
     const float top = SnapY(cy - (g_baseline - g_cap * 0.5f) * sy);
     for (size_t i = 0; i < s.size(); ++i) {
         const unsigned char c = (unsigned char)s[i];
@@ -1345,6 +1361,7 @@ void badge(const char* txt, float right, float cy, uint32_t col) {
 // Draws the right side of a row; returns where the label must end.
 float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
     const uint32_t acc = accent();
+    const bool rtl = i18n::isRtl();  // menu mirroring in drawMenu puts these blocks on the left; keep the arrows' meaning
     float end = right;
     if (it.badge == Badge::NA) {
         const std::string na = i18n::tr("N/A");
@@ -1368,26 +1385,27 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
     case Type::Float: {
         float bw = th::SliderBoxW, bx = right - bw, t = fraction(it);
         uint32_t chev = sel ? acc : th::TextMuted;
-        text("<", bx, cy, th::TextRow, t <= 0.0001f ? WithA(chev, 0x40) : chev, 0);
-        text(">", right, cy, th::TextRow, t >= 0.9999f ? WithA(chev, 0x40) : chev, 2);
+        text(rtl ? ">" : "<", bx, cy, th::TextRow, t <= 0.0001f ? WithA(chev, 0x40) : chev, 0);
+        text(rtl ? "<" : ">", right, cy, th::TextRow, t >= 0.9999f ? WithA(chev, 0x40) : chev, 2);
         text(valueText(it), bx + bw * 0.5f, cy, th::TextRow, sel ? th::TextSel : th::Text, 1);
         float barX = bx + PX(14), barW = bw - PX(28), barY = rowY + th::RowH - PY(5);
         rect(barX, barY, barW, PY(2), th::Track);
-        rect(barX, barY, std::max(PX(2), barW * t), PY(2), sel ? acc : WithA(acc, 0x70));
+        const float fw = std::max(PX(2), barW * t);
+        rect(rtl ? barX + barW - fw : barX, barY, fw, PY(2), sel ? acc : WithA(acc, 0x70));
         end = bx - PX(8);
         break;
     }
     case Type::List: {
         float bw = th::ListBoxW, bx = right - bw;
         uint32_t chev = sel ? acc : th::TextMuted;
-        text("<", bx, cy, th::TextRow, chev, 0);
-        text(">", right, cy, th::TextRow, chev, 2);
+        text(rtl ? ">" : "<", bx, cy, th::TextRow, chev, 0);
+        text(rtl ? "<" : ">", right, cy, th::TextRow, chev, 2);
         text(fit(valueText(it), bw - PX(30), th::TextRow), bx + bw * 0.5f, cy, th::TextRow, sel ? th::TextSel : th::Text, 1);
         end = bx - PX(8);
         break;
     }
     case Type::Link: {
-        text(">", right, cy, th::TextRow, sel ? acc : th::TextMuted, 2);
+        text(rtl ? "<" : ">", right, cy, th::TextRow, sel ? acc : th::TextMuted, 2);
         end = right - PX(18);
         std::string v = it.value ? it.value() : std::string();
         if (!v.empty()) {
@@ -1481,6 +1499,10 @@ void drawMenu() {
     g_alpha = ease;
     const float x = settings.x - (1.f - ease) * 0.015f, w = settings.width;
     float y = settings.y;
+    // Right-to-left language: mirror everything this menu draws inside [x, x + w] (see MirrorX).
+    g_mirror = i18n::isRtl();
+    g_mirrorL = x;
+    g_mirrorR = x + w;
     Frame& f = g_nav.back();
     Menu& m = get(f.menu);
     const int n = int(m.items.size());
@@ -1499,7 +1521,7 @@ void drawMenu() {
         }
     }
     vgrad(x, y, w, th::BannerH, builtinXmas ? xmas::BannerTop : th::BannerTop, builtinXmas ? xmas::BannerBottom : th::BannerBottom);
-    if (g_look.banner >= 0) drawImage(g_look.banner, x, y, w, th::BannerH, g_alpha * g_look.bannerAlpha);
+    if (g_look.banner >= 0) image(g_look.banner, x, y, w, th::BannerH, g_alpha * g_look.bannerAlpha);
     if (snowOn) xmas::snow(x, y, w, th::BannerH, 34, 0xC8);
     if (g_look.bannerLines)
         for (int i = 0; i < 3; ++i)
@@ -1510,7 +1532,7 @@ void drawMenu() {
     if (logo >= 0) {
         float lh = th::BannerH * 0.70f * g_look.logoScale, lw = lh * logoAspect * (g_winH / g_winW);
         if (lw > w * 0.80f) { lw = w * 0.80f; lh = lw / (logoAspect * (g_winH / g_winW)); }
-        drawImage(logo, SnapX(x + (w - lw) * 0.5f), SnapY(y + (th::BannerH - lh) * 0.45f), lw, lh, g_alpha);
+        image(logo, SnapX(x + (w - lw) * 0.5f), SnapY(y + (th::BannerH - lh) * 0.45f), lw, lh, g_alpha);
     } else {
         float cx = x + w * 0.5f, cy = y + th::BannerH * 0.46f;
         text("KEROSENE", cx + PX(3), cy + PY(3), 0.044f, WithA(acc2, 0xB0), 1);
@@ -1548,7 +1570,7 @@ void drawMenu() {
     int tt = g_look.pageTitles ? titleTex(m) : -1;
     if (tt >= 0) {
         float h = th::TitleH * 0.66f, tw = h * th::TitleAspect * (g_winH / g_winW);
-        drawImage(tt, SnapX(x + th::PadX), SnapY(tcy - h * 0.5f), tw, h, g_alpha);
+        image(tt, SnapX(x + th::PadX), SnapY(tcy - h * 0.5f), tw, h, g_alpha);
     } else {
         std::string title = g_nav.size() == 1 ? i18n::tr("MAIN MENU") : util::upper(i18n::tr(m.title));
         if (pd::ready() && !hasNonAscii(title)) {
@@ -1576,12 +1598,12 @@ void drawMenu() {
     const float listH = float(std::max(vis, 1)) * th::RowH;
     const bool scroll = n > th::MaxVisible;
     rect(x, y, w, listH, th::Panel);
-    if (g_look.background >= 0) drawImage(g_look.background, x, y, w, listH, g_alpha * g_look.backgroundAlpha);
+    if (g_look.background >= 0) image(g_look.background, x, y, w, listH, g_alpha * g_look.backgroundAlpha);
     if (n == 0) {
         text(i18n::tr(m.filter.empty() ? "(empty)" : "(no matches)"), x + w * 0.5f, y + th::RowH * 0.5f, th::TextRow, th::TextMuted, 1);
     } else {
         float hy = y + g_hl * th::RowH;
-        if (g_look.selection >= 0) drawImage(g_look.selection, x, hy, w, th::RowH, g_alpha * g_look.selectionAlpha);
+        if (g_look.selection >= 0) image(g_look.selection, x, hy, w, th::RowH, g_alpha * g_look.selectionAlpha);
         else hgrad(x, hy, w, th::RowH, WithA(selc, 0x58), WithA(selc, 0x1C));
         if (g_look.selBar) {
             rect(x, hy, PX(4), th::RowH, selc);
@@ -1633,7 +1655,7 @@ void drawMenu() {
     float lineH = th::TextDesc * 1.38f;
     float descH = PY(12) + lineH * float(std::max<size_t>(lines.size(), 1));
     rect(x, y, w, descH, th::DescBg);
-    if (g_look.description >= 0) drawImage(g_look.description, x, y, w, descH, g_alpha);
+    if (g_look.description >= 0) image(g_look.description, x, y, w, descH, g_alpha);
     hgrad(x, y, w, PY(1), WithA(acc, 0xA0), WithA(acc2, 0x40));
     rect(x, y + PY(6), PX(2), descH - PY(12), acc2);
     for (size_t i = 0; i < lines.size(); ++i)
@@ -1647,7 +1669,7 @@ void drawMenu() {
         bool page = !adj && !alternate && n > th::MaxVisible;
         float fh = th::FooterRowH;
         rect(x, y, w, fh * 2.f + PY(4), th::FooterBg);
-        if (g_look.footer >= 0) drawImage(g_look.footer, x, y, w, fh * 2.f + PY(4), g_alpha);
+        if (g_look.footer >= 0) image(g_look.footer, x, y, w, fh * 2.f + PY(4), g_alpha);
         hgrad(x, y + fh * 2.f + PY(2), w, PY(2), acc, acc2);
         float r1 = y + PY(2) + fh * 0.5f, r2 = r1 + fh;
         if (!g_usingPad) {
@@ -1703,6 +1725,7 @@ void drawMenu() {
         text(i18n::tr("Type, Enter to save, Esc to cancel"), bx + bw - PX(12), by + PY(74), th::TextFooter, th::TextMuted, 2);
     }
     g_alpha = 1.f;
+    g_mirror = false;
 }
 }  // namespace
 
