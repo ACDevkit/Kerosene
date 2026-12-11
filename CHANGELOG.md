@@ -18,8 +18,8 @@ Added
   ground, freeze, level, copy, spawn again, attach and delete; every key can be changed on Spooner > Controls.
 - **Spooner > Spawn:** objects from the new `objects.txt`, and every vehicle and ped in Kerosene's lists, at the
   crosshair, settled on the ground (vehicles on their wheels, peds on their feet). **`objects.txt` is not every object
-  in the game**: GTA VI's lists of model names are obfuscated, so it holds about 2,500 names read from the running game
-  around part of the map, each checked with `IS_MODEL_VALID`. Spawn by Model Name takes any other name or key.
+  in the game**: GTA VI's lists of model names are obfuscated, so it holds about 4,800 names read from the running game
+  while flying and teleporting across the map, each checked with `IS_MODEL_VALID`. Spawn by Model Name takes any other name or key.
 - **Spooner > Selected:** exact position and rotation, frozen, collision, visible, opacity, duplicate, delete.
 - **Spooner > Attach to Vehicle.** Solid (the default): the Spooner moves it with the vehicle every frame and other
   vehicles hit it (the game's own attach lets them pass through under every flag); its Moving style gives it the

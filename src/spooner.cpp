@@ -1468,8 +1468,8 @@ void buildGroup(ui::Menu& m) {
     if (cats.empty()) m.info(g_group == 0 ? "objects.txt is missing or empty" : "Nothing in the list", "");
     else if (g_group == 0)
         m.info("Not every object in the game",
-               "GTA VI's lists of model names are obfuscated, so objects.txt only has names read from the running game around "
-               "one part of the map. Spawn by Model Name takes any other model name or key; you can add lines to objects.txt "
+               "GTA VI's lists of model names are obfuscated, so objects.txt only has the names (about 4,800) read from the "
+               "running game across the map. Spawn by Model Name takes any other model name or key; you can add lines to objects.txt "
                "(category|name).");
     for (size_t c = 0; c < cats.size(); ++c)
         m.link(util::fmt("%s (%zu)", cats[c].name.c_str(), cats[c].items.size()), g_catM, "Pick one to spawn it.", [c] { g_cat = int(c); });
