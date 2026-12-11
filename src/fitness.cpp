@@ -15,7 +15,8 @@
 // and the game goes on moving it as you play unless Lock is on. The body itself doesn't follow the stats on its own (in
 // game, 2026-12-11: Jason at muscle 80, weight 40 slept and kept his body), so Apply Now does what worldsmith does: the
 // body type nearest to the stats is written into the character's body state and the game's wake-up switch dresses them
-// in it (below).
+// in it (below). Checked in game, 2026-12-11: Jason to type 12 (muscle 100, weight 40), the switch done in 3.7 s and the
+// new body on; the first search went through 8 GB in 9.8 s, later ones reuse what it found.
 // UI fiber (fitness::tick from the main loop, menu callbacks).
 #include "kerosene.h"
 
