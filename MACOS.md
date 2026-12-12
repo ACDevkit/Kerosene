@@ -35,6 +35,10 @@ loader, and `mods\`). With larp run from its source tree on a Mac:
 Without the loader beside `larp.exe` nothing of the mod loads, so taking that
 one file away is enough to play without it.
 
+A newer larp loads what is in `mods/` by itself and needs no loader file (its
+log says `Mod ViceHook loaded`); `LARP_NO_MODS=1` in the environment then
+leaves the mod out for a start.
+
 ## Keys
 
 larp keeps F5 to F10 for itself (F5 is its "force on-foot mode", F7 its
@@ -60,9 +64,29 @@ A and B.
 - Teleporting into guarded places (a police station's yard) gets you arrested,
   as it would on foot.
 
+## 0.11.0
+
+Kerosene 0.11.0 comes with ViceHook 0.3.3 and looks up four functions that
+hook has (`getHookKey`, `setHookKey`, `requestPluginReload`, `gameInView`): for
+Settings > Hotkeys > Reload Plugins, and for a pad that still works the menu
+while another program is in front and the game in plain view. The source of
+that hook release is not published, and the released file has the two faults
+above under Wine on macOS, so `vicehook-macos` has the four in an
+implementation of its own, on its branch `mac-wine-0.3.3` (its `MACOS.md`,
+"The 0.3.3 interface"). With an
+older Mac build of the hook the plugin still loads, and the Reload Plugins row
+says that the key stays on Insert.
+
+From 0.11.0 on Kerosene asks git.kerosene.gg, or GitHub, for the latest release
+a few seconds after the game starts (the version in the banner turns green or
+red). Settings > Advanced > Check for Updates switches that off, or
+`update_check=0` in `mods/Kerosene/settings.ini`. Its `update.bat` is for
+Windows; on a Mac a new release is copied in by hand, the hook kept.
+
 ## Tested
 
 Kerosene 0.10.0-alpha and 0.10.1-alpha with the `mac-wine` hook, larp-macos, on
 a MacBook Pro M4 Max, macOS 27.2.1, CrossOver Wine 11: the menu opens and can
 be used with keyboard and pad, teleports, the clock and weather, and native
-calls work.
+calls work. 0.11.0-alpha is installed there with the Mac hook's 0.3.3
+interface; it was not yet tried in the game when this was written.
