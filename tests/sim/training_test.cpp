@@ -11,6 +11,8 @@ void simTap(int vk);
 void simType(const char *);
 
 void trainingTest(int phase, void (*frames)(int)) {
+    simTap(ui::hotkey(ui::Hotkey::Menu));
+    frames(10);
     // A runtime map, two scoped owners and their separate physique objects.
     struct Fixture {
         uint64_t header[5], entries[3][3], owners[3][11];
@@ -56,6 +58,21 @@ void trainingTest(int phase, void (*frames)(int)) {
         assert(!training::write(1 - who, training::Focus, {3, 0, 0}));
         assert(training::write(who, training::Focus, {1, 22, 0}));
         assert(records[who * 32 + 12] == 22 && records[who * 32 + 13] == 0);
+        auto *r = records + who * 32;
+        // A previous trainer build could store Lucia's nonexistent types 17..19.
+        // Reapplying her top strength grade repairs them and preserves her weight.
+        for (int weight = 0; weight < 4; ++weight) {
+            r[2] = weight;
+            r[5] = training::highest(who, training::Strength);
+            r[1] = r[5] * 4 + weight;
+            assert(training::write(who, training::Strength, {int(r[5]), 17, 2}));
+            assert(r[1] == (who == 1 ? 16u : 12u + weight));
+            assert(r[2] == unsigned(weight) && r[6] == 17 && r[7] == 2);
+            assert(training::write(who, training::Strength, {2, 17, 2}));
+            assert(r[1] == 8u + weight && r[2] == unsigned(weight));
+        }
+        r[2] = 1;
+        assert(training::write(who, training::Strength, {1, 17, 2}));
         f.entries[who][2] = 0;
         assert(!training::write(who, training::Focus, {3, 0, 0}));
     }
@@ -117,7 +134,7 @@ void trainingTest(int phase, void (*frames)(int)) {
         assert(lucia[8] == 1 && lucia[9] == 0 && lucia[10] == 0);
         set("Cardio Workouts", 2);
         set("Strength Level", 5);
-        assert(lucia[5] == 4 && lucia[1] == 17 && lucia[2] == 1 && lucia[6] == 0 && lucia[7] == 0);
+        assert(lucia[5] == 4 && lucia[1] == 16 && lucia[2] == 1 && lucia[6] == 0 && lucia[7] == 0);
         set("Focus Level", 4);
         assert(lucia[11] == 3 && lucia[12] == 0 && lucia[13] == 0);
         auto points = item("Focus Points");

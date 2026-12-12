@@ -2116,8 +2116,6 @@ int main() {
         g_pedOk.insert(PLAYER_KEY);
         DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
         frames(60);
-        tap(VK_F7);
-        frames(10);
         trainingTest(atoi(phase), frames);
         return 0;
     }

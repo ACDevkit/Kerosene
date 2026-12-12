@@ -167,8 +167,8 @@ int buildMenu() {
                 addSkill(m, who, training::Cardio, card);
                 addSkill(m, who, training::Focus, focus);
             } else {
-                m.info("Training data is not ready.", (getGameVersion() != KEROSENE_GAME_BUILD || ui::layer() != ui::Layer::Vodka)
-                                                          ? "Available in Vodka with GTA VI 1.0.2.1."
+                m.info("Training data is not ready.", getGameVersion() != KEROSENE_GAME_BUILD
+                                                          ? "Training levels require GTA VI game build 1.0.2.1."
                                                           : "Training controls appear when the game loads this character's data.");
                 // A stored lock must always be possible to turn off, including on an unsupported build.
                 for (auto skill : skills) {

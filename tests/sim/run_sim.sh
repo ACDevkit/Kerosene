@@ -15,7 +15,7 @@ trap 'rm -rf -- "$training_run"' 0
 mkdir -p "$training_run/mods/Kerosene"
 cp -r ../../data/. "$training_run/mods/Kerosene/"
 KEROSENE_SIM_ROOT="$training_run/" KEROSENE_SIM_TRAINING=1 ./sim
-KEROSENE_SIM_ROOT="$training_run/" KEROSENE_SIM_TRAINING=2 ./sim
+KEROSENE_SIM_ROOT="$training_run/" KEROSENE_SIM_LAYER=minixs KEROSENE_SIM_TRAINING=2 ./sim
 )
 # Remember Options (0.10.3): three sessions on one Kerosene folder.
 rm -rf run_remember && mkdir -p run_remember/mods/Kerosene && cp -r ../../data/* run_remember/mods/Kerosene/

@@ -14,7 +14,7 @@ struct Record {
     int focusLevel, focusPoints, updateStamp;
 };
 static_assert(sizeof(Value) == 12 && offsetof(Record, strength) == 20 && offsetof(Record, cardio) == 32);
-// Vodka 1.0.2.1: the loaded game image owns the story VM arena. Its character
+// On Xbox game build 1.0.2.1 the mapped game image owns the story VM arena. Its character
 // map links each key to a scoped character object and that object's physique.
 // A saved copy of the physique alone cannot satisfy this chain.
 struct Arena {
@@ -58,10 +58,20 @@ Arena currentArena() {
     if (!image || !copyBytes(image + 0xabce178, &base, sizeof(base)) || !copyBytes(image + 0xabce1b0, &size, sizeof(size)) || !base ||
         size < 4096 || size > 64 * 1024 * 1024 || base > UINTPTR_MAX - size)
         return {};
-    MEMORY_BASIC_INFORMATION region{};
-    if (!VirtualQuery(reinterpret_cast<const void *>(base), &region, sizeof(region)) || uintptr_t(region.AllocationBase) != base ||
-        region.Type != MEM_PRIVATE || region.State != MEM_COMMIT || region.Protect != PAGE_READWRITE || region.RegionSize < size)
-        return {};
+    // A runtime can suballocate the game heap or split it across multiple mappings.
+    // Validate the entire guest-owned range before scanning or writing to it.
+    const uintptr_t end = base + size;
+    for (uintptr_t cursor = base; cursor < end;) {
+        MEMORY_BASIC_INFORMATION region{};
+        if (!VirtualQuery(reinterpret_cast<const void *>(cursor), &region, sizeof(region)) || region.State != MEM_COMMIT ||
+            (region.Type != MEM_PRIVATE && region.Type != MEM_MAPPED) ||
+            (region.Protect != PAGE_READWRITE && region.Protect != PAGE_WRITECOPY))
+            return {};
+        const uintptr_t next = uintptr_t(region.BaseAddress) + region.RegionSize;
+        if (next <= cursor)
+            return {};
+        cursor = next;
+    }
     return {base, size, image + 0xabc4750};
 }
 #else
@@ -168,13 +178,11 @@ void forgetLocation() {
     retryAt = 0;
 }
 unsigned ready(double now, unsigned wanted) {
-#ifdef _WIN32
-    if (getGameVersion() != KEROSENE_GAME_BUILD || ui::layer() != ui::Layer::Vodka || !game::me().valid() ||
-        STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || CAM::IS_SCREEN_FADED_OUT()) {
+    if (getGameVersion() != KEROSENE_GAME_BUILD || !game::me().valid() || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() ||
+        CAM::IS_SCREEN_FADED_OUT()) {
         forgetLocation();
         return 0;
     }
-#endif
     const Arena live = currentArena();
     if (live.base != arena.base || live.size != arena.size || live.mapType != arena.mapType) {
         forgetLocation();
@@ -247,7 +255,9 @@ bool write(int who, Skill skill, Value desired) {
     if (!(old == desired) && !replaceBytes(field, &old, &desired, bytes))
         return false;
     if (skill == Strength) {
-        const int shape = 4 * desired.level + r.weight;
+        // Types 0..15 cover four strength and four weight grades. Lucia's
+        // fifth strength grade has just one presentation, type 16, at any weight.
+        const int shape = std::min(16, 4 * desired.level + r.weight);
         if (shape != r.body && !replaceBytes(base + offsetof(Record, body), &r.body, &shape, sizeof(shape))) {
             if (!(old == desired))
                 replaceBytes(field, &desired, &old, bytes);
