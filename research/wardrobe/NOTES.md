@@ -343,3 +343,28 @@ and the 短甲/长甲 nail words swapped for the language's (the output's `zh` f
 the shipped English and Chinese names exactly (6,311 of 6,311). Vehicle names: the label is joaat(model name). Weapon
 names: the weapon table `8756a159d58e61f7.json` in the text archive (the same English name elsewhere in the text can
 be another sense: "Driver" the chauffeur, not the golf club).
+
+## Owning a piece: the pickup's transaction (0.11.1, from Z-ROX tests)
+
+The gap above (`give item ...: frame 0 status 5`, then the piece never in the wardrobe) has a second route. The inventory
+transaction call the wallet already pays with (wallet.cpp `credit`, 0x011FC930 on the inventory's query at +0x198, reason
+0xBC9403C8, flag byte 0, "none" transaction id at 0x0AB3CD80) takes any item hash, not only cash. With no container named,
+the game files the item in the one its definition names: the item record's property list (`*(rec + 0)`: list +8, u16
+count +0x10, `{u32 key, u32 value}` pairs), key 0xE4DF46D5 (read by 0x03339ED0). Clothing's value is 0xB51E3547 (cash's
+is the wallet group 0x96F2DE61). This is how a pickup's non-weapon item goes in.
+
+Tested in game with Z-ROX (a GPL-3.0 trainer; Kerosene's code is its own, see wallet.cpp `giveItem`), 1.0.2.1, 2026-12-10:
+- Dodos Rising Cap (Black) 0x36BD56FE (women's) given to Lucia and 0xAA0360D4 (men's) to Jason: the transaction was taken and
+  the game showed the cap's pickup prompt. Two days later (a new session) neither was in the inventory (count 0): not kept
+  or not saved, so check persistence after a save and reload.
+- The cap from the polar bear random event that NPCs wear, 0x8BA1B1DF, is not in the item registry: no item to give.
+  Its shop twins are the two above.
+- Gender tags on the item record's tag list at +0x30 ({u32 tag, u32 kind}, count at +0x38) match the catalog's:
+  0xBA83522E men's, 0x207EC4AF women's (all 308 items that Jason's and Lucia's wardrobes share).
+
+Lab: `own ITEM [N]` gives you the item this way and logs the count before and after; `owns ITEM` logs the count.
+In game with Kerosene (larp, 2026-12-12, Lucia): `owns 0x36BD56FE` 0, then `own 0x36BD56FE` -> `wallet: item 36BD56FE: 0 -> 1
+ after 100 ms`. The cap was then listed in Kerosene's Wardrobe as hers and went on as a wardrobe piece, no live-look fallback:
+`wardrobe: dress Lucia in place: 9 pieces, 1 on, 0 off, clothing 3 -> 4, changed, ok`. So this is the route for the gap
+above (`give item ...: status 5` and the piece never in the wardrobe). Not checked yet: the game's own wardrobe screen, and
+whether it is still there after a save and reload. Not wired into the Wardrobe's menu rows yet (lab only).

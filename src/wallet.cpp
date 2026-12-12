@@ -285,17 +285,36 @@ bool guardedInventoryCash(uint64_t inventory, int64_t* out) {
         return false;
     }
 }
-// 0 taken, 1 inventory not ready, 2 refused (no transaction made), 3 fault.
-int guardedPay(const Purse& p, int64_t amount) {
+// 0 taken, 1 inventory not ready, 2 refused (no transaction made), 3 fault. item: the cash item, or any item the game
+// defines (0.11.1: the same call adds clothing, see giveItem).
+int guardedPay(const Purse& p, int64_t amount, uint32_t item = kMoneyItem) {
     __try {
         if (!reinterpret_cast<ReadyFn>(g_base + kReadyRva)(p.id, p.storage)) return 1;
         const uint32_t none = *reinterpret_cast<const uint32_t*>(g_base + kNoTransactionRva);
         uint32_t transaction = none;
         const uint8_t flags = 0;
-        reinterpret_cast<PayFn>(g_base + kPayRva)(p.query, &transaction, kMoneyItem, amount, kPayReason, &flags);
+        reinterpret_cast<PayFn>(g_base + kPayRva)(p.query, &transaction, item, amount, kPayReason, &flags);
         return transaction != none ? 0 : 2;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 3;
+    }
+}
+
+// ---- Owning an item (0.11.1): the payment call above with an item's hash instead of the cash item adds that item, as a
+// pickup does, to the container its definition names (the item record's property 0xE4DF46D5: clothing's is 0xB51E3547).
+// Found with Z-ROX; checked in game with this code (larp, Lucia: 0x36BD56FE 0 -> 1, then in the Wardrobe and worn as a
+// wardrobe piece, where VI_GIVE_ITEM_TO_PED_ASYNC never got it there); research\wardrobe\NOTES.md.
+// How many of an item an inventory holds: the game's own count, on the inventory's item query (inventory + 0x190).
+constexpr uint64_t kItemCountRva = 0x00D15860;  // int32 (inventory + 0x190, uint32 item hash)
+constexpr uint64_t kItemQueryOff = 0x190;
+const Sig kItemCountSig = {uint32_t(kItemCountRva), {0x56, 0x57, 0x48, 0x81, 0xEC, 0xF8, 0x00, 0x00, 0x00, 0x89, 0xD6, 0x8B}};
+using ItemCountFn = int32_t(__fastcall*)(uint64_t query, uint32_t item);
+bool guardedItemCount(uint64_t inventory, uint32_t item, int64_t* out) {
+    __try {
+        *out = reinterpret_cast<ItemCountFn>(g_base + kItemCountRva)(inventory + kItemQueryOff, item);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
     }
 }
 
@@ -545,6 +564,74 @@ Result credit(const Ped& who, int64_t amount, int64_t* beforeOut, int64_t* after
     return Result::Unconfirmed;
 }
 
+namespace {
+int g_countState = 0;  // 0 not checked, 1 usable, -1 not usable
+bool itemsSupported() {
+    if (!creditSupported()) return false;
+    if (!g_countState) {
+        uint8_t now[12] = {};
+        g_countState = peek(g_base + kItemCountSig.rva, now, 12) && memcmp(now, kItemCountSig.b, 12) == 0 ? 1 : -1;
+        if (g_countState < 0) util::log("wallet: item counts are off: the bytes at RVA %08X don't match", kItemCountSig.rva);
+    }
+    return g_countState > 0;
+}
+// Any ped's own inventory (the story character's too; an NPC with none gets NoOwnWallet).
+Result anyPurse(const Ped& who, Purse* out) {
+    if (!game::exists(who)) return Result::NoPlayer;
+    if (!guardedPurse(who, out)) return faulted("finding the character's inventory");
+    if (!out->inventory || !readable(out->query, 8)) return Result::NoOwnWallet;
+    return Result::Ok;
+}
+}  // namespace
+
+Result itemCount(const Ped& who, uint32_t item, int64_t* count) {
+    if (g_faulted) return Result::Faulted;
+    if (!itemsSupported()) return Result::Unsupported;
+    Purse p;
+    const Result r = anyPurse(who, &p);
+    if (r != Result::Ok) return r;
+    int64_t v = 0;
+    if (!guardedItemCount(p.inventory, item, &v)) return faulted("the item count");
+    if (count) *count = v < 0 ? 0 : v;
+    return Result::Ok;
+}
+
+Result giveItem(const Ped& who, uint32_t item, int64_t count, int64_t* beforeOut, int64_t* afterOut) {
+    if (g_faulted) return Result::Faulted;
+    if (!itemsSupported()) return Result::Unsupported;
+    if (count < 1 || count > 100 || item == kMoneyItem) return Result::Invalid;  // cash goes through credit()
+    Purse p;
+    Result r = anyPurse(who, &p);
+    if (r != Result::Ok) return r;
+    int64_t before = 0;
+    if (!guardedItemCount(p.inventory, item, &before)) return faulted("the item count");
+    if (before < 0) before = 0;
+    if (beforeOut) *beforeOut = before;
+    if (afterOut) *afterOut = before;
+    const int given = guardedPay(p, count, item);
+    if (given == 3) return faulted("the item transaction");
+    if (given == 1) return Result::NotReady;
+    if (given == 2) {
+        util::log("wallet: item %08X: the inventory refused it (no container takes it)", item);
+        return Result::Refused;
+    }
+    // Booked on the game's own time, as cash is: wait up to 1.5 s for the count to go up.
+    for (int i = 0; i < 15; ++i) {
+        WAIT(100);
+        Purse now;
+        int64_t v = 0;
+        if (!game::exists(who) || !guardedPurse(who, &now) || now.inventory != p.inventory) return Result::Unconfirmed;
+        if (!guardedItemCount(now.inventory, item, &v)) return faulted("the item count");
+        if (v > before) {
+            if (afterOut) *afterOut = v;
+            util::log("wallet: item %08X: %lld -> %lld after %d ms", item, static_cast<long long>(before), static_cast<long long>(v), (i + 1) * 100);
+            return Result::Ok;
+        }
+    }
+    util::log("wallet: item %08X: transaction taken, but the count stayed at %lld", item, static_cast<long long>(before));
+    return Result::Unconfirmed;
+}
+
 #else  // the simulator, and builds that aren't MSVC: nothing to call
 bool supported(std::string* why) {
     if (why) *why = "needs the MSVC build on Windows";
@@ -558,6 +645,8 @@ Result set(int64_t, int64_t*, int64_t*, Bucket) { return Result::Unsupported; }
 bool creditSupported(std::string* why) { return supported(why); }
 Result cashOf(const Ped&, int64_t*) { return Result::Unsupported; }
 Result credit(const Ped&, int64_t, int64_t*, int64_t*) { return Result::Unsupported; }
+Result itemCount(const Ped&, uint32_t, int64_t*) { return Result::Unsupported; }
+Result giveItem(const Ped&, uint32_t, int64_t, int64_t*, int64_t*) { return Result::Unsupported; }
 #endif
 
 }  // namespace wallet

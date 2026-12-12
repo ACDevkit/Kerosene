@@ -179,6 +179,10 @@ Result set(int64_t value, int64_t* before = nullptr, int64_t* after = nullptr, B
 bool creditSupported(std::string* why = nullptr);
 Result cashOf(const Ped& who, int64_t* cash);                                          // who: the ped you control
 Result credit(const Ped& who, int64_t amount, int64_t* before = nullptr, int64_t* after = nullptr);  // worker fiber (waits for the game)
+// Any item into a ped's own inventory (0.11.1), through the same transaction call as credit(): the game files it in the
+// container its definition names (clothing: owned, as from a pickup). count 1-100; not for cash.
+Result itemCount(const Ped& who, uint32_t item, int64_t* count);
+Result giveItem(const Ped& who, uint32_t item, int64_t count = 1, int64_t* before = nullptr, int64_t* after = nullptr);  // worker fiber (waits)
 }  // namespace wallet
 // Vehicle mod parts read through the game's own code (vehmods.cpp): research for the lab command `vmod`.
 namespace vmods {

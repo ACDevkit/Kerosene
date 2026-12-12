@@ -25,6 +25,8 @@
 //   switch A:B [b3 b4 b5]  the change-player-ped native on an entity reference (or $ped)
 //   wallet [bank|stash] [add|set N]   log the story wallet (item 7C407083) as the inventory natives and the game's cash getter report it
 //                        (the Player > Cash row); with add / set, change it through wallet.cpp first and log it again
+//   own ITEM [N] / owns ITEM   give yourself N (1-100) of an item through the wallet's transaction call (wallet::giveItem:
+//                        clothing lands owned, as from a pickup) and log the count before and after; owns logs the count
 //   (The memory-scan commands walletfind/walletfind2/walletset/walletset2 and statscan froze or crashed the game and are
 //   gone; their code is kept in research\cash\lab_memscan_archive.cpp.txt.)
 //   money [N]            cash research: log GET_PED_MONEY for you and your base ped; with N, SET_PED_MONEY then read back
@@ -345,6 +347,14 @@ void run(const std::vector<std::string>& lines) {
             util::log("lab: impact %s done", arg(1).c_str());
         } else if (cmd == "wgive") {
             util::log("lab: wgive -> %s", vspawn::giveItem(game::me(), uint32_t(parseU64(arg(1))), 1, nullptr) ? "ok" : "FAILED");
+        } else if (cmd == "own" || cmd == "owns") {
+            // own ITEM [N]: ITEM into your own inventory through the transaction call the wallet pays with (0.11.1); owns ITEM: the count
+            const uint32_t item = uint32_t(parseU64(arg(1)));
+            int64_t before = 0, after = 0;
+            const wallet::Result r = cmd == "own"
+                ? wallet::giveItem(game::me(), item, arg(2).empty() ? 1 : int64_t(parseU64(arg(2))), &before, &after)
+                : wallet::itemCount(game::me(), item, &after);
+            util::log("lab: %s %08X: %s, count %lld -> %lld", cmd.c_str(), item, wallet::text(r), (long long)before, (long long)after);
         } else if (cmd == "wfit") {
             // wfit HASH MODE: give a weapon landing 0 keep (equip if there's room) / 1 swap (the pickup way) / 2 store
             util::log("lab: wfit %s %s -> %s", arg(1).c_str(), arg(2).c_str(),
