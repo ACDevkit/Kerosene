@@ -5,8 +5,9 @@
 </p>
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/161b9acf-558c-43f5-8660-17a0b750fb2b" alt="Kerosene menu: main menu, Player, Vehicle Mods, Vehicle Spawner and Menu Settings" width="100%">
+  <img src="https://github.com/user-attachments/assets/e334a487-a930-4397-b0fb-c323354dacf3" alt="Kerosene menu: main menu, Player, Vehicle Mods, Vehicle Spawner and Menu Settings" width="100%">
 </p>
+
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=_8GTZNQ_laI"><b>▶ Watch the Kerosene 0.9.0 showcase</b></a>
