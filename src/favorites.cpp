@@ -30,9 +30,9 @@ void save() {
     ini.save(iniPath(), nullptr);
 }
 
-// Not a key Kerosene's hotkeys or the emulator already use.
+// Not a key Kerosene's hotkeys, a key binding or the emulator already use.
 bool keyFree(int vk) {
-    if (ui::reservedKey(vk, nullptr)) return false;
+    if (ui::reservedKey(vk, nullptr) || keybinds::keyUsed(vk, -1, nullptr)) return false;
     for (int h = 0; h < int(ui::Hotkey::Count); ++h)
         if (ui::hotkey(ui::Hotkey(h)) == vk) return false;
     return true;
@@ -156,12 +156,13 @@ void load() {
 int buildMenu() {
     g_page = ui::create("Favorites");
     ui::get(g_page).rebuild = build;
+    ui::get(g_page).remember = false;  // its rows are copies: Remember Options keeps each under its own page
     ui::rowMarked = marked;
     return g_page;
 }
 
 void tick() {
-    if (ui::textInputActive() || ui::capturingKey()) return;
+    if (ui::textInputActive() || ui::capturingKey() || ui::pickingRow()) return;
     if (ui::isOpen() && ui::keyPressed(ui::kFavoriteKey)) star(ui::currentMenu(), ui::currentRow());
     if (g_key && ui::keyPressed(g_key) && keyFree(g_key)) setAll(!allOn());
 }
