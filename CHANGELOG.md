@@ -5,6 +5,16 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Paste into Kerosene's text boxes with Ctrl+V.**
+
+Added
+- **Ctrl+V pastes into every text box**: Spawn by Model, the searches, names, coordinates. A model name or hash copied
+  from a note or the log (Spooner's `0x99B4D5245434442A`) goes straight in. The first line of the clipboard is pasted,
+  up to the box's 40 characters; a longer paste is cut and a notification says so. Other Ctrl+letters no longer type
+  a letter.
+
 ## 0.11.0-alpha (2026-12-11)
 
 **Become anyone and keep the story, outfits that come back 1:1, any menu row on a key, Auto Drive, Super Jump, Heat,
