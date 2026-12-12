@@ -87,7 +87,7 @@ folder. Linux: a user runs it on larp under Wine/Proton (install into larp's fol
 - **World:** time and every weather type, Clear Area, Reveal Map, traffic and ped density, riots, gravity
 - **Director tools:** freecam, Ghost Observer, Clean Recording Mode, slow motion, speedometer, ESP and minimap blips,
   1,424 animations, NPC Inspector
-- **Menu:** Favorites (F on any on/off row, then all of them on or off with one row or key), Remember Options,
+- **Menu:** Favorites (F on any on/off row, then all of them on or off with one row), Remember Options,
   Key Bindings, hotkeys on keyboard or pad, 8 languages, custom themes, addons
 
 Every feature, with its status, is in [docs/FEATURES.md](docs/FEATURES.md).
@@ -112,7 +112,6 @@ anything not translated yet shows in English. To translate: [docs/TRANSLATING.md
 | Select / Back | Enter (Num 5) / Backspace or - (Num 0) | A / B (cross / circle) |
 | Ghost Observer / Noclip / First Person / Clean recording | F9 / F11 / F5 / F8 under VIctory* | two buttons you pick* |
 | Add / remove a favorite (on/off rows) | F, with the menu open | |
-| Favorites on / off | the key you pick in Favorites > Favorites Key | |
 | Any row of the menu (Key Bindings) | a key or combination you pick | two buttons you pick |
 | Noclip, freecam | WASD, Space/E up, Ctrl/Q down, Shift fast, Alt slow | sticks, triggers |
 

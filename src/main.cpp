@@ -59,7 +59,7 @@ void buildMenus() {
     ui::get(home).rebuild = [=](ui::Menu& m) {
         m.link("Player", playerM, "God mode, health and abilities, the wanted level and heat, movement (noclip, run speed, super "
                "jump), your clothes, becoming anyone, animations, first person, cash, Jason and Lucia.")
-            .link("Favorites", favoritesM, "The on/off rows you made favorites with F, on any page: all on with one row or one key, and all off again.")
+            .link("Favorites", favoritesM, "The on/off rows you made favorites with F, on any page: all on with one row, and all off again.")
             .link("Weapons", weaponsM, "Every weapon by name, loadouts, infinite ammo, explosive rounds and gun modes.")
             .link("Vehicle", vehicleM, "Repair and flip, Auto Drive, Vehicle Modifications (paint, presets, a police siren, nitrous), performance, "
                   "Grip, Vehicle Jump, fuel and keys, the speedometer.")
