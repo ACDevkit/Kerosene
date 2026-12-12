@@ -87,6 +87,9 @@ folder. Linux: a user runs it on larp under Wine/Proton (install into larp's fol
 - **World:** time and every weather type, Clear Area, Reveal Map, traffic and ped density, riots, gravity
 - **Director tools:** freecam, Ghost Observer, Clean Recording Mode, slow motion, speedometer, ESP and minimap blips,
   1,424 animations, NPC Inspector
+- **Training levels (Vodka, game 1.0.2.1):** Player > Jason & Lucia > Training Levels. Set each character's strength,
+  cardio or focus level and points, and the completed workouts within a strength or cardio level. Each lock keeps its
+  current values between sessions. Each character becomes editable as soon as the game loads their data. After a strength change, save and load that save again to update the visible body.
 - **Menu:** Remember Options, Key Bindings, hotkeys on keyboard or pad, 8 languages, custom themes, addons
 
 Every feature, with its status, is in [docs/FEATURES.md](docs/FEATURES.md).
