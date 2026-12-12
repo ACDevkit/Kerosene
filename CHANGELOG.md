@@ -5,6 +5,18 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Full Upgrade: real performance and body parts in one press.**
+
+Added
+- **Full Upgrade** ([#128](https://github.com/ACDevkit/Kerosene/issues/128)), in Vehicle > Vehicle Modifications: the
+  best engine, brakes, gearbox, suspension, spoiler, exhaust, bumpers, hood and skirts the game lists for the vehicle
+  you're in, fitted as the mod shop does (real parts, not a multiplier). **Vehicle Modifications > Parts** has Back to
+  Stock (the parts the vehicle had before) and a row per slot to pick any part the game lists for it. The lists are
+  the game's own, so each vehicle gets its own kit. Build 1.0.2.1 only. Works in game (2026-12-12): two cars and a
+  bike, Back to Stock, single parts, and the parts stay after a save and reload.
+
 ## 0.11.0-alpha (2026-12-11)
 
 **Become anyone and keep the story, outfits that come back 1:1, any menu row on a key, Auto Drive, Super Jump, Heat,
