@@ -5,6 +5,18 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Remove All Ammo empties your guns, and Refill All Ammo fills them again.**
+
+Fixed
+- **Remove All Ammo did nothing** ([#115](https://github.com/ACDevkit/Kerosene/issues/115)). No ammo native lowers the
+  ammo on 1.0.2.1, and SET_AMMO_IN_CLIP crashes the game. It now writes the game's own ammo records: every gun you carry
+  goes to 0 / 0, magazine included. Throwables are left alone, since at 0 the game takes them away. It also turns Infinite
+  Ammo and No Reload off. The first use looks for your weapons for a few seconds, later ones are instant.
+- **Refill All Ammo fills a gun Remove All Ammo emptied.** SET_PED_AMMO_BY_TYPE doesn't raise an emptied record, so
+  Refill also writes the records: each gun you carry to its max ammo and a full magazine.
+
 ## 0.11.0-alpha (2026-12-11)
 
 **Become anyone and keep the story, outfits that come back 1:1, any menu row on a key, Auto Drive, Super Jump, Heat,
