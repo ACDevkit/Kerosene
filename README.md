@@ -1,7 +1,7 @@
 # Kerosene v0.11.0-alpha
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/eb4a60bf-39e7-4843-a749-6da4acd803c0" alt="Kerosene.gg" width="55%">
+  <img src="https://github.com/user-attachments/assets/24a4d090-f198-45d6-8258-d03ab57593fb" alt="Kerosene.gg" width="55%">
 </p>
 
 <p align="center">
