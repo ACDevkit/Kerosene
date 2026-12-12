@@ -5,6 +5,16 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Super Jump can land with an explosion.**
+
+Added
+- **Explosive Landing** (asked for in [#126](https://github.com/ACDevkit/Kerosene/issues/126)), in Player > Movement
+  under Super Jump (EXP): a super jump lands with an explosion at your feet, bigger the higher the Jump Height. From
+  8 m a ring of smaller blasts goes off around you (3 at 8 m, up to 8 at 50 m, out to about 7.5 m). Super Jump's
+  landing protection keeps you unhurt and on your feet; what's around you takes it. Works in game (2026-12-12).
+
 ## 0.11.0-alpha (2026-12-11)
 
 **Become anyone and keep the story, outfits that come back 1:1, any menu row on a key, Auto Drive, Super Jump, Heat,
