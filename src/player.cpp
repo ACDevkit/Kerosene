@@ -659,6 +659,26 @@ void jumpStart(Jump& j, const Ped& p) {
     jumpProtect(p, true);
 }
 
+// Explosive Landing (#126): the touchdown of a super jump sets off a blast at your feet, bigger with the Jump Height
+// setting (2 m: a small one; 50 m: a big one with a ring of eight around it). You're still under the jump's protection
+// then (no damage, no ragdoll), so only what's around you takes it.
+void landingBlast(const Vector3& at, float height) {
+    const float h = std::max(2.f, std::min(50.f, height));
+    auto ground = [](float x, float y, float z) {
+        float gz = 0.f;
+        return game::vec(x, y, game::groundZ(game::vec(x, y, z), &gz) && gz > z - 3.f ? gz : z - 1.f);
+    };
+    const float scale = 0.5f + h / 10.f, shake = std::min(3.f, 0.5f + h / 20.f);
+    FIRE::ADD_EXPLOSION(ground(at.x, at.y, at.z), 0, scale, TRUE, FALSE, shake);
+    const int ring = h >= 8.f ? std::min(8, 3 + int(h / 10.f)) : 0;
+    const float r = 1.5f + h * 0.12f;
+    for (int i = 0; i < ring; ++i) {
+        const float a = 6.2831853f * float(i) / float(ring);
+        FIRE::ADD_EXPLOSION(ground(at.x + r * std::cos(a), at.y + r * std::sin(a), at.z), 0, scale * 0.6f, FALSE, FALSE, 0.f);
+    }
+    util::log("super jump: explosive landing, %d blast(s), size %.1f, ring %.1f m", 1 + ring, scale, ring ? r : 0.f);
+}
+
 void superJump(const Ped& p, float height, float dt) {
     Jump& j = g_jump;
     if (p != j.ped) { jumpEnd(); j = Jump{}; j.ped = p; }
@@ -740,6 +760,7 @@ void superJump(const Ped& p, float height, float dt) {
     // once the game has stopped calling it a jump on the ground, so one long jump can't take off twice.
     if (!PED::IS_PED_JUMPING(p)) j.readyAgain = true;
     else if (j.readyAgain) { jumpStart(j, p); return; }
+    if (j.landed == 0.f && S.explosiveLanding && j.topZ - at.z >= 1.5f) landingBlast(at, height);
     if (j.landed == 0.f && j.topZ - at.z >= 3.5f) {  // touchdown from high up: no high-fall flailing, no ragdoll
         TASK::CLEAR_PED_TASKS_IMMEDIATELY(p, FALSE, FALSE);
         ENTITY::SET_ENTITY_VELOCITY(p, game::vec(0.f, 0.f, 0.f));
@@ -898,6 +919,10 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
         .toggle("Jump Forward (45\xC2\xB0)", &S.jumpForward, "Super jumps leave at 45 degrees, the way you're running (or facing): "
                 "as fast forward as up. You land about four times the jump height away (15 m: about 60 m).")
         .markNew("0.11.0")
+        .toggle("Explosive Landing", &S.explosiveLanding, "A super jump lands with an explosion at your feet, bigger the "
+                "higher the Jump Height (from 8 m, a ring of blasts around it). You're protected through the landing; "
+                "what's around you isn't.")
+        .exp()
         .toggle("Freeze Player", &S.freeze, "Locks your character in place.", changed(&State::freeze))
         .noSave();  // never frozen by itself at a game start (Remember Options)
     // ---- First Person ----
