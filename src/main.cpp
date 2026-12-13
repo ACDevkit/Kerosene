@@ -99,6 +99,7 @@ void buildMenus() {
     const int visualsM = visuals::buildMenu();
     const int creator = freecam::buildMenu();
     const int mission = world::buildMission();
+    const int sandboxM = sandbox::buildMenu();
     const int addonsM = addons::buildMenu();
     const int settingsM = settingsm::buildMenu();
     (void)locs;
@@ -129,6 +130,8 @@ void buildMenus() {
             .link("Visuals", visualsM, "ESP for peds and vehicles, waypoint marker, crosshair, game minimap blips, overlay radar, "
                   "info panel, hide from capture.")
             .link("Creator & Freecam", creator, "Ghost Observer, detached freecam, clean recording mode.")
+            .link("Sandbox", sandboxM, "Tornado, Black Hole, Vehicle Gun, Super Punch, Ground Slam, Telekinesis, Car & Ped "
+                  "Rain, Meteor Shower, Earthquake and more: 24 toys for the world around you.")
             .link("Mission", mission, "Force a mission fail.");
         if (addons::known() > 0)
             m.link("Addons", addonsM, "Pages added by other plugins that use Kerosene's addon API.");
@@ -197,6 +200,7 @@ void uiMain() {
             if (!recovered && game::me().valid()) {
                 freecam::recoverAfterReload();
                 noclip::recoverAfterReload();
+                sandbox::recoverAfterReload();
                 recovered = true;
             }
             PERF("pads::tick", pads::tick());       // the pad reader's log lines; the game's GameInput filter (pads.cpp)
@@ -234,6 +238,7 @@ void uiMain() {
             PERF("npc::tick", npc::tick(now));
             PERF("bodyguards::tick", bodyguards::tick(now));
             PERF("world::tick", world::tick(now));
+            PERF("sandbox::tick", sandbox::tick(now));
             PERF("noclip::tick", noclip::tick(now, dt));
             PERF("animals::tick", animals::tick(now));
             PERF("freecam::tick", freecam::tick(now, dt));

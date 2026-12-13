@@ -100,6 +100,7 @@ bool spawnedByKerosene(const Entity& e);      // made by createPed / createVehic
 bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // worker fiber only (waits)
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out);          // worker fiber only (waits)
 bool createHelperPed(uint64_t key, Vector3 pos, float heading, Ped* out);    // the same, addons not told (a ped Kerosene uses and deletes)
+bool createObject(uint64_t key, Vector3 pos, Object* out);                    // worker fiber only (waits); addons not told (no object kind)
 bool groundZ(Vector3 at, float* z);
 Entity aimedEntity();                          // what the player is free-aiming at
 void trackAim(double now);                     // every frame: remembers the last live ped you aimed at
@@ -555,6 +556,10 @@ void forget();            // Settings > Forget Remembered Options
 int count();              // remembered options in settings.ini
 void tick(double now);
 }  // namespace remember
+// Sandbox (sandbox.cpp, #126): Shockwave, Force Field, Gravity Inverter, Vehicle Gun, Car / Ped Rain, Meteor Shower, Ejector
+// Seat, Tornado, Black Hole, Telekinesis, Fire Trail, Freeze / Gravity Gun, Chain Explosions, Zombie Mode, Super Punch, Dash,
+// Ignition Touch, Ragdoll Gun, Money Gun, Earthquake, Low-Gravity Cars, Ground Slam. UI fiber.
+namespace sandbox { int buildMenu(); void tick(double now); void reset(); void recoverAfterReload(); }
 namespace selftest  { void tick(double now); }
 namespace lab       { void tick(double now); }
 namespace anims     { int buildMenu(); }  // scenario animations (animations.cpp)
@@ -760,6 +765,7 @@ std::string status();        // Diagnostics
 namespace vspawn {
 bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, std::string* why);
 bool ped(uint64_t key, Vector3 pos, float heading, Ped* out, std::string* why);
+bool object(uint64_t key, Vector3 pos, Object* out, std::string* why);  // Sandbox's Money Gun (the same as the Spooner's, #106)
 bool giveItem(const Ped& p, uint32_t item, int count, std::string* why);
 bool giveItemRaw(const Ped& p, uint32_t item, uint64_t c3, uint64_t c4, uint64_t c5, std::string* why);              // waits: worker fiber only
 int slot();

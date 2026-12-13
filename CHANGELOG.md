@@ -5,6 +5,35 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**A Sandbox page: Tornado, Black Hole, Vehicle Gun, Super Punch, Ground Slam and 19 more toys for the world around you.**
+
+Added
+- **Sandbox page** (asked for in [#126](https://github.com/ACDevkit/Kerosene/issues/126)), on the main menu after
+  Creator & Freecam: 24 toys, each with its own settings sub-page. Your vehicle and your bodyguards are never caught,
+  and a story mission's peds and vehicles are never deleted. All work in game (2026-12-12 to 2026-12-14, Vodka).
+- **Tornado**: forms 40 m ahead; what it reaches spins around it, rises and is thrown out at the top. It wanders,
+  follows you or stays put, and can be put where you look. Drawn with the game's own dust and smoke.
+- **Black Hole**: opens where you look and pulls everything in; what reaches the core is deleted (or piles up there).
+  Collapse closes it with a blast that throws what's left outward.
+- **Vehicle Gun**: every shot also fires a vehicle of the chosen class the way you aim (a magazine of ready vehicles,
+  so bursts fire at once), and Launch Vehicle fires one without a gun.
+- **Super Punch and Ground Slam**: a punch or melee hit throws what it hits far; in the air on foot, Ground Slam drives
+  you straight down and throws everything around where you land.
+- **Telekinesis**: grabs the ped, vehicle or prop you look at (it floats in front of you), then throws it.
+- **Shockwave, Force Field and Gravity Inverter**: a push away from you now, a field that keeps pushing, and what's
+  around you floating up to a ceiling.
+- **Car Rain, Ped Rain and Meteor Shower**: vehicles, people or animals fall from the sky, or explosions hit around
+  you outside a safe radius.
+- **Freeze, Gravity, Ragdoll and Money Guns**: what you shoot stops in mid-air, floats up, falls over instead of dying,
+  or drops cash to pick up.
+- **Earthquake and Low-Gravity Cars**: the ground shakes (camera, vehicles, people), or vehicles keep only part of
+  their gravity.
+- **Ejector Seat, Dash, Fire Trail, Ignition Touch, Chain Explosions and Zombie Mode**: out of your vehicle and up, a
+  short jump forward, fires behind you, peds you touch catch fire, wrecks setting off their neighbours, peds turning
+  on each other.
+
 ## 0.11.1-alpha (2026-12-12)
 
 **Smooth again with Kerosene loaded: no more stutter after Wear Their Look, no more hitches on a steady beat, and one menu
