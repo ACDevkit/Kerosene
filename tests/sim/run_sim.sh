@@ -19,6 +19,9 @@ KEROSENE_SIM_ROOT="$PWD/run_heat/" KEROSENE_SIM_HEAT=1 ./sim
 # Fast Health Regeneration and Armour Vest (0.10.3).
 rm -rf run_health && mkdir -p run_health/mods/Kerosene && cp -r ../../data/* run_health/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_health/" KEROSENE_SIM_HEALTH=1 ./sim
+# Training Levels: edit only the selected protagonist's Fitness stat.
+rm -rf run_training && mkdir -p run_training/mods/Kerosene && cp -r ../../data/* run_training/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_training/" KEROSENE_SIM_TRAINING=1 ./sim
 # Super Jump (0.10.3).
 rm -rf run_jump && mkdir -p run_jump/mods/Kerosene && cp -r ../../data/* run_jump/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_jump/" KEROSENE_SIM_JUMP=1 ./sim

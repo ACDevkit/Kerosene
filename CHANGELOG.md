@@ -5,6 +5,29 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.11.1-alpha+training.8 (2026-12-13)
+
+**Player > Training Levels lets Jason and Lucia set their strength and cardio levels separately.**
+
+### Added
+
+- **Training Levels (experimental).** Strength +1 and Cardio +1 ask the active character's Game Modes script
+  to grant one promotion. Requires the matching local ViceHook build. Stand on foot and close the phone.
+  Turn on Manual Level Editor to select a target. It uses the same promotion request as +1 and the
+  game's maintenance events for decreases. Closing the page cancels further steps.
+
+### Fixed
+
+- **Training camera.** Strength upgrades and manual edits leave appearance refreshes to the game.
+  The menu confirms the attributes without starting a wake-up transition or taking over the camera.
+- **Synchronize training effects.** Each step waits for the game's level and attribute readback. Strength temporarily
+  lets the game control muscle appearance. The saved Body Shape sliders stay intact. Adjust any muscle slider
+  or turn off Use Trained Muscle to resume manual control.
+- **Training Levels on Vodka.** Limit the lookup to the game's character heaps, show elapsed time and offer
+  a retry after four seconds. An incomplete search never enables editing.
+- **Use the character's live training levels.** The Fitness app reads a separate record from the statistics
+  used in the earlier test builds. Recheck the character and tier before confirming a change.
+
 ## 0.11.1-alpha (2026-12-12)
 
 **Smooth again with Kerosene loaded: no more stutter after Wear Their Look, no more hitches on a steady beat, and one menu

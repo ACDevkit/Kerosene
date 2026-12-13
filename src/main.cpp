@@ -219,6 +219,7 @@ void uiMain() {
             PERF("player::tick", player::tick(now));
             PERF("criminal::tick", criminal::tick(now));
             PERF("relation::tick", relation::tick(now));
+            PERF("training::tick", training::tick(now));
             PERF("heat::tick", heat::tick(now));
             PERF("remember::tick", remember::tick(now));
             PERF("updates::tick", updates::tick(now));

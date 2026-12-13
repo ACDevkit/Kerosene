@@ -403,6 +403,44 @@ static void simMove() {
     g_simPushX = g_simPushY = 0;
 }
 
+// Game 1.0.2.1 read-only profile and attribute queries. No player save is used by these tests.
+struct TrainingGame {
+    bool enabled = false, missing = false;
+    int wakes = 0;
+    std::array<int, 37> stats[2]{};
+} gym;
+static bool trainingNative() {
+    const auto& c = g_cells;
+    auto& out = g_ret[0];
+    static int table[6];
+    switch (g_nid) {
+    case 0x0CDE8ACB5D22736Dull:
+        out = c[0] == joaat("player_lucia") ? joaat("lucia") : joaat("jason");
+        return true;
+    case 0x5BEA2E0B99571F5Aull:
+        out = gym.stats[c[0] == joaat("lucia")].at(c[1]);
+        return true;
+    case 0x2F989D7004B07C3Full: {
+        const int kind = int(c[1] * 4 + c[2]);
+        if (gym.missing || kind < 0 || kind >= 16) return true;
+        *reinterpret_cast<uint64_t*>(c.back()) = 1;
+        table[0] = kind;
+        table[2] = (c[0] == joaat("player_lucia") && kind >= 12) ? 90 : 40 + (kind / 4) * 20;
+        table[3] = 40 + (kind % 4) * 20;
+        table[4] = kind / 4;
+        table[5] = kind % 4;
+        out = uintptr_t(table);
+        return true;
+    }
+    case 0x0D8AD85198086247ull: // start a wake-up transition
+    case 0xCED1E23992A1AA21ull: // poll its stage
+    case 0xF96536DD12A0B022ull: // finish a transition
+        ++gym.wakes;
+        return true;
+    }
+    return false;
+}
+
 uint64_t* nativeCall() {
     memset(g_ret, 0, sizeof(g_ret));
     auto it = g_ndb.find(g_nid);
@@ -413,6 +451,7 @@ uint64_t* nativeCall() {
     auto E = [&](size_t i) { return c.size() > i ? c[i] : 0; };
     auto ent = [&](size_t i) -> Ent* { auto f = W.find(E(i)); return f == W.end() ? nullptr : &f->second; };
     if (g_tpWorld && tpNative(n, c, g_ret)) return g_ret;
+    if (gym.enabled && trainingNative()) return g_ret;
     if (n == "PLAYER_PED_ID") retEnt(g_playerPed);
     else if (n == "_GET_PERSCHAR_OUTFIT") g_ret[0] = E(0) == joaat("player_jason") ? g_simHeld : 0;
     else if (n == "_SET_PERSCHAR_OUTFIT") { if (E(0) == joaat("player_jason")) g_simHeld = uint32_t(E(1)); }
@@ -2312,8 +2351,323 @@ static int dumpRun() {
     return 0;
 }
 
+namespace training {
+void setTestMemory(void* begin, size_t length);
+void setTestPromotion(int (*fn)(uintptr_t, uint32_t, uint32_t, uint32_t));
+void setTestLoss(int (*fn)(uintptr_t, uint32_t, uint32_t, uint32_t));
+}
+namespace bodyshape { bool* trainingMuscle(uint32_t character); }
+
+static int trainingRun() {
+    // Character owner, nested training state, and pending event list in an isolated arena.
+    // Start one owner on a search chunk boundary and keep unrelated progress nonzero.
+    std::vector<uint64_t> arena(0x42000 / 8);
+    const auto base = reinterpret_cast<uintptr_t>(arena.data());
+    auto word = [](uintptr_t addr) -> uint32_t& { return *reinterpret_cast<uint32_t*>(addr); };
+    auto ptr = [](uintptr_t addr) -> uintptr_t& { return *reinterpret_cast<uintptr_t*>(addr); };
+    auto make = [&](uintptr_t owner, bool lucia) {
+        const auto state = owner + 0x100;
+        word(owner + 12) = lucia ? joaat("player_lucia") : joaat("player_jason");
+        word(owner + 20) = lucia ? joaat("charlucia") : joaat("charjason");
+        ptr(owner + 0x50) = state;
+        word(state + 8) = word(owner + 12);
+        word(state + 12) = lucia ? 10 : 6;
+        word(state + 0x10) = 2;
+        word(state + 0x1C) = lucia ? 2 : 1;
+        word(state + 0x20) = 30;
+        word(state + 0x24) = 1;
+        word(state + 0x28) = lucia ? 3 : 1;
+        word(state + 0x2C) = 40;
+        word(state + 0x30) = 2;
+        for (int t = 0; t < 2; ++t) {
+            const auto list = state + 0x120 + t * 0x50;
+            ptr(state + 0x58 + t * 8) = list;
+            ptr(list + 8) = list + 0x20;
+            word(list + 0x10) = 1;
+            word(list + 0x28) = 40;
+        }
+        ptr(state + 0x70) = state + 0x80;
+        ptr(state + 0x88) = state + 0xA0;
+        word(state + 0x90) = 3;
+        word(state + 0xA8) = 8;
+        word(state + 0xC8) = 1234;
+        word(state + 0xCC) = 9;
+        word(state + 0xD4) = 1;
+        word(state + 0xDC) = 0;
+        return state;
+    };
+    const auto jason = base + 0x40000 - 16;
+    const auto lucia = base + 0x200;
+    const auto j = make(jason, false);
+    const auto l = make(lucia, true);
+    const auto decoy = make(base + 0x700, false);
+    word(decoy + 0xA8) = 0;
+    gym.enabled = true;
+    auto& js = gym.stats[0];
+    auto& ls = gym.stats[1];
+    js[29] = 60; ls[29] = 80;
+    js[14] = ls[14] = 80;
+    js[30] = js[0] = 75; js[31] = js[1] = 70;
+    ls[30] = 80; ls[0] = 70; ls[31] = ls[1] = 100;
+    auto setArena = [&] { training::setTestMemory(arena.data(), arena.size() * 8); };
+    setArena();
+    W[PLAYER].model = PLAYER_KEY;
+    W[0x8899].model = mkey("player_lucia");
+    g_pedOk.insert(PLAYER_KEY);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    tap(VK_F7);
+    frames(10);
+    const auto original = arena;
+    CHECK(open("Player") && open("Training Levels"), "Player > Training Levels opens");
+    CHECK(selectRow("Strength +1 (game)", 6), "original promotions are the default");
+    const size_t firstGameNote = g_notes.size();
+    tap(VK_RETURN);
+    CHECK(arena == original && notedSince("matching ViceHook", firstGameNote), "old hosts never fall back to manual writes");
+    static int requests = 0;
+    static bool accept = false;
+    static uintptr_t receiver = 0;
+    static uint32_t actor = 0, kind = 0, tier = 0;
+    training::setTestPromotion([](uintptr_t owner, uint32_t character, uint32_t which, uint32_t from) {
+        ++requests;
+        receiver = owner;
+        actor = character;
+        kind = which;
+        tier = from;
+        return int(accept);
+    });
+    tap(VK_RETURN);
+    CHECK(requests == 1 && arena == original && notedSince("Story script unavailable", firstGameNote),
+          "refused dispatch does not apply a level");
+    accept = true;
+    tap(VK_RETURN);
+    tap(VK_RETURN);
+    CHECK(requests == 2 && receiver == jason && actor == joaat("player_jason") && kind == 0 && tier == 1 &&
+          arena == original && js[30] == 75, "only one request, with the selected character and source tier");
+    // Emulate a response at the end of the game's own tick. The menu must accept
+    // the actual reward, even when it differs from a fixed per-level increment.
+    word(j + 0x1C) = 2;
+    const auto oldKind = word(j + 12);
+    word(j + 0x90) = 4;
+    word(j + 0xE4) = 6;  // the game has not yet applied the new appearance
+    js[29] = 80;
+    js[30] = 83;
+    frames(40);
+    CHECK(notedSince("Strength 3, max health 83, muscle 80", firstGameNote) && js[0] == 75,
+          "uses the game's measured reward without overwriting it");
+    CHECK(!gym.wakes && word(j + 12) == oldKind && word(j + 0x90) == 4 && word(j + 0xE4) == 6,
+          "the original promotion leaves the pending outfit event and camera alone");
+    word(j + 12) = 10;     // normal in-game refresh, independent of the plugin
+    word(j + 0x90) = 3;
+    CHECK(selectRow("Cardio +1 (game)", 10), "original cardio promotion row available");
+    tap(VK_RETURN);
+    CHECK(requests == 3 && kind == 1 && tier == 1 && word(j + 0x28) == 1, "cardio dispatch does not edit the record");
+    word(j + 0x28) = 2;
+    const size_t partial = g_notes.size();
+    frames(130);
+    CHECK(notedSince("not confirmed all rewards", partial) && js[31] == 70, "does not claim a phone-only change as success");
+    const size_t noReply = g_notes.size();
+    tap(VK_RETURN);
+    frames(130);
+    CHECK(requests == 4 && notedSince("did not confirm", noReply) && word(j + 0x28) == 2,
+          "no automatic retry when the game declines a promotion");
+    tap(VK_RETURN);
+    word(j + 0x28) = 3;
+    js[31] = 81;
+    frames(40);
+    tap(VK_RETURN);
+    CHECK(requests == 5 && notedSince("normal maximum", noReply) && notedSince("Cardio 4, max stamina 81", noReply),
+          "one promotion stops at the regular maximum");
+    CHECK(!countCalls("_0xC9441974E6FA0BD7") && !countCalls("_0xEBAF6C9480F85AE3") &&
+          !countCalls("STAT_ID_SET_INT"), "game mode sends no manual attribute or statistic writes");
+    std::copy(original.begin(), original.end(), arena.begin());
+    js[29] = 60; js[30] = 75; js[31] = 70;
+    *bodyshape::trainingMuscle(joaat("player_jason")) = false;
+    // Target and +1 both send the same request. Emulate game responses
+    // ourselves to prove the menu cannot make the next step happen by writing.
+    CHECK(selectRow("Manual Level Editor", 12), "target selection is available");
+    tap(VK_RETURN);
+    CHECK(selectRow("Strength Training", 12), "target strength available");
+    const int initial = requests;
+    tap(VK_RETURN);
+    CHECK(requests == initial && arena == original, "same level does not issue a request");
+    tap(VK_RIGHT);
+    tap(VK_RIGHT);
+    CHECK(arena == original && requests == initial, "browsing changes neither tier nor attributes");
+    tap(VK_RETURN);
+    tap(VK_RETURN);
+    CHECK(requests == initial+1 && receiver == jason && actor == joaat("player_jason") && kind == 0 &&
+          tier == 1 && arena == original, "selecting 4 at level 2 begins with the same request as +1");
+    word(j + 0x1C) = 2;
+    js[29] = 80;
+    frames(38);
+    CHECK(requests == initial+1 && js[30] == 75, "target waits for the first reward");
+    js[30] = 83;
+    frames(4);
+    CHECK(requests == initial+2 && tier == 2 && word(j + 0x1C) == 2,
+          "only after confirmation does the second game promotion start");
+    word(j + 0x1C) = 3;
+    js[29] = 100;
+    js[30] = 92;
+    frames(40);
+    CHECK(requests == initial+2 && js[30] == 92 && js[0] == 75 && word(j+0x28) == 1 &&
+          word(j+12) == 6 && word(j+0x20) == 30 && word(j+0x24) == 1 && !gym.wakes,
+          "target stops at the game's result without emulating rewards or forcing appearance");
+    CHECK(selectRow("Strength Training", 12), "the strength row reflects the confirmed target");
+    static int losses = 0;
+    auto lose = [](uintptr_t owner, uint32_t character, uint32_t which, uint32_t from) {
+        ++losses;
+        receiver = owner; actor = character; kind = which; tier = from;
+        return int(accept);
+    };
+    for (int i=0;i<3;++i) tap(VK_LEFT);
+    const auto noLoss = g_notes.size();
+    tap(VK_RETURN);
+    CHECK(notedSince("matching ViceHook", noLoss) && word(j+0x1C)==3 && !losses, "an older host cannot cause a direct downgrade");
+    training::setTestLoss(lose);
+    tap(VK_RETURN);
+    CHECK(losses==1 && kind==0 && tier==3 && receiver==jason && word(j+0x1C)==3, "lowering requests the first decay step");
+    for (int i=2; i>=0; --i) {
+        word(j+0x1C) = i;
+        js[29] = 40+20*i;
+        js[30] -= 9;
+        frames(34);
+        CHECK(losses==std::min(3,4-i) && tier==uint32_t(std::max(1,i)), "strength loss reads back each step to level 1");
+    }
+    CHECK(js[30]==65 && js[31]==70 && word(j+0x28)==1 && js[14]==80 && ls[30]==80,
+          "loss accepts game results and leaves other attributes and characters alone");
+    CHECK(selectRow("Cardio Training", 12), "target cardio available");
+    tap(VK_RIGHT);
+    tap(VK_RIGHT);
+    tap(VK_RETURN);
+    const int beforeCancel = requests;
+    CHECK(kind==1 && tier==1 && receiver==jason && word(j+0x28)==1, "target cardio uses the same game dispatcher");
+    tap(VK_BACK);
+    word(j+0x28)=2;
+    js[31]=79;
+    frames(40);
+    CHECK(requests == beforeCancel && word(j+0x28)==2, "leaving the page cancels unsubmitted steps");
+    CHECK(open("Training Levels") && selectRow("Cardio Training", 12), "reopen after stopping midway");
+    tap(VK_LEFT);
+    tap(VK_LEFT);
+    tap(VK_RETURN);
+    CHECK(kind == 1 && losses==4 && tier==2, "cardio target selects the loss handler");
+    word(j+0x28)=1;
+    frames(135);
+    CHECK(losses==4 && js[31]==79, "a missing stamina reward stops the sequence with no manual fallback");
+    CHECK(selectRow("Cardio Training", 12), "can retry after incomplete settlement");
+    tap(VK_RIGHT);
+    tap(VK_RIGHT);
+    tap(VK_RETURN);
+    const int beforeSwitch = requests;
+    g_playerPed = 0x8899;
+    frames(40);
+    CHECK(requests == beforeSwitch && word(l+0x28)==3 && ls[31]==100, "changing characters cancels a pending sequence");
+    CHECK(selectRow("Strength Training", 12), "Lucia has a separate training state");
+    tap(VK_RIGHT);
+    const auto before = arena;
+    gym.missing = true;
+    tap(VK_RETURN);
+    gym.missing = false;
+    CHECK(arena==before && requests==beforeSwitch, "missing profile stops before dispatch");
+    g_simPhone = true;
+    tap(VK_RETURN);
+    g_simPhone = false;
+    CHECK(requests==beforeSwitch && arena==before, "phone use blocks a target change");
+    tap(VK_RETURN);
+    CHECK(actor==joaat("player_lucia") && receiver==lucia && tier==2 && requests==beforeSwitch+1,
+          "Lucia uses her original promotion");
+    word(l+0x1C)=3;
+    ls[30]=90; ls[29]=90;
+    frames(40);
+    CHECK(ls[29]==90 && js[29]==40 && *bodyshape::trainingMuscle(joaat("player_lucia")),
+          "Lucia's game muscle result is preserved");
+    tap(VK_LEFT);
+    word(lucia+0x58)=1;
+    const int beforeLock = losses;
+    tap(VK_RETURN);
+    CHECK(losses==beforeLock && word(l+0x1C)==3 && !selectRow("Strength Training",5), "a mission hold blocks both paths");
+    auto reopen = [&] { tap(VK_BACK); setArena(); return open("Training Levels"); };
+    word(lucia+0x58)=0;
+    word(l+0x1C)=4;
+    CHECK(reopen() && !selectRow("Strength Training",12) && selectRow("Cardio Training",12),
+          "Lucia's special tier stays protected");
+    word(l+0x1C)=1;
+    word(l+0x28)=9;
+    CHECK(reopen() && !selectRow("Cardio Training",6), "unsupported records have no editing controls");
+    word(l+0x28)=2;
+    make(base+0xB00,true);
+    CHECK(reopen() && !selectRow("Cardio Training",6), "ambiguous records cannot be edited");
+    word(base+0xB00+20)=0;
+    CHECK(reopen() && selectRow("Cardio Training",6), "reopening can recover after a load");
+    tap(VK_RIGHT);
+    ptr(lucia+0x50)=1;
+    tap(VK_RETURN);
+    CHECK(word(l+0x28)==2 && selectRow("Retry training lookup",3), "lost state cancels edits and enables retry");
+    ptr(lucia+0x50)=l;
+    tap(VK_RETURN);
+    CHECK(selectRow("Cardio Training",6), "retry works without leaving the page");
+    word(l + 0x28) = 0;
+    ls[31] = 70;
+    CHECK(reopen() && selectRow("Cardio Training", 12), "start from a fresh level-one cardio reading");
+    const auto beforeThree = requests;
+    for (int i = 0; i < 3; ++i) tap(VK_RIGHT);
+    tap(VK_RETURN);
+    for (int i = 0; i < 3; ++i) {
+        CHECK(requests == beforeThree + i + 1 && tier == uint32_t(i) && kind == 1 && receiver == lucia,
+              "1 to 4 sends the next one-level request for Lucia only");
+        word(l + 0x28) = i + 1;
+        ls[31] += 10;
+        frames(34);
+    }
+    frames(45);
+    CHECK(requests == beforeThree + 3 && ls[31] == 100 && notedSince("Cardio 4, max stamina 100", firstGameNote),
+          "three confirmed promotions reach level 4 without an extra request");
+    CHECK(!countCalls("_0xC9441974E6FA0BD7") && !countCalls("_0xEBAF6C9480F85AE3") &&
+          !countCalls("ITEMDATABASE_FILLOUT_ITEM_EFFECT_ID_INFO"), "neither control manually writes attributes, stats or rewards");
+    training::setTestPromotion(nullptr);
+    training::setTestLoss(nullptr);
+
+    // Force a multi-frame lookup. A valid early hit must not become editable if
+    // the remaining memory could still contain a second character record.
+    std::vector<uint64_t> slow(16u * 1024 * 1024 / 8);
+    const auto early = reinterpret_cast<uintptr_t>(slow.data()) + 0x200;
+    const auto earlyState = make(early, true);
+    auto startSlow = [&] {
+        tap(VK_BACK);
+        training::setTestMemory(slow.data(), slow.size() * 8);
+        return open("Training Levels") && selectRow("Reading training levels...", 1);
+    };
+    CHECK(startSlow(), "a large heap is read over several frames");
+    g_simTime += 4.1;
+    frames(3);
+    CHECK(selectRow("Retry training lookup", 2) && !selectRow("Strength Training", 2),
+          "a timed-out lookup rejects the early hit and offers retry");
+    tap(VK_RETURN);
+    frames(12);
+    CHECK(selectRow("Cardio Training", 6) && word(earlyState + 0x28) == 3, "retry completes without changing a tier");
+    CHECK(startSlow(), "a fresh lookup starts after leaving the page");
+    tap(VK_BACK);
+    frames(12);
+    CHECK(selectRow("Training Levels", 3), "leaving during a search does not replace the parent menu");
+    CHECK(open("Training Levels"), "reopening after cancellation starts another lookup");
+    g_playerPed = PLAYER;
+    frames(12);
+    CHECK(selectRow("Retry training lookup", 2) && word(earlyState + 0x1C) == 2,
+          "a character change during a search never exposes the previous character's result");
+    CHECK(!countCalls("STAT_ID_SET_INT") && !countCalls("SET_ATTRIBUTE_BASE_RANK"),
+          "no synthetic statistics or direct ped ranks are written");
+    CHECK(g_argMismatch.empty(), "native argument counts match the NativeDB");
+    CHECK(!gym.wakes, "no training action starts, polls or ends a wake-up transition");
+    gym.enabled = false;
+    bodyshapeTest(g_pass, g_fail, frames);
+    printf("%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 int main() {
     for (auto& n : kNDB) g_ndb[n.id] = &n;
+    if (getenv("KEROSENE_SIM_TRAINING")) return trainingRun();
     if (getenv("KEROSENE_SIM_DUMP")) return dumpRun();
     if (const char* pk = getenv("KEROSENE_SIM_PADKEYS")) return padKeysRun(atoi(pk));
     if (const char* kb = getenv("KEROSENE_SIM_KEYBINDS")) return keybindsRun(atoi(kb));

@@ -840,6 +840,7 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
     ui::get(heatM).remember = false;  // a heat doesn't outlive the session: its switches never come back (Remember Options)
     const int criminalM = criminal::buildMenu();
     const int relationM = relation::buildMenu();
+    const int trainingM = training::buildMenu();
     ui::get(id)
         .toggle("God Mode", &S.god, "Invincible and immune to damage. Re-applied every half second, because the game's scripts reset it.",
                 changed(&State::god))
@@ -849,6 +850,7 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
         .val(wantedText)
         .link("Health & Abilities", abilitiesM, "Fast health regeneration, an armour vest, No Ragdoll, unlimited stamina and "
               "Focus, invisibility, and nobody reacting to you.")
+        .link("Training Levels", trainingM, "Change strength training and cardio levels for the current story character.")
         .link("Movement", movementM, "Noclip, Run Speed up to 5x, Super Jump up to 50 m, and Freeze Player.")
         .link("Wardrobe", wardrobeM, "Your clothes, hair, tattoos and accessories from the game's whole catalog (Jason's and "
               "Lucia's wardrobe, or the model you became), and Jason's and Lucia's Body Shape.")

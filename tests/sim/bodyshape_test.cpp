@@ -44,8 +44,12 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
     CHECK(all, "Body Shape has the whole-body rows, the six body pages, face, fit, bounce and the resets");
     { auto& size = ui::get(root).items[row(root, "Body Size")];
       CHECK(size.fmin == 100.f && size.fmax == 125.f && *size.f == 100.f, "Body Size starts at the character's own size and never goes below it (%.0f..%.0f)", size.fmin, size.fmax); }
+    bool* follow = bodyshape::trainingMuscle(0xD058819Fu);
+    CHECK(follow && !bodyshape::trainingMuscle(0), "the session override only accepts a protagonist");
+    if (follow) *follow = true;
     { auto& fat = ui::get(root).items[row(root, "Body Fat")];
       *fat.f = 50.f; fat.fn(); }
+    CHECK(follow && *follow, "fat adjustments leave trained muscle visible");
     const int chest = ui::get(root).items[row(root, "Chest")].target;
     ui::push(chest);
     CHECK(row(chest, "Chest Fat") >= 0 && *ui::get(chest).items[row(chest, "Chest Fat")].f == 50.f && *ui::get(chest).items[row(chest, "Chest Muscle")].f == 0.f,
@@ -53,6 +57,8 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
     CHECK(ui::get(chest).items[row(chest, "Breast Size")].fmin == -100.f && ui::get(chest).items[row(chest, "Chest Muscle")].fmin == -50.f,
           "a slider with a less input goes left to -100%%, one without to -50%%");
     { auto& bs = ui::get(chest).items[row(chest, "Breast Size")]; *bs.f = 35.f; bs.fn(); }
+    ui::get(chest).items[row(chest, "Chest Muscle")].fn();
+    CHECK(follow && !*follow, "editing a muscle slider restores manual control");
     ui::pop();
     { auto& sz = ui::get(root).items[row(root, "Body Size")]; *sz.f = 110.f; sz.fn(); }
     const int face = ui::get(root).items[row(root, "Face Shape")].target;
