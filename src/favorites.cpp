@@ -22,7 +22,7 @@ void save() {
     std::string v;
     for (const Entry& e : g_entries) v += (v.empty() ? "" : ";") + e.menu + "|" + e.row;
     ini.set("favorites", v);
-    ini.save(iniPath(), nullptr);
+    ini.saveSoon(iniPath(), nullptr);  // off the game thread, as settings.ini is since 0.11.1
 }
 
 int find(const std::string& menu, const std::string& row) {
