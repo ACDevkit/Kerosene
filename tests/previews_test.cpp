@@ -5,6 +5,8 @@
 
 int main() {
     using namespace previews;
+    assert(key(Kind::Animal, "CRM_Tiger_Bengal_M_00") == "animals\\crm_tiger_bengal_m_00");
+    assert(key(Kind::Animal, "../other").empty());
     assert(key(Kind::Vehicle, "Bus2_DMG") == "vehicles\\bus2_dmg");
     assert(key(Kind::Prop, "prop_am_sofa") == "props\\prop_am_sofa");
     assert(key(Kind::Inventory, "0A123BCD") == "weapons\\0a123bcd");

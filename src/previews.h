@@ -6,7 +6,7 @@
 #include <string>
 
 namespace previews {
-enum class Kind { Vehicle, Prop, Inventory };
+enum class Kind { Vehicle, Prop, Inventory, Animal };
 
 inline std::string key(Kind kind, std::string stem) {
     if (stem.empty() || stem.size() > 128) return {};
@@ -14,6 +14,7 @@ inline std::string key(Kind kind, std::string stem) {
         if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
         if (!(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9') && c != '_' && c != '-') return {};
     }
+    if (kind == Kind::Animal) return "animals\\" + stem;
     if (kind == Kind::Inventory) {
         if (stem.size() != 8 || stem.find_first_not_of("0123456789abcdef") != std::string::npos) return {};
         return "weapons\\" + stem;

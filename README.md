@@ -98,12 +98,17 @@ Highlight a vehicle in the Spawner, Search, Versions or Saved Vehicles to see a 
 model. Different presets of the same model share a picture. Individual inventory entries can also show
 their own icons. Missing images leave the menu unchanged.
 
+In **Ped Spawner > Animals**, highlight an animal to see its preview. Search results and the Model
+Changer use the same image. The filename comes from the internal model name, so changing the menu
+language does not change the picture. Other ped categories are unaffected.
+
 Extract the optional image pack beside Kerosene.asi. The layout is shared with ViceMenu, so one copy of
 `VicePreviews` works for both. No other menu or plugin is required for previews.
 
 | Folder under `mods/VicePreviews/` | Filename |
 | --- | --- |
 | `vehicles/` | Internal name, e.g. `thrax.webp` |
+| `animals/` | Internal name from `peds.txt`, e.g. `crm_tiger_bengal_m_00.webp` |
 | `props/` | Internal name, e.g. `prop_am_bench_wood_03a.webp` |
 | `weapons/` | Eight lowercase hexadecimal digits from the inventory ID, followed by `.webp` |
 
