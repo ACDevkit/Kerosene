@@ -510,8 +510,9 @@ int buildMenu() {
         .link("About", about, "Version, credits and licences.");
 
     // Hotkeys: press a row, then the new key (Esc: no key; Backspace cancels). Two hotkeys can't share a key.
-    ui::get(keysM).newInside = "0.11.0";  // six new hotkeys: the dot on its link before it's first built
-    ui::get(keysM).rebuild = [](ui::Menu& m) {
+    // Build the rows now so the Settings link can check their saved NEW state.
+    {
+        ui::Menu& m = ui::get(keysM);
         for (int i = 0; i < int(ui::Hotkey::Count); ++i) {
             const ui::Hotkey h = ui::Hotkey(i);
             if (h == ui::Hotkey::ReloadPlugins) {  // ViceHook's own key (0.11.0)
@@ -560,7 +561,7 @@ int buildMenu() {
                   "hotkeys: darner F1-F3, F7 and F8; larp F5-F10 (GIMZZY's build F2 too); Nerr F1-F4, F6, F7, F9 and "
                   "F10; MiniXS F1, F3, F5-F8, F10 and F12; Vodka F5-F10.",
                   [] { return std::string(ui::layerName()); });
-    };
+    }
 
     ui::get(diag).rebuild = [](ui::Menu& m) {
         m.info("Kerosene", "Plugin version.", [] { return std::string("v" KEROSENE_VERSION_STRING); })
