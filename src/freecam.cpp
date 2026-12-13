@@ -230,12 +230,14 @@ int buildMenu() {
     int id = ui::create("Creator & Freecam", "creator_freecam");
     ui::get(id)
         .toggle("Ghost Observer Mode", &g_ghost,
-                "One click: freeze + invisible + everyone and police ignore you + detached freecam. Hotkey: Menu Settings > Hotkeys (F9 unless changed).",
+                "One click: freeze + invisible + everyone and police ignore you + detached freecam. Hotkey: Settings > Hotkeys (F9 unless changed).",
                 [] { bool want = g_ghost; g_ghost = !want; ghost(want); })
+        .noSave()  // Ghost Observer and the freecam never come back by themselves (Remember Options)
         .toggle("Detached Freecam", &g_wantOn,
                 "Fly the camera while your character stays put. WASD move, Space/E up, Ctrl/Q down, Shift fast, Alt slow, "
                 "mouse or arrows look, Z/X zoom. Pad: left stick, triggers. Uses a script camera when one renders (EXP), "
                 "otherwise no-clip.")
+        .noSave()
         .real("Flight Speed", &g_speed, 0.1f, 10.0f, 0.1f, "%.1fx", "Base speed 10 m/s times this. Hold to scroll fast.")
         .real("FOV", &g_fov, 10.f, 120.f, 1.f, "%.0f\xC2\xB0", "Freecam field of view (Z / X while flying).")
         .action("Move Player to Camera", "Teleport your character to where the camera is.", [] {
@@ -248,14 +250,14 @@ int buildMenu() {
             util::notify("Moved to the camera");
         })
         .info("Camera Mode", "Script camera (detached) or no-clip fallback.", [] {
-            return g_mode == OFF ? std::string("off") : g_mode == SCRIPTCAM ? (g_verified ? "script camera" : "checking...") : "no-clip";
+            return i18n::tr(g_mode == OFF ? std::string("off") : g_mode == SCRIPTCAM ? (g_verified ? "script camera" : "checking...") : "no-clip");
         });
     return id;
 }
 
 void tick(double now, float dt) {
-    // Hotkey (Menu Settings > Hotkeys; F9 unless changed) toggles Ghost Observer.
-    if (ui::keyPressed(ui::hotkey(ui::Hotkey::Ghost)) && !ui::textInputActive() && !ui::capturingKey()) ghost(!g_ghost);
+    // Hotkey (Settings > Hotkeys; F9 unless changed) toggles Ghost Observer.
+    if (ui::hotkeyPressed(ui::Hotkey::Ghost)) ghost(!g_ghost);
 
     if (g_wantOn && g_mode == OFF) start();
     if (!g_wantOn && g_mode != OFF) stop();
@@ -301,7 +303,7 @@ void tick(double now, float dt) {
 void drawHud() {
     if (g_mode == OFF || ui::hidden() || ui::isOpen()) return;
     std::string s = util::fmt("FREECAM %s   speed %.1fx   FOV %.0f   |   WASD move  Space/Ctrl up/down  Shift fast  Z/X zoom  %s exit ghost",
-                              g_mode == NOCLIP ? "(no-clip)" : "", g_speed, g_fov, ui::keyName(ui::hotkey(ui::Hotkey::Ghost)).c_str());
+                              g_mode == NOCLIP ? i18n::tr("(no-clip)").c_str() : "", g_speed, g_fov, ui::keyName(ui::hotkey(ui::Hotkey::Ghost)).c_str());
     float w = float(util::utf8Len(s)) * 0.0125f * 0.56f / ui::winAspect() + ui::PX(24);
     ui::rect(0.5f - w * 0.5f, 0.955f, w, ui::PY(24), 0x0A0713B0);
     ui::rect(0.5f - w * 0.5f, 0.955f, w, ui::PY(2), ui::accent());

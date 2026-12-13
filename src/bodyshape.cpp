@@ -39,7 +39,7 @@
 //                  0x048AB43B), and two more hooks of the same kind (the copy job 0x048ADB00, the pose job 0x048AB3F0)
 //                  carry the lift into the copies hair, lashes and cloth are worked out from.
 // What keeps it safe:
-//   - Jason and Lucia only, never a model you became in Peds: adult bodies only. Size never goes below the character's
+//   - Jason and Lucia only, never a model you became in Model Changer: adult bodies only. Size never goes below the character's
 //     own, head and eye growth are capped, the game's head-scale control is never offered.
 //   - game build 1.0.2.1 only (build stamp, image size, every routine's first bytes); a routine another mod already
 //     changed is left alone, and only what needs it is switched off;
@@ -1591,7 +1591,7 @@ void applyPose(uintptr_t ped, const Shape& sh, double now, bool changed) {
             }
             g_poseWhy = why;
             util::log("bodyshape: face, fit, bounce and standing can't run: %s", why.c_str());
-            util::toast("Body Shape: face, fit and bounce aren't available: %s", why.c_str());
+            util::toast("Body Shape: face, fit and bounce aren't available: %s", i18n::tr(why).c_str());
             return;
         }
         attach(H_POSE, &poseCallback);
@@ -1684,7 +1684,7 @@ void tick(double now) {
     g_who = who;
     if (who != was && g_root >= 0) {
         const int m = ui::currentMenu();
-        bool ours = m == g_root || m == g_faceMenu || m == g_fitMenu || m == g_bounceMenu;
+        bool ours = m == g_root || m == g_presetMenu || m == g_faceMenu || m == g_fitMenu || m == g_bounceMenu;
         for (int g : g_groupMenu) ours = ours || m == g;
         for (int g : g_faceSect) ours = ours || m == g;
         if (ours) ui::refresh();
@@ -1822,7 +1822,7 @@ bool usable(std::string* why) {
     if (!supported(why)) return false;
     refreshWho();
     if (g_who < 0) {
-        if (why) *why = "Body Shape works on Jason and Lucia: go back to your story character (Peds > Restore Original Character).";
+        if (why) *why = "Body Shape works on Jason and Lucia: go back to your story character (Model Changer > Restore Original Character).";
         return false;
     }
     return true;
@@ -1831,7 +1831,7 @@ bool usable(std::string* why) {
 bool header(ui::Menu& m) {
     std::string why;
     if (usable(&why)) return true;
-    m.info("Not Available", why, [why] { return why; });
+    m.info("Not Available", why, [why] { return i18n::tr(why); });
     return false;
 }
 float avgOf(const Shape& s, int kind) {
@@ -1966,6 +1966,7 @@ void facePage(ui::Menu& m, int sect) {
 
 int buildMenu() {
     load();
+    const int firstPage = ui::menuCount();  // every page made here keeps its values in bodyshape.ini, not Remember Options
     g_root = ui::create("Body Shape", "body_shape");
     for (int g = 0; g < G_COUNT; ++g) {
         g_groupMenu[g] = ui::create(kGroupName[g]);
@@ -2022,8 +2023,15 @@ int buildMenu() {
         if (!header(m)) return;
         for (const BodyPreset& p : kBodyPresets) {
             const BodyPreset* pp = &p;
+            // Compare against the current character only when rebuilding this page.
+            Shape candidate{};
+            candidate.own = cur().own;
+            applyBodyPreset(candidate, p);
+            const bool active = candidate.size == cur().size && std::equal(candidate.body, candidate.body + NC, cur().body);
             m.action(p.label, std::string(i18n::tr(p.desc)) + " " + i18n::tr("Sets the body sliders and size; face, clothes fit and bounce stay. Fine-tune it on the pages after."),
                      [pp] {
+                         std::string why;
+                         if (!usable(&why)) return (void)util::notify("%s", i18n::tr(why).c_str());
                          applyBodyPreset(cur(), *pp);
                          g_bodyDirty = true;
                          touch();
@@ -2031,11 +2039,12 @@ int buildMenu() {
                          util::log("bodyshape: preset %s on %s", pp->label, whoName(g_who));
                          util::notify("Body Shape: %s", i18n::tr(pp->label).c_str());
                      }).exp();
+            if (active) m.val([] { return i18n::tr("Active"); });
         }
     };
     ui::get(g_root).rebuild = [](ui::Menu& m) {
         m.info("Character", "Body Shape changes the story character you play, Jason or Lucia, each with their own settings (kept in "
-                            "Kerosene\\bodyshape.ini and put back every time you play them).", [] { return status(); });
+                            "Kerosene\\bodyshape.ini and put back every time you play them).", [] { return i18n::tr(status()); });
         if (!header(m)) return;
         Shape& s = cur();
         g_macro[0] = avgOf(s, 1);
@@ -2078,9 +2087,10 @@ int buildMenu() {
             g_bodyDirty = g_faceDirty = g_fitDirty = g_bounceDirty = true;
             touch();
             ui::refresh();
-            util::notify("Body Shape: %s's own body is back", whoName(g_who));
+            util::notify("Body Shape: %s's own body is back", i18n::tr(whoName(g_who)).c_str());
         });
     };
+    for (int id = firstPage; id < ui::menuCount(); ++id) ui::get(id).remember = false;
     return g_root;
 }
 
