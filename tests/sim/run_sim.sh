@@ -54,3 +54,6 @@ done
 # Mod Shop, Saved Vehicles, Brake Power, versions (0.11.1).
 rm -rf run_shop && mkdir -p run_shop/mods/Kerosene && cp -r ../../data/* run_shop/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_shop/" KEROSENE_SIM_SHOP=1 ./sim
+# Stream Deck button values and UI callbacks. Give the fixture its own trainer settings.
+rm -rf run_streamdeck && mkdir -p run_streamdeck/mods/Kerosene && cp -r ../../data/* run_streamdeck/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_streamdeck/" KEROSENE_SIM_DUMP=streamdeck-presets ./sim
