@@ -137,10 +137,11 @@ Experimental Options locks them); **N/A** = no native for it in 1.0.2.1 yet (the
 
 ## Languages
 
-English (default), 简体中文 (by [xuanwoa](https://github.com/xuanwoa)), Français, Deutsch, Español (Latinoamérica),
+English (default), 简体中文 (by [xuanwoa](https://github.com/xuanwoa)), Français, Deutsch, Polski, Español (Latinoamérica),
 Português (Brasil), Русский and Türkçe: **Settings > Language**, then reload the plugins (saved as `language=fr-FR` and
-so on in `Kerosene\settings.ini`). Clothing, vehicle and weapon names are the game's own in each of its languages;
-anything not translated yet shows in English. To translate: [docs/TRANSLATING.md](docs/TRANSLATING.md).
+so on in `Kerosene\settings.ini`). Polish covers menu text and selected category labels. Where localized, clothing,
+vehicle and weapon names come from the game. Entries without an override show in English.
+To translate: [docs/TRANSLATING.md](docs/TRANSLATING.md).
 
 ## Controls
 
