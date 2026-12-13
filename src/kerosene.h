@@ -669,6 +669,8 @@ bool load(const Ped& p, Contents* out, std::string* why, int who = -1); // what 
 int equip(int inv, const uint64_t guid[2], bool on, uint32_t reason = 0);                  // put on / take off an owned item
 int buildMenu();
 void tick(double now);
+void drawHud();              // Wardrobe preview: its status line
+void recoverAfterReload();   // Wardrobe preview: the camera, after an unload while it was on
 void testWear(uint32_t id);  // lab: the menu's wear path
 // Spawn by Hash (0.12.0): any piece by its item hash.
 int itemKind(uint32_t id);                    // 1 catalog piece, 2 Extra Pieces, 0 unknown to Kerosene (the game may still have it)
