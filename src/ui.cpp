@@ -2308,7 +2308,7 @@ void drawPreview(const Item* row, float x, float top, float width) {
     static const std::string empty;
     const std::string& key = row && !g_text.active ? row->previewKey : empty;
     const int texture = cache.texture(key, util::now(), [](const std::string& file) {
-        const auto path = util::moduleDir() + L"VicePreviews\\" + util::toWide(file);
+        const auto path = util::dataDir() + L"previews\\" + util::toWide(file);
         return util::fileExists(path) ? createTexture(util::toUtf8(path).c_str()) : -1;
     });
     if (texture < 0) return;

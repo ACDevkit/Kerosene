@@ -6,7 +6,7 @@ namespace {
 const std::vector<std::string>& propNames() {
     static const auto names = [] {
         std::vector<std::string> files;
-        const std::wstring root = util::moduleDir() + L"VicePreviews\\props\\";
+        const std::wstring root = util::dataDir() + L"previews\\props\\";
         WIN32_FIND_DATAW fd{};
         HANDLE h = FindFirstFileW((root + L"*").c_str(), &fd);
         if (h == INVALID_HANDLE_VALUE) return files;
@@ -60,7 +60,7 @@ void buildPropPage(Menu& m) {
 }  // namespace
 
 void addPropPreviews(int spawner) {
-    const auto path = util::moduleDir() + L"VicePreviews\\props";
+    const auto path = util::dataDir() + L"previews\\props";
     DWORD attr = GetFileAttributesW(path.c_str());
     if (attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_DIRECTORY)) return;
     const int id = create("Prop Previews");

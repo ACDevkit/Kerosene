@@ -102,10 +102,11 @@ In **Ped Spawner > Animals**, highlight an animal to see its preview. Search res
 Changer use the same image. The filename comes from the internal model name, so changing the menu
 language does not change the picture. Other ped categories are unaffected.
 
-Extract the optional image pack beside Kerosene.asi. The layout is shared with ViceMenu, so one copy of
-`VicePreviews` works for both. No other menu or plugin is required for previews.
+Close the game and extract the optional `previews.zip` into `mods`. The archive already includes the
+`Kerosene/previews/` path. If you have the images from an earlier build, move the category folders
+into `mods/Kerosene/previews/` instead. Keep only the categories you want.
 
-| Folder under `mods/VicePreviews/` | Filename |
+| Folder under `mods/Kerosene/previews/` | Filename |
 | --- | --- |
 | `vehicles/` | Internal name, e.g. `thrax.webp` |
 | `animals/` | Internal name from `peds.txt`, e.g. `crm_tiger_bengal_m_00.webp` |
@@ -117,7 +118,7 @@ with Left or Right. Browsing the catalogue does not create objects.
 
 Use 400 × 225 images. WebP requires a Windows WebP decoder. If the WebP file is missing, a PNG with
 the same stem is used. ViceHook retains loaded textures for the session. Restart after changing files.
-To disable previews, move the folder out of `mods` before starting the game.
+To disable previews, move just the `previews` folder out of `Kerosene` before starting the game.
 
 ### Which .exe do I drag in?
 
