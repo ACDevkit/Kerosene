@@ -2625,6 +2625,7 @@ void hideFromCapture(bool on) {
     g_capNext = 0;
     displayCaptureTick(util::now());
 }
+bool captureRequested() { return g_capWant; }
 int captureState() { return g_capState; }
 
 void tick(double now, float dt) {
