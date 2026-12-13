@@ -139,9 +139,9 @@ folder. Linux: a user runs it on larp under Wine/Proton (install into larp's fol
 
 ## Features
 
-- **Player:** God Mode, health regeneration, armour, No Ragdoll, Run Speed up to 5x, Super Jump, Unlimited Focus,
-  invisibility, wanted level (6 stars, lock), Heat, Criminal Profile and Relationship, Noclip, First Person, cash and
-  BuckMe (with locks)
+- **Player:** God Mode, health regeneration, armour, No Ragdoll, No Vehicle Ejection on motorcycles and bicycles,
+  Run Speed up to 5x, Super Jump, Unlimited Focus, invisibility, wanted level (6 stars, lock), Heat, Criminal Profile and
+  Relationship, Noclip, First Person, cash and BuckMe (with locks)
 - **Model Changer:** become any of 2,535 peds (310 animals, with controls to attack, jump, call and fly), Wear Their
   Look, Play as / Copy Nearest NPC, Saved NPCs, Saved Character Looks
 - **Wardrobe:** the game's whole 6,311-piece catalog for Jason, Lucia and any ped, outfits 1:1, Character Looks, Take
