@@ -400,6 +400,7 @@ Menu& Menu::list(std::string l, int* idx, std::vector<std::string> o, std::strin
 }
 Menu& Menu::link(std::string l, int target, std::string d, std::function<void()> before) {
     Item& it = addItem(*this, Type::Link, std::move(l), std::move(d));
+    if (before && target >= 0 && target < menuCount()) get(target).needsLinkContext = true;
     it.target = target; it.fn = std::move(before);
     return *this;
 }

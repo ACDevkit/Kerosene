@@ -186,6 +186,10 @@ gives it no key). The automatic keys avoid each emulator's own; the full list is
 [release/INSTALL.txt](release/INSTALL.txt). Xbox, PlayStation and Switch Pro pads work over USB or Bluetooth with nothing
 to install, and WASD still drives while the menu is open.
 
+**Elgato Stream Deck:** Assign a trainer action to a key in the Stream Deck app. The plugin reads the menu from
+Kerosene and remembers it for offline setup. To use a key, focus the game and close the trainer menu.
+[Stream Deck plugin and downloads](https://github.com/Daniel210191/Kerosene-Stream-Deck/releases/latest)
+
 ## Addons
 
 Other plugins can add pages under **Addons**: drop the addon's `.asi` next to `Kerosene.asi`. Each can be switched off

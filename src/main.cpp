@@ -2,6 +2,7 @@
 // waits; the worker fiber (jobs.cpp) runs anything that has to wait for the game. Only one copy of Kerosene runs a
 // game (instance.cpp): any other copy's UI fiber waits in instance::waitForTurn and does nothing.
 #include "kerosene.h"
+#include "streamdeck.h"
 
 #include <chrono>
 
@@ -212,6 +213,7 @@ void uiMain() {
                     util::notify("This ViceHook.dll can't reload on a pad combo: install Kerosene 0.11.0's ViceHook.dll (update.bat)");
             }
             PERF("keybinds::tick", keybinds::tick(now));  // Key Bindings (0.11.0): after the menu, which had this frame's keys first
+            streamdeck::tick();
             PERF("bookmarks::tickHotkeys", bookmarks::tickHotkeys());
             PERF("models::validateSome", models::validateSome(40));
             PERF("game::learnRotationUnits", game::learnRotationUnits());

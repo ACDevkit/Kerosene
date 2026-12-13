@@ -8,6 +8,26 @@
 #include <set>
 
 void menuDump() {
+    if (const char* mode = getenv("KEROSENE_SIM_DUMP"); mode && std::string(mode) == "streamdeck") {
+        // No actions are run. Some contextual rows only exist in the live game.
+        for (int id = 0; id < ui::menuCount(); ++id) ui::rebuildMenu(id);
+        for (int id = 0; id < ui::menuCount(); ++id) {
+            if (ui::get(id).needsLinkContext) continue;
+            const auto& page = ui::get(id);
+            for (const auto& item : page.items) {
+                if (!ui::runnable(item) || item.key.empty()) continue;
+                const std::string cells[] = {ui::pageName(id), page.title, item.key, item.label};
+                if (std::any_of(std::begin(cells), std::end(cells), [](const auto& cell) {
+                    return cell.find_first_of("\t\r\n") != std::string::npos;
+                })) continue;
+                printf("DECK\t%s\t%s\t%s\t%s", cells[0].c_str(), cells[1].c_str(), cells[2].c_str(), cells[3].c_str());
+                if (item.type == ui::Type::Link && item.target >= 0 && item.target < ui::menuCount() && !item.fn && !ui::get(item.target).needsLinkContext)
+                    printf("\t%s\t%s", ui::pageName(item.target).c_str(), ui::get(item.target).title.c_str());
+                putchar('\n');
+            }
+        }
+        return;
+    }
     std::set<int> seen;
     const char* types[] = {"action", "toggle", "int", "real", "list", "link", "info"};
     std::function<void(int, int)> walk = [&](int id, int depth) {

@@ -226,6 +226,7 @@ struct Item {
 
 struct Menu {
     std::string title;
+    bool needsLinkContext = false;  // A parent link selects the object edited by this page.
     std::string image;      // Pricedown title image name (Kerosene\titles\<image>.png), optional
     int tex = -2;
     std::vector<Item> items;
