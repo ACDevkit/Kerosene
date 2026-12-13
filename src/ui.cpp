@@ -1103,7 +1103,10 @@ bool padComboPressed(int combo) { return !textInputActive() && !g_capturing && c
 // B) waits until the menu is closed, so it never moves the menu as well.
 bool hotkeyPressed(Hotkey h) {
     if (textInputActive() || g_capturing) return false;
-    if (h != Hotkey::ReloadPlugins && keyPressed(hotkey(h))) return true;  // ViceHook runs its own reload key
+    // While flying with noclip, Num + / Num - change its speed: a hotkey on one of them waits (its pad combo doesn't).
+    const int k = hotkey(h);
+    const bool noclipKey = h != Hotkey::Noclip && (k == VK_ADD || k == VK_SUBTRACT) && noclip::active();
+    if (h != Hotkey::ReloadPlugins && !noclipKey && keyPressed(k)) return true;  // ViceHook runs its own reload key
     const int c = padCombo(h);
     if (!c || (isOpen() && (c & kPadNav))) return false;
     return comboPressed(c);
