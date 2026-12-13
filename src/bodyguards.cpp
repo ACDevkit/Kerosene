@@ -820,7 +820,7 @@ int buildMenu() {
             .list("Toughness", &g_health, health, "Health of every guard, applied to the ones you have too.", [] { applyHealth(); })
             .integer("Squad Size", &g_count, 1, kMax, 1, "%d", "How many Spawn Squad hires.")
             .action("Spawn Squad", "Hire the squad above. They spawn in formation around you, or in your vehicle's free seats.",
-                    [] { spawn(g_count); })
+                    [] { spawn(g_count); }).usingPreset("Squad Size")
             .val([] { return util::fmt("%d / %d", alive(), kMax); })
             .action("Spawn One Bodyguard", "Hire a single guard.", [] { spawn(1); })
             .action("Recruit Aimed Ped", "Aim at any ped (not police), open the menu and press this (within 20 s): it joins you as a bodyguard.", [] {

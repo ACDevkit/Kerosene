@@ -947,7 +947,7 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
             setWanted(S.wanted);
             if (g_lockWanted) g_lockedWanted = S.wanted;
             util::notify(S.wanted == 1 ? "Wanted level %d star" : "Wanted level %d stars", S.wanted);  // the game applies it a moment later
-        })
+        }).usingPreset("Stars")
         .toggle("Lock Wanted Level", &g_lockWanted, "Keeps your wanted level where it is now (or where Set Wanted Level puts it) "
                 "whatever you do: stars you'd earn or lose are set back within a second. Never Wanted wins over it.", [] {
             if (!g_lockWanted) return;
@@ -989,11 +989,11 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
                                     : pays ? i18n::tr("Pays the Cash Amount to the character you control, the way the game pays you: it works from $0, "
                                                       "and for an NPC or model you play as that has a wallet of its own.") + " " + i18n::tr(tail)
                                            : i18n::tr("Adds the Cash Amount to your wallet (it needs at least $1 in it first).") + " " + i18n::tr(tail),
-                    [] { addCash(); });
+                    [] { addCash(); }).usingPreset("Cash Amount");
         if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
         ui::get(cashM)
             .action("Set Cash", ok ? i18n::tr("Sets your story character's wallet to exactly the Cash Amount. An empty wallet ($0) has no cash item "
-                                              "to set: use Add Cash first.") + " " + i18n::tr(tail) : util::fmt("Not available: %s.", i18n::tr(why).c_str()), [] { cashChange(true); });
+                                              "to set: use Add Cash first.") + " " + i18n::tr(tail) : util::fmt("Not available: %s.", i18n::tr(why).c_str()), [] { cashChange(true); }).usingPreset("Cash Amount");
         if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
         ui::get(cashM).toggle("Lock Cash", &g_lockCash, "Keeps your story character's wallet at what it holds now: "
                               "money you spend comes back and money you pick up goes away, within a couple of "
@@ -1010,7 +1010,7 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
         ui::get(cashM)
             .info("BuckMe", "Your bank balance as the game counts it (BuckMe plus any savings account), refreshed once a second. n/a while it can't be read.", buckText).exp()
             .list("BuckMe Amount", &g_buckIdx, buckLabels(), "The amount Add BuckMe adds to your BuckMe balance.").exp()
-            .action("Add BuckMe", ok ? i18n::tr("Adds the BuckMe Amount to your BuckMe balance.") + " " + i18n::tr(buckTail) : util::fmt("Not available: %s.", i18n::tr(why).c_str()), [] { buckChange(false); });
+            .action("Add BuckMe", ok ? i18n::tr("Adds the BuckMe Amount to your BuckMe balance.") + " " + i18n::tr(buckTail) : util::fmt("Not available: %s.", i18n::tr(why).c_str()), [] { buckChange(false); }).usingPreset("BuckMe Amount");
         if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
         ui::get(cashM).toggle("Lock BuckMe", &g_lockBuck, "Keeps your BuckMe balance from going down: what you spend from it is put "
                               "back within a couple of seconds (money you earn stays). Add BuckMe raises the amount it keeps.", [] {

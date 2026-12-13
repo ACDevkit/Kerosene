@@ -2278,6 +2278,7 @@ static int padKeysRun(int phase) {
 }
 
 // ------------------------------------------------------------------ the whole menu tree, for a review (KEROSENE_SIM_DUMP)
+int deckPresetTest();
 void menuDump();  // dump_test.cpp
 static int dumpRun() {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
@@ -2287,6 +2288,7 @@ static int dumpRun() {
     if (vf) fclose(vf);
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
     frames(60);
+    if (std::string(getenv("KEROSENE_SIM_DUMP")) == "streamdeck-presets") return deckPresetTest();
     menuDump();
     if (const char* d = getenv("KEROSENE_SIM_DUMP"); d && std::string(d) == "shots") {  // pictures of the main pages (render.py)
         tap(VK_F7); frames(20);

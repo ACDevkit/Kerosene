@@ -300,7 +300,7 @@ int buildWorld(int timeM) {
                 "Removes the peds and vehicles around you, also the ones you spawned with Kerosene. Keeps you, your "
                 "bodyguards, anyone riding with you and your current and last vehicle. The notification says how many "
                 "went. New ones keep arriving: set the densities to None to keep it empty.",
-                [] { clearNow(); })
+                [] { clearNow(); }).usingPreset("Clear Radius")
         .list("Clear Radius", &g_clearR, names(kClearNames), "How far around you Clear Area and Keep Area Clear reach.")
         .list("Clear What", &g_clearWhat, names(kClearWhatNames),
               "Everything: peds, vehicles, and (with Experimental Options on) the game's own area clear for fires, "

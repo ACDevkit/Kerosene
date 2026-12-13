@@ -196,7 +196,7 @@ int buildMenu() {
                  "the story allows right now, with the matching grade. The game moves it again as you play (Lock: it "
                  "doesn't). Game build 1.0.2.1 only.", [] {
             if (apply(g_target, false) && g_lock) g_locked = g_target;
-        });
+        }).usingPreset("Relationship");
         if (ok) m.exp(); else m.na();
         m.toggle("Lock Relationship", &g_lock, "Keeps the relationship on the value last set (or the one it has now) "
                  "whatever happens in the story: when the game changes it, it's set back within a couple of seconds.", [] {

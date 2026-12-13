@@ -34,16 +34,40 @@ std::string handle(const std::string& request) {
     const bool pages = args[0] == "pages" && args.size() == 2;
     const bool rows = (args[0] == "rows" || args[0] == "peek") && args.size() == 4;
     const bool run = args[0] == "run" && args.size() == 4;
-    if (!pages && !rows && !run) return "ERR\tInvalid request";
+    const bool spec = args[0] == "spec" && args.size() == 4;
+    const bool preset = args[0] == "preset" && args.size() == 6;
+    const bool states = args[0] == "states" && args.size() >= 4 && args.size() <= 19;
+    if (!pages && !rows && !run && !spec && !preset && !states) return "ERR\tInvalid request";
     const int page = pages ? -1 : findPage(args[1], args[2]);
     if (!pages && page < 0) return args[0] == "peek" ? "OK\t-1" : "ERR\tPage unavailable";
-    if (run) {
-        DWORD foreground = 0;
-        GetWindowThreadProcessId(GetForegroundWindow(), &foreground);
-        if (foreground != GetCurrentProcessId()) return "ERR\tGame not in foreground";
-        if (ui::isOpen() || ui::textInputActive() || ui::capturingKey() || ui::pickingRow())
-            return "ERR\tClose the trainer menu first";
-        ui::rebuildMenu(page);
+    if (states) {
+        const auto& menu = ui::get(page);
+        // A dynamic page can own pointers into context-dependent game data.
+        if (menu.rebuild && ui::isOpen() && ui::currentMenu() != page) return "OK";
+        if (menu.rebuild && !ui::isOpen()) ui::rebuildMenu(page);
+        if (findPage(args[1], args[2]) != page) return "OK";
+        std::string reply = "OK";
+        for (size_t i = 3; i < args.size(); ++i) {
+            const ui::Item* match = nullptr;
+            for (const auto& item : ui::get(page).items) {
+                if (item.key != args[i]) continue;
+                if (match) { match = nullptr; break; }
+                match = &item;
+            }
+            if (match && match->type == ui::Type::Toggle && match->b && match->badge != ui::Badge::NA && field(match->key))
+                reply += "\n" + match->key + "\t" + (*match->b ? "on" : "off");
+        }
+        return reply;
+    }
+    if (run || preset || spec) {
+        if (!spec) {
+            DWORD foreground = 0;
+            GetWindowThreadProcessId(GetForegroundWindow(), &foreground);
+            if (foreground != GetCurrentProcessId()) return "ERR\tGame not in foreground";
+            if (ui::isOpen() || ui::textInputActive() || ui::capturingKey() || ui::pickingRow())
+                return "ERR\tClose the trainer menu first";
+        }
+        if (!ui::isOpen()) ui::rebuildMenu(page);
         if (findPage(args[1], args[2]) != page) return "ERR\tPage context changed";
         const auto& items = ui::get(page).items;
         int found = -1;
@@ -52,7 +76,14 @@ std::string handle(const std::string& request) {
             if (found >= 0) return "ERR\tAmbiguous row";
             found = int(i);
         }
-        return found >= 0 && ui::runRow(page, found) ? "OK" : "ERR\tRow unavailable";
+        if (found < 0) return "ERR\tRow unavailable";
+        if (spec) {
+            std::string reply = "OK";
+            for (const auto& part : ui::presetSpec(ui::get(page), items[found])) reply += "\t" + part;
+            return reply;
+        }
+        if (preset) return ui::runPreset(page, found, args[4], args[5]) ? "OK" : "ERR\tPreset unavailable";
+        return ui::runRow(page, found) ? "OK" : "ERR\tRow unavailable";
     }
     const auto& raw = args.back();
     size_t start = 0;
