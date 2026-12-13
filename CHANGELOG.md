@@ -5,6 +5,17 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Speed Boost gets a strength setting and can throw what's ahead of you.**
+
+Added
+- **Boost Speed** (Vehicle > Performance, under Speed Boost): how much a Speed Boost adds, 5-150 m/s (15, as before,
+  by default).
+- **Throw What's Ahead** and **Throw Strength** (asked for in [#126](https://github.com/ACDevkit/Kerosene/issues/126)):
+  for 2 s after a Speed Boost, the peds and vehicles right in front of you are thrown forward, up and a little aside,
+  out of the way, each once. Your bodyguards never. Works in game (2026-12-13).
+
 ## 0.11.1-alpha (2026-12-12)
 
 **Smooth again with Kerosene loaded: no more stutter after Wear Their Look, no more hitches on a steady beat, and one menu
