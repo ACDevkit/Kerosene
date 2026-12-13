@@ -92,6 +92,28 @@ Every change, with credits, is in the [changelog](CHANGELOG.md).
 | Nerr | **F5** |
 | Any, on a pad | **RB + d-pad left** (R1 + left) |
 
+### Optional local previews
+
+Highlight a vehicle in the Spawner, Search, Versions or Saved Vehicles to see a static picture of the base
+model. Different presets of the same model share a picture. Individual inventory entries can also show
+their own icons. Missing images leave the menu unchanged.
+
+Extract the optional image pack beside Kerosene.asi. The layout is shared with ViceMenu, so one copy of
+`VicePreviews` works for both. No other menu or plugin is required for previews.
+
+| Folder under `mods/VicePreviews/` | Filename |
+| --- | --- |
+| `vehicles/` | Internal name, e.g. `thrax.webp` |
+| `props/` | Internal name, e.g. `prop_am_bench_wood_03a.webp` |
+| `weapons/` | Eight lowercase hexadecimal digits from the inventory ID, followed by `.webp` |
+
+A local `props` folder adds **Spawner > Prop Previews**, a searchable, read-only catalogue. Change Page
+with Left or Right. Browsing the catalogue does not create objects.
+
+Use 400 × 225 images. WebP requires a Windows WebP decoder. If the WebP file is missing, a PNG with
+the same stem is used. ViceHook retains loaded textures for the session. Restart after changing files.
+To disable previews, move the folder out of `mods` before starting the game.
+
 ### Which .exe do I drag in?
 
 Start the game, press **Ctrl+Shift+Esc**, go to **Details**, right-click your emulator's .exe and pick **Open file

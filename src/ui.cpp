@@ -409,6 +409,10 @@ Menu& Menu::info(std::string l, std::string d, std::function<std::string()> v) {
 }
 Menu& Menu::exp() { if (!items.empty()) items.back().badge = Badge::Exp; return *this; }
 Menu& Menu::na() { if (!items.empty()) items.back().badge = Badge::NA; return *this; }
+Menu& Menu::preview(previews::Kind kind, const std::string& stem) {
+    if (!items.empty()) items.back().previewKey = previews::key(kind, stem);
+    return *this;
+}
 Menu& Menu::val(std::function<std::string()> v) { if (!items.empty()) items.back().value = std::move(v); return *this; }
 Menu& Menu::noWrap() { if (!items.empty()) items.back().wrap = false; return *this; }
 Menu& Menu::onEnter(std::function<void()> fn) { if (!items.empty()) items.back().enter = std::move(fn); return *this; }
@@ -2299,6 +2303,25 @@ void edges(float x, float y, float w, float bh) {
 }
 }  // namespace xmas
 
+void drawPreview(const Item* row, float x, float top, float width) {
+    static previews::Cache cache;
+    static const std::string empty;
+    const std::string& key = row && !g_text.active ? row->previewKey : empty;
+    const int texture = cache.texture(key, util::now(), [](const std::string& file) {
+        const auto path = util::moduleDir() + L"VicePreviews\\" + util::toWide(file);
+        return util::fileExists(path) ? createTexture(util::toUtf8(path).c_str()) : -1;
+    });
+    if (texture < 0) return;
+    const float caption = std::round(std::max(24.f, th::TitleH * g_winH));
+    const auto box = previews::place(g_winW, g_winH, x * g_winW, top * g_winH, width * g_winW, caption);
+    if (!box.w) return;
+    const float l = PX(box.x), y = PY(box.y), w = PX(box.w), h = PY(box.h);
+    rect(l, y - PY(caption), w, PY(caption), th::TitleBar);
+    textShadow(fit(row->label, w - PX(20), th::TextRow), l + PX(10), y - PY(caption * .5f), th::TextRow, th::TextSel, 0);
+    hgrad(l, y - PY(2), w, PY(2), accent(), accent2());
+    drawImage(texture, l, y, w, h, g_alpha);
+}
+
 void drawMenu() {
     if (g_nav.empty()) return;
     ensureTheme();
@@ -2567,6 +2590,8 @@ void drawMenu() {
         rect(x - bx, menuTop, bx, h, bc);
         rect(x + w, menuTop, bx, h, bc);
     }
+
+    drawPreview(cur, x, menuTop, w);
 
     // 7. Text entry box over the list
     if (g_text.active) {

@@ -783,7 +783,7 @@ int buildMenu() {
                     if (give(game::me(), h, true)) { g_bodyAt = -1; util::notify("%s", nm.c_str()); }
                     else util::notify("The game didn't take the %s (the log says why)", nm.c_str());
                 });
-            });
+            }).preview(previews::Kind::Inventory, util::fmt("%08x", h));
         }
     };
 

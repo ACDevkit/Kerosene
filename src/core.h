@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "engine.h"
+#include "previews.h"
 #include "version.h"
 
 // Xbox pad keys as ViceHook reports them (winuser.h guards these behind _WIN32_WINNT >= 0x0604).
@@ -201,6 +202,7 @@ enum class Badge : uint8_t { None, Exp, NA };
 struct Item {
     Type type = Type::Action;
     std::string label, desc;
+    std::string previewKey;              // optional local image, independent of the translated label
     std::function<void()> fn;  // Action: on select. Toggle/Int/Float/List: after a change. Link: before entering.
     bool* b = nullptr;
     int* i = nullptr;
@@ -247,6 +249,7 @@ struct Menu {
                std::function<void()> onChange = {});
     Menu& link(std::string label, int target, std::string desc, std::function<void()> before = {});
     Menu& info(std::string label, std::string desc, std::function<std::string()> value = {});
+    Menu& preview(previews::Kind kind, const std::string& stem);
     Menu& exp();                       // marks the last item experimental (EXP badge)
     Menu& na();                        // marks the last item unavailable (N/A badge, does nothing)
     Menu& val(std::function<std::string()> v);  // right-hand text for the last item
@@ -260,6 +263,7 @@ struct Menu {
     Menu& rememberUnder(const char* page);       // the last item is remembered under that page's name (it moved off it)
 };
 
+void addPropPreviews(int spawner);
 int create(const char* title, const char* image = nullptr);
 Menu& get(int id);
 void push(int id);

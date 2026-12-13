@@ -768,7 +768,7 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
             .right([key] {
                 g_versionsKey = key;
                 ui::push(g_versionsMenu);
-            }, "Versions");
+            }, "Versions").preview(previews::Kind::Vehicle, m.name);
         if (m.state < 0) menu.na();
     }
 }
@@ -898,7 +898,8 @@ int buildSpawner() {
         const uint64_t key = g_versionsKey;
         const std::string modelName = mm->name;
         m.action(util::fmt(i18n::tr("%s (as the game makes it)").c_str(), title.c_str()), "The plain vehicle: the game picks its "
-                 "paint and trim.", [key, title] { spawn(key, title); });
+                 "paint and trim.", [key, title] { spawn(key, title); })
+            .preview(previews::Kind::Vehicle, modelName);
         const std::vector<vshop::Kit>& kits = vshop::kitsOf(modelName);
         int total = 0;
         for (size_t k = 0; k < kits.size(); ++k) {
@@ -910,7 +911,8 @@ int buildSpawner() {
                 const std::string label = kit.presets.size() == 1 ? name : util::fmt("%s %d", name.c_str(), int(p) + 1);
                 const std::string setup = vpresets::encode([&] { vpresets::Setup s; s.name = label; s.preset = kit.presets[p]; return s; }());
                 m.action(label, util::fmt(i18n::tr("Preset %d of %d on this version's kit (%08X): the game's own paint, trim, livery and "
-                         "parts for it.").c_str(), int(p) + 1, int(kit.presets.size()), kit.kit), [key, label, setup] { spawn(key, label, setup); });
+                         "parts for it.").c_str(), int(p) + 1, int(kit.presets.size()), kit.kit), [key, label, setup] { spawn(key, label, setup); })
+                    .preview(previews::Kind::Vehicle, modelName);
                 ++total;
             }
         }

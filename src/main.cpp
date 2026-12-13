@@ -109,6 +109,7 @@ void buildMenus() {
         .link("Ped Spawner", peds::spawnerMenu(), "Any ped in front of you: story characters, police, gangs, animals, by "
               "category or by name, and dressed as you like.")
         .link("Bodyguards", guardsM, "Armed guards that follow you, ride with you and fight anyone who comes for you.");
+    ui::addPropPreviews(spawnerM);
     ui::get(creator)
         .toggle("Clean Recording Mode", &ui::settings.cleanMode,
                 "For OBS: while the menu is closed, Kerosene draws nothing (no marker, freecam bar or notifications). Hotkey: "
