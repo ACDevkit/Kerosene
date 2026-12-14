@@ -330,24 +330,35 @@ float avgFat(const Shape& s) {
 }
 float autoFitCm(const Shape& s, int grp) {
     if (!s.autoFit || grp < 0 || grp >= 6) return 0.f;
-    auto ov = [&](int idx) { return idx >= 0 && idx < NC ? std::min(1.f, std::max(0.f, (s.body[idx] - 40.f) / 110.f)) : 0.f; };
+    auto ov = [&](int idx) { return idx >= 0 && idx < NC ? std::min(1.f, std::max(0.f, (s.body[idx] - 25.f) / 125.f)) : 0.f; };
     switch (grp) {
-        case 0: return std::max({ov(0), ov(32) * 0.8f, ov(1) * 0.4f}) * 4.0f;           // chest
-        case 1: return std::max({ov(8), ov(11), ov(10) * 0.7f}) * 5.0f;                 // waist / belly
-        case 2: return std::max({ov(13), ov(17), ov(15) * 0.8f, ov(19) * 0.8f}) * 4.5f; // hips / butt
-        case 3: return std::max({ov(20), ov(21) * 0.4f}) * 3.5f;                        // legs / thighs
-        case 4: return std::max({ov(24), ov(26) * 0.8f, ov(34) * 0.6f}) * 3.0f;         // shoulders / neck
-        case 5: return std::max({ov(2), ov(0) * 0.85f}) * 4.5f;                         // bust
+        case 0: return std::max({ov(0), ov(32) * 0.85f, ov(1) * 0.55f}) * 4.5f;                 // chest
+        case 1: return std::max({ov(8), ov(11), ov(10) * 0.8f, ov(9) * 0.4f}) * 5.5f;           // waist / belly
+        case 2: return std::max({ov(13), ov(17), ov(15) * 0.85f, ov(19) * 0.85f}) * 5.0f;       // hips / butt
+        case 3: return std::max({ov(20), ov(21) * 0.55f}) * 4.0f;                               // legs / thighs
+        case 4: return std::max({ov(24), ov(26) * 0.85f, ov(34) * 0.7f, ov(25) * 0.5f}) * 3.5f; // shoulders / neck
+        case 5: return std::max({ov(2), ov(0) * 0.9f}) * 5.0f;                                  // bust
         default: return 0.f;
     }
+}
+float autoUpperT(const Shape& s) {
+    if (!s.autoStance) return 0.f;
+    const float drive = std::max({avgFat(s), s.body[0], s.body[8], s.body[11], s.body[2] * 0.7f, s.body[1] * 0.5f});
+    return drive > 25.f ? std::min(1.f, (drive - 25.f) / 95.f) : 0.f;
+}
+float autoLowerT(const Shape& s) {
+    if (!s.autoStance) return 0.f;
+    const float drive = std::max({avgFat(s), s.body[13], s.body[17], s.body[20], s.body[21] * 0.5f});
+    return drive > 25.f ? std::min(1.f, (drive - 25.f) / 95.f) : 0.f;
 }
 bool anyFit(const Shape& s) {
     for (float v : s.fit) if (v != 0) return true;
     for (int g = 0; g < 6; ++g) if (autoFitCm(s, g) > 0.05f) return true;
+    if (autoUpperT(s) > 0.01f) return true;
     return false;
 }
 bool anyBounce(const Shape& s) { return s.bounce[0] > 0 || s.bounce[1] > 0; }
-bool anyStance(const Shape& s) { return s.armAngle > 0.f || s.thighSpace > 0.f || (s.autoStance && avgFat(s) > 30.f); }
+bool anyStance(const Shape& s) { return s.armAngle > 0.f || s.thighSpace > 0.f || autoUpperT(s) > 0.01f || autoLowerT(s) > 0.01f; }
 bool anyActive(const Shape& s) { return anyBody(s) || s.size > 100.f || anyFace(s) || anyFit(s) || anyBounce(s) || anyStance(s); }
 float faceValue(int i, float pct) { return pct >= 0 ? pct / 100.f * kFace[i].hi : -pct / 100.f * kFace[i].lo; }
 
@@ -1127,7 +1138,8 @@ bool fitBind(uintptr_t ped, const Shape& sh) {
     FitSet* S = g_fit.fresh();
     S->skel = s.obj, S->slots = s.n;
     for (int c = 0; c < NFIT; ++c) {
-        const float extra = c < 6 ? autoFitCm(sh, c) : 0.f;
+        float extra = c < 6 ? autoFitCm(sh, c) : 0.f;
+        if (c == 6) extra = autoUpperT(sh) * 3.0f;  // auto shoulder width handled inside fitPose (no bone conflict)
         S->off[c] = std::min(kFitHi, std::max(kFit[c].lo, sh.fit[c] + extra)) * 0.01f;
     }
     for (const FitBone& b : kFitBones) {
@@ -1151,16 +1163,17 @@ bool fitBind(uintptr_t ped, const Shape& sh) {
 }
 
 // ---- body anti-clip stance ----------------------------------------------------------------------
-// Gently abducts upper arms outward and widens thigh/shoulder spacing at higher Body Fat so arms
+// Gently abducts upper arms outward and widens thigh spacing at higher Body Fat/Muscle so arms
 // clear the torso/hips and inner thighs stop clipping into each other while standing and walking.
+// (Auto shoulder width is applied inside fitBind grp 6 so fitPose and stancePose never conflict.)
 struct StanceSet {
     uintptr_t skel = 0;
     int slots = 0;
     int arm[2] = {-1, -1}, fore[2] = {-1, -1}, thigh[2] = {-1, -1};
-    float armRad = 0.f, thighOff = 0.f, shoulderOff = 0.f;
-    float armBt[2][3] = {}, armLt[2][3] = {}, thighBt[2][3] = {}, thighLt[2][3] = {};
-    float armLq[2][4] = {};
-    bool armTSeen[2] = {}, thighTSeen[2] = {}, armQSeen[2] = {};
+    float armRad = 0.f, thighOff = 0.f;
+    float thighBt[2][3] = {}, thighLt[2][3] = {};
+    float armBq[2][4] = {}, armLq[2][4] = {};
+    bool thighTSeen[2] = {}, armQSeen[2] = {};
 };
 Ring<StanceSet> g_stance;
 void stancePose(uintptr_t skel) {
@@ -1173,64 +1186,74 @@ void stancePose(uintptr_t skel) {
     const auto G = [&](int sl) { return reinterpret_cast<const float*>(buf + size_t(n + 1 + sl) * 48); };
     const auto upd = reinterpret_cast<UpdateFn>(g_base + kSkelUpdate);
     bool wroteT = false;
-    auto pushAxial = [&](int sl, float off, float bt[3], float lt[3], bool& seen) {
-        if (sl < 0 || sl >= n || off <= 1e-4f) return;
-        float* d = L(sl);
-        if (!seen || d[4] != lt[0] || d[5] != lt[1] || d[6] != lt[2]) bt[0] = d[4], bt[1] = d[5], bt[2] = d[6];
-        const float al = vlen(bt);
-        if (!std::isfinite(al) || al < 0.01f) return;
-        const float k = 1.f + off / al;
-        const float nt[3] = {bt[0] * k, bt[1] * k, bt[2] * k};
-        if (!std::isfinite(nt[0] + nt[1] + nt[2])) return;
-        d[4] = nt[0], d[5] = nt[1], d[6] = nt[2];
-        memcpy(lt, nt, 12);
-        seen = wroteT = true;
-    };
-    for (int k = 0; k < 2; ++k) {
-        pushAxial(S->thigh[k], S->thighOff, S->thighBt[k], S->thighLt[k], S->thighTSeen[k]);
-        pushAxial(S->arm[k], S->shoulderOff, S->armBt[k], S->armLt[k], S->armTSeen[k]);
+    if (S->thighOff > 1e-4f) {
+        for (int k = 0; k < 2; ++k) {
+            const int sl = S->thigh[k];
+            if (sl < 0 || sl >= n) continue;
+            float* d = L(sl);
+            if (!S->thighTSeen[k] || d[4] != S->thighLt[k][0] || d[5] != S->thighLt[k][1] || d[6] != S->thighLt[k][2])
+                S->thighBt[k][0] = d[4], S->thighBt[k][1] = d[5], S->thighBt[k][2] = d[6];
+            const float al = vlen(S->thighBt[k]);
+            if (!std::isfinite(al) || al < 0.01f) continue;
+            const float sc = 1.f + S->thighOff / al;
+            const float nt[3] = {S->thighBt[k][0] * sc, S->thighBt[k][1] * sc, S->thighBt[k][2] * sc};
+            if (!std::isfinite(nt[0] + nt[1] + nt[2])) continue;
+            d[4] = nt[0], d[5] = nt[1], d[6] = nt[2];
+            memcpy(S->thighLt[k], nt, 12);
+            S->thighTSeen[k] = wroteT = true;
+        }
     }
-    if (wroteT) upd(skel);
-    if (S->armRad <= 1e-4f) return;
-    for (int k = 0; k < 2; ++k)
-        if (S->arm[k] < 0 || S->arm[k] >= n || S->fore[k] < 0 || S->fore[k] >= n) return;
-    const float* Pl = G(S->arm[0]) + 4;
-    const float* Pr = G(S->arm[1]) + 4;
-    float lat[3] = {Pl[0] - Pr[0], Pl[1] - Pr[1], 0.f};
-    const float ll = vlen(lat);
-    if (!std::isfinite(ll) || ll < 0.05f) return;
-    lat[0] /= ll, lat[1] /= ll;
-    bool wroteQ = false;
-    for (int k = 0; k < 2; ++k) {
-        float* la = L(S->arm[k]);
-        if (S->armQSeen[k] && la[0] == S->armLq[k][0] && la[1] == S->armLq[k][1] && la[2] == S->armLq[k][2] && la[3] == S->armLq[k][3])
-            continue;
-        const float* P = G(S->arm[k]) + 4;
-        const float* F = G(S->fore[k]) + 4;
-        const float a[3] = {F[0] - P[0], F[1] - P[1], F[2] - P[2]};
-        const float al = vlen(a);
-        if (!std::isfinite(al) || al < 0.05f) continue;
-        const float au[3] = {a[0] / al, a[1] / al, a[2] / al};
-        // Full abduction when arms hang at the sides; fades smoothly when raised/aiming/driving
-        const float down = std::min(1.f, std::max(0.f, -au[2]));
-        const float ang = S->armRad * (0.20f + 0.80f * down);
-        const float sgn = k == 0 ? 1.f : -1.f;
-        const float sd = std::sin(ang) * sgn;
-        const float tgt[3] = {au[0] + lat[0] * sd, au[1] + lat[1] * sd, au[2]};
-        float r[4], Qw[4], lqc[4], qp[4], inv[4], nQw[4], nQl[4];
-        arc(au, tgt, r);
-        memcpy(Qw, G(S->arm[k]), 16);
-        lqc[0] = -la[0], lqc[1] = -la[1], lqc[2] = -la[2], lqc[3] = la[3];
-        qmul(Qw, lqc, qp);
-        inv[0] = -qp[0], inv[1] = -qp[1], inv[2] = -qp[2], inv[3] = qp[3];
-        qmul(r, Qw, nQw);
-        qmul(inv, nQw, nQl);
-        if (!std::isfinite(nQl[0] + nQl[1] + nQl[2] + nQl[3])) continue;
-        memcpy(la, nQl, 16);
-        memcpy(S->armLq[k], nQl, 16);
-        S->armQSeen[k] = wroteQ = true;
+    if (S->armRad > 1e-4f) {
+        bool restored = false;
+        for (int k = 0; k < 2; ++k) {
+            if (S->arm[k] < 0 || S->arm[k] >= n) continue;
+            float* la = L(S->arm[k]);
+            if (S->armQSeen[k] && la[0] == S->armLq[k][0] && la[1] == S->armLq[k][1] && la[2] == S->armLq[k][2] && la[3] == S->armLq[k][3]) {
+                memcpy(la, S->armBq[k], 16);
+                restored = true;
+            }
+        }
+        if (wroteT || restored) upd(skel);
+        for (int k = 0; k < 2; ++k)
+            if (S->arm[k] < 0 || S->arm[k] >= n || S->fore[k] < 0 || S->fore[k] >= n) return;
+        const float* Pl = G(S->arm[0]) + 4;
+        const float* Pr = G(S->arm[1]) + 4;
+        float lat[3] = {Pl[0] - Pr[0], Pl[1] - Pr[1], 0.f};
+        const float ll = vlen(lat);
+        if (!std::isfinite(ll) || ll < 0.05f) return;
+        lat[0] /= ll, lat[1] /= ll;
+        bool wroteQ = false;
+        for (int k = 0; k < 2; ++k) {
+            float* la = L(S->arm[k]);
+            memcpy(S->armBq[k], la, 16);
+            const float* P = G(S->arm[k]) + 4;
+            const float* F = G(S->fore[k]) + 4;
+            const float a[3] = {F[0] - P[0], F[1] - P[1], F[2] - P[2]};
+            const float al = vlen(a);
+            if (!std::isfinite(al) || al < 0.05f) continue;
+            const float au[3] = {a[0] / al, a[1] / al, a[2] / al};
+            const float down = std::min(1.f, std::max(0.f, -au[2]));
+            const float ang = S->armRad * (0.25f + 0.75f * down);
+            const float sgn = k == 0 ? 1.f : -1.f;
+            const float sd = std::sin(ang) * sgn;
+            const float tgt[3] = {au[0] + lat[0] * sd, au[1] + lat[1] * sd, au[2]};
+            float r[4], Qw[4], lqc[4], qp[4], inv[4], nQw[4], nQl[4];
+            arc(au, tgt, r);
+            memcpy(Qw, G(S->arm[k]), 16);
+            lqc[0] = -la[0], lqc[1] = -la[1], lqc[2] = -la[2], lqc[3] = la[3];
+            qmul(Qw, lqc, qp);
+            inv[0] = -qp[0], inv[1] = -qp[1], inv[2] = -qp[2], inv[3] = qp[3];
+            qmul(r, Qw, nQw);
+            qmul(inv, nQw, nQl);
+            if (!std::isfinite(nQl[0] + nQl[1] + nQl[2] + nQl[3])) continue;
+            memcpy(la, nQl, 16);
+            memcpy(S->armLq[k], nQl, 16);
+            S->armQSeen[k] = wroteQ = true;
+        }
+        if (wroteQ) upd(skel);
+    } else if (wroteT) {
+        upd(skel);
     }
-    if (wroteQ) upd(skel);
 }
 bool stanceBind(uintptr_t ped, const Shape& sh) {
     if (!anyStance(sh)) { g_stance.live.store(nullptr, std::memory_order_release); return true; }
@@ -1239,12 +1262,10 @@ bool stanceBind(uintptr_t ped, const Shape& sh) {
     StanceSet* live = g_stance.live.load();
     StanceSet* S = g_stance.fresh();
     S->skel = s.obj, S->slots = s.n;
-    const float fat = std::max(0.f, avgFat(sh));
-    const float t = sh.autoStance && fat > 30.f ? std::min(1.f, (fat - 30.f) / 90.f) : 0.f;
-    const float deg = std::min(40.f, sh.armAngle + t * 18.f);
+    const float tu = autoUpperT(sh), tl = autoLowerT(sh);
+    const float deg = std::min(40.f, sh.armAngle + tu * 18.f);
     S->armRad = deg * (3.14159265f / 180.f);
-    S->thighOff = std::min(0.08f, (sh.thighSpace + t * 3.5f) * 0.01f);
-    S->shoulderOff = t * 0.03f;
+    S->thighOff = std::min(0.08f, (sh.thighSpace + tl * 3.5f) * 0.01f);
     const char* aN[2] = {"skel_l_upperarm", "skel_r_upperarm"};
     const char* fN[2] = {"skel_l_forearm", "skel_r_forearm"};
     const char* tN[2] = {"skel_l_thigh", "skel_r_thigh"};
@@ -1256,9 +1277,7 @@ bool stanceBind(uintptr_t ped, const Shape& sh) {
     if (live && live->skel == S->skel && live->slots == S->slots) {
         for (int k = 0; k < 2; ++k) {
             if (live->arm[k] == S->arm[k]) {
-                memcpy(S->armBt[k], live->armBt[k], 12);
-                memcpy(S->armLt[k], live->armLt[k], 12);
-                S->armTSeen[k] = live->armTSeen[k];
+                memcpy(S->armBq[k], live->armBq[k], 16);
                 memcpy(S->armLq[k], live->armLq[k], 16);
                 S->armQSeen[k] = live->armQSeen[k];
             }
