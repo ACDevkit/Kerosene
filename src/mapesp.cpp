@@ -801,6 +801,12 @@ int buildMenu(int visualsMenu) {
     g_radarMenu = ui::create(i18n::tr("Radar & Pause Map").c_str(), "mapesp_radar");
     ui::get(g_radarMenu).rebuild = [](ui::Menu& m) { buildRadarRows(m); };
     ui::get(id).rebuild = [](ui::Menu& m) { buildRows(m); };
+    // Map ESP keeps its own settings in settings.ini (save()/load()), so Remember Options leaves
+    // these pages alone - the way the keybinds, Body Shape and Spooner pages do.
+    ui::get(g_catMenu).remember = false;
+    ui::get(g_screenMenu).remember = false;
+    ui::get(g_radarMenu).remember = false;
+    ui::get(id).remember = false;
     if (visualsMenu >= 0)
         ui::get(visualsMenu).link(i18n::tr("Map ESP"), id,
                                   i18n::tr("Static loot, collectible, weapon and activity markers from the Open GTA 6 Map data."));
