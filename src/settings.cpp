@@ -313,6 +313,7 @@ void load() {
         util::toast("%s: %s is %s, so it's %s now", i18n::tr(ui::hotkeyLabel(h)).c_str(), was.c_str(), i18n::tr(who).c_str(), ui::keyName(ui::hotkey(h)).c_str());
     }
     addons::readSettings(ini);
+    quick::readSettings(ini);
     // Clean recording mode always starts off, so a fresh game never hides the menu's notifications.
 }
 
@@ -342,6 +343,7 @@ void save() {
         ini.set(padIniKey(ui::Hotkey(i)).c_str(), s.pads[i] ? ui::padComboName(s.pads[i], true) : std::string(i ? "none" : "auto"));
     }
     addons::writeSettings(ini);
+    quick::writeSettings(ini);
     ini.saveSoon(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
                          "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key, waypoint_key, undo_teleport_key,\n"
                          "# auto_drive_key, vehicle_jump_key, restore_character_key): F1-F12, B-Z (not W/A/S/D), 0-9, Home, End,\n"
@@ -463,6 +465,7 @@ int buildMenu() {
         .link("Hotkeys", keysM, "The keys and pad combos for the menu, clean recording, Ghost Observer, Noclip, First Person, "
               "the teleports, Auto Drive, Vehicle Jump and ViceHook's Reload Plugins. Press one, then the new key or two pad "
               "buttons.")
+        .link("Quick Menu", quick::buildSettings(), "The key and pad combo that open your Quick Menu, and clearing it. Q (pad: X) on any row adds it.")
         .link("Key Bindings", bindM, "Any key, a combination such as Alt+E, or two pad buttons run any row of the menu with "
               "the menu closed: Speed Boost, God Mode, a list's next option, a page to open. Add Binding, go to the row, "
               "press Enter, then the key.")

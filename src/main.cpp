@@ -102,6 +102,7 @@ void buildMenus() {
     const int sandboxM = sandbox::buildMenu();
     const int mission = world::buildMission();
     const int addonsM = addons::buildMenu();
+    const int quickM = quick::buildMenu();
     const int settingsM = settingsm::buildMenu();
     (void)locs;
 
@@ -121,7 +122,8 @@ void buildMenus() {
                 "Settings > Hotkeys.")
         .noSave();  // always starts off, so a fresh game never hides the menu's notifications
     ui::get(home).rebuild = [=](ui::Menu& m) {
-        m.link("Player", playerM, "God mode, health and abilities, the wanted level and heat, movement (noclip, run speed, super "
+        m.link("Quick Menu", quickM, "Up to ten rows you picked: press Q (pad: X / square) on any row to add it or take it off.")
+            .link("Player", playerM, "God mode, health and abilities, the wanted level and heat, movement (noclip, run speed, super "
                "jump), your clothes, becoming anyone, animations, first person, cash, Jason and Lucia.")
             .link("Weapons", weaponsM, "Every weapon by name, loadouts, infinite ammo, explosive rounds and gun modes.")
             .link("Vehicle", vehicleM, "Repair and flip, Auto Drive, Vehicle Modifications (paint, presets, a police siren, nitrous), performance, "

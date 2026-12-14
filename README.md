@@ -224,6 +224,8 @@ translate: [docs/TRANSLATING.md](docs/TRANSLATING.md).
 | Move / change value | Arrows (or Num 8 2 4 6) | d-pad |
 | Select / Back | Enter (Num 5) / Backspace or - (Num 0) | A / B (cross / circle) |
 | Ghost Observer / Noclip / First Person / Clean recording | F9 / F11 / F5 / F8 under VIctory* | two buttons you pick* |
+| Add a row to / take it off the Quick Menu | Q | X (square) |
+| Open / close the Quick Menu | the key you pick in Settings > Quick Menu | the combo you pick there |
 | Any row of the menu (Key Bindings) | a key or combination you pick | two buttons you pick |
 | Noclip, freecam | WASD, Space/E up, Ctrl/Q down, Shift fast, Alt slow | sticks, triggers |
 | Spooner Mode on / off | F6 (F12 under darner, Home under larp, End under Nerr, F9 under MiniXS, F1 under Vodka)* | two buttons you pick* |
@@ -233,6 +235,12 @@ translate: [docs/TRANSLATING.md](docs/TRANSLATING.md).
 gives it no key). The automatic keys avoid each emulator's own; the full list is in
 [release/INSTALL.txt](release/INSTALL.txt). Xbox, PlayStation and Switch Pro pads work over USB or Bluetooth with nothing
 to install, and WASD still drives while the menu is open.
+
+**Quick Menu.** Press **Q** (pad: **X** / square) on any row to put it on the Quick Menu, up to ten: an action
+(Teleport to Waypoint), an on/off row (God Mode), a slider or list, or a whole page (Wardrobe). Q again takes it off,
+on its own page or on the Quick Menu. **Quick Menu** is the first row of the main menu, and the key and pad combo you
+pick in Settings > Quick Menu open the menu straight on it (again closes it). Rows there work as on their own
+page; a page opens from it and Back comes back. Saved in `settings.ini`.
 
 ## Addons
 
@@ -327,7 +335,8 @@ and the research notes: [docs/DEVELOPING.md](docs/DEVELOPING.md).
   [DurtyFree's GTA VI data dumps](https://github.com/DurtyFree/gta-vi-data-dumps) (also the check that all 327 vehicles are listed,
   and the ped categories);
   worldsmith by worldsmithh (also the idea of switching
-  each layer of the body off and on and its list of the pubic hair items, behind Wardrobe > Body Layers, via #66);
+  each layer of the body off and on and its list of the pubic hair items, behind Wardrobe > Body Layers, via #66; and the Quick Menu's idea, from worldsmith's quick menu,
+  ported by [Syarx](https://github.com/Syarx));
   [first-person-native](https://github.com/ChuangHoward902/first-person-native) (MIT); [openrage](https://github.com/ragetools/openrage)
   (MIT); [oakboat/gta6master](https://github.com/oakboat/gta6master) (MIT); and the emulators' own sources (LarpCity,
   larp-amd, MiniXS, Vodka, larp-dilih, foxhound, kilo-nvidia, darner, Ocean Drive).

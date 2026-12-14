@@ -296,6 +296,7 @@ void markAllNewSeen();
 int unseenNewCount();     // rows and pages of this version not seen yet (pages built so far)
 void rebuildMenu(int id); // run a dynamic page's rebuild() now, so its rows exist (remember.cpp restores into them)
 int currentMenu();
+void openAt(int id);       // open the menu straight on this page (Back goes to the main menu)
 void textInput(const std::string& prompt, const std::string& initial, std::function<void(const std::string&)> done);
 bool textInputActive();
 
@@ -440,6 +441,18 @@ extern const char* const kAccentNames[];
 extern const int kAccentCount;
 extern const int kChristmasAccent;
 }  // namespace ui
+
+// Quick Menu (quick.cpp): up to ten rows you pick with Q (pad: X), opened with one key or pad combo.
+namespace quick {
+int buildMenu();                    // the Quick Menu page
+int buildSettings();                // Menu Settings > Quick Menu
+int page();                         // the Quick Menu page's id (-1 before buildMenu)
+void toggle(int menu, int row);     // Q / pad X on a row: on the Quick Menu, or off it
+bool openPressed(WORD padHeld);     // its key or pad combo went down this frame
+WORD padCombo();                    // its pad combo (XINPUT_GAMEPAD_* bits), 0: none
+void readSettings(const util::Ini& ini);
+void writeSettings(util::Ini& ini);
+}  // namespace quick
 
 // ============================================================================================
 //  features on the engine (no hook types in their API)
