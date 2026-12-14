@@ -444,6 +444,7 @@ int buildMenu() {
             world::reset();
             sandbox::reset();
             visuals::reset();
+            mapesp::reset();
             npc::reset();
             vautodrive::reset();
             bodyshape::off();
@@ -505,6 +506,7 @@ int buildMenu() {
             world::reset();
             sandbox::reset();
             visuals::reset();
+            mapesp::reset();
             npc::reset();
             vautodrive::reset();
             util::notify("All Kerosene effects off");
@@ -691,6 +693,7 @@ int buildMenu() {
         .info("Reload Plugins Key", "ViceHook's plugin reload on a key of your choice, or none (OptiScaler's overlay is on Insert "
               "too): asked for by a user in the Fluxer community.")
         .info("SDL 3", "In the larp zip, for larp builds without one: the official SDL3.dll (zlib licence), libsdl.org.")
+        .info("Map ESP markers", "Open GTA 6 Map (fbritoferreira, https://fbritoferreira.github.io/gta6/) — data CC BY 4.0; underlying landmark data gtadb.org and contributors, CC BY 4.0.")
         .info("Offline Only", "Story mode only. Kerosene never touches online play.");
     return id;
 }

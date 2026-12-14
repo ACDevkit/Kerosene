@@ -97,6 +97,7 @@ void buildMenus() {
     const int worldM = world::buildWorld(timeM);
     const int npcM = npc::buildMenu();
     const int visualsM = visuals::buildMenu();
+    mapesp::buildMenu(visualsM);  // the Map ESP page, linked from Visuals
     const int creator = freecam::buildMenu();
     const int spoonerM = spooner::buildMenu();
     const int sandboxM = sandbox::buildMenu();
@@ -174,6 +175,7 @@ void uiMain() {
     remember::load();
     speedometer::load();
     visuals::load();
+    mapesp::load();
     models::load();
     bookmarks::load();
     locations::load();
@@ -241,6 +243,7 @@ void uiMain() {
             PERF("teleport::tick", teleport::tick(now));
             PERF("speedometer::tick", speedometer::tick(now));
             PERF("visuals::tick", visuals::tick(now));
+            PERF("mapesp::tick", mapesp::tick(now));    // Map ESP: the nearest-marker pass, time-sliced
             PERF("peds::tick", peds::tick(now));
             PERF("wearlook::tick", wearlook::tick(now));  // Wear Their Look: the look put back when the game dresses Jason or Lucia again (0.11.0)
             PERF("failsafe::tick", failsafe::tick(now));  // Restore Character (Failsafe): each lead's restore point, once a session (0.12.0)
@@ -263,6 +266,7 @@ void uiMain() {
             PERF("noclip::drawHud", noclip::drawHud());
             PERF("spooner::drawHud", spooner::drawHud());
             PERF("visuals::draw", visuals::draw());
+            PERF("mapesp::draw", mapesp::draw());      // Map ESP markers and their edge hints
             PERF("speedometer::draw", speedometer::draw());
             perf::frameEnd(now);
         }
@@ -289,6 +293,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         pads::shutdown();         // the game gets every pad button back; the HID reader ends (no natives)
         bodyshape::shutdown(reserved != nullptr);  // our pose callbacks off, once no game thread is inside them (no natives)
         spooner::shutdown();      // the game window's messages stop coming to this DLL (no natives)
+        mapesp::shutdown();  // forgets the marker list and blips (no natives and no files touched)
         firstperson::shutdown();  // puts the game's camera call and view request back (no natives)
         keyboardHandlerUnregister(ui::onKeyboard);
         scriptUnregister(module);

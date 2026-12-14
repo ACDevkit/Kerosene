@@ -125,7 +125,8 @@ folder. Linux: a user runs it on larp under Wine/Proton (install into larp's fol
   clothing piece, vehicle part, weapon or preset by its hash or name (Ctrl+V pastes)
 - **Teleport:** waypoint, undo, saved spots, 1,414 named places, coordinates; always lands on the ground
 - **World:** time and every weather type, Clear Area, Reveal Map, traffic and ped density, riots, gravity
-- **Director tools:** freecam, Ghost Observer, Clean Recording Mode, slow motion, speedometer, ESP and minimap blips,
+- **Director tools:** freecam, Ghost Observer, Clean Recording Mode, slow motion, speedometer, ESP and
+  minimap blips, Map ESP (static Open GTA 6 Map markers, loaded from `mapmarkers.txt`),
   1,424 animations, NPC Inspector
 - **Spooner:** place, drag, rotate, freeze and attach objects, vehicles and peds from a free camera (Spooner Mode has
   its own hotkey), an object browser in the camera with search, about 4,800 object names plus every vehicle and ped;
