@@ -241,8 +241,8 @@ std::string carriedNames(int kind) {
     if (t - g_bodyAt > 0.5 || t < g_bodyAt) { g_bodyCache = carriedAll(game::me()); g_bodyAt = t; }
     std::string s;
     for (uint32_t h : g_bodyCache)
-        if (kindOf(h) == kind) s += (s.empty() ? "" : ", ") + nameOf(h);
-    return s.empty() ? std::string("none") : s;
+        if (kindOf(h) == kind) s += (s.empty() ? "" : ", ") + shownName(h);
+    return s.empty() ? i18n::tr("none") : s;
 }
 
 std::vector<uint32_t> carriedOfKind(const Ped& p, int kind) {
@@ -277,7 +277,7 @@ void plan(const std::vector<uint32_t>& weapons, std::vector<uint32_t> want[kKind
         if (k == kOther) continue;
         if (std::find(want[k].begin(), want[k].end(), h) != want[k].end()) continue;
         if (int(want[k].size()) >= kKindCap[k]) {
-            if (extra) *extra += (extra->empty() ? "" : ", ") + nameOf(h);
+            if (extra) *extra += (extra->empty() ? "" : ", ") + shownName(h);
             continue;
         }
         want[k].push_back(h);
@@ -381,12 +381,12 @@ void apply(Loadout lo, bool keepRest) {
             for (uint32_t h : fin) {
                 if (onBody(p, h)) continue;
                 ++changed;
-                if (!carryOne(p, h)) failed.push_back(nameOf(h));
+                if (!carryOne(p, h)) failed.push_back(shownName(h));
             }
             for (uint32_t h : fin) fillAmmo(p, h);
         }
         for (uint32_t h : want[kThrow]) {  // throwables: added where there's room, else replacing (removed, not dropped)
-            if (!onBody(p, h)) { ++changed; if (!carryOne(p, h)) failed.push_back(nameOf(h)); }
+            if (!onBody(p, h)) { ++changed; if (!carryOne(p, h)) failed.push_back(shownName(h)); }
             fillAmmo(p, h);
         }
         uint32_t hand = !want[kLong].empty() ? want[kLong][0] : !want[kHand].empty() ? want[kHand][0] : 0;
@@ -428,7 +428,7 @@ const struct { const char* name; uint32_t w[6]; } kPresets[] = {
                0x40C2BFB8u /*Wortham WCR1*/, 0x027DF103u /*Sledgehammer*/, 0x25EAE03Cu /*Sticky Bomb*/}},
 };
 Loadout preset(size_t i) {
-    Loadout lo{kPresets[i].name, {}};
+    Loadout lo{i18n::tr(kPresets[i].name), {}};
     for (uint32_t h : kPresets[i].w) lo.weapons.push_back(h);
     return lo;
 }
@@ -498,7 +498,7 @@ void setSlots(const std::vector<uint32_t>& weapons) {
     }
 }
 Loadout builderLoadout() {
-    Loadout lo{"your loadout", {}};
+    Loadout lo{i18n::tr("your loadout"), {}};
     for (int s = 0; s < 6; ++s)
         if (uint32_t h = slotHash(s)) lo.weapons.push_back(h);
     return lo;
@@ -550,7 +550,7 @@ void buildLoadoutMenus() {
         buildChoices();
         for (int s = 0; s < 6; ++s) {
             std::vector<std::string> opts{"Keep"};
-            for (uint32_t h : g_choices[kSlotKind[s]]) opts.push_back(nameOf(h));
+            for (uint32_t h : g_choices[kSlotKind[s]]) opts.push_back(shownName(h));
             m.list(kSlotName[s], &g_slot[s], opts,
                    "Keep leaves whatever you carry there. Weapons are sorted into places the way the game carries them.");
         }
@@ -612,7 +612,7 @@ void buildLoadoutMenus() {
         m.info("Weapons", "", [] {
             if (g_savedSel < 0 || g_savedSel >= int(g_saved.size())) return std::string();
             std::string s;
-            for (uint32_t h : g_saved[size_t(g_savedSel)].weapons) s += (s.empty() ? "" : ", ") + nameOf(h);
+            for (uint32_t h : g_saved[size_t(g_savedSel)].weapons) s += (s.empty() ? "" : ", ") + shownName(h);
             return s;
         });
     };
@@ -754,7 +754,7 @@ int buildMenu() {
             uint32_t w = currentWeapon(game::me());
             validate();
             const Weapon* k = find(w);
-            return k ? k->name : (w == kUnarmed ? std::string("Unarmed") : util::fmt("0x%08X", w));
+            return k ? shownName(w) : (w == kUnarmed ? i18n::tr("Unarmed") : util::fmt("0x%08X", w));
         });
 
     ui::get(giveM).rebuild = [](ui::Menu& m) {
@@ -823,4 +823,32 @@ void tick(double now) {
 // The ped you become (asplayer.cpp, 0.11.0): your carried weapons go with you.
 std::vector<uint32_t> carriedList(const Ped& p) { return game::exists(p) ? carriedAll(p) : std::vector<uint32_t>{}; }
 bool giveTo(const Ped& p, uint32_t w) { return game::exists(p) && give(p, w, false); }
+// Spawn by Hash (0.12.0): any weapon the game has, by its hash; named when Kerosene's list has it.
+bool valid(uint32_t w) { return w && w != kUnarmed && WEAPON::IS_WEAPON_VALID(w); }
+std::string label(uint32_t w) {
+    validate();
+    return find(w) ? shownName(w) : std::string();
+}
+void giveMe(uint32_t w) {
+    const std::string nm = label(w).empty() ? util::fmt("0x%08X", w) : label(w);
+    jobs::post(util::fmt("Giving %s", nm.c_str()).c_str(), [w, nm] {
+        if (give(game::me(), w, true)) { g_bodyAt = -1; util::notify("%s", nm.c_str()); }
+        else util::notify("The game didn't take the %s (the log says why)", nm.c_str());
+    });
+}
+std::vector<std::pair<uint32_t, std::string>> findWeapons(const std::string& text, size_t most) {
+    validate();
+    std::vector<std::pair<uint32_t, std::string>> out;
+    std::vector<std::string> words;
+    for (const std::string& t : util::split(util::lower(util::trim(text)), ' ')) if (!t.empty()) words.push_back(t);
+    if (words.empty()) return out;
+    for (const Weapon& w : g_all) {
+        const std::string n = shownName(w.hash), l = util::lower(n), e = util::lower(w.name);
+        bool all = true;
+        for (const std::string& t : words) if (l.find(t) == std::string::npos && e.find(t) == std::string::npos) { all = false; break; }
+        if (all) out.emplace_back(w.hash, n);
+        if (out.size() >= most) break;
+    }
+    return out;
+}
 }  // namespace weapons

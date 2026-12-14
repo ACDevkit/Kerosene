@@ -323,6 +323,25 @@ int reloadThemes() {
 }
 uint32_t accent() { ensureTheme(); return g_acc; }
 uint32_t accent2() { ensureTheme(); return g_acc2; }
+// 0.12.0: the theme in effect for panels drawn like the menu (the Spooner's object browser). Made again only when the
+// theme changes.
+const PanelLook& panelLook() {
+    ensureTheme();
+    static PanelLook l;
+    static int s_for = -2;
+    static std::string s_file;
+    if (s_for != g_applied || s_file != g_appliedFile) {
+        s_for = g_applied;
+        s_file = g_appliedFile;
+        l.titleBar = th::TitleBar, l.crumbBar = th::CrumbBar, l.panel = th::Panel, l.stripe = th::RowStripe;
+        l.descBg = th::DescBg, l.footerBg = th::FooterBg, l.track = th::Track, l.text = th::Text, l.textSel = th::TextSel;
+        l.textDim = th::TextDim, l.textMuted = th::TextMuted, l.sel = th::Sel ? th::Sel : g_acc, l.shadow = th::Shadow;
+        l.titleH = th::TitleH, l.crumbH = th::CrumbH, l.rowH = th::RowH, l.padX = th::PadX, l.footerRowH = th::FooterRowH;
+        l.textTitle = th::TextTitle, l.textRow = th::TextRow, l.textDesc = th::TextDesc, l.textSmall = th::TextSmall;
+        l.textFooter = th::TextFooter;
+    }
+    return l;
+}
 
 // ---------------------------------------------------------------------------------------------
 //  Menu model
@@ -437,11 +456,34 @@ int g_pageNewGen = -1;
 double g_pageNewAt = -1;
 constexpr double kNewDwell = 0.6;
 
-std::string versionNow() {
-    const std::string v = KEROSENE_VERSION_STRING;
-    return v.substr(0, v.find('-'));  // "0.11.0"
+// NEW tags belong to a release series: in 0.11.1 a row marked "0.11.0" or "0.11.1" is new, so a fix release keeps the
+// tags of the feature release before it (and what you've seen of them) and its own new rows get one too. versionNow()
+// names the series ("0.11.0" for every 0.11.x): it keys new_seen= in settings.ini, so what you've seen carries over
+// from one 0.11.x to the next. Made once (0.11.1: it was built twice for every row the menu drew).
+const std::string& versionNow() {
+    static const std::string v = [] {
+        const std::string s = KEROSENE_VERSION_STRING;  // "0.11.1-alpha"
+        const size_t dot = s.find('.', s.find('.') + 1);
+        return (dot == std::string::npos ? s.substr(0, s.find('-')) : s.substr(0, dot)) + ".0";
+    }();
+    return v;
 }
-bool thisVersion(const char* v) { return v && versionNow() == v; }
+// The patch number of a version in this series up to this build ("0.11.0" -> 0, "0.11.1" -> 1), else -1.
+int seriesPatch(const char* v) {
+    if (!v) return -1;
+    const std::string& base = versionNow();
+    const size_t n = base.size() - 1;  // "0.11."
+    if (strncmp(v, base.c_str(), n) != 0) return -1;
+    char* end = nullptr;
+    const long p = strtol(v + n, &end, 10);
+    if (end == v + n || *end || p < 0 || p > KEROSENE_VERSION_PATCH || p > 63) return -1;
+    return int(p);
+}
+uint64_t g_allSeenPatches = 0;  // bit k: Mark All as Seen covered version <series>.k (worked out when what's seen is set)
+bool thisVersion(const char* v) {
+    const int p = seriesPatch(v);
+    return p >= 0 && !((g_allSeenPatches >> p) & 1);
+}
 uint32_t fnv32(const std::string& s) {
     uint32_t h = 2166136261u;
     for (unsigned char c : s) { h ^= c; h *= 16777619u; }
@@ -449,8 +491,18 @@ uint32_t fnv32(const std::string& s) {
 }
 uint32_t rowId(int menu, const Item& it) { return fnv32(pageName(menu) + "|" + (it.key.empty() ? it.label : it.key)); }
 uint32_t pageId(int menu) { return fnv32("page|" + pageName(menu)); }
-uint32_t allSeenId() { return fnv32("all|" + versionNow()); }  // Mark All as Seen: pages not built yet too
-bool tagsOn() { return settings.newTags && !g_seenNew.count(allSeenId()); }
+// Mark All as Seen, one id per version ("all|0.11.0", as 0.11.0 wrote it): pages not built yet too. A later fix
+// release's own new rows still get their tags.
+uint32_t allSeenId(int patch) {
+    const std::string& base = versionNow();
+    return fnv32("all|" + base.substr(0, base.size() - 1) + std::to_string(patch));
+}
+void workOutAllSeen() {
+    g_allSeenPatches = 0;
+    for (int k = 0; k <= KEROSENE_VERSION_PATCH && k < 64; ++k)
+        if (g_seenNew.count(allSeenId(k))) g_allSeenPatches |= uint64_t(1) << k;
+}
+bool tagsOn() { return settings.newTags; }
 bool pageIsNew(int menu) {  // the page itself, not opened yet
     return tagsOn() && thisVersion(g_menus[size_t(menu)].newIn) && !g_seenNew.count(pageId(menu));
 }
@@ -491,6 +543,7 @@ std::string seenNewList() {
 }
 void setSeenNewList(const std::string& list) {
     g_seenNew.clear();
+    g_allSeenPatches = 0;
     const size_t colon = list.find(':');
     if (colon == std::string::npos || list.substr(0, colon) != versionNow()) return;  // another version's: none seen
     size_t p = colon + 1;
@@ -500,15 +553,17 @@ void setSeenNewList(const std::string& list) {
         if (e > p) g_seenNew.insert(uint32_t(strtoul(list.substr(p, e - p).c_str(), nullptr, 16)));
         p = e + 1;
     }
+    workOutAllSeen();
     ++g_newGen;
 }
 void markAllNewSeen() {
-    g_seenNew.insert(allSeenId());
     for (int id = 0; id < int(g_menus.size()); ++id) {
         if (thisVersion(g_menus[size_t(id)].newIn)) g_seenNew.insert(pageId(id));
         for (const Item& it : g_menus[size_t(id)].items)
             if (thisVersion(it.newIn)) g_seenNew.insert(rowId(id, it));
     }
+    for (int k = 0; k <= KEROSENE_VERSION_PATCH && k < 64; ++k) g_seenNew.insert(allSeenId(k));
+    workOutAllSeen();
     g_newDirty = true;
     ++g_newGen;
 }
@@ -539,7 +594,19 @@ static void newTick(double now) {
     }
 }
 int unseenNewCount() {
-    int n = 0;
+    // Settings' NEW count shows every frame its row does: worked out again when something is seen, or once a second
+    // (pages built meanwhile), not by walking every row of every page each frame (0.11.1).
+    static int n = 0, gen = -1;
+    static bool tags = false;
+    static size_t pages = 0;
+    static double at = -1;
+    const double now = util::now();
+    if (gen == g_newGen && tags == tagsOn() && pages == g_menus.size() && at >= 0 && now - at < 1.0) return n;
+    gen = g_newGen;
+    tags = tagsOn();
+    pages = g_menus.size();
+    at = now;
+    n = 0;
     for (int id = 0; id < int(g_menus.size()); ++id) {
         if (pageIsNew(id)) ++n;
         for (const Item& it : g_menus[size_t(id)].items) n += rowIsNew(id, it);
@@ -661,12 +728,12 @@ const KeyName kKeyNames[] = {
 };
 const char* const kHotkeyLabels[] = {"Open / Close Menu", "Clean Recording Mode", "Ghost Observer", "Noclip", "First Person",
                                      "Teleport to Waypoint", "Undo Last Teleport", "Auto Drive to Waypoint", "Vehicle Jump",
-                                     "Restore Original Character", "Reload Plugins"};
+                                     "Restore Original Character", "Spooner Mode", "Reload Plugins"};
 const char* const kHotkeyIni[] = {"menu_key", "clean_key", "ghost_key", "noclip_key", "first_person_key", "waypoint_key",
                                   "undo_teleport_key", "auto_drive_key", "vehicle_jump_key", "restore_character_key",
-                                  "reload_plugins_key"};  // the last one isn't written: ViceHook keeps its key (ViceHook.ini)
-const int kAutoVictory[] = {VK_F7, VK_F8, VK_F9, VK_F11, VK_F5, 0, 0, 0, 0, 0, 0};
-const int kAutoDarner[] = {VK_F6, VK_F10, VK_F9, VK_F11, VK_F5, 0, 0, 0, 0, 0, 0};
+                                  "spooner_key", "reload_plugins_key"};  // the last one isn't written: ViceHook keeps its key (ViceHook.ini)
+const int kAutoVictory[] = {VK_F7, VK_F8, VK_F9, VK_F11, VK_F5, 0, 0, 0, 0, 0, VK_F6, 0};
+const int kAutoDarner[] = {VK_F6, VK_F10, VK_F9, VK_F11, VK_F5, 0, 0, 0, 0, 0, VK_F12, 0};
 // larp and its forks (0.10.2, PR #49 by Marek-Codex; issues #43 and #39). larp uses F6 (lets the mouse go, in its
 // mouse-and-keyboard mode), F7 (its first-person view, since 4.3), F9 (its performance panel) and F10 (its settings
 // menu); GIMZZY's build F2 (lets the mouse go). Read in larp-amd's source, 2026-12-06 (crates/larp-hle/src/modules/
@@ -675,24 +742,25 @@ const int kAutoDarner[] = {VK_F6, VK_F10, VK_F9, VK_F11, VK_F5, 0, 0, 0, 0, 0, 0
 // forks (LarpCity, MiniXS, Vodka, bandaid) have them too: Kerosene's menu on F5 flipped force on-foot with every
 // opening, so W and S stopped driving after an odd number (#43, #39). So under larp the menu is F4, clean recording F3,
 // Ghost Observer F1, and F5 and F8 are larp's. Applies to larp, GIMZZY's build, larp-amd, LarpCity and bandaid.
-const int kAutoLarp[] = {VK_F4, VK_F3, VK_F1, VK_F11, VK_F12, 0, 0, 0, 0, 0, 0};
+const int kAutoLarp[] = {VK_F4, VK_F3, VK_F1, VK_F11, VK_F12, 0, 0, 0, 0, 0, VK_HOME, 0};
 // Nerr (larp one folder down, runtime\bin\larp.exe beside "Nerr Launcher.exe") keeps F1 to F4 (settings, FPS advisor,
 // performance and pipeline panels), F7 (Menyoo) and F9 (the mouse) itself, so larp's F4 / F3 / F1 can't be its keys:
 // the menu stays on F5 there (tested on Nerr 4.0 r5 in 0.10.1; its larp has no force on-foot key: no such text in its
 // larp.exe, 2026-12-10), clean recording F8, Ghost Observer Home.
-const int kAutoNerr[] = {VK_F5, VK_F8, VK_HOME, VK_F11, VK_F12, 0, 0, 0, 0, 0, 0};
+const int kAutoNerr[] = {VK_F5, VK_F8, VK_HOME, VK_F11, VK_F12, 0, 0, 0, 0, 0, VK_END, 0};
 // MiniXS (Androtim/MiniXS, read 2026-12-10: crates/larp-hle/src/modules/gameinput.rs, gameinput/mouse.rs) uses F1 and
 // F10 (its menu), F3 (its performance panel), F5 (force on-foot), F6 (mouse capture), F7 (first person), F8 (vehicle
 // camera auto-center) and F12 (screenshots); F9 it leaves to PresentMon.
-const int kAutoMiniXS[] = {VK_F4, VK_F2, VK_HOME, VK_F11, VK_END, 0, 0, 0, 0, 0, 0};
+const int kAutoMiniXS[] = {VK_F4, VK_F2, VK_HOME, VK_F11, VK_END, 0, 0, 0, 0, 0, VK_F9, 0};
 // Vodka (skuza's fork of larp) uses F5 (force on-foot), F6 (cursor lock), F7 (first person), F8 (vehicle camera
 // auto-center), F9 (performance HUD) and F10 (settings menu), plus [ and ] for aim sensitivity and Alt+Enter. Read in
 // Vodka's source, 2026-12-09 (crates/larp-hle/src/modules/gameinput.rs, gameinput/mnk.rs, settings/menu.rs).
 // Its default bindings.ini has no F1-F4, F11 or F12.
-const int kAutoVodka[] = {VK_F4, VK_F3, VK_F2, VK_F11, VK_F12, 0, 0, 0, 0, 0, 0};
+const int kAutoVodka[] = {VK_F4, VK_F3, VK_F2, VK_F11, VK_F12, 0, 0, 0, 0, 0, VK_F1, 0};
 // Teleport to Waypoint, Undo Last Teleport, Auto Drive (0.11.0, akarakalp's #92 and #94), Vehicle Jump (0.11.0,
 // Gamen0ut's #72: its F3 under larp is larp's clean recording key now, and larp has no F key left) and Restore Original
-// Character (0.11.0, issue #41) have no automatic key (0 above) on any layer: a stray press would move you, take the
+// Character (0.11.0, issue #41) have no automatic key (0 above) on any layer (Spooner Mode, 0.12.0, Kyuhl's #106, has one:
+// entering a camera mode is harmless, and its key is one no emulator uses and no other automatic hotkey has): a stray press would move you, take the
 // wheel or end your model, so they're off until you pick a key for them (Settings > Hotkeys; Auto Drive's, Vehicle
 // Jump's and Restore Original Character's also on their own pages).
 static_assert(std::size(kHotkeyLabels) == size_t(Hotkey::Count) && std::size(kHotkeyIni) == size_t(Hotkey::Count) &&
@@ -897,6 +965,7 @@ bool vhSetKey(int which, int vk) {
     if (vk && vk < 256 && g_swallowUp == vk) g_swallowUp = 0;  // ViceHook takes its release now: nothing left to swallow
     return true;
 }
+bool vhReloadable() { return vhKeys().reload != nullptr; }
 bool vhReload() {
     if (!vhKeys().reload) return false;
     vhKeys().reload();
@@ -1024,6 +1093,12 @@ std::string padComboName(int combo, bool forIni) {
         out += forIni ? b.ini : fam == 1 ? b.ps : fam == 2 ? b.nin : b.xbox;
     }
     return out;
+}
+std::string padButtonName(int bit) {  // 0.12.0: one button, in the labels of the pad in use ("A", "Cross", "RB")
+    const int fam = util::padFamily();
+    for (const PadButton& b : kPadButtons)
+        if (b.bit == bit) return fam == 1 ? b.ps : fam == 2 ? b.nin : b.xbox;
+    return std::string();
 }
 int padComboFromName(const std::string& s) {
     int c = 0;
@@ -1224,6 +1299,29 @@ static void pollPad() {
     s_last = now;
 }
 
+// ViceHook's overlay window ("ViceHookOverlay", this process), kept once found and checked with IsWindow; while there is
+// none, looked for at most once a second (0.11.1: both callers listed every window on the desktop, one of them every frame).
+static HWND overlayWindow(double now) {
+    static HWND s_found = nullptr;
+    static double s_lookedAt = -1e9;
+    if (s_found && IsWindow(s_found)) return s_found;
+    s_found = nullptr;
+    if (now - s_lookedAt < 1.0) return nullptr;
+    s_lookedAt = now;
+    struct Find { HWND hwnd; } f{nullptr};
+    EnumWindows([](HWND h, LPARAM p) -> BOOL {
+        DWORD wp = 0;
+        GetWindowThreadProcessId(h, &wp);
+        wchar_t cls[32] = {};
+        if (wp == GetCurrentProcessId() && GetClassNameW(h, cls, 32) && wcscmp(cls, L"ViceHookOverlay") == 0) {
+            reinterpret_cast<Find*>(p)->hwnd = h;
+            return FALSE;
+        }
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&f));
+    return s_found = f.hwnd;
+}
+
 // Full-screen check (0.9.2). ViceHook draws the menu in its own see-through window ("ViceHookOverlay") laid over the
 // game window. Before the ViceHook build shipped with 0.10.0 it picked that window once at start and showed the menu
 // only while it was in front, so under larp's full screen (a borderless window) the menu could stay hidden; the new
@@ -1238,17 +1336,9 @@ static void overlayWatch(double now, bool open) {
     DWORD pid = 0;
     if (fg) GetWindowThreadProcessId(fg, &pid);
     if (!fg || pid != GetCurrentProcessId()) { s_hiddenSince = 0; return; }
-    struct Find { HWND hwnd; } f{nullptr};
-    EnumWindows([](HWND h, LPARAM p) -> BOOL {
-        DWORD wp = 0;
-        GetWindowThreadProcessId(h, &wp);
-        wchar_t cls[32] = {};
-        if (wp == GetCurrentProcessId() && GetClassNameW(h, cls, 32) && wcscmp(cls, L"ViceHookOverlay") == 0) {
-            reinterpret_cast<Find*>(p)->hwnd = h;
-            return FALSE;
-        }
-        return TRUE;
-    }, reinterpret_cast<LPARAM>(&f));
+    // The overlay's window, kept once found (0.11.1: every window on the desktop was listed every frame the menu was open,
+    // on the game's script thread): looked for again at most once a second while it isn't there.
+    struct Find { HWND hwnd; } f{overlayWindow(now)};
     if (f.hwnd && IsWindowVisible(f.hwnd)) { s_hiddenSince = 0; return; }
     if (!s_hiddenSince) s_hiddenSince = now;
     if (s_logged || now - s_hiddenSince < 2.0) return;
@@ -1361,9 +1451,31 @@ char charFor(int vk, bool shift) {
     return 0;
 }
 
+constexpr size_t kTextMax = 40;  // characters a text box takes (typed or pasted)
+
+// The clipboard's text for a text box: its first line, printable ASCII only (what typing gives; the box removes one byte
+// per Backspace), spaces at the ends trimmed. Empty when the clipboard has no text.
+std::string clipboardLine() {
+    std::string out;
+#ifdef _WIN32
+    if (!OpenClipboard(nullptr)) return out;
+    if (HANDLE h = GetClipboardData(CF_UNICODETEXT)) {
+        if (const wchar_t* w = static_cast<const wchar_t*>(GlobalLock(h))) {
+            for (size_t i = 0; w[i] && w[i] != L'\r' && w[i] != L'\n' && i < 4096; ++i)
+                if (w[i] == L'\t') out += ' ';
+                else if (w[i] >= 32 && w[i] < 127) out += char(w[i]);
+            GlobalUnlock(h);
+        }
+    }
+    CloseClipboard();
+#endif
+    return util::trim(out);
+}
+
 void textInputFrame() {
     if (!g_text.active) return;
     const bool shift = g_down[VK_SHIFT] || g_down[VK_LSHIFT] || g_down[VK_RSHIFT];
+    const bool ctrl = g_down[VK_CONTROL] || g_down[VK_LCONTROL] || g_down[VK_RCONTROL];
     for (int vk = 1; vk < 256; ++vk) {
         if (!g_pressedNow[vk]) continue;
         if (vk == VK_RETURN || vk == VK_GAMEPAD_A) {
@@ -1381,8 +1493,17 @@ void textInputFrame() {
             if (!g_text.value.empty()) g_text.value.pop_back();
             continue;
         }
+        if (ctrl) {  // Ctrl+V pastes; other Ctrl+letters type nothing (Ctrl+A isn't an "a")
+            if (vk == 'V') {
+                const std::string clip = clipboardLine();
+                const size_t room = kTextMax > g_text.value.size() ? kTextMax - g_text.value.size() : 0;
+                g_text.value += clip.substr(0, room);
+                if (clip.size() > room) util::notify("Pasted text cut to %d characters", int(kTextMax));
+            }
+            continue;
+        }
         char c = charFor(vk, shift);
-        if (c && g_text.value.size() < 40) g_text.value += c;
+        if (c && g_text.value.size() < kTextMax) g_text.value += c;
     }
 }
 }  // namespace
@@ -1701,6 +1822,11 @@ void draw(const std::string& s, float x, float cy, float capH, Set set, float op
 }
 }  // namespace pd
 }  // namespace
+// 0.12.0: the same, for panels outside the menu.
+float textWidth(const std::string& s, float size) { return estW(s, size); }
+std::string fitText(const std::string& s, float maxW, float size) { return fit(s, maxW, size); }
+void panelHGrad(float x, float y, float w, float h, uint32_t l, uint32_t r) { hgrad(x, y, w, h, l, r); }
+void panelVGrad(float x, float y, float w, float h, uint32_t top, uint32_t bot) { vgrad(x, y, w, h, top, bot); }
 
 // ---------------------------------------------------------------------------------------------
 //  Item behaviour
@@ -2413,7 +2539,7 @@ void drawMenu() {
     // 5. Description
     const Item* cur = n > 0 ? &m.items[size_t(f.sel)] : nullptr;
     std::string desc = cur ? cur->desc : i18n::tr("Nothing here yet.");
-    if (cur && tagsOn() && thisVersion(cur->newIn)) desc = util::fmt(i18n::tr("New in %s.").c_str(), versionNow().c_str()) + " " + desc;
+    if (cur && tagsOn() && thisVersion(cur->newIn)) desc = util::fmt(i18n::tr("New in %s.").c_str(), cur->newIn) + " " + desc;
     if (cur && cur->badge == Badge::Exp)
         desc += settings.experimental ? "  [" + i18n::tr("EXP: built on natives not yet checked in game") + "]"
                                        : "  [" + i18n::tr("EXP: locked, see Settings") + "]";
@@ -2514,7 +2640,7 @@ void drawMenu() {
         rect(bx + PX(12), by + PY(32), bw - PX(24), PY(28), 0x1A1428FF);
         bool caret = std::fmod(util::now(), 1.0) < 0.55;
         text(fit(g_text.value, bw - PX(48), th::TextRow) + (caret ? "|" : " "), bx + PX(20), by + PY(46), th::TextRow, th::TextSel, 0);
-        text(i18n::tr("Type, Enter to save, Esc to cancel"), bx + bw - PX(12), by + PY(74), th::TextFooter, th::TextMuted, 2);
+        text(i18n::tr("Type or Ctrl+V to paste, Enter to save, Esc to cancel"), bx + bw - PX(12), by + PY(74), th::TextFooter, th::TextMuted, 2);
     }
     g_alpha = 1.f;
 }
@@ -2528,29 +2654,18 @@ namespace {
 bool g_capWant = false;
 int g_capState = 0;
 double g_capNext = 0;
-#ifdef _WIN32
-HWND findOverlay() {
-    HWND found = nullptr;
-    EnumWindows([](HWND h, LPARAM p) -> BOOL {
-        DWORD pid = 0;
-        GetWindowThreadProcessId(h, &pid);
-        if (pid != GetCurrentProcessId()) return TRUE;
-        wchar_t cls[64] = {};
-        GetClassNameW(h, cls, 64);
-        if (wcscmp(cls, L"ViceHookOverlay") != 0) return TRUE;
-        *reinterpret_cast<HWND*>(p) = h;
-        return FALSE;
-    }, reinterpret_cast<LPARAM>(&found));
-    return found;
-}
-#endif
 void displayCaptureTick(double now) {
     if (now < g_capNext) return;
     g_capNext = now + 2.0;
+    // 0.11.1: nothing to do while Hide From Capture is off and Kerosene hasn't hidden the overlay itself (this listed every
+    // window on the desktop every 2 s on the game's script thread for everyone). Off, it never shows the overlay to
+    // capture on its own either: ViceHook 0.3.4 keeps it out of a scaler's capture (Lossless Scaling, Magpie, #61), and
+    // putting it back would show the menu twice again.
+    if (!g_capWant && g_capState == 0) return;
 #ifdef _WIN32
     const DWORD kExclude = 0x00000011;  // WDA_EXCLUDEFROMCAPTURE (Windows 10 2004+)
-    HWND w = findOverlay();
-    if (!w) { g_capState = 0; return; }
+    HWND w = overlayWindow(now);
+    if (!w) { if (!g_capWant) g_capState = 0; return; }  // no overlay yet (nothing drawn so far): looked at again once it's there
     DWORD cur = 0;
     GetWindowDisplayAffinity(w, &cur);
     const DWORD want = g_capWant ? kExclude : 0;  // 0: WDA_NONE
