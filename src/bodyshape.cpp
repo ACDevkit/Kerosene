@@ -1204,16 +1204,13 @@ void stancePose(uintptr_t skel) {
         }
     }
     if (S->armRad > 1e-4f) {
-        bool restored = false;
         for (int k = 0; k < 2; ++k) {
             if (S->arm[k] < 0 || S->arm[k] >= n) continue;
             float* la = L(S->arm[k]);
-            if (S->armQSeen[k] && la[0] == S->armLq[k][0] && la[1] == S->armLq[k][1] && la[2] == S->armLq[k][2] && la[3] == S->armLq[k][3]) {
+            if (S->armQSeen[k] && la[0] == S->armLq[k][0] && la[1] == S->armLq[k][1] && la[2] == S->armLq[k][2] && la[3] == S->armLq[k][3])
                 memcpy(la, S->armBq[k], 16);
-                restored = true;
-            }
         }
-        if (wroteT || restored) upd(skel);
+        upd(skel);  // ensure G() object-space transforms match current locals before reading
         for (int k = 0; k < 2; ++k)
             if (S->arm[k] < 0 || S->arm[k] >= n || S->fore[k] < 0 || S->fore[k] >= n) return;
         const float* Pl = G(S->arm[0]) + 4;
