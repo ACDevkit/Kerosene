@@ -416,6 +416,7 @@ static bool g_simJumping = false;  // IS_PED_JUMPING for the player (Super Jump)
 // Auto Drive (KEROSENE_SIM_DRIVE): the player in the driver's seat of g_playerVeh, the car's speed, the waypoint.
 static bool g_simSeat = false, g_simWaypoint = true;
 static float g_simCarSpeed = 0.f, g_simWpX = 500.f, g_simWpY = 600.f;
+static int g_simGpsLeft = -1;
 static BYTE g_simPadRT = 0, g_simPadLT = 0;
 // Mod Shop, Saved Vehicles, Brake Power (KEROSENE_SIM_SHOP, 0.11.1): each car's part in each slot, the game's slot of each
 // part, the car's ground speed, its health.
@@ -585,6 +586,8 @@ uint64_t* nativeCall() {
     else if (n == "GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD") { if (++g_groundCalls >= 3) { writeFloat(E(2), 12.f); g_ret[0] = 1; } }
     else if (n == "IS_WAYPOINT_ACTIVE") g_ret[0] = g_simWaypoint;
     else if (n == "_GET_WAYPOINT_COORDS") retVec(g_simWpX, g_simWpY, 0);
+    else if (n == "GET_GPS_BLIP_ROUTE_FOUND") g_ret[0] = g_simGpsLeft >= 0;
+    else if (n == "GET_GPS_BLIP_ROUTE_LENGTH") g_ret[0] = g_simGpsLeft;
     else if (n == "GET_PED_IN_VEHICLE_SEAT" && (g_simSeat || g_simDrivers.count(E(0))))
         retEnt(g_simSeat && E(0) == g_playerVeh && alive(g_playerVeh) && int(c[2]) == -1 ? g_playerPed
                : int(c[2]) == -1 && g_simDrivers.count(E(0)) && alive(g_simDrivers[E(0)]) ? g_simDrivers[E(0)] : 0);
@@ -1631,6 +1634,60 @@ static int driveRun() {
     press("Drive to Waypoint"); n0 = g_notes.size(); g_simWaypoint = false; frames(20);
     CHECK(notedSince("Auto Drive off: the waypoint was removed", n0), "the waypoint removed far away: stopped");
     g_simWaypoint = true;
+    // A detour can point away from the pin while the GPS route gets shorter. Only sustained
+    // increases while travelling warrant a new route. Each step is half a second at 20 m/s.
+    auto travel = [&](int steps, int change, float dx = -10.f) {
+        for (int i = 0; i < steps; ++i) { car.x += dx; g_simGpsLeft += change; frames(30); }
+    };
+    t = g_simTime;
+    press("Drive to Waypoint");
+    travel(8, 0);  // no GPS
+    g_simGpsLeft = 1200;
+    travel(8, 10, 0.f);  // wheel speed without displacement
+    CHECK(!countCalls("TASK_VEHICLE_MISSION_COORS_TARGET", t), "GPS drift alone cannot reroute a stationary car");
+    travel(8, -10);
+    g_simGpsLeft += 400;  // GPS recalculated once
+    travel(8, -10);
+    travel(8, 0);
+    travel(2, 5); travel(1, 50);  // a brief rise after a long plateau
+    CHECK(countCalls("TASK_VEHICLE_DRIVE_TO_COORD", t) == 1 && !countCalls("TASK_VEHICLE_MISSION_COORS_TARGET", t),
+          "no GPS, a detour, a GPS jump and a brief rise all leave the task alone");
+    travel(1, -10);
+    travel(4, 10);
+    g_simWpX += 100; frames(30);
+    travel(4, 10);
+    CHECK(countCalls("TASK_VEHICLE_DRIVE_TO_COORD", t) == 2 && !countCalls("TASK_VEHICLE_MISSION_COORS_TARGET", t),
+          "moving the pin forgets the old route's trend");
+    travel(5, 10);
+    CHECK(countCalls("TASK_VEHICLE_MISSION_COORS_TARGET", t) == 1 && vautodrive::active(),
+          "driving the wrong way for several seconds replans once");
+    for (const auto& c : g_calls) if (c.t >= t && c.name == "TASK_VEHICLE_MISSION_COORS_TARGET") {
+        CHECK(c.cells.size() == 12 && fcell(c.cells[4]) == g_simWpX && fcell(c.cells[4], 1) == g_simWpY && c.cells[6] == 4 &&
+              std::fabs(fcell(c.cells[7]) - 25.f) < 0.1f && !(c.cells[8] & (512 | 262144)) && !c.cells[11],
+              "recovery targets the new waypoint at the selected speed without shortcuts or oncoming traffic");
+    }
+    travel(8, 10);
+    CHECK(countCalls("TASK_VEHICLE_MISSION_COORS_TARGET", t) == 1, "give the driver time to turn around");
+    travel(32, -10, 10.f);  // made progress beyond the original wrong turn
+    travel(10, 10);
+    CHECK(countCalls("TASK_VEHICLE_MISSION_COORS_TARGET", t) == 2 && vautodrive::active(),
+          "a later wrong turn starts a fresh recovery");
+    travel(12, 10);  // past the turn grace period
+    travel(1, -350); travel(1, 350);  // a transient drop must not reset the retry limit
+    travel(42, 10);
+    CHECK(!vautodrive::active() && countCalls("TASK_VEHICLE_MISSION_COORS_TARGET", t) == 3,
+          "a persistently growing route hands back control after two retries");
+    car.x = 100.f; g_simWpX = 500.f;
+    press("Drive to Waypoint");
+    CHECK(selectRow("Driving Style", 40), "Driving Style row");
+    tap(VK_LEFT); frames(5);  // Calm wraps to Off-Road
+    t = g_simTime;
+    travel(10, 10);
+    CHECK(!countCalls("GET_GPS_BLIP_ROUTE_FOUND", t) && !countCalls("TASK_VEHICLE_MISSION_COORS_TARGET", t),
+          "Off-Road deliberately ignores the GPS route");
+    tap(VK_RIGHT); frames(5);
+    press("Stop Auto Drive");
+    g_simGpsLeft = -1; car.x = 100.f;
     // Your keys take the wheel (after the first second), and so does a pad trigger.
     press("Drive to Waypoint"); tap(VK_F7); frames(80);
     n0 = g_notes.size(); t = g_simTime;
@@ -1643,6 +1700,8 @@ static int driveRun() {
     tap(VK_F7); frames(10);
     t = g_simTime;
     CHECK(press("Cruise Around") && countCalls("TASK_VEHICLE_DRIVE_WANDER", t) == 1 && vautodrive::active(), "Cruise Around: the game's wander task");
+    frames(30);
+    CHECK(!countCalls("GET_GPS_BLIP_ROUTE_FOUND", t), "Cruise Around ignores a map waypoint");
     back(); back();
     CHECK(open("Settings") && press("Turn Everything Off"), "Settings > Turn Everything Off");
     t = g_simTime - 0.2; frames(10);

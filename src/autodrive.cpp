@@ -50,9 +50,14 @@ constexpr double kStuckAfterCalm = 25.0;
 constexpr double kReverseFor = 1.5;
 constexpr double kQueueMax = 45.0;  // behind another vehicle: waited this long, the task is given again (no reversing)
 constexpr int kMaxRetries = 5;
+constexpr double kWrongWayFor = 3.0, kTurnGrace = 6.0;
+constexpr int kMaxReroutes = 2;
 constexpr double kLandFor = 40.0;    // a helicopter gets this long to land
 
 constexpr uint64_t kClosestNode = 0x34DBCCABDC3002B3ull;
+constexpr uint64_t kGpsFound = 0x41605FF979625534ull;
+constexpr uint64_t kGpsLength = 0x0A37557A444BA3C3ull;
+constexpr uint64_t kMissionCoords = 0x88CE073C0F50DF55ull;
 constexpr uint64_t kDriverAbility = 0xFBD03A3C4E6A0057ull;
 constexpr uint64_t kDriverAggression = 0x35EFB1C358CE09F7ull;
 constexpr uint64_t kWander = 0x62CC82FFB7FEBD6Aull;
@@ -79,6 +84,15 @@ Vector3 g_wp{};                            // the target: the waypoint or the pl
 Vector3 g_dest{};                          // where the task goes: the road node nearest it (cars), else the target
 double g_next = 0, g_since = 0, g_stillSince = -1, g_phaseUntil = 0;
 int g_retries = 0;
+// A moving car can be going the wrong way. Keep this separate from the standing-still retries.
+struct RouteTrend {
+    Vector3 from;
+    double since, lastRise;
+    int first, peak, rises;
+};
+RouteTrend g_route{};
+int g_reroutes = 0, g_firstRerouteLength = 0;
+double g_watchAfter = 0, g_onTrackSince = 0;
 std::string g_query;                       // Drive to a Place: what you typed
 int g_savedMenu = -1, g_placesMenu = -1;
 
@@ -149,6 +163,38 @@ const char* kindName(Kind k) {
 
 bool air() { return g_kind == Kind::Heli || g_kind == Kind::Plane; }
 
+bool roadWaypoint() { return g_kind == Kind::Car && g_target == Target::Waypoint && style().road; }
+
+// A bridge or a one-way street can take us away from the pin while the GPS route gets shorter.
+// Only trust a sustained rise in the game's route length, never the straight-line distance alone.
+bool goingAway(double now, const Vector3& at, float speed, float left) {
+    if (!roadWaypoint() || now < g_watchAfter) return false;
+    int length = 0;
+    if (speed >= 1.f && left >= kSlowDown && game::nativeOk(kGpsFound) && game::nativeOk(kGpsLength) &&
+        PATHFIND::GET_GPS_BLIP_ROUTE_FOUND()) length = PATHFIND::GET_GPS_BLIP_ROUTE_LENGTH();
+    if (length <= 0 || length + kSnapMax < left) {  // missing or too short to reach this waypoint
+        g_route = {};
+        g_onTrackSince = 0;
+        return false;
+    }
+    // Earn back the retries only after sustained progress past the original trouble spot.
+    if (!g_reroutes || length >= g_firstRerouteLength - 100) g_onTrackSince = 0;
+    else if (!g_onTrackSince) g_onTrackSince = now;
+    else if (now - g_onTrackSince >= kWrongWayFor) g_reroutes = 0;
+    // Ignore small fluctuations, isolated jumps on a GPS recalculation and stale samples.
+    if (!g_route.peak || length < g_route.peak - 2 || length - g_route.peak > 75 || now - g_route.lastRise > 2.0) {
+        g_route = {at, now, now, length, length, 0};
+        return false;
+    }
+    if (length - g_route.peak < 3) return false;
+    if (!g_route.rises) g_route.since = now;
+    ++g_route.rises;
+    g_route.lastRise = now;
+    g_route.peak = length;
+    return g_route.rises >= 3 && now - g_route.since >= kWrongWayFor &&
+           length - g_route.first >= 45 && flatDist(at, g_route.from) >= 35.f;
+}
+
 // The road node nearest the target (the drive task keeps to roads: a point off them it can't reach). The waypoint's
 // height is often 0 (the map has none), so the probe tries it at the car's height too.
 Vector3 roadNear(const Vector3& wp, float carZ) {
@@ -177,8 +223,12 @@ float cruise() {
 
 float arriveAt() { return air() ? kArriveAir : kArrive; }
 
-void giveTask(const Ped& me, const Vehicle& v) {
+void giveTask(const Ped& me, const Vehicle& v, bool reroute = false) {
+    g_route = {};
+    g_onTrackSince = 0;
     const Style& s = style();
+    // On recovery avoid shortcuts, oncoming traffic, off-road avoidance and closed roads.
+    const int flags = reroute ? s.flags & ~(262144 | 512 | 256 | 2097152) : s.flags;
     const float speed = cruise();
     const Vector3 zero{};
     if (game::nativeOk(kDriverAbility)) PED::SET_DRIVER_ABILITY(me, 1.0f);
@@ -203,16 +253,24 @@ void giveTask(const Ped& me, const Vehicle& v) {
                                      50.f, -1.f, 300, zero, zero);
             break;
         default:
-            TASK::TASK_VEHICLE_DRIVE_TO_COORD(me, v, g_dest, speed, 1, 0, s.flags, kArrive * 0.5f, -1.f);
-            TASK::SET_DRIVE_TASK_DRIVING_STYLE(me, Hash(s.flags));
+            if (reroute && game::nativeOk(kMissionCoords)) {
+                // Request GoTo without driving against traffic (last argument, as in GTA V).
+                TASK::TASK_VEHICLE_MISSION_COORS_TARGET(me, v, g_dest, kMissionGoto, speed, Hash(flags), kArrive * 0.5f, -1.f, FALSE);
+            } else {
+                if (reroute) util::log("autodrive: no coordinate mission, retrying the drive task");
+                TASK::TASK_VEHICLE_DRIVE_TO_COORD(me, v, g_dest, speed, 1, 0, flags, kArrive * 0.5f, -1.f);
+            }
+            TASK::SET_DRIVE_TASK_DRIVING_STYLE(me, Hash(flags));
             TASK::SET_DRIVE_TASK_CRUISE_SPEED(me, speed);
             break;
     }
     util::log("autodrive: %s to %.0f, %.0f, %.0f (target %.0f, %.0f) at %.0f km/h, style %s (%d)", kindName(g_kind), g_dest.x, g_dest.y,
-              g_dest.z, g_wp.x, g_wp.y, speed * 3.6f, s.name, s.flags);
+              g_dest.z, g_wp.x, g_wp.y, speed * 3.6f, s.name, flags);
 }
 
 void setTarget(const Vector3& wp, const Vector3& carAt) {
+    g_reroutes = 0;
+    g_watchAfter = 0;
     g_wp = wp;
     g_dest = g_kind == Kind::Car && style().road ? roadNear(wp, carAt.z) : wp;
     g_slow = false;
@@ -391,6 +449,18 @@ void tick(double now) {
     if (g_target != Target::Wander) {
         const float left = std::min(flatDist(at, g_dest), flatDist(at, g_wp));
         if (left < arriveAt()) return arrive(me, v, now);
+        if (goingAway(now, at, speed, left)) {
+            util::log("autodrive: GPS route grew from %d to %d, %d reroutes so far", g_route.first, g_route.peak, g_reroutes);
+            if (g_reroutes >= kMaxReroutes) return end("Auto Drive stopped");
+            if (!g_reroutes) g_firstRerouteLength = g_route.peak;
+            ++g_reroutes;
+            g_watchAfter = now + kTurnGrace;
+            g_stillSince = -1;
+            g_dest = roadNear(g_wp, at.z);
+            TASK::CLEAR_PED_TASKS(me, FALSE, FALSE);
+            giveTask(me, v, true);
+            return;
+        }
         if (!air() && !g_slow && left < kSlowDown && g_speedKmh > kSlowKmh) {  // the last stretch
             g_slow = true;
             TASK::SET_DRIVE_TASK_CRUISE_SPEED(me, cruise());
