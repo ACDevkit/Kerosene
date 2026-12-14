@@ -168,6 +168,7 @@ struct Guard {
     double clearedTraceAt = 0;  // last "target cleared, following" trace line, at most one per 5 s
     double armAt = 0;           // last weapon check, so a lost gun is replaced without probing every regroup
     double unarmedLogAt = 0;    // last "no gun, not chasing" line, once per guard per 30 s
+    Handle meleeLogged;         // the target its one "melee engaged" line was written for
     // Gang pursuit is separate from g_foes: no foe cap, cleanup, forget timer or order timeout applies to it.
     Handle pursue;                 // gang or hostile ped this guard is chasing or fighting
     int pursueKind = 0;            // 1 gang, 2 hostile; hostiles are assigned first
@@ -734,7 +735,14 @@ void fight(Guard& g, const Handle& t, double now, bool clear, bool pursuing = fa
     g.taskedAt = now;
     g.regrouping = false;
     pd::fight(g.ped, t);
-    cb::apply(g.ped, pursuing ? chaseFight() : standAndFight());  // task loads its own profile; put ours back
+    const bool melee = meleeFighter(g.ped);
+    if (melee && !(g.meleeLogged == t)) {
+        g.meleeLogged = t;  // one line per target: this runs on every regroup tick while the fight lasts
+        util::log("bodyguards: %s melee engaged %s at %.1f m", ref(g.ped).c_str(), ref(t).c_str(),
+                  engine::dist(ent::position(g.ped), ent::position(t)));
+    }
+    // A melee guard has to walk up to its target to hit it, so a direct foe gets the chase profile too.
+    cb::apply(g.ped, (pursuing || melee) ? chaseFight() : standAndFight());  // task loads its own profile; put ours back
 }
 
 // refresh: this ped is hostile right now, so the forget-timer starts over. A ped only "in combat" because
@@ -1111,9 +1119,10 @@ void updatePursuit(Guard& g, bool preempting, double now, const Vec3& here, int 
         return endPursuit(g, "stalled", now);
     }
     // A zero offset settles at the task's stop distance beside the target; aim just in front so it closes in.
-    // Melee must actually reach the target, so it stops much closer than a ranged guard.
+    // Melee must actually reach the target, so it stops much closer than a ranged guard. The pace is the fourth
+    // argument (1 walk, 2 run, 3 sprint): melee used 0.8 there, which is a walk at best, so it never arrived.
     if (g.followPace != 3 || now - g.taskedAt > 1.0) {
-        pd::follow(g.ped, p, Vec3{0.f, melee ? 0.5f : 1.5f, 0.f}, melee ? 0.8f : 3.f);
+        pd::follow(g.ped, p, Vec3{0.f, melee ? 0.5f : 1.5f, 0.f}, 3.f);
         g.followPace = 3;
         g.taskedAt = now;
     }
@@ -1587,7 +1596,12 @@ void regroup() {
             g.armAt = now;
             const int set = weaponSet();
             uint32_t first = 0;
-            if (set != kWeaponNone && gunsHeld(g.ped, set, &first) == 0) {
+            // Only a weapon that is really gone is re-armed. A melee loadout is items, so the four game sets say
+            // nothing about it (gunsHeld on set 100 read 0 and re-armed every 5 s: 353 lines in nine minutes), and
+            // Own Weapons issues no set at all, so there is nothing to lose.
+            const bool lost = set == kWeaponMelee ? meleeHeld(g.ped, &first) == 0
+                                                  : set != kWeaponNone && gunsHeld(g.ped, set, &first) == 0;
+            if (lost) {
                 util::log("bodyguards: %s lost its weapon set %d, re-arming", ref(g.ped).c_str(), set);
                 armNow(g.ped, false);
             }
