@@ -268,7 +268,7 @@ int buildMenu() {
 void tick(double now) {
     if (g_mode == OFF) return;
     const Ped me = game::me();
-    if (freecam::active() || noclip::active() || !game::exists(me) || ENTITY::IS_ENTITY_DEAD(me)) {
+    if (freecam::active() || noclip::active() || spooner::active() || !game::exists(me) || ENTITY::IS_ENTITY_DEAD(me)) {
         clearTracking();
         return;
     }
@@ -293,7 +293,7 @@ void tick(double now) {
 }
 
 void draw() {
-    if (g_mode == OFF || ui::hidden() || freecam::active() || noclip::active()) return;
+    if (g_mode == OFF || ui::hidden() || freecam::active() || noclip::active() || spooner::active()) return;
     const float aspect = ui::winAspect();
     if (g_drawFov) drawRing(aspect);
     if (g_drawTarget && g_target.ped.valid()) drawLock(aspect);
