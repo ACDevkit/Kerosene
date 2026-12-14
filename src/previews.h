@@ -22,7 +22,8 @@ inline std::string key(Kind kind, std::string stem) {
     return (kind == Kind::Vehicle ? "vehicles\\" : "props\\") + stem;
 }
 
-// ViceHook keeps textures for the session. Don't decode a stream of images while a key is held.
+// Keep one ID per path, including misses. ViceHook owns the decoded images and can
+// reload an evicted bitmap from its ID. Re-registering IDs leaks entries on older hooks.
 class Cache {
     std::map<std::string, int> loaded;
     std::string pending;

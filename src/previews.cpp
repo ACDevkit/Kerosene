@@ -1,4 +1,4 @@
-// The current Spawner has no object list. Browse local images only, with no game calls.
+// Browse the installed prop images independently of Spooner's objects.txt, without game calls.
 #include "core.h"
 
 namespace ui {

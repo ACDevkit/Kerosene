@@ -2369,15 +2369,15 @@ void edges(float x, float y, float w, float bh) {
 void drawPreview(const Item* row, float x, float top, float width) {
     static previews::Cache cache;
     static const std::string empty;
-    const std::string& key = row && !g_text.active ? row->previewKey : empty;
+    const float caption = std::round(std::max(24.f, th::TitleH * g_winH));
+    const auto box = previews::place(g_winW, g_winH, x * g_winW, top * g_winH, width * g_winW, caption);
+    // Avoid registering a texture when the panel cannot be drawn.
+    const std::string& key = row && !g_text.active && box.w > 0.f ? row->previewKey : empty;
     const int texture = cache.texture(key, util::now(), [](const std::string& file) {
         const auto path = util::dataDir() + L"previews\\" + util::toWide(file);
         return util::fileExists(path) ? createTexture(util::toUtf8(path).c_str()) : -1;
     });
     if (texture < 0) return;
-    const float caption = std::round(std::max(24.f, th::TitleH * g_winH));
-    const auto box = previews::place(g_winW, g_winH, x * g_winW, top * g_winH, width * g_winW, caption);
-    if (!box.w) return;
     const float l = PX(box.x), y = PY(box.y), w = PX(box.w), h = PY(box.h);
     rect(l, y - PY(caption), w, PY(caption), th::TitleBar);
     textShadow(fit(row->label, w - PX(20), th::TextRow), l + PX(10), y - PY(caption * .5f), th::TextRow, th::TextSel, 0);

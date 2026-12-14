@@ -34,6 +34,18 @@ int main() {
     assert(c.texture("vehicles\\absent", 1, load) == -1 && reads.size() == 5);
     assert(c.texture("vehicles\\absent", 2, load) == -1 && reads.size() == 5);
 
+    // A bitmap can leave the overlay's decoded set while its texture ID remains valid.
+    Cache catalogue;
+    int registrations = 0;
+    auto registerOnce = [&](const std::string&) { return registrations++; };
+    for (int i = 0; i < 100; ++i) {
+        const auto path = key(Kind::Prop, "prop_" + std::to_string(i));
+        assert(catalogue.texture(path, i, registerOnce) == -1);
+        assert(catalogue.texture(path, i + .1, registerOnce) == i);
+    }
+    assert(catalogue.texture(key(Kind::Prop, "PROP_0"), 101, registerOnce) == 0);
+    assert(registrations == 100);
+
     for (float w : {800.f, 1280.f, 1920.f, 3440.f, 3840.f}) {
         for (float h : {600.f, 720.f, 1080.f, 1440.f, 2160.f}) {
             for (float x : {.03f, .37f, .72f}) {
