@@ -287,6 +287,9 @@ void rebuildMenu(int id); // run a dynamic page's rebuild() now, so its rows exi
 int currentMenu();
 void textInput(const std::string& prompt, const std::string& initial, std::function<void(const std::string&)> done);
 bool textInputActive();
+// Search Menu (#147): every row of the menu by name, from the Main Menu; picking a result opens its page with it selected.
+int buildSearch();   // the results page (once, at start); link it with openSearch as the link's setup
+void openSearch();   // asks what to look for (the last search filled in)
 
 // Input as ViceHook reports it to plugins (keeps working while the game's input is blocked).
 void onKeyboard(DWORD key, WORD repeats, BYTE scan, BOOL ext, BOOL alt, BOOL wasDown, BOOL isUp);

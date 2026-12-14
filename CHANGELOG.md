@@ -5,6 +5,17 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**A Search Menu on the Main Menu: type part of a name and jump straight to that option.**
+
+Added
+- **Search Menu** (first row of the Main Menu; asked for in [#147](https://github.com/ACDevkit/Kerosene/issues/147)).
+  Type part of a name (god, cash, weather, noclip) and pick a result: the menu opens that page with the row
+  selected. Names that start with what you typed come first, then names with every word, then descriptions and
+  page names. The English name and the translated one both match. It asks again with the last search filled in;
+  Esc keeps the results. Pages that list things (vehicles, peds, places) keep their own search.
+
 ## 0.12.0-alpha (2026-12-13)
 
 **Jason and Lucia train from the menu, the Spooner places objects, vehicles and peds from a free camera, a Sandbox

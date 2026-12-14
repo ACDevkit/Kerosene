@@ -672,6 +672,155 @@ bool isOpen() { return g_open; }
 bool hidden() { return settings.cleanMode && !g_open; }
 
 // ---------------------------------------------------------------------------------------------
+//  Search Menu (#147): find any row of the menu by name and jump to it.
+//
+// The menu is walked from the Main Menu through its links (shortest path first). Rows are read as the pages hold them:
+// a page that builds itself when you enter it (rebuild) isn't built here, since building can call the game or another
+// plugin, so its rows are the ones it showed last time (or none yet); its link is always found. A hit is opened by
+// replaying the path from the Main Menu: each link is selected as if you had pressed it (its own setup runs), and the
+// row is selected on the page it lives on. Back then goes up through the pages, as usual.
+// ---------------------------------------------------------------------------------------------
+namespace {
+struct SearchHit {
+    std::vector<std::pair<int, std::string>> path;  // (page, row label): the links to follow, then the row itself
+    std::string label, where, desc;
+    Badge badge = Badge::None;
+    int rank = 0;  // 0: the name starts with what you typed, 1: has every word, 2: the description or page has them
+};
+int g_searchMenu = -1;
+std::string g_query;
+std::vector<SearchHit> g_hits;
+constexpr size_t kMaxHits = 150;
+
+std::vector<std::string> words(const std::string& s) {
+    std::vector<std::string> out;
+    std::string cur;
+    for (char c : util::lower(s)) {
+        if (c == ' ') { if (!cur.empty()) out.push_back(cur), cur.clear(); }
+        else cur += c;
+    }
+    if (!cur.empty()) out.push_back(cur);
+    return out;
+}
+bool hasAll(const std::string& hay, const std::vector<std::string>& ws) {
+    for (const std::string& w : ws)
+        if (hay.find(w) == std::string::npos) return false;
+    return true;
+}
+
+void runSearch() {
+    g_hits.clear();
+    const std::vector<std::string> ws = words(g_query);
+    if (ws.empty() || g_menus.empty()) return;
+    const std::string q = util::lower(util::trim(g_query));
+    struct Node { int menu; std::vector<std::pair<int, std::string>> path; std::string where; };
+    std::vector<bool> seen(g_menus.size(), false);
+    std::deque<Node> todo;
+    todo.push_back({0, {}, i18n::tr("Main Menu")});
+    seen[0] = true;
+    while (!todo.empty()) {
+        Node n = std::move(todo.front());
+        todo.pop_front();
+        const Menu& m = get(n.menu);
+        for (const Item& it : m.items) {
+            if (it.label.empty() || (it.type == Type::Link && it.target == g_searchMenu)) continue;
+            // The English name and the one shown in the menu's language both count (a translated menu finds "Gottmodus").
+            const std::string label = util::lower(it.label), shown = util::lower(i18n::tr(it.label));
+            const std::string both = shown == label ? label : label + " " + shown;
+            int rank = -1;
+            if (label.rfind(q, 0) == 0 || shown.rfind(q, 0) == 0) rank = 0;
+            else if (hasAll(label, ws) || hasAll(shown, ws)) rank = 1;
+            else if (hasAll(both + " " + util::lower(it.desc) + " " + util::lower(i18n::tr(it.desc)) + " " + util::lower(n.where), ws)) rank = 2;
+            auto path = n.path;
+            path.emplace_back(n.menu, it.label);
+            if (rank >= 0) g_hits.push_back({path, it.label, n.where, it.desc, it.badge, rank});
+            if (it.type == Type::Link && it.target > 0 && it.target < int(g_menus.size()) && !seen[size_t(it.target)]) {
+                seen[size_t(it.target)] = true;
+                const std::string title = i18n::tr(get(it.target).title);
+                todo.push_back({it.target, std::move(path), n.menu == 0 ? title : n.where + " > " + title});
+            }
+        }
+    }
+    std::stable_sort(g_hits.begin(), g_hits.end(), [](const SearchHit& a, const SearchHit& b) { return a.rank < b.rank; });
+    if (g_hits.size() > kMaxHits) g_hits.resize(kMaxHits);
+}
+
+int rowOf(const Menu& m, const std::string& label) {
+    for (size_t i = 0; i < m.items.size(); ++i)
+        if (m.items[i].label == label) return int(i);
+    return -1;
+}
+
+// Open the page a hit lives on, with its row selected, the way you would get there by hand.
+void jumpTo(const SearchHit& h) {
+    g_nav.clear();
+    push(0);
+    for (size_t k = 0; k < h.path.size(); ++k) {
+        const int page = h.path[k].first;
+        if (currentMenu() != page) break;
+        Menu& m = get(page);
+        const int row = rowOf(m, h.path[k].second);
+        if (row < 0) {
+            util::notify("\"%s\" isn't on %s any more", h.path[k].second.c_str(), i18n::tr(m.title).c_str());
+            break;
+        }
+        g_nav.back().sel = row;
+        clampScroll(g_nav.back(), int(m.items.size()));
+        if (k + 1 == h.path.size()) break;
+        const Item& link = m.items[size_t(row)];
+        if (link.type != Type::Link || link.badge == Badge::NA) break;
+        const int target = link.target;
+        auto before = link.fn;  // copies: the link's setup may rebuild this page
+        if (before) before();
+        push(target);
+    }
+    g_snap = true;
+}
+
+void searchPrompt() {
+    textInput("Search the menu (e.g. god, cash, weather, noclip):", g_query, [](const std::string& s) {
+        g_query = s;
+        runSearch();
+        if (currentMenu() == g_searchMenu) {
+            refresh();
+            if (!g_nav.empty()) g_nav.back().sel = g_hits.empty() ? 0 : 1;  // the first result
+        }
+    });
+}
+}  // namespace
+
+int buildSearch() {
+    g_searchMenu = create("Search Menu", "search_menu");
+    get(g_searchMenu).rebuild = [](Menu& m) {
+        m.action("Search...", "Type part of a name: a feature, an option, a page.", [] { searchPrompt(); })
+            .val([] { return g_query.empty() ? i18n::tr("(type)") : "\"" + g_query + "\""; });
+        if (g_query.empty()) return;
+        if (g_hits.empty()) {
+            m.info("No matches", "Nothing in the menu has that name. Pages that list things (vehicles, peds, places) have their own search.");
+            return;
+        }
+        for (size_t i = 0; i < g_hits.size(); ++i) {
+            const SearchHit& h = g_hits[i];
+            m.items.emplace_back();
+            Item& it = m.items.back();  // already translated: not through addItem
+            it.type = Type::Action;
+            it.label = h.label;
+            it.desc = h.where + (h.desc.empty() ? "" : ": " + h.desc);
+            it.badge = h.badge == Badge::NA ? Badge::NA : Badge::None;  // EXP is checked on the row itself, after the jump
+            it.fn = [i] { if (i < g_hits.size()) jumpTo(SearchHit(g_hits[i])); };
+            const std::string where = h.where.substr(h.where.rfind(" > ") == std::string::npos ? 0 : h.where.rfind(" > ") + 3);
+            it.value = [where] { return where; };
+        }
+    };
+    return g_searchMenu;
+}
+void openSearch() {
+    // Asks every time, with the last search filled in; Esc keeps its results, re-run as pages may have changed since.
+    runSearch();
+    searchPrompt();
+}
+
+// ---------------------------------------------------------------------------------------------
 //  Input
 // ---------------------------------------------------------------------------------------------
 namespace {

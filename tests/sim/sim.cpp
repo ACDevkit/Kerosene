@@ -179,7 +179,7 @@ namespace spooner { bool active(); bool browserShown(); }
 namespace pads { extern int g_simCamKeep; extern bool g_simCamRight; }
 namespace sandbox { void recoverAfterReload(); }
 namespace remember { void forget(); }
-namespace ui { extern const int kChristmasAccent; int themeCount(); }  // ui.cpp (the holiday theme)
+namespace ui { extern const int kChristmasAccent; int themeCount(); int currentMenu(); bool textInputActive(); }  // ui.cpp (the holiday theme; Search Menu)
 namespace simcat {  // the wardrobe catalog, to pick real pieces by category
 struct CatCategory { const char* name; int group; const char* male; const char* female; };
 struct CatItem { uint32_t id; uint16_t cat; uint16_t name, variant; uint8_t gender, flags; uint16_t parts; };
@@ -4705,6 +4705,32 @@ int main() {
     // In the car: its origin goes 1.3 m above the ground (the model's base height, 1 m when the game won't say, + 0.3).
     CHECK(std::fabs(playerPos().x - 500.f) < 0.01f && std::fabs(playerPos().z - 13.3f) < 0.05f && !playerPos().frozen,
           "waypoint: put on the ground once it loaded, car and all (z %.1f)", playerPos().z);
+
+    printf("== search the menu (#147)\n");
+    tap(VK_BACK); frames(3);  // Teleport: home
+    CHECK(open("Search Menu"), "opened Search Menu");
+    CHECK(ui::textInputActive(), "it asks what to look for");
+    const int searchPage = ui::currentMenu();
+    type("god"); tap(VK_RETURN); frames(3);
+    CHECK(selectRow("God Mode", 1), "the first result is God Mode, selected");
+    shot("09b_menu_search");
+    tap(VK_RETURN); frames(3);
+    CHECK(ui::currentMenu() != searchPage && selectRow("God Mode", 1) && selectRow("Noclip"), "picking it opens Player with God Mode selected");
+    tap(VK_BACK); frames(2);
+    CHECK(open("Search Menu"), "Search Menu again");
+    CHECK(ui::textInputActive(), "it asks again, with the last search");
+    for (int i = 0; i < 3; ++i) tap(VK_BACK);
+    type("undo last"); tap(VK_RETURN); frames(3);
+    CHECK(selectRow("Undo Last Teleport", 1), "found Undo Last Teleport on a page that builds itself (Teleport)");
+    tap(VK_RETURN); frames(3);
+    CHECK(ui::currentMenu() != searchPage && selectRow("Undo Last Teleport", 1) && selectRow("Teleport to Waypoint"), "picking it opens Teleport with the row selected");
+    tap(VK_BACK); frames(2);
+    CHECK(open("Search Menu"), "Search Menu a third time");
+    for (int i = 0; i < 9; ++i) tap(VK_BACK);
+    type("zzqx"); tap(VK_RETURN); frames(3);
+    CHECK(selectRow("No matches", 3), "nonsense: No matches");
+    tap(VK_BACK); frames(2);  // home
+    CHECK(open("Teleport"), "back on Teleport");
 
     printf("== mission fail needs a second press\n");
     tap(VK_BACK); frames(3);
