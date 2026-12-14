@@ -11,6 +11,14 @@
 // downloads nothing else, writes nothing, starts no process, and sends nothing about you. Settings > Advanced > Check
 // for Updates switches it off (update_check=0).
 //
+// Install Update (Settings > Advanced, only when you press it) is the one exception: Kerosene can't replace its own
+// files while the game runs, so it hands the work to the updater every release already ships, Kerosene\update.bat (the
+// same one you can double-click: it finds the newest release on GitHub, checks the zip against the release's SHA-256
+// list, asks before it changes anything, and backs up what it replaces). Kerosene writes a few-line script to
+// %LOCALAPPDATA%\Kerosene\ and starts it, minimized, in its own console window: it waits for this game process to end,
+// then runs update.bat for this mods folder. Kerosene itself downloads nothing; closing that window before the game
+// closes cancels it. The paths go to the script in its environment, so a folder name in any language works.
+//
 // The thread never touches the game or the menu: it leaves its answer in an atomic, and tick() (UI fiber) reads it. It
 // holds a reference to Kerosene's own module while it runs, so a ViceHook reload can't unmap the code under it, and
 // gives it back with FreeLibraryAndExitThread. Every network step has a timeout (4 s to connect, 6 s for the answer),
@@ -235,7 +243,7 @@ void finish() {
               c > 0 ? "an update is out" : c == 0 ? "up to date" : "this build is newer");
     if (g_state == State::Outdated && !g_told) {
         g_told = true;
-        util::notify(i18n::tr("Kerosene %s is out (you have v%s): kerosene.gg/download, or update.bat in the Kerosene folder").c_str(),
+        util::notify(i18n::tr("Kerosene %s is out (you have v%s): Settings > Advanced > Install Update, or kerosene.gg/download").c_str(),
                      latestText().c_str(), KEROSENE_VERSION_STRING);
     }
 }
@@ -283,6 +291,89 @@ void checkNow() {
     g_state = State::Unknown;
     g_startAt = util::now();
     g_run.store(int(Run::Idle));
+}
+
+namespace {
+bool g_queued = false;
+}  // namespace
+bool installQueued() { return g_queued; }
+
+bool installAfterExit(std::string* why) {
+    std::string w;
+    if (!why) why = &w;
+    if (g_queued) { *why = "it's already waiting for the game to close"; return false; }
+    if (g_state != State::Outdated) {
+        *why = g_state == State::UpToDate ? "this is the latest release" : "no newer release is known yet (Latest Release checks)";
+        return false;
+    }
+#if defined(_WIN32) && defined(_MSC_VER)
+    const std::wstring bat = util::dataDir() + L"update.bat";
+    if (GetFileAttributesW(bat.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        *why = "there's no update.bat in the Kerosene folder (a release zip puts it there)";
+        return false;
+    }
+    std::wstring mods = util::moduleDir();
+    if (!mods.empty() && (mods.back() == L'\\' || mods.back() == L'/')) mods.pop_back();
+    wchar_t local[MAX_PATH] = {};
+    const DWORD ln = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
+    if (!ln || ln >= MAX_PATH) { *why = "LOCALAPPDATA isn't set"; return false; }
+    const std::wstring dir = std::wstring(local) + L"\\Kerosene";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    const std::wstring script = dir + L"\\update-after-game.cmd";
+    // ASCII only: the paths come in the environment (KEROSENE_AFTER_*), not in the file, which cmd reads in the OEM code page.
+    const std::string text =
+        "@echo off\r\n"
+        "rem Kerosene's Install Update (Settings > Advanced): waits for the game to close, then runs update.bat for this copy.\r\n"
+        "rem Kerosene writes it again each time it's used. Close this window to cancel.\r\n"
+        "title Kerosene update\r\n"
+        "echo.\r\n"
+        "echo  Kerosene %KEROSENE_AFTER_TAG% will be installed as soon as you close the game.\r\n"
+        "echo  Close this window to cancel.\r\n"
+        ":wait\r\n"
+        "tasklist /nh /fi \"PID eq %KEROSENE_AFTER_PID%\" 2>nul | find \" %KEROSENE_AFTER_PID% \" >nul || goto run\r\n"
+        "timeout /t 2 /nobreak >nul\r\n"
+        "goto wait\r\n"
+        ":run\r\n"
+        "echo  The game has closed: starting update.bat...\r\n"
+        "call \"%KEROSENE_AFTER_BAT%\" \"%KEROSENE_AFTER_MODS%\"\r\n";
+    if (!util::writeFile(script, text)) { *why = "couldn't write its script in AppData\\Local\\Kerosene"; return false; }
+    // The child's environment: ours plus the four values (Unicode, so any folder name survives).
+    std::wstring env;
+    if (wchar_t* block = GetEnvironmentStringsW()) {
+        for (const wchar_t* e = block; *e; e += wcslen(e) + 1)
+            if (_wcsnicmp(e, L"KEROSENE_AFTER_", 15) != 0) env.append(e).push_back(L'\0');
+        FreeEnvironmentStringsW(block);
+    }
+    const auto add = [&env](const wchar_t* k, const std::wstring& v) { env.append(k).append(L"=").append(v).push_back(L'\0'); };
+    add(L"KEROSENE_AFTER_PID", std::to_wstring(GetCurrentProcessId()));
+    add(L"KEROSENE_AFTER_BAT", bat);
+    add(L"KEROSENE_AFTER_MODS", mods);
+    add(L"KEROSENE_AFTER_TAG", util::toWide(latestText()));
+    env.push_back(L'\0');
+    wchar_t sys[MAX_PATH] = {};
+    const UINT sn = GetSystemDirectoryW(sys, MAX_PATH);
+    const std::wstring cmd = (sn && sn < MAX_PATH ? std::wstring(sys) + L"\\cmd.exe" : std::wstring(L"cmd.exe"));
+    std::wstring line = L"\"" + cmd + L"\" /d /c \"\"" + script + L"\"\"";
+    STARTUPINFOW si = {};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_SHOWMINNOACTIVE;  // minimized, never taking the focus from the game
+    PROCESS_INFORMATION pi = {};
+    if (!CreateProcessW(cmd.c_str(), line.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE | CREATE_UNICODE_ENVIRONMENT,
+                        env.data(), dir.c_str(), &si, &pi)) {
+        util::log("updates: Install Update: cmd.exe didn't start (error %lu)", GetLastError());
+        *why = "the update window didn't start";
+        return false;
+    }
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    g_queued = true;
+    util::log("updates: Install Update: update.bat waits for the game to close (%s)", latestText().c_str());
+    return true;
+#else
+    *why = "Windows only";
+    return false;
+#endif
 }
 
 bool newer(const std::string& a, const std::string& b) {

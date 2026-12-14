@@ -591,6 +591,10 @@ std::string latestText();     // "v0.12.0-alpha", or "" before an answer
 std::string status();         // the row's value: "v0.10.2-alpha (up to date)", "checking...", "couldn't check"
 bool newer(const std::string& a, const std::string& b);  // version a after b (tests)
 bool valid(const std::string& tag);
+// Install Update (Settings > Advanced): the release's own updater (Kerosene\update.bat) for this copy, started in its own
+// window once the game has closed (its files can't be replaced while it runs). false: why (no update known, no update.bat).
+bool installAfterExit(std::string* why);
+bool installQueued();        // this start has queued it already
 }  // namespace updates
 namespace remember {
 bool& enabled();          // Settings > Remember Options

@@ -425,6 +425,18 @@ int buildMenu() {
             util::notify("Checking for updates...");
         })
         .val([] { return updates::status(); })
+        .action("Install Update", "When a newer release is out: Kerosene's own updater (update.bat in the Kerosene folder) "
+                "installs it as soon as you close the game, in a small window of its own (minimized). It downloads the "
+                "release from GitHub, checks it, asks before changing anything and keeps a backup of what it replaces; your "
+                "settings, outfits and bookmarks stay. Close that window before you close the game to cancel.", [] {
+            std::string why;
+            if (updates::installAfterExit(&why))
+                util::notify(i18n::tr("Kerosene %s will be installed when you close the game (see the Kerosene update window)").c_str(),
+                             updates::latestText().c_str());
+            else
+                util::notify(i18n::tr("Can't install the update: %s").c_str(), i18n::tr(why).c_str());
+        })
+        .val([] { return updates::installQueued() ? i18n::tr("after the game closes") : std::string(); })
         .link("Addon Settings", addons::settingsMenu(), "Switch addons on and off, rescan for new ones, their limits.")
         .link("Diagnostics", diag, "What this game build supports, checked live.")
         .action("Reload Data Files", "Re-read vehicles.txt, peds.txt, bookmarks.txt and locations.txt from the Kerosene folder.", [] {
