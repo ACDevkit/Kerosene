@@ -5,6 +5,15 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Holding a key in a text box types it again, like a text box in Windows.**
+
+Changed
+- **Held keys repeat in text boxes.** In every text box (Search, names, Spawn by Hash, coordinates) a held letter
+  types again after a short pause, faster the longer you hold it ("sssss"), and a held Backspace keeps deleting.
+  Only keys pressed while the box is open repeat; Enter, Esc and Ctrl+V still act once per press.
+
 ## 0.12.0-alpha (2026-12-13)
 
 **Jason and Lucia train from the menu, the Spooner places objects, vehicles and peds from a free camera, a Sandbox

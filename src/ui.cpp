@@ -1472,12 +1472,27 @@ std::string clipboardLine() {
     return util::trim(out);
 }
 
-void textInputFrame() {
+void textInputFrame(double now) {
     if (!g_text.active) return;
     const bool shift = g_down[VK_SHIFT] || g_down[VK_LSHIFT] || g_down[VK_RSHIFT];
     const bool ctrl = g_down[VK_CONTROL] || g_down[VK_LCONTROL] || g_down[VK_RCONTROL];
+    // A held key types again, like a text box in Windows: "ssss", and Backspace keeps deleting. Only keys pressed while
+    // the box is open repeat (not the Enter that opened it); Enter, Esc and Ctrl+V act once per press.
+    static bool s_held[256];
+    static double s_downAt[256], s_nextAt[256];
     for (int vk = 1; vk < 256; ++vk) {
-        if (!g_pressedNow[vk]) continue;
+        bool fire = g_pressedNow[vk];
+        if (fire) {
+            s_held[vk] = true;
+            s_downAt[vk] = now;
+            s_nextAt[vk] = now + kRepeatDelay;
+        } else if (!g_down[vk]) {
+            s_held[vk] = false;
+        } else if (s_held[vk] && !ctrl && !isPadKey(vk) && vk != VK_RETURN && vk != VK_ESCAPE && now >= s_nextAt[vk]) {
+            s_nextAt[vk] = now + ((now - s_downAt[vk]) > kFastAfter ? kRepeatFast : kRepeatRate);
+            fire = true;
+        }
+        if (!fire) continue;
         if (vk == VK_RETURN || vk == VK_GAMEPAD_A) {
             g_text.active = false;
             std::string v = util::trim(g_text.value);
@@ -2696,7 +2711,7 @@ void tick(double now, float dt) {
     captureTick(now);
 
     if (g_text.active) {
-        textInputFrame();
+        textInputFrame(now);
         pads::block(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);  // typing: every key
     } else {
         if (g_btn[B_TOGGLE].pressed) { if (g_open) close(); else open(); }
