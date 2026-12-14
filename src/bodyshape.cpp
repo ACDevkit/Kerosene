@@ -222,7 +222,6 @@ const FitBone kFitBones[] = {
     {"skel_l_upperarm", 6}, {"skel_r_upperarm", 6},
     {"skel_l_forearm", 7}, {"skel_r_forearm", 7}, {"skel_l_hand", 7}, {"skel_r_hand", 7},
 };
-constexpr int NFB = int(sizeof kFitBones / sizeof kFitBones[0]);
 
 // Bounce: 0 is the game's own motion.
 struct BounceCtl { const char* key; const char* label; const char* desc; float hi, def; };
@@ -246,6 +245,11 @@ struct Shape {
     float fit[NFIT] = {};      // centimetres
     float bounce[4] = {0.f, 0.f, 50.f, 50.f};
     bool stand = true;         // a taller body stands on straight legs
+    bool autoFit = false;      // opt-in automatic garment anti-clip & overshoot damping
+    float volWidth = 100.f;    // bone volume width scale (100% = off, up to 200%)
+    float volDepth = 100.f;    // bone volume depth scale (100% = off, up to 200%)
+    float volLower = 100.f;    // pelvis/lower-body thickness multiplier (100% = off, up to 200%)
+    float armAngle = 0.f;      // outward shoulder abduction in degrees (0 = off, up to 40)
     std::map<uint32_t, float> base;  // the character's own control values, read before anything was written
     float own = 0.f;           // the character's own size factor (0: not read yet)
 };
@@ -257,7 +261,7 @@ const char* whoName(int w) { return w == JASON ? "Jason" : "Lucia"; }
 bool g_loaded = false, g_dirtySave = false;
 double g_saveAt = 0;
 float g_macro[2] = {};         // the Body Fat and Body Muscle rows (an average, set from the controls when a page opens)
-int g_root = -1, g_groupMenu[G_COUNT] = {}, g_faceMenu = -1, g_faceSect[S_COUNT] = {}, g_fitMenu = -1, g_bounceMenu = -1;
+int g_root = -1, g_groupMenu[G_COUNT] = {}, g_faceMenu = -1, g_faceSect[S_COUNT] = {}, g_fitMenu = -1, g_bounceMenu = -1, g_volMenu = -1;
 bool g_faceDirty = true, g_fitDirty = true, g_bounceDirty = true, g_bodyDirty = true;
 
 std::wstring iniPath() { return util::dataDir() + L"bodyshape.ini"; }
@@ -276,6 +280,11 @@ void load() {
         for (int i = 0; i < NFIT; ++i) s.fit[i] = std::min(kFitHi, std::max(kFit[i].lo, ini.getf(p + "fit." + kFit[i].key, 0.f)));
         for (int i = 0; i < 4; ++i) s.bounce[i] = std::min(kBounce[i].hi, std::max(0.f, ini.getf(p + "bounce." + kBounce[i].key, kBounce[i].def)));
         s.stand = ini.geti(p + "stand", 1) != 0;
+        s.autoFit = ini.geti(p + "auto_fit", 0) != 0;
+        s.volWidth = std::min(200.f, std::max(100.f, ini.getf(p + "vol.width", 100.f)));
+        s.volDepth = std::min(200.f, std::max(100.f, ini.getf(p + "vol.depth", 100.f)));
+        s.volLower = std::min(200.f, std::max(100.f, ini.getf(p + "vol.lower", 100.f)));
+        s.armAngle = std::min(40.f, std::max(0.f, ini.getf(p + "vol.arm_angle", 0.f)));
         const float own = ini.getf(p + "own_size", 0.f);
         s.own = std::isfinite(own) && own > 0.8f && own < 1.25f ? own : 0.f;
         const std::string bp = p + "base.";
@@ -300,6 +309,11 @@ void save() {
         for (int i = 0; i < NFIT; ++i) if (s.fit[i] != 0) ini.set(p + "fit." + kFit[i].key, num(s.fit[i]));
         for (int i = 0; i < 4; ++i) if (s.bounce[i] != kBounce[i].def) ini.set(p + "bounce." + kBounce[i].key, num(s.bounce[i]));
         if (!s.stand) ini.seti(p + "stand", 0);
+        if (s.autoFit) ini.seti(p + "auto_fit", 1);
+        if (s.volWidth > 100.5f) ini.set(p + "vol.width", num(s.volWidth));
+        if (s.volDepth > 100.5f) ini.set(p + "vol.depth", num(s.volDepth));
+        if (s.volLower > 100.5f) ini.set(p + "vol.lower", num(s.volLower));
+        if (s.armAngle > 0.5f) ini.set(p + "vol.arm_angle", num(s.armAngle));
         if (s.own > 0) ini.set(p + "own_size", num(s.own));
         for (const auto& b : s.base) { char k[16]; snprintf(k, sizeof k, "%08X", b.first); ini.set(p + "base." + k, num(b.second)); }
     }
@@ -309,11 +323,54 @@ void save() {
 }
 void touch() { g_dirtySave = true; g_saveAt = util::now() + 1.0; }
 
+inline float smoothT(float t) { return t * (0.55f + 0.45f * t); }
+float volExtra(const Shape& s) {
+    const float w = std::max(0.f, (s.volWidth - 100.f) / 100.f);
+    const float d = std::max(0.f, (s.volDepth - 100.f) / 100.f);
+    return std::min(1.f, std::max(w, d));
+}
+float autoFitCm(const Shape& s, int grp) {
+    if (!s.autoFit || grp < 0 || grp >= 6) return 0.f;
+    // Fade positive outward push as Body Volume bone scaling takes over so clothes do not float
+    const float fade = 1.f - volExtra(s);
+    if (fade <= 0.01f) return 0.f;
+    auto ov = [&](int idx) {
+        if (idx < 0 || idx >= NC) return 0.f;
+        const float t = std::min(1.f, std::max(0.f, (s.body[idx] - 35.f) / 115.f));
+        return smoothT(t);
+    };
+    switch (grp) {
+        case 0: return std::max({ov(0), ov(32) * 0.7f, ov(1) * 0.4f}) * 1.5f * fade;
+        case 1: return std::max({ov(8), ov(11), ov(10) * 0.7f, ov(9) * 0.3f}) * 1.5f * fade;
+        case 2: return std::max({ov(13), ov(17), ov(15) * 0.7f, ov(19) * 0.7f}) * 1.5f * fade;
+        case 3: return std::max({ov(20), ov(21) * 0.4f}) * 1.2f * fade;
+        case 4: return std::max({ov(24), ov(26) * 0.7f, ov(34) * 0.5f, ov(25) * 0.4f}) * 1.2f * fade;
+        case 5: return std::max({ov(2), ov(0) * 0.8f}) * 1.8f * fade;
+        default: return 0.f;
+    }
+}
+float autoFitDamp(const Shape& s, int grp) {
+    if (!s.autoFit || grp < 0 || grp >= 6) return 0.f;
+    const float ve = volExtra(s);
+    if (ve <= 0.01f) return 0.f;
+    switch (grp) {
+        case 0: return 0.35f * ve;
+        case 1: return 0.65f * ve;
+        case 2: return 0.65f * ve;
+        case 3: return 0.35f * ve;
+        default: return 0.f;
+    }
+}
 bool anyBody(const Shape& s) { for (float v : s.body) if (v != 0) return true; return false; }
 bool anyFace(const Shape& s) { for (float v : s.face) if (v != 0) return true; return false; }
-bool anyFit(const Shape& s) { for (float v : s.fit) if (v != 0) return true; return false; }
+bool anyFit(const Shape& s) {
+    for (float v : s.fit) if (v != 0) return true;
+    for (int g = 0; g < 6; ++g) if (autoFitCm(s, g) > 0.05f || autoFitDamp(s, g) > 0.01f) return true;
+    return false;
+}
 bool anyBounce(const Shape& s) { return s.bounce[0] > 0 || s.bounce[1] > 0; }
-bool anyActive(const Shape& s) { return anyBody(s) || s.size > 100.f || anyFace(s) || anyFit(s) || anyBounce(s); }
+bool anyStance(const Shape& s) { return s.volWidth > 100.5f || s.volDepth > 100.5f || s.volLower > 100.5f || s.armAngle > 0.5f; }
+bool anyActive(const Shape& s) { return anyBody(s) || s.size > 100.f || anyFace(s) || anyFit(s) || anyBounce(s) || anyStance(s); }
 float faceValue(int i, float pct) { return pct >= 0 ? pct / 100.f * kFace[i].hi : -pct / 100.f * kFace[i].lo; }
 
 // ============================================================================================
@@ -525,11 +582,11 @@ struct Hook {
     uint8_t stub[0x60];
     uint8_t trampCode[0x40];
 };
-struct HookSite { const char* what; const char* env; uint64_t magic; const Sig* sig; Hook* h; };
+struct HookSite { const char* what; const char* env; uint64_t magic; const Sig* sig; Hook* h; void* ownCb; };
 HookSite g_sites[3] = {
-    {"pose", "KEROSENE_POSE_HOOK", kPoseMagic, &kPoseRoutine, nullptr},
-    {"copy job", "KEROSENE_COPY_HOOK", kCopyMagic, &kCopyRoutine, nullptr},
-    {"pose job", "KEROSENE_POSEJOB_HOOK", kPoseJobMagic, &kPoseJobRoutine, nullptr},
+    {"pose", "KEROSENE_POSE_HOOK", kPoseMagic, &kPoseRoutine, nullptr, nullptr},
+    {"copy job", "KEROSENE_COPY_HOOK", kCopyMagic, &kCopyRoutine, nullptr, nullptr},
+    {"pose job", "KEROSENE_POSEJOB_HOOK", kPoseJobMagic, &kPoseJobRoutine, nullptr, nullptr},
 };
 enum { H_POSE, H_COPY, H_POSEJOB };
 
@@ -668,16 +725,21 @@ std::string installHook(int which) {
 }
 void attach(int which, void (*cb)(uintptr_t)) {
     Hook* h = g_sites[which].h;
-    if (h && h->installed) InterlockedExchangePointer(&h->cb, reinterpret_cast<void*>(cb));
+    if (h && h->installed) {
+        g_sites[which].ownCb = reinterpret_cast<void*>(cb);
+        InterlockedExchangePointer(&h->cb, g_sites[which].ownCb);
+    }
 }
 void detachAll(bool wait) {
     for (HookSite& s : g_sites) {
         if (!s.h) s.h = findHook(s);
-        if (s.h) InterlockedExchangePointer(&s.h->cb, nullptr);
+        // Only clear h->cb if it still points to this DLL instance's callback so a departing DLL during
+        // hot-reload (Insert) cannot wipe a newly loaded instance's pose callback.
+        if (s.h && s.ownCb) InterlockedCompareExchangePointer(&s.h->cb, nullptr, s.ownCb);
     }
     if (!wait) return;
     for (HookSite& s : g_sites)
-        if (s.h)
+        if (s.h && s.ownCb)
             for (int i = 0; i < 2000 && s.h->busy > 0; ++i) Sleep(1);
 }
 
@@ -1020,8 +1082,9 @@ bool bounceBind(uintptr_t ped, const Shape& sh) {
 }
 
 // ---- clothes fit ------------------------------------------------------------------------------
+constexpr int kMaxFitEnt = 512;
 struct FitEnt { int slot = -1, grp = 0, pslot = -1, follow = -1; float fw = 0, bt[3] = {}, lt[3] = {}; bool seen = false; };
-struct FitSet { uintptr_t skel = 0; int n = 0, slots = 0; float off[NFIT] = {}; FitEnt e[NFB]; };
+struct FitSet { uintptr_t skel = 0; int n = 0, slots = 0; float off[NFIT] = {}, damp[NFIT] = {}; FitEnt e[kMaxFitEnt]; };
 Ring<FitSet> g_fit;
 // Which bounce spring a garment bone lies over (0/1 breasts, 2/3 butt; -1 none), and how much of its swing it takes.
 int followOf(const char* name, float& w) {
@@ -1075,6 +1138,8 @@ void fitPose(uintptr_t skel) {
         const float len = std::sqrt(e.bt[1] * e.bt[1] + e.bt[2] * e.bt[2]);
         if (!std::isfinite(len)) continue;
         float o = len < 0.01f ? 0.f : S->off[e.grp];
+        const float thr = e.grp == 0 ? 0.18f : 0.16f;
+        if (S->damp[e.grp] > 0.f && len > thr) o -= (len - thr) * S->damp[e.grp];
         if (o < -len * 0.8f) o = -len * 0.8f;  // never through the bone
         const float ul = len < 0.01f ? 1.f : len;
         const float nt[3] = {e.bt[0] + jl[0], e.bt[1] + e.bt[1] / ul * o + jl[1], e.bt[2] + e.bt[2] / ul * o + jl[2]};
@@ -1091,24 +1156,256 @@ bool fitBind(uintptr_t ped, const Shape& sh) {
     FitSet* live = g_fit.live.load();
     FitSet* S = g_fit.fresh();
     S->skel = s.obj, S->slots = s.n;
-    for (int c = 0; c < NFIT; ++c) S->off[c] = std::min(kFitHi, std::max(kFit[c].lo, sh.fit[c])) * 0.01f;
+    for (int c = 0; c < NFIT; ++c) {
+        const float extra = c < 6 ? autoFitCm(sh, c) : 0.f;
+        S->off[c] = std::min(kFitHi, std::max(kFit[c].lo, sh.fit[c] + extra)) * 0.01f;
+        S->damp[c] = c < 6 ? autoFitDamp(sh, c) : 0.f;
+    }
     for (const FitBone& b : kFitBones) {
         float fw = 0;
         int follow = followOf(b.name, fw);
         if (follow >= 0 && sh.bounce[follow / 2] <= 0) follow = -1;
-        if (S->off[b.grp] == 0 && follow < 0) continue;
+        if (S->off[b.grp] == 0 && S->damp[b.grp] == 0 && follow < 0) continue;
         const int bi = boneIndex(s.obj, b.name), slot = slotOf(s, bi);
         if (slot < 0) continue;
         int pslot = -1;
         if (follow >= 0 && (pslot = slotOf(s, parentOf(s, bi))) < 0) follow = -1;
-        if (S->off[b.grp] == 0 && follow < 0) continue;
+        if (S->off[b.grp] == 0 && S->damp[b.grp] == 0 && follow < 0) continue;
+        if (S->n >= kMaxFitEnt) break;
         FitEnt& e = S->e[S->n++];
         if (live && live->skel == S->skel)
             for (int i = 0; i < live->n; ++i)
                 if (live->e[i].slot == slot) e = live->e[i];
         e.slot = slot, e.grp = b.grp, e.pslot = pslot, e.follow = follow, e.fw = fw;
     }
+    // Discover any attached clothing bones (b >= s.n0) not listed in kFitBones[] so multi-layer outfits
+    // (waistbands, undershirts, belts, jackets) respond cleanly to Clothes Fit and Auto Anti-Clip.
+    const int bPel = boneIndex(s.obj, "skel_pelvis"), bSp0 = boneIndex(s.obj, "skel_spine0"),
+              bSp1 = boneIndex(s.obj, "skel_spine1"), bSp2 = boneIndex(s.obj, "skel_spine2"),
+              bSp3 = boneIndex(s.obj, "skel_spine3"), bSp4 = boneIndex(s.obj, "skel_spine4"),
+              bSp5 = boneIndex(s.obj, "skel_spine5"),
+              bLT = boneIndex(s.obj, "skel_l_thigh"), bRT = boneIndex(s.obj, "skel_r_thigh");
+    for (int b = int(s.n0); b < int(s.count) && S->n < kMaxFitEnt; ++b) {
+        const int p = parentOf(s, b);
+        int grp = -1;
+        if (p == bPel) grp = 2;
+        else if (p == bSp0 || p == bSp1 || p == bSp2) grp = 1;
+        else if (p == bSp3 || p == bSp4 || p == bSp5) grp = 0;
+        else if (p == bLT || p == bRT) grp = 3;
+        if (grp < 0 || (S->off[grp] == 0 && S->damp[grp] == 0)) continue;
+        const int slot = slotOf(s, b);
+        if (slot < 0) continue;
+        bool exists = false;
+        for (int i = 0; i < S->n; ++i) if (S->e[i].slot == slot) { exists = true; break; }
+        if (exists) continue;
+        FitEnt& e = S->e[S->n++];
+        if (live && live->skel == S->skel)
+            for (int i = 0; i < live->n; ++i)
+                if (live->e[i].slot == slot) e = live->e[i];
+        e.slot = slot, e.grp = grp, e.pslot = -1, e.follow = -1, e.fw = 0;
+    }
     g_fit.live.store(S, std::memory_order_release);
+    return true;
+}
+
+// ---- body volume (non-uniform bone scaling & shoulder abduction) --------------------------------
+struct VolEnt { int slot = -1; float s[3] = {1.f, 1.f, 1.f}, ls[3] = {}, bs[3] = {1.f, 1.f, 1.f}; bool seen = false; };
+struct StanceSet {
+    uintptr_t skel = 0;
+    int n = 0, slots = 0;
+    VolEnt e[16];
+    int arm[2] = {-1, -1}, fore[2] = {-1, -1};
+    float armRad = 0.f;
+    float armBq[2][4] = {}, armLq[2][4] = {};
+    bool armQSeen[2] = {};
+};
+Ring<StanceSet> g_stance;
+void stancePose(uintptr_t skel) {
+    StanceSet* S = g_stance.live.load(std::memory_order_acquire);
+    if (!S || S->skel != skel) return;
+    const uintptr_t buf = *reinterpret_cast<uintptr_t*>(skel);
+    const int n = *reinterpret_cast<int32_t*>(skel + 0x1D8);
+    if (!buf || n != S->slots) return;
+    const auto L = [&](int sl) { return reinterpret_cast<float*>(buf + size_t(sl) * 48); };
+    const auto G = [&](int sl) { return reinterpret_cast<const float*>(buf + size_t(n + 1 + sl) * 48); };
+    const auto upd = reinterpret_cast<UpdateFn>(g_base + kSkelUpdate);
+    bool wrote = false;
+    for (int i = 0; i < S->n; ++i) {
+        VolEnt& e = S->e[i];
+        if (e.slot < 0 || e.slot >= n) continue;
+        float* d = L(e.slot);
+        if (!e.seen || d[8] != e.ls[0] || d[9] != e.ls[1] || d[10] != e.ls[2]) e.bs[0] = d[8], e.bs[1] = d[9], e.bs[2] = d[10];
+        const float ns[3] = {e.bs[0] * e.s[0], e.bs[1] * e.s[1], e.bs[2] * e.s[2]};
+        if (!std::isfinite(ns[0] + ns[1] + ns[2])) continue;
+        d[8] = ns[0], d[9] = ns[1], d[10] = ns[2];
+        memcpy(e.ls, ns, 12);
+        e.seen = wrote = true;
+    }
+    if (wrote) upd(skel);
+    if (S->armRad <= 0.002f || S->arm[0] < 0 || S->arm[1] < 0 || S->arm[0] >= n || S->arm[1] >= n ||
+        S->fore[0] < 0 || S->fore[1] < 0 || S->fore[0] >= n || S->fore[1] >= n)
+        return;
+    // Ensure object-space transforms reflect any base animation changes before reading G()
+    if (!wrote) upd(skel);
+    const float* gl = G(S->arm[0]);
+    const float* gr = G(S->arm[1]);
+    float side[3] = {gl[4] - gr[4], gl[5] - gr[5], gl[6] - gr[6]};
+    const float slen = vlen(side);
+    if (!std::isfinite(slen) || slen < 0.05f) return;
+    side[0] /= slen, side[1] /= slen, side[2] /= slen;
+    bool wroteQ = false;
+    for (int k = 0; k < 2; ++k) {
+        float* la = L(S->arm[k]);
+        if (!S->armQSeen[k] || la[0] != S->armLq[k][0] || la[1] != S->armLq[k][1] || la[2] != S->armLq[k][2] || la[3] != S->armLq[k][3])
+            memcpy(S->armBq[k], la, 16);
+        else
+            memcpy(la, S->armBq[k], 16);
+    }
+    upd(skel);
+    for (int k = 0; k < 2; ++k) {
+        float* la = L(S->arm[k]);
+        const float* ga = G(S->arm[k]);
+        const float* gf = G(S->fore[k]);
+        float au[3] = {gf[4] - ga[4], gf[5] - ga[5], gf[6] - ga[6]};
+        const float al = vlen(au);
+        if (!std::isfinite(al) || al < 0.05f) continue;
+        au[0] /= al, au[1] /= al, au[2] /= al;
+        // Fade abduction smoothly to 0 when the arm is raised (aiming, driving, climbing)
+        const float down = std::max(0.f, std::min(1.f, (-au[2] - 0.15f) / 0.55f));
+        const float ang = S->armRad * down;
+        if (ang <= 0.002f) {
+            memcpy(S->armLq[k], la, 16);
+            S->armQSeen[k] = true;
+            continue;
+        }
+        const float sgn = k == 0 ? 1.f : -1.f;
+        float out[3] = {side[0] * sgn, side[1] * sgn, side[2] * sgn};
+        const float dp = out[0] * au[0] + out[1] * au[1] + out[2] * au[2];
+        for (int i = 0; i < 3; ++i) out[i] -= au[i] * dp;
+        const float ol = vlen(out);
+        if (!std::isfinite(ol) || ol < 0.05f) continue;
+        out[0] /= ol, out[1] /= ol, out[2] /= ol;
+        const float c = std::cos(ang), sn = std::sin(ang);
+        float tgt[3] = {au[0] * c + out[0] * sn, au[1] * c + out[1] * sn, au[2] * c + out[2] * sn};
+        float r[4], Qw[4], lqc[4], qp[4], inv[4], nQw[4], nQl[4];
+        arc(au, tgt, r);
+        memcpy(Qw, G(S->arm[k]), 16);
+        lqc[0] = -la[0], lqc[1] = -la[1], lqc[2] = -la[2], lqc[3] = la[3];
+        qmul(Qw, lqc, qp);
+        inv[0] = -qp[0], inv[1] = -qp[1], inv[2] = -qp[2], inv[3] = qp[3];
+        qmul(r, Qw, nQw);
+        qmul(inv, nQw, nQl);
+        if (!std::isfinite(nQl[0] + nQl[1] + nQl[2] + nQl[3])) continue;
+        memcpy(la, nQl, 16);
+        memcpy(S->armLq[k], nQl, 16);
+        S->armQSeen[k] = wroteQ = true;
+    }
+    if (wroteQ) upd(skel);
+}
+bool stanceBind(uintptr_t ped, const Shape& sh) {
+    if (!anyStance(sh)) { g_stance.live.store(nullptr, std::memory_order_release); return true; }
+    Skel s;
+    if (!openSkel(ped, s)) return false;
+    auto idx = [&](const char* nm) { return boneIndex(s.obj, nm); };
+    float al[3], ar[3], hd[3], pv[3];
+    if (!worldPos(s.obj, idx("skel_l_upperarm"), al) || !worldPos(s.obj, idx("skel_r_upperarm"), ar) ||
+        !worldPos(s.obj, idx("skel_head"), hd) || !worldPos(s.obj, idx("skel_pelvis"), pv))
+        return false;
+    auto norm = [](float* v) {
+        const float l = vlen(v);
+        if (!(l > 1e-6f)) return false;
+        v[0] /= l, v[1] /= l, v[2] /= l;
+        return true;
+    };
+    float side[3] = {al[0] - ar[0], al[1] - ar[1], al[2] - ar[2]};
+    float up[3] = {hd[0] - pv[0], hd[1] - pv[1], hd[2] - pv[2]};
+    if (!norm(side)) return false;
+    const float du = up[0] * side[0] + up[1] * side[1] + up[2] * side[2];
+    for (int i = 0; i < 3; ++i) up[i] -= side[i] * du;
+    if (!norm(up)) return false;
+    float fwd[3] = {side[1] * up[2] - side[2] * up[1], side[2] * up[0] - side[0] * up[2], side[0] * up[1] - side[1] * up[0]};
+    if (!norm(fwd)) return false;
+    const float* dir[3] = {side, up, fwd};
+
+    StanceSet* live = g_stance.live.load();
+    StanceSet* S = g_stance.fresh();
+    S->skel = s.obj, S->slots = s.n;
+    auto addBone = [&](const char* name, float sSide, float sFwd) {
+        if (S->n >= 16) return;
+        const int b = idx(name), slot = slotOf(s, b);
+        if (slot < 0) return;
+        float q[4];
+        if (!worldRot(s.obj, b, q)) return;
+        int axSide = 0, axFwd = 1;
+        float bdS = -1.f, bdF = -1.f;
+        for (int a = 0; a < 3; ++a) {
+            const float ax[3] = {a == 0 ? 1.f : 0.f, a == 1 ? 1.f : 0.f, a == 2 ? 1.f : 0.f};
+            float w[3];
+            qrot(q, ax, w);
+            const float dS = std::fabs(w[0] * dir[0][0] + w[1] * dir[0][1] + w[2] * dir[0][2]);
+            const float dF = std::fabs(w[0] * dir[2][0] + w[1] * dir[2][1] + w[2] * dir[2][2]);
+            if (dS > bdS) bdS = dS, axSide = a;
+            if (dF > bdF) bdF = dF, axFwd = a;
+        }
+        if (axFwd == axSide) axFwd = (axSide + 1) % 3;
+        VolEnt& e = S->e[S->n++];
+        e.slot = slot;
+        e.s[axSide] = sSide;
+        e.s[axFwd] = sFwd;
+        if (live && live->skel == S->skel)
+            for (int i = 0; i < live->n; ++i)
+                if (live->e[i].slot == slot && live->e[i].seen) {
+                    memcpy(e.ls, live->e[i].ls, 12), memcpy(e.bs, live->e[i].bs, 12);
+                    e.seen = true;
+                }
+    };
+
+    const float w = sh.volWidth / 100.f;
+    const float d = sh.volDepth / 100.f;
+    const float lo = sh.volLower / 100.f;
+    const float pw = w * lo, pd = d * lo;
+    const int bPelvis = idx("skel_pelvis"), bSpine0 = idx("skel_spine0");
+    const bool spineUnderPelvis = (bPelvis >= 0 && bSpine0 >= 0 && parentOf(s, bSpine0) == bPelvis);
+    addBone("skel_pelvis", pw, pd);
+    addBone("skel_spine0", spineUnderPelvis ? (w / pw) : w, spineUnderPelvis ? (d / pd) : d);
+    float curW = w, curD = d;
+    if (idx("skel_spine2") >= 0) {
+        const float midW = 1.f + (w - 1.f) * 0.92f;
+        const float midD = 1.f + (d - 1.f) * 0.92f;
+        addBone("skel_spine2", midW / curW, midD / curD);
+        curW = midW, curD = midD;
+    }
+    if (idx("skel_spine3") >= 0) {
+        const float topS = 1.f + ((w + d) * 0.5f - 1.f) * 0.86f;  // uniform upper chest prevents arm shear
+        addBone("skel_spine3", topS / curW, topS / curD);
+        curW = topS, curD = topS;
+    }
+    addBone("skel_head", 1.f / curW, 1.f / curD);
+    const float chestR = std::sqrt(curW * curD);
+    const float armTarget = 1.f + (chestR - 1.f) * 0.85f;
+    const float armKeep = armTarget / chestR;
+    const float handKeep = 1.f / armTarget;
+    addBone("skel_l_upperarm", armKeep, armKeep);
+    addBone("skel_r_upperarm", armKeep, armKeep);
+    addBone("skel_l_hand", handKeep, handKeep);
+    addBone("skel_r_hand", handKeep, handKeep);
+    const float lowerR = std::sqrt(pw * pd);
+    const float footKeep = 1.f / lowerR;
+    addBone("skel_l_foot", footKeep, footKeep);
+    addBone("skel_r_foot", footKeep, footKeep);
+
+    S->arm[0] = slotOf(s, idx("skel_l_upperarm"));
+    S->arm[1] = slotOf(s, idx("skel_r_upperarm"));
+    S->fore[0] = slotOf(s, idx("skel_l_forearm"));
+    S->fore[1] = slotOf(s, idx("skel_r_forearm"));
+    S->armRad = sh.armAngle * 3.14159265f / 180.f;
+    if (live && live->skel == S->skel)
+        for (int k = 0; k < 2; ++k)
+            if (live->arm[k] == S->arm[k] && live->armQSeen[k]) {
+                memcpy(S->armBq[k], live->armBq[k], 16), memcpy(S->armLq[k], live->armLq[k], 16);
+                S->armQSeen[k] = true;
+            }
+    g_stance.live.store(S, std::memory_order_release);
     return true;
 }
 
@@ -1410,10 +1707,12 @@ void poseCallback(uintptr_t skel) {
         facePose(skel);
         bouncePose(skel);
         fitPose(skel);
+        stancePose(skel);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_face.live.store(nullptr);
         g_bounce.live.store(nullptr);
         g_fit.live.store(nullptr);
+        g_stance.live.store(nullptr);
         g_hlOff.store(0);
         g_poseFault.store(1);
     }
@@ -1567,12 +1866,13 @@ void applyPose(uintptr_t ped, const Shape& sh, double now, bool changed) {
     const float own = sh.own > 0 ? sh.own : 1.f;
     const float onPed = sizeNow(ped);
     const float hipShare = sh.stand && onPed > 0 ? std::max(0.f, onPed / own - 1.f) : 0.f;
-    const bool need = anyFace(sh) || anyBounce(sh) || anyFit(sh) || hipShare >= 0.01f;
+    const bool need = anyFace(sh) || anyBounce(sh) || anyFit(sh) || anyStance(sh) || hipShare >= 0.01f;
     if (!need) {
-        if (g_face.live.load() || g_bounce.live.load() || g_fit.live.load() || g_hlOff.load() != 0) {
+        if (g_face.live.load() || g_bounce.live.load() || g_fit.live.load() || g_stance.live.load() || g_hlOff.load() != 0) {
             g_face.live.store(nullptr);
             g_bounce.live.store(nullptr);
             g_fit.live.store(nullptr);
+            g_stance.live.store(nullptr);
             g_hlOff.store(0);
         }
         return;
@@ -1595,6 +1895,9 @@ void applyPose(uintptr_t ped, const Shape& sh, double now, bool changed) {
         }
         attach(H_POSE, &poseCallback);
         g_poseOk = true;
+    } else if (g_sites[H_POSE].h && !g_sites[H_POSE].h->cb) {
+        // Self-heal if a departing instance cleared the shared hook callback during hot-reload
+        attach(H_POSE, &poseCallback);
     }
     if (hipShare >= 0.01f && !g_hipJobs) {
         g_hipJobs = true;  // tried once
@@ -1621,8 +1924,8 @@ void applyPose(uintptr_t ped, const Shape& sh, double now, bool changed) {
     static double lastBind = -1;
     if (now - lastBind < 0.1) { g_bodyDirty = true; return; }
     lastBind = now;
-    const bool face = faceBind(ped, sh), bounce = bounceBind(ped, sh), fit = fitBind(ped, sh);  // all three, whatever one says
-    const bool ok = face && bounce && fit;
+    const bool face = faceBind(ped, sh), bounce = bounceBind(ped, sh), fit = fitBind(ped, sh), stance = stanceBind(ped, sh);
+    const bool ok = face && bounce && fit && stance;
     hipBind(ped, hipShare >= 0.01f ? hipShare : 0.f);
     if (!ok && !g_said) {
         g_said = true;
@@ -1676,23 +1979,24 @@ void tick(double now) {
     }
     // Nothing set for either character and nothing of ours on the game: nothing to do (not even asking who is played).
     if (!anyActive(g_s[0]) && !anyActive(g_s[1]) && g_written.empty() && !g_sizeWritten && !g_face.live.load() && !g_bounce.live.load() &&
-        !g_fit.live.load() && g_hlOff.load() == 0)
+        !g_fit.live.load() && !g_stance.live.load() && g_hlOff.load() == 0)
         return;
     const int who = playedWho();
     const int was = g_who;
     g_who = who;
     if (who != was && g_root >= 0) {
         const int m = ui::currentMenu();
-        bool ours = m == g_root || m == g_faceMenu || m == g_fitMenu || m == g_bounceMenu;
+        bool ours = m == g_root || m == g_faceMenu || m == g_fitMenu || m == g_bounceMenu || m == g_volMenu;
         for (int g : g_groupMenu) ours = ours || m == g;
         for (int g : g_faceSect) ours = ours || m == g;
         if (ours) ui::refresh();
     }
     if (who < 0) {  // another model: its skeleton isn't shaped
-        if (g_face.live.load() || g_bounce.live.load() || g_fit.live.load()) {
+        if (g_face.live.load() || g_bounce.live.load() || g_fit.live.load() || g_stance.live.load()) {
             g_face.live.store(nullptr);
             g_bounce.live.store(nullptr);
             g_fit.live.store(nullptr);
+            g_stance.live.store(nullptr);
         }
         g_hlOff.store(0);
         return;
@@ -1938,10 +2242,30 @@ int buildMenu() {
     ui::get(g_fitMenu).rebuild = [](ui::Menu& m) {
         if (!header(m)) return;
         Shape& s = cur();
+        m.toggle("Auto Anti-Clip", &s.autoFit, "Automatically adjusts garment bones (including extra attached clothing layers) to reduce clipping and damp waistband overshoot when Body Volume is scaled.", [] { g_fitDirty = true; touch(); }).exp();
         for (int i = 0; i < NFIT; ++i)
             m.real(kFit[i].label, &s.fit[i], kFit[i].lo, kFitHi, 0.5f, "%+.1f cm", kFit[i].desc, [] { g_fitDirty = true; touch(); }).exp();
         m.action("Reset Clothes Fit", "Everything back to the game's own fit.", [] {
-            for (float& v : cur().fit) v = 0;
+            Shape& s = cur();
+            for (float& v : s.fit) v = 0;
+            s.autoFit = false;
+            g_fitDirty = true;
+            touch();
+            ui::refresh();
+        });
+    };
+    g_volMenu = ui::create("Body Volume");
+    ui::get(g_volMenu).rebuild = [](ui::Menu& m) {
+        if (!header(m)) return;
+        Shape& s = cur();
+        m.real("Body Width", &s.volWidth, 100.f, 200.f, 5.f, "%.0f%%", "Non-uniform torso and pelvis width via bone scale (100% is off). Head, hands and feet stay normal.", [] { g_fitDirty = true; touch(); }).exp();
+        m.real("Body Depth", &s.volDepth, 100.f, 200.f, 5.f, "%.0f%%", "Non-uniform torso and pelvis front-to-back depth via bone scale (100% is off).", [] { g_fitDirty = true; touch(); }).exp();
+        m.real("Lower Body Thickness", &s.volLower, 100.f, 200.f, 5.f, "%.0f%%", "Additional pelvis and leg thickness multiplier (100% is off).", [] { g_fitDirty = true; touch(); }).exp();
+        m.real("Arm Outward Angle", &s.armAngle, 0.f, 40.f, 1.f, "%.0f deg", "Rotates the upper arms outward at rest to clear a wider torso; fades smoothly to 0 when arms raise.", [] { g_fitDirty = true; touch(); }).exp();
+        m.action("Reset Body Volume", "Back to 100% scale and 0 deg arm angle.", [] {
+            Shape& s = cur();
+            s.volWidth = s.volDepth = s.volLower = 100.f;
+            s.armAngle = 0.f;
             g_fitDirty = true;
             touch();
             ui::refresh();
@@ -1980,6 +2304,7 @@ int buildMenu() {
                  "their usual height): this lifts the hips and straightens the legs, so the feet stay on the ground.", [] { g_bodyDirty = true; touch(); }).exp();
         for (int g = 0; g < G_COUNT; ++g) m.link(kGroupName[g], g_groupMenu[g], kGroupDesc[g]);
         m.link("Face Shape", g_faceMenu, "Head, jaw, chin, cheeks, eyes, ears, teeth and neck.");
+        m.link("Body Volume", g_volMenu, "Non-uniform bone volume scaling (width, depth, lower body) and outward arm angle.");
         m.link("Clothes Fit", g_fitMenu, "Clothes further from the body or closer, in centimetres; shoulder width and arm length.");
         m.link("Bounce", g_bounceMenu, "Breast and butt bounce, softness and settling.");
         m.action("Random Body", "A random body: fat, muscle and shape (again for another one).", [] {
