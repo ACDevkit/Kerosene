@@ -5,6 +5,16 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Step Ahead, Step Up and Step Down: a short teleport through a wall, a ceiling or a floor.**
+
+Added
+- **Step Ahead, Step Up, Step Down** (Teleport; asked for in [#179](https://github.com/ACDevkit/Kerosene/issues/179)).
+  A short teleport the way you face, straight up or straight down: through a wall or a locked door, onto a
+  ledge, through a ceiling or a floor. Your vehicle comes with you. **Step Distance** sets how far (1 to 10 m, 1 by
+  default, kept in settings.ini as `step_distance`). Steps are not added to Undo Last Teleport.
+
 ## 0.12.0-alpha (2026-12-13)
 
 **Jason and Lucia train from the menu, the Spooner places objects, vehicles and peds from a free camera, a Sandbox
