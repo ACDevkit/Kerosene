@@ -1528,41 +1528,41 @@ bool stanceBind(uintptr_t ped, const Shape& sh) {
     };
 
     const float ov = fatOverflow(sh);
-    // Overflow bone scaling: +56% lateral width, +50% front-to-back depth across pelvis & full 7-bone spine chain
-    const float w = (sh.volWidth / 100.f) * (1.f + ov * 0.56f);
-    const float d = (sh.volDepth / 100.f) * (1.f + ov * 0.50f);
+    // Overflow bone scaling: +62% lateral width, +56% front-to-back depth across pelvis & full spine chain
+    const float w = (sh.volWidth / 100.f) * (1.f + ov * 0.62f);
+    const float d = (sh.volDepth / 100.f) * (1.f + ov * 0.56f);
     const float lo = sh.volLower / 100.f;
     const float pw = w * lo, pd = d * lo;
     const int bPelvis = idx("skel_pelvis"), bSpine0 = idx("skel_spine0");
     const bool spineUnderPelvis = (bPelvis >= 0 && bSpine0 >= 0 && parentOf(s, bSpine0) == bPelvis);
-    const float sp0D = 1.f + (d - 1.f) * 1.06f;
+    const float sp0D = 1.f + (d - 1.f) * 1.10f;
     addBone("skel_pelvis", pw, pd);
     addBone("skel_spine0", spineUnderPelvis ? (w / pw) : w, spineUnderPelvis ? (sp0D / pd) : sp0D);
     float curW = w, curD = sp0D;
     if (idx("skel_spine1") >= 0) {
-        const float s1W = 1.f + (w - 1.f) * 0.94f, s1D = 1.f + (d - 1.f) * 1.12f;
+        const float s1W = 1.f + (w - 1.f) * 0.96f, s1D = 1.f + (d - 1.f) * 1.16f;
         addBone("skel_spine1", s1W / curW, s1D / curD);
         curW = s1W, curD = s1D;
     }
     if (idx("skel_spine2") >= 0) {
-        const float midW = 1.f + (w - 1.f) * 0.91f, midD = 1.f + (d - 1.f) * 1.10f;
+        const float midW = 1.f + (w - 1.f) * 0.94f, midD = 1.f + (d - 1.f) * 1.15f;
         addBone("skel_spine2", midW / curW, midD / curD);
         curW = midW, curD = midD;
     }
     if (idx("skel_spine3") >= 0) {
-        const float s3W = 1.f + (w - 1.f) * 0.88f, s3D = 1.f + (d - 1.f) * 1.00f;
+        const float s3W = 1.f + (w - 1.f) * 0.92f, s3D = 1.f + (d - 1.f) * 1.08f;
         addBone("skel_spine3", s3W / curW, s3D / curD);
         curW = s3W, curD = s3D;
     }
     if (idx("skel_spine4") >= 0) {
-        const float topS = 1.f + ((w + d) * 0.5f - 1.f) * 0.84f;
+        const float topS = 1.f + ((w + d) * 0.5f - 1.f) * 0.90f;
         addBone("skel_spine4", topS / curW, topS / curD);
         curW = topS, curD = topS;
     }
     // Keep skel_neck0..2 un-countered so upper torso tapers naturally; counter-scale head, hands, and feet back to 1.0x
     addBone("skel_head", 1.f / curW, 1.f / curD);
     const float chestR = std::sqrt(curW * curD);
-    const float armTarget = 1.f + (chestR - 1.f) * 0.78f;
+    const float armTarget = 1.f + (chestR - 1.f) * 0.86f;
     const float armKeep = armTarget / chestR;
     const float handKeep = 1.f / armTarget;
     addBone("skel_l_upperarm", armKeep, armKeep);
@@ -1577,23 +1577,23 @@ bool stanceBind(uintptr_t ped, const Shape& sh) {
     // Sculptural posterior mid-back fill (pure -fwd on BM_RearSpine*) + gravity stomach hang (pure -up on BM_Stomach*)
     const float backFill = std::max(ov, std::min(1.f, std::max(0.f, (sh.body[32] - 40.f) / 110.f)));
     if (backFill > 0.01f) {
-        addSculpt("bm_pelvisrear", 0.f, 0.f, -0.022f * backFill);
-        addSculpt("bm_rearspine0", 0.f, 0.f, -0.026f * backFill);
-        addSculpt("bm_l_rearspine0", 0.f, 0.f, -0.024f * backFill);
-        addSculpt("bm_r_rearspine0", 0.f, 0.f, -0.024f * backFill);
-        addSculpt("bm_rearspine1", 0.f, 0.f, -0.036f * backFill);
-        addSculpt("bm_rearspine2", 0.f, 0.f, -0.044f * backFill);
-        addSculpt("bm_rearspine3", 0.f, 0.f, -0.036f * backFill);
-        addSculpt("bm_rearspine4", 0.f, 0.f, -0.020f * backFill);
+        addSculpt("bm_pelvisrear", 0.f, 0.f, -0.028f * backFill);
+        addSculpt("bm_rearspine0", 0.f, 0.f, -0.032f * backFill);
+        addSculpt("bm_l_rearspine0", 0.f, 0.f, -0.030f * backFill);
+        addSculpt("bm_r_rearspine0", 0.f, 0.f, -0.030f * backFill);
+        addSculpt("bm_rearspine1", 0.f, 0.f, -0.045f * backFill);
+        addSculpt("bm_rearspine2", 0.f, 0.f, -0.055f * backFill);
+        addSculpt("bm_rearspine3", 0.f, 0.f, -0.045f * backFill);
+        addSculpt("bm_rearspine4", 0.f, 0.f, -0.026f * backFill);
     }
     const float bellyHang = std::max(ov, std::min(1.f, std::max(0.f, (sh.body[8] - 60.f) / 140.f)));
     if (bellyHang > 0.01f) {
-        addSculpt("bm_stomach_low", 0.f, -0.032f * bellyHang, 0.f);
-        addSculpt("bm_stomach", 0.f, -0.018f * bellyHang, 0.f);
+        addSculpt("bm_stomach_low", 0.f, -0.040f * bellyHang, 0.f);
+        addSculpt("bm_stomach", 0.f, -0.022f * bellyHang, 0.f);
     }
 
     // Outward shoulder abduction scaled to torso width so arms/wrists clear torso cleanly
-    const float autoDeg = std::max(0.f, (w - 1.f) * 68.f);
+    const float autoDeg = std::max(0.f, (w - 1.f) * 70.f);
     const float totalDeg = std::min(55.f, autoDeg + sh.armAngle);
     S->armRad = totalDeg * (3.14159265f / 180.f);
     const char* aN[2] = {"skel_l_upperarm", "skel_r_upperarm"};
@@ -1970,15 +1970,15 @@ void wanted(const Shape& sh, const std::vector<std::pair<uint32_t, bool>>& prese
         float pct = sh.body[i];
         if (!has(c.more) || pct == 0) continue;
         if (c.kind == 1 && pct > 65.f) {
-            if (i == 32) pct = std::min(110.f, pct);                          // back_fat: fills back smoothly alongside BM_RearSpine*
+            if (i == 32) pct = std::min(120.f, pct);                          // back_fat: full back contour alongside BM_RearSpine*
             else if (i == 24) pct = std::min(75.f, pct);                       // shoulder_fat: closes armpit pocket
             else if (i == 0) pct = std::min(90.f, pct);                        // chest_fat: full & round
             else if (i == 34) pct = std::min(100.f, pct);                      // neck_fat
             else if (i == 22) pct = std::min(115.f, pct);                      // calf_fat: smooth thick calves
-            else if (i == 26 || i == 30) pct = std::min(110.f, pct);           // upper_arm/forearm: thick & clear of sleeves
-            else if (i == 11) pct = std::min(135.f, pct);                      // love_handles: fills lower back cleanly
-            else if (i == 8) pct = std::min(185.f, pct);                       // belly_fat: paired with BM_Stomach_low hang & volDepth
-            else pct = std::min(180.f, pct);                                   // hips, glutes, thighs: clamped before fold threshold
+            else if (i == 26 || i == 30) pct = std::min(125.f, pct);           // upper_arm/forearm: thick & proportional
+            else if (i == 11) pct = std::min(145.f, pct);                      // love_handles: fills lower back cleanly
+            else if (i == 8) pct = std::min(210.f, pct);                       // belly_fat: maximum volume paired with BM_Stomach_low hang
+            else pct = std::min(190.f, pct);                                   // hips, glutes, thighs: full volume before fold threshold
         }
         const float s = pct / 100.f;
         const bool pair = c.less && has(c.less);
