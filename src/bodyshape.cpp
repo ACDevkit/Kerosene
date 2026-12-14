@@ -177,50 +177,89 @@ const FitCtl kFit[] = {
 constexpr int NFIT = int(sizeof kFit / sizeof kFit[0]);
 constexpr int kFitAxial = 6;     // groups from here on move along the bone
 constexpr float kFitHi = 25.f;   // centimetres
-struct FitBone { const char* name; int grp; };
+struct FitBone { const char* name; int grp; uint8_t layer; };  // layer: 0=inner upper, 1=outer upper, 2=lower
 const FitBone kFitBones[] = {
-    {"gm_bra_c_spine4_c", 5}, {"gm_bra_l_breast01_c", 5}, {"gm_bra_l_breast02_c", 5}, {"gm_bra_l_breast02_i", 5},
-    {"gm_bra_l_breast02_o", 5}, {"gm_bra_l_breast03_c", 5}, {"gm_bra_l_breast03_i", 5}, {"gm_bra_l_breast03_o", 5},
-    {"gm_bra_l_breast04_c", 5}, {"gm_bra_l_breast04_i", 5}, {"gm_bra_l_strap01_c", 5}, {"gm_bra_r_breast01_c", 5},
-    {"gm_bra_r_breast02_c", 5}, {"gm_bra_r_breast02_i", 5}, {"gm_bra_r_breast02_o", 5}, {"gm_bra_r_breast03_c", 5},
-    {"gm_bra_r_breast03_i", 5}, {"gm_bra_r_breast03_o", 5}, {"gm_bra_r_breast04_c", 5}, {"gm_bra_r_breast04_i", 5},
-    {"gm_bra_r_strap01_c", 5},
-    {"gm_l01_c_pelvis_cb", 2}, {"gm_l01_c_pelvis_cf", 2}, {"gm_l01_c_pelvis_cm", 2}, {"gm_l01_c_pelvis_l", 2},
-    {"gm_l01_c_pelvis_lb", 2}, {"gm_l01_c_pelvis_lf", 2}, {"gm_l01_c_pelvis_r", 2}, {"gm_l01_c_pelvis_rb", 2},
-    {"gm_l01_c_pelvis_rf", 2},
-    {"gm_l01_c_spine0_cb", 1}, {"gm_l01_c_spine0_cf", 1}, {"gm_l01_c_spine0_l", 1}, {"gm_l01_c_spine0_lb", 1},
-    {"gm_l01_c_spine0_lf", 1}, {"gm_l01_c_spine0_r", 1}, {"gm_l01_c_spine0_rb", 1}, {"gm_l01_c_spine0_rf", 1},
-    {"gm_l01_c_spine1_cb", 1}, {"gm_l01_c_spine1_cf", 1}, {"gm_l01_c_spine1_l", 1}, {"gm_l01_c_spine1_lb", 1},
-    {"gm_l01_c_spine1_lf", 1}, {"gm_l01_c_spine1_r", 1}, {"gm_l01_c_spine1_rb", 1}, {"gm_l01_c_spine1_rf", 1},
-    {"gm_l01_l_knee_cb", 3}, {"gm_l01_l_knee_cf", 3}, {"gm_l01_l_knee_i", 3}, {"gm_l01_l_knee_o", 3},
-    {"gm_l01_l_thigh01_cb", 3}, {"gm_l01_l_thigh01_cf", 3}, {"gm_l01_l_thigh01_i", 3}, {"gm_l01_l_thigh01_o", 3},
-    {"gm_l01_l_thigh02_cb", 3}, {"gm_l01_l_thigh02_cf", 3}, {"gm_l01_l_thigh02_i", 3}, {"gm_l01_l_thigh02_o", 3},
-    {"gm_l01_l_thighbutt_cb", 2},
-    {"gm_l01_r_knee_cb", 3}, {"gm_l01_r_knee_cf", 3}, {"gm_l01_r_knee_i", 3}, {"gm_l01_r_knee_o", 3},
-    {"gm_l01_r_thigh01_cb", 3}, {"gm_l01_r_thigh01_cf", 3}, {"gm_l01_r_thigh01_i", 3}, {"gm_l01_r_thigh01_o", 3},
-    {"gm_l01_r_thigh02_cb", 3}, {"gm_l01_r_thigh02_cf", 3}, {"gm_l01_r_thigh02_i", 3}, {"gm_l01_r_thigh02_o", 3},
-    {"gm_l01_r_thighbutt_cb", 2},
-    {"gm_u01_c_neck1_cb", 0}, {"gm_u01_c_neck1_cf", 0}, {"gm_u01_c_neck1_lb", 0}, {"gm_u01_c_neck1_lf", 0},
-    {"gm_u01_c_neck1_rb", 0}, {"gm_u01_c_neck1_rf", 0},
-    {"gm_u01_c_pelvis_cb", 2}, {"gm_u01_c_pelvis_cf", 2}, {"gm_u01_c_pelvis_l", 2}, {"gm_u01_c_pelvis_lb", 2},
-    {"gm_u01_c_pelvis_lf", 2}, {"gm_u01_c_pelvis_r", 2}, {"gm_u01_c_pelvis_rb", 2}, {"gm_u01_c_pelvis_rf", 2},
-    {"gm_u01_c_spine0_cb", 1}, {"gm_u01_c_spine0_cf", 1}, {"gm_u01_c_spine0_l", 1}, {"gm_u01_c_spine0_lb", 1},
-    {"gm_u01_c_spine0_lf", 1}, {"gm_u01_c_spine0_r", 1}, {"gm_u01_c_spine0_rb", 1}, {"gm_u01_c_spine0_rf", 1},
-    {"gm_u01_c_spine1_cb", 1}, {"gm_u01_c_spine1_cf", 1}, {"gm_u01_c_spine1_l", 1}, {"gm_u01_c_spine1_lb", 1},
-    {"gm_u01_c_spine1_lf", 1}, {"gm_u01_c_spine1_r", 1}, {"gm_u01_c_spine1_rb", 1}, {"gm_u01_c_spine1_rf", 1},
-    {"gm_u01_c_spine3_cb", 0}, {"gm_u01_c_spine3_cf", 0}, {"gm_u01_c_spine3_l", 0}, {"gm_u01_c_spine3_lb", 0},
-    {"gm_u01_c_spine3_lf", 0}, {"gm_u01_c_spine3_r", 0}, {"gm_u01_c_spine3_rb", 0}, {"gm_u01_c_spine3_rf", 0},
-    {"gm_u01_c_spine4_cb", 0}, {"gm_u01_c_spine4_cf", 0}, {"gm_u01_c_spine4_lb", 0}, {"gm_u01_c_spine4_lf", 0},
-    {"gm_u01_c_spine4_rb", 0}, {"gm_u01_c_spine4_rf", 0},
-    {"gm_u01_c_spine5_cb", 0}, {"gm_u01_c_spine5_cf", 0}, {"gm_u01_c_spine5_lb", 0}, {"gm_u01_c_spine5_lf", 0},
-    {"gm_u01_c_spine5_rb", 0}, {"gm_u01_c_spine5_rf", 0},
-    {"gm_u01_c_thigh01_cb", 3}, {"gm_u01_c_thigh01_cf", 3}, {"gm_u01_c_trap", 4},
-    {"gm_u01_l_armpit", 0}, {"gm_u01_l_delt_b", 4}, {"gm_u01_l_delt_f", 4}, {"gm_u01_l_delt_o", 4},
-    {"gm_u01_l_thigh01_cb", 3}, {"gm_u01_l_thigh01_cf", 3}, {"gm_u01_l_thigh01_o", 3}, {"gm_u01_l_trap", 4},
-    {"gm_u01_r_armpit", 0}, {"gm_u01_r_delt_b", 4}, {"gm_u01_r_delt_f", 4}, {"gm_u01_r_delt_o", 4},
-    {"gm_u01_r_thigh01_cb", 3}, {"gm_u01_r_thigh01_cf", 3}, {"gm_u01_r_thigh01_o", 3}, {"gm_u01_r_trap", 4},
-    {"skel_l_upperarm", 6}, {"skel_r_upperarm", 6},
-    {"skel_l_forearm", 7}, {"skel_r_forearm", 7}, {"skel_l_hand", 7}, {"skel_r_hand", 7},
+    {"gm_bra_c_spine4_c", 5, 0}, {"gm_bra_l_breast01_c", 5, 0}, {"gm_bra_l_breast02_c", 5, 0}, {"gm_bra_l_breast02_i", 5, 0},
+    {"gm_bra_l_breast02_o", 5, 0}, {"gm_bra_l_breast03_c", 5, 0}, {"gm_bra_l_breast03_i", 5, 0}, {"gm_bra_l_breast03_o", 5, 0},
+    {"gm_bra_l_breast04_c", 5, 0}, {"gm_bra_l_breast04_i", 5, 0}, {"gm_bra_l_strap01_c", 5, 0}, {"gm_bra_r_breast01_c", 5, 0},
+    {"gm_bra_r_breast02_c", 5, 0}, {"gm_bra_r_breast02_i", 5, 0}, {"gm_bra_r_breast02_o", 5, 0}, {"gm_bra_r_breast03_c", 5, 0},
+    {"gm_bra_r_breast03_i", 5, 0}, {"gm_bra_r_breast03_o", 5, 0}, {"gm_bra_r_breast04_c", 5, 0}, {"gm_bra_r_breast04_i", 5, 0},
+    {"gm_bra_r_strap01_c", 5, 0},
+    {"gm_l01_c_pelvis_cb", 2, 2}, {"gm_l01_c_pelvis_cf", 2, 2}, {"gm_l01_c_pelvis_cm", 2, 2}, {"gm_l01_c_pelvis_l", 2, 2},
+    {"gm_l01_c_pelvis_lb", 2, 2}, {"gm_l01_c_pelvis_lf", 2, 2}, {"gm_l01_c_pelvis_r", 2, 2}, {"gm_l01_c_pelvis_rb", 2, 2},
+    {"gm_l01_c_pelvis_rf", 2, 2},
+    {"gm_l01_c_spine0_cb", 1, 2}, {"gm_l01_c_spine0_cf", 1, 2}, {"gm_l01_c_spine0_l", 1, 2}, {"gm_l01_c_spine0_lb", 1, 2},
+    {"gm_l01_c_spine0_lf", 1, 2}, {"gm_l01_c_spine0_r", 1, 2}, {"gm_l01_c_spine0_rb", 1, 2}, {"gm_l01_c_spine0_rf", 1, 2},
+    {"gm_l01_c_spine1_cb", 1, 2}, {"gm_l01_c_spine1_cf", 1, 2}, {"gm_l01_c_spine1_l", 1, 2}, {"gm_l01_c_spine1_lb", 1, 2},
+    {"gm_l01_c_spine1_lf", 1, 2}, {"gm_l01_c_spine1_r", 1, 2}, {"gm_l01_c_spine1_rb", 1, 2}, {"gm_l01_c_spine1_rf", 1, 2},
+    {"gm_l01_l_knee_cb", 3, 2}, {"gm_l01_l_knee_cf", 3, 2}, {"gm_l01_l_knee_i", 3, 2}, {"gm_l01_l_knee_o", 3, 2},
+    {"gm_l01_l_thigh01_cb", 3, 2}, {"gm_l01_l_thigh01_cf", 3, 2}, {"gm_l01_l_thigh01_i", 3, 2}, {"gm_l01_l_thigh01_o", 3, 2},
+    {"gm_l01_l_thigh02_cb", 3, 2}, {"gm_l01_l_thigh02_cf", 3, 2}, {"gm_l01_l_thigh02_i", 3, 2}, {"gm_l01_l_thigh02_o", 3, 2},
+    {"gm_l01_l_thighbutt_cb", 2, 2},
+    {"gm_l01_r_knee_cb", 3, 2}, {"gm_l01_r_knee_cf", 3, 2}, {"gm_l01_r_knee_i", 3, 2}, {"gm_l01_r_knee_o", 3, 2},
+    {"gm_l01_r_thigh01_cb", 3, 2}, {"gm_l01_r_thigh01_cf", 3, 2}, {"gm_l01_r_thigh01_i", 3, 2}, {"gm_l01_r_thigh01_o", 3, 2},
+    {"gm_l01_r_thigh02_cb", 3, 2}, {"gm_l01_r_thigh02_cf", 3, 2}, {"gm_l01_r_thigh02_i", 3, 2}, {"gm_l01_r_thigh02_o", 3, 2},
+    {"gm_l01_r_thighbutt_cb", 2, 2},
+    {"gm_u01_c_neck1_cb", 0, 0}, {"gm_u01_c_neck1_cf", 0, 0}, {"gm_u01_c_neck1_lb", 0, 0}, {"gm_u01_c_neck1_lf", 0, 0},
+    {"gm_u01_c_neck1_rb", 0, 0}, {"gm_u01_c_neck1_rf", 0, 0},
+    {"gm_u01_c_pelvis_cb", 2, 0}, {"gm_u01_c_pelvis_cf", 2, 0}, {"gm_u01_c_pelvis_cm", 2, 0}, {"gm_u01_c_pelvis_l", 2, 0},
+    {"gm_u01_c_pelvis_lb", 2, 0}, {"gm_u01_c_pelvis_lf", 2, 0}, {"gm_u01_c_pelvis_r", 2, 0}, {"gm_u01_c_pelvis_rb", 2, 0},
+    {"gm_u01_c_pelvis_rf", 2, 0},
+    {"gm_u01_c_spine0_cb", 1, 0}, {"gm_u01_c_spine0_cf", 1, 0}, {"gm_u01_c_spine0_l", 1, 0}, {"gm_u01_c_spine0_lb", 1, 0},
+    {"gm_u01_c_spine0_lf", 1, 0}, {"gm_u01_c_spine0_r", 1, 0}, {"gm_u01_c_spine0_rb", 1, 0}, {"gm_u01_c_spine0_rf", 1, 0},
+    {"gm_u01_c_spine1_cb", 1, 0}, {"gm_u01_c_spine1_cf", 1, 0}, {"gm_u01_c_spine1_l", 1, 0}, {"gm_u01_c_spine1_lb", 1, 0},
+    {"gm_u01_c_spine1_lf", 1, 0}, {"gm_u01_c_spine1_r", 1, 0}, {"gm_u01_c_spine1_rb", 1, 0}, {"gm_u01_c_spine1_rf", 1, 0},
+    {"gm_u01_c_spine2_cb", 1, 0}, {"gm_u01_c_spine2_cf", 1, 0}, {"gm_u01_c_spine2_l", 1, 0}, {"gm_u01_c_spine2_lb", 1, 0},
+    {"gm_u01_c_spine2_lf", 1, 0}, {"gm_u01_c_spine2_r", 1, 0}, {"gm_u01_c_spine2_rb", 1, 0}, {"gm_u01_c_spine2_rf", 1, 0},
+    {"gm_u01_c_spine3_cb", 0, 0}, {"gm_u01_c_spine3_cf", 0, 0}, {"gm_u01_c_spine3_l", 0, 0}, {"gm_u01_c_spine3_lb", 0, 0},
+    {"gm_u01_c_spine3_lf", 0, 0}, {"gm_u01_c_spine3_r", 0, 0}, {"gm_u01_c_spine3_rb", 0, 0}, {"gm_u01_c_spine3_rf", 0, 0},
+    {"gm_u01_c_spine4_cb", 0, 0}, {"gm_u01_c_spine4_cf", 0, 0}, {"gm_u01_c_spine4_l", 0, 0}, {"gm_u01_c_spine4_lb", 0, 0},
+    {"gm_u01_c_spine4_lf", 0, 0}, {"gm_u01_c_spine4_r", 0, 0}, {"gm_u01_c_spine4_rb", 0, 0}, {"gm_u01_c_spine4_rf", 0, 0},
+    {"gm_u01_c_spine5_cb", 0, 0}, {"gm_u01_c_spine5_cf", 0, 0}, {"gm_u01_c_spine5_l", 0, 0}, {"gm_u01_c_spine5_lb", 0, 0},
+    {"gm_u01_c_spine5_lf", 0, 0}, {"gm_u01_c_spine5_r", 0, 0}, {"gm_u01_c_spine5_rb", 0, 0}, {"gm_u01_c_spine5_rf", 0, 0},
+    {"gm_u01_c_spine6_cb", 0, 0}, {"gm_u01_c_spine6_cf", 0, 0}, {"gm_u01_c_spine6_l", 0, 0}, {"gm_u01_c_spine6_lb", 0, 0},
+    {"gm_u01_c_spine6_lf", 0, 0}, {"gm_u01_c_spine6_r", 0, 0}, {"gm_u01_c_spine6_rb", 0, 0}, {"gm_u01_c_spine6_rf", 0, 0},
+    {"gm_u01_c_thigh01_cb", 3, 0}, {"gm_u01_c_thigh01_cf", 3, 0}, {"gm_u01_c_trap", 4, 0},
+    {"gm_u01_l_armpit", 0, 0}, {"gm_u01_l_delt_b", 4, 0}, {"gm_u01_l_delt_f", 4, 0}, {"gm_u01_l_delt_o", 4, 0},
+    {"gm_u01_l_thigh01_cb", 3, 0}, {"gm_u01_l_thigh01_cf", 3, 0}, {"gm_u01_l_thigh01_o", 3, 0}, {"gm_u01_l_trap", 4, 0},
+    {"gm_u01_r_armpit", 0, 0}, {"gm_u01_r_delt_b", 4, 0}, {"gm_u01_r_delt_f", 4, 0}, {"gm_u01_r_delt_o", 4, 0},
+    {"gm_u01_r_thigh01_cb", 3, 0}, {"gm_u01_r_thigh01_cf", 3, 0}, {"gm_u01_r_thigh01_o", 3, 0}, {"gm_u01_r_trap", 4, 0},
+    // Explicit outer upper garment bones (gm_u02_*, jackets/overshirts): stay outside inner layer
+    {"gm_u02_c_neck1_cb", 0, 1}, {"gm_u02_c_neck1_cf", 0, 1}, {"gm_u02_c_neck1_lb", 0, 1}, {"gm_u02_c_neck1_lf", 0, 1},
+    {"gm_u02_c_neck1_rb", 0, 1}, {"gm_u02_c_neck1_rf", 0, 1},
+    {"gm_u02_c_pelvis_cb", 2, 1}, {"gm_u02_c_pelvis_cf", 2, 1}, {"gm_u02_c_pelvis_cm", 2, 1}, {"gm_u02_c_pelvis_l", 2, 1},
+    {"gm_u02_c_pelvis_lb", 2, 1}, {"gm_u02_c_pelvis_lf", 2, 1}, {"gm_u02_c_pelvis_r", 2, 1}, {"gm_u02_c_pelvis_rb", 2, 1},
+    {"gm_u02_c_pelvis_rf", 2, 1},
+    {"gm_u02_c_spine0_cb", 1, 1}, {"gm_u02_c_spine0_cf", 1, 1}, {"gm_u02_c_spine0_l", 1, 1}, {"gm_u02_c_spine0_lb", 1, 1},
+    {"gm_u02_c_spine0_lf", 1, 1}, {"gm_u02_c_spine0_r", 1, 1}, {"gm_u02_c_spine0_rb", 1, 1}, {"gm_u02_c_spine0_rf", 1, 1},
+    {"gm_u02_c_spine1_cb", 1, 1}, {"gm_u02_c_spine1_cf", 1, 1}, {"gm_u02_c_spine1_l", 1, 1}, {"gm_u02_c_spine1_lb", 1, 1},
+    {"gm_u02_c_spine1_lf", 1, 1}, {"gm_u02_c_spine1_r", 1, 1}, {"gm_u02_c_spine1_rb", 1, 1}, {"gm_u02_c_spine1_rf", 1, 1},
+    {"gm_u02_c_spine2_cb", 1, 1}, {"gm_u02_c_spine2_cf", 1, 1}, {"gm_u02_c_spine2_l", 1, 1}, {"gm_u02_c_spine2_lb", 1, 1},
+    {"gm_u02_c_spine2_lf", 1, 1}, {"gm_u02_c_spine2_r", 1, 1}, {"gm_u02_c_spine2_rb", 1, 1}, {"gm_u02_c_spine2_rf", 1, 1},
+    {"gm_u02_c_spine3_cb", 0, 1}, {"gm_u02_c_spine3_cf", 0, 1}, {"gm_u02_c_spine3_l", 0, 1}, {"gm_u02_c_spine3_lb", 0, 1},
+    {"gm_u02_c_spine3_lf", 0, 1}, {"gm_u02_c_spine3_r", 0, 1}, {"gm_u02_c_spine3_rb", 0, 1}, {"gm_u02_c_spine3_rf", 0, 1},
+    {"gm_u02_c_spine4_cb", 0, 1}, {"gm_u02_c_spine4_cf", 0, 1}, {"gm_u02_c_spine4_l", 0, 1}, {"gm_u02_c_spine4_lb", 0, 1},
+    {"gm_u02_c_spine4_lf", 0, 1}, {"gm_u02_c_spine4_r", 0, 1}, {"gm_u02_c_spine4_rb", 0, 1}, {"gm_u02_c_spine4_rf", 0, 1},
+    {"gm_u02_c_spine5_cb", 0, 1}, {"gm_u02_c_spine5_cf", 0, 1}, {"gm_u02_c_spine5_l", 0, 1}, {"gm_u02_c_spine5_lb", 0, 1},
+    {"gm_u02_c_spine5_lf", 0, 1}, {"gm_u02_c_spine5_r", 0, 1}, {"gm_u02_c_spine5_rb", 0, 1}, {"gm_u02_c_spine5_rf", 0, 1},
+    {"gm_u02_c_spine6_cb", 0, 1}, {"gm_u02_c_spine6_cf", 0, 1}, {"gm_u02_c_spine6_l", 0, 1}, {"gm_u02_c_spine6_lb", 0, 1},
+    {"gm_u02_c_spine6_lf", 0, 1}, {"gm_u02_c_spine6_r", 0, 1}, {"gm_u02_c_spine6_rb", 0, 1}, {"gm_u02_c_spine6_rf", 0, 1},
+    {"gm_u02_l_clavicle_cb", 4, 1}, {"gm_u02_l_clavicle_cf", 4, 1}, {"gm_u02_l_clavicle_t", 4, 1}, {"gm_u02_l_clavicle_b", 4, 1},
+    {"gm_u02_r_clavicle_cb", 4, 1}, {"gm_u02_r_clavicle_cf", 4, 1}, {"gm_u02_r_clavicle_t", 4, 1}, {"gm_u02_r_clavicle_b", 4, 1},
+    {"gm_u02_l_shoulder_cb", 4, 1}, {"gm_u02_l_shoulder_cf", 4, 1}, {"gm_u02_l_shoulder_o", 4, 1}, {"gm_u02_l_shoulder_t", 4, 1},
+    {"gm_u02_r_shoulder_cb", 4, 1}, {"gm_u02_r_shoulder_cf", 4, 1}, {"gm_u02_r_shoulder_o", 4, 1}, {"gm_u02_r_shoulder_t", 4, 1},
+    {"gm_u02_l_upperarm_cb", 4, 1}, {"gm_u02_l_upperarm_cf", 4, 1}, {"gm_u02_l_upperarm_i", 4, 1}, {"gm_u02_l_upperarm_o", 4, 1},
+    {"gm_u02_r_upperarm_cb", 4, 1}, {"gm_u02_r_upperarm_cf", 4, 1}, {"gm_u02_r_upperarm_i", 4, 1}, {"gm_u02_r_upperarm_o", 4, 1},
+    {"gm_u02_l_upperarm01_cb", 4, 1}, {"gm_u02_l_upperarm01_cf", 4, 1}, {"gm_u02_l_upperarm01_i", 4, 1}, {"gm_u02_l_upperarm01_o", 4, 1},
+    {"gm_u02_r_upperarm01_cb", 4, 1}, {"gm_u02_r_upperarm01_cf", 4, 1}, {"gm_u02_r_upperarm01_i", 4, 1}, {"gm_u02_r_upperarm01_o", 4, 1},
+    {"gm_u02_l_upperarm02_cb", 4, 1}, {"gm_u02_l_upperarm02_cf", 4, 1}, {"gm_u02_l_upperarm02_i", 4, 1}, {"gm_u02_l_upperarm02_o", 4, 1},
+    {"gm_u02_r_upperarm02_cb", 4, 1}, {"gm_u02_r_upperarm02_cf", 4, 1}, {"gm_u02_r_upperarm02_i", 4, 1}, {"gm_u02_r_upperarm02_o", 4, 1},
+    {"gm_u02_l_delt_b", 4, 1}, {"gm_u02_l_delt_f", 4, 1}, {"gm_u02_l_delt_o", 4, 1}, {"gm_u02_l_trap", 4, 1},
+    {"gm_u02_r_delt_b", 4, 1}, {"gm_u02_r_delt_f", 4, 1}, {"gm_u02_r_delt_o", 4, 1}, {"gm_u02_r_trap", 4, 1},
+    {"gm_u02_l_bust_cf", 5, 1}, {"gm_u02_l_bust_i", 5, 1}, {"gm_u02_l_bust_o", 5, 1}, {"gm_u02_l_bust_b", 5, 1},
+    {"gm_u02_r_bust_cf", 5, 1}, {"gm_u02_r_bust_i", 5, 1}, {"gm_u02_r_bust_o", 5, 1}, {"gm_u02_r_bust_b", 5, 1},
+    {"skel_l_upperarm", 6, 0}, {"skel_r_upperarm", 6, 0},
+    {"skel_l_forearm", 7, 0}, {"skel_r_forearm", 7, 0}, {"skel_l_hand", 7, 0}, {"skel_r_hand", 7, 0},
 };
 
 // Bounce: 0 is the game's own motion.
@@ -339,37 +378,39 @@ float fatOverflow(const Shape& s) {
     const float f = std::max(0.f, avgFat(s));
     return f > 135.f ? std::min(1.f, (f - 135.f) / 115.f) : 0.f;  // 0 at 135% fat -> 1.0 at 250% fat
 }
+float volOverflow(const Shape& s) {
+    const float v = std::max({0.f, s.volWidth - 100.f, s.volDepth - 100.f, s.volLower - 100.f});
+    return std::min(1.f, v / 100.f);
+}
 float autoFitCm(const Shape& s, int grp, bool isLower) {
     if (!s.autoFit || grp < 0 || grp >= 6) return 0.f;
-    const float ov = fatOverflow(s);
+    const float effOv = std::max(fatOverflow(s), volOverflow(s));
     auto m = [&](int idx) {
         if (idx < 0 || idx >= NC) return 0.f;
         const float t = std::min(1.f, std::max(0.f, (s.body[idx] - 35.f) / 100.f));
         return smoothT(t);
     };
     if (isLower) {
-        // Shorts legs get gentle outward clearance so thick thighs don't clip through the hem; waist/hips use damp
-        if (grp == 3) return std::max({m(20), m(21) * 0.4f}) * (1.2f + 1.8f * ov);
+        // Shorts legs get gentle world-space clearance; waist/hips use mild damp so shorts hug naturally
+        if (grp == 3) return std::max({m(20), m(21) * 0.4f, effOv * 0.5f}) * (0.8f + 1.0f * effOv);
         return 0.f;
     }
     switch (grp) {
-        case 0: return std::max({m(0), m(32) * 0.7f, m(1) * 0.4f}) * (1.5f + 2.5f * ov);    // chest: +4.0 cm
-        case 1: return std::max({m(8), m(11), m(10) * 0.7f}) * (1.5f + 4.5f * ov);          // waist: +6.0 cm
-        case 2: return std::max({m(13), m(17), m(15) * 0.7f}) * (1.2f + 3.3f * ov);         // hips: +4.5 cm
-        case 3: return std::max({m(20), m(21) * 0.4f}) * (1.2f + 1.8f * ov);                // legs: +3.0 cm
-        case 4: return std::max({m(24), m(26) * 0.7f, m(34) * 0.5f}) * (1.5f + 4.0f * ov);  // shoulders/sleeves: +5.5 cm (neck/trap kept snug separately)
-        case 5: return std::max({m(2), m(0) * 0.8f}) * (1.5f + 1.5f * ov);                  // bust: +3.0 cm
+        case 0: return std::max({m(0), m(32) * 0.6f, effOv * 0.7f}) * (0.8f + 0.8f * effOv);     // chest: ~+1.6 cm world
+        case 1: return std::max({m(8), m(11), m(10) * 0.6f, effOv * 0.8f}) * (1.0f + 1.4f * effOv); // waist: ~+2.4 cm world
+        case 2: return std::max({m(13), m(17), m(15) * 0.6f, effOv * 0.7f}) * (0.8f + 1.0f * effOv); // hips: ~+1.8 cm world
+        case 3: return std::max({m(20), effOv * 0.5f}) * (0.8f + 0.9f * effOv);                    // legs: ~+1.7 cm world
+        case 4: return std::max({m(24), m(26) * 0.8f, m(34) * 0.4f, effOv * 0.7f}) * (1.0f + 1.4f * effOv); // shoulders/sleeves: ~+2.4 cm world
+        case 5: return std::max({m(2), m(0) * 0.8f, effOv * 0.5f}) * (0.8f + 0.8f * effOv);        // bust: ~+1.6 cm world
         default: return 0.f;
     }
 }
 float autoFitDamp(const Shape& s, int grp, bool isLower) {
     if (!s.autoFit || grp < 0 || grp >= 6) return 0.f;
-    const float ov = fatOverflow(s);
-    if (ov <= 0.01f) return 0.f;
-    // Lower garments (shorts): 0.45 damp keeps waistband snug with zero floating hoop
-    if (isLower) return (grp == 1 || grp == 2) ? 0.45f * ov : 0.f;
-    // Upper garments: light 0.12 chest damp prevents sharp cone while allowing full outward expansion
-    return grp == 0 ? 0.12f * ov : 0.f;
+    const float effOv = std::max(fatOverflow(s), volOverflow(s));
+    if (effOv <= 0.01f) return 0.f;
+    if (isLower) return (grp == 1 || grp == 2) ? 0.25f * effOv : 0.f;
+    return grp == 0 ? 0.08f * effOv : 0.f;
 }
 bool anyFit(const Shape& s) {
     for (float v : s.fit) if (v != 0) return true;
@@ -380,7 +421,10 @@ bool anyFit(const Shape& s) {
     return false;
 }
 bool anyBounce(const Shape& s) { return s.bounce[0] > 0 || s.bounce[1] > 0; }
-bool anyStance(const Shape& s) { return s.volWidth > 100.5f || s.volDepth > 100.5f || s.volLower > 100.5f || s.armAngle > 0.5f || fatOverflow(s) > 0.01f; }
+bool anyStance(const Shape& s) {
+    return s.volWidth > 100.5f || s.volDepth > 100.5f || s.volLower > 100.5f || s.armAngle > 0.5f ||
+           fatOverflow(s) > 0.01f || s.body[32] > 40.f || s.body[8] > 60.f;
+}
 bool anyActive(const Shape& s) { return anyBody(s) || s.size > 100.f || anyFace(s) || anyFit(s) || anyBounce(s) || anyStance(s); }
 float faceValue(int i, float pct) { return pct >= 0 ? pct / 100.f * kFace[i].hi : -pct / 100.f * kFace[i].lo; }
 
@@ -1095,7 +1139,8 @@ bool bounceBind(uintptr_t ped, const Shape& sh) {
 
 // ---- clothes fit ------------------------------------------------------------------------------
 constexpr int kMaxFitEnt = 512;
-struct FitEnt { int slot = -1, grp = 0, pslot = -1, follow = -1; float fw = 0, bt[3] = {}, lt[3] = {}, layerOff = 0.f; bool seen = false, lower = false; };
+// layer: 0 = inner upper (gm_u01_* / bra), 1 = outer upper (gm_u02_* / overshirts), 2 = lower (gm_l*)
+struct FitEnt { int slot = -1, grp = 0, pslot = -1, follow = -1; float fw = 0, bt[3] = {}, lt[3] = {}, layerOff = 0.f; uint8_t layer = 0; bool seen = false; };
 struct FitSet { uintptr_t skel = 0; int n = 0, slots = 0; float off[2][NFIT] = {}, damp[2][NFIT] = {}; FitEnt e[kMaxFitEnt]; };
 Ring<FitSet> g_fit;
 // Which bounce spring a garment bone lies over (0/1 breasts, 2/3 butt; -1 none), and how much of its swing it takes.
@@ -1124,14 +1169,19 @@ void fitPose(uintptr_t skel) {
     for (int i = 0; i < S->n; ++i) {
         FitEnt& e = S->e[i];
         if (e.slot < 0 || e.slot >= n) continue;
+        float scY = 1.f, scZ = 1.f;
         float jl[3] = {0, 0, 0};  // the swing of the body under this bone, in its parent's space
-        if (swing && e.follow >= 0 && e.pslot >= 0 && e.pslot < n) {
+        if (e.pslot >= 0 && e.pslot < n) {
             const float* P = reinterpret_cast<const float*>(buf + size_t(n + 1 + e.pslot) * 48);
-            const float qc[4] = {-P[0], -P[1], -P[2], P[3]};
-            const float wo[3] = {g_swing[e.follow][0] * e.fw, g_swing[e.follow][1] * e.fw, g_swing[e.follow][2] * e.fw};
-            qrot(qc, wo, jl);
-            for (int a = 0; a < 3; ++a) jl[a] = std::fabs(P[8 + a]) > 1e-3f ? jl[a] / P[8 + a] : 0.f;
-            if (!std::isfinite(jl[0] + jl[1] + jl[2])) jl[0] = jl[1] = jl[2] = 0;
+            if (std::isfinite(P[9]) && P[9] > 0.35f && P[9] < 4.f) scY = P[9];
+            if (std::isfinite(P[10]) && P[10] > 0.35f && P[10] < 4.f) scZ = P[10];
+            if (swing && e.follow >= 0) {
+                const float qc[4] = {-P[0], -P[1], -P[2], P[3]};
+                const float wo[3] = {g_swing[e.follow][0] * e.fw, g_swing[e.follow][1] * e.fw, g_swing[e.follow][2] * e.fw};
+                qrot(qc, wo, jl);
+                for (int a = 0; a < 3; ++a) jl[a] = std::fabs(P[8 + a]) > 1e-3f ? jl[a] / P[8 + a] : 0.f;
+                if (!std::isfinite(jl[0] + jl[1] + jl[2])) jl[0] = jl[1] = jl[2] = 0;
+            }
         }
         float* d = reinterpret_cast<float*>(buf + size_t(e.slot) * 48);
         if (!e.seen || d[4] != e.lt[0] || d[5] != e.lt[1] || d[6] != e.lt[2]) e.bt[0] = d[4], e.bt[1] = d[5], e.bt[2] = d[6];
@@ -1146,26 +1196,27 @@ void fitPose(uintptr_t skel) {
             e.seen = wrote = true;
             continue;
         }
-        // outward: away from the body bone's own line (its x axis runs along the bone)
-        const float len = std::sqrt(e.bt[1] * e.bt[1] + e.bt[2] * e.bt[2]);
+        // Compensate world clearance for live parent scale (stancePose runs first) so cm means true world cm
+        const float by = e.bt[1] * scY, bz = e.bt[2] * scZ;
+        const float len = std::sqrt(by * by + bz * bz);
         if (!std::isfinite(len)) continue;
-        const int li = e.lower ? 1 : 0;
+        const int li = (e.layer == 2) ? 1 : 0;
         const float ul = len < 0.01f ? 1.f : len;
         float o = len < 0.01f ? 0.f : S->off[li][e.grp];
-        const float thr = e.lower ? 0.18f : 0.20f;
+        const float thr = (e.layer == 2) ? 0.24f : 0.26f;
         if (S->damp[li][e.grp] > 0.f && len > thr) o -= (len - thr) * S->damp[li][e.grp];
-        // Pull back of inner shirt snugly onto the back while keeping front belly wrap untouched
-        if (!e.lower && (e.grp == 1 || e.grp == 2) && len >= 0.01f && e.bt[1] < 0.f) {
-            const float backT = std::min(1.f, -e.bt[1] / ul);
-            o *= (1.f - backT);
-            if (len > 0.15f) o -= (len - 0.15f) * 0.65f * backT;
+        // Pull back of inner upper layer gently onto back without ever pulling outer overshirts (layer == 1) inward
+        if (e.layer == 0 && (e.grp == 1 || e.grp == 2) && len >= 0.01f && e.bt[1] < 0.f) {
+            const float backT = std::min(1.f, -by / ul);
+            o *= (1.f - 0.85f * backT);
+            if (len > 0.22f) o -= (len - 0.22f) * 0.35f * backT;
         }
-        // Always apply outer-layer clearance (e.layerOff) AFTER damping so the outer shirt stays cleanly OUTSIDE the inner shirt all the way around!
+        // Apply layer separation AFTER clamping/damping so outer garments stay outside inner garments all around
         if (len >= 0.01f) o += e.layerOff;
         if (o < -len * 0.8f) o = -len * 0.8f;  // never through the bone
         const float nt[3] = {e.bt[0] + jl[0],
-                             e.bt[1] + e.bt[1] / ul * o + jl[1],
-                             e.bt[2] + e.bt[2] / ul * o + jl[2]};
+                             e.bt[1] + (by / ul) * o / scY + jl[1],
+                             e.bt[2] + (bz / ul) * o / scZ + jl[2]};
         d[4] = nt[0], d[5] = nt[1], d[6] = nt[2];
         memcpy(e.lt, nt, 12);
         e.seen = wrote = true;
@@ -1186,60 +1237,107 @@ bool fitBind(uintptr_t ped, const Shape& sh) {
             S->damp[li][c] = c < 6 ? autoFitDamp(sh, c, li == 1) : 0.f;
         }
     }
+    const float effOv = std::max(fatOverflow(sh), volOverflow(sh));
+    const float outerExtra = sh.autoFit ? (0.012f + 0.018f * effOv) : 0.f;  // +1.2..+3.0 cm true world clearance over inner layer
+    std::vector<uint8_t> seenSlot(size_t(s.n), 0);
     for (const FitBone& b : kFitBones) {
-        const bool isLo = strncmp(b.name, "gm_l", 4) == 0;
-        const int li = isLo ? 1 : 0;
+        if (S->n >= kMaxFitEnt) break;
+        const int bi = boneIndex(s.obj, b.name), slot = slotOf(s, bi);
+        if (slot < 0) continue;
+        // Mark ALL known bones (especially gm_l* lower garments) BEFORE skipping 0-offset entries so shorts never fall through to outer upper loop
+        seenSlot[slot] = 1;
+        const int li = (b.layer == 2) ? 1 : 0;
         float fw = 0;
         int follow = followOf(b.name, fw);
         if (follow >= 0 && sh.bounce[follow / 2] <= 0) follow = -1;
-        if (S->off[li][b.grp] == 0 && S->damp[li][b.grp] == 0 && follow < 0) continue;
-        const int bi = boneIndex(s.obj, b.name), slot = slotOf(s, bi);
-        if (slot < 0) continue;
-        int pslot = -1;
-        if (follow >= 0 && (pslot = slotOf(s, parentOf(s, bi))) < 0) follow = -1;
-        if (S->off[li][b.grp] == 0 && S->damp[li][b.grp] == 0 && follow < 0) continue;
+        const bool wantLayerSep = (b.layer == 1 && (b.grp == 0 || b.grp == 1 || b.grp == 2 || b.grp == 4) && outerExtra > 0.f);
+        if (S->off[li][b.grp] == 0 && S->damp[li][b.grp] == 0 && follow < 0 && !wantLayerSep) continue;
+        const int pslot = slotOf(s, parentOf(s, bi));
+        if (follow >= 0 && pslot < 0) follow = -1;
         FitEnt& e = S->e[S->n++];
         if (live && live->skel == S->skel)
             for (int i = 0; i < live->n; ++i)
                 if (live->e[i].slot == slot) e = live->e[i];
         const bool isNeckOrTrap = strstr(b.name, "neck1") != nullptr || strstr(b.name, "trap") != nullptr;
-        e.slot = slot, e.grp = b.grp, e.pslot = pslot, e.follow = follow, e.fw = fw, e.lower = isLo;
-        e.layerOff = isNeckOrTrap ? -S->off[li][b.grp] * 0.85f : 0.f;  // keep collar and trapezius garment bones seated close to neck/shoulders
+        e.slot = slot, e.grp = b.grp, e.pslot = pslot, e.follow = follow, e.fw = fw, e.layer = b.layer;
+        if (isNeckOrTrap) e.layerOff = -S->off[li][b.grp] * 0.85f;
+        else e.layerOff = (b.layer == 1 && (b.grp == 0 || b.grp == 1 || b.grp == 2 || b.grp == 4)) ? outerExtra : 0.f;
     }
-    // Also bind any attached outer-layer clothing bones (b >= s.n0) not listed in kFitBones[] (e.g. outer overshirts,
-    // jackets, extra sleeve/pelvis hems). All shorts (gm_l01_*) are already bound above as isLo=true, so any remaining
-    // pelvis/spine attached bones belong to outer upper layers (gm_u02_*) and get +4.0 cm extra clearance over the inner shirt!
-    const float outerExtra = sh.autoFit ? (0.040f * fatOverflow(sh)) : 0.f;
-    const int bPel = boneIndex(s.obj, "skel_pelvis"), bSp0 = boneIndex(s.obj, "skel_spine0"),
-              bSp1 = boneIndex(s.obj, "skel_spine1"), bSp2 = boneIndex(s.obj, "skel_spine2"),
-              bSp3 = boneIndex(s.obj, "skel_spine3"), bSp4 = boneIndex(s.obj, "skel_spine4"),
-              bSp5 = boneIndex(s.obj, "skel_spine5"),
-              bLT = boneIndex(s.obj, "skel_l_thigh"), bRT = boneIndex(s.obj, "skel_r_thigh"),
-              bLA = boneIndex(s.obj, "skel_l_upperarm"), bRA = boneIndex(s.obj, "skel_r_upperarm"),
-              bLC = boneIndex(s.obj, "skel_l_clavicle"), bRC = boneIndex(s.obj, "skel_r_clavicle");
+
+    // Fallback for attached secondary-part garment bones not listed in kFitBones[]
+    auto idx = [&](const char* nm) { return boneIndex(s.obj, nm); };
+    const int bPel = idx("skel_pelvis"), bBmPel = idx("bm_pelvis"), bStomLo = idx("bm_stomach_low"),
+              bLButt = idx("bm_l_butt"), bRButt = idx("bm_r_butt"),
+              bSp0 = idx("skel_spine0"), bSp1 = idx("skel_spine1"), bSp2 = idx("skel_spine2"),
+              bBmSp0 = idx("bm_spine0"), bBmSp1 = idx("bm_spine1"), bBmSp2 = idx("bm_spine2"),
+              bBmRSp0 = idx("bm_rearspine0"), bBmRSp1 = idx("bm_rearspine1"), bBmRSp2 = idx("bm_rearspine2"),
+              bBmLRSp0 = idx("bm_l_rearspine0"), bBmRRSp0 = idx("bm_r_rearspine0"), bStom = idx("bm_stomach"),
+              bSp3 = idx("skel_spine3"), bSp4 = idx("skel_spine4"), bSp5 = idx("skel_spine5"), bSp6 = idx("skel_spine6"),
+              bBmSp3 = idx("bm_spine3"), bBmSp4 = idx("bm_spine4"), bBmSp5 = idx("bm_spine5"),
+              bBmRSp3 = idx("bm_rearspine3"), bBmRSp4 = idx("bm_rearspine4"), bBmRSp5 = idx("bm_rearspine5"),
+              bRibLo = idx("mh_riblo"), bRibMid = idx("mh_ribmid"), bRibUp = idx("mh_ribupper"), bStern = idx("mh_sternum"),
+              bLPec = idx("bm_l_pectoralis"), bRPec = idx("bm_r_pectoralis"),
+              bLPecLo = idx("bm_l_pectoralislo"), bRPecLo = idx("bm_r_pectoralislo"),
+              bLT = idx("skel_l_thigh"), bRT = idx("skel_r_thigh"),
+              bLTh1 = idx("rb_l_thigh01"), bLTh2 = idx("rb_l_thigh02"), bLTh3 = idx("rb_l_thigh03"),
+              bRTh1 = idx("rb_r_thigh01"), bRTh2 = idx("rb_r_thigh02"), bRTh3 = idx("rb_r_thigh03"),
+              bLHip = idx("rb_l_hip"), bRHip = idx("rb_r_hip"),
+              bLA = idx("skel_l_upperarm"), bRA = idx("skel_r_upperarm"),
+              bLC = idx("skel_l_clavicle"), bRC = idx("skel_r_clavicle"),
+              bLSc = idx("skel_l_scapula"), bRSc = idx("skel_r_scapula"),
+              bLFa = idx("skel_l_forearm"), bRFa = idx("skel_r_forearm"),
+              bLSh1 = idx("rb_l_shoulder01"), bLSh2 = idx("rb_l_shoulder02"), bLSh3 = idx("rb_l_shoulder03"),
+              bRSh1 = idx("rb_r_shoulder01"), bRSh2 = idx("rb_r_shoulder02"), bRSh3 = idx("rb_r_shoulder03"),
+              bLDel = idx("bm_l_deltoid"), bRDel = idx("bm_r_deltoid"),
+              bLUA = idx("bm_l_upperarm"), bRUA = idx("bm_r_upperarm"),
+              bLUALo = idx("bm_l_upperarmlo"), bRUALo = idx("bm_r_upperarmlo"),
+              bLClv = idx("bm_l_clavicle"), bRClv = idx("bm_r_clavicle");
+    auto isIn = [](int v, std::initializer_list<int> xs) {
+        if (v < 0) return false;
+        for (int x : xs) if (v == x) return true;
+        return false;
+    };
     int dynAdded = 0;
     for (int b = int(s.n0); b < int(s.count) && S->n < kMaxFitEnt; ++b) {
-        const int p = parentOf(s, b);
-        int grp = -1;
-        bool isLo = false;
-        if (p == bPel) { grp = 2; isLo = false; }  // outer-layer shirt pelvis hem (shorts gm_l01_c_pelvis_* already bound above!)
-        else if (p == bSp0 || p == bSp1 || p == bSp2) { grp = 1; isLo = false; }
-        else if (p == bSp3 || p == bSp4 || p == bSp5) { grp = 0; isLo = false; }
-        else if (p == bLT || p == bRT) { grp = 3; isLo = true; }
-        else if (p == bLA || p == bRA || p == bLC || p == bRC) { grp = 4; isLo = false; }
-        const int li = isLo ? 1 : 0;
-        if (grp < 0 || (S->off[li][grp] == 0 && S->damp[li][grp] == 0)) continue;
         const int slot = slotOf(s, b);
-        if (slot < 0) continue;
-        bool exists = false;
-        for (int i = 0; i < S->n; ++i) if (S->e[i].slot == slot) { exists = true; break; }
-        if (exists) continue;
+        if (slot < 0 || seenSlot[slot]) continue;
+        // Walk up parent chain to locate base skeleton ancestor (and detect multi-hop garment chains)
+        int cur = b, hop1 = -1, hops = 0;
+        for (int step = 0; step < 12; ++step) {
+            const int p = parentOf(s, cur);
+            if (p < 0) break;
+            if (step == 0) hop1 = p;
+            ++hops;
+            if (p < int(s.n0)) { cur = p; break; }
+            cur = p;
+        }
+        if (cur >= int(s.n0) || hops == 0) continue;
+        if (hops > 1) {
+            // Avoid double-shifting multi-hop garment chains unless the intermediate pivot sits near origin
+            const int h1sl = slotOf(s, hop1);
+            if (h1sl < 0) continue;
+            const float* hd = reinterpret_cast<const float*>(s.buf + size_t(h1sl) * 48);
+            const float hlen = std::sqrt(hd[5] * hd[5] + hd[6] * hd[6]);
+            if (hlen >= 0.01f) continue;
+        }
+        int grp = -1;
+        uint8_t layer = 1;
+        if (isIn(cur, {bPel, bBmPel, bStomLo, bLButt, bRButt})) { grp = 2; layer = 1; }
+        else if (isIn(cur, {bSp0, bSp1, bSp2, bBmSp0, bBmSp1, bBmSp2, bBmRSp0, bBmRSp1, bBmRSp2, bBmLRSp0, bBmRRSp0, bStom})) { grp = 1; layer = 1; }
+        else if (isIn(cur, {bSp3, bSp4, bSp5, bSp6, bBmSp3, bBmSp4, bBmSp5, bBmRSp3, bBmRSp4, bBmRSp5, bRibLo, bRibMid, bRibUp, bStern, bLPec, bRPec, bLPecLo, bRPecLo})) { grp = 0; layer = 1; }
+        else if (isIn(cur, {bLT, bRT, bLTh1, bLTh2, bLTh3, bRTh1, bRTh2, bRTh3, bLHip, bRHip})) { grp = 3; layer = 2; }
+        else if (isIn(cur, {bLA, bRA, bLC, bRC, bLSc, bRSc, bLFa, bRFa, bLSh1, bLSh2, bLSh3, bRSh1, bRSh2, bRSh3, bLDel, bRDel, bLUA, bRUA, bLUALo, bRUALo, bLClv, bRClv})) { grp = 4; layer = 1; }
+        if (grp < 0) continue;
+        const int li = (layer == 2) ? 1 : 0;
+        const bool wantSep = (layer == 1 && (grp == 0 || grp == 1 || grp == 2 || grp == 4) && outerExtra > 0.f);
+        if (S->off[li][grp] == 0 && S->damp[li][grp] == 0 && !wantSep) continue;
+        seenSlot[slot] = 1;
         FitEnt& e = S->e[S->n++];
         if (live && live->skel == S->skel)
             for (int i = 0; i < live->n; ++i)
                 if (live->e[i].slot == slot) e = live->e[i];
-        e.slot = slot, e.grp = grp, e.pslot = -1, e.follow = -1, e.fw = 0, e.lower = isLo;
-        e.layerOff = (!isLo && (grp == 0 || grp == 1 || grp == 2 || grp == 4)) ? outerExtra : 0.f;
+        e.slot = slot, e.grp = grp, e.pslot = slotOf(s, hop1), e.follow = -1, e.fw = 0, e.layer = layer;
+        e.layerOff = (layer == 1 && (grp == 0 || grp == 1 || grp == 2 || grp == 4)) ? outerExtra : 0.f;
         ++dynAdded;
     }
     static int lastDyn = -1;
@@ -1251,15 +1349,14 @@ bool fitBind(uintptr_t ped, const Shape& sh) {
     return true;
 }
 
-// ---- body volume scale (non-uniform bone scaling without vertex morph folding) ------------------
-// Scales torso, pelvis, and thighs smoothly in width/depth using the exact same bone-scale
-// mechanism as Face Shape (d[8..10]), with counter-scaling on neck/head/arms/calves so head,
-// hands, and feet stay natural and arms never twist.
+// ---- body volume scale & sculptural posterior/stomach offsets -----------------------------------
 struct VolEnt { int slot = -1; float s[3] = {1.f, 1.f, 1.f}, ls[3] = {}, bs[3] = {1.f, 1.f, 1.f}; bool seen = false; };
+struct SculptEnt { int slot = -1; float t[3] = {}, bt[3] = {}, lt[3] = {}; bool seen = false; };
 struct StanceSet {
     uintptr_t skel = 0;
-    int n = 0, slots = 0;
-    VolEnt e[16];
+    int n = 0, nsc = 0, slots = 0;
+    VolEnt e[20];
+    SculptEnt sc[14];
     int arm[2] = {-1, -1}, fore[2] = {-1, -1};
     float armRad = 0.f;
     float armBq[2][4] = {}, armLq[2][4] = {};
@@ -1286,6 +1383,17 @@ void stancePose(uintptr_t skel) {
         d[8] = ns[0], d[9] = ns[1], d[10] = ns[2];
         memcpy(e.ls, ns, 12);
         e.seen = wrote = true;
+    }
+    for (int i = 0; i < S->nsc; ++i) {
+        SculptEnt& c = S->sc[i];
+        if (c.slot < 0 || c.slot >= n) continue;
+        float* d = L(c.slot);
+        if (!c.seen || d[4] != c.lt[0] || d[5] != c.lt[1] || d[6] != c.lt[2]) c.bt[0] = d[4], c.bt[1] = d[5], c.bt[2] = d[6];
+        const float nt[3] = {c.bt[0] + c.t[0], c.bt[1] + c.t[1], c.bt[2] + c.t[2]};
+        if (!std::isfinite(nt[0] + nt[1] + nt[2])) continue;
+        d[4] = nt[0], d[5] = nt[1], d[6] = nt[2];
+        memcpy(c.lt, nt, 12);
+        c.seen = wrote = true;
     }
     if (S->armRad <= 1e-4f) {
         if (wrote) upd(skel);
@@ -1367,7 +1475,7 @@ bool stanceBind(uintptr_t ped, const Shape& sh) {
     StanceSet* S = g_stance.fresh();
     S->skel = s.obj, S->slots = s.n;
     auto addBone = [&](const char* name, float sSide, float sFwd) {
-        if (S->n >= 16) return;
+        if (S->n >= 20) return;
         const int b = idx(name), slot = slotOf(s, b);
         if (slot < 0) return;
         float q[4];
@@ -1395,57 +1503,97 @@ bool stanceBind(uintptr_t ped, const Shape& sh) {
                     e.seen = true;
                 }
     };
+    auto addSculpt = [&](const char* name, float dSide, float dUp, float dFwd) {
+        if (S->nsc >= 14) return;
+        if (std::fabs(dSide) + std::fabs(dUp) + std::fabs(dFwd) < 1e-4f) return;
+        const int b = idx(name), slot = slotOf(s, b), pb = parentOf(s, b);
+        if (slot < 0 || pb < 0) return;
+        float qPar[4];
+        if (!worldRot(s.obj, pb, qPar)) return;
+        const float qInv[4] = {-qPar[0], -qPar[1], -qPar[2], qPar[3]};
+        const float wDelta[3] = {
+            side[0] * dSide + up[0] * dUp + fwd[0] * dFwd,
+            side[1] * dSide + up[1] * dUp + fwd[1] * dFwd,
+            side[2] * dSide + up[2] * dUp + fwd[2] * dFwd,
+        };
+        SculptEnt& c = S->sc[S->nsc++];
+        c.slot = slot;
+        qrot(qInv, wDelta, c.t);
+        if (live && live->skel == S->skel)
+            for (int i = 0; i < live->nsc; ++i)
+                if (live->sc[i].slot == slot && live->sc[i].seen) {
+                    memcpy(c.lt, live->sc[i].lt, 12), memcpy(c.bt, live->sc[i].bt, 12);
+                    c.seen = true;
+                }
+    };
 
     const float ov = fatOverflow(sh);
-    // Overflow bone scaling: +60% lateral width, +48% front-to-back depth at max body fat
-    const float w = (sh.volWidth / 100.f) * (1.f + ov * 0.60f);
-    const float d = (sh.volDepth / 100.f) * (1.f + ov * 0.48f);
+    // Overflow bone scaling: +56% lateral width, +50% front-to-back depth across pelvis & full 7-bone spine chain
+    const float w = (sh.volWidth / 100.f) * (1.f + ov * 0.56f);
+    const float d = (sh.volDepth / 100.f) * (1.f + ov * 0.50f);
     const float lo = sh.volLower / 100.f;
     const float pw = w * lo, pd = d * lo;
     const int bPelvis = idx("skel_pelvis"), bSpine0 = idx("skel_spine0");
     const bool spineUnderPelvis = (bPelvis >= 0 && bSpine0 >= 0 && parentOf(s, bSpine0) == bPelvis);
-    const float sp0D = 1.f + (d - 1.f) * 1.08f;  // smooth lower-mid back transition
+    const float sp0D = 1.f + (d - 1.f) * 1.06f;
     addBone("skel_pelvis", pw, pd);
     addBone("skel_spine0", spineUnderPelvis ? (w / pw) : w, spineUnderPelvis ? (sp0D / pd) : sp0D);
-    // Smooth continuous depth along the entire spine (spine0 -> spine1 -> spine2 -> spine3)
     float curW = w, curD = sp0D;
     if (idx("skel_spine1") >= 0) {
-        const float s1W = 1.f + (w - 1.f) * 0.94f;
-        const float s1D = 1.f + (d - 1.f) * 1.10f;
+        const float s1W = 1.f + (w - 1.f) * 0.94f, s1D = 1.f + (d - 1.f) * 1.12f;
         addBone("skel_spine1", s1W / curW, s1D / curD);
         curW = s1W, curD = s1D;
     }
     if (idx("skel_spine2") >= 0) {
-        const float midW = 1.f + (w - 1.f) * 0.92f;
-        const float midD = 1.f + (d - 1.f) * 1.06f;
+        const float midW = 1.f + (w - 1.f) * 0.91f, midD = 1.f + (d - 1.f) * 1.10f;
         addBone("skel_spine2", midW / curW, midD / curD);
         curW = midW, curD = midD;
     }
     if (idx("skel_spine3") >= 0) {
-        const float topS = 1.f + ((w + d) * 0.5f - 1.f) * 0.88f;  // uniform W==D at upper chest so abducted arms clear sides cleanly
-        addBone("skel_spine3", topS / curW, topS / curD);
+        const float s3W = 1.f + (w - 1.f) * 0.88f, s3D = 1.f + (d - 1.f) * 1.00f;
+        addBone("skel_spine3", s3W / curW, s3D / curD);
+        curW = s3W, curD = s3D;
+    }
+    if (idx("skel_spine4") >= 0) {
+        const float topS = 1.f + ((w + d) * 0.5f - 1.f) * 0.84f;
+        addBone("skel_spine4", topS / curW, topS / curD);
         curW = topS, curD = topS;
     }
-    // Keep skel_neck0 & skel_neck1 un-countered so upper torso tapers naturally into the neck;
-    // counter-scale only skel_head back to 1.0x normal
+    // Keep skel_neck0..2 un-countered so upper torso tapers naturally; counter-scale head, hands, and feet back to 1.0x
     addBone("skel_head", 1.f / curW, 1.f / curD);
-    // Arms inherit tapered upper-chest scale; keep upper arms proportional and hands 1.0x normal
     const float chestR = std::sqrt(curW * curD);
-    const float armTarget = 1.f + (chestR - 1.f) * 0.85f;
+    const float armTarget = 1.f + (chestR - 1.f) * 0.78f;
     const float armKeep = armTarget / chestR;
     const float handKeep = 1.f / armTarget;
     addBone("skel_l_upperarm", armKeep, armKeep);
     addBone("skel_r_upperarm", armKeep, armKeep);
     addBone("skel_l_hand", handKeep, handKeep);
     addBone("skel_r_hand", handKeep, handKeep);
-    // Keep calves proportional to thigh/pelvis scale and counter-scale only feet back to 1.0x
     const float lowerR = std::sqrt(pw * pd);
     const float footKeep = 1.f / lowerR;
     addBone("skel_l_foot", footKeep, footKeep);
     addBone("skel_r_foot", footKeep, footKeep);
 
-    // Clean outward shoulder abduction so arms & hands clear the wider belly/hips
-    const float autoDeg = std::max(0.f, (w - 1.f) * 66.f);  // ~40 deg at 250% fat so hands/wrists clear shirt sides cleanly
+    // Sculptural posterior mid-back fill (pure -fwd on BM_RearSpine*) + gravity stomach hang (pure -up on BM_Stomach*)
+    const float backFill = std::max(ov, std::min(1.f, std::max(0.f, (sh.body[32] - 40.f) / 110.f)));
+    if (backFill > 0.01f) {
+        addSculpt("bm_pelvisrear", 0.f, 0.f, -0.022f * backFill);
+        addSculpt("bm_rearspine0", 0.f, 0.f, -0.026f * backFill);
+        addSculpt("bm_l_rearspine0", 0.f, 0.f, -0.024f * backFill);
+        addSculpt("bm_r_rearspine0", 0.f, 0.f, -0.024f * backFill);
+        addSculpt("bm_rearspine1", 0.f, 0.f, -0.036f * backFill);
+        addSculpt("bm_rearspine2", 0.f, 0.f, -0.044f * backFill);
+        addSculpt("bm_rearspine3", 0.f, 0.f, -0.036f * backFill);
+        addSculpt("bm_rearspine4", 0.f, 0.f, -0.020f * backFill);
+    }
+    const float bellyHang = std::max(ov, std::min(1.f, std::max(0.f, (sh.body[8] - 60.f) / 140.f)));
+    if (bellyHang > 0.01f) {
+        addSculpt("bm_stomach_low", 0.f, -0.032f * bellyHang, 0.f);
+        addSculpt("bm_stomach", 0.f, -0.018f * bellyHang, 0.f);
+    }
+
+    // Outward shoulder abduction scaled to torso width so arms/wrists clear torso cleanly
+    const float autoDeg = std::max(0.f, (w - 1.f) * 68.f);
     const float totalDeg = std::min(55.f, autoDeg + sh.armAngle);
     S->armRad = totalDeg * (3.14159265f / 180.f);
     const char* aN[2] = {"skel_l_upperarm", "skel_r_upperarm"};
@@ -1760,9 +1908,9 @@ void poseCallback(uintptr_t skel) {
     __try {
         hipPose(skel);
         facePose(skel);
+        stancePose(skel);
         bouncePose(skel);
         fitPose(skel);
-        stancePose(skel);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_face.live.store(nullptr);
         g_bounce.live.store(nullptr);
@@ -1822,14 +1970,14 @@ void wanted(const Shape& sh, const std::vector<std::pair<uint32_t, bool>>& prese
         float pct = sh.body[i];
         if (!has(c.more) || pct == 0) continue;
         if (c.kind == 1 && pct > 65.f) {
-            if (i == 32) pct = std::min(90.f, pct);                           // back_fat: smooth rounded back without lateral arm bloat
+            if (i == 32) pct = std::min(110.f, pct);                          // back_fat: fills back smoothly alongside BM_RearSpine*
             else if (i == 24) pct = std::min(75.f, pct);                       // shoulder_fat: closes armpit pocket
             else if (i == 0) pct = std::min(90.f, pct);                        // chest_fat: full & round
             else if (i == 34) pct = std::min(100.f, pct);                      // neck_fat
             else if (i == 22) pct = std::min(115.f, pct);                      // calf_fat: smooth thick calves
-            else if (i == 26 || i == 30) pct = std::min(120.f, pct);           // upper_arm/forearm: thick & smooth
-            else if (i == 11) pct = std::min(135.f, pct);                      // love_handles: fills lower back cleanly without arm clipping
-            else if (i == 8) pct = std::min(205.f, pct);                       // belly_fat: high forward morph cap
+            else if (i == 26 || i == 30) pct = std::min(110.f, pct);           // upper_arm/forearm: thick & clear of sleeves
+            else if (i == 11) pct = std::min(135.f, pct);                      // love_handles: fills lower back cleanly
+            else if (i == 8) pct = std::min(185.f, pct);                       // belly_fat: paired with BM_Stomach_low hang & volDepth
             else pct = std::min(180.f, pct);                                   // hips, glutes, thighs: clamped before fold threshold
         }
         const float s = pct / 100.f;
@@ -2052,14 +2200,14 @@ void tick(double now) {
     }
     // Nothing set for either character and nothing of ours on the game: nothing to do (not even asking who is played).
     if (!anyActive(g_s[0]) && !anyActive(g_s[1]) && g_written.empty() && !g_sizeWritten && !g_face.live.load() && !g_bounce.live.load() &&
-        !g_fit.live.load() && g_hlOff.load() == 0)
+        !g_fit.live.load() && !g_stance.live.load() && g_hlOff.load() == 0)
         return;
     const int who = playedWho();
     const int was = g_who;
     g_who = who;
     if (who != was && g_root >= 0) {
         const int m = ui::currentMenu();
-        bool ours = m == g_root || m == g_faceMenu || m == g_fitMenu || m == g_bounceMenu;
+        bool ours = m == g_root || m == g_faceMenu || m == g_fitMenu || m == g_bounceMenu || m == g_stanceMenu;
         for (int g : g_groupMenu) ours = ours || m == g;
         for (int g : g_faceSect) ours = ours || m == g;
         if (ours) ui::refresh();
