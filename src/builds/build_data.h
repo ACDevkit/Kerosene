@@ -25,6 +25,13 @@ struct BuildData {
     int downHealth = 20;             // at or below: down
     int downRagdollHealth = 100;     // at or below while ragdolled: down
 
+    // The map waypoint's GPS route. A zero manager RVA disables the reader.
+    struct {
+        uintptr_t manager = 0, slots = 0, count = 0, points = 0;
+        uintptr_t state = 0, destination = 0, calculating = 0, dirty = 0;
+        int maxPoints = 0;
+    } gps;
+
     // Natives whose SDK wrapper is wrong for this build: the hook's id, called by hand.
     struct {
         uint64_t getPlayerWantedLevel = 0;  // (int player) -> int

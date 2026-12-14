@@ -150,7 +150,7 @@ inline FARPROC GetProcAddress(HMODULE m, const char* f){
     if (m != (HMODULE)0x7000 || !f) return nullptr;
     if (simVhExports().count(f)) return simVhExports()[f];
     return std::string(f) == "getPadState" ? simGetPadState() : std::string(f) == "gameInView" ? simGameInView() : nullptr; }
-// Memory queries: the simulator only hands out real process memory, so any non-null address is "committed".
+// VirtualQuery treats any non-null address as committed. ReadProcessMemory uses the simulator's fake game image.
 typedef struct { void* BaseAddress; void* AllocationBase; DWORD AllocationProtect; size_t RegionSize; DWORD State, Protect, Type; } MEMORY_BASIC_INFORMATION;
 #define MEM_COMMIT 0x1000
 #define PAGE_NOACCESS 0x01
@@ -206,6 +206,7 @@ inline void* GetCurrentProcess(){ return (void*)-1; }
 inline BOOL GetProcessTimes(void*, FILETIME* a, FILETIME*, FILETIME*, FILETIME*){ a->dwLowDateTime = 1; return TRUE; }
 inline LONG CompareFileTime(const FILETIME* a, const FILETIME* b) { return a->dwLowDateTime == b->dwLowDateTime && a->dwHighDateTime == b->dwHighDateTime ? 0 : 1; }
 typedef void* HANDLE;
+BOOL ReadProcessMemory(HANDLE, const void*, void*, size_t, size_t*);
 #define INVALID_HANDLE_VALUE ((HANDLE)(intptr_t)-1)
 struct WIN32_FIND_DATAW { DWORD dwFileAttributes; wchar_t cFileName[260]; };
 inline HANDLE FindFirstFileW(const wchar_t*, WIN32_FIND_DATAW*) { return INVALID_HANDLE_VALUE; }

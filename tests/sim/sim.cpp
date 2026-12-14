@@ -342,6 +342,33 @@ static std::vector<KeyboardHandler> g_handlers;
 // ------------------------------------------------------------------ draw recording
 static FILE* g_drawOut = nullptr; static int g_drawCount = 0; static std::vector<std::string> g_texPaths;
 
+// Xbox 1.0.2.1 GPS (#181): two pointers and the player route slot. Never dereference a game address.
+static constexpr uintptr_t kSimImage = 0x140000000, kSimManager = 0x200000000, kSimSlot = 0x300000000;
+struct SimRoute {
+    std::vector<BYTE> data = std::vector<BYTE>(0x30000);
+    uint32_t build = 1794606036u;
+    bool shortRead = false, changing = false;
+    int reads = 0;
+    template<class T> void put(size_t offset, const T& value) { memcpy(data.data() + offset, &value, sizeof value); }
+};
+static SimRoute* g_simRoute = nullptr;
+BOOL ReadProcessMemory(HANDLE process, const void* from, void* to, size_t size, size_t* read) {
+    if (read) *read = 0;
+    if (!g_simRoute || process != GetCurrentProcess()) return FALSE;
+    const uintptr_t addr = reinterpret_cast<uintptr_t>(from), off = addr - kSimSlot;
+    if (addr == kSimImage + 0x7BC7E88 && size == sizeof kSimManager) memcpy(to, &kSimManager, size);
+    else if (addr == kSimManager + 0x30 && size == sizeof kSimSlot) memcpy(to, &kSimSlot, size);
+    else if (off < g_simRoute->data.size() && size <= g_simRoute->data.size() - off) {
+        if (g_simRoute->shortRead && size) --size;
+        memcpy(to, g_simRoute->data.data() + off, size);
+        // The second point moves between snapshots, even though the count and destination stay put.
+        if (g_simRoute->changing && off <= 0xB0 && off + size > 0xB0 && ++g_simRoute->reads % 2)
+            static_cast<BYTE*>(to)[0xB0 - off] ^= 1;
+    } else return FALSE;
+    if (read) *read = size;
+    return TRUE;
+}
+
 extern "C" {
 void scriptRegister(HMODULE, void (*main)()) { auto* s = new Script; s->main = main; s->stack.resize(1 << 20); g_scripts.push_back(s); }
 void scriptUnregister(HMODULE) {}
@@ -399,10 +426,10 @@ BOOL spawnPed(uint64_t key, Vector3 p, float h, Ped* out) {
     g_calls.push_back({"<spawnPed>", {key}, g_simTime});
     return TRUE;
 }
-uint32_t getGameVersion() { return 1794606036u; }
+uint32_t getGameVersion() { return g_simRoute ? g_simRoute->build : 1794606036u; }
 uint32_t getHookVersion() { return 0x000300; }
 void logLine(const char* s) { g_logs.push_back(s); g_logT.push_back(g_simTime); if (getenv("KEROSENE_SIM_LOG") && strstr(s, getenv("KEROSENE_SIM_LOG"))) printf("    [log] %s\n", s); }
-void* getGameBase() { return nullptr; }
+void* getGameBase() { return g_simRoute ? reinterpret_cast<void*>(kSimImage) : nullptr; }
 
 // ------------------------------------------------------------------ native dispatcher
 static float fcell(uint64_t c, int hi = 0) { float f; uint32_t u = uint32_t(hi ? c >> 32 : c); memcpy(&f, &u, 4); return f; }
@@ -1688,6 +1715,111 @@ static int driveRun() {
     tap(VK_RIGHT); frames(5);
     press("Stop Auto Drive");
     g_simGpsLeft = -1; car.x = 100.f;
+    // Normal camera, no GPS length native reporting a route. Check what the driver actually receives.
+    {
+        SimRoute route;
+        g_simRoute = &route;
+        const char* task = "TASK_VEHICLE_DRIVE_TO_COORD";
+        auto expectTask = [&](float x, float y, float z, const char* why) {
+            const Call* c = lastCall(task);
+            CHECK(countCalls(task, t + 1e-6) == 1 && c && c->cells.size() > 5 &&
+                  std::fabs(fcell(c->cells[4]) - x) < 0.01f && std::fabs(fcell(c->cells[4], 1) - y) < 0.01f &&
+                  std::fabs(fcell(c->cells[5]) - z) < 0.01f, "%s: one task to (%.0f, %.0f, %.0f)", why, x, y, z);
+            t = g_simTime;
+        };
+        using Point = std::array<float, 4>;
+        const Point reverse[] = {{500,600,70}, {40,600,70}, {40,200,30}, {150,200,30}};
+        route.put(0x10, int32_t(4));
+        route.put(0xA0, reverse);
+        route.data[0x2F990] = route.data[0x2F991] = 1;
+        route.put(0x2F9A0, Point{500,600,0});
+        // Project (100,205) to (100,200), then go 60 m west and 40 m north, farther from the pin.
+        car.y = 205.f; t = g_simTime;
+        press("Drive to Waypoint");
+        expectTask(40, 240, 34, "reverse GPS points, 100 m along the bend");
+        car.x = 71.f; frames(30);
+        CHECK(!countCalls(task, t + 1e-6), "a 29 m change leaves the driver alone");
+        car.x = 70.f; frames(30);
+        expectTask(40, 270, 37, "30 m from the last issued target");
+        const Point forward[] = {{30,200,30}, {150,200,30}, {150,600,70}, {500,600,70}};
+        route.put(0xA0, forward); frames(30);
+        expectTask(150, 220, 32, "recalculated route, same pin and point count");
+        route.data[0x2FA10] = 1; frames(45);
+        CHECK(!countCalls(task, t + 1e-6), "hold the last target during a brief GPS calculation");
+        frames(45);
+        expectTask(500, 600, 0, "GPS still missing after one second");
+        route.data[0x2FA10] = 0; frames(30);
+        expectTask(150, 220, 32, "GPS recovered");
+        CHECK(selectRow("Driving Style", 40), "Driving Style while following GPS");
+        tap(VK_LEFT); frames(5);
+        expectTask(500, 600, 0, "Off-Road drops the intermediate point");
+        tap(VK_RIGHT); frames(20);
+        expectTask(150, 220, 32, "back on the road");
+        g_simWpX = 650.f; frames(30);
+        expectTask(650, 600, 0, "a new pin discards the old route immediately");
+        g_simWpX = 500.f; frames(30);
+        expectTask(150, 220, 32, "pin matches the route again");
+        car.x = 450.f; car.y = 600.f; frames(30);
+        expectTask(500, 600, 0, "last stretch uses the final destination");
+        press("Stop Auto Drive");
+
+        // The pin is only 10 m away across the divider. It takes 90 m to get there.
+        const Point around[] = {{500,590,30}, {540,590,30}, {540,600,30}, {500,600,30}};
+        route.put(0xA0, around);
+        car.x = 500.f; car.y = 590.f; t = g_simTime;
+        press("Drive to Waypoint"); frames(30);
+        expectTask(540, 600, 30, "aim at the bend before crossing the divider");
+        CHECK(vautodrive::active() && !countCalls("CLEAR_PED_TASKS", t), "drive around a divider instead of arriving on the wrong side");
+        car.y = 600.f; g_simCarSpeed = 0.f; frames(30);
+        CHECK(!vautodrive::active() && countCalls("CLEAR_PED_TASKS", t), "arrive on the right side");
+
+        car.x = 100.f; car.y = 200.f;
+        // The first segment runs directly over us. We are on the road below, heading east.
+        const Point bridge[] = {{100,0,50}, {100,400,50}, {0,200,30}, {500,200,30}, {500,600,30}};
+        route.put(0x10, int32_t(5)); route.put(0xA0, bridge);
+        t = g_simTime;
+        press("Drive to Waypoint");
+        expectTask(200, 200, 30, "choose the road at the car's height");
+        press("Stop Auto Drive");
+        route.put(0x10, int32_t(4));
+        const Point straight[] = {{-100,200,30}, {100,200,30}, {500,200,30}, {500,600,30}};
+        route.put(0xA0, straight);
+        g_simCarSpeed = 20.f; g_simGpsLeft = 1100; t = g_simTime;
+        press("Drive to Waypoint");
+        travel(10, 10, 10.f);  // another blip's distance grows while we make progress
+        CHECK(!countCalls("TASK_VEHICLE_MISSION_COORS_TARGET", t), "follow the matched route over an unrelated blip length");
+        travel(10, 10);
+        const Call* retry = lastCall("TASK_VEHICLE_MISSION_COORS_TARGET");
+        CHECK(countCalls("TASK_VEHICLE_MISSION_COORS_TARGET", t) == 1 && retry && retry->cells.size() > 4 && fcell(retry->cells[4], 1) == 200.f,
+              "advancing the aim preserves wrong-way detection and recovery follows the GPS");
+        press("Stop Auto Drive");
+        g_simGpsLeft = -1; g_simCarSpeed = 0.f;
+        press("Drive to Waypoint"); selectRow("Driving Style", 40);
+        t = g_simTime;
+        g_simStep = 0.25; frames(103); g_simStep = 1.0 / 60.0;
+        CHECK(countCalls("SET_VEHICLE_FORWARD_SPEED", t), "the stuck car is backing up");
+        t = g_simTime;
+        tap(VK_LEFT); frames(110);
+        expectTask(500, 600, 0, "switching to Off-Road during stuck recovery drops the GPS aim");
+        tap(VK_RIGHT); frames(5);
+        press("Stop Auto Drive");
+        g_simCarSpeed = 20.f;
+        route.put(0xA0, forward);
+        auto reject = [&](const char* why) {
+            t = g_simTime; press("Drive to Waypoint");
+            expectTask(500, 600, 0, why);
+            press("Stop Auto Drive");
+        };
+        ++route.build; reject("unknown game build"); --route.build;
+        route.shortRead = true; reject("short read"); route.shortRead = false;
+        route.changing = true; reject("points changed mid-read"); route.changing = false;
+        route.data[0x2FA14] = 1; reject("dirty route"); route.data[0x2FA14] = 0;
+        route.data[0x2F991] = 0; reject("inactive waypoint slot"); route.data[0x2F991] = 1;
+        route.put(0x2F9A0, 900.f); reject("route belongs to another pin"); route.put(0x2F9A0, 500.f);
+        route.put(0xB0, NAN); reject("non-finite point"); route.put(0xA0, forward);
+        route.put(0x10, int32_t(2560)); reject("too many points");
+        g_simRoute = nullptr;
+    }
     // Your keys take the wheel (after the first second), and so does a pad trigger.
     press("Drive to Waypoint"); tap(VK_F7); frames(80);
     n0 = g_notes.size(); t = g_simTime;

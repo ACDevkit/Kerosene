@@ -57,6 +57,7 @@ std::vector<Handle> pedsNear(Handle ped, int max);       // the game's nearby li
 std::vector<Handle> vehiclesNear(Handle ped, int max);   // the vehicles in that ped's nearby list
 bool groundZ(Vec3 at, float* z);
 bool waypoint(Vec3* out);                           // false: no waypoint set (z may be 0: not loaded yet)
+std::vector<Vec3> waypointRoute(Vec3 pin);          // GPS points for this pin, or empty while changing or unavailable
 void clock(int* hours, int* minutes);               // the game's time of day
 bool playerAiming();                                // free aiming with a weapon (corroborated, not verified)
 }  // namespace world

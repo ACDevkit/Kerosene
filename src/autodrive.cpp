@@ -11,7 +11,7 @@
 // table, but their arguments are GTA V's. Everything it starts it also stops: on arrival, when you press a driving key,
 // leave the vehicle, change vehicles, die, or press the hotkey / Stop again.
 //
-// A car goes to the road node nearest the target (a point off the road left the task circling), slows down on the last
+// A car follows the GPS to a waypoint when possible, finishes at the road node nearest the target, slows down on the last
 // stretch and rolls to a stop. Standing still behind another vehicle (a red light, a queue) is waiting, not stuck; stuck
 // with nothing behind, it backs up a little before it tries again. Speed and style apply at once while driving and are
 // kept in settings.ini (auto_drive_speed, auto_drive_style). Targets: the map waypoint (followed when you move it), a
@@ -41,6 +41,8 @@ constexpr int kSlowKmh = 40;
 constexpr int kPlaneMinKmh = 250;    // below this a plane stalls
 constexpr float kRetarget = 25.f;    // the waypoint moved this far: go to the new one
 constexpr float kSnapMax = 120.f;    // a road node further than this from the target isn't used
+constexpr float kLookAhead = 100.f, kMoveAim = 30.f;  // metres along the GPS route, then movement before retasking
+constexpr double kRouteGrace = 1.0;  // keep the last instruction through a brief GPS recalculation
 constexpr double kCheckEvery = 0.25;
 constexpr double kGrace = 1.0;       // driving keys are ignored this long after the start (the key that started it)
 // Standing still this long while far away: back up, then the task again. Calm waits at red lights and in traffic, so it
@@ -81,7 +83,13 @@ bool g_loaded = false;
 bool g_slow = false;                       // on the last stretch (cruise speed lowered)
 Vehicle g_car;
 Vector3 g_wp{};                            // the target: the waypoint or the place
-Vector3 g_dest{};                          // where the task goes: the road node nearest it (cars), else the target
+Vector3 g_dest{};                          // final stop, never an intermediate GPS point
+struct Guidance {
+    bool intermediate = false;
+    Vector3 aim{};
+    float remaining = -1.f;  // metres to the end of this route, negative without a usable sample
+    double lastRead = 0;
+} g_guide;
 double g_next = 0, g_since = 0, g_stillSince = -1, g_phaseUntil = 0;
 int g_retries = 0;
 // A moving car can be going the wrong way. Keep this separate from the standing-still retries.
@@ -165,13 +173,95 @@ bool air() { return g_kind == Kind::Heli || g_kind == Kind::Plane; }
 
 bool roadWaypoint() { return g_kind == Kind::Car && g_target == Target::Waypoint && style().road; }
 
+float distanceLeft(const Vector3& at) {
+    return std::max(g_guide.remaining, std::min(flatDist(at, g_dest), flatDist(at, g_wp)));
+}
+
+// Project the car onto the route, then walk the bends in driving order. The game drops points
+// behind the car, so an index into the previous sample would skip turns. Account for stacked roads.
+Guidance guidanceAt(const Vector3& at, const Vector3& wp, double now) {
+    using engine::Vec3;
+    const Vec3 pin = toVec3(wp), car = toVec3(at);
+    auto route = engine::world::waypointRoute(pin);
+    if (route.size() < 2) return {};
+    // Both ends may be near a pin across a divider. Use the car to disambiguate those routes.
+    const float front = dist2d(route.front(), pin), back = dist2d(route.back(), pin);
+    if (front <= kSnapMax && (back > kSnapMax || front + dist(route.back(), car) < back + dist(route.front(), car)))
+        std::reverse(route.begin(), route.end());
+    if (dist2d(route.back(), pin) > kSnapMax) return {};
+
+    auto between = [](Vec3 a, Vec3 b, float t) {
+        return Vec3{a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), a.z + t * (b.z - a.z)};
+    };
+    float best = kSnapMax * kSnapMax;
+    size_t next = 0;
+    Vec3 from;
+    for (size_t i = 1; i < route.size(); ++i) {
+        const Vec3 a = route[i - 1], b = route[i];
+        const float dx = b.x - a.x, dy = b.y - a.y, length2 = dx * dx + dy * dy;
+        if (length2 < 0.01f) continue;
+        const float along = ((car.x - a.x) * dx + (car.y - a.y) * dy) / length2;
+        const Vec3 p = between(a, b, std::clamp(along, 0.f, 1.f));
+        const float x = car.x - p.x, y = car.y - p.y, z = car.z - p.z;
+        const float score = x * x + y * y + 4.f * z * z;
+        if (score < best) {
+            best = score;
+            next = i;
+            from = p;
+        }
+    }
+    if (!next) return {};
+    Guidance guide;
+    guide.lastRead = now;
+    guide.remaining = dist2d(car, from);
+    float along = 0.f;
+    Vec3 bend = car;
+    for (; next < route.size(); ++next) {
+        const float length = dist2d(from, route[next]);
+        if (!guide.intermediate && along + length > kLookAhead) {
+            guide.aim = toVector3(between(from, route[next], (kLookAhead - along) / length));
+            guide.intermediate = true;
+        }
+        if (!guide.intermediate && dist2d(car, route[next]) > dist2d(car, bend)) bend = route[next];
+        along += length;
+        from = route[next];
+    }
+    // If the road doubles back into the task's stopping radius, aim at the bend first.
+    if (dist2d(car, guide.intermediate ? toVec3(guide.aim) : pin) < kArrive && dist2d(car, bend) > kArrive) {
+        guide.aim = toVector3(bend);
+        guide.intermediate = true;
+    }
+    guide.remaining += along;
+    return guide;
+}
+
+// Return true only when the running task needs a different target. Don't bounce between
+// the pin and the route while the map is busy. A new waypoint always discards the old aim.
+bool updateGuidance(const Vector3& at, double now) {
+    if (!roadWaypoint()) return false;
+    Guidance next = guidanceAt(at, g_wp, now);
+    if (next.remaining < 0 && now - g_guide.lastRead < kRouteGrace) return false;
+    const bool changed = next.intermediate != g_guide.intermediate ||
+                         (next.intermediate && game::dist(next.aim, g_guide.aim) >= kMoveAim);
+    if (next.intermediate != g_guide.intermediate)
+        util::log("autodrive: %s", next.intermediate ? "following GPS points" :
+                  next.remaining < 0 ? "GPS unavailable, driving to the pin" : "final stretch");
+    if (!changed) next.aim = g_guide.aim;  // compare the next sample with the last task, not with this sample
+    g_guide = next;
+    return changed;
+}
+
 // A bridge or a one-way street can take us away from the pin while the GPS route gets shorter.
 // Only trust a sustained rise in the game's route length, never the straight-line distance alone.
 bool goingAway(double now, const Vector3& at, float speed, float left) {
     if (!roadWaypoint() || now < g_watchAfter) return false;
     int length = 0;
-    if (speed >= 1.f && left >= kSlowDown && game::nativeOk(kGpsFound) && game::nativeOk(kGpsLength) &&
-        PATHFIND::GET_GPS_BLIP_ROUTE_FOUND()) length = PATHFIND::GET_GPS_BLIP_ROUTE_LENGTH();
+    if (speed >= 1.f && left >= kSlowDown) {
+        // Prefer the matched pin. The generic blip native can be reporting a mission instead.
+        if (g_guide.remaining >= 0) length = int(g_guide.remaining);
+        else if (game::nativeOk(kGpsFound) && game::nativeOk(kGpsLength) && PATHFIND::GET_GPS_BLIP_ROUTE_FOUND())
+            length = PATHFIND::GET_GPS_BLIP_ROUTE_LENGTH();
+    }
     if (length <= 0 || length + kSnapMax < left) {  // missing or too short to reach this waypoint
         g_route = {};
         g_onTrackSince = 0;
@@ -223,16 +313,20 @@ float cruise() {
 
 float arriveAt() { return air() ? kArriveAir : kArrive; }
 
-void giveTask(const Ped& me, const Vehicle& v, bool reroute = false) {
-    g_route = {};
-    g_onTrackSince = 0;
+enum class Request { Start, Advance, Recover };
+void giveTask(const Ped& me, const Vehicle& v, Request request = Request::Start) {
+    const bool advance = request == Request::Advance, reroute = request == Request::Recover;
     const Style& s = style();
     // On recovery avoid shortcuts, oncoming traffic, off-road avoidance and closed roads.
-    const int flags = reroute ? s.flags & ~(262144 | 512 | 256 | 2097152) : s.flags;
+    const int flags = reroute || (advance && g_reroutes) ? s.flags & ~(262144 | 512 | 256 | 2097152) : s.flags;
     const float speed = cruise();
     const Vector3 zero{};
-    if (game::nativeOk(kDriverAbility)) PED::SET_DRIVER_ABILITY(me, 1.0f);
-    if (game::nativeOk(kDriverAggression)) PED::SET_DRIVER_AGGRESSIVENESS(me, s.aggression);
+    if (!advance) {  // Moving the aim must not restart the wrong-way timer every 30 m.
+        g_route = {};
+        g_onTrackSince = 0;
+        if (game::nativeOk(kDriverAbility)) PED::SET_DRIVER_ABILITY(me, 1.0f);
+        if (game::nativeOk(kDriverAggression)) PED::SET_DRIVER_AGGRESSIVENESS(me, s.aggression);
+    }
     if (air() || g_kind == Kind::Boat) VEHICLE::SET_VEHICLE_ENGINE_ON(v, TRUE, TRUE, FALSE);
     if (g_target == Target::Wander) {
         TASK::TASK_VEHICLE_DRIVE_WANDER(me, v, speed, Hash(s.flags), FALSE);
@@ -240,6 +334,7 @@ void giveTask(const Ped& me, const Vehicle& v, bool reroute = false) {
         util::log("autodrive: cruising around at %.0f km/h, style %s (%d)", speed * 3.6f, s.name, s.flags);
         return;
     }
+    const Vector3& aim = g_guide.intermediate ? g_guide.aim : g_dest;
     switch (g_kind) {
         case Kind::Boat:
             TASK::TASK_BOAT_MISSION(me, v, Entity(), Entity(), g_dest, kMissionGoto, speed, Hash(s.flags), arriveAt() * 0.5f, 0);
@@ -255,17 +350,18 @@ void giveTask(const Ped& me, const Vehicle& v, bool reroute = false) {
         default:
             if (reroute && game::nativeOk(kMissionCoords)) {
                 // Request GoTo without driving against traffic (last argument, as in GTA V).
-                TASK::TASK_VEHICLE_MISSION_COORS_TARGET(me, v, g_dest, kMissionGoto, speed, Hash(flags), kArrive * 0.5f, -1.f, FALSE);
+                TASK::TASK_VEHICLE_MISSION_COORS_TARGET(me, v, aim, kMissionGoto, speed, Hash(flags), kArrive * 0.5f, -1.f, FALSE);
             } else {
                 if (reroute) util::log("autodrive: no coordinate mission, retrying the drive task");
-                TASK::TASK_VEHICLE_DRIVE_TO_COORD(me, v, g_dest, speed, 1, 0, flags, kArrive * 0.5f, -1.f);
+                TASK::TASK_VEHICLE_DRIVE_TO_COORD(me, v, aim, speed, 1, 0, flags, kArrive * 0.5f, -1.f);
             }
             TASK::SET_DRIVE_TASK_DRIVING_STYLE(me, Hash(flags));
             TASK::SET_DRIVE_TASK_CRUISE_SPEED(me, speed);
             break;
     }
-    util::log("autodrive: %s to %.0f, %.0f, %.0f (target %.0f, %.0f) at %.0f km/h, style %s (%d)", kindName(g_kind), g_dest.x, g_dest.y,
-              g_dest.z, g_wp.x, g_wp.y, speed * 3.6f, s.name, flags);
+    if (!advance)
+        util::log("autodrive: %s to %s%.0f, %.0f, %.0f (target %.0f, %.0f) at %.0f km/h, style %s (%d)", kindName(g_kind),
+                  g_guide.intermediate ? "GPS " : "", aim.x, aim.y, aim.z, g_wp.x, g_wp.y, speed * 3.6f, s.name, flags);
 }
 
 void setTarget(const Vector3& wp, const Vector3& carAt) {
@@ -273,12 +369,15 @@ void setTarget(const Vector3& wp, const Vector3& carAt) {
     g_watchAfter = 0;
     g_wp = wp;
     g_dest = g_kind == Kind::Car && style().road ? roadNear(wp, carAt.z) : wp;
+    g_guide = {};
+    updateGuidance(carAt, util::now());
     g_slow = false;
 }
 
 void end(const char* why) {
     if (g_phase == Phase::Off) return;
     g_phase = Phase::Off;
+    g_guide = {};
     const Ped me = game::me();
     if (game::exists(me)) TASK::CLEAR_PED_TASKS(me, FALSE, FALSE);  // not _IMMEDIATELY: that would pull you out of the seat
     g_car = Vehicle();
@@ -306,13 +405,14 @@ bool driveKeyDown() {
 }
 
 // Speed or style changed in the menu: at once while driving.
-void applyChange() {
+void applyChange(bool styleChanged = false) {
     saveSettings();
-    if (g_phase != Phase::Driving) return;
+    if (g_phase != Phase::Driving && g_phase != Phase::Reversing) return;
     const Ped me = game::me();
     const Vehicle v = game::vehicle();
     if (!game::exists(me) || !driving(me, v)) return;
-    giveTask(me, v);
+    if (styleChanged && g_target == Target::Waypoint && g_kind == Kind::Car) setTarget(g_wp, game::coords(v));
+    if (g_phase == Phase::Driving) giveTask(me, v);
 }
 
 // Every start goes through here: the checks, then the task.
@@ -328,11 +428,15 @@ void begin(Target t, const Vector3& to, const std::string& label) {
     if (g_kind == Kind::Boat && !game::nativeOk(kBoatMission)) return util::notify("%s: not available in this game build", i18n::tr(kindName(g_kind)).c_str());
     if (t == Target::Wander && !game::nativeOk(kWander)) return util::notify("%s: not available in this game build", i18n::tr("Cruise Around").c_str());
     const Vector3 at = game::coords(v);
-    if (t != Target::Wander && flatDist(at, to) < arriveAt()) return util::notify("You're already there");
+    // A pin across a divider can be within 15 metres with a whole U-turn still to drive.
+    if (t != Target::Wander && flatDist(at, to) < arriveAt() &&
+        !(t == Target::Waypoint && g_kind == Kind::Car && style().road && guidanceAt(at, to, util::now()).remaining >= kArrive))
+        return util::notify("You're already there");
     if (active()) TASK::CLEAR_PED_TASKS(me, FALSE, FALSE);
     g_target = t;
     g_label = label;
     if (t != Target::Wander) setTarget(to, at);
+    else g_guide = {};
     g_car = v;
     g_phase = Phase::Driving;
     g_since = util::now();
@@ -346,7 +450,7 @@ void begin(Target t, const Vector3& to, const std::string& label) {
         util::notify("Cruise Around: on (%d km/h). A driving key or %s takes over", g_speedKmh, key.c_str());
     else
         util::notify("Auto Drive: on the way (%d km/h, %.1f km). A driving key or %s takes over", int(cruise() * 3.6f + 0.5f),
-                     flatDist(at, g_dest) / 1000.f, key.c_str());
+                     distanceLeft(at) / 1000.f, key.c_str());
 }
 
 // Where you are: the vehicle you're in, else you.
@@ -417,7 +521,8 @@ void tick(double now) {
             return end("Auto Drive: you've arrived");
         return;
     }
-    if (g_phase == Phase::Reversing) {  // backing out of where it got stuck
+    const bool resuming = g_phase == Phase::Reversing;
+    if (resuming) {  // backing out of where it got stuck
         if (now < g_phaseUntil && !vehicleNear(game::offset(v, 0.f, -5.5f, 0.f))) {
             VEHICLE::SET_VEHICLE_FORWARD_SPEED(v, -4.f, FALSE);
             return;
@@ -425,8 +530,7 @@ void tick(double now) {
         VEHICLE::SET_VEHICLE_FORWARD_SPEED(v, 0.f, FALSE);
         g_phase = Phase::Driving;
         g_stillSince = -1;
-        giveTask(me, v);
-        return;
+        // Recheck the waypoint and the route before the next task.
     }
 
     const Vector3 at = game::coords(v);
@@ -434,7 +538,7 @@ void tick(double now) {
         Vector3 wp;
         if (!waypointNow(&wp)) {
             // The game clears a waypoint you reach: near the end that's an arrival, not a waypoint taken away.
-            if (std::min(flatDist(at, g_dest), flatDist(at, g_wp)) < kSlowDown) return arrive(me, v, now);
+            if (distanceLeft(at) < kSlowDown) return arrive(me, v, now);
             return end("Auto Drive off: the waypoint was removed");
         }
         if (flatDist(wp, g_wp) > kRetarget) {  // a new waypoint: go there instead
@@ -446,8 +550,9 @@ void tick(double now) {
             return;
         }
     }
+    const bool advance = updateGuidance(at, now);
     if (g_target != Target::Wander) {
-        const float left = std::min(flatDist(at, g_dest), flatDist(at, g_wp));
+        const float left = distanceLeft(at);
         if (left < arriveAt()) return arrive(me, v, now);
         if (goingAway(now, at, speed, left)) {
             util::log("autodrive: GPS route grew from %d to %d, %d reroutes so far", g_route.first, g_route.peak, g_reroutes);
@@ -458,14 +563,17 @@ void tick(double now) {
             g_stillSince = -1;
             g_dest = roadNear(g_wp, at.z);
             TASK::CLEAR_PED_TASKS(me, FALSE, FALSE);
-            giveTask(me, v, true);
+            giveTask(me, v, Request::Recover);
             return;
         }
+        if (g_guide.intermediate) g_slow = false;
         if (!air() && !g_slow && left < kSlowDown && g_speedKmh > kSlowKmh) {  // the last stretch
             g_slow = true;
             TASK::SET_DRIVE_TASK_CRUISE_SPEED(me, cruise());
         }
     }
+    if (resuming) return giveTask(me, v);
+    if (advance) giveTask(me, v, Request::Advance);
     // Standing still. Waiting behind another vehicle (a red light, a queue) isn't stuck: the timer only runs with nothing
     // just ahead, and then it backs up only when nothing is just behind (it backed into the car behind at red lights in
     // testing); otherwise it only gives the task again. After kMaxRetries in a row, give up. Aircraft: the task again.
@@ -541,7 +649,7 @@ int buildMenu() {
             if (g_target == Target::Wander) return i18n::tr("Cruising");
             const Vehicle v = game::vehicle();
             if (!v.valid()) return i18n::tr("Driving");
-            return i18n::tr("Driving") + util::fmt(" (%.1f km)", flatDist(game::coords(v), g_dest) / 1000.f);
+            return i18n::tr("Driving") + util::fmt(" (%.1f km)", distanceLeft(game::coords(v)) / 1000.f);
         })
         .link("Drive to Saved Location", g_savedMenu, "Your saved locations (bookmarks): pick one and it drives there.")
         .link("Drive to a Place", g_placesMenu, "The 1,400+ named places: nearest first, or search by name, street or area.")
@@ -552,7 +660,7 @@ int buildMenu() {
                  "corners and near the end). Changes at once, also while driving, and is remembered.", [] { applyChange(); })
         .list("Driving Style", &g_style, styles, "Calm keeps to the traffic rules; Fast goes round traffic and through red lights; "
               "Aggressive drives as fast as it can, dirt tracks too; Off-Road goes the shortest way, across fields. Changes at once, also while "
-              "driving, and is remembered.", [] { applyChange(); })
+              "driving, and is remembered.", [] { applyChange(true); })
         .info("Vehicle Type", "What Auto Drive takes it for: Car (roads), Boat, Helicopter (lands at the end) or Plane (hands "
               "you the controls at the end, at least 250 km/h).", [] {
             const Vehicle v = game::vehicle();
