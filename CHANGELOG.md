@@ -29,6 +29,7 @@ Fixed
 - **Guards that spawn without a gun:** Own Weapons now gives the default set when a guard has nothing, partial loadouts fill their missing guns via item gives, the queued fallback keeps the resolved set, and pursuit waits until a guard has a weapon instead of chasing to a `no combat` end.
 - **Melee loadout:** a new Melee Weapons entry issues machetes, bats, knives, crowbars or knuckles as item gives, treats melee as armed for pursuit, and closes to 2.5 m before engaging with a 0.8 m chase stop.
 - **Melee guards re-armed in a loop and never closed distance:** a melee loadout carries items, not one of the game's four sets, so the 5 s weapon check read 0 and re-armed every time (353 `lost its weapon set 100, re-arming` lines in nine minutes); the chase also passed 0.8 for the movement pace, which is below a walk, so melee guards never arrived. Melee guards now close the distance at a sprint, keep their engagement, and log one `melee engaged` line per target.
+- **Remember Options and the Bodyguards pages:** Bodyguards saves its own values (`bg_*` in `state.ini`), so none of its pages (root, Status, Hire, Orders, Behaviour, Targets & Pursuit, When You Go Inside, Climb & Vault, Your Guards) keeps a second copy in `settings.ini`.
 
 Known limits
 - **Pursuit can end `no combat`:** on game 1.0.2.1 `IS_PED_IN_COMBAT` often reads 0 for a guard that is actually shooting, so a 6 s no-combat give-up can fire during a real fight. See `docs/KNOWN-LIMITS.md`.

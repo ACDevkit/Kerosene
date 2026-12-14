@@ -2694,6 +2694,8 @@ int buildMenu() {
             .link(i18n::tr("Your Guards"), guards, i18n::tr("Every bodyguard's health and distance."))
             .val([] { return util::fmt("%d", alive()); });
     };
+    // Bodyguards persists its own values (bg_* in state.ini): Remember Options must not store a second copy.
+    for (int p : {id, status, hire, orders, behaviour, targets, station, climb, guards}) ui::get(p).remember = false;
     return id;
 }
 
