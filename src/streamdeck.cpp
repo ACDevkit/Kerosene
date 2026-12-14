@@ -24,6 +24,12 @@ int findPage(const std::string& key, const std::string& title) {
     return found;
 }
 
+void preparePage(int page) {
+    auto& menu = ui::get(page);
+    if (menu.prepareBinding) menu.prepareBinding();
+    ui::rebuildMenu(page);
+}
+
 std::string handle(const std::string& request) {
     const auto args = util::split(request, '\t');
     if (args.empty()) return "ERR\tInvalid request";
@@ -67,7 +73,7 @@ std::string handle(const std::string& request) {
             if (ui::isOpen() || ui::textInputActive() || ui::capturingKey() || ui::pickingRow())
                 return "ERR\tClose the trainer menu first";
         }
-        if (!ui::isOpen()) ui::rebuildMenu(page);
+        if (!ui::isOpen()) preparePage(page);
         if (findPage(args[1], args[2]) != page) return "ERR\tPage context changed";
         const auto& items = ui::get(page).items;
         int found = -1;
@@ -89,7 +95,7 @@ std::string handle(const std::string& request) {
     size_t start = 0;
     const auto parsed = std::from_chars(raw.data(), raw.data() + raw.size(), start);
     if (parsed.ec != std::errc{} || parsed.ptr != raw.data() + raw.size()) return "ERR\tInvalid offset";
-    if (args[0] == "rows" && start == 0 && !ui::isOpen()) ui::rebuildMenu(page);
+    if (args[0] == "rows" && start == 0 && !ui::isOpen()) preparePage(page);
     if (rows && findPage(args[1], args[2]) != page) return "ERR\tPage context changed";
     const size_t count = pages ? size_t(ui::menuCount()) : ui::get(page).items.size();
     const size_t end = std::min(start, count) + std::min(chunk, count - std::min(start, count));
