@@ -425,18 +425,15 @@ int buildMenu() {
             util::notify("Checking for updates...");
         })
         .val([] { return updates::status(); })
-        .action("Install Update", "When a newer release is out: Kerosene's own updater (update.bat in the Kerosene folder) "
-                "installs it as soon as you close the game, in a small window of its own (minimized). It downloads the "
-                "release from GitHub, checks it, asks before changing anything and keeps a backup of what it replaces; your "
-                "settings, outfits and bookmarks stay. Close that window before you close the game to cancel.", [] {
+        .action("Install Update", "When a newer release is out: downloads it from GitHub, checks it against the release's "
+                "SHA-256 list and installs it while you play, then Kerosene reloads itself. Your settings, outfits and "
+                "bookmarks stay; the files it replaces are kept in mods\\Kerosene-backup. A release that changes ViceHook too "
+                "is installed by its update.bat as soon as you close the game.", [] {
             std::string why;
-            if (updates::installAfterExit(&why))
-                util::notify(i18n::tr("Kerosene %s will be installed when you close the game (see the Kerosene update window)").c_str(),
-                             updates::latestText().c_str());
-            else
-                util::notify(i18n::tr("Can't install the update: %s").c_str(), i18n::tr(why).c_str());
+            if (updates::install(&why)) util::notify(i18n::tr("Downloading Kerosene %s...").c_str(), updates::latestText().c_str());
+            else util::notify(i18n::tr("Can't install the update: %s").c_str(), i18n::tr(why).c_str());
         })
-        .val([] { return updates::installQueued() ? i18n::tr("after the game closes") : std::string(); })
+        .val([] { return updates::installStatus(); })
         .link("Addon Settings", addons::settingsMenu(), "Switch addons on and off, rescan for new ones, their limits.")
         .link("Diagnostics", diag, "What this game build supports, checked live.")
         .action("Reload Data Files", "Re-read vehicles.txt, peds.txt, bookmarks.txt and locations.txt from the Kerosene folder.", [] {
