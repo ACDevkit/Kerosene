@@ -67,6 +67,7 @@ void effectsOff() {
     world::reset();
     sandbox::reset();
     visuals::reset();
+    mapesp::reset();
     npc::reset();
     vautodrive::reset();
     addons::event(KEROSENE_EVENT_EFFECTS_OFF);
