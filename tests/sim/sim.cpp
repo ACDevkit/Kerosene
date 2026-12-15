@@ -2184,6 +2184,14 @@ static int drivetrainRun(int phase) {
     auto& cfg = drive::settings;
     if (phase == 2) {
         CHECK(!cfg.enabled && cfg.preset == 1, "saved controller binding persists when the feature is off");
+        tap(VK_F7);frames(10);
+        CHECK(open("Vehicle")&&open("Drivetrain & Sound")&&open("Automatic")&&selectRow("Full Throttle Upshift",12),"automatic reopened after restart");
+        tap(VK_RIGHT);frames(30);
+        auto persisted=util::readLines(util::dataDir()+L"drivetrain.ini");
+        auto has=[&](const std::string& k){for(const auto& l:persisted)if(util::trim(l)=="drive_"+k)return true;return false;};
+        CHECK(has("shiftPct=50")&&has("guard=1")&&has("paddles=1")&&has("pedals=1")&&has("brake=1"),"automatic, manual and HUD persist");
+        CHECK(has("burble=0")&&has("gap=110")&&has("style=3")&&has("intensity=38")&&has("minRpm=5000")&&has("duration=2000"),"burble settings persist");
+        CHECK(!util::fileExists(util::dataDir()+L"drivetrain_test.ini"),"no profile file needed");
         CHECK(!cfg.launchTurbo, "launch turbo sound setting survives restart");
         CHECK(cfg.launchRelease == 1 && cfg.releasePops == 1 && cfg.firstShiftPops == 1, "launch settings survive restart");
         CHECK(cfg.times == 1 && cfg.launchLight == 1, "timer and launch light survive restart");
@@ -2233,6 +2241,25 @@ static int drivetrainRun(int phase) {
     CHECK(open("Range & Engine Brake") && selectRow("Jake Sound", 20), "Jake Sound toggle");
     tap(VK_RETURN); frames(6); CHECK(cfg.jakeSound && cfg.jake == 2, "Jake Sound independent of braking");
     CHECK(open("Vehicle Equipment"), "vehicle equipment submenu");
+    back(); back();
+    CHECK(open("Exhaust & Limiter")&&open("Overrun & Burble")&&selectRow("Burble on Lift",15),"burble under exhaust");
+    tap(VK_RETURN);frames(4);
+    CHECK(selectRow("Pulse Interval",16),"adjustable pulse interval");
+    tap(VK_RIGHT);frames(4);back();back();
+    CHECK(open("Automatic")&&selectRow("Temporary Manual in D",14),"temporary manual in automatic");
+    tap(VK_RETURN);frames(4);
+    CHECK(selectRow("Full Throttle Upshift",14),"custom shift point");
+    for(int i=0;i<9;++i){tap(VK_RIGHT);frames(4);}
+    back();
+    CHECK(open("Manual & Clutch")&&selectRow("Manual Downshift Guard",14),"manual protection in manual menu");
+    tap(VK_RETURN);frames(4);back();
+    CHECK(open("Tachometer & HUD")&&open("Live Instruments")&&selectRow("Pedal Bars",12),"HUD instruments");
+    tap(VK_RETURN);frames(4);back();
+    CHECK(open("Performance Tests")&&selectRow("Braking Distance",12),"stop measurement under performance");
+    tap(VK_RETURN);frames(4);
+    CHECK(open("Session Results"),"session results");
+    back();back();back();
+    CHECK(!cfg.enabled && !cfg.fast && cfg.up.count==2 && cfg.preset==1,"main setup unaffected");
     frames(180);
     return g_fail ? 1 : 0;
 }

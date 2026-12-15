@@ -28,9 +28,9 @@ inline const char* letter(int s) {
     constexpr const char* labels[] = {"P", "R", "N", "D", "2", "1"};
     return labels[std::clamp(s, 0, 5)];
 }
-// A carjacking can move between vehicle and grapple tasks while the
-// struggle prompt is still up. Keep taps available across brief gaps.
-struct DriverStruggle {
+// Keep button events with the game through short task gaps, including
+// transitions between phone pages or from vehicle to grapple tasks.
+struct PadPriority {
     Ms last = 0;
     bool active = false;
     bool update(Ms now, bool targeted) {
@@ -85,6 +85,7 @@ struct Input {
     bool customRatio = false;
     int current = 1, target = 1, top = 6, shift = 0;
     bool clutch = false, hand = false, neutral = false, hasR = true, armed = false;
+    bool padShift = false;
     bool sliding() const {
         return forward < -.40f || (std::abs(side) > 1.1f && std::abs(side) > .70f * std::abs(forward));
     }
@@ -101,7 +102,7 @@ struct Command {
     bool disengage = false, stage = false, pulse = false, stall = false;
     float rev = -1, gas = 0, brake = 0;
     bool overrideGas = false, overrideBrake = false;
-    bool nativeDrive = false, neutral = false;
+    bool nativeDrive = false, neutral = false, ownRange = false;
     bool launched = false, assisting = false;
     void throttle(float x) {
         gas = std::clamp(x, -1.f, 1.f);
@@ -231,7 +232,12 @@ struct Box {
         const bool needsClutch = manual && c.manualClutch && !(in.armed && c.armed);
         const bool useClutch = manual && in.clutch && !(in.armed && c.armed);
         const bool canShift = !lastShift || now - lastShift >= 45;
-        const int shift = canShift ? std::clamp(in.shift, -1, 1) : 0;
+        // The selector is ordered P R N D 2 1. In D a pad upshift used to
+        // select the 2 range, then 1, clamping the box even at speed.
+        // Temporary paddle shifts are consumed before selector handling.
+        // Keep deliberate keyboard range selection and N -> D intact.
+        const bool atDrive = !manual && selector == Drive && in.padShift && in.shift > 0;
+        const int shift = canShift && !atDrive ? std::clamp(in.shift, -1, 1) : 0;
         const int intent = c.mode && c.pedals ? pedalIntent(in) : 0;
         // Read the physical triggers before R remaps the accelerator to the brake.
         const bool launchInput = c.launch && in.hand && in.gas >= .85f && in.brake < .1f;

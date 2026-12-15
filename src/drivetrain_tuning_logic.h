@@ -1,0 +1,499 @@
+// Per-vehicle drive settings, automatic gear selection, exhaust and telemetry.
+#pragma once
+#include "drivetrain_logic.h"
+#include <array>
+namespace drive::tuning {
+struct Tune {
+    bool burble = true, fade = true;
+    int style = 3, intensity = 38, damp = 16, minRpm = 5000, minLoad = 50, duration = 2000, gap = 105, jitter = 45,
+        chance = 100;
+    bool guard = false, paddles = false, lamp = false;
+    int holdSec = 5, shiftPct = 0, flashPct = 90;
+    bool pedals = false, globe = false, drift = false, prediction = false, timing = false, quarter = false,
+         brake = false;
+    bool rolling = false, delta = false, graph = false, records = false;
+    int from = 80, to = 160, angle = 15;
+    bool measure() const { return quarter || brake || rolling || delta || records || graph; }
+    bool anyHUD() const { return pedals || globe || drift || prediction || timing || measure(); }
+};
+struct Ratios {
+    float value[17]{};
+    float predict(const Input& x, int next) const {
+        if (x.current < 1 || x.current > 16 || next < 1 || next > x.top || next > 16 || x.customRatio) return 0;
+        float a = value[x.current], b = value[next];
+        if (!(a > 0 && a < 100 && b > 0 && b < 100)) return 0;
+        float p = x.rpm * b / a;
+        return std::isfinite(p) && p > 0 ? p : 0;
+    }
+};
+struct Note {
+    float intensity = 1.f;
+    float db = 0.f;
+    bool alternate = false;
+};
+inline Note timbre(const Tune& t, float progress) {
+    float f = t.fade ? 1.f - .8f * std::clamp(progress, 0.f, 1.f) : 1;
+    const float raw = .01f * t.intensity;
+    return {t.style == 1 || t.style >= 3 ? std::max(std::min(raw, .22f), raw * f) : 1.f,
+            t.style >= 2 ? -float(t.damp) - (1.f - f) * 10.f : 0.f, t.style == 4};
+}
+struct Sound {
+    Ms last = 0, loaded = 0, expires = 0, next = 0, begin = 0, end = 0, ripple = 0;
+    float gas = -1.f, mixRPM = -1.f;
+    unsigned previewNoise = 137;
+    bool shot = false, armed = false, preview = false;
+    int gear = 0;
+    unsigned noise = 137;
+    Note note{};
+    unsigned draw() {
+        noise = noise * 1664525u + 1013904223u;
+        return noise >> 8;
+    }
+    void cancel() {
+        begin = end = next = loaded = expires = ripple = 0;
+        armed = shot = preview = false;
+        mixRPM = gas = -1.f;
+    }
+    void play(const Input& x, const Tune& t, bool test) {
+        preview = test;
+        if (test) previewNoise = 137;
+        ripple = 0;
+        begin = x.time;
+        next = begin + 35;
+        end = begin + t.duration;
+    }
+    void tick(const Tune& t, const Input& x, const Command& y, int g, bool shift, bool regular, bool samplePop,
+              bool sampleRun, bool blocked) {
+        const Ms now = x.time;
+        mixRPM = gas = -1.f;
+        shot = false;
+        const bool interrupted = last && (now <= last || now - last > 180);
+        const bool running = x.rpm >= x.idle * .70f && !y.stall;
+        last = now;
+        if (!running || interrupted || blocked || y.stage || y.launched || y.assisting || g < 0 || x.customRatio) {
+            cancel();
+            gear = g;
+            return;
+        }
+        const bool stopped = x.speed < .35f && x.gas < .05f && (!y.disengage || y.neutral) && x.rpm < x.idle * 1.65f;
+        const bool changed = g != gear;
+        gear = g;
+        bool revving = g > 0 && !y.disengage && !x.clutch && !x.hand && !x.sliding() && !y.nativeDrive;
+        const bool drive = revving && x.speed > 3 && x.forward > x.speed * .65f && x.brake < .15f;
+        const bool liftAllowed = drive && x.rpm >= t.minRpm;
+        if (!liftAllowed || changed || shift) {
+            loaded = expires = 0;
+            armed = false;
+        }
+        if (liftAllowed && !changed && !shift) {
+            if (x.gas >= t.minLoad * .01f) {
+                if (!loaded) loaded = now;
+                if (now - loaded >= 175) armed = true;
+                expires = now + 320;
+            } else {
+                loaded = 0;
+                if (now > expires) armed = false;
+                if (armed && x.gas < .05f) {
+                    armed = false;
+                    if (t.burble && draw() % 100 < unsigned(t.chance)) play(x, t, false);
+                }
+            }
+        }
+        if (!t.burble || !liftAllowed || shift || changed || x.gas > .12f || regular) {
+            if (!preview) end = 0;
+        }
+        if (sampleRun && stopped) play(x, t, true);
+        if (preview && !stopped) end = 0;
+        if (end <= now) {
+            preview = false;
+            end = 0;
+        }
+        if (regular) {
+            end = 0;
+            preview = false;
+            return;
+        }
+        if (samplePop && stopped) {
+            if (t.style == 5) {
+                play(x, t, true);
+                ripple = now;
+                end = next = now + 125;
+            } else {
+                end = 0;
+                preview = false;
+                shot = true;
+                note = timbre(t, 0);
+                return;
+            }
+        }
+        if (end && now >= next) {
+            const float p = float(now - begin) / float(end - begin);
+            note = timbre(t, p);
+            shot = t.style != 5;
+            if (!shot) ripple = now;
+            if (preview) previewNoise = previewNoise * 1664525u + 1013904223u;
+            const int variation = int((preview ? previewNoise >> 8 : draw()) % (2 * t.jitter + 1)) - t.jitter;
+            const float ms = t.gap * (1.f + variation * .01f) * (t.fade ? 1.f + .9f * p : 1.f);
+            // Schedule against the preceding deadline so slow frames don't
+            // continually stretch the sequence. Never issue catch-up bursts.
+            next = std::max(now + 50, next + Ms(std::max(55.f, ms)));
+        }
+        // Alternative F drives only the existing per-car audio snapshot. Never
+        // write engine RPM, wheel torque or accelerator input for a sound.
+        if (t.style == 5 && end && ripple && now >= ripple) {
+            const float age = float(now - ripple) / std::clamp(.8f * t.gap, 55.f, 135.f);
+            if (age < 1.f) {
+                const float envelope = t.fade ? 1.f - .8f * float(now - begin) / float(end - begin) : 1.f;
+                const float peak = .01f * t.intensity * envelope * (1.f - age) * (1.f - age);
+                gas = .82f * peak;
+                mixRPM = std::clamp(x.rpm + (stopped ? 750.f : 240.f) * peak, x.idle, x.redline);
+            }
+        }
+    }
+};
+
+// Hold both gearbox bounds for the whole high-load period. Otherwise a
+// native downshift can undo our upshift as soon as the short shift delay ends.
+struct PowerShift {
+    int selected = 0;
+    Ms settleUntil = 0;
+    float lastSpeed = 0.f;
+    int direction = 0;
+
+    static bool valid(const Ratios& rs, int top) {
+        if (top < 2 || top > 16) return false;
+        for (int i = 1; i <= top; i++) {
+            const float r = rs.value[i];
+            if (!(r > 0.f && r < 100.f) || (i > 1 && r >= rs.value[i - 1])) return false;
+        }
+        return true;
+    }
+    // A very low user setting cannot put the next gear below idle.
+    // Always use the same boundary for both directions of a gear pair.
+    static float boundary(const Ratios& rs, int lower, float idle, float target) {
+        return std::max(target, 1.22f * idle * rs.value[lower] / rs.value[lower + 1]);
+    }
+    int choose(const Input& x, const Ratios& rs, int pct, bool available) {
+        if (!available || pct <= 0 || x.gas < (selected ? .63f : .78f) || x.brake >= .05f || x.current < 1 ||
+            x.current > x.top || selected > x.top || !valid(rs, x.top) ||
+            !(x.rpm > 0.f && x.idle > 0.f && x.redline > x.idle)) {
+            *this = {};
+            return 0;
+        }
+        if (!selected) selected = x.current;
+        const float target = .01f * std::clamp(pct, 1, 100) * x.redline;
+        // A sample still in the previous gear is not RPM feedback for
+        // another shift. Keep the pending request for a short time only.
+        if (x.current != selected) {
+            const auto estimated = rs.predict(x, selected);
+            if (std::abs(x.current - selected) > 1 || estimated <= 0.f ||
+                (x.current > selected && estimated > x.redline * .985f) ||
+                (x.time >= settleUntil && estimated < x.idle * .95f)) {
+                selected = x.current;
+                direction = 0;
+                settleUntil = x.time + 180;
+            }
+            return selected;
+        }
+        if (x.time < settleUntil) return selected;
+        const int gear = selected;
+        if (gear < x.top) {
+            float threshold = boundary(rs, gear, x.idle, target);
+            const bool risingAgain = direction != -1 || x.speed > lastSpeed * 1.04f || x.rpm >= threshold * 1.10f ||
+                                     x.rpm >= .975f * x.redline;
+            if (risingAgain && x.rpm >= threshold && rs.predict(x, gear + 1) >= 1.18f * x.idle) {
+                ++selected;
+                direction = 1;
+                lastSpeed = x.speed;
+                settleUntil = x.time + 210;
+                return selected;
+            }
+        }
+        if (gear > 1) {
+            float previous = boundary(rs, gear - 1, x.idle, target);
+            const float lowerRPM = rs.predict(x, gear - 1);
+            // Shift back only when genuinely bogging. A rev dip after
+            // engagement at the same road speed must not trigger hunting.
+            const float limit = std::max(1.09f * x.idle, .49f * target);
+            const bool slowed = direction != 1 || x.speed < lastSpeed * .90f || x.rpm < x.idle * .90f;
+            if (slowed && x.rpm < limit && lowerRPM > x.rpm && lowerRPM < previous * .84f &&
+                lowerRPM < x.redline * .92f) {
+                --selected;
+                direction = -1;
+                lastSpeed = x.speed;
+                settleUntil = x.time + 260;
+            }
+        }
+        return selected;
+    }
+};
+struct SelectorControl {
+    int holdGear = 0, request = 0, actualMs = -1;
+    Ms last = 0, holdUntil = 0, settle = 0, requestAt = 0, denied = 0;
+    float up = 0, down = 0;
+    PowerShift power;
+    void observe(const Input& x) {
+        if (!last || x.time <= last || x.time - last > 180) *this = {};
+        last = x.time;
+        if (request && x.current == request) {
+            actualMs = int(x.time - requestAt);
+            request = 0;
+        }
+        if (request && x.time - requestAt > 1100) request = 0;
+    }
+    Command tick(Box& b, Options opt, const Tune& t, const Input& x, const Ratios& rs, bool blocked) {
+        observe(x);
+        Input p = x;
+        up = rs.predict(x, x.current + 1);
+        down = rs.predict(x, x.current - 1);
+        const bool straight = !blocked && !x.neutral && !x.hand && !x.customRatio && !x.sliding() && !x.clutch &&
+                              x.current > 0 && x.current <= x.top && x.top > 1 && x.speed > 1.3f &&
+                              x.forward > .6f * x.speed;
+        const bool normal = straight && x.speed > 3.f;
+        const bool automatic = opt.mode && b.selector == Drive && b.mode == opt.mode;
+        const bool inD = normal && automatic && x.speed > 6.f;
+        int tap = 0;
+        if (opt.mode && b.selector == Drive && t.paddles && x.speed > 6.f && !x.neutral) {
+            if (inD) tap = x.shift;
+            p.shift = 0;
+        }
+        if (!opt.mode && t.guard && x.shift < 0 && b.gear > 1 && x.speed > 2.f && !x.customRatio) {
+            if (!down || b.gear != x.current || down > x.redline * .985f) {
+                p.shift = 0;
+                denied = x.time + 700;
+            }
+        }
+        if (!inD || !t.paddles || x.time >= holdUntil || holdGear > x.top ||
+            (x.time >= settle && (x.rpm >= .977f * x.redline || x.rpm < x.idle * 1.1f)))
+            holdGear = 0;
+        if (tap && x.time >= settle) {
+            const int g = x.current + tap;
+            const float pred = rs.predict(x, g);
+            if (pred >= x.idle * .95f && pred < x.redline * .98f) {
+                holdGear = g;
+                holdUntil = x.time + 1000 * t.holdSec;
+                settle = x.time + 180;
+            } else
+                denied = x.time + 700;
+        }
+        const bool drive = straight && automatic && !holdGear && !b.staged && !b.release.active && !b.release.ready &&
+                           x.time >= b.slideUntil && (!p.shift || (p.padShift && p.shift > 0));
+        int selected = power.choose(x, rs, t.shiftPct, drive);
+        if (holdGear) selected = holdGear;
+        if (selected) {
+            // Do not feed GTA's pending target to the base fast-shift path.
+            opt.fast = false;
+            p.target = selected;
+        } else if (x.target > 0 && x.current > 0 && x.target != x.current && x.target != request) {
+            request = x.target;
+            requestAt = x.time;
+            actualMs = -1;
+        }
+        Command y = b.tick(opt, p);
+        if (selected && b.selector == Drive && !y.disengage && !y.nativeDrive && !y.stage && !y.launched &&
+            !y.assisting) {
+            y.lo = y.hi = selected;
+            y.force = selected != x.current ? selected : 0;
+            y.ownRange = true;
+            b.gear = b.previous = selected;
+            b.held = b.drivenGear = 0;
+            b.settleUntil = 0;
+        } else if (selected) {
+            power = {};
+            holdGear = 0;
+        }
+        if (y.force > 0 && y.force != x.current && request != y.force) {
+            request = y.force;
+            requestAt = x.time;
+            actualMs = -1;
+        }
+        return y;
+    }
+};
+
+struct Track {
+    float speed[101]{}; // elapsed seconds at 1% intervals of 100 km/h or 60 mph
+    float eighth = 0, eighthSpeed = 0, quarter = 0, trap = 0, rolling = 0, braking = 0, zeroHigh = 0, split = 0;
+};
+struct Motion {
+    float vx = 0, vy = 0, fx = 0, fy = 0;
+    bool valid = false;
+};
+struct Meter {
+    Track run{}, recent{}, best{};
+    Ms last = 0, idle = 0, driftSince = 0;
+    uint32_t clock = 0;
+    float prior = 0, distance = 0, peak = 0, top = 0, brakeDistance = 0, angle = 0, driftTime = 0, gx = 0, gy = 0,
+          delta = 0;
+    double start = -1, rollingAt = -1;
+    Motion before{};
+    bool braking = false, armed = false, compare = false, metric = true;
+    int from = 0, to = 0;
+    static float faster(float a, float b) { return b > 0 && (!a || b < a) ? b : a; }
+    void stop() {
+        start = rollingAt = -1;
+        idle = driftSince = last = 0;
+        armed = braking = compare = false;
+        angle = gx = gy = 0;
+    }
+    void sample(const Tune& t, const Input& x, const Command& y, int gear, Motion m, uint32_t game, bool km) {
+        const Ms now = x.time;
+        const float v = x.speed;
+        if (metric != km) {
+            *this = {};
+            metric = km;
+        }
+        if (from != t.from || to != t.to) {
+            rollingAt = -1;
+            recent.rolling = best.rolling = 0;
+            from = t.from;
+            to = t.to;
+        }
+        if (!m.valid || !std::isfinite(v) || !std::isfinite(m.vx + m.vy + m.fx + m.fy) || v < 0 || v > 250) {
+            stop();
+            return;
+        }
+        if (last && (now <= last || now - last > 180 || game < clock || game - clock > 220 || game == clock ||
+                     std::abs(v - prior) > std::max(5.f, (now - last) * .075f)))
+            stop();
+        float dt = last ? (now - last) * .001f : 0;
+        const float unit = km ? 1.f / 3.6f : .44704f;
+        const float low = km ? 100 * unit : 60 * unit, high = km ? 200 * unit : 130 * unit;
+        if (dt > 0) {
+            float dx = (m.vx - before.vx) / dt / 9.80665f, dy = (m.vy - before.vy) / dt / 9.80665f;
+            float a = dt / (.12f + dt);
+            gx += a * (std::clamp(dx * m.fx + dy * m.fy, -4.f, 4.f) - gx);
+            gy += a * (std::clamp(dx * m.fy - dy * m.fx, -4.f, 4.f) - gy);
+        }
+        const float fw = m.vx * m.fx + m.vy * m.fy, side = m.vx * m.fy - m.vy * m.fx;
+        angle = v >= 4 && fw > 0 ? std::atan2(side, fw) * 57.29578f : 0;
+        if (std::abs(angle) >= t.angle && gear > 0) {
+            if (!driftSince) driftSince = now;
+            driftTime = (now - driftSince) * .001f;
+        } else
+            driftSince = 0;
+        const bool valid = gear > 0 && (v < .5f || fw > v * .8f) && !y.nativeDrive && !x.customRatio;
+        if (valid) top = std::max(top, v);
+        auto at = [&](float threshold) {
+            return double(last) + double(now - last) * std::clamp((threshold - prior) / (v - prior), 0.f, 1.f);
+        };
+        float step = dt * (prior + v) * .5f;
+        // Pedal reverse may select R at 0.45 m/s before the first
+        // stationary sample. Finish on road motion, not the gear letter.
+        const float priorForward = before.vx * before.fx + before.vy * before.fy;
+        const bool crossed =
+            last && priorForward > 0.f && fw <= 0.f && prior <= 3.f && v <= 2.f && std::abs(side) < .55f;
+        const bool stopped = v < .18f || crossed;
+        const bool changingDirection = gear < 0 && x.brake >= .15f && v < 1.25f && fw > 0.f && std::abs(side) < .55f;
+        if (braking && stopped && !x.hand && !x.customRatio && !y.nativeDrive) {
+            // A sample can straddle the zero crossing. Integrate only
+            // the part before zero, never the first metres in reverse.
+            if (crossed)
+                brakeDistance += .5f * prior * dt * priorForward / (priorForward - fw);
+            else
+                brakeDistance += step;
+            braking = false;
+            recent.braking = brakeDistance;
+            best.braking = faster(best.braking, recent.braking);
+        } else if ((!valid && !changingDirection) || y.nativeDrive || x.customRatio || x.hand || x.brake < .15f ||
+                   v > prior + .5f) {
+            braking = false;
+        } else if (valid && last && prior >= low && v < low) {
+            braking = true;
+            brakeDistance = .5f * (low + v) * float(now - at(low)) * .001f;
+        } else if (braking) {
+            brakeDistance += step;
+        }
+        if (!valid || x.brake >= .15f || x.hand || v < peak - 2.25f) {
+            start = rollingAt = -1;
+            peak = v;
+            compare = false;
+            armed = false;
+        }
+        if (v <= .12f && (start < 0 || now - start > 1500)) {
+            if (!idle) idle = now;
+            if (now - idle >= 180) {
+                armed = true;
+                start = rollingAt = -1;
+                peak = 0;
+            }
+        } else
+            idle = 0;
+        if (valid && last && !x.hand && x.brake < .15f) {
+            if ((armed && v > .015f && (prior <= .015f || v > .12f)) || (y.launched && v < .46f)) {
+                start = double(y.launched ? now : last);
+                armed = false;
+                run = {};
+                peak = 0;
+                distance = 0;
+                compare = false;
+            }
+            if (t.to > t.from && v > prior) {
+                if (prior < t.from * unit && v >= t.from * unit) rollingAt = at(t.from * unit);
+                if (rollingAt >= 0 && prior < t.to * unit && v >= t.to * unit) {
+                    recent.rolling = float(at(t.to * unit) - rollingAt) * .001f;
+                    best.rolling = faster(best.rolling, recent.rolling);
+                    rollingAt = -1;
+                }
+            }
+            if (start >= 0) {
+                if (v > prior) {
+                    const int end = std::min(100, int(100 * v / low));
+                    for (int i = std::max(1, int(prior * 100 / low) + 1); i <= end; i++) {
+                        if (run.speed[i]) continue;
+                        float time = float(at(low * i / 100.f) - start) * .001f;
+                        run.speed[i] = time;
+                        compare = best.speed[i] > 0;
+                        delta = time - best.speed[i];
+                        if (i == 100) {
+                            std::copy_n(run.speed, 101, recent.speed);
+                            if (!best.speed[100] || time < best.speed[100]) std::copy_n(run.speed, 101, best.speed);
+                        }
+                    }
+                    if (!run.zeroHigh && v >= high && prior < high && run.speed[100]) {
+                        run.zeroHigh = float(at(high) - start) * .001f;
+                        recent.zeroHigh = run.zeroHigh;
+                        recent.split = run.zeroHigh - run.speed[100];
+                        best.zeroHigh = faster(best.zeroHigh, recent.zeroHigh);
+                        best.split = faster(best.split, recent.split);
+                    }
+                }
+                auto crossing = [&](float mark, float& elapsed, float& trap) {
+                    if (step <= 0 || distance >= mark || distance + step < mark) return;
+                    float a = std::clamp((mark - distance) / step, 0.f, 1.f);
+                    elapsed = float(last - start) * .001f + a * dt;
+                    trap = prior + (v - prior) * a;
+                };
+                if (now > start) {
+                    crossing(201.168f, run.eighth, run.eighthSpeed);
+                    crossing(402.336f, run.quarter, run.trap);
+                    distance += step;
+                }
+                if (run.eighth && recent.eighth != run.eighth) {
+                    recent.eighth = run.eighth;
+                    recent.eighthSpeed = run.eighthSpeed;
+                    if (!best.eighth || run.eighth < best.eighth) {
+                        best.eighth = run.eighth;
+                        best.eighthSpeed = run.eighthSpeed;
+                    }
+                }
+                if (run.quarter && recent.quarter != run.quarter) {
+                    recent.quarter = run.quarter;
+                    recent.trap = run.trap;
+                    if (!best.quarter || run.quarter < best.quarter) {
+                        best.quarter = run.quarter;
+                        best.trap = run.trap;
+                    }
+                }
+                if ((run.quarter && run.zeroHigh) || now - start > 90000) start = -1;
+            }
+        }
+        if (v > .12f || y.launched) armed = false;
+        peak = std::max(peak, v);
+        before = m;
+        prior = v;
+        clock = game;
+        last = now;
+    }
+};
+} // namespace drive::tuning

@@ -96,6 +96,7 @@ void load() {
 }
 void save() {
     transfer(true);
+    tuning::writeDefaults(config);
     config.saveSoon(path(), "# Kerosene - Drivetrain & Sound\n");
 }
 int buildMenu() {
@@ -110,6 +111,7 @@ int buildMenu() {
     const int id_controls = ui::create("Controller & Keyboard", "drive_controls");
     const int id_trucks = ui::create("Range & Engine Brake", "drive_trucks");
     const int id_equipment = ui::create("Vehicle Equipment", "drive_equipment");
+    const auto pages = tuning::createPages();
     auto& main = ui::get(id_main);
     main.remember = false;
     auto& automatic = ui::get(id_automatic);
@@ -138,16 +140,17 @@ int buildMenu() {
         save);
     main.list("Transmission", &s.mode, {"Manual", "Automatic"},
               "Change mode without leaving the vehicle. Num / also switches modes.", save);
-    main.link("Automatic", id_automatic, "Shift speed, selector display, coasting and reversing.")
+    main.link("Automatic", id_automatic, "Shift speed, automatic shift points, temporary manual control and reversing.")
         .link("Manual & Clutch", id_manual, "Clutch, shifting and launch bite.")
         .link("Launch Control", id_launch, "Stage with the handbrake. Set RPM, drop and exhaust rhythm.")
-        .link("Exhaust & Limiter", id_sounds, "Separate sounds for each shift direction, neutral and limiter.")
-        .link("Tachometer & HUD", id_display, "Gear, RPM, speed, units and passenger mode.")
+        .link("Exhaust & Limiter", id_sounds, "Shift pops, lift-off sound, limiter and exhaust smoke.")
+        .link("Tachometer & HUD", id_display, "Speed, live instruments, performance tests and display settings.")
         .link("Controller & Keyboard", id_controls,
               "Choose buttons and keys for shifting, the clutch, low range and the splitter.")
         .link("Range & Engine Brake", id_trucks, "Truck settings and equipment for your vehicle.");
     sounds.link("Upshift Pops", id_up, "Configure the sound when changing up.")
-        .link("Downshift Pops", id_down, "Configure the sound when changing down.");
+        .link("Downshift Pops", id_down, "Configure the sound when changing down.")
+        .link("Overrun & Burble", pages.burble, "Adjust sound on lift-off and preview it at idle.");
     automatic.toggle("Fast Shifts", &s.fast,
                      "Shift quickly under power. At high throttle in D, upshift one gear at a time. Off keeps normal shift timing.", save);
     automatic.toggle("Show Gear in D", &s.showGear, "Show the actual forward gear instead of the selector letter.", save);
@@ -206,6 +209,8 @@ int buildMenu() {
     display.list("Speed Units", &s.units, {"MPH", "KM/H"}, "Units on the drivetrain display.", save);
     display.list("Display Position", &s.layout, {"Bottom Right", "Bottom Centre", "Top Right"},
                  "Where to draw the drivetrain panel.", save);
+    display.link("Live Instruments", pages.instruments, "Shift light, pedal bars, g forces, slide angle and gear feedback.")
+        .link("Performance Tests", pages.timer, "Drag strip, rolling sprint, stopping distance and session results.");
     display.list("Acceleration Times", &s.times, {"Off", "Live", "Last Times", "Best Times"},
                  "0-100 / 0-200 / 100-200 km/h or 0-60 / 0-130 / 60-130 mph. Start from rest or cross the first mark at speed. Live counts up.", save);
     display.action("Reset Times", "Clear current and best acceleration times for this ride. Leaving the car also clears them.", resetTimes);
@@ -214,8 +219,8 @@ int buildMenu() {
     display.toggle("Passenger Mode", &s.passenger, "Show speed and real shift sounds as a passenger. Never control the driver.",
                    save);
     controls.list("Controller Shifts", &s.preset, {"Off", "R1 / L1", "Up / Down", "Circle / Square"},
-                  "Off keeps the normal game actions. With a preset, tap the first button to shift up or the second to shift "
-                  "down. Hold for 300 ms for the normal action.",
+                  "Tap to shift up or down. Hold 300 ms for the game action. In automatic, up stops at D. Use keyboard "
+                  "shifts for ranges 2 and 1. Phone controls take priority.",
                   save);
     controls.list("Controller Clutch", &s.clutch, {"Off", "L1", "R1"},
                   "Hold this button for the clutch in manual mode. A shift binding takes priority.", save);
@@ -246,8 +251,10 @@ int buildMenu() {
           "Delay between pops in a burst. Set Pops per Shift above one.");
     value(down, "Minimum RPM", &s.down.minimum, 0, 10000, 250, "%d RPM",
           "Use the higher RPM before or after a shift. Zero allows every shift.");
+    tuning::buildMenu(pages,id_automatic,id_manual,config);
     automatic.action("Restore Stock Automatic", "Use normal shift speed, D, manual reverse selection and normal coasting.", [] {
         s.fast = s.showGear = s.pedals = s.coast = false;
+        tuning::resetAutomatic();
         save();
     });
     main.action("Select Neutral", "Disengage the current gear.", [] { requestedNeutral = true; })

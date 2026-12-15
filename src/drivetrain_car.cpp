@@ -78,6 +78,8 @@ bool read(const vmods::Info& obj, Car& a, Input& v) {
         if (!std::isfinite(a.stockFinal) || a.stockFinal <= .0001f || a.stockFinal > 200) return false;
         auto ratios = field<Address>(t, 0x28);
         if (!valid(ratios)) return false;
+        if (tuning::readRatios() && !a.cvt)
+            for (int i = 1; i <= v.top; ++i) a.ratios.value[i] = field<float>(ratios, (a.first + i - 1) * 4);
         float first = field<float>(ratios, a.first * 4), last = field<float>(ratios, (a.count - 1) * 4);
         a.factor = first > last && last > 0 && v.top > 1 ? std::pow(last / first, .5f / (v.top - 1)) : .85f;
         v.rpm = field<float>(a.engine, 0x34) * rpmPerRad;
@@ -173,7 +175,14 @@ bool apply(Car& a, const Command& o, float multiplier) {
             field<float>(t, 0x78) = drive;
             a.changedRatio = multiplier != 1.f;
         }
-        const bool sync = gear != now || o.force != 0 || target < lo || target > hi;
+        // When holding a gear, reject a conflicting target without repeatedly
+        // resetting an already engaged clutch and re-applying its ratio.
+        const bool pendingOnly = o.ownRange && gear==now && !o.force && (target<lo || target>hi);
+        if(pendingOnly){
+            field<int>(t,0xcc) = gear;
+            field<float>(t,0x70) = 0.f;
+        }
+        const bool sync = !pendingOnly && (gear != now || o.force != 0 || target < lo || target > hi);
         if (sync) {
             field<int>(t, 0xc4) = gear;
             field<int>(t, 0xcc) = gear;
@@ -221,7 +230,7 @@ bool emitterReady() {
 void soundTick(uint32_t, bool) {
 }
 const char* turboState() { return soundState(); }
-bool sound(const Car&, bool) {
+bool sound(const Car&, bool, tuning::Note) {
     return false;
 }
 const char* soundState() {

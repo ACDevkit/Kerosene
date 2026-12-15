@@ -262,7 +262,7 @@ void param(unsigned char* p, uint32_t name, float value) {
     memcpy(&bits, &value, 4);
     reinterpret_cast<void (*)(void*, uint32_t, uint32_t)>(base + 0x3e1f30)(p, name, bits);
 }
-bool request(uint32_t id, bool exhaustOnly) {
+bool request(uint32_t id, bool exhaustOnly, tuning::Note note) {
     __try {
         const Addr entity = reinterpret_cast<Addr (*)(uint32_t)>(base + 0x506c3d0)(id);
         if (!entity) return false;
@@ -276,14 +276,15 @@ bool request(uint32_t id, bool exhaustOnly) {
         reinterpret_cast<Addr (*)(void*)>(base + 0x52b3070)(init);
         bool result = false;
         __try {
-            // Leave the engine’s own event level and camera mix untouched.
+            // Trial settings apply to the individual event, never to the mixer.
             if (exhaustOnly) {
                 param(init, 0xb8f9d92f, .25f);
-                param(init, 0xefcd993d, 1.f);
+                param(init, 0xefcd993d, note.intensity);
                 param(init, 0xe326fbea, .01f);
                 param(init, 0x37b8b90d, 1.f);
                 param(init, 0xdb13ffbf, 0.f);
-                param(init, 0xda8f8d9b, 1.f);
+                param(init, 0xda8f8d9b, note.alternate ? 0.f : 1.f);
+                if (note.db < 0.f && note.db >= -40.f) memcpy(init + 0x14c, &note.db, sizeof note.db);
                 param(init, 0x7c46ecec, 0.f);
                 param(init, 0x742323d9, 1.f);
                 param(init, 0xbb304615, .1f);
@@ -372,10 +373,10 @@ void soundTick(uint32_t seated, bool fullTurbo) {
         fault = true;
     }
 }
-bool sound(const Car& a, bool clean) {
+bool sound(const Car& a, bool clean, tuning::Note note) {
     if (!ready || !a.ecs || fault || stopping) return false;
     ++users;
-    const bool ok = ready && request(a.ecs, clean);
+    const bool ok = ready && request(a.ecs, clean, note);
     --users;
     return ok;
 }

@@ -381,7 +381,7 @@ int main() {
     // A carjacking can start during a shift tap. The press belongs to
     // the game from that point, even when held beyond the last event.
     {
-        DriverStruggle prompt;
+        PadPriority prompt;
         Button square;
         bool mask = false;
         auto press = [&](Ms time, bool targeted, bool down) {
@@ -400,6 +400,84 @@ int main() {
         TEST(press(2360, false, false) && mask);
         TEST(prompt.update(2400, true));
         TEST(!prompt.update(10, false));
+    }
+    // Repeat Circle in D, both during an SMS and with no phone task.
+    // A missed phone signal must not clamp the box on a fast road.
+    for (int step : {4, 8, 16, 22, 33, 50, 67}) {
+        for (int duration : {65, 110, 180, 280, 300, 360, 750}) {
+            for (int pattern = 0; pattern < 4; ++pattern) {
+                for (int gear : {1, 2, 4, 6}) {
+                    for (int fast = 0; fast < 2; ++fast) {
+                        Options opt;
+                        opt.mode = 1;
+                        opt.pedals = true;
+                        opt.fast = fast != 0;
+                        Input x;
+                        x.time = 1000;
+                        x.speed = x.forward = gear == 1 ? 0.f : 39.f;
+                        x.current = x.target = gear;
+                        x.rpm = 3800;
+                        x.gas = .45f;
+                        Box automatic;
+                        automatic.start(opt, x);
+                        Button circle;
+                        PadPriority phone;
+                        for (int n = 0; n < 3; ++n) {
+                            for (int dt = 0; dt < duration + 160; dt += step) {
+                                x.time += step;
+                                const bool task = pattern == 1 || (pattern == 2 && dt < 80) ||
+                                                  (pattern == 3 && dt >= step && dt < duration + step);
+                                bool hide = false;
+                                const bool tap = circle.update(dt < duration, x.time, !phone.update(x.time, task), hide);
+                                if (task || phone.active) TEST(!tap && !hide);
+                                if (dt >= 300 && dt < duration) TEST(!hide);
+                                x.padShift = tap;
+                                x.shift = tap ? 1 : 0;
+                                auto y = automatic.tick(opt, x);
+                                TEST(automatic.selector == Drive && y.hi == x.top && !y.disengage);
+                                TEST(!y.force || y.force == gear);
+                            }
+                        }
+                        x.time += 75;
+                        x.shift = 0;
+                        x.padShift = false;
+                        x.gas = 0;
+                        x.brake = 1;
+                        x.current = x.target = 1;
+                        x.forward = x.speed = 0;
+                        const auto rev = automatic.tick(opt, x);
+                        TEST(automatic.selector == Reverse && rev.force == -1);
+                    }
+                }
+            }
+        }
+    }
+    {
+        Input r;
+        r.time = 1000;
+        r.padShift = true;
+        r.shift = 1;
+        Options o;
+        o.start = 0;
+        Box a;
+        a.start(o, r);
+        a.tick(o, r);
+        TEST(a.selector == Drive); // a tap still exits neutral
+        r.time += 100;
+        a.tick(o, r);
+        TEST(a.selector == Drive);
+        r.time += 100;
+        r.padShift = false;
+        TEST(a.tick(o, r).hi == 2 && a.selector == Second);
+        r.time += 100;
+        TEST(a.tick(o, r).hi == 1 && a.selector == First);
+        r.time += 100;
+        r.padShift = true;
+        o.mode = 0;
+        o.start = 1;
+        o.cut = false;
+        a.start(o, r);
+        TEST(a.tick(o, r).force == 2 && a.gear == 2);
     }
     Box box;
     Options cfg;

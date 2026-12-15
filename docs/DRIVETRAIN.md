@@ -23,6 +23,9 @@ tap Circle to shift up or Square to shift down. Hold the button for at least 300
 The gear change occurs on release for a tap. Release times near the boundary depend on the input sampling rate.
 The existing menu and camera input filters take priority. If the pad filter is unavailable, use the keyboard.
 
+While you use the in-game phone, the game handles the driving buttons. Closing a message with Circle
+leaves the selector in D. Pad upshifts stop at D. Use the keyboard to select the 2 or 1 range deliberately.
+
 When someone tries to pull you out of the driver's seat, use the button shown by the game as usual.
 Kerosene releases the driving buttons and cancels any pending shift tap. A 300 ms grace period keeps
 short gaps in the struggle from triggering a shift. Release the button before shifting again.
@@ -40,6 +43,13 @@ You can still use L, K and Y with the pad bindings off.
   before accepting another change so the engine speed can settle. A lift or braking clears this guard.
   If you slide sideways or backwards under power in D, the game temporarily controls the gears
   until the car straightens out. Low range and the splitter keep their own ratios.
+- Turn on **Temporary Manual in D** under **Automatic** to select a gear with a tap above 22 km/h.
+  **Return to D** sets the hold time after the last tap. Approaching either RPM limit ends the hold early.
+  For regular manual driving, **Manual & Clutch** offers **Manual Downshift Guard**. It rejects downshifts
+  if the lower gear would over-rev the engine or the required ratios are unavailable.
+- Set **Full Throttle Upshift** in **Automatic** to a percentage of redline. Try 85% on a straight road.
+  The gearbox waits until the next gear can sustain idle and holds the new gear under power. Zero restores
+  the usual shift points. Temporary manual control and the custom shift point both default to off.
 - With **Hold L2 for Reverse** on, keep L2 held as you slow down in D. Hold R2 to return from R.
   For ordinary direction changes, release the handbrake and the opposite trigger first. At parking speed,
   a short hold also works if the car creeps through the stop. N and P stay selected until you shift.
@@ -67,8 +77,13 @@ You can still use L, K and Y with the pad bindings off.
   whether the turbo sound was active. This option leaves the launch RPM, boost pressure and power unchanged.
 - In **Exhaust & Limiter**, upshifts and downshifts each have their own enable switch, burst size, interval
   and minimum RPM. Use **Preview One Pop** in a supported vehicle. Actual sound, spatial mix and visible effects
-  depend on the vehicle. The game controls playback volume. The trainer checks the requested engine sound
+  depend on the vehicle. The game controls the final mix. The trainer checks the requested engine sound
   against 19 supported families and selects the corresponding exhaust layers for that request only.
+- Open **Overrun & Burble** in **Exhaust & Limiter**. **Burble on Lift** defaults to on once you enable
+  the drivetrain. In a supported car, hold at least half throttle above 5,000 RPM for 175 ms or more in one
+  gear, then lift completely while still above that speed. Use **Play Sequence** at idle to preview the
+  sound. The default **Blended** profile requests 38% intensity and 16 dB damping. The car determines how
+  it sounds. Launch and shift pops take priority over a burble sequence.
 - In **Tachometer & HUD**, choose mph or km/h and one of three positions. The regular speedometer is hidden only
   while the drivetrain panel owns the display. The panel stays visible in Kerosene and hides on the game map
   and pause screen. A long interruption to game frames can briefly hide it as well.
@@ -77,6 +92,12 @@ You can still use L, K and Y with the pad bindings off.
   0–60, 0–130 and 60–130 mph. Start from rest or cross the lower speed for a rolling run. **Reset Times**
   clears results for this ride. Leaving the car also clears them. **Launch Light** adds a red glow or pulse
   when launch RPM is reached. Both display options default to **Off**.
+- Under **Tachometer & HUD**, **Live Instruments** offers a shift light, pedal bars, G forces, slide angle
+  and duration, adjacent-gear RPM estimates and shift feedback. Enable only the readouts you want.
+- **Performance Tests** includes eighth-mile and quarter-mile times and trap speeds, a rolling sprint with
+  adjustable thresholds, a live comparison with your best run and a sprint graph. For **Braking Distance**,
+  brake from above 100 km/h or 60 mph to a stop. Keep holding L2 to check that rolling into reverse preserves
+  the result. Open **Session Results** to compare **Last Stop** with **Best Stop**.
 - In **Range & Engine Brake**, choose the equipment policy, fit equipment locally or return a vehicle to its defaults.
   **Jake Sound** is off by default. It controls the exhaust effect independently of the braking strength.
   The list uses Kerosene model names and categories. Vehicle overrides are stored by model and plate.
@@ -110,5 +131,7 @@ See [third-party notices](../release/THIRD-PARTY.txt) for the audio library and 
 Run `g++ -std=c++17 -O2 tests/drivetrain_test.cpp -o /tmp/drive-test && /tmp/drive-test` for the portable rules.
 The same command works with `tests/launch_release_test.cpp`, `tests/drivetrain_hud_test.cpp` and
 `tests/drivetrain_routes_test.cpp` for launches, timing, visibility, fast shifts and exhaust selection.
-The trainer simulator includes two sessions for menu navigation and persistence. In-game verification is still
+The simulator also runs `drivetrain_tuning_test.cpp`, `drivetrain_stop_test.cpp` and `drivetrain_power_test.cpp`
+for overrun, telemetry, stopping distance, launch priority and automatic shift points. It checks menu
+navigation and persistence across two sessions. In-game verification is still
 needed for pedal feel, vehicle-specific sounds and exhaust effects, actual hardware inputs and hot reloads.

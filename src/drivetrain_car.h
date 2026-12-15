@@ -1,7 +1,18 @@
 #pragma once
 #include "drivetrain.h"
+#include "drivetrain_tuning_logic.h"
+namespace util { struct Ini; }
 namespace drive {
+namespace tuning {
+struct Pages {int burble, instruments, timer, results;};
+Pages createPages();
+void buildMenu(const Pages&,int automaticId,int manualId,util::Ini&);
+void writeDefaults(util::Ini&);
+void resetAutomatic();
+bool readRatios();
+}
 struct Car {
+    tuning::Ratios ratios;
     uintptr_t box = 0, engine = 0, control = 0;
     uint32_t ecs = 0;
     int first = 1, reverse = 0, count = 0;
@@ -18,7 +29,7 @@ void release(Car&);
 void soundTick(uint32_t seated, bool fullTurbo = false);
 const char* turboState();
 void effects(const Car&, float throttle, float smoke, float pitch = -1.f);
-bool sound(const Car&, bool);
+bool sound(const Car&, bool, tuning::Note note = {});
 const char* soundState();
 bool emitterReady();
 void shutdownSound();

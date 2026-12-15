@@ -2,6 +2,7 @@
 #include "drivetrain_car.h"
 #include "drivetrain_hud.h"
 #include "drivetrain_visibility.h"
+#include "drivetrain_tuning.h"
 #include <array>
 #include <cstdio>
 namespace vehicles {
@@ -21,7 +22,7 @@ struct Live {
     Rhythm rhythm;
     Exhaust exhaust;
     Button up, down, extras[3];
-    DriverStruggle struggle;
+    PadPriority struggle, phone;
     Input input;
     Command out;
     bool driver = false, have = false, low = false, split = false, jake = false, canShift = false;
@@ -58,6 +59,7 @@ void parts() {
     if (l.jakeUpgrade) l.parts += " / Jake";
 }
 void clear(const char* why) {
+    tuning::leave();
     if (live.car.box) {
         release(live.car);
         live = {};
@@ -104,7 +106,10 @@ void controls(Live& l, Input& in, bool blocked) {
     const bool grappled = monitor && !jacked && PED::GET_PED_IS_BEING_GRAPPLED(player);
     const bool hasJacker = monitor && !jacked && !grappled && game::exists(PED::GET_PEDS_JACKER(player));
     const bool struggle = l.struggle.update(in.time, jacked || grappled || hasJacker);
-    const bool usePad = !blocked && present && !struggle;
+    // Let phone navigation (including the release after closing the phone)
+    // reach the game. Keep steering and both pedals live throughout.
+    const bool phone = l.phone.update(in.time, monitor && PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(player, FALSE));
+    const bool usePad = !blocked && present && !struggle && !phone;
     const unsigned upBits[] = {0, 0x200, 1, 0x2000}, downBits[] = {0, 0x100, 2, 0x4000};
     const unsigned gameUp[] = {0, 0x800, 0x40, 8}, gameDown[] = {0, 0x400, 0x80, 16};
     const auto p = cfg.preset;
@@ -133,7 +138,10 @@ void controls(Live& l, Input& in, bool blocked) {
     }
     l.canShift = pads::drivingMask(hide);
     if (l.canShift) {
-        if (plus != minus) in.shift = plus ? 1 : -1;
+        if (plus != minus) {
+            in.shift = plus ? 1 : -1;
+            in.padShift = true;
+        }
         if (action) l.request = action;
     }
     in.hand =
@@ -251,6 +259,7 @@ void tick(double seconds) {
         l.model = model;
         l.car = sample;
         l.id = util::fmt("%016llx_%016llx", (unsigned long long)model, (unsigned long long)sample.plate);
+        tuning::mount(l.id, model, driver, sample, in.top);
         l.factory = factory(model);
         parts();
         l.box.start(cfg, in);
@@ -268,12 +277,19 @@ void tick(double seconds) {
     const bool controlling = driver && !sample.cvt;
     if (controlling) controls(l, in, blocked);
     in.customRatio = l.low || l.split;
+    const bool tuned = controlling && tuning::active();
+    auto& session = tuning::s;
+    if (tuned && session.mode!=cfg.mode) {
+        session.quiet();
+        session.mode=cfg.mode;
+    }
+    tuning::Motion motionSample;
     const bool timingHud = cfg.hud && cfg.times;
     const bool parking = cfg.pedals && in.speed > .45f && in.speed <= 1.2f && pedalIntent(in);
     const bool motion = controlling && (l.box.release.ready || l.box.release.active || l.timer.running || l.rhythm.firstShiftUntil ||
         (cfg.mode && (parking || (!in.customRatio && in.gas > .15f && in.brake < .05f))));
     float forward = 0, side = 0;
-    if (motion || timingHud) {
+    if (motion || timingHud || tuned) {
         const Vector3 vel = vh::invoke<Vector3>(0x95BE623A0D24F67Eull, v, FALSE);
         const Vector3 fwd = ENTITY::GET_ENTITY_FORWARD_VECTOR(v);
         const float norm2 = fwd.x*fwd.x + fwd.y*fwd.y;
@@ -282,14 +298,17 @@ void tick(double seconds) {
             const float inv = 1.f / std::sqrt(norm2);
             forward = (vel.x*fwd.x + vel.y*fwd.y) * inv;
             side = (vel.x*fwd.y - vel.y*fwd.x) * inv;
+            motionSample = {vel.x, vel.y, fwd.x*inv, fwd.y*inv, true};
         }
     }
     if (controlling) {
-        if (motion) {
+        if (motion || tuned) {
             in.forward = forward;
             in.side = side;
         }
-        command = l.box.tick(cfg, in);
+        command = tuned ? session.box.tick(l.box,cfg,tuning::tune,in,sample.ratios,
+                                          blocked||l.struggle.active||l.phone.active||!motionSample.valid)
+                       : l.box.tick(cfg,in);
         l.gear = l.box.gear;
         const int level = cfg.jakeLevel;
         l.jake = level && (cfg.jake == 1 || (cfg.jake == 2 && l.jakeUpgrade)) && !command.disengage && l.gear > 0 &&
@@ -321,16 +340,24 @@ void tick(double seconds) {
     l.out = command;
     const bool free = controlling && command.disengage && !command.stall && command.rev >= 0;
     const float smoke = controlling ? l.exhaust.sample(cfg, in, free) : -1.f;
-    if (controlling)
+    const bool previewing = l.previewUntil != 0;
+    const bool scheduled = l.rhythm.shouldPop(cfg, in, l.gear, command, l.jake);
+    if (tuned) tuning::run(in,command,l.gear,previous!=l.gear,scheduled||previewing||l.jake,
+                         l.struggle.active,motionSample,uint32_t(MISC::GET_GAME_TIMER()));
+    const auto& voice=session.voice;
+    const float mix=voice.mixRPM;
+    if (tuned && mix >= 0.f) {
+        const float pitch=std::clamp((mix-in.idle)/(in.redline-in.idle),0.f,1.f);
+        effects(l.car,voice.gas,smoke,pitch);
+    } else if (controlling)
         effects(l.car, free ? in.gas : -1.f, smoke, neutralPitch(in, command));
     else
         effects(Car{}, -1.f, -1.f);
-    const bool previewing = l.previewUntil != 0;
     const bool audio =
         controlling || cfg.up.on || cfg.down.on || cfg.freePops || cfg.limitPops || cfg.launchPops || cfg.jakeSound || previewing;
     const bool turbo = controlling && command.stage && cfg.launchTurbo;
     soundTick(audio && !sample.cvt ? l.car.ecs : 0, turbo);
-    const bool scheduled = l.rhythm.shouldPop(cfg, in, l.gear, command, l.jake);
+    if (tuned && voice.shot && !scheduled && !previewing) tuning::event(l.car);
     if (previewing) {
         if (sample.cvt) {
             l.previewUntil = 0;
@@ -405,7 +432,8 @@ bool draw() {
         panel::idle();
         return true;
     }
-    const float w = .252f / a, h = cfg.times ? .133f : .095f;
+    const float normalH=cfg.times ? .133f : .095f;
+    const float w = .252f / a, h = normalH+tuning::height();
     const float x = cfg.layout == 1 ? .5f - w * .5f : 1 - w - .033f / a, y = cfg.layout == 2 ? .051f : .93f - h;
     const float rpm = l.out.rev >= 0 ? l.out.rev : l.input.rpm;
     const float f = std::clamp(rpm / std::max(l.input.redline, 1.f), 0.f, 1.f);
@@ -439,6 +467,8 @@ bool draw() {
              : light && l.out.stage ? "READY"
              : l.out.stage || light ? "LAUNCH"
              : l.jake      ? "JAKE"
+             : cfg.mode && l.box.selector == Second ? "MAX 2"
+             : cfg.mode && l.box.selector == First  ? "MAX 1"
              : cfg.mode    ? "AUTO"
                            : "MANUAL",
              x + w * .32f, y + .064f, .014f, accent, 0);
@@ -452,6 +482,10 @@ bool draw() {
                                    : 0x555861af);
     }
     if (cfg.times) drawTimes(l, x, y + .093f, w, light);
+    if (tuning::active() && tuning::tune.lamp && !l.out.disengage && l.gear>0 && l.gear<l.input.top &&
+        l.input.rpm>=.01f*tuning::tune.flashPct*l.input.redline)
+        ui::rect(x,y,w,.0045f,0xff4846ff);
+    if (h>normalH) tuning::draw(x,y+normalH,w);
     panel::publish(x, y, w, h);
     return true;
 }
