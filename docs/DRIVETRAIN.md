@@ -42,6 +42,10 @@ The existing menu and camera input filters take priority. If the pad filter is u
 - In **Launch Control**, set the RPM target, drop and interval. Hold the handbrake and full throttle, then release
   the handbrake to launch. With **Hold L2 for Reverse** on, you can also start in R. Release L2 and hold
   the handbrake and R2. The car brakes to a stop and stages in first. The target respects the engine's redline.
+- **Full Turbo Sound** lets you hear the car’s own turbo spool up while you hold a launch. It defaults
+  to on and works independently of **Pops at Launch**. The game still controls the sound curve and
+  smoothing. Releasing the handbrake or lifting off returns control to the game. **Turbo Audio** shows
+  whether the turbo sound was active. This option leaves the launch RPM, boost pressure and power unchanged.
 - In **Exhaust & Limiter**, upshifts and downshifts each have their own enable switch, burst size, interval
   and minimum RPM. Use **Preview One Pop** in a supported vehicle. Actual sound, spatial mix and visible effects
   depend on the vehicle. The game controls playback volume.

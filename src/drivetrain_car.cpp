@@ -218,8 +218,9 @@ void effects(const Car&, float, float, float) {
 bool emitterReady() {
     return false;
 }
-void soundTick(bool) {
+void soundTick(uint32_t, bool) {
 }
+const char* turboState() { return soundState(); }
 bool sound(const Car&, bool) {
     return false;
 }

@@ -31,6 +31,7 @@ void transfer(bool writing) {
     bind("engine_braking_mode", s.brake, 0, 2);
     bind("rev_limiter", s.limiter, 0, 1);
     bind("launch_control", s.launch, 0, 1);
+    bind("launch_turbo_sound", s.launchTurbo, 0, 1);
     bind("launch_rpm", s.launchRpm, 2000, 6000);
     bind("launch_dip", s.dip, 0, 400);
     bind("launch_pops", s.launchPops, 0, 1);
@@ -169,6 +170,10 @@ int buildMenu() {
     value(launch, "Launch RPM", &s.launchRpm, 2000, 6000, 250, "%d RPM",
           "Target speed while staged. The engine limit takes priority.");
     value(launch, "RPM Drop", &s.dip, 0, 400, 25, "%d RPM", "RPM lost on each cut. Zero holds a steady speed.");
+    launch.toggle("Full Turbo Sound", &s.launchTurbo,
+                  "Spool the car's own turbo sound while staged. Requires an active turbo. Keeps engine RPM and power unchanged.", save);
+    launch.info("Turbo Audio", "Reports the last launch on this vehicle. This shows whether the turbo sound was active.",
+                [] { return std::string(turboState()); });
     launch.toggle("Pops at Launch", &s.launchPops, "Use the vehicle exhaust while staged at the target RPM.", save);
     value(launch, "Launch Interval", &s.launchMs, 40, 200, 5, "%d ms",
           "Shorter intervals make the cuts faster. Game frame rate may limit the actual rate.");

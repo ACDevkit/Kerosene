@@ -58,7 +58,7 @@ void clear(const char* why) {
     requestedNeutral = requestedRestart = false;
     live.previewUntil = 0;
     reason = why;
-    soundTick(false);
+    soundTick(0);
     effects(Car{}, -1.f, -1.f);
 }
 void controls(Live& l, Input& in, bool blocked) {
@@ -277,7 +277,8 @@ void tick(double seconds) {
     const bool previewing = l.previewUntil != 0;
     const bool audio =
         controlling || cfg.up.on || cfg.down.on || cfg.freePops || cfg.limitPops || cfg.launchPops || cfg.jakeSound || previewing;
-    soundTick(audio && !sample.cvt);
+    const bool turbo = controlling && command.stage && cfg.launchTurbo;
+    soundTick(audio && !sample.cvt ? l.car.ecs : 0, turbo);
     const bool scheduled = l.rhythm.shouldPop(cfg, in, l.gear, command, l.jake);
     if (previewing) {
         if (sample.cvt) {

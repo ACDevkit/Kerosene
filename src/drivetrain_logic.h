@@ -12,6 +12,7 @@ struct Burst {
 struct Options {
     bool enabled = false, hud = true, passenger = false, fast = false, showGear = false, pedals = false, coast = true;
     bool manualClutch = false, armed = true, stall = true, cut = true, limiter = true, launch = false;
+    bool launchTurbo = true;
     bool launchPops = false, freePops = false, limitPops = false, clean = false, rangeFree = false, jakeSound = true,
          trace = false;
     int mode = 1, start = 1, units = 1, layout = 0, brake = 1, creep = 2, bite = 1, preset = 0, clutch = 0, keys = 0;

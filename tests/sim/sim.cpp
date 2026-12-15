@@ -2184,6 +2184,7 @@ static int drivetrainRun(int phase) {
     auto& cfg = drive::settings;
     if (phase == 2) {
         CHECK(!cfg.enabled && cfg.preset == 1, "saved controller binding persists when the feature is off");
+        CHECK(!cfg.launchTurbo, "launch turbo sound setting survives restart");
         CHECK(cfg.launchMs == 70 && cfg.up.count == 2 && cfg.down.count == 1, "independent intervals and bursts survive restart");
         return g_fail ? 1 : 0;
     }
@@ -2194,7 +2195,10 @@ static int drivetrainRun(int phase) {
     CHECK(open("Controller & Keyboard") && selectRow("Controller Shifts", 20), "controller presets");
     tap(VK_RIGHT); frames(6); CHECK(cfg.preset == 1, "controller binding changed");
     back();
-    CHECK(open("Launch Control") && selectRow("Launch Interval", 20), "launch interval");
+    CHECK(open("Launch Control") && selectRow("Full Turbo Sound", 20) && cfg.launchTurbo, "launch turbo sound defaults on");
+    tap(VK_RETURN); frames(6);
+    CHECK(!cfg.launchTurbo && !cfg.launch && !cfg.launchPops, "turbo sound toggle is independent of launch control and pops");
+    CHECK(selectRow("Launch Interval", 20), "launch interval");
     tap(VK_RIGHT); frames(6); CHECK(cfg.launchMs == 70, "launch interval adjusted");
     back();
     CHECK(open("Exhaust & Limiter") && open("Upshift Pops") && selectRow("Pops per Shift", 20), "upshift burst");

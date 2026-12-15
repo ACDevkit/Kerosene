@@ -15,7 +15,8 @@ struct Car {
 bool inspectCar(const Vehicle&, Car&, Input&, const char*& why);
 bool apply(Car&, const Command&, float multiplier);
 void release(Car&);
-void soundTick(bool needed);
+void soundTick(uint32_t seated, bool fullTurbo = false);
+const char* turboState();
 void effects(const Car&, float throttle, float smoke, float pitch = -1.f);
 bool sound(const Car&, bool);
 const char* soundState();

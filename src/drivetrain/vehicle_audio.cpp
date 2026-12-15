@@ -30,6 +30,12 @@ constexpr uint32_t mixSite = 0x500604c;
 constexpr uint64_t engineSound = 0x001fffff001232b2ull;
 constexpr uint64_t exhaustPair = 0x001fffff0012340dull;
 std::atomic<DWORD> wanted{0};
+std::atomic<uint32_t> turboOwner{0};
+std::atomic<Addr> turboEngine{0};
+std::atomic<bool> turboReady{false};
+std::atomic<bool> turboSeen{false};
+bool attemptedTurbo = false;  // script thread
+bool stagingTurbo = false;
 std::atomic<bool> selected{false}, running{false}, ready{false}, stopping{false}, fault{false};
 std::atomic<uint64_t> heartbeat{0};
 std::atomic<unsigned> users{0};
@@ -43,6 +49,63 @@ std::atomic<bool> hasEffects{false};
 bool fresh() {
     const auto t = heartbeat.load();
     return t && GetTickCount64() - t <= 250;
+}
+// Match the audio engine back to the same physical car used to select the
+// gearbox. The mixer itself resolves this owner before reading car telemetry.
+Addr vehicleEngine(uint32_t id) {
+    if (!id || id != turboOwner.load() || !fresh() || stopping) return 0;
+    __try {
+        const Addr entity = reinterpret_cast<Addr (*)(uint32_t)>(base + 0x506c3d0)(id);
+        if (!entity) return 0;
+        const Addr module = reinterpret_cast<Addr (*)(Addr)>(base + 0x7a0c50)(entity);
+        if (!module) return 0;
+        const Addr engine = *reinterpret_cast<const Addr*>(module + 0x68);
+        if (!engine) return 0;
+        const Addr source = *reinterpret_cast<const Addr*>(engine + 0x10);
+        if (!source) return 0;
+        const Addr owner = *reinterpret_cast<const Addr*>(source + 0x40);
+        if (!owner || owner != entity) return 0;
+        const Addr physical = reinterpret_cast<Addr (*)(Addr)>(base + 0x4da3240)(owner);
+        if (!physical || *reinterpret_cast<const uint32_t*>(physical + 0x9c) != id) return 0;
+        return engine;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+// The game already checked the turbo is fitted and selected its active branch.
+// At this site RAX is the resolved engine audio instance, RSI its turbo module.
+// Change only the two local inputs before the native curve and smoothing.
+// The physical engine, the base engine voice and the sound banks are untouched.
+constexpr uint32_t turboSite = 0xa9f4a5;
+bool turboLayout() {
+    __try {
+        return !memcmp((void*)(base + 0x4da3240), "\xe9\x0b\x00\x00\x00", 5) &&
+               !memcmp((void*)(base + 0x84081f), "\x4c\x8b\x70\x40", 4) &&
+               !memcmp((void*)(base + 0x84087d), "\x4c\x89\xf1\xe8\xbb\x29\x56\x04\x8b\x88\x9c\x00\x00\x00", 14) &&
+               !memcmp((void*)(base + 0xa9f457), "\x48\x8b\x40\x68\x83\x78\x18\x03", 8) &&
+               !memcmp((void*)(base + 0xa9f46f), "\xc5\x7a\x10\x90\x14\x02\x00\x00", 8) &&
+               !memcmp((void*)(base + 0xa9f490), "\x83\xb8\x2c\x02\x00\x00\x01\x0f\x85\x0b\x01\x00\x00", 13) &&
+               !memcmp((void*)(base + turboSite - 8), "\xc5\xfa\x10\x88\x40\x02\x00\x00\x48\x8d\x8e\xa0\x00\x00\x00"
+                       "\xe8\xbf\x0a\x30\x04\xc5\xaa\x59\xc8", 24);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+void spoolTurbo(SafetyHookContext& v) {
+    const Addr engine = turboEngine.load(std::memory_order_acquire);
+    if (!engine || v.rax != engine || !v.rsi || stopping || !fresh()) return;
+    const auto id = turboOwner.load();
+    if (!id || vehicle.load() != id) return;
+    __try {
+        const Addr module = *reinterpret_cast<const Addr*>(engine + 0x10);
+        if (!module || *reinterpret_cast<const Addr*>(module + 0x40) != *reinterpret_cast<const Addr*>(v.rsi + 0x40)) return;
+        if (turboEngine.load() != engine || id != turboOwner.load()) return;
+        v.xmm1.f32[0] = 1.f;
+        v.xmm10.f32[0] = 1.f;
+        turboSeen = true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        turboEngine = 0;
+    }
 }
 // Publish the owner and both audio values together. EBP is the entity ID
 // used by this snapshot to resolve the transmission, controls and engine.
@@ -153,6 +216,9 @@ void lifetime() {
                 f.reset();
         hasEffects = ok;
     }
+    SafetyHookMid turbo;
+    if (turboLayout()) turbo = safetyhook::create_mid(base + turboSite, spoolTurbo);
+    turboReady = bool(turbo);
     SafetyHookMid rpm;
     if (rpmLayout()) rpm = safetyhook::create_mid(base + rpmSite, rpmLayer);
     ready = true;
@@ -162,6 +228,9 @@ void lifetime() {
         if (stopping || instance::otherCopyOwns() || !last || (now > last && now - last > 5000)) break;
     }
     ready = false;
+    turboReady = false;
+    turboEngine = 0;
+    turbo.reset();
     rpm.reset();
     while (users.load() != 0)
         Sleep(1);
@@ -262,13 +331,34 @@ void effects(const Car& a, float throttle, float smoke, float pitch) {
     controller = a.control;
     vehicle = a.ecs;
 }
-void soundTick(bool needed) {
-    if (!needed || fault || stopping) {
+const char* turboState() {
+    if (!settings.launchTurbo) return "Off";
+    if (!turboOwner.load()) return "No vehicle";
+    if (!turboReady) return ready ? "Unavailable" : "Connecting";
+    if (!attemptedTurbo) return "Ready";
+    if (stagingTurbo && !turboEngine.load()) return "Waiting for engine";
+    if (!turboSeen.load()) return stagingTurbo ? "Waiting for turbo" : "No active turbo";
+    return stagingTurbo ? "Spooling" : "Last launch active";
+}
+void soundTick(uint32_t seated, bool fullTurbo) {
+    if (fault || stopping) seated = 0;
+    if (!fullTurbo || seated != turboOwner.load()) turboEngine = 0;
+    if (seated != turboOwner.load() || (fullTurbo && !stagingTurbo)) {
+        turboSeen = false;
+        attemptedTurbo = false;
+    }
+    turboOwner = seated;
+    stagingTurbo = seated && fullTurbo;
+    if (!seated) {
         heartbeat = 0;
         return;
     }
     auto now = GetTickCount64();
     heartbeat = now;
+    if (stagingTurbo) {
+        attemptedTurbo = true;
+        turboEngine = ready && turboReady ? vehicleEngine(seated) : 0;
+    }
     static uint64_t retry = 0;
     if (running || now < retry || getGameVersion() != KEROSENE_GAME_BUILD) return;
     retry = now + 1200;
@@ -294,6 +384,8 @@ bool sound(const Car& a, bool clean) {
 }
 void shutdownSound() {
     stopping = true;
+    turboEngine = 0;
+    turboOwner = 0;
     neutralVoice = 0;
     heartbeat = 0;
 }
