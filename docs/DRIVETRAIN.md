@@ -23,6 +23,10 @@ tap Circle to shift up or Square to shift down. Hold the button for at least 300
 The gear change occurs on release for a tap. Release times near the boundary depend on the input sampling rate.
 The existing menu and camera input filters take priority. If the pad filter is unavailable, use the keyboard.
 
+When someone tries to pull you out of the driver's seat, use the button shown by the game as usual.
+Kerosene releases the driving buttons and cancels any pending shift tap. A 300 ms grace period keeps
+short gaps in the struggle from triggering a shift. Release the button before shifting again.
+
 **Range Button**, **Splitter Button** and **Range Mode Button** default to **Off**. This leaves D-pad Right
 available to detach a trailer. Existing bindings are preserved. If a truck shows a **+** beside the gear,
 the splitter is engaged. Press K to switch it off, then clear any binding on Right in **Controller & Keyboard**.

@@ -378,6 +378,29 @@ int main() {
     TEST(!a.update(false, 1080, true, ma));
     TEST(!a.update(true, 1100, true, ma) && ma);
     TEST(!a.update(false, 1400, true, ma));
+    // A carjacking can start during a shift tap. The press belongs to
+    // the game from that point, even when held beyond the last event.
+    {
+        DriverStruggle prompt;
+        Button square;
+        bool mask = false;
+        auto press = [&](Ms time, bool targeted, bool down) {
+            return square.update(down, time, !prompt.update(time, targeted), mask);
+        };
+        TEST(!press(1000, false, true) && mask);
+        TEST(!press(1020, true, false) && !mask);
+        for (Ms i = 0; i < 12; ++i) {
+            TEST(!press(1050 + 80 * i, true, true) && !mask);
+            TEST(!press(1090 + 80 * i, false, false) && !mask);
+        }
+        TEST(!press(2229, false, true) && !mask);
+        TEST(!press(2230, false, true) && !mask);
+        TEST(!press(2260, false, false) && !mask);
+        TEST(!press(2300, false, true) && mask);
+        TEST(press(2360, false, false) && mask);
+        TEST(prompt.update(2400, true));
+        TEST(!prompt.update(10, false));
+    }
     Box box;
     Options cfg;
     Input x;

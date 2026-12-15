@@ -21,6 +21,7 @@ struct Live {
     Rhythm rhythm;
     Exhaust exhaust;
     Button up, down, extras[3];
+    DriverStruggle struggle;
     Input input;
     Command out;
     bool driver = false, have = false, low = false, split = false, jake = false, canShift = false;
@@ -91,8 +92,19 @@ void controls(Live& l, Input& in, bool blocked) {
         if (ui::keyPressed('K')) l.request = 2;
         if (ui::keyPressed('Y')) l.request = 3;
     }
-    in.armed = cfg.armed && (WEAPON::IS_PED_ARMED(game::me(), 4) != 0 || (buttons & 0x100 && cfg.clutch != 1 && cfg.preset != 1));
-    const bool usePad = !blocked && present;
+    const Ped player = game::me();
+    in.armed = cfg.armed && (WEAPON::IS_PED_ARMED(player, 4) != 0 || (buttons & 0x100 && cfg.clutch != 1 && cfg.preset != 1));
+    // Let the game consume the player's own struggle input. Check before
+    // Button::update so a press started before the prompt cannot shift on
+    // release. Keep polling the buttons even while the mask is suspended.
+    const bool bound = cfg.preset || (!cfg.mode && cfg.clutch) || cfg.modePad ||
+                       (cfg.rangePad && (l.equipment & 1)) || (cfg.splitPad && (l.equipment & 2));
+    const bool monitor = present && bound && player.valid();
+    const bool jacked = monitor && PED::IS_PED_BEING_JACKED(player);
+    const bool grappled = monitor && !jacked && PED::GET_PED_IS_BEING_GRAPPLED(player);
+    const bool hasJacker = monitor && !jacked && !grappled && game::exists(PED::GET_PEDS_JACKER(player));
+    const bool struggle = l.struggle.update(in.time, jacked || grappled || hasJacker);
+    const bool usePad = !blocked && present && !struggle;
     const unsigned upBits[] = {0, 0x200, 1, 0x2000}, downBits[] = {0, 0x100, 2, 0x4000};
     const unsigned gameUp[] = {0, 0x800, 0x40, 8}, gameDown[] = {0, 0x400, 0x80, 16};
     const auto p = cfg.preset;

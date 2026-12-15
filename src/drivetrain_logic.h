@@ -28,6 +28,21 @@ inline const char* letter(int s) {
     constexpr const char* labels[] = {"P", "R", "N", "D", "2", "1"};
     return labels[std::clamp(s, 0, 5)];
 }
+// A carjacking can move between vehicle and grapple tasks while the
+// struggle prompt is still up. Keep taps available across brief gaps.
+struct DriverStruggle {
+    Ms last = 0;
+    bool active = false;
+    bool update(Ms now, bool targeted) {
+        if (targeted) {
+            active = true;
+            last = now;
+        } else if (now < last || now - last >= 300) {
+            active = false;
+        }
+        return active;
+    }
+};
 struct Button {
     bool down = false, passed = false, ignore = false;
     Ms since = 0;
