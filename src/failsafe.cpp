@@ -32,6 +32,7 @@
 //    Original Outfit asks before it's remembered (wardrobe.cpp), and Restore Original Character runs the repair when a
 //    lead with no look to take off has no head or body (peds.cpp).
 #include "kerosene.h"
+#include <atomic>
 
 #include <algorithm>
 #include <ctime>
@@ -479,7 +480,14 @@ void tick(double now) {
     keep(w, s, false);
 }
 
+// Other mods that keep a look on the character (a creator, an outfit keeper) read this count through KeroseneLookChanges
+// (main.cpp): when it has gone up, the change on its way is the player's own pick in Kerosene and should be let stand.
+std::atomic<unsigned> g_lookChanges{0};
+void lookChanging() { ++g_lookChanges; }
+unsigned lookChanges() { return g_lookChanges.load(); }
+
 void beforeChange(const char* what) {
+    lookChanging();
     if (g_restoring) return;
     load();
     const int w = game::lead();
