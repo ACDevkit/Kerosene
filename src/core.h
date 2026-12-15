@@ -115,7 +115,7 @@ namespace wine {
 bool detected();                    // running under Wine or Proton (ntdll's wine_get_version)
 bool gamescope();                   // ... inside Gamescope (Steam Deck's game mode, a gamescope session)
 void startup();                     // once, after "ready": the Linux log line, Gamescope's UseTakeFocus, the Wayland tip
-void frame(double now, bool drew);  // every frame: under Gamescope, the overlay's last picture cleared (#38)
+void frame(double now, bool drew);  // every frame: Wine X11 overlay owner; under Gamescope, last picture cleared (#38)
 void noteToast();                   // a notification was shown (util::notify, util::toast)
 std::string scripts(std::string s); // under Wine: update.bat and install.bat named update.sh and install.sh
 }  // namespace wine
@@ -318,6 +318,7 @@ bool hidden();                    // clean recording mode: draw nothing
 // Re-applied every 2 s, as ViceHook can recreate the window.
 void hideFromCapture(bool on);
 int captureState();               // 1: hidden from capture, 0: off (or no overlay yet), -1: Windows refused (logged)
+HWND overlayWindow(double now);   // ViceHook's overlay window ("ViceHookOverlay", cached)
 
 // Drawing helpers for HUD elements (fade-free, pixel-snapped).
 float PX(float px);

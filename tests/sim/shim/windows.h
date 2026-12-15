@@ -105,6 +105,19 @@ inline long GetWindowLongW(HWND, int){ return 0; }
 // The Spooner (0.12.0, Kyuhl's #106): its window and mouse bits outside the MSVC-only forwarder
 typedef intptr_t LONG_PTR;
 inline LONG_PTR GetWindowLongPtrW(HWND, int){ return 0; }
+inline LONG_PTR SetWindowLongPtrW(HWND, int, LONG_PTR){ return 0; }
+#ifndef GWLP_HWNDPARENT
+#define GWLP_HWNDPARENT (-8)
+#endif
+#ifndef HWND_TOPMOST
+#define HWND_TOPMOST ((HWND)(intptr_t)-1)
+#define SWP_NOSIZE 0x0001
+#define SWP_NOMOVE 0x0002
+#define SWP_NOACTIVATE 0x0010
+#define SWP_FRAMECHANGED 0x0020
+#define SWP_ASYNCWINDOWPOS 0x4000
+#endif
+inline BOOL SetWindowPos(HWND, HWND, int, int, int, int, unsigned){ return 1; }
 #ifndef WS_EX_TRANSPARENT
 #define WS_EX_TRANSPARENT 0x20L
 #define WS_EX_LAYERED 0x80000L

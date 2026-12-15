@@ -1317,7 +1317,7 @@ static void pollPad() {
 
 // ViceHook's overlay window ("ViceHookOverlay", this process), kept once found and checked with IsWindow; while there is
 // none, looked for at most once a second (0.11.1: both callers listed every window on the desktop, one of them every frame).
-static HWND overlayWindow(double now) {
+HWND overlayWindow(double now) {
     static HWND s_found = nullptr;
     static double s_lookedAt = -1e9;
     if (s_found && IsWindow(s_found)) return s_found;
