@@ -51,6 +51,8 @@ void rememberPreset(const Vehicle& v, uint32_t preset) {
 std::vector<Request> g_requests;
 bool g_spawnJob = false;
 
+void noteRowKey(const ui::Menu& menu, uint64_t key);  // Preview on Hover (below): the model on a list row
+
 // ---- options state ----
 bool g_god = false, g_autoRepair = false;
 int g_power = 0;       // index into kPower
