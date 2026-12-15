@@ -77,8 +77,10 @@ mkdir -p "$drive_run/mods/Kerosene"
 cp -r ../../data/. "$drive_run/mods/Kerosene/"
 KEROSENE_SIM_ROOT="$drive_run/" KEROSENE_SIM_DRIVETRAIN=1 ./sim
 KEROSENE_SIM_ROOT="$drive_run/" KEROSENE_SIM_DRIVETRAIN=2 ./sim
-g++ -std=c++17 -O2 -Wall -Wextra -Werror ../drivetrain_test.cpp -o "$drive_run/rules"
-"$drive_run/rules"
+for test in drivetrain_test launch_release_test drivetrain_hud_test drivetrain_routes_test; do
+    g++ -std=c++17 -O2 -Wall -Wextra -Werror "../$test.cpp" -o "$drive_run/$test"
+    "$drive_run/$test"
+done
 )
 # Grip (0.10.3).
 rm -rf run_grip && mkdir -p run_grip/mods/Kerosene && cp -r ../../data/* run_grip/mods/Kerosene/

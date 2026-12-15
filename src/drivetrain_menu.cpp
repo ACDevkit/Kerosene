@@ -27,6 +27,9 @@ void transfer(bool writing) {
     bind("stall_engine", s.stall, 0, 1);
     bind("clutch_creep_mode", s.creep, 0, 3);
     bind("launch_bite", s.bite, 0, 2);
+    bind("launch_release", s.launchRelease, 0, 2);
+    bind("launch_release_pops", s.releasePops, 0, 5);
+    bind("launch_first_shift_pops", s.firstShiftPops, 0, 8);
     bind("start_gear", s.start, 0, 1);
     bind("engine_braking_mode", s.brake, 0, 2);
     bind("rev_limiter", s.limiter, 0, 1);
@@ -45,6 +48,8 @@ void transfer(bool writing) {
     bind("roll_coal_mode", s.smoke, 0, 2);
     bind("smoke_intensity", s.density, 0, 300);
     bind("hud", s.hud, 0, 1);
+    bind("hud_acceleration_times", s.times, 0, 3);
+    bind("hud_launch_light", s.launchLight, 0, 2);
     bind("units", s.units, 0, 1);
     bind("layout", s.layout, 0, 2);
     bind("passenger_mode", s.passenger, 0, 1);
@@ -144,7 +149,7 @@ int buildMenu() {
     sounds.link("Upshift Pops", id_up, "Configure the sound when changing up.")
         .link("Downshift Pops", id_down, "Configure the sound when changing down.");
     automatic.toggle("Fast Shifts", &s.fast,
-                     "Complete the gear change chosen by the car under power. Off keeps the normal shift time.", save);
+                     "Shift quickly under power. At high throttle in D, upshift one gear at a time. Off keeps normal shift timing.", save);
     automatic.toggle("Show Gear in D", &s.showGear, "Show the actual forward gear instead of the selector letter.", save);
     automatic.toggle("Hold L2 for Reverse", &s.pedals,
                      "Brake to a stop and keep holding L2 to reverse. Hold R2 to return to D. Off uses the selector and R2 in R.",
@@ -160,7 +165,7 @@ int buildMenu() {
     manual.list("Clutch Creep", &s.creep, {"Off", "Gentle", "Normal", "Strong"},
                 "Adjust how the car rolls forward when releasing the brake in first gear.", save);
     manual.list("Clutch Bite", &s.bite, {"Off", "Normal", "Aggressive"},
-                "Retain more engine speed as the clutch engages after a launch.", save);
+                "Retain revs when engaging the clutch. Sport and Aggressive launches use their own RPM hold.", save);
     main.list("Start Gear", &s.start, {"Neutral", "First / D"}, "Starting position when entering a stationary car.", save);
     main.list("Engine Braking", &s.brake, {"Off", "Normal", "Strong"},
               "Adjust the way the car slows down when you lift off the throttle.", save);
@@ -170,13 +175,21 @@ int buildMenu() {
     value(launch, "Launch RPM", &s.launchRpm, 2000, 6000, 250, "%d RPM",
           "Target speed while staged. The engine limit takes priority.");
     value(launch, "RPM Drop", &s.dip, 0, 400, 25, "%d RPM", "RPM lost on each cut. Zero holds a steady speed.");
+    launch.list("Launch Release", &s.launchRelease, {"Classic", "Sport", "Aggressive"},
+                "Classic uses Clutch Bite. Sport holds revs briefly. Aggressive holds launch RPM longer and may spin the wheels. Ends on lift or shift.", save);
     launch.toggle("Full Turbo Sound", &s.launchTurbo,
                   "Spool the car's own turbo sound while staged. Requires an active turbo. Keeps engine RPM and power unchanged.", save);
-    launch.info("Turbo Audio", "Reports the last launch on this vehicle. This shows whether the turbo sound was active.",
+    launch.info("Turbo Audio", "Reports the last launch on this vehicle. This is an audio signal, not boost pressure.",
                 [] { return std::string(turboState()); });
     launch.toggle("Pops at Launch", &s.launchPops, "Use the vehicle exhaust while staged at the target RPM.", save);
     value(launch, "Launch Interval", &s.launchMs, 40, 200, 5, "%d ms",
           "Shorter intervals make the cuts faster. Game frame rate may limit the actual rate.");
+    value(launch, "Release Pops", &s.releasePops, 0, 5, 1, "%d",
+          "Extra pops in first gear with Sport or Aggressive and Pops at Launch. Uses Launch Interval. Zero disables them.");
+    value(launch, "1st to 2nd Pops", &s.firstShiftPops, 0, 8, 1, "%d",
+          "Sport or Aggressive launches only. Requires Upshift Pops. Hold full throttle and shift within four seconds. Zero uses the normal count.");
+    launch.info("Last Launch", "Seconds to 50 / 100 km/h from handbrake release. Start at rest and keep full throttle.",
+                [] { return std::string(launchResult()); });
     up.toggle("Upshift Pops", &s.up.on, "Play exhaust pops on actual upshifts.", save);
     down.toggle("Downshift Pops", &s.down.on, "Play exhaust pops on actual downshifts.", save);
     sounds.toggle("Neutral Lift-Off", &s.freePops, "Play a pop when lifting off after revving in neutral.", save);
@@ -193,6 +206,11 @@ int buildMenu() {
     display.list("Speed Units", &s.units, {"MPH", "KM/H"}, "Units on the drivetrain display.", save);
     display.list("Display Position", &s.layout, {"Bottom Right", "Bottom Centre", "Top Right"},
                  "Where to draw the drivetrain panel.", save);
+    display.list("Acceleration Times", &s.times, {"Off", "Live", "Last Times", "Best Times"},
+                 "0-100 / 0-200 / 100-200 km/h or 0-60 / 0-130 / 60-130 mph. Start from rest or cross the first mark at speed. Live counts up.", save);
+    display.action("Reset Times", "Clear current and best acceleration times for this ride. Leaving the car also clears them.", resetTimes);
+    display.list("Launch Light", &s.launchLight, {"Off", "Red Glow", "Red Pulse"},
+                 "Light up the tachometer at launch RPM. The red light fades as you pull away. Only affects the HUD.", save);
     display.toggle("Passenger Mode", &s.passenger, "Show speed and real shift sounds as a passenger. Never control the driver.",
                    save);
     controls.list("Controller Shifts", &s.preset, {"Off", "R1 / L1", "Up / Down", "Circle / Square"},
@@ -204,11 +222,11 @@ int buildMenu() {
     controls.list("Keyboard Shifts", &s.keys, {"Num 9 / 7", "E / Q", "R / F", "Num + / -"},
                   "Shift up and down. Left Shift is the clutch. Num / switches the transmission.", save);
     controls.list("Range Button", &s.rangePad, {"Off", "Left", "Right", "Down"},
-                  "Toggle high or low range on an equipped vehicle.", save);
-    controls.list("Splitter Button", &s.splitPad, {"Off", "Left", "Right", "Down"}, "Switch between the two halves of a gear.",
-                  save);
-    controls.list("Range Mode Button", &s.modePad, {"Off", "Left", "Right", "Down"}, "Cycle through the available gearbox types.",
-                  save);
+                  "Toggle high or low range. Leave the D-pad free for vehicle actions by choosing Off.", save);
+    controls.list("Splitter Button", &s.splitPad, {"Off", "Left", "Right", "Down"},
+                  "Toggle the half gear marked +. Keep Right free to detach trailers. K works with this setting off.", save);
+    controls.list("Range Mode Button", &s.modePad, {"Off", "Left", "Right", "Down"},
+                  "Cycle through gearbox types. Keep Right free to detach trailers.", save);
     controls.toggle("Diagnostics", &s.trace, "Log vehicle and shift transitions in ViceHook.log.", save);
     trucks.list("Range & Splitter", &s.range, {"Off", "Range", "Splitter", "Both", "Per Vehicle"},
                 "Low range shortens the final drive. The splitter adds intermediate ratios.", save);

@@ -23,10 +23,17 @@ tap Circle to shift up or Square to shift down. Hold the button for at least 300
 The gear change occurs on release for a tap. Release times near the boundary depend on the input sampling rate.
 The existing menu and camera input filters take priority. If the pad filter is unavailable, use the keyboard.
 
+**Range Button**, **Splitter Button** and **Range Mode Button** default to **Off**. This leaves D-pad Right
+available to detach a trailer. Existing bindings are preserved. If a truck shows a **+** beside the gear,
+the splitter is engaged. Press K to switch it off, then clear any binding on Right in **Controller & Keyboard**.
+You can still use L, K and Y with the pad bindings off.
+
 ## What to try
 
 - In **Automatic**, compare normal and fast shifts under throttle. Coasting in D holds the gear by default,
   with exceptions near idle and the limiter. Braking or applying throttle releases the hold.
+  At high throttle in D, **Fast Shifts** advances one gear at a time. After an upshift it waits 140 ms
+  before accepting another change so the engine speed can settle. A lift or braking clears this guard.
   If you slide sideways or backwards under power in D, the game temporarily controls the gears
   until the car straightens out. Low range and the splitter keep their own ratios.
 - With **Hold L2 for Reverse** on, keep L2 held as you slow down in D. Hold R2 to return from R.
@@ -42,16 +49,32 @@ The existing menu and camera input filters take priority. If the pad filter is u
 - In **Launch Control**, set the RPM target, drop and interval. Hold the handbrake and full throttle, then release
   the handbrake to launch. With **Hold L2 for Reverse** on, you can also start in R. Release L2 and hold
   the handbrake and R2. The car brakes to a stop and stages in first. The target respects the engine's redline.
+- **Launch Release** defaults to **Classic**, which uses **Clutch Bite**. **Sport** and **Aggressive** briefly
+  hold engine speed after you release the handbrake. Aggressive holds it longer and may cause wheelspin.
+  Lifting off, braking or shifting ends the assist. **Last Launch** shows the time to 50 and 100 km/h from
+  a standing launch. Keep the accelerator down and use the same road when comparing settings.
+- **Sport** and **Aggressive** support two additional settings, both zero by default. **Release Pops** requests
+  up to five extra pops with **Pops at Launch** enabled. **1st to 2nd Pops** overrides the usual burst on the
+  first upshift within four seconds at sustained throttle. Enable **Upshift Pops** and select 1–8, or choose
+  zero to keep the usual count.
 - **Full Turbo Sound** lets you hear the car’s own turbo spool up while you hold a launch. It defaults
   to on and works independently of **Pops at Launch**. The game still controls the sound curve and
   smoothing. Releasing the handbrake or lifting off returns control to the game. **Turbo Audio** shows
   whether the turbo sound was active. This option leaves the launch RPM, boost pressure and power unchanged.
 - In **Exhaust & Limiter**, upshifts and downshifts each have their own enable switch, burst size, interval
   and minimum RPM. Use **Preview One Pop** in a supported vehicle. Actual sound, spatial mix and visible effects
-  depend on the vehicle. The game controls playback volume.
+  depend on the vehicle. The game controls playback volume. The trainer checks the requested engine sound
+  against 19 supported families and selects the corresponding exhaust layers for that request only.
 - In **Tachometer & HUD**, choose mph or km/h and one of three positions. The regular speedometer is hidden only
-  while this panel is drawn. Passenger mode follows the driver’s gear changes without applying pedals or gear commands.
+  while the drivetrain panel owns the display. The panel stays visible in Kerosene and hides on the game map
+  and pause screen. A long interruption to game frames can briefly hide it as well.
+  Passenger mode follows the driver’s gear changes without applying pedals or gear commands.
+- **Acceleration Times** offers Live, Last Times and Best Times for 0–100, 0–200 and 100–200 km/h or
+  0–60, 0–130 and 60–130 mph. Start from rest or cross the lower speed for a rolling run. **Reset Times**
+  clears results for this ride. Leaving the car also clears them. **Launch Light** adds a red glow or pulse
+  when launch RPM is reached. Both display options default to **Off**.
 - In **Range & Engine Brake**, choose the equipment policy, fit equipment locally or return a vehicle to its defaults.
+  **Jake Sound** is off by default. It controls the exhaust effect independently of the braking strength.
   The list uses Kerosene model names and categories. Vehicle overrides are stored by model and plate.
   Two vehicles without readable plates can share the same entry. No purchase is made in the game.
 
@@ -81,5 +104,7 @@ during this work, including in an earlier local prototype. The trainer requires 
 See [third-party notices](../release/THIRD-PARTY.txt) for the audio library and accompanying licences.
 
 Run `g++ -std=c++17 -O2 tests/drivetrain_test.cpp -o /tmp/drive-test && /tmp/drive-test` for the portable rules.
+The same command works with `tests/launch_release_test.cpp`, `tests/drivetrain_hud_test.cpp` and
+`tests/drivetrain_routes_test.cpp` for launches, timing, visibility, fast shifts and exhaust selection.
 The trainer simulator includes two sessions for menu navigation and persistence. In-game verification is still
 needed for pedal feel, vehicle-specific sounds and exhaust effects, actual hardware inputs and hot reloads.

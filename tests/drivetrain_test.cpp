@@ -518,6 +518,8 @@ int main() {
     TEST(neutral.shouldPop(cfg, x, 0, driveOff, false));
     x.time += 120;
     TEST(!neutral.shouldPop(cfg, x, 0, driveOff, false));
+    TEST(!cfg.jakeSound && !engineBrake.shouldPop(cfg, x, 2, driveOff, true));
+    cfg.jakeSound = true;
     TEST(engineBrake.shouldPop(cfg, x, 2, driveOff, true));
     x.time += 20;
     TEST(!engineBrake.shouldPop(cfg, x, 2, driveOff, true));

@@ -1,6 +1,9 @@
 #include "kerosene.h"
 #include "drivetrain_car.h"
+#include "drivetrain_hud.h"
+#include "drivetrain_visibility.h"
 #include <array>
+#include <cstdio>
 namespace vehicles {
 bool drivetrainSupported(uint64_t);
 }
@@ -11,6 +14,10 @@ Options& cfg = settings;
 struct Live {
     Car car;
     Box box;
+    LaunchTimer timer;
+    Acceleration acceleration;
+    LaunchLight light;
+    HudVisibility visibility;
     Rhythm rhythm;
     Exhaust exhaust;
     Button up, down, extras[3];
@@ -151,6 +158,21 @@ void controls(Live& l, Input& in, bool blocked) {
 const char* status() {
     return !settings.enabled ? "Off" : reason;
 }
+void resetTimes() {
+    live.acceleration = {};
+    util::toast("Acceleration times cleared");
+}
+const char* launchResult() {
+    const auto& t = live.timer;
+    if (!t.start) return "No standing launch";
+    if (!t.to50) return t.running ? "Timing..." : "Interrupted";
+    static char result[64];
+    if (t.to100)
+        std::snprintf(result, sizeof result, "%.2f s / %.2f s", t.to50, t.to100);
+    else
+        std::snprintf(result, sizeof result, "%.2f s / --", t.to50);
+    return result;
+}
 void preview() {
     if (!live.have)
         util::toast("Enable the drivetrain in a supported vehicle first");
@@ -232,21 +254,28 @@ void tick(double seconds) {
     l.gear = in.current;
     l.jake = false;
     const bool controlling = driver && !sample.cvt;
+    if (controlling) controls(l, in, blocked);
+    in.customRatio = l.low || l.split;
+    const bool timingHud = cfg.hud && cfg.times;
+    const bool parking = cfg.pedals && in.speed > .45f && in.speed <= 1.2f && pedalIntent(in);
+    const bool motion = controlling && (l.box.release.ready || l.box.release.active || l.timer.running || l.rhythm.firstShiftUntil ||
+        (cfg.mode && (parking || (!in.customRatio && in.gas > .15f && in.brake < .05f))));
+    float forward = 0, side = 0;
+    if (motion || timingHud) {
+        const Vector3 vel = vh::invoke<Vector3>(0x95BE623A0D24F67Eull, v, FALSE);
+        const Vector3 fwd = ENTITY::GET_ENTITY_FORWARD_VECTOR(v);
+        const float norm2 = fwd.x*fwd.x + fwd.y*fwd.y;
+        const float ground2 = vel.x*vel.x + vel.y*vel.y;
+        if (norm2 > .01f && norm2 < 1.1f && ground2 <= (in.speed + 1.f)*(in.speed + 1.f)) {
+            const float inv = 1.f / std::sqrt(norm2);
+            forward = (vel.x*fwd.x + vel.y*fwd.y) * inv;
+            side = (vel.x*fwd.y - vel.y*fwd.x) * inv;
+        }
+    }
     if (controlling) {
-        controls(l, in, blocked);
-        in.customRatio = l.low || l.split;
-        const bool parking = cfg.pedals && in.speed > .45f && in.speed <= 1.2f && pedalIntent(in);
-        if (cfg.mode && (parking || (!in.customRatio && in.gas > .15f && in.brake < .05f))) {
-            // Same world-space native and entity argument as Vehicle > Brake Power.
-            const Vector3 vel = vh::invoke<Vector3>(0x95BE623A0D24F67Eull, v, FALSE);
-            const Vector3 fwd = ENTITY::GET_ENTITY_FORWARD_VECTOR(v);
-            const float norm2 = fwd.x*fwd.x + fwd.y*fwd.y;
-            const float ground2 = vel.x*vel.x + vel.y*vel.y;
-            if (norm2 > .01f && norm2 < 1.1f && ground2 <= (in.speed + 1.f)*(in.speed + 1.f)) {
-                const float inv = 1.f / std::sqrt(norm2);
-                in.forward = (vel.x*fwd.x + vel.y*fwd.y) * inv;
-                in.side = (vel.x*fwd.y - vel.y*fwd.x) * inv;
-            }
+        if (motion) {
+            in.forward = forward;
+            in.side = side;
         }
         command = l.box.tick(cfg, in);
         l.gear = l.box.gear;
@@ -256,6 +285,7 @@ void tick(double seconds) {
         if (l.jake) command.braking(std::max({command.brake, in.brake, .055f * level}));
         float factor = (l.low ? 2.25f : 1.f) * (l.split ? sample.factor : 1.f);
         if (!apply(l.car, command, factor)) return clear("Vehicle released after validation failed");
+        l.timer.sample(in, command, l.gear);
         reason = command.stall                           ? "Stalled - select neutral"
                  : command.stage                         ? "Launch ready"
                  : !l.canShift && cfg.preset && !blocked ? "Keyboard only - no pad filter"
@@ -265,6 +295,15 @@ void tick(double seconds) {
         reason = driver ? "CVT - telemetry only" : "Passenger";
         if (sample.cvt) l.gear = std::max(1, l.gear);
     }
+    if (timingHud) {
+        Input road = in;
+        road.forward = forward;
+        road.side = side;
+        l.acceleration.sample(road, command, l.gear, uint32_t(MISC::GET_GAME_TIMER()));
+    } else if (l.acceleration.last) {
+        l.acceleration.interrupt();
+    }
+    l.light.sample(cfg.hud ? cfg.launchLight : 0, in, command, l.gear);
     if (cfg.trace && previous != l.gear) util::log("drivetrain: gear %d -> %d, %.0f RPM", previous, l.gear, in.rpm);
     l.input = in;
     l.out = command;
@@ -295,16 +334,71 @@ void tick(double seconds) {
         if (cfg.trace) util::log("drivetrain: exhaust preview=%d accepted=%d", previewing, ok);
     }
 }
+namespace {
+uint32_t mixInk(uint32_t from, uint32_t to, float weight) {
+    uint32_t color = 0;
+    for (int bit = 0; bit <= 24; bit += 8) {
+        const int a = (from >> bit) & 255;
+        const int b = (to >> bit) & 255;
+        color |= uint32_t(a + (b - a) * weight + .5f) << bit;
+    }
+    return color;
+}
+void drawTimes(const Live& l, float x, float y, float w, float light) {
+    constexpr const char* labels[2][3] = {{"0-60", "0-130", "60-130"}, {"0-100", "0-200", "100-200"}};
+    const auto& group = l.acceleration.units[cfg.units];
+    const Ms now = l.input.time;
+    const float cell = w / 3.f;
+    const float low = cfg.units ? 100.f / 3.6f : 60.f * .44704f;
+    const float high = cfg.units ? 200.f / 3.6f : 130.f * .44704f;
+    const uint32_t active = light > 0 ? 0xffe6e1ff : ui::accent();
+    ui::rect(x + w * .05f, y, w * .90f, .0009f, 0xc3d0ea36);
+    for (int i = 0; i < 3; ++i) {
+        const auto& value = group.times[i];
+        const float cx = x + cell * (i + .5f);
+        const bool running = cfg.times == 1 && value.running();
+        const bool fresh = value.finished && now - value.finished < 1700 &&
+                           (cfg.times != 3 || value.last == value.best);
+        const float seconds = value.seconds(now, cfg.times);
+        const uint32_t ink = running ? active : fresh && !light ? 0x7aeeb4ff : seconds > 0 ? 0xffffffff : 0x9ca5b9ff;
+        if (i) ui::rect(x + cell * i, y + .006f, w * .0032f, .026f, 0xc3d0ea42);
+        ui::text(labels[cfg.units][i], cx, y + .0095f, .012f, light ? 0xffe8e4ff : 0xc4cee2ff, 1);
+        ui::text(running || seconds > 0 ? util::fmt("%.2f s", seconds) : "--.--", cx, y + .025f, .0165f, ink, 1);
+        if (running) {
+            const float a = i == 2 ? low : 0.f, b = i == 0 ? low : high;
+            const float progress = std::clamp((l.input.speed - a) / (b - a), 0.f, 1.f);
+            if (progress > .001f) ui::rect(cx - .39f * cell, y + .035f, .78f * cell * progress, .0015f, active);
+        }
+    }
+}
+} // namespace
 bool draw() {
-    const auto& l = live;
-    if (!cfg.enabled || !cfg.hud || !l.have || ui::hidden() || (!l.driver && !cfg.passenger)) return false;
+    auto& l = live;
+    if (!cfg.enabled || !cfg.hud || !l.have || ui::hidden() || (!l.driver && !cfg.passenger)) {
+        panel::idle();
+        return false;
+    }
+    // Keep the live panel visible while browsing Kerosene or editing a setting.
+    // Game pause and map input still take priority over the trainer.
+    const bool map = ui::keyDown(VK_ESCAPE) || ui::keyDown(VK_GAMEPAD_MENU) ||
+                     PAD::IS_CONTROL_PRESSED(0, util::joaat("INPUT_FRONTEND_PAUSE")) ||
+                     PAD::IS_CONTROL_PRESSED(0, util::joaat("INPUT_MAP"));
+    const bool gameplay = CAM::IS_GAMEPLAY_CAM_RENDERING() && !CAM::IS_SCREEN_FADING_OUT() && !CAM::IS_SCREEN_FADING_IN();
+    if (!l.visibility.visible(l.input.time, uint32_t(MISC::GET_GAME_TIMER()), map, gameplay)) {
+        panel::idle();
+        return true; // Still owns the slot. Don't draw the other speedometer here.
+    }
     const float a = ui::winAspect();
-    if (!std::isfinite(a) || a < .25f) return false;
-    const float w = .252f / a, h = .095f;
+    if (!std::isfinite(a) || a < .25f) {
+        panel::idle();
+        return true;
+    }
+    const float w = .252f / a, h = cfg.times ? .133f : .095f;
     const float x = cfg.layout == 1 ? .5f - w * .5f : 1 - w - .033f / a, y = cfg.layout == 2 ? .051f : .93f - h;
     const float rpm = l.out.rev >= 0 ? l.out.rev : l.input.rpm;
     const float f = std::clamp(rpm / std::max(l.input.redline, 1.f), 0.f, 1.f);
-    const uint32_t accent = l.out.stall ? 0xff594aff : l.out.stage ? 0xffbd4bff : ui::accent();
+    const float light = l.light.intensity(cfg.launchLight, l.input.time);
+    const uint32_t accent = light ? 0xfff0eaff : l.out.stall ? 0xff594aff : l.out.stage ? 0xffbd4bff : ui::accent();
     std::string gear;
     if (l.car.cvt)
         gear = "D";
@@ -315,15 +409,23 @@ bool draw() {
     else
         gear = util::fmt("%s%d%s", l.low ? "L" : "", l.gear, l.split ? "+" : "");
     const int speed = int(l.input.speed * (cfg.units ? 3.6f : 2.236936f) + .5f);
-    ui::rect(x, y, w, h, 0x080a11dc);
-    ui::rect(x, y, w, .002f, accent);
+    const uint32_t edge = light ? mixInk(0x932e35da, 0xff6952ff, light) : accent;
+    ui::rect(x, y, w, h, light ? mixInk(0x080a11dc, 0xa20d21f7, light) : 0x080a11dc);
+    ui::rect(x, y, w, .002f, edge);
+    if (light) {
+        const float line = .00135f / a;
+        ui::rect(x, y, line, h, edge);
+        ui::rect(x + w - line, y, line, h, edge);
+        ui::rect(x, y + h - .00135f, w, .00135f, edge);
+    }
     ui::text(gear, x + w * .16f, y + .043f, gear.size() > 1 ? .033f : .049f, accent, 1);
     ui::text(util::fmt("%d", speed), x + w * .68f, y + .035f, .043f, 0xffffffff, 2);
     ui::text(cfg.units ? "km/h" : "mph", x + w * .73f, y + .043f, .015f, 0xccd0dbff, 0);
     ui::text(util::fmt("%d RPM", int(rpm + .5f)), x + w * .94f, y + .064f, .015f, 0xe6e9f1ff, 2);
     ui::text(!l.driver     ? "PASS"
              : l.out.stall ? "STALL"
-             : l.out.stage ? "LAUNCH"
+             : light && l.out.stage ? "READY"
+             : l.out.stage || light ? "LAUNCH"
              : l.jake      ? "JAKE"
              : cfg.mode    ? "AUTO"
                            : "MANUAL",
@@ -331,11 +433,14 @@ bool draw() {
     for (int i = 0; i < 24; i++) {
         const float k = w * .9f / 24;
         ui::rect(x + w * .05f + i * k, y + .079f, k * .88f, .007f,
-                 i + .5f <= 24 * f ? (i < 18   ? accent
+                 i + .5f <= 24 * f ? (light ? mixInk(0xff463dff, 0xffefdbff, light)
+                                      : i < 18   ? accent
                                       : i < 21 ? 0xffba39ff
                                                : 0xf44740ff)
                                    : 0x555861af);
     }
+    if (cfg.times) drawTimes(l, x, y + .093f, w, light);
+    panel::publish(x, y, w, h);
     return true;
 }
 } // namespace drive

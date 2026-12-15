@@ -2185,28 +2185,54 @@ static int drivetrainRun(int phase) {
     if (phase == 2) {
         CHECK(!cfg.enabled && cfg.preset == 1, "saved controller binding persists when the feature is off");
         CHECK(!cfg.launchTurbo, "launch turbo sound setting survives restart");
+        CHECK(cfg.launchRelease == 1 && cfg.releasePops == 1 && cfg.firstShiftPops == 1, "launch settings survive restart");
+        CHECK(cfg.times == 1 && cfg.launchLight == 1, "timer and launch light survive restart");
+        CHECK(cfg.splitPad == 1 && !cfg.rangePad && !cfg.modePad, "explicit splitter binding survives restart");
+        CHECK(cfg.jakeSound && cfg.jake == 2, "Jake Sound opt-in survives restart without changing brake policy");
         CHECK(cfg.launchMs == 70 && cfg.up.count == 2 && cfg.down.count == 1, "independent intervals and bursts survive restart");
         return g_fail ? 1 : 0;
     }
     CHECK(!cfg.enabled && !cfg.preset && cfg.coast, "drivetrain and controller shifts opt in, hold gear defaults on");
+    CHECK(!cfg.launchRelease && !cfg.releasePops && !cfg.firstShiftPops, "classic launch, no extra pops by default");
+    CHECK(!cfg.times && !cfg.launchLight, "timer and launch light default off");
+    CHECK(!cfg.rangePad && !cfg.splitPad && !cfg.modePad, "truck controls leave the D-pad free by default");
+    CHECK(!cfg.jakeSound && cfg.jake == 2, "Jake Sound defaults off, braking stays per vehicle");
     tap(VK_F7); frames(10);
     CHECK(open("Vehicle") && open("Drivetrain & Sound"), "Vehicle > Drivetrain & Sound");
     auto back = [] { tap(VK_BACK); frames(4); };
     CHECK(open("Controller & Keyboard") && selectRow("Controller Shifts", 20), "controller presets");
     tap(VK_RIGHT); frames(6); CHECK(cfg.preset == 1, "controller binding changed");
+    CHECK(selectRow("Splitter Button", 20), "optional splitter button");
+    tap(VK_RIGHT); frames(6); CHECK(cfg.splitPad == 1 && !cfg.rangePad && !cfg.modePad, "bind the splitter independently");
     back();
     CHECK(open("Launch Control") && selectRow("Full Turbo Sound", 20) && cfg.launchTurbo, "launch turbo sound defaults on");
     tap(VK_RETURN); frames(6);
     CHECK(!cfg.launchTurbo && !cfg.launch && !cfg.launchPops, "turbo sound toggle is independent of launch control and pops");
     CHECK(selectRow("Launch Interval", 20), "launch interval");
     tap(VK_RIGHT); frames(6); CHECK(cfg.launchMs == 70, "launch interval adjusted");
+    CHECK(selectRow("Launch Release", 20), "launch release selector");
+    tap(VK_RIGHT); frames(6);
+    CHECK(selectRow("Release Pops", 20), "release burst");
+    tap(VK_RIGHT); frames(6);
+    CHECK(selectRow("1st to 2nd Pops", 20), "launch upshift burst");
+    tap(VK_RIGHT); frames(6);
+    CHECK(cfg.launchRelease == 1 && cfg.releasePops == 1 && cfg.firstShiftPops == 1 && !cfg.launch,
+          "configuring a launch leaves launch control off");
+    back();
+    CHECK(open("Tachometer & HUD") && selectRow("Acceleration Times", 20), "acceleration timer");
+    tap(VK_RIGHT); frames(6);
+    CHECK(selectRow("Launch Light", 20), "launch light");
+    tap(VK_RIGHT); frames(6);
+    CHECK(cfg.times == 1 && cfg.launchLight == 1 && !cfg.enabled, "configuring the HUD leaves drivetrain off");
     back();
     CHECK(open("Exhaust & Limiter") && open("Upshift Pops") && selectRow("Pops per Shift", 20), "upshift burst");
     tap(VK_RIGHT); frames(6); CHECK(cfg.up.count == 2 && cfg.down.count == 1, "downshifts retain their own burst length");
     back();
     CHECK(open("Downshift Pops") && selectRow("Minimum RPM", 20), "downshift RPM threshold");
     back(); back();
-    CHECK(open("Range & Engine Brake") && open("Vehicle Equipment"), "vehicle equipment submenu");
+    CHECK(open("Range & Engine Brake") && selectRow("Jake Sound", 20), "Jake Sound toggle");
+    tap(VK_RETURN); frames(6); CHECK(cfg.jakeSound && cfg.jake == 2, "Jake Sound independent of braking");
+    CHECK(open("Vehicle Equipment"), "vehicle equipment submenu");
     frames(180);
     return g_fail ? 1 : 0;
 }

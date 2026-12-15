@@ -5,6 +5,7 @@
 #include "kerosene.h"
 #include "version.h"
 #include "drivetrain_car.h"
+#include "drivetrain_routes.h"
 #if defined(_WIN32) && defined(_MSC_VER)
 #include <atomic>
 #include <cstring>
@@ -27,9 +28,8 @@ bool rpmLayout() {
     }
 }
 constexpr uint32_t mixSite = 0x500604c;
-constexpr uint64_t engineSound = 0x001fffff001232b2ull;
-constexpr uint64_t exhaustPair = 0x001fffff0012340dull;
 std::atomic<DWORD> wanted{0};
+std::atomic<uint32_t> allowed{0};
 std::atomic<uint32_t> turboOwner{0};
 std::atomic<Addr> turboEngine{0};
 std::atomic<bool> turboReady{false};
@@ -168,10 +168,11 @@ bool fxLayout() {
 // The mixer constructs this layer synchronously. Stock audio, other threads,
 // child events, and every other emitter keep their original selection.
 void chooseExhaust(SafetyHookContext& voice) {
-    if (voice.rcx != engineSound) return;
-    DWORD owner = wanted.load(std::memory_order_relaxed);
-    if (owner && owner == GetCurrentThreadId() && wanted.compare_exchange_strong(owner, 0)) {
-        voice.rcx = exhaustPair;
+    DWORD owner = wanted.load(std::memory_order_acquire);
+    if (!owner || owner != GetCurrentThreadId()) return;
+    const auto* route = exhaust::match(voice.rcx, allowed.load());
+    if (route && wanted.compare_exchange_strong(owner, 0)) {
+        voice.rcx = exhaust::voiceId(route->pair);
         selected.store(true);
     }
 }
@@ -251,18 +252,10 @@ DWORD WINAPI soundWorker(void* module) {
     FreeLibraryAndExitThread(static_cast<HMODULE>(module), 0);
     return 0;
 }
-bool bankOK() {
+uint32_t verifiedRoutes() {
     using Resolve = uint32_t (*)(uint32_t);
     auto hash = reinterpret_cast<Resolve>(base + 0x4e66270);
-    static constexpr uint32_t bank[][2] = {
-        {0x1232b2, 0xe66a44b1}, {0x12340d, 0xa022719d}, {0x12340e, 0x68239bdc}, {0x1233ee, 0x9e09d182}, {0x1233ef, 0x0586f713},
-        {0x1233f0, 0x97200d00}, {0x1233f1, 0x3a72d7cc}, {0x1233f2, 0xc3b7a7b2}, {0x1233f3, 0xde1a5fc5}, {0x1233f4, 0xea93f8b8},
-        {0x1233f5, 0xffac2304}, {0x1233f6, 0xf1ee8789}, {0x1233f7, 0xe41d6bef}, {0x1233f8, 0xd5d6cf62}, {0x12340f, 0x722ab85f},
-        {0x1233e4, 0xce57ae4b}, {0x1233e5, 0x3f62f670}, {0x1233e6, 0xcd759297}, {0x1233e7, 0xa4ddc164}, {0x1233e8, 0xbb2aedfe},
-        {0x1233e9, 0x01ecfb85}, {0x1233ea, 0x962e2405}, {0x1233eb, 0x4d76129a}, {0x1233ec, 0x63b53f18}, {0x1233ed, 0xaad94d5f}};
-    for (auto& row : bank)
-        if (hash(row[0]) != row[1]) return false;
-    return true;
+    return exhaust::verified(hash);
 }
 void param(unsigned char* p, uint32_t name, float value) {
     uint32_t bits;
@@ -276,7 +269,9 @@ bool request(uint32_t id, bool exhaustOnly) {
         const Addr audio = reinterpret_cast<Addr (*)(Addr)>(base + 0x7a0c50)(entity);
         if (!audio) return false;
         const Addr engine = *reinterpret_cast<Addr*>(audio + 0x68);
-        if (!engine || !bankOK()) return false;
+        if (!engine) return false;
+        const uint32_t mask = exhaustOnly ? verifiedRoutes() : 0;
+        if (exhaustOnly && !mask) return false;
         alignas(16) unsigned char init[0x3b0] = {};
         reinterpret_cast<Addr (*)(void*)>(base + 0x52b3070)(init);
         bool result = false;
@@ -295,12 +290,14 @@ bool request(uint32_t id, bool exhaustOnly) {
             }
             const unsigned active = *reinterpret_cast<volatile unsigned*>(engine + 0x1f4);
             selected = false;
+            allowed = mask;
             wanted = exhaustOnly ? GetCurrentThreadId() : 0;
             *reinterpret_cast<unsigned*>(engine + 0x210) = *reinterpret_cast<unsigned*>(base + 0xabbef40) - 64;
             reinterpret_cast<void (*)(Addr, uint32_t, void*)>(base + 0x8407b0)(engine, 0x5f6b9093, init);
             result = (!exhaustOnly || selected.load()) && *reinterpret_cast<volatile unsigned*>(engine + 0x1f4) > active;
         } __finally {
             wanted = 0;
+            allowed = 0;
             reinterpret_cast<void (*)(void*)>(base + 0x4de1380)(init + 0x37a);
         }
         return result;
