@@ -1727,7 +1727,9 @@ void punchTick(double now) {
     const bool mounted = mine.valid() && game::exists(mine);
     const bool onFoot = !mounted && !busy && !PED::IS_PED_RAGDOLL(by) &&
                         !(game::nativeOk(0xA8DDB87144F9D4D4ull) && PED::IS_PED_GETTING_INTO_A_VEHICLE(by));
-    const punch::Runner runner{c, onFoot ? ENTITY::GET_ENTITY_SPEED(by) : 0.f, now, onFoot};
+    const bool running = onFoot && (TASK::IS_PED_RUNNING(by) || TASK::IS_PED_SPRINTING(by));
+    const bool collided = onFoot && game::nativeOk(0x38B06F0020E78AE1ull) && ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING(by);
+    const punch::Runner runner{c, onFoot ? ENTITY::GET_ENTITY_SPEED(by) : 0.f, now, onFoot, running, collided};
     std::vector<punch::Sample> seen;
     seen.reserve(g_punchHistory.size());
     auto look = [&](const Entity& e, bool vehicle) {
@@ -1764,9 +1766,14 @@ void punchTick(double now) {
         }
         seen.push_back({e, hp, v, previous ? previous->fired : -1.0});
         punch::Sample& current = seen.back();
-        if (vehicle && previous && runner.onFoot && g_punchRunner.onFoot && surface <= punch::reach) {
-            const Vector3 from = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(e, g_punchRunner.pos);
-            punch::approach(current, previous, g_punchRunner, runner, punch::gap(from, lo, hi), surface);
+        if (vehicle && runner.onFoot && surface <= punch::reach) current.vehicleSpeed = ENTITY::GET_ENTITY_SPEED(e);
+        if (vehicle && v.touch && previous && runner.onFoot && g_punchRunner.onFoot && surface <= punch::reach) {
+            float oldGap = surface;
+            if (!previous->v.touch) {
+                const Vector3 from = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(e, g_punchRunner.pos);
+                oldGap = punch::gap(from, lo, hi);
+            }
+            punch::approach(current, previous, g_punchRunner, runner, oldGap, surface);
         }
         const bool locked = melee && target == e;
         const bool impact = previous && v.player && (hp < previous->hp || !previous->v.player);
