@@ -5,6 +5,16 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Super Punch reacts on contact and leaves grapples to the game.**
+
+### Fixed
+
+- **Super Punch.** The throw starts on the hit frame, including light hits like slaps. Tackles and strikes
+  during a hold skip the throw and its shockwave. Vehicles respond at the doors, front, rear and corners,
+  including when you run into one on foot.
+
 ## 0.12.1-alpha (2026-12-14)
 
 **Silent aim, Linux install, the menu in Polish, Body Layers and Explosive Landing.**
