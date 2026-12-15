@@ -443,6 +443,7 @@ int buildMenu() {
             player::reset();
             world::reset();
             sandbox::reset();
+            vehicles::previewOff();
             visuals::reset();
             npc::reset();
             vautodrive::reset();
@@ -505,6 +506,7 @@ int buildMenu() {
             player::reset();
             world::reset();
             sandbox::reset();
+            vehicles::previewOff();
             visuals::reset();
             npc::reset();
             vautodrive::reset();

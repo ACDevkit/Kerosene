@@ -1262,8 +1262,13 @@ bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
     }
     show(*out);
     remember(*out);
-    addons::entitySpawned(KEROSENE_ENTITY_VEHICLE, key, *out);
+    if (!g_quietSpawns) addons::entitySpawned(KEROSENE_ENTITY_VEHICLE, key, *out);
     return true;
+}
+// A vehicle Kerosene only shows for a moment and deletes again (the Spawner's Preview on Hover): addons hear nothing of it.
+bool createHelperVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
+    QuietSpawn quiet;
+    return createVehicle(key, pos, heading, out);
 }
 // An object (a prop, Spawn by Hash, 0.12.0; the same create as Kyuhl's Spooner, #106): Kerosene's own slot first, then
 // ViceHook's spawnObject. Kept as Kerosene's

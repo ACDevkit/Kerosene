@@ -210,6 +210,7 @@ void uiMain() {
                 noclip::recoverAfterReload();
                 spooner::recoverAfterReload();
                 sandbox::recoverAfterReload();
+                vehicles::previewRecover();
                 recovered = true;
             }
             PERF("pads::tick", pads::tick());       // the pad reader's log lines; the game's GameInput filter (pads.cpp)
@@ -239,6 +240,7 @@ void uiMain() {
             PERF("weapons::tick", weapons::tick(now));
             PERF("aimassist::tick", aimassist::tick(now));  // Aim Assist (0.12.1, selebate's #29): after the menu read this frame's keys
             PERF("vehicles::tick", vehicles::tick(now));
+            PERF("vehicles::previewFrame", vehicles::previewFrame(now, dt));
             PERF("wardrobe::tick", wardrobe::tick(now));
             PERF("teleport::tick", teleport::tick(now));
             PERF("speedometer::tick", speedometer::tick(now));

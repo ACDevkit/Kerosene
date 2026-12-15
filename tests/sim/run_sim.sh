@@ -65,6 +65,10 @@ KEROSENE_SIM_ROOT="$PWD/run_drive/" KEROSENE_SIM_DRIVE=1 ./sim
 # Delete Current Vehicle keeps trying (0.11.1, #112).
 rm -rf run_delete && mkdir -p run_delete/mods/Kerosene && cp -r ../../data/* run_delete/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_delete/" KEROSENE_SIM_DELETE=1 ./sim
+# The Vehicle Spawner's Preview on Hover (0.12.2, #182).
+rm -rf run_preview && mkdir -p run_preview/mods/Kerosene && cp -r ../../data/* run_preview/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_preview/" KEROSENE_SIM_PREVIEW=1 ./sim
+rm -rf run_preview
 # NEW tags (0.10.3): two sessions.
 rm -rf run_new && mkdir -p run_new/mods/Kerosene && cp -r ../../data/* run_new/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_new/" KEROSENE_SIM_NEW=1 ./sim

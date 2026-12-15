@@ -5,6 +5,21 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Preview on Hover: see a vehicle before you spawn it.**
+
+Added
+- **Vehicle Spawner > Preview on Hover** (EXP, off by default; asked for in [#182](https://github.com/ACDevkit/Kerosene/issues/182)
+  and [#185](https://github.com/ACDevkit/Kerosene/issues/185)). Rest the cursor on a vehicle in the Spawner's lists
+  (a category, Search All Vehicles, Versions) and it appears in front of the camera, right of the menu: see-through,
+  frozen, without collision, locked and turning slowly. It's the game's own model, so every vehicle has one (addons'
+  too) and no image files ship. One at a time: it's replaced when the cursor moves on (after it rests 0.35 s) and deleted
+  when the menu closes, when you spawn (before the real one is made), when the option goes off, on Unload Kerosene,
+  Turn Everything Off and Reset Kerosene, and after a hot reload (`vehicle_preview.ini` keeps its handle, as the
+  Sandbox does). Addons aren't told of it (`game::createHelperVehicle`). Checked in the simulator
+  (`KEROSENE_SIM_PREVIEW=1`).
+
 ## 0.12.1-alpha (2026-12-14)
 
 **Silent aim, Linux install, the menu in Polish, Body Layers and Explosive Landing.**

@@ -1986,6 +1986,63 @@ static int deleteRun() {
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
+// 0.12.2: the Vehicle Spawner's Preview on Hover (#182). Off until switched on; on, the vehicle under the cursor appears
+// after the cursor rests on its row, frozen, without collision and see-through, one at a time; it's replaced when the
+// cursor moves on and deleted when the menu closes, when you spawn, and when the option goes off.
+static int previewRun() {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    for (const char* n : {"banshee", "carbonizzare", "comet7", "cometretro"}) g_vehKeys.insert(mkey(n));
+    printf("== 0.12.2 Vehicle Spawner: Preview on Hover\n");
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    auto previews = [](uint64_t model) {  // vehicles of that model in the world, as a preview is made
+        int n = 0;
+        for (auto& kv : W) if (!kv.second.deleted && kv.second.model == model && kv.second.frozen && !kv.second.collision) ++n;
+        return n; };
+    auto anyPreview = [] {
+        int n = 0;
+        for (auto& kv : W) if (!kv.second.deleted && kv.first != g_playerVeh && kv.second.frozen && !kv.second.collision && kv.second.model != PLAYER_KEY) ++n;
+        return n; };
+    tap(VK_F7); frames(10);
+    CHECK(open("Spawner") && open("Vehicle Spawner"), "Spawner > Vehicle Spawner");
+    CHECK(open("Sports") && selectRow("Banshee", 40), "Sports, cursor on the Banshee");
+    frames(60);
+    CHECK(anyPreview() == 0, "Preview on Hover is off by default: nothing is made");
+    tap(VK_BACK); frames(3);
+    CHECK(selectRow("Preview on Hover", 40), "Preview on Hover row");
+    tap(VK_RETURN); frames(3);
+    CHECK(open("Sports") && selectRow("Banshee", 40), "back to the Banshee");
+    frames(10);
+    const uint64_t banshee = mkey("banshee"), carbon = mkey("carbonizzare");
+    CHECK(previews(banshee) == 0, "not before the cursor has rested on the row");
+    frames(60);
+    CHECK(previews(banshee) == 1 && anyPreview() == 1, "the Banshee appears, frozen and without collision (%d)", previews(banshee));
+    double t = g_simTime;
+    frames(30);
+    CHECK(countCalls("SET_ENTITY_HEADING", t) > 0, "it turns");
+    CHECK(selectRow("Carbonizzare", 5), "cursor down to the Carbonizzare");
+    frames(80);
+    CHECK(previews(banshee) == 0 && previews(carbon) == 1 && anyPreview() == 1, "replaced by the Carbonizzare: still only one");
+    size_t n0 = g_notes.size();
+    tap(VK_RETURN); frames(120);
+    CHECK(notedSince("Spawned", n0), "Enter spawns it");
+    int spawned = 0;
+    for (auto& kv : W) if (!kv.second.deleted && kv.second.model == carbon && !kv.second.frozen) ++spawned;
+    CHECK(previews(carbon) == 0 && spawned == 1, "the preview went before the real one was made (previews %d, spawned %d)", previews(carbon), spawned);
+    frames(60);
+    CHECK(anyPreview() == 1, "the cursor still rests on it: shown again");
+    tap(VK_F7); frames(5);
+    CHECK(anyPreview() == 0, "closing the menu deletes it at once");
+    tap(VK_F7); frames(80);
+    CHECK(anyPreview() == 1, "opening it again on the same row shows it again");
+    tap(VK_BACK); frames(3);
+    CHECK(selectRow("Preview on Hover", 40), "Preview on Hover row again");
+    tap(VK_RETURN); frames(5);
+    CHECK(anyPreview() == 0, "switching it off deletes it");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
 static int driveRun() {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
@@ -3158,6 +3215,7 @@ int main() {
     if (const char* e = getenv("KEROSENE_SIM_EJECTION")) return ejectionRun(atoi(e));
     if (getenv("KEROSENE_SIM_DRIVE")) return driveRun();
     if (getenv("KEROSENE_SIM_DELETE")) return deleteRun();
+    if (getenv("KEROSENE_SIM_PREVIEW")) return previewRun();
     if (getenv("KEROSENE_SIM_SHOP")) return shopRun();
     if (const char* nn = getenv("KEROSENE_SIM_NEW")) return newRun(atoi(nn));
     // fake game content

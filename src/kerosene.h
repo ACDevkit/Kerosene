@@ -109,6 +109,7 @@ bool spawnedByKerosene(const Entity& e);      // made by createPed / createVehic
 bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // worker fiber only (waits)
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out);          // worker fiber only (waits)
 bool createHelperPed(uint64_t key, Vector3 pos, float heading, Ped* out);    // the same, addons not told (a ped Kerosene uses and deletes)
+bool createHelperVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // createVehicle, addons not told (the Spawner's preview)
 bool createObject(uint64_t key, Vector3 pos, Object* out);                    // worker fiber only (waits); 0.12.0, Spawn by Hash
 bool groundZ(Vector3 at, float* z);
 Entity aimedEntity();                          // what the player is free-aiming at
@@ -382,6 +383,9 @@ void spawnWith(uint64_t key, const std::string& label, const std::string& setup,
 uint32_t presetOf(const Vehicle& v);  // the preset Kerosene put on a vehicle (0: none it knows of)
 void spawnKey(uint64_t key, const std::string& label);  // Spawn by Hash (0.12.0): as the Spawner spawns (its rules)
 float baseHeight(const Entity& v);  // its origin's height above its wheels' base (the model's own size; 1 m when unknown)
+void previewFrame(double now, float dt);  // Preview on Hover (EXP): UI fiber, every frame
+void previewOff();                        // off now, its vehicle deleted (Unload / Reset Kerosene)
+void previewRecover();                    // after a hot reload: delete the preview the last copy left
 }  // namespace vehicles
 namespace peds {
 int buildMenu();      // Player > Model Changer (0.11.0; the Peds page before)

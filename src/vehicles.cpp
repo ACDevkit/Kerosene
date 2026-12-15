@@ -773,6 +773,7 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
                 g_versionsKey = key;
                 ui::push(g_versionsMenu);
             }, "Versions");
+        noteRowKey(menu, m.state < 0 ? 0 : key);  // Preview on Hover: a rejected model isn't tried
         if (m.state < 0) menu.na();
     }
 }
@@ -832,6 +833,152 @@ void cycleVersion(int dir) {
     util::log("presets: %s preset 0x%08X (%d of %d)", name.c_str(), list[size_t(idx)], idx + 1, n);
     util::notify(i18n::tr("%s: preset %s").c_str(), name.c_str(), g_versionText.c_str());
 }
+
+// ---- Preview on Hover (EXP) ----
+// The vehicle under the cursor in the Spawner's lists, shown before you spawn it: made in front of the camera (to the
+// right of the menu) once the cursor has rested on its row for a moment, see-through, frozen, without collision and
+// locked, turning slowly, and deleted as soon as the cursor moves on, the menu closes or the vehicle is spawned. Never
+// more than one. No image files: it's the game's own model, so it works for every vehicle in the lists (addons too).
+// Made like any spawn (game::createHelperVehicle, on the worker fiber); moved and turned on the UI fiber.
+constexpr double kPreviewDwell = 0.35;         // s the cursor rests on a row before its preview is made
+constexpr float kPreviewTurn = 0.6f;           // rad/s
+constexpr int kPreviewAlpha = 200;
+const wchar_t* const kPreviewFile = L"vehicle_preview.ini";  // the preview's handle, so a hot reload can delete it
+bool g_preview = false;
+std::map<int, std::vector<uint64_t>> g_rowKeys;  // Spawner list page -> the model on each row (0: none / not previewed)
+struct Preview {
+    Vehicle v;
+    uint64_t key = 0;     // shown (or tried and failed: not tried again until the cursor moves)
+    uint64_t want = 0;    // under the cursor now
+    double since = 0;     // when `want` last changed
+    bool job = false;     // a make / replace job is queued or running
+    float turn = 0.f;     // heading offset, rad
+    float baseHeading = 0.f;
+    Vector3 at;           // where it stands
+    double nextPlace = 0; // the spot is worked out again at most 4 times a second
+} g_pv;
+
+void savePreviewHandle() {
+    util::Ini ini;
+    ini.seti("pid", g_pv.v.valid() ? int(GetCurrentProcessId()) : 0);
+    ini.set("e", g_pv.v.valid() ? util::fmt("%llx:%llx", (unsigned long long)g_pv.v.a, (unsigned long long)g_pv.v.b) : "");
+    ini.saveSoon(util::dataDir() + kPreviewFile, "# Kerosene: the Vehicle Spawner's preview, deleted after a hot reload");
+}
+
+void dropPreview() {
+    if (g_pv.v.valid()) {
+        Vehicle d = g_pv.v;
+        if (!game::deleteEntity(d)) util::log("vehicle preview: couldn't delete it");
+        g_pv.v = Vehicle{};
+        savePreviewHandle();
+    }
+    g_pv.key = 0;
+}
+
+// In front of the camera, a little right of centre (the menu is on the left), far enough for its whole length, standing
+// at the level of your feet (the ground there when it's close to it).
+void previewSpot(uint64_t key, Vector3* at, float* heading) {
+    const Footprint fp = footprint(key);
+    const Vector3 cam = CAM::GET_GAMEPLAY_CAM_COORD();
+    Vector3 f = game::rotToDir(CAM::GET_GAMEPLAY_CAM_ROT(2));
+    float len = std::hypot(f.x, f.y);
+    const Ped me = game::me();
+    if (len < 0.05f) {  // looking straight down or up: the way you face
+        const Vector3 ahead = game::offset(me, 0.f, 1.f, 0.f), here = game::coords(me);
+        f = game::vec(ahead.x - here.x, ahead.y - here.y, 0.f);
+        len = std::max(0.001f, std::hypot(f.x, f.y));
+    }
+    f.x /= len;
+    f.y /= len;
+    const float dist = std::max(5.f, fp.halfLen * 2.f + 3.f);
+    const float rx = f.y, ry = -f.x;  // to the right of the view
+    Vector3 p = game::vec(cam.x + f.x * dist + rx * dist * 0.2f, cam.y + f.y * dist + ry * dist * 0.2f, 0.f);
+    const float feet = game::coords(me).z - 1.f;
+    float ground = feet;
+    if (game::groundZ(p, &ground) && std::fabs(ground - feet) > 6.f) ground = feet;  // a roof or a cliff: your level
+    p.z = ground + fp.bottom;
+    *at = p;
+    *heading = std::atan2(f.x, -f.y);  // facing the camera to start with (radians, GTA VI's unit)
+}
+
+// Worker fiber: replace what's shown with what's under the cursor, until they match.
+void previewJob() {
+    for (;;) {
+        const uint64_t target = g_pv.want;
+        if (g_pv.v.valid() || g_pv.key) dropPreview();
+        if (!target || !g_preview) break;
+        g_pv.key = target;  // even if it fails: not tried again while the cursor stays there
+        if (!game::loadModel(target, 3000)) { util::log("vehicle preview: model 0x%016llX didn't load", (unsigned long long)target); break; }
+        if (g_pv.want != target) { game::releaseModel(target); continue; }  // the cursor moved on while it loaded
+        Vector3 at;
+        float heading = 0.f;
+        previewSpot(target, &at, &heading);
+        Vehicle v;
+        const bool ok = game::createHelperVehicle(target, at, heading, &v);
+        game::releaseModel(target);
+        if (!ok) { util::log("vehicle preview: couldn't make 0x%016llX", (unsigned long long)target); break; }
+        ENTITY::FREEZE_ENTITY_POSITION(v, TRUE);
+        ENTITY::SET_ENTITY_COLLISION(v, FALSE, FALSE, FALSE);
+        ENTITY::SET_ENTITY_INVINCIBLE(v, TRUE);
+        ENTITY::SET_ENTITY_ALPHA(v, kPreviewAlpha, FALSE);
+        VEHICLE::SET_VEHICLE_DOORS_LOCKED(v, 2);
+        g_pv.v = v;
+        g_pv.at = at;
+        g_pv.baseHeading = heading;
+        g_pv.turn = 0.f;
+        g_pv.nextPlace = 0;
+        savePreviewHandle();
+        if (g_pv.want == target && g_preview) break;
+    }
+    g_pv.job = false;
+}
+
+uint64_t previewWanted() {
+    if (!g_preview || !ui::isOpen() || ui::hidden() || g_spawnJob || !g_requests.empty() || ui::textInputActive())
+        return 0;
+    if (freecam::active() || freecam::ghostOn() || spooner::active()) return 0;
+    const int menu = ui::currentMenu();
+    if (menu >= 0 && menu == g_versionsMenu) return g_versionsKey;  // every row there is the same model
+    const auto it = g_rowKeys.find(menu);
+    if (it == g_rowKeys.end()) return 0;
+    const int row = ui::currentRow();
+    return row >= 0 && row < int(it->second.size()) ? it->second[size_t(row)] : 0;
+}
+
+void previewTick(double now, float dt) {
+    const uint64_t want = previewWanted();
+    if (want != g_pv.want) { g_pv.want = want; g_pv.since = now; }
+    if (!g_pv.job) {
+        if (!want && (g_pv.v.valid() || g_pv.key)) {
+            dropPreview();  // menu closed, cursor off the vehicles, a spawn on its way: at once
+        } else if (want && want != g_pv.key && now - g_pv.since >= kPreviewDwell) {
+            g_pv.job = jobs::post("Vehicle preview", previewJob);
+            if (!g_pv.job) g_pv.key = want;  // the job queue is full (you were told): not again until the cursor moves
+        }
+    }
+    if (!g_pv.v.valid()) return;
+    if (!game::exists(g_pv.v)) { g_pv.v = Vehicle{}; savePreviewHandle(); return; }  // the game or Clear Area took it
+    if (now >= g_pv.nextPlace) {
+        g_pv.nextPlace = now + 0.25;
+        float h = 0.f;
+        previewSpot(g_pv.key, &g_pv.at, &h);
+        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(g_pv.v, g_pv.at, FALSE, FALSE, FALSE, -1.0f);
+    }
+    g_pv.turn = std::fmod(g_pv.turn + kPreviewTurn * dt, 6.2831853f);
+    ENTITY::SET_ENTITY_HEADING(g_pv.v, g_pv.baseHeading + g_pv.turn);
+}
+
+// A Spawner list page is being rebuilt: its rows' models start again.
+void clearRowKeys(int menu) { g_rowKeys[menu].clear(); }
+void noteRowKey(const ui::Menu& menu, uint64_t key) {
+    for (int id : {g_catMenu, g_searchMenu}) {
+        if (id < 0 || &ui::get(id) != &menu) continue;
+        std::vector<uint64_t>& keys = g_rowKeys[id];
+        keys.resize(menu.items.size(), 0);
+        keys.back() = key;
+        return;
+    }
+}
 }  // namespace
 
 // Spawn by Hash (0.12.0): the Spawner's spawn (its rules: Despawn Previous, Spawn Inside, No Trackers...) by key.
@@ -876,6 +1023,7 @@ int buildSpawner() {
     g_searchMenu = ui::create("Search Vehicles", "vehicle_search");
 
     ui::get(g_catMenu).rebuild = [](ui::Menu& m) {
+        clearRowKeys(g_catMenu);
         auto& cats = models::categories(models::VEHICLES);
         if (g_cat < 0 || g_cat >= int(cats.size())) return;
         m.title = i18n::name("category", cats[size_t(g_cat)].name, cats[size_t(g_cat)].name);
@@ -884,6 +1032,7 @@ int buildSpawner() {
         addModelItems(m, cats[size_t(g_cat)].items, m.filter);
     };
     ui::get(g_searchMenu).rebuild = [](ui::Menu& m) {
+        clearRowKeys(g_searchMenu);
         m.action("Search...", "Type part of a model name, e.g. \"dom\" for every Dominator.", [] { searchPrompt(g_searchMenu); })
             .val([] { return ui::get(g_searchMenu).filter.empty() ? i18n::tr("(type)") : "\"" + ui::get(g_searchMenu).filter + "\""; });
         if (ui::get(g_searchMenu).filter.empty()) return;
@@ -946,6 +1095,11 @@ int buildSpawner() {
                     "appears (and again 1 s and 4 s later). Vehicle > Fuel & Keys > Unlock (No Key) does it for the car you're in.")
             .integer("Spawn Limit", &g_limit, 2, 50, 1, "%d", "With Despawn Previous off: the most spawned vehicles kept. "
                      "Spawning one more deletes the oldest (never the one you're in).")
+            .toggle("Preview on Hover", &g_preview, "Rest the cursor on a vehicle in the lists below (and on Versions) and it "
+                    "appears in front of you, see-through and turning, before you spawn it. It's the game's own model, so "
+                    "every vehicle has one, addons too. It goes as soon as the cursor moves on, the menu closes or you spawn "
+                    "it, and it can't be driven, damaged or bumped into.", [] { if (!g_preview) dropPreview(); })
+            .exp()
             .action("Delete Last Spawned", "Remove the last vehicle you spawned.", [] { deleteVehicleJob(g_last, g_lastName); })
             .val([] { return game::exists(g_last) ? g_lastName : std::string(); })
             .action("Delete All Spawned", "Remove every vehicle this spawner made that's still in the world.", [] { deleteAllSpawned(); })
@@ -1171,6 +1325,33 @@ int buildOptions() {
             util::notify("Unlocked: no key needed");
         });
     return id;
+}
+
+// Preview on Hover (the Spawner's lists): UI fiber, every frame.
+void previewFrame(double now, float dt) { previewTick(now, dt); }
+
+// Preview on Hover off at once (Unload Kerosene, Reset Kerosene): its vehicle deleted.
+void previewOff() {
+    g_preview = false;
+    g_pv.want = 0;
+    dropPreview();
+}
+
+// After a hot reload in the same run of the game: the preview the last copy left is deleted (vehicle_preview.ini). A
+// file from another run of the game holds a handle that means nothing now: it's only cleared.
+void previewRecover() {
+    util::Ini ini;
+    if (!ini.load(util::dataDir() + kPreviewFile)) return;
+    const std::string e = ini.get("e");
+    const size_t colon = e.find(':');
+    if (ini.geti("pid", 0) == int(GetCurrentProcessId()) && colon != std::string::npos) {
+        Entity v;
+        v.a = std::strtoull(e.c_str(), nullptr, 16);
+        v.b = std::strtoull(e.c_str() + colon + 1, nullptr, 16);
+        if (v.valid() && v != game::vehicle() && game::exists(v) && game::deleteEntity(v))
+            util::log("vehicle preview: deleted the one left by the last copy of Kerosene");
+    }
+    savePreviewHandle();  // nothing shown now
 }
 
 void tick(double now) {
