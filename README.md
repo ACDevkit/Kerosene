@@ -114,7 +114,7 @@ start the game from Vodka's own launcher, not the Americas Launcher.
   hash or name; the Item Spawner's 1,627 items (STAKS cards, treasures, magazines, books, valuables, story items)
 - **Teleport:** to the waypoint or 1,414 named places, saved spots, coordinates, and undo; always lands on the ground
 - **World:** time and every weather, falling snow (EXP), Fix Game Weather, No Restricted Areas (EXP), Clear Area, Reveal
-  Map, traffic and ped density, riots, gravity
+  Map, Open Nearest Vault, traffic and ped density, riots, gravity
 - **Director tools:** freecam, Ghost Observer, Clean Recording Mode, slow motion, speedometer, ESP and minimap blips,
   1,424 animations, NPC Inspector
 - **Spooner:** place, drag, rotate, freeze and attach objects, vehicles and peds from a free camera, with a searchable
