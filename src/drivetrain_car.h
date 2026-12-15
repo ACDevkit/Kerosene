@@ -1,0 +1,24 @@
+#pragma once
+#include "drivetrain.h"
+namespace drive {
+struct Car {
+    uintptr_t box = 0, engine = 0, control = 0;
+    uint32_t ecs = 0;
+    int first = 1, reverse = 0, count = 0;
+    bool cvt = false;
+    int stockLo = 0, stockHi = 0;
+    float stockFinal = 1.f;
+    uint64_t plate = 0;
+    float factor = 1.f;
+    bool touched = false, changedRatio = false, factorChanged = false, open = false;
+};
+bool inspectCar(const Vehicle&, Car&, Input&, const char*& why);
+bool apply(Car&, const Command&, float multiplier);
+void release(Car&);
+void soundTick(bool needed);
+void effects(const Car&, float throttle, float smoke);
+bool sound(const Car&, bool);
+const char* soundState();
+bool emitterReady();
+void shutdownSound();
+} // namespace drive

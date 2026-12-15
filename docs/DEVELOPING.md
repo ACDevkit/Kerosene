@@ -2,6 +2,19 @@
 
 How Kerosene is built and where its data comes from. For install and use, see the [README](../README.md).
 
+## Vehicle audio dependency
+
+The Windows build links [SafetyHook 0.7.0](https://github.com/cursey/safetyhook/releases/tag/v0.7.0)
+and its bundled Zydis and Zycore into the ASI. Only the audio translation unit and SafetyHook use the latest
+MSVC language mode. The rest of the trainer still builds as C++17.
+
+For an offline build, put [the pinned source zip](https://github.com/cursey/safetyhook/releases/download/v0.7.0/safetyhook-amalgamated-zydis.zip)
+in `build\safetyhook-amalgamated-zydis.zip` before running `build.bat`. Otherwise the build
+downloads it once. `tools\get_safetyhook.cmd` verifies the archive SHA-256 on every build before extraction.
+A mismatched file stops the build. The simulator uses stand-ins for vehicle data and audio.
+
+See [Drivetrain & Sound](DRIVETRAIN.md) for vehicle support, settings and a test procedure.
+
 ## Data files (`mods\Kerosene\`)
 
 | File | |

@@ -183,7 +183,15 @@ Liveries and part upgrades, playing a single animation clip and skipping a missi
 you play as another model the story can't find Jason or Lucia (use Wear Their Look instead). Cash is for build 1.0.2.1
 only. The full list, with reasons: [docs/KNOWN-LIMITS.md](docs/KNOWN-LIMITS.md).
 
+## Drivetrain & Sound
+
+Open **Vehicle > Drivetrain & Sound** to enable the gearbox, launch control, exhaust settings and tachometer.
+The feature and controller shifts both start off. See the [driving guide](docs/DRIVETRAIN.md) for controls
+and vehicle support.
+
 ## Building from source
+
+The first Windows build fetches a pinned SafetyHook source archive. See [offline builds](docs/DEVELOPING.md#vehicle-audio-dependency).
 
 Install Visual Studio 2022+ (or the Build Tools) with **Desktop development with C++** and double-click `build.bat`: it
 writes `build\Kerosene.asi`. `release.bat` also makes the two zips and their SHA-256 list in `dist\`. `build.bat lab`
@@ -192,6 +200,12 @@ its version info (Properties > Details), made from `src/version.h`. Details, the
 [docs/DEVELOPING.md](docs/DEVELOPING.md).
 
 ## Credits
+
+- [VIper Manual Transmission](https://github.com/viper-mods/mod-manual-transmission) by viper-community
+  (GPL-3.0-or-later) inspired the gearbox, clutch, truck equipment and gear display. Its research helped identify
+  the vehicle components and audio events. The original mod credits bobinson for the request, tuning and playtesting.
+  [Drivetrain & Sound](docs/DRIVETRAIN.md) describes the Kerosene implementation.
+- [SafetyHook](https://github.com/cursey/safetyhook) by cursey, with Zydis and Zycore, provides the vehicle sound and effects callbacks.
 
 - [ViceHook](https://github.com/0x000NULL/vicehook) (MIT): the script hook Kerosene runs on (the zip's build is the
   [`larp-support`](https://github.com/ACDevkit/vicehook/tree/larp-support) branch). ScriptHook VI's GTA VI NativeDB

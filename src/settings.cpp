@@ -2,6 +2,7 @@
 //
 // Translations (0.10.0): Settings > Language, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
+#include "drivetrain.h"
 
 extern bool g_unloaded;  // main.cpp
 
@@ -445,6 +446,7 @@ int buildMenu() {
             sandbox::reset();
             visuals::reset();
             npc::reset();
+            drive::off();
             vautodrive::reset();
             bodyshape::off();
             addons::shutdown();
@@ -506,6 +508,7 @@ int buildMenu() {
             sandbox::reset();
             visuals::reset();
             npc::reset();
+            drive::off();
             vautodrive::reset();
             util::notify("All Kerosene effects off");
             addons::event(KEROSENE_EVENT_EFFECTS_OFF);

@@ -1894,6 +1894,7 @@ void activate(Item& it) {
         }
         break;
     case Type::Toggle: adjust(it, +1); break;
+    case Type::Int:
     case Type::List:
         if (it.enter && gateExperimental(it)) {
             auto action = it.enter;  // a copy, as for actions
@@ -2011,6 +2012,7 @@ bool runRow(int menu, int index) {
         break;
     }
     case Type::Int: {
+        if (it.enter) { activate(it); break; }
         if (!gateExperimental(it)) break;
         const int step = std::max(1, it.istep);
         adjust(it, *it.i + step > it.imax ? -((it.imax - it.imin) / step + 1) : +1);

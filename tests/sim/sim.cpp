@@ -1,5 +1,6 @@
 #include <sstream>
 #include "version.h"
+#include "drivetrain.h"
 // Kerosene simulator: runs the real plugin source against a fake GTA VI + ViceHook on Linux.
 // Fibers are ucontext coroutines scheduled once per frame like ViceHook's tick; keys arrive through
 // the registered keyboard handler; every native call is checked against the NativeDB cell count.
@@ -1762,6 +1763,38 @@ static int newRun(int phase) {
     return g_fail ? 1 : 0;
 }
 
+// Drivetrain menu and settings, without the game-specific gearbox or audio.
+static int drivetrainRun(int phase) {
+    Ent pl; pl.model = PLAYER_KEY; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    auto& cfg = drive::settings;
+    if (phase == 2) {
+        CHECK(!cfg.enabled && cfg.preset == 1, "saved controller binding persists when the feature is off");
+        CHECK(cfg.launchMs == 70 && cfg.up.count == 2 && cfg.down.count == 1, "independent intervals and bursts survive restart");
+        return g_fail ? 1 : 0;
+    }
+    CHECK(!cfg.enabled && !cfg.preset && cfg.coast, "drivetrain and controller shifts opt in, hold gear defaults on");
+    tap(VK_F7); frames(10);
+    CHECK(open("Vehicle") && open("Drivetrain & Sound"), "Vehicle > Drivetrain & Sound");
+    auto back = [] { tap(VK_BACK); frames(4); };
+    CHECK(open("Controller & Keyboard") && selectRow("Controller Shifts", 20), "controller presets");
+    tap(VK_RIGHT); frames(6); CHECK(cfg.preset == 1, "controller binding changed");
+    back();
+    CHECK(open("Launch Control") && selectRow("Launch Interval", 20), "launch interval");
+    tap(VK_RIGHT); frames(6); CHECK(cfg.launchMs == 70, "launch interval adjusted");
+    back();
+    CHECK(open("Exhaust & Limiter") && open("Upshift Pops") && selectRow("Pops per Shift", 20), "upshift burst");
+    tap(VK_RIGHT); frames(6); CHECK(cfg.up.count == 2 && cfg.down.count == 1, "downshifts retain their own burst length");
+    back();
+    CHECK(open("Downshift Pops") && selectRow("Minimum RPM", 20), "downshift RPM threshold");
+    back(); back();
+    CHECK(open("Range & Engine Brake") && open("Vehicle Equipment"), "vehicle equipment submenu");
+    frames(180);
+    return g_fail ? 1 : 0;
+}
+
 // ------------------------------------------------------------------ Grip (0.11.0, from #71)
 static int gripRun() {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
@@ -2527,6 +2560,7 @@ int main() {
     if (const char* kb = getenv("KEROSENE_SIM_KEYBINDS")) return keybindsRun(atoi(kb));
     if (getenv("KEROSENE_SIM_VJUMP")) return vjumpRun();
     if (const char* u = getenv("KEROSENE_SIM_UPDATE")) return updateRun(u);
+    if (const char* phase = getenv("KEROSENE_SIM_DRIVETRAIN")) return drivetrainRun(atoi(phase));
     if (getenv("KEROSENE_SIM_GRIP")) return gripRun();
     if (const char* l = getenv("KEROSENE_SIM_LAYER")) return larpRun(l);
     if (getenv("KEROSENE_SIM_TP")) return tpRun();

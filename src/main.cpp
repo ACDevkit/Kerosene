@@ -2,6 +2,7 @@
 // waits; the worker fiber (jobs.cpp) runs anything that has to wait for the game. Only one copy of Kerosene runs a
 // game (instance.cpp): any other copy's UI fiber waits in instance::waitForTurn and does nothing.
 #include "kerosene.h"
+#include "drivetrain.h"
 
 #include <chrono>
 
@@ -173,6 +174,7 @@ void uiMain() {
     keybinds::load();
     remember::load();
     speedometer::load();
+    drive::load();
     visuals::load();
     models::load();
     bookmarks::load();
@@ -239,6 +241,7 @@ void uiMain() {
             PERF("vehicles::tick", vehicles::tick(now));
             PERF("wardrobe::tick", wardrobe::tick(now));
             PERF("teleport::tick", teleport::tick(now));
+            PERF("drive::tick", drive::tick(now));
             PERF("speedometer::tick", speedometer::tick(now));
             PERF("visuals::tick", visuals::tick(now));
             PERF("peds::tick", peds::tick(now));
@@ -263,7 +266,7 @@ void uiMain() {
             PERF("noclip::drawHud", noclip::drawHud());
             PERF("spooner::drawHud", spooner::drawHud());
             PERF("visuals::draw", visuals::draw());
-            PERF("speedometer::draw", speedometer::draw());
+            if (!drive::draw()) { PERF("speedometer::draw", speedometer::draw()); }
             perf::frameEnd(now);
         }
         WAIT(0);
@@ -286,6 +289,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         keyboardHandlerRegister(ui::onKeyboard);
         break;
     case DLL_PROCESS_DETACH:
+        if (!reserved) drive::detach();
         pads::shutdown();         // the game gets every pad button back; the HID reader ends (no natives)
         bodyshape::shutdown(reserved != nullptr);  // our pose callbacks off, once no game thread is inside them (no natives)
         spooner::shutdown();      // the game window's messages stop coming to this DLL (no natives)

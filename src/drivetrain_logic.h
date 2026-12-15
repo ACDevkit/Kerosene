@@ -1,0 +1,304 @@
+// Standalone driving rules. Deliberately independent of the UI, loader and game objects.
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+namespace drive {
+using Ms = uint64_t;
+struct Burst {
+    bool on = false;
+    int count = 1, interval = 100, minimum = 0;
+};
+struct Options {
+    bool enabled = false, hud = true, passenger = false, fast = false, showGear = false, pedals = false, coast = true;
+    bool manualClutch = false, armed = true, stall = true, cut = true, limiter = true, launch = false;
+    bool launchPops = false, freePops = false, limitPops = false, clean = false, rangeFree = false, jakeSound = true,
+         trace = false;
+    int mode = 1, start = 1, units = 1, layout = 0, brake = 1, creep = 2, bite = 1, preset = 0, clutch = 0, keys = 0;
+    int launchRpm = 3500, dip = 120, launchMs = 65, limitMs = 125;
+    int smoke = 0, density = 100, range = 4, rangePad = 1, splitPad = 2, modePad = 0, jake = 2, jakeLevel = 2;
+    Burst up, down;
+};
+enum Selector { Park, Reverse, Neutral, Drive, Second, First };
+inline const char* letter(int s) {
+    constexpr const char* labels[] = {"P", "R", "N", "D", "2", "1"};
+    return labels[std::clamp(s, 0, 5)];
+}
+struct Button {
+    bool down = false, passed = false, ignore = false;
+    Ms since = 0;
+    // The mask is normally armed before a press. Release the mask at the hold
+    // boundary, not the next time a key goes down. A held key never shifts.
+    bool update(bool pressed, Ms t, bool valid, bool& mask) {
+        mask = false;
+        if (!valid) {
+            ignore = pressed;
+            passed = down = false;
+            return false;
+        }
+        if (ignore) {
+            ignore = pressed;
+            return false;
+        }
+        if (!down && pressed) {
+            since = t;
+            passed = false;
+        }
+        if (t < since) {
+            *this = {};
+            return false;
+        }
+        const bool held = (pressed || down) && t - since >= 300;
+        if (held) passed = true;
+        const bool tap = down && !pressed && !passed;
+        mask = !passed;
+        down = pressed;
+        if (!down) passed = false;
+        return tap;
+    }
+};
+struct Input {
+    Ms time = 0;
+    float speed = 0, gas = 0, brake = 0, rpm = 900, idle = 800, redline = 7000;
+    int current = 1, target = 1, top = 6, shift = 0;
+    bool clutch = false, hand = false, neutral = false, hasR = true, armed = false;
+};
+struct Command {
+    int lo = 1, hi = 1, force = 0; // logical gears; force 0 means leave the native choice alone
+    bool disengage = false, stage = false, pulse = false, stall = false;
+    float rev = -1, gas = 0, brake = 0;
+    bool overrideGas = false, overrideBrake = false;
+    void throttle(float x) {
+        gas = std::clamp(x, -1.f, 1.f);
+        overrideGas = true;
+    }
+    void braking(float x) {
+        brake = std::clamp(x, 0.f, 1.f);
+        overrideBrake = true;
+    }
+};
+struct Box {
+    int selector = Drive, gear = 1, previous = 1, mode = -1, held = 0;
+    Ms last = 0, since = 0, stallAt = 0, cutUntil = 0, biteUntil = 0, lastShift = 0;
+    float seed = 0, freeRpm = 0;
+    bool stalled = false, staged = false, wasOpen = false;
+    void start(const Options& cfg, const Input& in) {
+        *this = {};
+        mode = cfg.mode;
+        gear = in.current < 0 && in.hasR ? -1 : std::clamp(in.current, 1, in.top);
+        if (in.speed < .45f) gear = cfg.start;
+        previous = gear;
+        selector = gear < 0 ? Reverse : (gear ? Drive : Neutral);
+        freeRpm = in.rpm;
+    }
+    Command tick(const Options& c, const Input& in) {
+        Command out;
+        const auto now = in.time;
+        if (mode != c.mode || now < last) start(c, in);
+        const float ms = last ? (float)std::min<Ms>(now - last, 80) : 16.f;
+        last = now;
+        const bool stopped = in.speed <= .45f;
+        const bool manual = !c.mode;
+        const bool needsClutch = manual && c.manualClutch && !(in.armed && c.armed);
+        const bool useClutch = manual && in.clutch && !(in.armed && c.armed);
+        const bool canShift = !lastShift || now - lastShift >= 45;
+        const int shift = canShift ? std::clamp(in.shift, -1, 1) : 0;
+        if (c.mode) {
+            if (in.neutral)
+                selector = Neutral;
+            else if (shift) {
+                int next = std::clamp(selector + shift, 0, 5);
+                if ((next != Park && next != Reverse) || stopped) {
+                    if (next != Reverse || in.hasR) selector = next;
+                }
+                lastShift = now;
+            } else if (c.pedals && stopped && !in.hand && in.hasR) {
+                if (selector == Drive && in.brake >= .15f && in.gas <= .05f)
+                    selector = Reverse;
+                else if (selector == Reverse && in.gas >= .15f && in.brake <= .05f)
+                    selector = Drive;
+            }
+            if (selector == Reverse && !in.hasR) selector = Neutral;
+            gear = selector == Reverse ? -1 : selector < Drive ? 0 : std::clamp(in.current, 1, in.top);
+        } else {
+            if (in.neutral)
+                gear = 0;
+            else if (shift) {
+                const int next = std::clamp(gear + shift, in.hasR ? -1 : 0, in.top);
+                if ((!needsClutch || useClutch || !next) && (next != -1 || stopped)) {
+                    if (c.cut && next > gear && gear > 0) cutUntil = now + 65;
+                    gear = next;
+                    lastShift = now;
+                }
+            }
+        }
+        const bool reverse = gear < 0;
+        const bool park = c.mode && selector == Park;
+        const float gas = reverse && c.mode && c.pedals ? in.brake : in.gas;
+        const float brake = reverse && c.mode && c.pedals ? in.gas : in.brake;
+        const float load = in.rpm / std::max(1.f, in.redline);
+        if (!gear || !needsClutch || !c.stall || useClutch || in.speed > 1.0f || gas > .15f || in.hand) {
+            stallAt = 0;
+            stalled = false;
+        } else if (!stallAt)
+            stallAt = now;
+        else if (now - stallAt >= 380)
+            stalled = true;
+        out.stall = stalled;
+        const bool launch = c.launch && gear == 1 && in.speed < 1.f && gas >= .85f && brake < .1f && in.hand;
+        const bool open = !gear || useClutch || now < cutUntil || launch || stalled;
+        if (!open && wasOpen && gas > .4f && c.bite) biteUntil = now + (c.bite == 2 ? 185 : 90);
+        if (launch) {
+            if (!staged) {
+                since = now;
+                seed = in.rpm;
+            }
+            const float target = std::clamp(float(c.launchRpm), in.idle, in.redline);
+            const float first = std::clamp(seed, in.idle, target);
+            const Ms rise = Ms(std::ceil((target - first) / 8.f));
+            const Ms elapsed = now - since;
+            out.stage = true;
+            if (elapsed < rise)
+                out.rev = first + 8.f * float(elapsed);
+            else {
+                const Ms cycle = std::clamp(c.launchMs, 40, 200);
+                const float f = float((elapsed - rise) % cycle) / float(cycle);
+                out.rev = std::max(in.idle, target - c.dip * (f < .3f ? f / .3f : (1 - f) / .7f));
+                out.pulse = true;
+            }
+            freeRpm = out.rev;
+        } else if (open && now >= cutUntil && !stalled) {
+            if (!wasOpen) freeRpm = in.rpm;
+            const float target = in.idle + (in.redline - in.idle) * gas;
+            freeRpm += std::clamp(target - freeRpm, -5.f * ms, 10.f * ms);
+            out.rev = std::clamp(freeRpm, in.idle, in.redline);
+        } else if (stalled)
+            out.rev = 0;
+        else if (now < biteUntil && c.bite && gas > .4f)
+            out.rev = std::min(in.redline, std::max(in.rpm, freeRpm * (c.bite == 2 ? .91f : .78f)));
+        staged = launch;
+        wasOpen = open;
+        out.disengage = open;
+        if (open) {
+            out.throttle(0);
+            out.braking(park ? 1.f : brake);
+        } else if (reverse) {
+            out.throttle(-gas);
+            out.braking(brake);
+        } else if (c.limiter && load >= .997f && gas > .2f) {
+            out.throttle(0);
+            out.rev = std::max(in.idle, in.redline - 110.f);
+        } else if (c.creep && !needsClutch && gear == 1 && in.speed < 2.1f && gas < .03f && brake < .03f && !in.hand) {
+            out.throttle(.028f * c.creep * (1.f - in.speed / 2.1f));
+        }
+        if (gear > 0 && !open && gas < .04f && brake < .03f && !in.hand && in.speed > 2.f) {
+            if (c.brake == 0) out.disengage = true;
+            if (c.brake == 2) out.braking(std::clamp(.095f * load, 0.f, .1f));
+        }
+        if (manual || gear <= 0) {
+            out.lo = out.hi = out.force = gear ? gear : std::clamp(in.current, 1, in.top);
+            held = 0;
+        } else {
+            const int top = std::min(in.top, selector == Second ? 2 : selector == First ? 1 : in.top);
+            out.hi = top;
+            if (c.coast && selector == Drive && gas < .055f && brake < .05f && !in.hand) {
+                if (!held) held = std::clamp(gear, 1, top);
+                if (in.speed < 2.f)
+                    held = 1;
+                else if (load > .94f && in.current > held)
+                    held = std::min(top, in.current);
+                else if (in.current < held && in.current > 0 && in.speed < 5.f * (held - 1))
+                    held = in.current;
+                out.lo = out.hi = held;
+                if (load > .94f)
+                    out.hi = std::min(held + 1, top);
+                else if (held > 1 && (in.speed < 4.f || (in.speed <= 5.f * (held - 1) && load < .24f)))
+                    out.lo--;
+            } else {
+                held = 0;
+                if (c.fast && !open && gas > .08f && brake <= .05f && !in.hand && in.current > 0 && in.target >= 1 &&
+                    in.target <= top && (in.target != in.current || previous != in.target))
+                    out.force = in.target;
+            }
+            if (out.force) gear = out.force;
+        }
+        previous = gear;
+        return out;
+    }
+};
+// Visual request only. Map pedal travel to smoke with a soft knee and a
+// time-based fade. A gap in sampling or a change of mode clears the envelope.
+struct Exhaust {
+    Ms last = 0;
+    float level = 0;
+    float sample(const Options& cfg, const Input& x, bool free) {
+        if (!cfg.smoke || (!free && cfg.smoke == 1)) {
+            level = 0;
+            last = 0;
+            return -1.f; // leave this frame to the vehicle
+        }
+        const float strength = cfg.density / 100.f;
+        if (free) {
+            last = 0;
+            level = 0;
+            return std::clamp(x.gas * strength, 0.f, 1.f);
+        }
+        // Show a short plume under load, with little smoke at cruising throttle.
+        const float pedal = std::clamp((x.gas - .30f) / .70f, 0.f, 1.f);
+        const float revs = std::clamp((x.rpm - x.idle) / std::max(1.f, x.redline - x.idle), 0.f, 1.f);
+        const float demand = pedal * pedal * (3.f - 2.f * pedal);
+        const float target = std::min(1.f, strength * demand * (.40f + .60f * revs));
+        if (!last || x.time < last || x.time - last > 300)
+            level = target;
+        else {
+            const float dt = float(x.time - last) * .001f;
+            level += std::clamp(target - level, -4.f * dt, 7.f * dt);
+        }
+        last = x.time;
+        return level;
+    }
+};
+struct Rhythm {
+    Ms last = 0, due = 0;
+    int previous = 0, count = 0, gap = 0;
+    float lastRpm = 0, lastGas = 0;
+    bool pulse(Ms now, int interval) {
+        if (last && now >= last && now - last < Ms(interval)) return false;
+        last = now;
+        return true;
+    }
+    bool shouldPop(const Options& c, const Input& in, int gear, const Command& out, bool jake) {
+        const int before = previous;
+        const float peak = std::max(lastRpm, in.rpm);
+        const bool lift = lastGas > .3f && in.gas < .05f;
+        lastGas = in.gas;
+        previous = gear;
+        lastRpm = in.rpm;
+        if (!gear || gear != before || out.stage) count = 0;
+        if (out.stage) return c.launchPops && out.pulse && pulse(in.time, c.launchMs);
+        if (before > 0 && gear > 0 && gear != before) {
+            const Burst& b = gear > before ? c.up : c.down;
+            if (b.on && peak >= b.minimum) {
+                count = b.count;
+                gap = b.interval;
+                due = in.time;
+            }
+        }
+        if (count && in.time >= due) {
+            if (in.time - due > 350)
+                count = 0;
+            else {
+                --count;
+                due = in.time + gap;
+                last = in.time;
+                return true;
+            }
+        }
+        if (c.limitPops && std::max(in.rpm, out.rev) >= in.redline * .975f && in.gas > .75f && pulse(in.time, c.limitMs))
+            return true;
+        if (c.freePops && !gear && lift && peak > in.idle + 700 && pulse(in.time, 100)) return true;
+        if (jake && c.jakeSound && pulse(in.time, 145 - c.jakeLevel * 20)) return true;
+        return false;
+    }
+};
+} // namespace drive

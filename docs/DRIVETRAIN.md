@@ -1,0 +1,70 @@
+# Drivetrain & Sound
+
+Open **Vehicle → Drivetrain & Sound** and switch **Enabled** on in a road vehicle. It starts off.
+For an automatic car with quick shifts, choose **Automatic**, then turn on **Fast Shifts** and **Show Gear in D**.
+Leave **Hold Gear in D** on to avoid gear changes while coasting. Use **Hold L2 for Reverse** if you prefer
+to brake to a stop and continue into reverse. Turn the feature off to return the gearbox to the game.
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| Numpad / | Switch between automatic and manual |
+| Numpad 9 / 7 or Page Up / Page Down | Shift up or down with the default keyboard preset |
+| N | Select neutral |
+| Shift | Hold the clutch in manual mode |
+| L / K / Y | Toggle low range, toggle the splitter, cycle the range policy |
+| Handbrake and full throttle in first or D | Stage a launch at a standstill when Launch Control is enabled |
+| Left / right on a numeric setting | Adjust by one step |
+| Select on a numeric setting | Enter a value directly |
+
+**Controller & Keyboard** offers keyboard and pad presets. Controller shifts start off. With **Circle / Square**,
+tap Circle to shift up or Square to shift down. Hold the button for at least 300 ms to pass it through to the game.
+The gear change occurs on release for a tap. Release times near the boundary depend on the input sampling rate.
+The existing menu and camera input filters take priority. If the pad filter is unavailable, use the keyboard.
+
+## What to try
+
+- In **Automatic**, compare normal and fast shifts under throttle. Coasting in D holds the gear by default,
+  with exceptions near idle and the limiter. Braking or applying throttle releases the hold.
+- Enable **Manual Clutch** for clutch-dependent shifts and optional stalling. Select neutral to restart.
+  **Shift Throttle Cut** adds a short interruption when changing up. Disable it for immediate shifts.
+- In **Launch Control**, set the RPM target, drop and interval. Hold the handbrake and full throttle, then release
+  the handbrake to launch. The target respects the engine's redline.
+- In **Exhaust & Limiter**, upshifts and downshifts each have their own enable switch, burst size, interval
+  and minimum RPM. Use **Preview One Pop** in a supported vehicle. Actual sound, spatial mix and visible effects
+  depend on the vehicle. The game controls playback volume.
+- In **Tachometer & HUD**, choose mph or km/h and one of three positions. The regular speedometer is hidden only
+  while this panel is drawn. Passenger mode follows the driver’s gear changes without applying pedals or gear commands.
+- In **Range & Engine Brake**, choose the equipment policy, fit equipment locally or return a vehicle to its defaults.
+  The list uses Kerosene model names and categories. Vehicle overrides are stored by model and plate.
+  Two vehicles without readable plates can share the same entry. No purchase is made in the game.
+
+## Compatibility and persistence
+
+- Story mode on the supported 1.0.2.1 build. The transmission, audio, and effects paths validate their game layouts.
+  Some vehicles, especially those with a CVT, only provide telemetry. A missing vehicle emitter prevents custom pops.
+- Use only one gearbox mod at a time. Switch the feature off or leave the vehicle before reloading plugins.
+  A hot reload while driving can leave a gear clamp in place because a DLL unload cannot safely call game functions.
+- Settings live in `drivetrain.ini` and equipment in `drivetrain_vehicles.ini` in the Kerosene data folder.
+  Both are included in Reset Kerosene. The standard speedometer setting stays independent.
+- Visual smoke under load is an estimate based on throttle and engine speed. Its intensity ramps up and fades
+  with elapsed time. It does not change torque. Free-rev smoke follows the accelerator.
+- The script loop schedules shifts, launches and pops. Short intervals are limited by the frame rate.
+  Braking and clutch behaviour are gameplay approximations.
+
+## Credits and testing
+
+[VIper Manual Transmission](https://github.com/viper-mods/mod-manual-transmission/tree/95351f92de6c72fbef35319b8b13ee540210e335)
+by viper-community (GPL-3.0-or-later) provided the reference for manual shifting, the clutch, the automatic selector,
+truck features and gear display. Its research helped locate the vehicle, pedal and audio data.
+VIper credits bobinson for the original request, tuning and playtesting.
+
+Kerosene uses its own script loop, menu, pad handling, vehicle catalogue and HUD. The launch sequence, coasting rules,
+pedal reverse option, per-direction exhaust controls, passenger display and vehicle-emitter selection were developed
+during this work, including in an earlier local prototype. The trainer requires no VIper installation.
+See [third-party notices](../release/THIRD-PARTY.txt) for the audio library and accompanying licences.
+
+Run `g++ -std=c++17 -O2 tests/drivetrain_test.cpp -o /tmp/drive-test && /tmp/drive-test` for the portable rules.
+The trainer simulator includes two sessions for menu navigation and persistence. In-game verification is still
+needed for pedal feel, vehicle-specific sounds and exhaust effects, actual hardware inputs and hot reloads.

@@ -1,0 +1,326 @@
+#include "kerosene.h"
+#include "drivetrain_car.h"
+#include <array>
+namespace vehicles {
+bool drivetrainSupported(uint64_t);
+}
+namespace drive {
+bool requestedNeutral = false, requestedRestart = false;
+namespace {
+Options& cfg = settings;
+struct Live {
+    Car car;
+    Box box;
+    Rhythm rhythm;
+    Exhaust exhaust;
+    Button up, down, extras[3];
+    Input input;
+    Command out;
+    bool driver = false, have = false, low = false, split = false, jake = false, canShift = false;
+    int gear = 0, equipment = 0, fit = 0, factory = 0, jakeUpgrade = 0, request = 0;
+    int preset = -1;
+    Ms previewUntil = 0;
+    uint64_t model = 0;
+    std::string id, parts;
+};
+Live live;
+util::Ini garage;
+bool garageLoaded = false;
+const char* reason = "Enter a road vehicle";
+const auto garageFile = []() { return util::dataDir() + L"drivetrain_vehicles.ini"; };
+// Read equipment from the Kerosene catalogue. Per-plate overrides take priority.
+int factory(uint64_t key) {
+    const auto* model = models::find(models::VEHICLES, key);
+    if (!model) return 0;
+    const auto& name = model->name;
+    if (name == "phantom3") return 3;
+    if (name == "biff" || name == "guardiantx2" || name == "hauler" || name == "packer" || name == "rubble") return 2;
+    return name == "patriot3" || model->category == "SUVs & Pickups" || model->category == "Off-Road" ? 1 : 0;
+}
+void parts() {
+    auto& l = live;
+    if (!garageLoaded) {
+        garage.load(garageFile());
+        garageLoaded = true;
+    }
+    l.fit = std::clamp(garage.geti(l.id + "_range", l.factory), 0, 3);
+    l.jakeUpgrade = garage.geti(l.id + "_brake", (l.factory & 2) ? 1 : 0) != 0;
+    const char* names[] = {"Stock", "Range", "Splitter", "Range + Splitter"};
+    l.parts = names[l.fit];
+    if (l.jakeUpgrade) l.parts += " / Jake";
+}
+void clear(const char* why) {
+    if (live.car.box) {
+        release(live.car);
+        live = {};
+    }
+    pads::drivingMask(0);
+    requestedNeutral = requestedRestart = false;
+    live.previewUntil = 0;
+    reason = why;
+    soundTick(false);
+    effects(Car{}, -1.f, -1.f);
+}
+void controls(Live& l, Input& in, bool blocked) {
+    util::Pad pad{};
+    const bool present = util::padState(&pad);
+    const unsigned buttons = pad.buttons;
+    if (cfg.preset != l.preset) {
+        l.up = {};
+        l.down = {};
+        l.up.ignore = l.down.ignore = true;
+        l.preset = cfg.preset;
+    }
+    const int keys[][2] = {{VK_NUMPAD9, VK_NUMPAD7}, {'E', 'Q'}, {'R', 'F'}, {VK_ADD, VK_SUBTRACT}};
+    if (!blocked) {
+        if (ui::keyPressed(VK_DIVIDE)) {
+            cfg.mode = 1 - cfg.mode;
+            save();
+        }
+        if (ui::keyPressed(keys[cfg.keys][0]) || (!cfg.keys && ui::keyPressed(VK_PRIOR))) in.shift = 1;
+        if (ui::keyPressed(keys[cfg.keys][1]) || (!cfg.keys && ui::keyPressed(VK_NEXT))) in.shift = -1;
+        if (ui::keyPressed('N')) in.neutral = true;
+        if (ui::keyPressed('L')) l.request = 1;
+        if (ui::keyPressed('K')) l.request = 2;
+        if (ui::keyPressed('Y')) l.request = 3;
+    }
+    in.armed = cfg.armed && (WEAPON::IS_PED_ARMED(game::me(), 4) != 0 || (buttons & 0x100 && cfg.clutch != 1 && cfg.preset != 1));
+    const bool usePad = !blocked && present;
+    const unsigned upBits[] = {0, 0x200, 1, 0x2000}, downBits[] = {0, 0x100, 2, 0x4000};
+    const unsigned gameUp[] = {0, 0x800, 0x40, 8}, gameDown[] = {0, 0x400, 0x80, 16};
+    const auto p = cfg.preset;
+    const bool shifting = usePad && p && !(p == 1 && in.armed);
+    bool mu = false, md = false;
+    const bool plus = l.up.update((buttons & upBits[p]) != 0, in.time, shifting, mu);
+    const bool minus = l.down.update((buttons & downBits[p]) != 0, in.time, shifting, md);
+    unsigned hide = (mu ? gameUp[p] : 0) | (md ? gameDown[p] : 0);
+    const bool clutchAllowed = !cfg.mode && !(cfg.armed && in.armed) && !blocked;
+    if (clutchAllowed) in.clutch = ui::keyDown(VK_LSHIFT) || ui::keyDown(VK_SHIFT);
+    if (usePad && clutchAllowed && cfg.clutch && p != 1) {
+        hide |= cfg.clutch == 1 ? 0x400 : 0x800;
+        in.clutch |= (buttons & (cfg.clutch == 1 ? 0x100 : 0x200)) != 0;
+    }
+    int aux[3] = {cfg.rangePad, cfg.splitPad, cfg.modePad};
+    const unsigned rawDirs[] = {0, 4, 8, 2}, gameDirs[] = {0, 0x100, 0x200, 0x80};
+    unsigned used = p == 2 ? 3 : 0;
+    int action = 0;
+    for (int i = 2; i >= 0; --i) {
+        const unsigned bit = rawDirs[aux[i]];
+        const bool available = usePad && bit && !(used & bit) && (i == 2 || (l.equipment & (i + 1)));
+        bool masked = false;
+        if (l.extras[i].update((buttons & bit) != 0, in.time, available, masked)) action = i + 1;
+        if (available) used |= bit;
+        if (masked) hide |= gameDirs[aux[i]];
+    }
+    l.canShift = pads::drivingMask(hide);
+    if (l.canShift) {
+        if (plus != minus) in.shift = plus ? 1 : -1;
+        if (action) l.request = action;
+    }
+    in.hand =
+        (buttons & 0x1000) != 0 || ui::keyDown(VK_SPACE) || PAD::GET_CONTROL_NORMAL(0, util::joaat("INPUT_VEH_HANDBRAKE")) > .5f;
+    in.gas = pad.rightTrigger / 255.f;
+    in.brake = pad.leftTrigger / 255.f;
+    if (!blocked && in.gas < .05f && in.brake < .05f) {
+        in.gas = ui::keyDown('W') ? 1.f : PAD::GET_CONTROL_UNBOUND_NORMAL(0, util::joaat("INPUT_VEH_ACCELERATE"));
+        in.brake = ui::keyDown('S') ? 1.f : PAD::GET_CONTROL_UNBOUND_NORMAL(0, util::joaat("INPUT_VEH_BRAKE"));
+    }
+    if (!std::isfinite(in.gas)) in.gas = 0;
+    if (!std::isfinite(in.brake)) in.brake = 0;
+    in.gas = std::clamp(in.gas, 0.f, 1.f);
+    in.brake = std::clamp(in.brake, 0.f, 1.f);
+    in.neutral |= requestedNeutral || requestedRestart;
+    requestedNeutral = requestedRestart = false;
+    if (l.request == 3) {
+        cfg.range = (cfg.range + 1) % 5;
+        save();
+    }
+    if (l.request > 0 && l.request < 3) {
+        if (!(l.equipment & l.request))
+            util::toast("Fit the equipment first");
+        else if (!cfg.rangeFree && cfg.manualClutch && !cfg.mode && !in.clutch)
+            util::toast("Hold the clutch first");
+        else if (l.request == 1)
+            l.low = !l.low;
+        else
+            l.split = !l.split;
+    }
+    l.request = 0;
+}
+} // namespace
+const char* status() {
+    return !settings.enabled ? "Off" : reason;
+}
+void preview() {
+    if (!live.have)
+        util::toast("Enable the drivetrain in a supported vehicle first");
+    else
+        live.previewUntil = Ms(util::now() * 1000.0) + 1600;
+}
+const char* equipment() {
+    return live.have ? live.parts.c_str() : "Enter a car";
+}
+void fit(int kind) {
+    if (!live.driver || !live.have) return util::toast("Enter the driver's seat first");
+    if (kind == 0 || kind == 5) {
+        auto key = live.id + (kind == 0 ? "_range" : "_brake");
+        auto& v = garage.kv;
+        v.erase(std::remove_if(v.begin(), v.end(), [&](const auto& pair) { return pair.first == key; }), v.end());
+    } else if (kind == 4)
+        garage.seti(live.id + "_brake", 1);
+    else if (kind >= 1 && kind <= 3)
+        garage.seti(live.id + "_range", kind);
+    garage.saveSoon(garageFile(), "# Vehicle equipment by model and plate\n");
+    parts();
+    util::toast("%s", equipment());
+}
+void rangeButton(int function) {
+    if (live.driver) live.request = function;
+}
+void off() {
+    cfg.enabled = false;
+    clear("Off");
+    save();
+}
+void detach() {
+    shutdownSound();
+    // Do not call into the game from DllMain. Exit the vehicle, or use Off before a hot reload.
+}
+void tick(double seconds) {
+    if (!cfg.enabled) {
+        if (live.have || live.car.box || requestedNeutral || requestedRestart) clear("Off");
+        return;
+    }
+    if (CAM::IS_SCREEN_FADED_OUT() || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || noclip::active() || teleport::busy() ||
+        spooner::active())
+        return clear("Controls suspended");
+    const auto v = game::vehicle();
+    if (!v.valid() || !game::exists(v)) return clear("Enter a road vehicle");
+    const bool driver = game::driverSeat() && !vautodrive::active();
+    if (!driver && !cfg.passenger) return clear("Waiting for the driver");
+    auto model = game::modelOf(v);
+    if (!vehicles::drivetrainSupported(model)) return clear("Not a road vehicle");
+    auto& l = live;
+    Car sample;
+    Input in;
+    in.time = Ms(seconds * 1000.0);
+    in.speed = std::abs(ENTITY::GET_ENTITY_SPEED(v));
+    if (!std::isfinite(in.speed) || in.speed > 700) return clear("No speed sample");
+    if (!inspectCar(v, sample, in, reason)) return clear(reason);
+    if (l.car.ecs != sample.ecs || l.car.control != sample.control || l.car.box != sample.box || l.car.engine != sample.engine ||
+        l.driver != driver || l.model != model) {
+        if (l.car.box) {
+            clear("Changing seats");
+            return;
+        }
+        l.driver = driver;
+        l.model = model;
+        l.car = sample;
+        l.id = util::fmt("%016llx_%016llx", (unsigned long long)model, (unsigned long long)sample.plate);
+        l.factory = factory(model);
+        parts();
+        l.box.start(cfg, in);
+        if (cfg.trace) util::log("drivetrain: %d gears, driver=%d CVT=%d", in.top, driver, sample.cvt);
+    }
+    l.have = true;
+    l.equipment = cfg.range == 4 ? l.fit : cfg.range;
+    if (!(l.equipment & 1)) l.low = false;
+    if (!(l.equipment & 2)) l.split = false;
+    const bool blocked = ui::isOpen() || ui::textInputActive();
+    Command command;
+    int previous = l.gear;
+    l.gear = in.current;
+    l.jake = false;
+    const bool controlling = driver && !sample.cvt;
+    if (controlling) {
+        controls(l, in, blocked);
+        command = l.box.tick(cfg, in);
+        l.gear = l.box.gear;
+        const int level = cfg.jakeLevel;
+        l.jake = level && (cfg.jake == 1 || (cfg.jake == 2 && l.jakeUpgrade)) && !command.disengage && l.gear > 0 &&
+                 in.speed > 3.f && in.rpm > in.idle + 300.f && in.gas < .05f && !in.hand;
+        if (l.jake) command.braking(std::max({command.brake, in.brake, .055f * level}));
+        float factor = (l.low ? 2.25f : 1.f) * (l.split ? sample.factor : 1.f);
+        if (!apply(l.car, command, factor)) return clear("Vehicle released after validation failed");
+        reason = command.stall                           ? "Stalled - select neutral"
+                 : command.stage                         ? "Launch ready"
+                 : !l.canShift && cfg.preset && !blocked ? "Keyboard only - no pad filter"
+                                                         : "Active";
+    } else {
+        pads::drivingMask(0);
+        reason = driver ? "CVT - telemetry only" : "Passenger";
+        if (sample.cvt) l.gear = std::max(1, l.gear);
+    }
+    if (cfg.trace && previous != l.gear) util::log("drivetrain: gear %d -> %d, %.0f RPM", previous, l.gear, in.rpm);
+    l.input = in;
+    l.out = command;
+    const bool free = controlling && command.disengage && !command.stall && command.rev >= 0;
+    const float smoke = controlling ? l.exhaust.sample(cfg, in, free) : -1.f;
+    if (controlling)
+        effects(l.car, free ? in.gas : -1.f, smoke);
+    else
+        effects(Car{}, -1.f, -1.f);
+    const bool previewing = l.previewUntil != 0;
+    const bool audio =
+        controlling || cfg.up.on || cfg.down.on || cfg.freePops || cfg.limitPops || cfg.launchPops || cfg.jakeSound || previewing;
+    soundTick(audio && !sample.cvt);
+    const bool scheduled = l.rhythm.shouldPop(cfg, in, l.gear, command, l.jake);
+    if (previewing) {
+        if (sample.cvt) {
+            l.previewUntil = 0;
+            util::toast("No exhaust preview for this vehicle");
+            return;
+        }
+        if (!emitterReady() && in.time < l.previewUntil) return;
+        l.previewUntil = 0;
+    }
+    if ((scheduled || previewing) && !sample.cvt) {
+        bool ok = sound(l.car, previewing || l.gear != 0 || cfg.clean || command.stage);
+        if (previewing && !ok) util::toast("Exhaust preview unavailable - %s", soundState());
+        if (cfg.trace) util::log("drivetrain: exhaust preview=%d accepted=%d", previewing, ok);
+    }
+}
+bool draw() {
+    const auto& l = live;
+    if (!cfg.enabled || !cfg.hud || !l.have || ui::hidden() || (!l.driver && !cfg.passenger)) return false;
+    const float a = ui::winAspect();
+    if (!std::isfinite(a) || a < .25f) return false;
+    const float w = .252f / a, h = .095f;
+    const float x = cfg.layout == 1 ? .5f - w * .5f : 1 - w - .033f / a, y = cfg.layout == 2 ? .051f : .93f - h;
+    const float rpm = l.out.rev >= 0 ? l.out.rev : l.input.rpm;
+    const float f = std::clamp(rpm / std::max(l.input.redline, 1.f), 0.f, 1.f);
+    const uint32_t accent = l.out.stall ? 0xff594aff : l.out.stage ? 0xffbd4bff : ui::accent();
+    std::string gear;
+    if (l.car.cvt)
+        gear = "D";
+    else if (l.driver && cfg.mode && (!cfg.showGear || l.box.selector < Drive))
+        gear = letter(l.box.selector);
+    else if (l.gear <= 0)
+        gear = l.gear < 0 ? "R" : "N";
+    else
+        gear = util::fmt("%s%d%s", l.low ? "L" : "", l.gear, l.split ? "+" : "");
+    const int speed = int(l.input.speed * (cfg.units ? 3.6f : 2.236936f) + .5f);
+    ui::rect(x, y, w, h, 0x080a11dc);
+    ui::rect(x, y, w, .002f, accent);
+    ui::text(gear, x + w * .16f, y + .043f, gear.size() > 1 ? .033f : .049f, accent, 1);
+    ui::text(util::fmt("%d", speed), x + w * .68f, y + .035f, .043f, 0xffffffff, 2);
+    ui::text(cfg.units ? "km/h" : "mph", x + w * .73f, y + .043f, .015f, 0xccd0dbff, 0);
+    ui::text(util::fmt("%d RPM", int(rpm + .5f)), x + w * .94f, y + .064f, .015f, 0xe6e9f1ff, 2);
+    ui::text(!l.driver     ? "PASS"
+             : l.out.stall ? "STALL"
+             : l.out.stage ? "LAUNCH"
+             : l.jake      ? "JAKE"
+             : cfg.mode    ? "AUTO"
+                           : "MANUAL",
+             x + w * .32f, y + .064f, .014f, accent, 0);
+    for (int i = 0; i < 24; i++) {
+        const float k = w * .9f / 24;
+        ui::rect(x + w * .05f + i * k, y + .079f, k * .88f, .007f,
+                 i + .5f <= 24 * f ? (i < 18   ? accent
+                                      : i < 21 ? 0xffba39ff
+                                               : 0xf44740ff)
+                                   : 0x555861af);
+    }
+    return true;
+}
+} // namespace drive

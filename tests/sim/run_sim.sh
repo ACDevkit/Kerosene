@@ -50,6 +50,17 @@ KEROSENE_SIM_ROOT="$PWD/run_delete/" KEROSENE_SIM_DELETE=1 ./sim
 rm -rf run_new && mkdir -p run_new/mods/Kerosene && cp -r ../../data/* run_new/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_new/" KEROSENE_SIM_NEW=1 ./sim
 KEROSENE_SIM_ROOT="$PWD/run_new/" KEROSENE_SIM_NEW=2 ./sim
+# Drivetrain menu and a fresh session with the same settings.
+(
+drive_run=$(mktemp -d)
+trap 'rm -rf -- "$drive_run"' 0
+mkdir -p "$drive_run/mods/Kerosene"
+cp -r ../../data/. "$drive_run/mods/Kerosene/"
+KEROSENE_SIM_ROOT="$drive_run/" KEROSENE_SIM_DRIVETRAIN=1 ./sim
+KEROSENE_SIM_ROOT="$drive_run/" KEROSENE_SIM_DRIVETRAIN=2 ./sim
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../drivetrain_test.cpp -o "$drive_run/rules"
+"$drive_run/rules"
+)
 # Grip (0.10.3).
 rm -rf run_grip && mkdir -p run_grip/mods/Kerosene && cp -r ../../data/* run_grip/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_grip/" KEROSENE_SIM_GRIP=1 ./sim

@@ -2043,11 +2043,27 @@ int connectedFamily() {
 
 void padSeen() { g_padSeen = true; }
 
+// Temporary driving mask, renewed on the script fiber. Other users of the
+// existing GameInput filter (trainer UI and cameras) always take priority.
+bool drivingMask(unsigned int hide) {
+    static bool owned=false;
+    const auto now=GetTickCount64();
+    if (!g_filterEnabled || g_stubs.empty() || (g_camKeepAt && now-g_camKeepAt<100) ||
+        (g_lastKeep && now-g_lastKeep<110)) {owned=false;return false;}
+    if (!hide && !owned) return true;
+    for (StubData* d : g_stubs) {
+        d->keep = hide ? ~hide : ~kGiNav;
+        d->until = hide ? now+95 : 0;
+    }
+    owned=hide!=0;
+    return true;
+}
+
 void keepFromGame() {
     const ULONGLONG now = GetTickCount64(), until = now + 400;
     g_lastKeep = now;
     if (g_filterEnabled)
-        for (StubData* d : g_stubs) d->until = until;
+        for (StubData* d : g_stubs) { if (!g_camKeepAt) d->keep = ~kGiNav; d->until = until; }
     if (g_emu) g_emu->block = until;  // the emulated Xbox pad too
 }
 
@@ -2165,6 +2181,7 @@ bool blockKey(int vk) {
     g_simBlocked.push_back(vk);
     return true;
 }
+bool drivingMask(unsigned int) {return false;}
 void shutdown() {}
 }  // namespace pads
 
