@@ -14,9 +14,12 @@ namespace {
 constexpr uint32_t kBuild = 1794606036;
 constexpr uint32_t kJason = 0x072B3FF4u, kLucia = 0xD058819Fu;
 constexpr uint32_t kShared = 0x08D17348;
+constexpr uint32_t kSharedStory = 0xC3607FD5;
 constexpr uint64_t kObjectTypeMask = 0x00FFFFFFFFFFFFFFull;
 constexpr uintptr_t kScriptCall = 0x3DE1F10;
 constexpr uint32_t kStart = 0x167C57;
+constexpr uint32_t kPrepareProvider = 0x65CCB5;
+constexpr uintptr_t kProvider = 0x128;
 
 template <typename T> T read(uintptr_t address) {
     T value{};
@@ -39,7 +42,7 @@ uintptr_t importProgram(uintptr_t root, uint32_t name) {
     return 0;
 }
 
-struct ScriptContext { uintptr_t thread = 0, shared = 0; };
+struct ScriptContext { uintptr_t thread = 0, shared = 0, root = 0; };
 
 ScriptContext currentStoryScript() {
     const auto slots = __readgsqword(0x58);
@@ -53,7 +56,7 @@ ScriptContext currentStoryScript() {
         const auto shared = importProgram(root, kShared);
         if (!shared || read<uint32_t>(shared + 0x24) != 0x07AF8090 ||
             read<uint32_t>(shared + 0xF8) != 0x009D2547) continue;
-        if (importProgram(root, 0x17CA1D94) && importProgram(root, 0x0E8E47D1)) return {thread, shared};
+        if (importProgram(root, 0x17CA1D94) && importProgram(root, 0x0E8E47D1)) return {thread, shared, root};
     }
     return {};
 }
@@ -64,16 +67,33 @@ uintptr_t allocation(uintptr_t ptr) {
            ? reinterpret_cast<uintptr_t>(region.AllocationBase) : 0;
 }
 
-uintptr_t findController(uintptr_t image, uintptr_t shared) {
-    const auto table = read<uintptr_t>(shared + 0x30);
-    constexpr uint32_t index = 0x1BFF;
-    if (!table || read<uint32_t>(shared + 0x28) <= index) return 0;
+uintptr_t typeRecord(uintptr_t program, uint32_t index, uint64_t hash) {
+    if (!program) return 0;
+    const auto table = read<uintptr_t>(program + 0x30);
+    if (!table || read<uint32_t>(program + 0x28) <= index) return 0;
     const auto type = table + 0x88ull * index;
-    if (read<uint64_t>(type + 0x10) != 0x3EDA3A7ABD0045D0ull || read<uintptr_t>(type + 0x50) != shared) return 0;
+    return read<uint64_t>(type + 0x10) == hash && read<uint32_t>(type + 0x1C) == index &&
+           read<uintptr_t>(type + 0x50) == program ? type : 0;
+}
+
+struct ControllerSearch {
+    uintptr_t controller = 0;
+    bool storyOwned = false;
+};
+
+ControllerSearch findController(uintptr_t image, ScriptContext script) {
+    const auto type = typeRecord(script.shared, 0x1BFF, 0x3EDA3A7ABD0045D0ull);
+    if (!type) return {};
+    // story000:04F44D creates the controller and :050969 stores it in the story services object.
+    const auto ownerType = typeRecord(importProgram(script.root, kSharedStory), 0x41A, 0xE9B5D96A49B84556ull);
     const auto oldHeap = allocation(read<uintptr_t>(image + 0xABCE1E8));
     const auto youngHeap = allocation(read<uintptr_t>(image + 0xABCE178));
     std::vector<uint64_t> block(32768);
     uintptr_t controller = 0;
+    uintptr_t storyController = 0;
+    unsigned controllers = 0;
+    unsigned storyOwners = 0;
+    unsigned readFailures = 0;
     size_t budget = 32 * 1024 * 1024;
     for (const auto heap : {oldHeap, youngHeap == oldHeap ? uintptr_t(0) : youngHeap}) {
         if (!heap) continue;
@@ -90,11 +110,20 @@ uintptr_t findController(uintptr_t image, uintptr_t shared) {
                     if (ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(cursor),
                                           block.data(), amount, &copied)) {
                         for (size_t i = 0; i < copied / sizeof(uint64_t); ++i) {
-                            if ((block[i] & kObjectTypeMask) != type) continue;
-                            if (controller) return 0;
-                            controller = cursor + i * sizeof(uint64_t);
+                            const auto objectType = block[i] & kObjectTypeMask;
+                            const auto object = cursor + i * sizeof(uint64_t);
+                            if (objectType == type) {
+                                ++controllers;
+                                controller = object;
+                            } else if (ownerType && objectType == ownerType) {
+                                const auto owned = read<uintptr_t>(object + 0x88);
+                                if (owned && (read<uint64_t>(owned) & kObjectTypeMask) == type) {
+                                    ++storyOwners;
+                                    storyController = owned;
+                                }
+                            }
                         }
-                    }
+                    } else ++readFailures;
                     cursor += amount;
                     budget -= amount;
                 }
@@ -102,7 +131,12 @@ uintptr_t findController(uintptr_t image, uintptr_t shared) {
             cursor = end;
         }
     }
-    return budget ? controller : 0;
+    const auto selected = storyOwners == 1 ? storyController : controllers == 1 ? controller : 0;
+    util::log("Wardrobe Anywhere: controllers=%u storyOwners=%u provider=%d budgetExhausted=%d readFailures=%u",
+              controllers, storyOwners, selected && read<uintptr_t>(selected + kProvider) ? 1 : 0,
+              budget ? 0 : 1, readFailures);
+    if (!budget || readFailures || storyOwners > 1) return {};
+    return {selected, storyOwners == 1};
 }
 
 struct FunctionRef { uint32_t offset, padding; uintptr_t program; };
@@ -159,8 +193,9 @@ void open() {
         return util::notify("Wardrobe Anywhere: the story character is not ready");
     const auto script = currentStoryScript();
     if (!script.shared) return util::notify("Wardrobe Anywhere: the story script is not ready");
-    const auto controller = findController(image, script.shared);
-    if (!controller || !read<uintptr_t>(controller + 0x128))
+    const auto search = findController(image, script);
+    auto controller = search.controller;
+    if (!controller)
         return util::notify("Wardrobe Anywhere: the wardrobe controller is not ready");
     if (read<uintptr_t>(controller + 0x68) || read<uintptr_t>(controller + 0x130))
         return util::notify("Wardrobe Anywhere: a wardrobe session is already active");
@@ -169,6 +204,23 @@ void open() {
     const auto heading = game::heading(me);
     if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z) || !std::isfinite(heading))
         return util::notify("Wardrobe Anywhere: player position unavailable");
+
+    if (!read<uintptr_t>(controller + kProvider)) {
+        if (!search.storyOwned) return util::notify("Wardrobe Anywhere: the wardrobe controller is not ready");
+        // shared:85514E calls this initializer with true before a wardrobe interaction.
+        FunctionRef prepare{kPrepareProvider, 0, script.shared};
+        const uint64_t prepareArgs[]{controller, 1};
+        uint64_t ready = 0;
+        if (!callOnStoryScript(image + kScriptCall, script, &prepare, 2, prepareArgs, 1, &ready))
+            return util::notify("Wardrobe Anywhere: the script call failed; restart the game");
+        util::log("Wardrobe Anywhere: story provider initialized, ready=%d", ready ? 1 : 0);
+        // Preparing may allocate in the moving VM heap. Resolve the owner again before using the controller.
+        if (!ready) return util::notify("Wardrobe Anywhere: the wardrobe controller is not ready");
+        const auto refreshed = findController(image, script);
+        if (!refreshed.storyOwned || !read<uintptr_t>(refreshed.controller + kProvider))
+            return util::notify("Wardrobe Anywhere: the wardrobe controller is not ready");
+        controller = refreshed.controller;
+    }
     // The controller copies six VM cells and sets bit 0x80 in the second word of cell 2.
     // Stock wardrobe traces on this build agree on the non-spatial words except word 6,
     // which is the persistent-character hash of the active lead (Jason or Lucia).
