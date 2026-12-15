@@ -29,6 +29,11 @@ The existing menu and camera input filters take priority. If the pad filter is u
   with exceptions near idle and the limiter. Braking or applying throttle releases the hold.
   If you slide sideways or backwards under power in D, the game temporarily controls the gears
   until the car straightens out. Low range and the splitter keep their own ratios.
+- With **Hold L2 for Reverse** on, keep L2 held as you slow down in D. Hold R2 to return from R.
+  At parking speed, a short hold also works if the car creeps through the stop. Release the handbrake
+  and the opposite trigger first. Selecting N or P keeps that selection until you shift.
+- Select **N** while rolling and press the accelerator. The tachometer, engine sound and exhaust
+  follow the free revs. The car can coast and brake without the revs driving the wheels.
 - **Rev Limiter** caps RPM above redline without cutting the throttle when the wheels spin.
 - Enable **Manual Clutch** for clutch-dependent shifts and optional stalling. Select neutral to restart.
   **Shift Throttle Cut** adds a short interruption when changing up. Disable it for immediate shifts.

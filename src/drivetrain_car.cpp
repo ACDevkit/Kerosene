@@ -119,7 +119,7 @@ void restoreDrive(Car& a) {
         }
     }
     if (a.open) clutch(a.box, true);
-    a.touched = a.changedRatio = a.factorChanged = a.open = false;
+    a.touched = a.changedRatio = a.factorChanged = a.open = a.neutral = false;
 }
 } // namespace
 bool inspectCar(const Vehicle& v, Car& a, Input& in, const char*& why) {
@@ -140,6 +140,17 @@ bool apply(Car& a, const Command& o, float multiplier) {
         if (!same(a) || a.cvt || component(0x4ec2d10, a.ecs) != a.control ||
             field<Address>(component(0x50572a0, a.ecs), 0xf0) != a.engine)
             return false;
+        if (o.neutral) {
+            if (!a.neutral) restoreDrive(a);
+            // The tachometer and the vehicle mixer share a free-rev signal.
+            // Keep it out of the physical engine, even when the car is rolling.
+            a.touched = a.open = a.neutral = true;
+            clutch(a.box, false);
+            pedal(a.control, 0xEA0151DC00000000ull, 0.f);
+            if (o.overrideBrake) pedal(a.control, 0x0E83633C00000000ull, o.brake);
+            return true;
+        }
+        a.neutral = false;
         if (o.nativeDrive) {
             restoreDrive(a);
             return true;
@@ -200,7 +211,7 @@ bool apply(Car&, const Command&, float) {
 void release(Car& a) {
     a = {};
 }
-void effects(const Car&, float, float) {
+void effects(const Car&, float, float, float) {
 }
 bool emitterReady() {
     return false;

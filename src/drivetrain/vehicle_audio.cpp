@@ -1,7 +1,7 @@
 // For the VIper vehicle research, build constraints and credits, see docs/DRIVETRAIN.md.
 // Drivetrain & Sound, in-car exhaust. The normal engine event owns position,
-// camera mix and effects. Only the sound selection for a request from this
-// script thread is changed. Nothing is written to a sound bank or model.
+// camera mix and effects. In N only the audio snapshot receives the free
+// revs. Nothing is written to a sound bank or model.
 #include "kerosene.h"
 #include "version.h"
 #include "drivetrain_car.h"
@@ -12,10 +12,23 @@
 namespace drive {
 namespace {
 using Addr = uintptr_t;
+Addr base = 0;
+// Build 1.0.2.1: final normalized engine speed in the vehicle audio
+// snapshot. Check the vehicle ID read, engine speed read and RPM store.
+constexpr uint32_t rpmSite = 0x83ea47;
+bool rpmLayout() {
+    __try {
+        return !memcmp((void*)(base + 0x83e8ff), "\x8b\xa8\x9c\x00\x00\x00", 6) &&
+               !memcmp((void*)(base + 0x83ea0b), "\xc5\xfa\x10\x44\x11\x34\x48\x8d\x04\x11", 10) &&
+               !memcmp((void*)(base + rpmSite - 4),
+                       "\xc5\xf0\x55\xca\xc5\xfa\x11\x0e\xc5\xfa\x10\x4c\x11\x78\xc5\xfa\x11\x4e\x04", 19);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
 constexpr uint32_t mixSite = 0x500604c;
 constexpr uint64_t engineSound = 0x001fffff001232b2ull;
 constexpr uint64_t exhaustPair = 0x001fffff0012340dull;
-Addr base = 0;
 std::atomic<DWORD> wanted{0};
 std::atomic<bool> selected{false}, running{false}, ready{false}, stopping{false}, fault{false};
 std::atomic<uint64_t> heartbeat{0};
@@ -31,7 +44,26 @@ bool fresh() {
     const auto t = heartbeat.load();
     return t && GetTickCount64() - t <= 250;
 }
+// Publish the owner and both audio values together. EBP is the entity ID
+// used by this snapshot to resolve the transmission, controls and engine.
+std::atomic<uint64_t> neutralVoice{0};
+uint64_t voiceFor(uint32_t id, float throttle, float pitch) {
+    if (!id || !(pitch >= 0.f && pitch <= 1.f && throttle >= 0.f && throttle <= 1.f)) return 0;
+    return (uint64_t(id) << 32) | (uint64_t(throttle * 65535.f + .5f) << 16) | uint64_t(pitch * 65535.f + .5f);
+}
+uint64_t voiceAt(const SafetyHookContext& v) {
+    const auto sample = neutralVoice.load(std::memory_order_relaxed);
+    if (!sample || uint32_t(sample >> 32) != uint32_t(v.rbp) || stopping || !fresh()) return 0;
+    return sample;
+}
+void rpmLayer(SafetyHookContext& v) {
+    if (const auto sample = voiceAt(v)) v.xmm1.f32[0] = float(sample & 0xffffu) / 65535.f;
+}
 void revLayer(SafetyHookContext& v) {
+    if (const auto sample = voiceAt(v)) {
+        v.xmm0.f32[0] = float((sample >> 16) & 0xffffu) / 65535.f;
+        return;
+    }
     if (!v.rbx || v.rbx != controller.load() || !fresh()) return;
     const auto throttle = revInput.load();
     if (throttle >= 0) v.xmm0.f32[0] = std::max(throttle, v.xmm0.f32[0]);
@@ -121,6 +153,8 @@ void lifetime() {
                 f.reset();
         hasEffects = ok;
     }
+    SafetyHookMid rpm;
+    if (rpmLayout()) rpm = safetyhook::create_mid(base + rpmSite, rpmLayer);
     ready = true;
     for (;;) {
         Sleep(30);
@@ -128,6 +162,7 @@ void lifetime() {
         if (stopping || instance::otherCopyOwns() || !last || (now > last && now - last > 5000)) break;
     }
     ready = false;
+    rpm.reset();
     while (users.load() != 0)
         Sleep(1);
     wanted = 0;
@@ -216,7 +251,8 @@ const char* soundState() {
            : running ? "Connecting"
                      : "Standby";
 }
-void effects(const Car& a, float throttle, float smoke) {
+void effects(const Car& a, float throttle, float smoke, float pitch) {
+    neutralVoice.store(voiceFor(a.ecs, throttle, pitch));
     if (controller.load() != a.control || vehicle.load() != a.ecs) {
         controller = 0;
         vehicle = 0;
@@ -258,6 +294,7 @@ bool sound(const Car& a, bool clean) {
 }
 void shutdownSound() {
     stopping = true;
+    neutralVoice = 0;
     heartbeat = 0;
 }
 } // namespace drive

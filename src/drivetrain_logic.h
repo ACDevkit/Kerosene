@@ -67,12 +67,19 @@ struct Input {
     int current = 1, target = 1, top = 6, shift = 0;
     bool clutch = false, hand = false, neutral = false, hasR = true, armed = false;
 };
+// Both triggers can arrive via more than one pad provider. Treat a small
+// resting value as released only when the other pedal is clearly pressed.
+inline int pedalIntent(const Input& in) {
+    if (in.brake >= .15f && in.gas <= .10f) return -1;
+    if (in.gas >= .15f && in.brake <= .10f) return 1;
+    return 0;
+}
 struct Command {
     int lo = 1, hi = 1, force = 0; // logical gears; force 0 means leave the native choice alone
     bool disengage = false, stage = false, pulse = false, stall = false;
     float rev = -1, gas = 0, brake = 0;
     bool overrideGas = false, overrideBrake = false;
-    bool nativeDrive = false;
+    bool nativeDrive = false, neutral = false;
     void throttle(float x) {
         gas = std::clamp(x, -1.f, 1.f);
         overrideGas = true;
@@ -82,9 +89,18 @@ struct Command {
         overrideBrake = true;
     }
 };
+// Match the engine mixer: 0 is idle, 1 is the redline. The negative
+// sentinel leaves the audio snapshot entirely to the game outside N.
+inline float neutralPitch(const Input& in, const Command& out) {
+    if (!out.neutral || !std::isfinite(out.rev) || out.rev < 0.f ||
+        !std::isfinite(in.idle) || !std::isfinite(in.redline) || in.redline <= in.idle)
+        return -1.f;
+    return std::clamp((out.rev - in.idle) / (in.redline - in.idle), 0.f, 1.f);
+}
 struct Box {
     int selector = Drive, gear = 1, previous = 1, mode = -1, held = 0;
-    Ms slideUntil = 0;
+    Ms slideUntil = 0, creepSince = 0;
+    int creepDirection = 0;
     bool acquired = false;
     Ms last = 0, since = 0, stallAt = 0, cutUntil = 0, biteUntil = 0, lastShift = 0;
     float seed = 0, freeRpm = 0;
@@ -98,11 +114,31 @@ struct Box {
         selector = gear < 0 ? Reverse : (gear ? Drive : Neutral);
         freeRpm = in.rpm;
     }
+    // Normal stop first. A short hold also permits low-speed parking creep
+    // and crossing zero between samples. A powered spin is never a request
+    // to change direction. Keep the explicit N/P/1/2 selections.
+    bool pedalChange(const Input& in, int intent) {
+        const bool opposite = (selector == Drive && intent < 0) || (selector == Reverse && intent > 0);
+        const bool aligned = std::abs(in.side) <= .35f && std::abs(in.forward) >= .25f;
+        const bool crawling = aligned && (in.speed <= .65f || (in.speed <= 1.2f && intent * in.forward > .25f));
+        if (!opposite || in.hand || !in.hasR || (in.speed > .45f && !crawling)) {
+            creepDirection = 0;
+            return false;
+        }
+        if (creepDirection != intent) {
+            creepDirection = intent;
+            creepSince = in.time;
+        }
+        if (in.speed > .45f && in.time - creepSince < 220) return false;
+        creepDirection = 0;
+        return true;
+    }
     Command tick(const Options& c, const Input& in) {
         Command out;
         const auto now = in.time;
         if (mode != c.mode || now < last) start(c, in);
         const float ms = last ? (float)std::min<Ms>(now - last, 80) : 16.f;
+        if (now - last > 200) creepDirection = 0;
         const bool newSelection = !acquired;
         acquired = true;
         last = now;
@@ -112,7 +148,10 @@ struct Box {
         const bool useClutch = manual && in.clutch && !(in.armed && c.armed);
         const bool canShift = !lastShift || now - lastShift >= 45;
         const int shift = canShift ? std::clamp(in.shift, -1, 1) : 0;
+        const int intent = c.mode && c.pedals ? pedalIntent(in) : 0;
+        bool returningToDrive = false;
         if (c.mode) {
+            if (in.neutral || shift || !c.pedals) creepDirection = 0;
             // On reacquisition a spinning car can briefly report native R. In pedal
             // mode, adopting R then turns the already-held accelerator into full brake.
             // A previously selected R still brakes normally with R2 until stopped.
@@ -126,11 +165,10 @@ struct Box {
                     if (next != Reverse || in.hasR) selector = next;
                 }
                 lastShift = now;
-            } else if (c.pedals && stopped && !in.hand && in.hasR) {
-                if (selector == Drive && in.brake >= .15f && in.gas <= .05f)
-                    selector = Reverse;
-                else if (selector == Reverse && in.gas >= .15f && in.brake <= .05f)
-                    selector = Drive;
+            } else if (c.pedals && pedalChange(in, intent)) {
+                returningToDrive = intent > 0;
+                selector = returningToDrive ? Drive : Reverse;
+                slideUntil = 0;
             }
             if (selector == Reverse && !in.hasR) selector = Neutral;
             gear = selector == Reverse ? -1 : selector < Drive ? 0 : std::clamp(in.current, 1, in.top);
@@ -148,13 +186,14 @@ struct Box {
         }
         const bool reverse = gear < 0;
         const bool park = c.mode && selector == Park;
-        const float gas = reverse && c.mode && c.pedals ? in.brake : in.gas;
-        const float brake = reverse && c.mode && c.pedals ? in.gas : in.brake;
+        const bool reversePedals = reverse && c.mode && c.pedals;
+        const float gas = reversePedals ? (intent > 0 ? 0.f : in.brake) : in.gas;
+        const float brake = reversePedals ? (intent < 0 ? 0.f : in.gas) : in.brake;
         const float load = in.rpm / std::max(1.f, in.redline);
         // In D, give a powered slide the normal automatic gearbox. Otherwise a
         // transient reverse target causes a forced forward gear and clutch reset
         // every tick. Use hysteresis when the car rotates through zero velocity.
-        if (!manual && selector == Drive && !in.customRatio && gas > .15f && brake < .05f) {
+        if (!manual && !returningToDrive && selector == Drive && !in.customRatio && gas > .15f && brake < .05f) {
             const bool sideways = std::abs(in.side) > 1.1f && std::abs(in.side) > .70f * std::abs(in.forward);
             if (sideways || in.forward < -.40f || (in.speed > .45f && (in.current < 0 || in.target < 0)))
                 slideUntil = now + 240;
@@ -179,8 +218,14 @@ struct Box {
             stalled = true;
         out.stall = stalled;
         const bool launch = c.launch && gear == 1 && in.speed < 1.f && gas >= .85f && brake < .1f && in.hand;
+        out.neutral = !gear && !park;
+        if (out.neutral) {
+            // N overrides a pending manual shift. Free revs must not become
+            // launch assist when the driver goes back into gear.
+            cutUntil = biteUntil = 0;
+        }
         const bool open = !gear || useClutch || now < cutUntil || launch || stalled;
-        if (!open && wasOpen && gas > .4f && c.bite) biteUntil = now + (c.bite == 2 ? 185 : 90);
+        if (!open && wasOpen && previous != 0 && gas > .4f && c.bite) biteUntil = now + (c.bite == 2 ? 185 : 90);
         if (launch) {
             if (!staged) {
                 since = now;
@@ -229,7 +274,12 @@ struct Box {
             if (c.brake == 0) out.disengage = true;
             if (c.brake == 2) out.braking(std::clamp(.095f * load, 0.f, .1f));
         }
-        if (manual || gear <= 0) {
+        if (out.neutral) {
+            // Physical index 0 can be reverse. Neutral is an open driveline,
+            // not a request to keep forcing the last physical gear.
+            out.hi = in.top;
+            held = 0;
+        } else if (manual || gear <= 0) {
             out.lo = out.hi = out.force = gear ? gear : std::clamp(in.current, 1, in.top);
             held = 0;
         } else {
@@ -303,11 +353,12 @@ struct Rhythm {
     }
     bool shouldPop(const Options& c, const Input& in, int gear, const Command& out, bool jake) {
         const int before = previous;
-        const float peak = std::max(lastRpm, in.rpm);
+        const float rpm = out.neutral && out.rev >= 0.f ? out.rev : in.rpm;
+        const float peak = std::max(lastRpm, rpm);
         const bool lift = lastGas > .3f && in.gas < .05f;
         lastGas = in.gas;
         previous = gear;
-        lastRpm = in.rpm;
+        lastRpm = rpm;
         if (!gear || gear != before || out.stage) count = 0;
         if (out.stage) return c.launchPops && out.pulse && pulse(in.time, c.launchMs);
         if (before > 0 && gear > 0 && gear != before) {
@@ -328,7 +379,7 @@ struct Rhythm {
                 return true;
             }
         }
-        if (c.limitPops && std::max(in.rpm, out.rev) >= in.redline * .975f && in.gas > .75f && pulse(in.time, c.limitMs))
+        if (c.limitPops && std::max(rpm, out.rev) >= in.redline * .975f && in.gas > .75f && pulse(in.time, c.limitMs))
             return true;
         if (c.freePops && !gear && lift && peak > in.idle + 700 && pulse(in.time, 100)) return true;
         if (jake && c.jakeSound && pulse(in.time, 145 - c.jakeLevel * 20)) return true;

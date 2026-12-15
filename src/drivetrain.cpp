@@ -235,7 +235,8 @@ void tick(double seconds) {
     if (controlling) {
         controls(l, in, blocked);
         in.customRatio = l.low || l.split;
-        if (cfg.mode && !in.customRatio && in.gas > .15f && in.brake < .05f) {
+        const bool parking = cfg.pedals && in.speed > .45f && in.speed <= 1.2f && pedalIntent(in);
+        if (cfg.mode && (parking || (!in.customRatio && in.gas > .15f && in.brake < .05f))) {
             // Same world-space native and entity argument as Vehicle > Brake Power.
             const Vector3 vel = vh::invoke<Vector3>(0x95BE623A0D24F67Eull, v, FALSE);
             const Vector3 fwd = ENTITY::GET_ENTITY_FORWARD_VECTOR(v);
@@ -270,7 +271,7 @@ void tick(double seconds) {
     const bool free = controlling && command.disengage && !command.stall && command.rev >= 0;
     const float smoke = controlling ? l.exhaust.sample(cfg, in, free) : -1.f;
     if (controlling)
-        effects(l.car, free ? in.gas : -1.f, smoke);
+        effects(l.car, free ? in.gas : -1.f, smoke, neutralPitch(in, command));
     else
         effects(Car{}, -1.f, -1.f);
     const bool previewing = l.previewUntil != 0;

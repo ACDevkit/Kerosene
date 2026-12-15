@@ -12,6 +12,88 @@ int checks = 0;
         }                                                                                                                        \
     } while (0)
 int main() {
+    // At road speed N must not pin the old gear, even with full throttle
+    // and an incomplete shift. Preserve the actual brake request.
+    for (int automatic : {0, 1}) for (int gear = 1; gear <= 8; ++gear)
+        for (int step : {8, 16, 25, 33, 50, 80}) for (int speed : {0, 8, 25, 50}) {
+            Options opt;
+            opt.mode = automatic;
+            opt.fast = opt.pedals = opt.limitPops = opt.launch = opt.cut = true;
+            Input x;
+            x.time = 1000;
+            x.top = 8;
+            x.current = x.target = gear;
+            x.speed = x.forward = float(speed);
+            x.gas = 1.f;
+            x.rpm = 3500;
+            Box box;
+            box.tick(opt, x);
+            x.time += 100;
+            x.neutral = true;
+            for (int n = 0; n < 100; ++n) {
+                x.time += step;
+                x.brake = n > 90 ? .625f : 0.f;
+                const Command cmd = box.tick(opt, x);
+                TEST(!box.gear && cmd.neutral && cmd.disengage && !cmd.stage && !cmd.stall && !cmd.nativeDrive);
+                TEST(cmd.overrideGas && cmd.gas == 0.f && cmd.overrideBrake && cmd.brake == x.brake);
+                TEST(!cmd.force && cmd.lo == 1 && cmd.hi == x.top);
+                TEST(cmd.rev >= x.idle && cmd.rev <= x.redline);
+                TEST(std::abs(neutralPitch(x,cmd) - (cmd.rev-x.idle)/(x.redline-x.idle)) < .00001f);
+                if (n >= 60) TEST(cmd.rev == x.redline && neutralPitch(x,cmd) == 1.f);
+                x.neutral = false;
+            }
+            x.shift = 1;
+            x.hand = false;
+            x.brake = 0;
+            x.time += 100;
+            const auto back = box.tick(opt,x);
+            TEST(!back.neutral && !back.disengage && !back.nativeDrive && !back.overrideGas);
+            TEST(back.rev < 0 && !box.biteUntil);
+        }
+    {
+        Options opt;
+        opt.mode = 0;
+        opt.cut = true;
+        Input x;
+        x.time = 5000; x.gas = 1; x.speed = 20;
+        Box box;
+        box.tick(opt,x);
+        x.shift = 1; x.time += 100;
+        TEST(box.tick(opt,x).disengage && box.cutUntil > x.time);
+        x.neutral = true; x.shift = 0; x.time += 10;
+        TEST(box.tick(opt,x).neutral && !box.cutUntil);
+        opt.mode = 1;
+        x.neutral = false; x.shift = -1; x.time += 100;
+        TEST(box.tick(opt,x).neutral && box.selector == Neutral);
+        x.speed = 0; x.time += 100;
+        TEST(!box.tick(opt,x).neutral && box.selector == Reverse);
+        x.time += 100;
+        TEST(!box.tick(opt,x).neutral && box.selector == Park);
+    }
+    {
+        // A rolling engine can run at a different speed than the virtual
+        // engine in N. The HUD, audio and limiter must use the same source.
+        Options opt;
+        opt.limitPops = true;
+        Rhythm audio;
+        Input x;
+        x.idle = 1000; x.redline = 7300; x.gas = 1.f;
+        x.rpm = x.redline; x.time = 1000;
+        Command out;
+        out.neutral = true;
+        out.rev = x.idle;
+        TEST(neutralPitch(x,out)==0.f && !audio.shouldPop(opt,x,0,out,false));
+        out.rev = 4150;
+        TEST(neutralPitch(x,out)==.5f);
+        x.rpm = x.idle;
+        out.rev = 7300;
+        TEST(neutralPitch(x,out)==1.f && audio.shouldPop(opt,x,0,out,false));
+        out.neutral = false;
+        TEST(neutralPitch(x,out)<0.f);
+        out.neutral = true;
+        x.redline = x.idle;
+        TEST(neutralPitch(x,out)<0.f);
+    }
     // A held accelerator must not be replaced by a series of zero-value pedal
     // writes just because the wheels spin. Cover both gearbox modes and low FPS.
     for (int step : {8, 16, 25, 33, 50, 80}) {
@@ -85,6 +167,69 @@ int main() {
         x.customRatio = false; opt.mode = 0;
         y = run.tick(opt,x);
         TEST(!y.nativeDrive && y.force == 1 && !y.overrideGas);
+    }
+    // Slow parking, trigger overlap, low sample rates and directional changes.
+    for (int dir : {-1,1}) for (int dt : {8,16,25,33,50,100,150}) {
+        for (float v : {0.f, .45f, .52f, .65f, -.80f}) {
+            Options o;
+            o.pedals = o.fast = true;
+            Input p;
+            p.time = 1000;
+            p.current = p.target = dir;
+            p.speed = 4;
+            p.forward = 4.f * dir;
+            Box b;
+            b.tick(o, p);
+            p.gas = dir < 0 ? 1.f : .07f;
+            p.brake = dir < 0 ? .07f : 1.f;
+            p.forward = float(dir) * v;
+            p.speed = std::abs(v);
+            p.hand = true;
+            p.time += dt;
+            b.tick(o,p);
+            const int from = dir > 0 ? Drive : Reverse;
+            TEST(b.selector == from);
+            p.hand = false;
+            for (int elapsed = 0; elapsed < 600; elapsed += dt) {
+                p.time += dt;
+                const Command q = b.tick(o, p);
+                if (p.speed > .45f && elapsed < 220) {
+                    TEST(b.selector == from);
+                    continue;
+                }
+                TEST(b.selector == (dir < 0 ? Drive : Reverse));
+                TEST(!q.neutral && !q.nativeDrive && !q.stage);
+                if (dir > 0) TEST(q.force == -1 && q.gas == -1.f && q.brake == 0.f);
+                else TEST(q.force >= 0 && !q.overrideGas && !q.overrideBrake);
+                p.current = p.target = -dir;
+            }
+        }
+        // Never reverse on normal rolling, drifting, conflicting inputs,
+        // missing reverse gear or an explicit neutral selection.
+        for(int variant = 0; variant < 7; ++variant) {
+            Options o;
+            o.pedals = variant != 5;
+            Input p;
+            p.time = 5000; p.current = p.target = dir;
+            p.speed = 10; p.forward = 10.f*dir;
+            Box b;
+            b.tick(o,p);
+            p.forward = (.55f + (variant == 0 ? .2f : 0.f)) * dir;
+            p.side = variant == 1 ? .4f : 0.f;
+            p.speed = std::hypot(p.forward,p.side);
+            p.brake = dir > 0 ? 1.f : (variant == 2 ? .22f : 0.f);
+            p.gas = dir < 0 ? 1.f : (variant == 2 ? .22f : 0.f);
+            p.hasR = variant != 3;
+            p.hand = variant == 4;
+            p.neutral = variant == 6;
+            for(int elapsed = 0; elapsed < 900; elapsed += dt) {
+                p.time += dt;
+                b.tick(o,p);
+                p.neutral = false;
+                TEST(b.selector != (dir > 0 ? Reverse : Drive));
+                if (variant == 6) TEST(b.selector == Neutral);
+            }
+        }
     }
     Button a, b;
     bool ma, mb;
