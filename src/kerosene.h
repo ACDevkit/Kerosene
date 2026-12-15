@@ -163,6 +163,7 @@ struct State {
     bool neverWanted = false, noRagdoll = false, stamina = false, focus = false;  // focus: Unlimited Focus (0.10.1)
     bool noVehicleEjection = false;  // never knocked off a motorcycle or bicycle (0.12.1, #161)
     bool regen = false;  // Fast Health Regeneration (0.11.0)
+    bool infiniteConsumables = false;  // Zombix, Adrenaline, cigarettes, cigars and vapes topped back up after each use (#215)
     bool superJump = false, jumpForward = false;  // Super Jump, and at 45 degrees the way you're heading (0.11.0)
     float jumpHeight = 5.0f;                      // metres a super jump reaches
     bool explosiveLanding = false;                // a super jump lands with a blast, bigger the higher it's set (0.12.1, #138)
@@ -205,6 +206,9 @@ Result credit(const Ped& who, int64_t amount, int64_t* before = nullptr, int64_t
 bool bankCreditSupported(std::string* why = nullptr);
 Result creditBank(int64_t amount, int64_t* before = nullptr, int64_t* after = nullptr);
 Result topUpBank(int64_t target, int64_t* before = nullptr, int64_t* after = nullptr);  // up to target, never down (WouldLower)
+// A batch of items through the game's own transaction builder, the way a shop books a purchase (Wardrobe > Add All to
+// Wardrobe; wallet.cpp addItems). 0 committed, 1 not ready, 2 no transaction, 3 nothing to commit, 4 fault.
+int addItems(const Ped& who, const uint32_t* items, int count, int* kept, int* refused);
 }  // namespace wallet
 // Vehicle mod parts read through the game's own code (vehmods.cpp): research for the lab command `vmod`.
 namespace vmods {
