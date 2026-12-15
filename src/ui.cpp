@@ -77,6 +77,10 @@ constexpr float TitleAspect = 1024.0f / 128.0f;   // Kerosene\titles\*.png canva
 // Segoe UI (ViceHook's overlay font): baseline 1.079 em below the box top, cap height 0.70 em.
 constexpr float CapCentre = 0.74f;
 }  // namespace th
+// The picture card beside the menu (sideCard): what was asked last, and each picture's texture and shape.
+struct SideCard { std::string image, title, sub, shown; double until = 0, since = 0; };
+SideCard g_card;
+std::map<std::string, std::pair<int, float>> g_cardTex;  // Kerosene\ path -> texture (-1 missing), width / height
 }  // namespace
 
 const char* const kAccentNames[] = {"Vice Violet", "Neon Pink", "Ocean Cyan", "Sunset Drive", "Miami Mint", "Christmas (Limited)"};
@@ -686,6 +690,12 @@ void close() {
     }
 }
 bool isOpen() { return g_open; }
+void sideCard(const std::string& image, const std::string& title, const std::string& sub) {
+    g_card.image = image;
+    g_card.title = title;
+    g_card.sub = sub;
+    g_card.until = util::now() + 0.15;
+}
 bool hidden() { return settings.cleanMode && !g_open; }
 
 // ---------------------------------------------------------------------------------------------
@@ -2395,6 +2405,68 @@ void edges(float x, float y, float w, float bh) {
 }
 }  // namespace xmas
 
+// 0.12.2: the picture card (sideCard), drawn like the menu: level with its title bar, to its right (left when the
+// menu sits at the screen's right edge), the accent line on top and bottom, the name in a title bar, the picture on
+// the panel with the selection's accent bar beside it, and a line of detail under it. Fades in on each new picture.
+void drawSideCard(float x, float w, float menuTop) {
+    if (util::now() > g_card.until || g_card.image.empty()) { g_card.shown.clear(); return; }
+    auto it = g_cardTex.find(g_card.image);
+    if (it == g_cardTex.end()) {
+        const int t = loadTexture(g_card.image);
+        const float aspect = t >= 0 ? pngAspect(util::dataDir() + util::toWide(g_card.image)) : 0.f;
+        it = g_cardTex.emplace(g_card.image, std::make_pair(aspect > 0.f ? t : -1, aspect)).first;
+    }
+    const int tex = it->second.first;
+    if (tex < 0) { g_card.shown.clear(); return; }
+    if (g_card.shown != g_card.image) { g_card.shown = g_card.image; g_card.since = util::now(); }
+    const float menuAlpha = g_alpha;
+    g_alpha = menuAlpha * std::min(1.f, float(util::now() - g_card.since) / 0.15f);
+    const uint32_t acc = accent(), acc2 = accent2();
+    const float cw = w * 0.80f, gap = PX(12.f + th::BorderPx);
+    float cx = x + w + gap;
+    if (cx + cw > 0.995f) cx = x - gap - cw;
+    cx = SnapX(cx);
+    const float padX = PX(10), padY = PY(10);
+    const float iw = cw - padX * 2.f - PX(6), ih = iw / std::clamp(it->second.second, 0.5f, 4.f) * (g_winW / g_winH);
+    const float subH = g_card.sub.empty() ? 0.f : th::CrumbH;
+    const float top = SnapY(menuTop + th::BannerH), h = PY(2) + th::TitleH + ih + padY * 2.f + subH + PY(2);
+    if (th::GlowPx > 0.f && (th::Glow & 0xFF)) {
+        const uint32_t ga = th::Glow & 0xFF;
+        for (int k = 4; k >= 1; --k) {
+            const float g = PX(th::GlowPx * float(k) / 4.f), gy = PY(th::GlowPx * float(k) / 4.f);
+            rect(cx - g, top - gy, cw + g * 2.f, h + gy * 2.f, WithA(th::Glow, uint32_t(ga * g_alpha / 5.f)));
+        }
+    }
+    float y = top;
+    hgrad(cx, y, cw, PY(2), acc, acc2);
+    y += PY(2);
+    rect(cx, y, cw, th::TitleH, th::TitleBar);
+    textShadow(fit(g_card.title, cw - th::PadX * 2.f, th::TextRow), cx + th::PadX, y + th::TitleH * 0.5f, th::TextRow, th::TextSel, 0);
+    y += th::TitleH;
+    const float boxH = ih + padY * 2.f;
+    rect(cx, y, cw, boxH, th::Panel);
+    rect(cx, y, PX(4), boxH, accent());
+    rect(cx + PX(4), y, PX(2), boxH, WithA(acc2, 0x90));
+    drawImage(tex, cx + padX + PX(6), y + padY, iw, ih, g_alpha);
+    y += boxH;
+    if (subH > 0.f) {
+        rect(cx, y, cw, subH, th::CrumbBar);
+        text(fit(g_card.sub, cw - th::PadX * 2.f, th::TextSmall), cx + th::PadX, y + subH * 0.5f, th::TextSmall, th::TextDim, 0);
+        y += subH;
+    }
+    hgrad(cx, y, cw, PY(2), acc, acc2);
+    y += PY(2);
+    if (th::BorderPx > 0.f && (th::Border & 0xFF)) {
+        const float bx = PX(th::BorderPx), by = PY(th::BorderPx);
+        const uint32_t bc = WithA(th::Border, uint32_t(float(th::Border & 0xFF) * g_alpha));
+        rect(cx - bx, top - by, cw + bx * 2.f, by, bc);
+        rect(cx - bx, y, cw + bx * 2.f, by, bc);
+        rect(cx - bx, top, bx, h, bc);
+        rect(cx + cw, top, bx, h, bc);
+    }
+    g_alpha = menuAlpha;
+}
+
 void drawMenu() {
     if (g_nav.empty()) return;
     ensureTheme();
@@ -2663,6 +2735,8 @@ void drawMenu() {
         rect(x - bx, menuTop, bx, h, bc);
         rect(x + w, menuTop, bx, h, bc);
     }
+
+    if (!g_text.active) drawSideCard(x, w, menuTop);
 
     // 7. Text entry box over the list
     if (g_text.active) {

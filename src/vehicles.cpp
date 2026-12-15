@@ -847,6 +847,7 @@ constexpr float kPreviewTurn = 0.6f;           // rad/s
 constexpr int kPreviewAlpha = 200;
 const wchar_t* const kPreviewFile = L"vehicle_preview.ini";  // the preview's handle, so a hot reload can delete it
 bool g_preview = false;
+bool g_previewImage = true;  // Preview Image (0.12.2): a picture card beside the menu, when Kerosene\\previews has one
 std::map<int, std::vector<uint64_t>> g_rowKeys;  // Spawner list page -> the model on each row (0: none / not previewed)
 struct Preview {
     Vehicle v;
@@ -935,8 +936,9 @@ void previewJob() {
     g_pv.job = false;
 }
 
-uint64_t previewWanted() {
-    if (!g_preview || !ui::isOpen() || ui::hidden() || g_spawnJob || !g_requests.empty() || ui::textInputActive())
+// The vehicle under the cursor in the Spawner's lists (0: none, or the menu busy).
+uint64_t hoveredVehicle() {
+    if (!ui::isOpen() || ui::hidden() || g_spawnJob || !g_requests.empty() || ui::textInputActive())
         return 0;
     if (freecam::active() || freecam::ghostOn() || spooner::active()) return 0;
     const int menu = ui::currentMenu();
@@ -946,8 +948,23 @@ uint64_t previewWanted() {
     const int row = ui::currentRow();
     return row >= 0 && row < int(it->second.size()) ? it->second[size_t(row)] : 0;
 }
+uint64_t previewWanted() { return g_preview ? hoveredVehicle() : 0; }
+
+// Preview Image (0.12.2): the hovered vehicle's picture in a card beside the menu, from
+// Kerosene\previews\vehicles\<model>.png. Kerosene ships no pictures (they'd be the game's): the folder is yours to fill.
+void previewCard() {
+    if (!g_previewImage) return;
+    const uint64_t key = hoveredVehicle();
+    if (!key) return;
+    const models::Model* m = models::find(models::VEHICLES, key);
+    if (!m) return;
+    std::string cat = m->category;
+    ui::sideCard("previews\\vehicles\\" + m->name + ".png", models::vehicleName(*m),
+                 cat.empty() ? m->name : i18n::tr(cat) + "  \xC2\xB7  " + m->name);
+}
 
 void previewTick(double now, float dt) {
+    previewCard();
     const uint64_t want = previewWanted();
     if (want != g_pv.want) { g_pv.want = want; g_pv.since = now; }
     if (!g_pv.job) {
@@ -1102,6 +1119,9 @@ int buildSpawner() {
                     "every vehicle has one, addons too. It goes as soon as the cursor moves on, the menu closes or you spawn "
                     "it, and it can't be driven, damaged or bumped into.", [] { if (!g_preview) dropPreview(); })
             .exp()
+            .toggle("Preview Image", &g_previewImage, "The vehicle under the cursor in a picture card beside the menu, from "
+                    "Kerosene\\previews\\vehicles\\<model>.png (banshee.png...). Kerosene comes without pictures: put your own "
+                    "there; a vehicle without one shows no card.")
             .action("Delete Last Spawned", "Remove the last vehicle you spawned.", [] { deleteVehicleJob(g_last, g_lastName); })
             .val([] { return game::exists(g_last) ? g_lastName : std::string(); })
             .action("Delete All Spawned", "Remove every vehicle this spawner made that's still in the world.", [] { deleteAllSpawned(); })

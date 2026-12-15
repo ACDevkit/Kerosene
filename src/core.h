@@ -297,6 +297,9 @@ int unseenNewCount();     // rows and pages of this version not seen yet (pages 
 void rebuildMenu(int id); // run a dynamic page's rebuild() now, so its rows exist (remember.cpp restores into them)
 int currentMenu();
 int currentRow();         // the selected row of the current menu (-1: no menu); an index into its items
+// A picture card beside the menu, in the theme (0.12.2, the Vehicle Spawner's Preview Image): image is a PNG under
+// Kerosene\ (nothing is drawn when it's missing). Ask every frame you want it; it goes 0.15 s after the last ask.
+void sideCard(const std::string& image, const std::string& title, const std::string& sub);
 void textInput(const std::string& prompt, const std::string& initial, std::function<void(const std::string&)> done);
 bool textInputActive();
 

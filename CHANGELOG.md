@@ -19,6 +19,11 @@ Added
   Turn Everything Off and Reset Kerosene, and after a hot reload (`vehicle_preview.ini` keeps its handle, as the
   Sandbox does). Addons aren't told of it (`game::createHelperVehicle`). Checked in the simulator
   (`KEROSENE_SIM_PREVIEW=1`).
+- **Vehicle Spawner > Preview Image** (on by default): the vehicle under the cursor in a picture card beside the
+  menu, drawn in the theme (accent lines, title bar, the selection's accent bar, the category and model under it),
+  right of the menu or left of it when the menu sits at the right edge. The picture is
+  `Kerosene\previews\vehicles\<model>.png`; Kerosene ships none (they'd be the game's), so with the folder empty
+  nothing changes. `ui::sideCard` draws it, for any page that wants a picture beside the menu.
 
 ## 0.12.1-alpha (2026-12-14)
 
