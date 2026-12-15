@@ -5,6 +5,32 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Every piece in the wardrobe: Add All to Wardrobe puts the catalog in Jason's or Lucia's wardrobe through the game's own
+transaction code.**
+
+### Added
+
+- **Wardrobe > Add All to Wardrobe** (EXP; ReSerendipity's, this pull request). Every catalog piece the character doesn't
+  own goes in, 25 to a transaction, committed the way the game commits a shop purchase: the transaction builder 0.12.0
+  uses for BuckMe (`NewTransaction` / `FindSlots` / `MakeChange` / `AddChange` / `Commit`), with items as its changes and
+  no cash change (`wallet::addItems`). Each batch is read back through the wardrobe before the next one, and
+  `Kerosene\addall.txt` logs every batch. **Works in game** (2026-12-15, as Lucia): 3,149 pieces in 126 transactions, all
+  committed, the wardrobe 140 -> 3,110. A second run (2026-12-16) asked for the 179 pieces still unowned: 8 transactions,
+  all `result 0`, 179 kept, none without a slot, the wardrobe 3110 -> 3110. They don't stick and the cause is still open;
+  they are not duplicates (the row dedupes by item id). Pieces come in unworn, nothing is put on and nothing is taken off.
+  Why not the give
+  native: `VI_GIVE_ITEM_TO_PED_ASYNC` answers status 5 and drops the piece (100 pieces over 50 tops and 35 categories,
+  2026-12-15, the wardrobe never moved). Jason not checked yet; the simulator cannot run a transaction, so it reports the
+  feature as unavailable there.
+
+### Research notes
+
+- The wallet's notes said a shop purchase had "no named inventory write native ... nothing to replay"
+  (`research/cash/NOTES.md`). It doesn't need one: an item as a transaction change, committed through the same calls
+  BuckMe pays in with, is kept by the game. The give native is the dead end, not the transaction code.
+
 ## 0.13.0-alpha (2026-12-16)
 
 **Customize Weapons, Vehicle Pictures, Search All, Favorites, every weapon in the game, an Item Spawner, text boxes that type like text boxes, and the game's own weather unstuck.**

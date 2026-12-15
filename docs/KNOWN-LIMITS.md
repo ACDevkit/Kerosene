@@ -174,6 +174,12 @@ marked **N/A**, and say what to use instead.
   the notification ("... except N pieces ..."): select the outfit again. ViceHook.log says how many pieces each build
   took ("in one build: N pieces, N taken by the build"). Checked in the simulator, with a late build too, not yet in
   game.
+- Add All to Wardrobe (EXP, 2026-12-15): the catalog's pieces go in through the game's own transaction, 25 to a commit.
+  In game as Lucia: 3,149 pieces in 126 transactions, all committed, the wardrobe 140 -> 3,110 (`Kerosene\addall.txt` logs
+  each batch). 179 pieces of the catalog don't stick: asked for again on 2026-12-16 (8 transactions, all `result 0`, 179
+  kept, none without a slot) the wardrobe stayed 3110 -> 3110; they are not duplicates. A piece comes in unworn, so one
+  the game's own dressing leaves out still comes off with a safe house or
+  a mission, as before. Jason's run isn't checked yet, and the simulator has no transaction code: the row says so there.
 - Wardrobe lists ([#76](https://github.com/ACDevkit/Kerosene/issues/76) by IAmZT90, [#89](https://github.com/ACDevkit/Kerosene/issues/89) by xiaomingwa, 0.11.0): a piece is listed for Jason or Lucia by the catalog's gender tag, or for an
   untagged piece by the shop that sells it (the 0.11.0 audit); the few sold nowhere and untagged (54 tattoos, hair
   colours, brow gels) show for both. With Both Genders on, the other character's pieces may not fit or show.

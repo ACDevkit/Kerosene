@@ -467,3 +467,29 @@ by SWAT / tactical / police / security models joins those groups). Looks share a
 same piece (one item, several packs): the menus list each, Spawn by Hash (item hashes) finds the item once.
 Not in any kit: `costumeanimal_fr1_000` (the women's animal costume is in the name list, but no kit defines an item for it,
 so it has no item id); no radio drawable exists.
+
+## 2026-12-15: Add All to Wardrobe — the give native drops unowned pieces, a transaction change is kept
+
+Asked for: one row that puts every catalog piece a story character doesn't own into the wardrobe. What the game answers:
+
+- **The give native drops unowned pieces.** `VI_GIVE_ITEM_TO_PED_ASYNC` (`vspawn::giveItem`) came back status 5, the
+  async task's own "done", for every piece: 50 tops first, then 50 pieces spread over 35 categories (hair, makeup, nails,
+  tattoos, jewellery, shoes, armour...), 0 kept, the wardrobe at 138 throughout. A dump of the whole inventory the
+  wardrobe hangs from (root, 15 children, both characters' wardrobes, 138 and 83 entries) was byte-identical before and
+  after each give: no node, no entry, not even in a sibling. KNOWN-LIMITS' "a piece the game won't add" is this, and it
+  isn't the wardrobe's filter.
+- **A transaction change is kept.** The builder 0.12.0 pays BuckMe in with (`guardedBankPay`: `NewTransaction`,
+  `FindSlots`, `MakeChange`, `AddChange`, `Commit`, from #98/#125) takes items as its changes:
+  `FindSlots(query, item, 1, &slots, nullptr, nullptr)` returns the wardrobe slot (`slot + 0x30` = 0x3DABBFA7), and
+  `MakeChange(change, item, 1, slot, slotId, 0, kPayReason, idFromNoItemId, 0, 1)` on a fresh transaction, committed,
+  adds the piece. One piece in game (2026-12-15): `owned after: yes`, wardrobe 138 -> 139. A 3,149-piece run, 25 pieces
+  to a transaction, 126 commits: 140 -> 3,110, every commit `result 0`. The definition argument being null is fine
+  (0x03338D40 looks up currency definitions; `FindSlots` works without one).
+- The 179 difference between 3,149 changes and +2,970 is open. They are not duplicates: the row dedupes by item id
+  before the run. Asked for again on 2026-12-16 (Lucia, wardrobe 3110): 179 pieces, 8 transactions (7 x 25 + 4), every
+  one `result 0`, 179 kept, 0 without a slot, and the wardrobe stayed 3110 -> 3110 (`Kerosene\addall.txt`). So
+  `FindSlots` offers a slot and `Commit` returns an id for all 179, but the game does not list them afterwards; what
+  separates these 179 from the 2,970 that stuck is not yet known.
+
+What ships: `wallet::addItems` (wallet.cpp) and `addAllToWardrobe` (wardrobe.cpp), menu Wardrobe > Add All to Wardrobe
+(EXP). The simulator has no transaction code, so the row reports it unavailable there.

@@ -4056,6 +4056,65 @@ void liveTick(double now) {
                   done ? "taken off" : why.c_str());
     }
 }
+// Every catalog piece this character doesn't own, through the game's own transaction (wallet::addItems): 25 pieces to a
+// transaction, committed and read back before the next 25. VI_GIVE_ITEM_TO_PED_ASYNC, what a piece the character doesn't
+// own used to be asked for with, answers "status 5" and drops it (100 pieces over 35 categories, 2026-12-15, the wardrobe
+// never moved); a transaction change is what the game keeps, since that's how a shop books a purchase. Nothing is worn
+// and nothing is taken off, and the run says how the wardrobe grew.
+void addAllToWardrobe() {
+    if (!game::exists(storyPed())) return util::notify("Add All: no story character");
+    const std::string who = whoLabel();
+    jobs::post("Add All", [who] {
+        reload();
+        if (!g_cOk) {
+            util::notify("Add All: the wardrobe isn't readable");
+            return;
+        }
+        std::vector<uint32_t> todo;
+        for (int i = 0; i < kItemCount; ++i) {
+            const CatItem& it = kItems[i];
+            if (isBody(it.id) || !fits(it) || owned(it.id)) continue;
+            todo.push_back(it.id);
+        }
+        std::sort(todo.begin(), todo.end());  // the theme groups list a piece twice: one change each, not two
+        todo.erase(std::unique(todo.begin(), todo.end()), todo.end());
+        if (todo.empty()) {
+            util::notify("Add All: nothing to add, every listed piece is owned");
+            return;
+        }
+        const int start = int(g_c.items.size());
+        util::log("addall: %zu pieces to add for %s (wardrobe %d now)", todo.size(), who.c_str(), start);
+        std::string rep = "# Kerosene add all: " + who + ", " + util::fmt("%d", int(todo.size())) +
+                          " catalog pieces, through the game's own transaction\n# result\tkept\tno slot\n";
+        int failed = 0, batches = 0;
+        bool stopped = false;
+        const size_t kBatch = 25;
+        for (size_t at = 0; at < todo.size() && !stopped; at += kBatch) {
+            const int n = int(std::min(kBatch, todo.size() - at));
+            int kept = 0, refused = 0;
+            const int r = wallet::addItems(storyPed(), todo.data() + at, n, &kept, &refused);
+            if (r != 0) ++failed;
+            rep += util::fmt("%d\t%d\t%d\n", r, kept, refused);
+            util::log("addall: %zu / %zu: transaction %d, %d kept, %d without a slot", at + size_t(n), todo.size(), r,
+                      kept, refused);
+            if (r < 0) {  // no transaction code on this build: every batch would fail the same way
+                stopped = true;
+                util::notify("Add All: the game's transaction code isn't available on this build (ViceHook.log)");
+                break;
+            }
+            WAIT(250);
+            reload();
+            if (++batches % 4 == 0) util::notify("Add All: %zu / %zu", at + size_t(n), todo.size());
+        }
+        reload();
+        const int end = int(g_c.items.size());
+        rep += util::fmt("# done: wardrobe %d -> %d (%+d), %d batches failed\n", start, end, end - start, failed);
+        util::writeFile(util::dataDir() + L"addall.txt", rep);
+        util::log("addall: done: wardrobe %d -> %d, %d batches failed", start, end, failed);
+        util::notify("Add All: wardrobe %d -> %d (%+d)", start, end, end - start);
+        ui::refresh();
+    });
+}
 }  // namespace
 
 int buildMenu() {
@@ -4133,6 +4192,9 @@ int buildMenu() {
                  "piece then shows (Men's) or (Women's).", [] { ui::refresh(); });
         m.info("Items Owned", "Clothing and cosmetic items in the character's wardrobe.",
                [] { return g_cOk ? util::fmt("%zu", g_c.items.size()) : std::string("-"); });
+m.action("Add All to Wardrobe", "Every catalog piece this character doesn't own, 25 to a transaction through the game's "
+                 "own code (the way a shop books a purchase). Nothing is put on and nothing is taken off; Kerosene\\addall.txt "
+                 "logs each batch.", [] { addAllToWardrobe(); }).exp();
         m.info("Note", i18n::tr("Putting a piece on or off updates the wardrobe and changes the character where they "
                "stand, nothing respawned. A mission outfit hiding the change is dropped."),
                [] { return i18n::tr("EXP"); });
