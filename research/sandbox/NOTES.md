@@ -22,10 +22,8 @@ always left out. Everything Sandbox makes (launched and rained vehicles and peds
   changes it to 10. The throw begins on contact and holds velocity for 0.2 s. No knockdown task is started on
   another player or a story mission's ped. A grab, tackle or takedown should stay with the game's animation.
   The first player damage flag on a close, targeted light strike can precede an HP change or arrive without one.
-  On vehicles, check the model-space box and individual condition readings. A separate contact path requires a
-  direct run into a stopped or nearly stopped vehicle. A touch alone can fire when brushing past a car, so the
-  damage-free path waits up to 150 ms for a new collision and a speed drop of at least 55% while still touching
-  the same vehicle. It never applies velocity on the first touch.
+  Vehicle strikes require damage attributed to the player. Check reach against the model-space box, including
+  the front and rear. While touching a vehicle on foot, require a melee signal to exclude incidental bumps.
 - **Ragdoll Gun**: pushes alone never tip a standing ped that wasn't hit (shoved 12 m, `IS_PED_RAGDOLL` stayed 0,
   even after `CLEAR_RAGDOLL_BLOCKING_FLAGS`). `TASK_KNOCKED_OUT(ped, 0, FALSE)` makes it a ragdoll on the next frame
   (its two arguments changed nothing) and drops its health to 10, so the gun gives the health back.

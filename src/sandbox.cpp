@@ -1584,7 +1584,6 @@ struct Punched {
 std::vector<Punched> g_punched;
 std::vector<punch::Sample> g_punchHistory;
 Ped g_punchOwner;
-punch::Runner g_punchRunner;
 double g_lastShot = 0;
 
 // The melee flag and target are also set during a grapple. Check both roles and both attachment directions.
@@ -1687,7 +1686,6 @@ void punchTick(double now) {
     if (by != g_punchOwner) {
         g_punchOwner = by;
         g_punchHistory.clear();
-        g_punchRunner = {};
     }
     const bool busy = (g_punch || !g_punchFalls.empty() || !g_punched.empty()) && grappling(by);
     finishPunchFalls(now, by, busy);
@@ -1717,7 +1715,6 @@ void punchTick(double now) {
     }
     if (!g_punch) {
         g_punchHistory.clear();
-        g_punchRunner = {};
         return;
     }
     const Vector3 c = game::coords(by);
@@ -1727,9 +1724,6 @@ void punchTick(double now) {
     const bool mounted = mine.valid() && game::exists(mine);
     const bool onFoot = !mounted && !busy && !PED::IS_PED_RAGDOLL(by) &&
                         !(game::nativeOk(0xA8DDB87144F9D4D4ull) && PED::IS_PED_GETTING_INTO_A_VEHICLE(by));
-    const bool running = onFoot && (TASK::IS_PED_RUNNING(by) || TASK::IS_PED_SPRINTING(by));
-    const bool collided = onFoot && game::nativeOk(0x38B06F0020E78AE1ull) && ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING(by);
-    const punch::Runner runner{c, onFoot ? ENTITY::GET_ENTITY_SPEED(by) : 0.f, now, onFoot, running, collided};
     std::vector<punch::Sample> seen;
     seen.reserve(g_punchHistory.size());
     auto look = [&](const Entity& e, bool vehicle) {
@@ -1766,15 +1760,6 @@ void punchTick(double now) {
         }
         seen.push_back({e, hp, v, previous ? previous->fired : -1.0});
         punch::Sample& current = seen.back();
-        if (vehicle && runner.onFoot && surface <= punch::reach) current.vehicleSpeed = ENTITY::GET_ENTITY_SPEED(e);
-        if (vehicle && v.touch && previous && runner.onFoot && g_punchRunner.onFoot && surface <= punch::reach) {
-            float oldGap = surface;
-            if (!previous->v.touch) {
-                const Vector3 from = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(e, g_punchRunner.pos);
-                oldGap = punch::gap(from, lo, hi);
-            }
-            punch::approach(current, previous, g_punchRunner, runner, oldGap, surface);
-        }
         const bool locked = melee && target == e;
         const bool impact = previous && v.player && (hp < previous->hp || !previous->v.player);
         if (!vehicle && !mounted) {
@@ -1785,7 +1770,7 @@ void punchTick(double now) {
             current.lightStrike = onFoot && locked && d <= 1.65f && speed < 3.f;
             current.pair.observe(now, d, speed, locked, impact, paired || takingDown);
         }
-        if (!punch::landed(previous, current, vehicle, melee, target == e, nearBody, now - g_lastShot <= 0.5, now)) return;
+        if (!punch::landed(previous, current, vehicle, melee, target == e, nearBody, now - g_lastShot <= 0.5, now, mounted)) return;
         current.fired = now;
         if (v.player) ENTITY::CLEAR_ENTITY_LAST_DAMAGE_ENTITY(e);
         if (!throwFrom(e, c, now, g_punchSpeed, g_punchUp, true)) return;
@@ -1802,7 +1787,6 @@ void punchTick(double now) {
     for (const Vehicle& v : game::nearbyVehicles(24.f, 32)) look(v, true);
     if (by != game::me()) look(game::me(), false);
     g_punchHistory.swap(seen);
-    g_punchRunner = runner;
 }
 
 // ---- Dash ----
@@ -2329,7 +2313,6 @@ void reset() {
     dimAll();
     g_punched.clear();
     g_punchHistory.clear();
-    g_punchRunner = {};
     if (!g_punchFalls.empty()) {
         const Ped by = game::me();
         finishPunchFalls(0, by, by.valid() && grappling(by), true);

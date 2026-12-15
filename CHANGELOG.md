@@ -12,8 +12,8 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
 ### Fixed
 
 - **Super Punch.** The throw starts on the hit frame, including light hits like slaps. Tackles and strikes
-  during a hold skip the throw and its shockwave. Vehicles respond at the doors, front, rear and corners,
-  including when you run directly into one on foot and come to a hard stop. Brushing past a car does not count.
+  during a hold skip the throw and its shockwave. Vehicle strikes work at the doors, front, rear and corners.
+  Running into a vehicle does not count as a strike.
 
 ## 0.12.1-alpha (2026-12-14)
 

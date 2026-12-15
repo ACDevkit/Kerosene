@@ -22,7 +22,7 @@ int main() {
     other.v.touch = true;
     assert(!test(&first, other));
     other.v.player = true;
-    assert(test(&first, other, false));
+    assert(!test(&first, other, false));
     Sample flagged = first;
     flagged.v.player = true;
     assert(test(&first, flagged));
@@ -76,57 +76,21 @@ int main() {
     assert(!landed(&first, light, false, true, true, true, true, 7));
     light.pair.observe(7, .8f, 1.f, true, true, true);
     assert(!landed(&first, light, false, true, true, true, false, 7));
-    Runner a{{1.7f,0,0}, 6.24f, 5., true, true, false};
-    Runner b{{1.35f,0,0}, 6.19f, 5.06, true, true, false};
+    // A body collision must never launch the vehicle, even when it marks damage on that frame.
     Sample contact = first;
     contact.v.touch = true;
-    approach(contact, &first, a, b, .7f, .35f);
-    assert(!test(&first, contact));  // merely touching at full speed must never launch a car
-    assert(contact.contact.until > b.time);
-    Sample marked = contact;
-    marked.v.player = true;
-    assert(!test(&first, marked));  // no flag-only shortcut during contact
-    marked.v.body = .97f;
-    assert(test(&first, marked));  // attributed panel damage still works on contact
-    Sample still = first;
-    still.v.touch = true;
-    Runner stop{{1.25f,0,0}, .8f, 5.10, true, false, false};
-    approach(still, &contact, b, stop, .35f, .25f);
-    assert(!test(&contact, still));  // stopping voluntarily
-    stop.collided = true;
-    approach(still, &contact, b, stop, .35f, .25f);
-    assert(test(&contact, still));   // direct impact confirmed on the next tick
-    stop.speed = 5.9f;
-    approach(still, &contact, b, stop, .35f, .25f);
-    assert(!test(&contact, still));  // no hard deceleration
-    stop.speed = 0;
-    still.v.touch = false;
-    approach(still, &contact, b, stop, .35f, .25f);
-    assert(!test(&contact, still));  // lost contact
-    still.v.touch = true;
-    stop.time = 5.25;
-    approach(still, &contact, b, stop, .35f, .25f);
-    assert(!test(&contact, still));  // stale contact
-    auto armed = [&](Sample car, Runner from, Runner to, float startGap) {
-        Sample probe = first;
-        probe.v.touch = true;
-        approach(probe, &car, from, to, startGap, .35f);
-        return probe.contact.until > to.time;
-    };
-    assert(!armed(first, a, b, .37f)); // passing parallel to the body
-    Sample moving = first;
-    moving.vehicleSpeed = 2.4f;
-    assert(!armed(moving, a, b, .7f));
-    moving.vehicleSpeed = 0;
-    moving.fired = 4.6;
-    assert(!armed(moving, a, b, .7f)); // rebound from a previous launch
-    Runner slow = a;
-    slow.speed = 1.23f;
-    assert(!armed(first, slow, b, .7f));
-    slow = a; slow.running = false;
-    assert(!armed(first, slow, b, .7f));
-    slow = a; slow.onFoot = false;
-    assert(!armed(first, slow, b, .7f));
+    assert(!test(&first, contact));
+    assert(!test(&contact, contact));
+    Sample incidental = contact;
+    incidental.v.player = true;
+    assert(!test(&first, incidental));
+    incidental.hp--;
+    incidental.v.body = .98f;
+    assert(!test(&first, incidental));
+    assert(!test(&contact, dent)); // damage reported one frame after contact ends
+    assert(landed(&first, incidental, true, true, true, true, false, 5));
+    assert(landed(&first, incidental, true, false, false, true, false, 5, true)); // mounted kick
+    assert(test(&first, dent));
     int cases = 0;
     for (float halfLength : {1.1f, 2.6f, 6.5f, 11.f}) {
         const Vector3 lo{-1.15f,-halfLength,-.7f}, hi{1.15f,halfLength,1.4f};
