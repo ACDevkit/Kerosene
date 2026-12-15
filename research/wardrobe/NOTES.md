@@ -467,3 +467,52 @@ by SWAT / tactical / police / security models joins those groups). Looks share a
 same piece (one item, several packs): the menus list each, Spawn by Hash (item hashes) finds the item once.
 Not in any kit: `costumeanimal_fr1_000` (the women's animal costume is in the name list, but no kit defines an item for it,
 so it has no item id); no radio drawable exists.
+
+## Lucia's makeup and the mirror
+
+### What the data shows on 1.0.2.1
+
+- The Wardrobe catalog has 69 makeup items. Presence in Lucia's inventory and the worn flag are separate.
+  A live piece can also be present without an inventory entry (see `setPiece`). Neither a preview nor a
+  visible layer proves purchase. The catalog doesn't give us an independent owned colour for each layer.
+- The lipstick, eyeshadow and eyeliner categories above were recorded on Mandy. A [story character
+  test](https://github.com/jhonboy123/kerosene-protagonist-extra/blob/e7c36e4d70624a6a1ad598df59db30070e84945d/src/wardrobe_look.cpp#L673-L677)
+  reports four layers for a story preset. Three are 0xD45CC3CE, 0x637BC818 and 0x0242A48F. Which does what,
+  and whether a colour change always changes the item or pack, still need checking on Lucia.
+- The fourth, 0xA9B16C2E, is `joaat("MakeupDegradation")`. The SDK leaves 0xB21EAEECFFE1B337 unnamed.
+  [Native research](https://github.com/ragetools/vi-natives/blob/a8b349159fd28da7a86da203204b39dc5d92173c/natives/PERSCHAR/_TriggerPerscharMakeupDegradation.md)
+  (medium confidence) describes a higher level replacing that kit and recording a timestamp. Passing zero
+  isn't a verified reset. Kerosene never calls it. There is no confirmed mapping from a kit to a wear level.
+- The EXP switch samples the live pieces once a second. Only a change of wear kit with the same makeup
+  on the same Lucia can trigger a request. It checks twice and keeps checking as the old piece loads.
+  A missing key needs a matching [worn kit state](https://github.com/ragetools/vi-natives/blob/a8b349159fd28da7a86da203204b39dc5d92173c/natives/PED/_GetItemslotKitForPed.md)
+  and a key the game can build for that exact item and pack. It uses `metaped::wearPiece` for the wear
+  piece alone. That [appearance call](https://github.com/ragetools/vi-natives/blob/a8b349159fd28da7a86da203204b39dc5d92173c/natives/INVENTORY/_ApplyInventoryItemToPed.md)
+  can update the persistent character's outfit. Check autosaves. No game timer or save field is edited directly.
+- The [other fork's in-game notes](https://github.com/jhonboy123/kerosene-protagonist-extra/blob/e7c36e4d70624a6a1ad598df59db30070e84945d/README.md)
+  mention mirror grooming and makeup. The scenario `Mirror Oversink Lipstick (Female)` in `animations_data.inc`
+  identifies an animation. Neither tells us whether a reapply row exists, what enables it or which action
+  commits the result. No mirror changes or separate makeup history are implemented. Saving a preview or a
+  mission outfit as the player's choice could overwrite their intended look on the next load.
+
+### In-game checks still needed
+
+Use a spare story save. For optional diagnostics use a private `build.bat lab` build and run `makeup` in
+`mods\Kerosene\lab.run` at each step. The read-only snapshot in `ViceHook.log` lists catalog ownership,
+worn flags and live category, item and pack. A zero pack on a keyless piece means unknown. Compare with
+`wlist 0` and `mped items` for any missing categories. A normal build ignores lab commands.
+
+1. With the switch off, record a fresh look, natural wear, sleep and deliberate removal. Compare each layer
+   and the face in the same lighting. With ViceHook tracing available, `trace 0xB21EAEECFFE1B337` records
+   script calls in `ViceTrace.log`. Match their times to kit changes and check whether sleep removes a kit,
+   swaps it or clears the entire look.
+2. Apply the same makeup fresh, enable **Player > Wardrobe > Hair & Body > Disable Makeup Degradation**
+   and repeat. Check for flicker and for changes to hair, lashes, tattoos, skin and clothes. Change one
+   colour, change presets, remove makeup and switch to Jason and back. Try a respawn and a restart with
+   Remember Options on and off. Disable the switch and check that wear resumes.
+3. Independently, with the switch off, check the original mirror before and after a shop preview, cancel,
+   purchase, application through the game and a Wardrobe selection. Record the mirror location, story
+   progress, exact rows and prompts with fresh, faded and absent makeup. If a reapply action appears,
+   compare cancel and confirm, controls, animation, tint, wear, inventory and the next reload. Repeat with
+   the switch on. Identify the game's availability check and the event that distinguishes a confirmed
+   choice from a preview or forced removal before adding persistence or invoking any mirror action.

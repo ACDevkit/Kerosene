@@ -84,6 +84,7 @@ static std::map<uint64_t, uint64_t> g_simDrivers;  // an ambient vehicle's drive
 static bool g_simRefuseOccupied = false;  // the game won't delete a vehicle you still sit in (0.11.1, #112)
 static int g_simLateExit = 0, g_simExitIn = 0;  // CLEAR_PED_TASKS_IMMEDIATELY gets you out this many frames later (#112)
 static uint64_t g_playerPed = 0x1000;  // CHANGE_PLAYER_PED moves this
+static bool g_screenFaded = false;
 static std::map<uint64_t, uint32_t> g_brawl;          // brawling style per ped (0.11.0)
 static std::map<std::pair<uint64_t, int>, bool> g_pflags;  // ped config flags set by Kerosene
 static std::set<uint64_t> g_simHuman;  // peds IS_PED_HUMAN says yes to (0.11.0: Play as Nearest NPC)
@@ -169,6 +170,7 @@ extern int simDresses, simAsks, simDressCalls;
 extern std::set<uint64_t> simPinned; extern std::function<void(uint64_t)> simPin;  // kit pins (0.12.0)
 }
 namespace wardrobe { int testPins(uint64_t model); }  // kit pins: how many are kept (+1000 when `model` is one)
+namespace wardrobe { void labMakeup(); }
 namespace looks {
 extern std::function<void(const Ped&, int)> simDress;
 }
@@ -505,6 +507,7 @@ uint64_t* nativeCall() {
     if (g_tpWorld && tpNative(n, c, g_ret)) return g_ret;
     if (g_simWanted && simWantedNative(n, c)) return g_ret;
     if (n == "PLAYER_PED_ID") retEnt(g_playerPed);
+    else if (n == "IS_SCREEN_FADED_OUT") g_ret[0] = g_screenFaded;
     else if (n == "_GET_PERSCHAR_OUTFIT") g_ret[0] = E(0) == joaat("player_jason") ? g_simHeld : 0;
     else if (n == "_SET_PERSCHAR_OUTFIT") { if (E(0) == joaat("player_jason")) g_simHeld = uint32_t(E(1)); }
     else if (n == "_0x0AB768C90340657C") { if (!g_simRefuseSwitch && alive(E(1)) && W[E(1)].kind == 0) { g_playerPed = E(1); g_ret[0] = 1; } }
@@ -2334,6 +2337,82 @@ static int updateRun(const std::string& mode) {
 // Wayland tip once. KEROSENE_SIM_WINE_RUN: windows, gamescope, gamescope-set, wayland (twice on one folder), driver.
 namespace wine { bool detected(); bool gamescope(); std::string scripts(std::string s); }
 namespace aimassist { void testSet(int mode, int part, int filter, int fov, int maxDist, int damage, bool los); uint64_t testLocked(); int testInFlight(); }
+// Lucia's makeup. The item numbers below are test pieces, with no assumed order of wear levels. Observe the
+// piece the trainer asks for and supply the next look explicitly, including a request the game ignores.
+static int makeupRun(int phase) {
+    const char* key = "remember.wardrobe_body.Disable Makeup Degradation";
+    const char* putOn = "_0x33E80177B03DA5B6";
+    printf("== Disable Makeup Degradation, session %d\n", phase);
+    g_playerPed = 0x8899;
+    W[0x8899].model = W[0x8888].model = PLAYER_KEY;
+    g_pedOk.insert(PLAYER_KEY);
+    metaped::simOn = true;
+    metaped::simLook = {joaat("heads"), 0xD45CC3CEu, 0x637BC818u, 0x0242A48Fu, joaat("MakeupDegradation")};
+    auto& pieces = metaped::simDefs;
+    pieces = {1, 2, 3, 4, phase == 1 ? 5u : 20u};
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(480);
+    if (phase == 1) {
+        pieces.back() = 6; frames(300);
+        CHECK(!countCalls(putOn) && metaped::simRequests.empty(), "off by default");
+        invAdd(1, 0, 1, false); invAdd(2, 1, 0x4F31C2D3u, false); invAdd(3, 2, 0x350BCC77u, false);
+        invAdd(4, 3, 0xF31883A7u, true);  // Lucia's body
+        invAdd(5, 3, 0xD7286217u, true);
+        wardrobe::labMakeup();
+        CHECK(loggedSince("makeup: owned D7286217 worn 1", 0) && loggedSince("makeup: live style", 0) == 3 &&
+              loggedSince("makeup: live wear category A9B16C2E", 0) == 1, "wardrobe and live layers reported separately with the switch off");
+        invAdd(6, 3, 0x747A2E80u, false);  // acquired, not worn
+        wardrobe::labMakeup();
+        CHECK(loggedSince("makeup: owned 747A2E80 worn 0", 0) == 1, "next read sees newly owned makeup without equipping it");
+        tap(VK_F7); frames(10);
+        CHECK(open("Player") && open("Wardrobe") && open("Hair & Body") && open("Disable Makeup"), "story wardrobe toggle");
+        frames(180);
+        CHECK(simRemembered()[key] == "1", "Remember Options keeps the switch");
+        CHECK(!countCalls(putOn) && metaped::simRequests.empty(), "unchanged look left alone");
+        g_screenFaded = true; pieces.back() = 7; frames(300);
+        CHECK(!countCalls(putOn) && metaped::simRequests.empty(), "nothing applied or requested in a fade");
+        g_screenFaded = false;
+        for (int i = 0; i < 360 && !countCalls(putOn); ++i) frame();
+        const Call* c = lastCall(putOn);
+        CHECK(c && c->cells[0] == 0x8899 && uint32_t(c->cells[2]) == 6 && uint32_t(c->cells[2] >> 32) == 0x44E21C90u,
+              "only the prior wear item and pack requested on Lucia");
+        pieces.back() = 6; frames(180);
+        pieces[1] = 8; pieces.back() = 9; frames(300);
+        CHECK(countCalls(putOn) == 1, "new makeup accepted, no repeated application");
+        pieces.back() = 10; frames(130);
+        pieces[2] = 11; frames(300);
+        CHECK(metaped::simRequests[9] && countCalls(putOn) == 1, "a change while streaming cancels the old request");
+        pieces[1] = pieces[2] = pieces[3] = 0; pieces.back() = 12; frames(300);
+        CHECK(countCalls(putOn) == 1, "deliberately removed makeup stays off");
+        pieces[3] = 4; frames(120);
+        g_playerPed = 0x8888; pieces.back() = 13; frames(300);
+        g_playerPed = 0x8899; frames(300);
+        CHECK(countCalls(putOn) == 1, "no application on Jason or stale restore on return");
+        W[0x8899].deleted = true; frames(120);
+        W[0x8899].deleted = false; pieces.back() = 17; frames(300);
+        CHECK(countCalls(putOn) == 1, "a respawn starts with its own wear level");
+        metaped::simKeyless.insert(14); pieces.back() = 14; frames(300);
+        CHECK(countCalls(putOn) == 1, "unknown wear state left alone");
+        pieces.back() = 15; frames(120);
+        metaped::simNoLoad.insert(15); pieces.back() = 16; frames(600);
+        CHECK(metaped::simRequests[15] == 3 && countCalls(putOn) == 1, "bounded requests for a piece that never loads");
+    } else {
+        pieces.back() = 21; frames(900);
+        const Call* c = lastCall(putOn);
+        CHECK(c && uint32_t(c->cells[2]) == 20 && countCalls(putOn) == 1, "new baseline after restart, no loop if ignored");
+        tap(VK_F7); frames(10);
+        CHECK(open("Player") && open("Wardrobe") && open("Hair & Body") && open("Disable Makeup"), "toggle off");
+        pieces.back() = 22; frames(300);
+        CHECK(!simRemembered().count(key) && countCalls(putOn) == 1, "off restores normal wear and clears the setting");
+    }
+    CHECK(!countCalls("VI_GIVE_ITEM_TO_PED_ASYNC") && !countCalls("_INVENTORY_EQUIP_ITEM_WITH_GUID") &&
+          !countCalls("_0xD91AA37E72B91618") && !countCalls("_0xB21EAEECFFE1B337") && !countCalls("_FORCE_DESPAWN_PERSCHAR"),
+          "no grants, inventory edits, removals, wear trigger or forced despawn");
+    CHECK(g_argMismatch.empty(), "native arguments match the database");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 // Weapons > Aim Assist (0.12.1, from selebate's #29; aimassist.cpp). KEROSENE_SIM_AIM=1: who is locked (the circle, the
 // filters, distance, walls, bodyguards' rule aside), what a shot does in both modes (direct hit, a bullet that lands, one
 // that doesn't and its make-up 0.15 s later, three in flight at once), nothing with the menu open or without a gun, the
@@ -3143,6 +3222,7 @@ int main() {
     if (const char* pk = getenv("KEROSENE_SIM_PADKEYS")) return padKeysRun(atoi(pk));
     if (const char* kb = getenv("KEROSENE_SIM_KEYBINDS")) return keybindsRun(atoi(kb));
     if (const char* w = getenv("KEROSENE_SIM_WINE_RUN")) return wineRun(w);
+    if (const char* a = getenv("KEROSENE_SIM_MAKEUP")) return makeupRun(atoi(a));
     if (const char* a = getenv("KEROSENE_SIM_AIM")) return aimRun(atoi(a));
     if (getenv("KEROSENE_SIM_VJUMP")) return vjumpRun();
     if (const char* u = getenv("KEROSENE_SIM_UPDATE")) return updateRun(u);
