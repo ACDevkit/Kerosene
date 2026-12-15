@@ -13,6 +13,12 @@ in `build\safetyhook-amalgamated-zydis.zip` before running `build.bat`. Otherwis
 downloads it once. `tools\get_safetyhook.cmd` verifies the archive SHA-256 on every build before extraction.
 A mismatched file stops the build. The simulator uses stand-ins for vehicle data and audio.
 
+The Makefile builds the same audio module when the Microsoft C++ headers include `<expected>` (C++23).
+Use Python 3 and recent Visual Studio 2022 headers for full audio. The Makefile accepts the same local
+archive or a path supplied with `SH_ZIP=...` and verifies it against the Windows pin. With VS 2019 headers
+or `make AUDIO=0`, it prints a notice and builds the driving controls and HUD without the vehicle
+audio callbacks, custom exhaust pops or smoke effects. The normal game sound remains available.
+
 See [Drivetrain & Sound](DRIVETRAIN.md) for vehicle support, settings and a test procedure.
 
 ## Data files (`mods\Kerosene\`)

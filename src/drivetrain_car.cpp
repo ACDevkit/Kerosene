@@ -211,6 +211,8 @@ bool apply(Car&, const Command&, float) {
 void release(Car& a) {
     a = {};
 }
+#endif
+#if !defined(_WIN32) || !defined(_MSC_VER) || defined(KEROSENE_NO_VEHICLE_AUDIO)
 void effects(const Car&, float, float, float) {
 }
 bool emitterReady() {
@@ -222,7 +224,11 @@ bool sound(const Car&, bool) {
     return false;
 }
 const char* soundState() {
+#if defined(KEROSENE_NO_VEHICLE_AUDIO)
+    return "Vehicle audio unavailable in this build";
+#else
     return "Simulation";
+#endif
 }
 void shutdownSound() {
 }

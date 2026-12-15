@@ -257,7 +257,7 @@ and vehicle support.
 
 ## Building from source
 
-The first Windows build fetches a pinned SafetyHook source archive. See [offline builds](docs/DEVELOPING.md#vehicle-audio-dependency).
+The first build with vehicle audio fetches a pinned SafetyHook source archive. The Makefile needs recent MSVC headers with `<expected>` for vehicle audio. See [offline builds](docs/DEVELOPING.md#vehicle-audio-dependency).
 
 Install Visual Studio 2022+ (or the Build Tools) with **Desktop development with C++** and double-click `build.bat`: it
 writes `build\Kerosene.asi`. `release.bat` also makes the two zips and their SHA-256 list in `dist\`. `build.bat lab`
