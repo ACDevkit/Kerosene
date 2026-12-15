@@ -103,6 +103,24 @@ void clutch(Address t, bool engaged) {
     field<float>(t, 0x58) = field<float>(t, 0x60) = engaged ? 1.f : 0.f;
     field<unsigned char>(t, 0x6c) = engaged ? 0 : 1;
 }
+// Caller has validated the transmission identity. Restore only once when
+// entering native drive, then keep reading telemetry without writing anything.
+void restoreDrive(Car& a) {
+    if (!a.touched) return;
+    field<int>(a.box, 0xdc) = a.stockLo;
+    field<int>(a.box, 0xd8) = a.stockHi;
+    if (a.changedRatio) {
+        field<float>(a.box, 0x78) = a.stockFinal;
+        const int gear = field<int>(a.box, 0xc4);
+        const Address ratios = field<Address>(a.box, 0x28);
+        if (gear >= 0 && gear < a.count && valid(ratios)) {
+            const float ratio = field<float>(ratios, 4 * gear) * a.stockFinal;
+            if (std::isfinite(ratio)) field<float>(a.box, 0x84) = ratio;
+        }
+    }
+    if (a.open) clutch(a.box, true);
+    a.touched = a.changedRatio = a.factorChanged = a.open = false;
+}
 } // namespace
 bool inspectCar(const Vehicle& v, Car& a, Input& in, const char*& why) {
     static const int ok = layout();
@@ -122,6 +140,10 @@ bool apply(Car& a, const Command& o, float multiplier) {
         if (!same(a) || a.cvt || component(0x4ec2d10, a.ecs) != a.control ||
             field<Address>(component(0x50572a0, a.ecs), 0xf0) != a.engine)
             return false;
+        if (o.nativeDrive) {
+            restoreDrive(a);
+            return true;
+        }
         const int lo = physical(a, o.lo), hi = physical(a, o.hi);
         if (lo < 0 || hi < lo || hi >= a.count) return false;
         Address t = a.box;
@@ -161,12 +183,7 @@ bool apply(Car& a, const Command& o, float multiplier) {
 void release(Car& a) {
     if (a.touched) {
         __try {
-            if (same(a)) {
-                field<int>(a.box, 0xdc) = a.stockLo;
-                field<int>(a.box, 0xd8) = a.stockHi;
-                if (a.changedRatio) field<float>(a.box, 0x78) = a.stockFinal;
-                if (a.open) clutch(a.box, true);
-            }
+            if (same(a)) restoreDrive(a);
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
     }

@@ -163,7 +163,7 @@ int buildMenu() {
     main.list("Start Gear", &s.start, {"Neutral", "First / D"}, "Starting position when entering a stationary car.", save);
     main.list("Engine Braking", &s.brake, {"Off", "Normal", "Strong"},
               "Adjust the way the car slows down when you lift off the throttle.", save);
-    main.toggle("Rev Limiter", &s.limiter, "Cut the throttle at the engine limit under load.", save);
+    main.toggle("Rev Limiter", &s.limiter, "Limit overshoot above redline without cutting the accelerator during wheelspin.", save);
     launch.toggle("Launch Control", &s.launch,
                   "Stop in first gear or D. Hold the handbrake and full throttle. Release the handbrake to launch.", save);
     value(launch, "Launch RPM", &s.launchRpm, 2000, 6000, 250, "%d RPM",

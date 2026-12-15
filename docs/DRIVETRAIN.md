@@ -27,6 +27,9 @@ The existing menu and camera input filters take priority. If the pad filter is u
 
 - In **Automatic**, compare normal and fast shifts under throttle. Coasting in D holds the gear by default,
   with exceptions near idle and the limiter. Braking or applying throttle releases the hold.
+  If you slide sideways or backwards under power in D, the game temporarily controls the gears
+  until the car straightens out. Low range and the splitter keep their own ratios.
+- **Rev Limiter** caps RPM above redline without cutting the throttle when the wheels spin.
 - Enable **Manual Clutch** for clutch-dependent shifts and optional stalling. Select neutral to restart.
   **Shift Throttle Cut** adds a short interruption when changing up. Disable it for immediate shifts.
 - In **Launch Control**, set the RPM target, drop and interval. Hold the handbrake and full throttle, then release

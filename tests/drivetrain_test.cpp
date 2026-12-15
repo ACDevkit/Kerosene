@@ -12,6 +12,80 @@ int checks = 0;
         }                                                                                                                        \
     } while (0)
 int main() {
+    // A held accelerator must not be replaced by a series of zero-value pedal
+    // writes just because the wheels spin. Cover both gearbox modes and low FPS.
+    for (int step : {8, 16, 25, 33, 50, 80}) {
+        for (int automatic : {0, 1}) {
+            Options opt;
+            opt.mode = automatic;
+            opt.launch = opt.limitPops = opt.pedals = opt.fast = true;
+            Input wheel;
+            wheel.time = 1000;
+            wheel.speed = wheel.forward = 5.f;
+            wheel.gas = 1.f;
+            Box run;
+            Rhythm sound;
+            int pops = 0;
+            for (int n = 0; n < 180; ++n) {
+                wheel.time += step;
+                wheel.rpm = wheel.redline + (n % 3 - 1) * 90.f;
+                const Command out = run.tick(opt, wheel);
+                TEST(!out.overrideGas && !out.overrideBrake && !out.disengage && !out.nativeDrive);
+                TEST(out.rev == (wheel.rpm > wheel.redline ? wheel.redline : -1.f));
+                if (sound.shouldPop(opt, wheel, run.gear, out, false)) ++pops;
+            }
+            TEST(pops > 1);
+            opt.limiter = false;
+            TEST(run.tick(opt, wheel).rev < 0);
+        }
+    }
+    {
+        Options opt;
+        opt.launch = opt.pedals = opt.fast = true;
+        Input x;
+        x.time = 5000; x.speed = 8; x.gas = 1;
+        x.forward = 7.9f; x.side = .1f;
+        x.target = 2;
+        Box run;
+        TEST(run.tick(opt,x).force == 2);
+        x.time += 25; x.forward = 1.f; x.side = 7.9f;
+        auto y = run.tick(opt, x);
+        TEST(y.nativeDrive && !y.force && !y.overrideGas && !y.overrideBrake);
+        x.time += 25; x.forward = -2; x.target = x.current = -1;
+        y = run.tick(opt, x);
+        TEST(y.nativeDrive && run.selector == Drive && !y.overrideGas && !y.overrideBrake);
+        // Same roll after a fresh vehicle sample, with native R and full R2.
+        run.start(opt, x);
+        y = run.tick(opt, x);
+        TEST(y.nativeDrive && run.selector == Drive && !y.overrideGas && !y.overrideBrake);
+        x.current = x.target = 1;
+        x.side = x.speed = x.forward = 0;
+        x.time += 120; x.hand = true;
+        y = run.tick(opt, x);
+        TEST(y.nativeDrive && !y.stage && !y.overrideGas);
+        x.time += 140; x.hand = false;
+        y = run.tick(opt, x);
+        TEST(!y.nativeDrive && !y.overrideGas);
+        x.speed = x.forward = 5; x.target = 2;
+        TEST(run.tick(opt, x).force == 2);
+        // An intentional L2 reverse still treats R2 as a brake until a stop.
+        x.speed = x.forward = 0; x.target = 1; x.gas = 0; x.brake = 1; x.time += 100;
+        TEST(run.tick(opt, x).gas == -1 && run.selector == Reverse);
+        x.speed = 5; x.forward = -5; x.current = -1; x.gas = 1; x.brake = 0; x.time += 100;
+        y = run.tick(opt, x);
+        TEST(!y.nativeDrive && run.selector == Reverse && y.brake == 1);
+        x.speed = x.forward = 0; x.time += 100;
+        TEST(run.tick(opt, x).lo == 1 && run.selector == Drive);
+        x.current = x.target = 1; x.hand = true; x.time += 100;
+        y = run.tick(opt, x);
+        TEST(y.stage && y.disengage && y.overrideGas && y.gas == 0);
+        x.hand = false; x.speed = 6; x.forward = -2; x.side = 5; x.time += 100;
+        x.customRatio = true;
+        TEST(!run.tick(opt, x).nativeDrive);
+        x.customRatio = false; opt.mode = 0;
+        y = run.tick(opt,x);
+        TEST(!y.nativeDrive && y.force == 1 && !y.overrideGas);
+    }
     Button a, b;
     bool ma, mb;
     TEST(!a.update(false, 99, true, ma) && ma);

@@ -234,6 +234,19 @@ void tick(double seconds) {
     const bool controlling = driver && !sample.cvt;
     if (controlling) {
         controls(l, in, blocked);
+        in.customRatio = l.low || l.split;
+        if (cfg.mode && !in.customRatio && in.gas > .15f && in.brake < .05f) {
+            // Same world-space native and entity argument as Vehicle > Brake Power.
+            const Vector3 vel = vh::invoke<Vector3>(0x95BE623A0D24F67Eull, v, FALSE);
+            const Vector3 fwd = ENTITY::GET_ENTITY_FORWARD_VECTOR(v);
+            const float norm2 = fwd.x*fwd.x + fwd.y*fwd.y;
+            const float ground2 = vel.x*vel.x + vel.y*vel.y;
+            if (norm2 > .01f && norm2 < 1.1f && ground2 <= (in.speed + 1.f)*(in.speed + 1.f)) {
+                const float inv = 1.f / std::sqrt(norm2);
+                in.forward = (vel.x*fwd.x + vel.y*fwd.y) * inv;
+                in.side = (vel.x*fwd.y - vel.y*fwd.x) * inv;
+            }
+        }
         command = l.box.tick(cfg, in);
         l.gear = l.box.gear;
         const int level = cfg.jakeLevel;

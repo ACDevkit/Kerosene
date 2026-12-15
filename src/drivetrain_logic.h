@@ -60,6 +60,10 @@ struct Button {
 struct Input {
     Ms time = 0;
     float speed = 0, gas = 0, brake = 0, rpm = 900, idle = 800, redline = 7000;
+    // Ground velocity projected on the car, in m/s. Speed alone cannot distinguish
+    // normal driving from a spin. Never infer reverse intent from motion.
+    float forward = 0, side = 0;
+    bool customRatio = false;
     int current = 1, target = 1, top = 6, shift = 0;
     bool clutch = false, hand = false, neutral = false, hasR = true, armed = false;
 };
@@ -68,6 +72,7 @@ struct Command {
     bool disengage = false, stage = false, pulse = false, stall = false;
     float rev = -1, gas = 0, brake = 0;
     bool overrideGas = false, overrideBrake = false;
+    bool nativeDrive = false;
     void throttle(float x) {
         gas = std::clamp(x, -1.f, 1.f);
         overrideGas = true;
@@ -79,6 +84,8 @@ struct Command {
 };
 struct Box {
     int selector = Drive, gear = 1, previous = 1, mode = -1, held = 0;
+    Ms slideUntil = 0;
+    bool acquired = false;
     Ms last = 0, since = 0, stallAt = 0, cutUntil = 0, biteUntil = 0, lastShift = 0;
     float seed = 0, freeRpm = 0;
     bool stalled = false, staged = false, wasOpen = false;
@@ -96,6 +103,8 @@ struct Box {
         const auto now = in.time;
         if (mode != c.mode || now < last) start(c, in);
         const float ms = last ? (float)std::min<Ms>(now - last, 80) : 16.f;
+        const bool newSelection = !acquired;
+        acquired = true;
         last = now;
         const bool stopped = in.speed <= .45f;
         const bool manual = !c.mode;
@@ -104,6 +113,11 @@ struct Box {
         const bool canShift = !lastShift || now - lastShift >= 45;
         const int shift = canShift ? std::clamp(in.shift, -1, 1) : 0;
         if (c.mode) {
+            // On reacquisition a spinning car can briefly report native R. In pedal
+            // mode, adopting R then turns the already-held accelerator into full brake.
+            // A previously selected R still brakes normally with R2 until stopped.
+            if (newSelection && c.pedals && selector == Reverse && in.gas > .2f && in.brake < .05f && !shift)
+                selector = Drive;
             if (in.neutral)
                 selector = Neutral;
             else if (shift) {
@@ -137,6 +151,25 @@ struct Box {
         const float gas = reverse && c.mode && c.pedals ? in.brake : in.gas;
         const float brake = reverse && c.mode && c.pedals ? in.gas : in.brake;
         const float load = in.rpm / std::max(1.f, in.redline);
+        // In D, give a powered slide the normal automatic gearbox. Otherwise a
+        // transient reverse target causes a forced forward gear and clutch reset
+        // every tick. Use hysteresis when the car rotates through zero velocity.
+        if (!manual && selector == Drive && !in.customRatio && gas > .15f && brake < .05f) {
+            const bool sideways = std::abs(in.side) > 1.1f && std::abs(in.side) > .70f * std::abs(in.forward);
+            if (sideways || in.forward < -.40f || (in.speed > .45f && (in.current < 0 || in.target < 0)))
+                slideUntil = now + 240;
+            if (now < slideUntil) {
+                out.nativeDrive = true;
+                out.hi = in.top;
+                held = 0;
+                cutUntil = biteUntil = stallAt = 0;
+                staged = wasOpen = stalled = false;
+                previous = gear;
+                return out;
+            }
+        } else {
+            slideUntil = 0;
+        }
         if (!gear || !needsClutch || !c.stall || useClutch || in.speed > 1.0f || gas > .15f || in.hand) {
             stallAt = 0;
             stalled = false;
@@ -185,9 +218,10 @@ struct Box {
         } else if (reverse) {
             out.throttle(-gas);
             out.braking(brake);
-        } else if (c.limiter && load >= .997f && gas > .2f) {
-            out.throttle(0);
-            out.rev = std::max(in.idle, in.redline - 110.f);
+        } else if (c.limiter && in.rpm > in.redline && gas > .2f) {
+            // Bound actual overshoot only. Never renew a zero-throttle input at
+            // redline: when wheels spin, consecutive pedal overrides overlap.
+            out.rev = in.redline;
         } else if (c.creep && !needsClutch && gear == 1 && in.speed < 2.1f && gas < .03f && brake < .03f && !in.hand) {
             out.throttle(.028f * c.creep * (1.f - in.speed / 2.1f));
         }

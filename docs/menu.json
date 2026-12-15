@@ -13882,7 +13882,7 @@
 {"label":"Range & Engine Brake","desc":"Truck settings and equipment for your vehicle.","type":"link","to":"m85"},
 {"label":"Start Gear","desc":"Starting position when entering a stationary car.","type":"list","values":["Neutral","First / D"],"value":1},
 {"label":"Engine Braking","desc":"Adjust the way the car slows down when you lift off the throttle.","type":"list","values":["Off","Normal","Strong"],"value":1},
-{"label":"Rev Limiter","desc":"Cut the throttle at the engine limit under load.","type":"toggle","on":true},
+{"label":"Rev Limiter","desc":"Limit overshoot above redline without cutting the accelerator during wheelspin.","type":"toggle","on":true},
 {"label":"Select Neutral","desc":"Disengage the current gear.","type":"action"},
 {"label":"Status","desc":"Active vehicle or reason for being inactive.","type":"info","info":"Off"}]},
 "m77":{"title":"Automatic","items":[
