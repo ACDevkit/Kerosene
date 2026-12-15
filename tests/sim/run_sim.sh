@@ -77,7 +77,7 @@ mkdir -p "$drive_run/mods/Kerosene"
 cp -r ../../data/. "$drive_run/mods/Kerosene/"
 KEROSENE_SIM_ROOT="$drive_run/" KEROSENE_SIM_DRIVETRAIN=1 ./sim
 KEROSENE_SIM_ROOT="$drive_run/" KEROSENE_SIM_DRIVETRAIN=2 ./sim
-for test in drivetrain_tuning_test drivetrain_stop_test drivetrain_power_test drivetrain_test launch_release_test drivetrain_hud_test drivetrain_routes_test; do
+for test in drivetrain_instruments_test drivetrain_boost_test drivetrain_fuel_test drivetrain_tuning_test drivetrain_stop_test drivetrain_power_test drivetrain_test launch_release_test drivetrain_hud_test drivetrain_routes_test; do
     g++ -std=c++17 -O2 -Wall -Wextra -Werror "../$test.cpp" -o "$drive_run/$test"
     "$drive_run/$test"
 done

@@ -345,6 +345,8 @@ void tick(double seconds) {
     if (tuned) tuning::run(in,command,l.gear,previous!=l.gear,scheduled||previewing||l.jake,
                          l.struggle.active,motionSample,uint32_t(MISC::GET_GAME_TIMER()));
     const auto& voice=session.voice;
+    tuning::sampleFuel(v, in.time);
+    tuning::sampleInstruments(v, sample, in, command);
     const float mix=voice.mixRPM;
     if (tuned && mix >= 0.f) {
         const float pitch=std::clamp((mix-in.idle)/(in.redline-in.idle),0.f,1.f);
@@ -356,7 +358,7 @@ void tick(double seconds) {
     const bool audio =
         controlling || cfg.up.on || cfg.down.on || cfg.freePops || cfg.limitPops || cfg.launchPops || cfg.jakeSound || previewing;
     const bool turbo = controlling && command.stage && cfg.launchTurbo;
-    soundTick(audio && !sample.cvt ? l.car.ecs : 0, turbo);
+    soundTick((audio && !sample.cvt) || session.listening ? l.car.ecs : 0, turbo);
     if (tuned && voice.shot && !scheduled && !previewing) tuning::event(l.car);
     if (previewing) {
         if (sample.cvt) {
@@ -432,9 +434,11 @@ bool draw() {
         panel::idle();
         return true;
     }
-    const float normalH=cfg.times ? .133f : .095f;
+    const float baseH = cluster::height(cfg.hudStyle);
+    const float normalH = baseH + (cfg.times ? .038f : 0.f);
     const float w = .252f / a, h = normalH+tuning::height();
-    const float x = cfg.layout == 1 ? .5f - w * .5f : 1 - w - .033f / a, y = cfg.layout == 2 ? .051f : .93f - h;
+    const float x = cfg.layout == 1 ? .5f - w * .5f : 1 - w - .033f / a;
+    const float y = cfg.layout == 2 ? .051f : .93f - h;
     const float rpm = l.out.rev >= 0 ? l.out.rev : l.input.rpm;
     const float f = std::clamp(rpm / std::max(l.input.redline, 1.f), 0.f, 1.f);
     const float light = l.light.intensity(cfg.launchLight, l.input.time);
@@ -458,11 +462,7 @@ bool draw() {
         ui::rect(x + w - line, y, line, h, edge);
         ui::rect(x, y + h - .00135f, w, .00135f, edge);
     }
-    ui::text(gear, x + w * .16f, y + .043f, gear.size() > 1 ? .033f : .049f, accent, 1);
-    ui::text(util::fmt("%d", speed), x + w * .68f, y + .035f, .043f, 0xffffffff, 2);
-    ui::text(cfg.units ? "km/h" : "mph", x + w * .73f, y + .043f, .015f, 0xccd0dbff, 0);
-    ui::text(util::fmt("%d RPM", int(rpm + .5f)), x + w * .94f, y + .064f, .015f, 0xe6e9f1ff, 2);
-    ui::text(!l.driver     ? "PASS"
+    const char* mode = !l.driver     ? "PASS"
              : l.out.stall ? "STALL"
              : light && l.out.stage ? "READY"
              : l.out.stage || light ? "LAUNCH"
@@ -470,18 +470,10 @@ bool draw() {
              : cfg.mode && l.box.selector == Second ? "MAX 2"
              : cfg.mode && l.box.selector == First  ? "MAX 1"
              : cfg.mode    ? "AUTO"
-                           : "MANUAL",
-             x + w * .32f, y + .064f, .014f, accent, 0);
-    for (int i = 0; i < 24; i++) {
-        const float k = w * .9f / 24;
-        ui::rect(x + w * .05f + i * k, y + .079f, k * .88f, .007f,
-                 i + .5f <= 24 * f ? (light ? mixInk(0xff463dff, 0xffefdbff, light)
-                                      : i < 18   ? accent
-                                      : i < 21 ? 0xffba39ff
-                                               : 0xf44740ff)
-                                   : 0x555861af);
-    }
-    if (cfg.times) drawTimes(l, x, y + .093f, w, light);
+                           : "MANUAL";
+    const uint32_t shiftInk = light ? mixInk(0xff463dff, 0xffefdbff, light) : 0;
+    cluster::header(x, y, w, cfg.hudStyle, gear, mode, speed, cfg.units ? "km/h" : "mph", rpm, f, accent, shiftInk);
+    if (cfg.times) drawTimes(l, x, y + baseH - .002f, w, light);
     if (tuning::active() && tuning::tune.lamp && !l.out.disengage && l.gear>0 && l.gear<l.input.top &&
         l.input.rpm>=.01f*tuning::tune.flashPct*l.input.redline)
         ui::rect(x,y,w,.0045f,0xff4846ff);

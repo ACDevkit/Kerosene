@@ -1,10 +1,12 @@
 #pragma once
 #include "drivetrain.h"
 #include "drivetrain_tuning_logic.h"
+#include "drivetrain_boost.h"
+#include "drivetrain_probe.h"
 namespace util { struct Ini; }
 namespace drive {
 namespace tuning {
-struct Pages {int burble, instruments, timer, results;};
+struct Pages {int burble, instruments, timer, results, turbo, fuel, engine;};
 Pages createPages();
 void buildMenu(const Pages&,int automaticId,int manualId,util::Ini&);
 void writeDefaults(util::Ini&);
@@ -24,6 +26,9 @@ struct Car {
     bool touched = false, changedRatio = false, factorChanged = false, open = false, neutral = false;
 };
 bool inspectCar(const Vehicle&, Car&, Input&, const char*& why);
+boost::Sample turboSignal(const Car&);
+void sampleDashboard(uint32_t, probe::Packet&, Ms&, bool&);
+probe::Direct engineProbe(const Car&);
 bool apply(Car&, const Command&, float multiplier);
 void release(Car&);
 void soundTick(uint32_t seated, bool fullTurbo = false);

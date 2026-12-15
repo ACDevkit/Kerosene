@@ -39,6 +39,33 @@ bool stagingTurbo = false;
 std::atomic<bool> selected{false}, running{false}, ready{false}, stopping{false}, fault{false};
 std::atomic<uint64_t> heartbeat{0};
 std::atomic<unsigned> users{0};
+// At the final dashboard publish site the game's
+// own 51-float instrument array is complete. Copy only its 18 engine values.
+probe::Feed instruments;
+std::atomic<bool> instrumentReady{false};
+constexpr uint32_t instrumentSite = 0x3d3d80e;
+bool instrumentLayout() {
+    __try {
+        return !memcmp((void*)(base + 0x3d3c40d), "\x48\x8b\x79\x08\x48\x89\xcd\x48\x83\xe7\xf0", 11) &&
+               !memcmp((void*)(base + 0x3d3d785), "\x8b\x9f\x9c\x00\x00\x00", 6) &&
+               !memcmp((void*)(base + 0x3d3d7e4), "\x48\x8d\x7c\x24\x70\xc5\xf8\x5b\xc0", 9) &&
+               !memcmp((void*)(base + instrumentSite), "\x8b\x55\x10\x48\x89\xc1\x49\x89\xf8\xe8\xb4\x9a\x6f\xfd", 14) &&
+               !memcmp((void*)(base + 0x14372e3), "\x48\x8d\x4c\x24\x2c\x41\xb8\xcc\x00\x00\x00\x48\x89\xc2", 14);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+void dashboardFrame(SafetyHookContext& v) {
+    const uint32_t id = instruments.target.load();
+    if (!id || id != uint32_t(v.rbx) || !v.rdi || !v.rbp || stopping) return;
+    probe::Packet frame;
+    __try {
+        const Addr car = *reinterpret_cast<const Addr*>(v.rbp + 8) & ~Addr(15);
+        if (!car || *reinterpret_cast<const uint32_t*>(car + 0x9c) != id) return;
+        memcpy(frame.fields, reinterpret_cast<const void*>(v.rdi), sizeof frame.fields);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return; }
+    frame.id = id;
+    frame.time = GetTickCount64();
+    instruments.publish(frame);
+}
 
 // Synchronise the in-car throttle sound and the existing exhaust particle effect
 // with free revs. Match the car before touching the local effect sample.
@@ -222,6 +249,9 @@ void lifetime() {
     turboReady = bool(turbo);
     SafetyHookMid rpm;
     if (rpmLayout()) rpm = safetyhook::create_mid(base + rpmSite, rpmLayer);
+    SafetyHookMid dash;
+    if (instrumentLayout()) dash = safetyhook::create_mid(base + instrumentSite, dashboardFrame);
+    instrumentReady = bool(dash);
     ready = true;
     for (;;) {
         Sleep(30);
@@ -229,6 +259,8 @@ void lifetime() {
         if (stopping || instance::otherCopyOwns() || !last || (now > last && now - last > 5000)) break;
     }
     ready = false;
+    instrumentReady = false;
+    dash.reset();
     turboReady = false;
     turboEngine = 0;
     turbo.reset();
@@ -309,6 +341,11 @@ bool request(uint32_t id, bool exhaustOnly, tuning::Note note) {
     }
 }
 } // namespace
+void sampleDashboard(uint32_t id, probe::Packet& out, Ms& now, bool& installed) {
+    instruments.poll(id, out);
+    now = GetTickCount64();
+    installed = instrumentReady.load();
+}
 bool emitterReady() {
     return ready && !fault;
 }

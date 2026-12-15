@@ -52,6 +52,7 @@ void transfer(bool writing) {
     bind("hud_launch_light", s.launchLight, 0, 2);
     bind("units", s.units, 0, 1);
     bind("layout", s.layout, 0, 2);
+    bind("hud_style", s.hudStyle, 0, 2);
     bind("passenger_mode", s.passenger, 0, 1);
     bind("ctrl_preset", s.preset, 0, 3);
     bind("ctrl_clutch", s.clutch, 0, 2);
@@ -207,9 +208,11 @@ int buildMenu() {
     display.toggle("Show Tachometer", &s.hud,
                    "Show gear, speed and RPM. The regular speedometer automatically returns when this panel is hidden.", save);
     display.list("Speed Units", &s.units, {"MPH", "KM/H"}, "Units on the drivetrain display.", save);
+    display.list("Tachometer Style", &s.hudStyle, {"Classic", "Sport", "Compact"},
+                 "Keep the original dial, use a rising shift light strip or fit the essentials into a smaller panel.", save);
     display.list("Display Position", &s.layout, {"Bottom Right", "Bottom Centre", "Top Right"},
                  "Where to draw the drivetrain panel.", save);
-    display.link("Live Instruments", pages.instruments, "Shift light, pedal bars, g forces, slide angle and gear feedback.")
+    display.link("Live Instruments", pages.instruments, "Temperatures, fuel, boost, engine load, voltage and driving feedback.")
         .link("Performance Tests", pages.timer, "Drag strip, rolling sprint, stopping distance and session results.");
     display.list("Acceleration Times", &s.times, {"Off", "Live", "Last Times", "Best Times"},
                  "0-100 / 0-200 / 100-200 km/h or 0-60 / 0-130 / 60-130 mph. Start from rest or cross the first mark at speed. Live counts up.", save);

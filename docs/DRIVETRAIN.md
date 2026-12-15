@@ -103,6 +103,32 @@ You can still use L, K and Y with the pad bindings off.
   The list uses Kerosene model names and categories. Vehicle overrides are stored by model and plate.
   Two vehicles without readable plates can share the same entry. No purchase is made in the game.
 
+## Tachometer and gauges
+
+Select **Tachometer Style** under **Tachometer & HUD**. Classic keeps the original layout. Sport adds a
+rising strip of RPM lights and small bars under the readings. Compact leaves more room for the road.
+Each style works in all three display positions. Open **Live Instruments** to enable individual gauges or
+use **Show All Gauges**. **Hide All Gauges** keeps your units, timers and driving aids.
+
+- **Engine & Climate** shows engine, oil and outside temperatures, engine load, voltage and RPM as a
+  percentage of redline. The temperature display supports Celsius and Fahrenheit. Set the two warning
+  thresholds in Celsius. Between cockpit updates the oil reading follows the dashboard formula using
+  live engine temperature and simulation time. It can change when a fresh cockpit reading arrives.
+- **Fuel Gauge** shows the percentage, amount and capacity in game units, or both. The warning starts
+  at 15% by default. A vehicle without a readable tank skips the gauge.
+- **Boost Gauge** estimates boost from the turbo sound, positive engine load or both. **Signal + Load**
+  uses the higher of the calibrated sound level and the squared positive load multiplied by **Load Assist**.
+  At 50% assist, 30% load and a silent turbo, the default 1.20 bar scale reads about 0.05 bar.
+  **Reset Gauge** restores this mode, 150 ms rise, 75 ms release and 1,500 ms peak hold. It keeps the
+  gauge's on/off setting. Changing the display does not affect engine power or sound.
+
+**Turbo Equipment** uses the stock audio profiles of 35 models on build 1.0.2.1 and checks the fitted
+induction slot four times per second. A turbo upgrade enables the gauge. A supercharger hides it.
+Custom audio packs and unrecognised models may produce different results. A missing sound sample does
+not move the panel. After 250 ms without a sample, **GTA Signal** shows dashes and the two load modes
+can continue using live load. For a quick check, compare a stock Blista with one fitted with a turbo,
+then switch to an Elegy and accelerate gently.
+
 ## Compatibility and persistence
 
 - Story mode on the supported 1.0.2.1 build. The transmission, audio, and effects paths validate their game layouts.
@@ -132,6 +158,8 @@ Run `g++ -std=c++17 -O2 tests/drivetrain_test.cpp -o /tmp/drive-test && /tmp/dri
 The same command works with `tests/launch_release_test.cpp`, `tests/drivetrain_hud_test.cpp` and
 `tests/drivetrain_routes_test.cpp` for launches, timing, visibility, fast shifts and exhaust selection.
 The simulator also runs `drivetrain_tuning_test.cpp`, `drivetrain_stop_test.cpp` and `drivetrain_power_test.cpp`
-for overrun, telemetry, stopping distance, launch priority and automatic shift points. It checks menu
+for overrun, telemetry, stopping distance, launch priority and automatic shift points.
+`drivetrain_boost_test.cpp`, `drivetrain_fuel_test.cpp` and `drivetrain_instruments_test.cpp` cover gauge
+defaults, signal loss, equipment changes, fuel readings and camera transitions. The simulator checks menu
 navigation and persistence across two sessions. In-game verification is still
 needed for pedal feel, vehicle-specific sounds and exhaust effects, actual hardware inputs and hot reloads.

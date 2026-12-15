@@ -2191,6 +2191,14 @@ static int drivetrainRun(int phase) {
         auto has=[&](const std::string& k){for(const auto& l:persisted)if(util::trim(l)=="drive_"+k)return true;return false;};
         CHECK(has("shiftPct=50")&&has("guard=1")&&has("paddles=1")&&has("pedals=1")&&has("brake=1"),"automatic, manual and HUD persist");
         CHECK(has("burble=0")&&has("gap=110")&&has("style=3")&&has("intensity=38")&&has("minRpm=5000")&&has("duration=2000"),"burble settings persist");
+        CHECK(has("boost=1") && has("boostUnits=1") && has("boostRange=19") && has("boostStyle=1") &&
+              has("boostHold=1750") && has("boostRise=175") && has("boostFall=100") && has("boostFull=100"), "boost settings survive restart");
+        CHECK(has("fuel=1") && has("fuelStyle=1") && has("fuelColor=1") && has("fuelReadout=1") &&
+              has("fuelWarning=20") && has("fuelFlash=1"), "fuel gauge settings survive restart");
+        CHECK(cfg.hudStyle == 1 && has("boostModel=2") && has("boostAssist=55"), "layout and boost source survive restart");
+        CHECK(has("airTemp=1") && has("engineTemp=1") && has("oilTemp=1") && has("engineLoad=1") &&
+              has("relativeRPM=1") && has("voltage=1") && has("temperatureUnit=1") && has("tempDecimal=1") &&
+              has("engineWarning=108") && has("oilWarning=131"), "engine readouts survive restart");
         CHECK(!util::fileExists(util::dataDir()+L"drivetrain_test.ini"),"no profile file needed");
         CHECK(!cfg.launchTurbo, "launch turbo sound setting survives restart");
         CHECK(cfg.launchRelease == 1 && cfg.releasePops == 1 && cfg.firstShiftPops == 1, "launch settings survive restart");
@@ -2253,8 +2261,62 @@ static int drivetrainRun(int phase) {
     back();
     CHECK(open("Manual & Clutch")&&selectRow("Manual Downshift Guard",14),"manual protection in manual menu");
     tap(VK_RETURN);frames(4);back();
-    CHECK(open("Tachometer & HUD")&&open("Live Instruments")&&selectRow("Pedal Bars",12),"HUD instruments");
-    tap(VK_RETURN);frames(4);back();
+    CHECK(open("Tachometer & HUD") && selectRow("Tachometer Style",12) && cfg.hudStyle==0, "classic default");
+    for (int target : {1, 2, 0, 1}) {
+        tap(VK_RIGHT);frames(4);
+        CHECK(cfg.hudStyle==target, "cycle style %d",target);
+    }
+    CHECK(open("Live Instruments") && selectRow("Show All Gauges",12), "show all gauges");
+    tap(VK_RETURN);frames(4);
+    CHECK(selectRow("Hide All Gauges",12), "hide all gauges");
+    tap(VK_RETURN);frames(4);
+    CHECK(open("Engine & Climate"), "engine data page");
+    for (const char* row : {"Engine Temperature","Oil Temperature","Outside Temperature","Engine Load","Voltage","RPM Percentage","One Decimal Place"}) {
+        CHECK(selectRow(row,14), "instrument toggle %s", row);
+        tap(VK_RETURN);frames(4);
+    }
+    for (const char* row : {"Temperature Units", "Engine Warning", "Oil Warning"}) {
+        CHECK(selectRow(row,14), "instrument adjustment %s", row);
+        tap(VK_RIGHT);frames(4);
+    }
+    back();
+    CHECK(selectRow("Pedal Bars",12),"HUD instruments");
+    tap(VK_RETURN);frames(4);
+    CHECK(open("Boost Gauge") && selectRow("Show Boost Gauge",16), "boost gauge in live instruments");
+    tap(VK_RETURN);frames(4);
+    auto defaultsSaved = [] {
+        const auto lines = util::readLines(util::dataDir()+L"drivetrain.ini");
+        auto has = [&](const std::string& k) {
+            for (const auto& l : lines) if (util::trim(l) == "drive_" + k) return true;
+            return false;
+        };
+        return has("boost=1") && has("boostModel=1") && has("boostAssist=50") && has("boostUnits=0") &&
+               has("boostRange=18") && has("boostHold=1500") && has("boostRise=150") && has("boostFall=75");
+    };
+    CHECK(defaultsSaved(), "new gauge defaults saved on first use");
+    for (const char* row : {"Boost Source", "Load Assist", "Boost Units", "Full Scale", "Peak Hold", "Rise Time", "Release Time"}) {
+        CHECK(selectRow(row,20), "change %s before reset", row);
+        tap(VK_RIGHT);frames(4);
+    }
+    CHECK(!defaultsSaved() && selectRow("Reset Gauge",20), "changed settings before reset");
+    tap(VK_RETURN);frames(4);
+    CHECK(defaultsSaved(), "Reset Gauge restores boost defaults and preserves visibility");
+    for (const char* row : {"Boost Source", "Load Assist", "Boost Units", "Gauge Style", "Full Scale", "Peak Hold", "Rise Time", "Release Time"}) {
+        CHECK(selectRow(row,16), "gauge adjustment %s", row);
+        tap(VK_RIGHT);frames(4);
+    }
+    CHECK(selectRow("GTA Turbo Signal",16), "raw level readout");
+    back();
+    CHECK(open("Fuel Gauge") && selectRow("Show Fuel Gauge",12), "fuel gauge in live instruments");
+    tap(VK_RETURN);frames(4);
+    for (const char* row : {"Fuel Readout", "Gauge Style", "Gauge Colour", "Low Fuel Warning"}) {
+        CHECK(selectRow(row,12), "fuel adjustment %s", row);
+        tap(VK_RIGHT);frames(4);
+    }
+    CHECK(selectRow("Flash Warning",12), "fuel warning control");
+    tap(VK_RETURN);frames(4);
+    CHECK(!vfuel::infinite(), "display does not enable infinite fuel");
+    back();back();
     CHECK(open("Performance Tests")&&selectRow("Braking Distance",12),"stop measurement under performance");
     tap(VK_RETURN);frames(4);
     CHECK(open("Session Results"),"session results");

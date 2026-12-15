@@ -123,7 +123,99 @@ void restoreDrive(Car& a) {
     if (a.open) clutch(a.box, true);
     a.touched = a.changedRatio = a.factorChanged = a.open = a.neutral = false;
 }
+// 1.0.2.1: verify the same component lookup as the engine mix and the
+// final control sent by the turbo voice after its curve and smoothing.
+bool boostLayout() {
+    if (!image || getGameVersion() != KEROSENE_GAME_BUILD) return false;
+    __try {
+        return !memcmp((void*)(image + 0x506c3d0), "\xe9\x4b\x6d\xd6\xff", 5) &&
+               !memcmp((void*)(image + 0x83d711), "\x48\x8b\x01\xff\x90\x60\x01\x00\x00\x48\x89\xc1"
+                                                   "\xba\x3e\x9f\xcb\x63\xe8\x49\xc5\x59\x04", 22) &&
+               !memcmp((void*)(image + 0x4dd9c70), "\x48\x83\xec\x28\xe8\x17\x00\x00\x00", 9) &&
+               !memcmp((void*)(image + 0xa9f3b5), "\xc5\xfa\x10\x56\x68\x48\x8b\x4e\x40\xba\xf8\x02\xcf\x5e", 14) &&
+               field<Address>(image, 0x662efa0) == image + 0xa9f3a0 &&
+               field<Address>(image, 0x662efc0) == image + 0x4538dc0 &&
+               !memcmp((void*)(image + 0x4538dc0), "\xb8\x3e\x9f\xcb\x63\xc3", 6);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool probeLayout() {
+    if (!image || getGameVersion() != KEROSENE_GAME_BUILD) return false;
+    __try {
+        return !memcmp((void*)(image + 0x23713a7), "\xc5\xfa\x11\x05\xa9\x4f\x7d\x08", 8) &&
+               !memcmp((void*)(image + 0x4fe416d), "\xc5\xf9\x6e\x15\xe3\x21\xb6\x05", 8) &&
+               !memcmp((void*)(image + 0xa30374), "\xc4\x21\x7a\x11\x4c\x33\x68\x49\x81\xc6\x20\x01\x00\x00", 14) &&
+               !memcmp((void*)(image + 0x3cfd7a0), "\xc5\xfa\x10\x42\x68\xc3", 6) &&
+               !memcmp((void*)(image + 0x3d3c692), "\xe8\xb9\xcc\x45\x01\xc4\xc1\x7b\x10\x87\xd8\x00\x00\x00"
+                                                   "\xc5\x3a\x58\x44\x24\x54", 20) &&
+               !memcmp((void*)(image + 0x3d3c748), "\xc4\xe3\x79\x0a\xc0\x0b\xc5\xfa\x11\x84\x24\x88\x00\x00\x00", 15) &&
+               !memcmp((void*)(image + 0x3d3c775), "\xc5\xfa\x10\x2d\xbb\x73\x43\x02", 8) &&
+               !memcmp((void*)(image + 0x3d3c820), "\xc5\xfa\x10\x2d\x24\x27\xe8\x06\xc5\xf8\x2e\xe2"
+                                                   "\xc5\xd2\x59\x2d\x98\xf2\x41\x02", 20) &&
+               !memcmp((void*)(image + 0x3d3c5a2), "\x41\xf6\xc5\x04", 4) &&
+               !memcmp((void*)(image + 0x3d3c91b), "\xc4\xe3\x79\x21\x05\xe7\xc2\x43\x02\x30\xc5\xf8\x28\x0d\xe3\xc2\x43\x02", 18) &&
+               field<float>(image, 0x6173b38) == probe::oilFactor && field<float>(image, 0x615bacc) == probe::oilRate;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+probe::Direct directValues(const Car& car) {
+    probe::Direct out;
+    __try {
+        out.outside = probe::range(field<float>(image, 0xab46358), -90.f, 80.f);
+        out.frameStep = probe::range(field<float>(image, 0xabbef4c), 0.f, .5f);
+        const auto drive = component(0x50572a0, car.ecs);
+        if (!valid(drive) || field<Address>(drive, 0xf0) != car.engine) return out;
+        const auto n = field<int>(drive, 0xec);
+        if (n <= 0 || n > 16) return out;
+        float load = 0.f, motor = 0.f;
+        bool combustion = false;
+        for (int i = 0; i < n; ++i) {
+            const auto eng = car.engine + 0x120 * i;
+            motor += field<float>(eng, 0x68);
+            load += field<float>(eng, 0x44);
+            combustion |= field<uint8_t>(eng, 0xed) == 0;
+        }
+        out.motor = probe::range(motor / n, -90.f, 350.f);
+        out.load = probe::range(load, -100.f, 100.f);
+        if (combustion) {
+            const auto running = field<uint32_t>(drive, 0x10) & 4;
+            out.voltage = probe::range(field<float>(image, running ? 0x6178c1c : 0x6178c0c), 1.f, 60.f);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return {}; }
+    return out;
+}
+boost::Sample readBoost(const Car& car) {
+    __try {
+        const auto owner = component(0x506c3d0, car.ecs);
+        if (!valid(owner)) return {};
+        const auto table = field<Address>(owner, 0);
+        if (!valid(table)) return {};
+        const auto getter = field<Address>(table, 0x160);
+        if (getter < image + 0x1000 || getter >= image + 0x5f41000) return {};
+        const auto set = reinterpret_cast<Address (*)(Address)>(getter)(owner);
+        if (!valid(set)) return {};
+        using Find = Address (*)(Address, uint32_t);
+        // joaat("turbo"), not the generic engine, a tuning slot or a shared
+        // compressor update function. No pointers are reused on the next tick.
+        const auto module = reinterpret_cast<Find>(image + 0x4dd9c70)(set, 0x63cb9f3e);
+        if (!valid(module)) return {};
+        return boost::verified(module, owner, field<Address>(module, 0x40), image + 0x662ef90,
+                               field<Address>(module, 0), field<float>(module, 0x68));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return {};
+    }
+}
 } // namespace
+probe::Direct engineProbe(const Car& car) {
+    if (!image || !car.ecs || !valid(car.engine)) return {};
+    static const bool ok = probeLayout();
+    return ok ? directValues(car) : probe::Direct{};
+}
+boost::Sample turboSignal(const Car& car) {
+    if (!car.ecs || !image) return {};
+    static const bool supported = boostLayout();
+    return supported ? readBoost(car) : boost::Sample{};
+}
 bool inspectCar(const Vehicle& v, Car& a, Input& in, const char*& why) {
     static const int ok = layout();
     if (ok != 1) {
@@ -210,6 +302,8 @@ void release(Car& a) {
     a = {};
 }
 #else
+probe::Direct engineProbe(const Car&) { return {}; }
+boost::Sample turboSignal(const Car&) { return {}; }
 bool inspectCar(const Vehicle&, Car&, Input&, const char*& why) {
     why = "Simulation";
     return false;
@@ -222,6 +316,11 @@ void release(Car& a) {
 }
 #endif
 #if !defined(_WIN32) || !defined(_MSC_VER) || defined(KEROSENE_NO_VEHICLE_AUDIO)
+void sampleDashboard(uint32_t, probe::Packet& out, Ms& now, bool& installed) {
+    out = {};
+    installed = false;
+    now = 0;
+}
 void effects(const Car&, float, float, float) {
 }
 bool emitterReady() {

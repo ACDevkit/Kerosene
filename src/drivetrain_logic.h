@@ -18,7 +18,7 @@ struct Options {
     int mode = 1, start = 1, units = 1, layout = 0, brake = 1, creep = 2, bite = 1, preset = 0, clutch = 0, keys = 0;
     int launchRpm = 3500, dip = 120, launchMs = 65, limitMs = 125;
     int launchRelease = 0, releasePops = 0, firstShiftPops = 0;
-    int times = 0, launchLight = 0;
+    int times = 0, launchLight = 0, hudStyle = 0;
     // Keep the D-pad available for vehicle actions such as detaching trailers.
     int smoke = 0, density = 100, range = 4, rangePad = 0, splitPad = 0, modePad = 0, jake = 2, jakeLevel = 2;
     Burst up, down;
