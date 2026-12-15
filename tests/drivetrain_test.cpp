@@ -168,6 +168,135 @@ int main() {
         y = run.tick(opt,x);
         TEST(!y.nativeDrive && y.force == 1 && !y.overrideGas);
     }
+    // Hold the handbrake and R2 while backing up. Brake to a stop, then
+    // stage in first without requiring a handbrake release or a second tap.
+    for (bool fast : {false, true}) for (bool fresh : {false, true}) {
+        Options o;
+        o.fast = fast;
+        o.pedals = o.launch = o.launchPops = true;
+        Input p;
+        p.time = 1000;
+        p.current = p.target = -1;
+        p.speed = 3.f;
+        p.forward = -p.speed;
+        Box b;
+        if (!fresh) TEST(b.tick(o, p).force == -1);
+        p.hand = true;
+        p.gas = 1.f;
+        for (float v : {2.7f, .52f, .3f, .11f}) {
+            p.speed = v;
+            p.forward = -v;
+            p.time += 100;
+            const auto q = b.tick(o, p);
+            TEST(b.selector == Reverse && !q.stage && q.brake == 1.f && q.gas == 0.f);
+        }
+        p.speed = .08f;
+        p.forward = -.08f;
+        p.time += 50;
+        auto q = b.tick(o, p);
+        TEST(b.selector == Drive && b.gear == 1 && q.force == 1 && q.stage && q.disengage);
+        TEST(q.overrideGas && q.gas == 0.f && q.overrideBrake && q.brake == 0.f);
+        p.speed = p.forward = 0;
+        p.current = p.target = 1;
+        p.time += 500;
+        q = b.tick(o, p);
+        TEST(q.stage && q.pulse && q.rev <= o.launchRpm && q.rev >= o.launchRpm - o.dip);
+        p.hand = false;
+        p.time += 20;
+        q = b.tick(o, p);
+        TEST(b.selector == Drive && !q.stage && !q.disengage && !q.overrideGas && !q.overrideBrake);
+    }
+    // The handbrake still prevents ordinary pedal changes. Explicit
+    // selections and a conflicting brake input take precedence.
+    for (int variant = 0; variant < 9; ++variant) {
+        Options o;
+        o.pedals = variant != 0;
+        o.launch = variant != 1;
+        o.mode = variant == 2 ? 0 : 1;
+        Input p;
+        p.time = 1000;
+        p.current = p.target = variant == 8 ? 1 : -1;
+        p.speed = 3.f;
+        Box b;
+        b.tick(o, p);
+        p.speed = 0.f;
+        p.gas = variant == 8 ? 0.f : variant == 3 ? .84f : 1.f;
+        p.brake = variant == 8 ? 1.f : variant == 4 ? .1f : 0.f;
+        p.hand = true;
+        p.neutral = variant == 5;
+        p.shift = variant == 6 ? -1 : variant == 7 ? 1 : 0;
+        const int expected = variant == 8 ? Drive : variant == 6 ? Park :
+                             (variant == 5 || variant == 7) ? Neutral : Reverse;
+        for (int i = 0; i < 10; ++i) {
+            p.time += 100;
+            const auto q = b.tick(o, p);
+            TEST(!q.stage && b.selector == expected);
+            p.neutral = false;
+            p.shift = 0;
+        }
+    }
+    // A burnout must start in D regardless of trigger order. Once in D,
+    // pass both pedals through and leave the clutch and launch control alone.
+    for (int lead : {-70, 0, 15, 70, 200}) for (bool fast : {false, true}) {
+        Options o;
+        o.fast = fast;
+        o.launch = o.pedals = true;
+        Input p;
+        p.time = 1000;
+        Box b;
+        b.tick(o, p);
+        p.time += 16;
+        p.gas = lead < 0 ? 1.f : 0.f;
+        p.brake = lead > 0 ? 1.f : 0.f;
+        b.tick(o, p);
+        TEST(b.selector == (lead > 0 ? Reverse : Drive));
+        p.current = p.target = b.gear;
+        p.time += std::abs(lead);
+        p.gas = p.brake = 1.f;
+        for (int i = 0; i < 10; ++i) {
+            const auto q = b.tick(o, p);
+            TEST(b.selector == Drive && b.gear == 1 && q.lo == 1 && !q.nativeDrive);
+            TEST(!q.stage && !q.disengage && !q.overrideGas && !q.overrideBrake);
+            TEST(q.force == (i == 0 && lead > 0 ? 1 : 0));
+            p.time += 16;
+            p.current = p.target = 1;
+            p.speed = .05f;
+        }
+        p.brake = 0;
+        TEST(!b.tick(o, p).overrideGas && b.selector == Drive);
+    }
+    // A rolling R must brake first. Partial overlap, the handbrake,
+    // and manual gear selection do not request an automatic burnout.
+    for (int variant = 0; variant < 7; ++variant) {
+        Options o;
+        o.mode = variant == 1 ? 0 : 1;
+        o.pedals = variant != 2;
+        Input p;
+        p.time = 1000;
+        p.speed = 3.f;
+        p.current = p.target = -1;
+        Box b;
+        b.tick(o, p);
+        p.hand = variant == 3;
+        p.gas = variant == 4 ? .35f : 1.f;
+        p.brake = variant == 5 ? .35f : 1.f;
+        p.neutral = variant == 6;
+        for (float v : {2.f, .45f, .11f, .05f}) {
+            p.speed = v;
+            p.forward = -v;
+            p.time += 100;
+            const auto q = b.tick(o, p);
+            if (variant == 6)
+                TEST(q.neutral && b.selector == Neutral);
+            else if (variant != 0)
+                TEST(b.selector == Reverse && q.force == -1);
+            else if (v > .10f)
+                TEST(q.force == -1 && q.overrideGas && q.gas == 0 && q.overrideBrake && q.brake == 1);
+            else
+                TEST(b.selector == Drive && q.force == 1 && !q.disengage && !q.overrideGas && !q.overrideBrake);
+            p.neutral = false;
+        }
+    }
     // Slow parking, trigger overlap, low sample rates and directional changes.
     for (int dir : {-1,1}) for (int dt : {8,16,25,33,50,100,150}) {
         for (float v : {0.f, .45f, .52f, .65f, -.80f}) {

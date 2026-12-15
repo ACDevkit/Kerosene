@@ -30,15 +30,18 @@ The existing menu and camera input filters take priority. If the pad filter is u
   If you slide sideways or backwards under power in D, the game temporarily controls the gears
   until the car straightens out. Low range and the splitter keep their own ratios.
 - With **Hold L2 for Reverse** on, keep L2 held as you slow down in D. Hold R2 to return from R.
-  At parking speed, a short hold also works if the car creeps through the stop. Release the handbrake
-  and the opposite trigger first. Selecting N or P keeps that selection until you shift.
+  For ordinary direction changes, release the handbrake and the opposite trigger first. At parking speed,
+  a short hold also works if the car creeps through the stop. N and P stay selected until you shift.
+- With **Hold L2 for Reverse** on, squeeze both triggers at least 75% with the handbrake released for a
+  forward burnout. Either trigger can go first. If the car is backing up, it brakes before selecting first gear.
 - Select **N** while rolling and press the accelerator. The tachometer, engine sound and exhaust
   follow the free revs. The car can coast and brake without the revs driving the wheels.
 - **Rev Limiter** caps RPM above redline without cutting the throttle when the wheels spin.
 - Enable **Manual Clutch** for clutch-dependent shifts and optional stalling. Select neutral to restart.
   **Shift Throttle Cut** adds a short interruption when changing up. Disable it for immediate shifts.
 - In **Launch Control**, set the RPM target, drop and interval. Hold the handbrake and full throttle, then release
-  the handbrake to launch. The target respects the engine's redline.
+  the handbrake to launch. With **Hold L2 for Reverse** on, you can also start in R. Release L2 and hold
+  the handbrake and R2. The car brakes to a stop and stages in first. The target respects the engine's redline.
 - In **Exhaust & Limiter**, upshifts and downshifts each have their own enable switch, burst size, interval
   and minimum RPM. Use **Preview One Pop** in a supported vehicle. Actual sound, spatial mix and visible effects
   depend on the vehicle. The game controls playback volume.

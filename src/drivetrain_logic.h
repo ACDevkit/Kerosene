@@ -149,14 +149,25 @@ struct Box {
         const bool canShift = !lastShift || now - lastShift >= 45;
         const int shift = canShift ? std::clamp(in.shift, -1, 1) : 0;
         const int intent = c.mode && c.pedals ? pedalIntent(in) : 0;
+        // Read the physical triggers before R remaps the accelerator to the brake.
+        const bool launchInput = c.launch && in.hand && in.gas >= .85f && in.brake < .1f;
+        // A firm two-pedal burnout is forward even if the brake arrived first.
+        // Leave partial overlap during parking and handbrake use alone.
+        const bool burnoutInput = !in.hand && in.gas >= .75f && in.brake >= .75f;
         bool returningToDrive = false;
         if (c.mode) {
             if (in.neutral || shift || !c.pedals) creepDirection = 0;
             // On reacquisition a spinning car can briefly report native R. In pedal
             // mode, adopting R then turns the already-held accelerator into full brake.
             // A previously selected R still brakes normally with R2 until stopped.
-            if (newSelection && c.pedals && selector == Reverse && in.gas > .2f && in.brake < .05f && !shift)
-                selector = Drive;
+            if (newSelection && c.pedals && !shift && !in.neutral && in.hasR && in.current < 0 && selector != Neutral) {
+                if (launchInput || burnoutInput)
+                    selector = Reverse; // Apply the same stop check even on the first sample.
+                else if (in.gas > .2f && in.brake < .05f)
+                    selector = Drive;
+            }
+            // Both starts need first gear at rest. Only launch uses the handbrake.
+            const bool forwardStart = selector == Reverse && in.hasR && in.speed <= .10f && (launchInput || burnoutInput);
             if (in.neutral)
                 selector = Neutral;
             else if (shift) {
@@ -165,13 +176,15 @@ struct Box {
                     if (next != Reverse || in.hasR) selector = next;
                 }
                 lastShift = now;
-            } else if (c.pedals && pedalChange(in, intent)) {
-                returningToDrive = intent > 0;
+            } else if (c.pedals && (pedalChange(in, intent) || forwardStart)) {
+                returningToDrive = forwardStart || intent > 0;
                 selector = returningToDrive ? Drive : Reverse;
+                if (forwardStart) out.force = 1;
                 slideUntil = 0;
             }
             if (selector == Reverse && !in.hasR) selector = Neutral;
             gear = selector == Reverse ? -1 : selector < Drive ? 0 : std::clamp(in.current, 1, in.top);
+            if (out.force) gear = out.force;
         } else {
             if (in.neutral)
                 gear = 0;
@@ -187,7 +200,8 @@ struct Box {
         const bool reverse = gear < 0;
         const bool park = c.mode && selector == Park;
         const bool reversePedals = reverse && c.mode && c.pedals;
-        const float gas = reversePedals ? (intent > 0 ? 0.f : in.brake) : in.gas;
+        // While still rolling backwards, brake instead of feeding reverse torque.
+        const float gas = reversePedals ? (intent > 0 || burnoutInput ? 0.f : in.brake) : in.gas;
         const float brake = reversePedals ? (intent < 0 ? 0.f : in.gas) : in.brake;
         const float load = in.rpm / std::max(1.f, in.redline);
         // In D, give a powered slide the normal automatic gearbox. Otherwise a
@@ -217,7 +231,7 @@ struct Box {
         else if (now - stallAt >= 380)
             stalled = true;
         out.stall = stalled;
-        const bool launch = c.launch && gear == 1 && in.speed < 1.f && gas >= .85f && brake < .1f && in.hand;
+        const bool launch = launchInput && gear == 1 && in.speed < 1.f;
         out.neutral = !gear && !park;
         if (out.neutral) {
             // N overrides a pending manual shift. Free revs must not become
