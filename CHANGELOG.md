@@ -5,6 +5,23 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## Unreleased
+
+**Vehicle armour, the game's own: bulletproof glass, bulletproof tires and body armour on any vehicle (#240).**
+
+Added
+- **Mod Shop > Armour** (EXP): **Full Armour**, **Bulletproof Glass**, **Bulletproof Tires**, **Body Armour**,
+  **Protected Fuel Tank** and **Remove Armour**. The parts are the game's own (the Emancipator Stallion, Bourbon Windsor,
+  Black Moth Patriot and others come with them) and go on any vehicle through the game's add routine, like any part;
+  Back to Stock takes them off. Body Armour is the strongest of the game's five (part 4: damage factors 0 to 0.2) and
+  also covers the chassis and the engine. The fuel tank is no damage zone of any part: Protected Fuel Tank uses the
+  game's SET_DISABLE_VEHICLE_PETROL_TANK_DAMAGE / _FIRES on the vehicle (not kept in the save).
+
+Fixed
+- **Parts named "Engine Tune N"** under Advanced: 45 of them sat in other slots (31 suspension, 4 engine, 3 brakes, the
+  armour parts...). They're named by the slot the game puts them in now, and the two armour slots, body_armour and
+  tyre_armour, have names (vehicle_parts.txt).
+
 ## 0.14.2-alpha (2026-12-21)
 
 **Korean and the whole menu in every language, pictures beside the menu, clothes that stay after a load, and a menu
