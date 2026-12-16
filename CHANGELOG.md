@@ -13,7 +13,7 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
 
 - **Super Punch.** The throw starts on the hit frame, including light hits like slaps. Tackles and strikes
   during a hold skip the throw and its shockwave. Vehicle strikes work at the doors, front, rear and corners.
-  Running into a vehicle does not count as a strike.
+  Running into a vehicle or hitting one while driving does not count as a strike. Kicks from bikes still work.
 
 ## 0.13.0-alpha (2026-12-16)
 

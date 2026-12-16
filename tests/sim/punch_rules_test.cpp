@@ -89,7 +89,25 @@ int main() {
     assert(!test(&first, incidental));
     assert(!test(&contact, dent)); // damage reported one frame after contact ends
     assert(landed(&first, incidental, true, true, true, true, false, 5));
-    assert(landed(&first, incidental, true, false, false, true, false, 5, true)); // mounted kick
+    auto ridingHit = [&](Travel mode, bool hitVehicle, const Sample& hit) {
+        return landed(&first, hit, hitVehicle, false, false, true, false, 5, mode);
+    };
+    assert(ridingHit(Travel::Bike, true, incidental)); // direct kick
+    assert(!ridingHit(Travel::Vehicle, true, incidental));
+    for (bool touching : {true, false}) {
+        Sample crash = dent;
+        crash.v.mount = true;
+        crash.v.touch = touching;
+        for (Travel mode : {Travel::Vehicle, Travel::Bike}) {
+            assert(!ridingHit(mode, true, crash)); // a panel dent with the same HP
+            crash.hp = 923;
+            assert(!ridingHit(mode, true, crash));
+            assert(!ridingHit(mode, false, crash));
+            assert(!landed(&first, crash, true, true, true, true, false, 5, mode));
+        }
+    }
+    assert(!ridingHit(Travel::Vehicle, true, flagged));
+    assert(ridingHit(Travel::Bike, false, hp));
     assert(test(&first, dent));
     int cases = 0;
     for (float halfLength : {1.1f, 2.6f, 6.5f, 11.f}) {

@@ -1584,6 +1584,7 @@ struct Punched {
 std::vector<Punched> g_punched;
 std::vector<punch::Sample> g_punchHistory;
 Ped g_punchOwner;
+punch::Travel g_punchTravel = punch::Travel::Foot;
 double g_lastShot = 0;
 
 // The melee flag and target are also set during a grapple. Check both roles and both attachment directions.
@@ -1689,11 +1690,20 @@ void punchTick(double now) {
     }
     const bool busy = (g_punch || !g_punchFalls.empty() || !g_punched.empty()) && grappling(by);
     finishPunchFalls(now, by, busy);
+    const Vehicle mine = g_punch || !g_punched.empty() ? game::vehicle() : Vehicle{};
+    const bool validRide = mine.valid() && game::exists(mine);
+    const bool mounted = validRide || (g_punch && PED::IS_PED_IN_ANY_VEHICLE(by, FALSE, FALSE, FALSE));
+    const bool riding = validRide && player::isRidingBike(by);
+    const auto travel = !mounted ? punch::Travel::Foot : riding ? punch::Travel::Bike : punch::Travel::Vehicle;
+    // An impact can report damage again while the player is getting out. Start a new baseline on exit.
+    if (g_punchTravel != punch::Travel::Foot && travel != g_punchTravel) g_punchHistory.clear();
+    g_punchTravel = travel;
     // Super Punch already applied velocity on contact. Reinforce it through the transition to physics.
     // The other caller (ragdollShot) retains its original wait for ragdoll.
     for (size_t i = 0; i < g_punched.size();) {
         Punched& p = g_punched[i];
         bool done = !game::exists(p.e) || now - p.at > 1.6;
+        if (p.immediate && (travel == punch::Travel::Vehicle || p.e == mine)) done = true;
         if (!done && p.immediate && p.ped && pairedWith(by, p.e, busy)) done = true;
         if (!done && !p.immediate && p.thrown == 0) {
             const bool rag = PED::IS_PED_RAGDOLL(p.e) != FALSE;
@@ -1713,15 +1723,13 @@ void punchTick(double now) {
             g_punched.pop_back();
         } else ++i;
     }
-    if (!g_punch) {
+    if (!g_punch || travel == punch::Travel::Vehicle) {
         g_punchHistory.clear();
         return;
     }
     const Vector3 c = game::coords(by);
     const bool melee = PED::IS_PED_IN_MELEE_COMBAT(by) != FALSE;
     const Entity target = PED::GET_MELEE_TARGET_FOR_PED(by);
-    const Vehicle mine = game::vehicle();
-    const bool mounted = mine.valid() && game::exists(mine);
     const bool onFoot = !mounted && !busy && !PED::IS_PED_RAGDOLL(by) &&
                         !(game::nativeOk(0xA8DDB87144F9D4D4ull) && PED::IS_PED_GETTING_INTO_A_VEHICLE(by));
     std::vector<punch::Sample> seen;
@@ -1752,6 +1760,7 @@ void punchTick(double now) {
             if (s.entity == e) { previous = &s; break; }
         punch::Vitals v;
         v.player = ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(e, by, TRUE, FALSE) != FALSE;
+        if (riding) v.mount = ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(e, mine, TRUE, FALSE) != FALSE;
         if (vehicle) {
             v.body = VEHICLE::GET_VEHICLE_BODY_HEALTH(e);
             v.engine = VEHICLE::GET_VEHICLE_ENGINE_HEALTH(e);
@@ -1770,7 +1779,7 @@ void punchTick(double now) {
             current.lightStrike = onFoot && locked && d <= 1.65f && speed < 3.f;
             current.pair.observe(now, d, speed, locked, impact, paired || takingDown);
         }
-        if (!punch::landed(previous, current, vehicle, melee, target == e, nearBody, now - g_lastShot <= 0.5, now, mounted)) return;
+        if (!punch::landed(previous, current, vehicle, melee, target == e, nearBody, now - g_lastShot <= 0.5, now, travel)) return;
         current.fired = now;
         if (v.player) ENTITY::CLEAR_ENTITY_LAST_DAMAGE_ENTITY(e);
         if (!throwFrom(e, c, now, g_punchSpeed, g_punchUp, true)) return;

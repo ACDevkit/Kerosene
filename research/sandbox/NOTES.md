@@ -24,6 +24,8 @@ always left out. Everything Sandbox makes (launched and rained vehicles and peds
   The first player damage flag on a close, targeted light strike can precede an HP change or arrive without one.
   Vehicle strikes require damage attributed to the player. Check reach against the model-space box, including
   the front and rear. While touching a vehicle on foot, require a melee signal to exclude incidental bumps.
+  A crash can set damage attribution for both the driver and their vehicle, even when the driver's ped never
+  touches the other car. Skip detection inside cars. On bikes, accept rider strikes and reject bike damage.
 - **Ragdoll Gun**: pushes alone never tip a standing ped that wasn't hit (shoved 12 m, `IS_PED_RAGDOLL` stayed 0,
   even after `CLEAR_RAGDOLL_BLOCKING_FLAGS`). `TASK_KNOCKED_OUT(ped, 0, FALSE)` makes it a ragdoll on the next frame
   (its two arguments changed nothing) and drops its health to 10, so the gun gives the health back.

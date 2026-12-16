@@ -6,9 +6,11 @@
 
 namespace punch {
 
+enum class Travel { Foot, Bike, Vehicle };
+
 struct Vitals {
     float body = -1, engine = -1, tank = -1;
-    bool player = false, touch = false;
+    bool player = false, touch = false, mount = false;
 };
 
 // One history per nearby ped. A hold can briefly lose its game flags while switching animations.
@@ -61,9 +63,11 @@ inline bool fell(float oldValue, float value) {
 }
 
 inline bool landed(const Sample* previous, const Sample& current, bool vehicle, bool melee, bool target,
-                   bool nearBody, bool recentShot, double now, bool mounted = false) {
+                   bool nearBody, bool recentShot, double now, Travel travel = Travel::Foot) {
     if (!previous) return false;
     const Vitals& v = current.v;
+    // The game can attribute the same impact to both the driver and the vehicle.
+    if (travel == Travel::Vehicle || (travel == Travel::Bike && v.mount)) return false;
     const Vitals& old = previous->v;
     const bool lower = current.hp < previous->hp;
     const bool fresh = !old.player && v.player;
@@ -71,7 +75,7 @@ inline bool landed(const Sample* previous, const Sample& current, bool vehicle, 
         // A panel may lose condition across multiple ticks for the same hit.
         if (recentShot || now - previous->fired < 0.30 || !(nearBody || target)) return false;
         // Contact can also register incidental damage. Require a melee indication while touching on foot.
-        if (!mounted && (v.touch || old.touch) && !melee && !target) return false;
+        if (travel == Travel::Foot && (v.touch || old.touch) && !melee && !target) return false;
         const bool newHit = fresh && !old.touch && !v.touch;
         return v.player && (lower || newHit || fell(old.body, v.body) || fell(old.engine, v.engine) || fell(old.tank, v.tank));
     }
