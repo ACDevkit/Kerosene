@@ -22,6 +22,13 @@ void transfer(bool writing) {
     bind("auto_show_gear", s.showGear, 0, 1);
     bind("auto_pedal_reverse", s.pedals, 0, 1);
     bind("auto_hold_gear", s.coast, 0, 1);
+    bind("asr_mode", s.asrMode, 0, 3);
+    bind("asr_slip", s.asrSlip, 3, 50);
+    bind("asr_strength", s.asrStrength, 0, 100);
+    bind("asr_recovery_ms", s.asrRecovery, 150, 1400);
+    bind("asr_launch", s.asrLaunch, 0, 1);
+    bind("asr_indicator", s.asrLamp, 0, 2);
+    bind("asr_wheel_panel", s.wheelPanel, 0, 1);
     bind("clutch_mode", s.manualClutch, 0, 1);
     bind("shift_throttle_cut", s.cut, 0, 1);
     bind("auto_clutch_armed", s.armed, 0, 1);
@@ -171,7 +178,11 @@ int buildMenu() {
     const int id_controls = ui::create("Controller & Keyboard", "drive_controls");
     const int id_trucks = ui::create("Range & Engine Brake", "drive_trucks");
     const int id_equipment = ui::create("Vehicle Equipment", "drive_equipment");
+    // Retain the preview build's hotkey and preset keys when displaying TCS labels.
+    const int id_asr = ui::create("Traction Control (TCS)", "drive_asr");
     const auto pages = tuning::createPages();
+    auto& traction = ui::get(id_asr);
+    traction.remember = false;
     auto& main = ui::get(id_main);
     main.remember = false;
     auto& automatic = ui::get(id_automatic);
@@ -206,6 +217,7 @@ int buildMenu() {
     main.link("Automatic", id_automatic, "Shift speed, automatic shift points, temporary manual control and reversing.")
         .link("Manual & Clutch", id_manual, "Clutch, shifting and launch bite.")
         .link("Launch Control", id_launch, "Stage with the handbrake. Set RPM, drop and exhaust rhythm.")
+        .link("Traction Control (TCS)", id_asr, "Reduce throttle when the driven wheels spin. Available in automatic and manual.").saveAs("Traction Control (ASR)")
         .link("Exhaust & Limiter", id_sounds, "Shift pops, lift-off sound, limiter and exhaust smoke.")
         .link("Tachometer & HUD", id_display, "Speed, live instruments, performance tests and display settings.")
         .link("Controller & Keyboard", id_controls,
@@ -214,6 +226,34 @@ int buildMenu() {
     sounds.link("Upshift Pops", id_up, "Configure the sound when changing up.")
         .link("Downshift Pops", id_down, "Configure the sound when changing down.")
         .link("Overrun & Burble", pages.burble, "Adjust sound on lift-off and preview it at idle.");
+    traction.list("TCS Mode", &s.asrMode, {"Off", "Sport", "Normal", "Custom"},
+                  "Normal cuts more power. Sport is gentler and restores power faster. Custom lets you tune both. "
+                  "Hold both pedals or the handbrake to bypass TCS.", save).saveAs("ASR Mode");
+    traction.info("TCS Status", "Current intervention and wheel signal for the vehicle you drive.",
+                  [] { return std::string(tractionStatus()); }).saveAs("ASR Status");
+    value(traction, "Slip Threshold", &s.asrSlip, 3, 50, 1, "%d%%",
+          "All modes. At 20%, wheels may run 20% faster than the car. A small allowance applies near rest.");
+    value(traction, "Custom Strength", &s.asrStrength, 0, 100, 5, "%d%%",
+          "Custom only. Higher values allow a faster and deeper throttle reduction. Zero leaves throttle untouched.");
+    value(traction, "Custom Recovery", &s.asrRecovery, 150, 1400, 50, "%d ms",
+          "Custom only. Higher values restore power more gently as grip returns.");
+    traction.toggle("TCS After Launch", &s.asrLaunch,
+                    "Off keeps TCS out of a Launch Control start across all gears. Lift below 85% throttle or brake to restore TCS.", save).saveAs("ASR After Launch");
+    traction.list("TCS Indicator", &s.asrLamp, {"Off", "Lamp", "Lamp + Cut"},
+                  "Flash amber at the tachometer only while TCS reduces throttle. Cut shows the percentage taken off your input.", save).saveAs("ASR Indicator");
+    traction.toggle("Wheel Monitor", &s.wheelPanel,
+                    "Show individual wheel speeds above the tachometer. A plus marks a driven wheel. TCS also works with the HUD hidden.", save);
+    traction.action("Reset TCS", "Switch TCS off, hide the wheel monitor and restore traction settings.", [] {
+        const Options d;
+        s.asrMode = d.asrMode;
+        s.asrSlip = d.asrSlip;
+        s.asrStrength = d.asrStrength;
+        s.asrRecovery = d.asrRecovery;
+        s.asrLamp = d.asrLamp;
+        s.asrLaunch = d.asrLaunch;
+        s.wheelPanel = d.wheelPanel;
+        save();
+    }).saveAs("Reset ASR");
     automatic.toggle("Fast Shifts", &s.fast,
                      "Shift quickly under power. In D, space out consecutive upshifts at light throttle. Off keeps normal shift timing.", save);
     automatic.toggle("Show Gear in D", &s.showGear, "Show the actual forward gear instead of the selector letter.", save);

@@ -16,6 +16,7 @@ void rangeButton(int function);
 const char* status();
 const char* launchResult();
 const char* equipment();
+const char* tractionStatus();
 extern Options settings;
 extern bool requestedNeutral, requestedRestart;
 } // namespace drive

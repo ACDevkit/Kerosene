@@ -1,6 +1,7 @@
 #include "kerosene.h"
 #include "drivetrain_car.h"
 #include "drivetrain_hud.h"
+#include "drivetrain_asr.h"
 #include "drivetrain_visibility.h"
 #include "drivetrain_tuning.h"
 #include <array>
@@ -16,6 +17,9 @@ Options& cfg = settings;
 Input previewInput;
 bool previewAvailable = false;
 struct Live {
+    wheeldata::Display wheels;
+    asr::Controller traction;
+    bool physicalGas = false;
     Car car;
     Box box;
     LaunchTimer timer;
@@ -63,6 +67,7 @@ void parts() {
 }
 void clear(const char* why) {
     tuning::leave();
+    wheeldata::poll(0,0,0,live.wheels.sample);
     if (live.car.box) {
         release(live.car);
         live = {};
@@ -155,6 +160,8 @@ void controls(Live& l, Input& in, bool blocked) {
     // A very light physical input can be rounded to zero by the fallback.
     // Only release the coast hold. Never write artificial throttle.
     in.acceleratorHeld = pad.rightTrigger >= 6;
+    // Do not feed a timed pedal override back as fresh physical throttle.
+    l.physicalGas = pad.rightTrigger >= 13 || (!blocked && ui::keyDown('W'));
     if (!blocked && in.gas < .05f && in.brake < .05f) {
         in.gas = ui::keyDown('W') ? 1.f : PAD::GET_CONTROL_UNBOUND_NORMAL(0, util::joaat("INPUT_VEH_ACCELERATE"));
         in.brake = ui::keyDown('S') ? 1.f : PAD::GET_CONTROL_UNBOUND_NORMAL(0, util::joaat("INPUT_VEH_BRAKE"));
@@ -182,6 +189,25 @@ void controls(Live& l, Input& in, bool blocked) {
     l.request = 0;
 }
 } // namespace
+const char* tractionStatus() {
+    if (!cfg.enabled || cfg.asrMode == asr::Off) return "Off";
+    if (!live.have || !live.driver) return "Driver only";
+    if (live.car.telemetryOnly()) return "Unsupported transmission";
+    if (!live.wheels.listener) return "Waiting for sensor";
+    const auto& t = live.traction;
+    if (t.state == asr::State::Waiting || !t.reading.driven) return "Waiting for wheels";
+    if (cfg.asrMode == asr::Custom && !cfg.asrStrength) return "Zero strength";
+    if (t.launchBypass) return "Launch bypass";
+    if (t.active()) return "Reducing throttle";
+    if (t.reading.aggregate) return "Ready (axle average)";
+    if (t.reading.driven == live.wheels.sample.count) return "Ready (all wheels)";
+    if (live.wheels.sample.count == 4 && t.reading.driven == 2) {
+        const auto& w = live.wheels.sample.wheels;
+        if (w[0].used && w[1].used) return "Ready (front)";
+        if (w[2].used && w[3].used) return "Ready (rear)";
+    }
+    return "Ready";
+}
 const Input* menuEngine() {
     return previewAvailable ? &previewInput : nullptr;
 }
@@ -298,6 +324,20 @@ void tick(double seconds) {
         if (cfg.trace) util::log("drivetrain: %d gears, driver=%d CVT=%d", in.top, driver, sample.cvt);
     }
     l.have = true;
+    const bool tractionOn = cfg.asrMode != asr::Off;
+    Ms wheelNow = in.time;
+    if ((tractionOn || (cfg.hud && cfg.wheelPanel)) && l.driver && !sample.telemetryOnly()) {
+        auto& d = l.wheels;
+        d.listener = wheeldata::poll(sample.box, sample.engine, sample.ecs, d.sample);
+#if defined(_WIN32) && defined(_MSC_VER)
+        wheelNow = GetTickCount64();
+#endif
+        d.update(sample.ecs, wheelNow);
+    } else {
+        wheeldata::poll(0,0,0,l.wheels.sample);
+        l.wheels = {};
+        l.traction = {};
+    }
     l.equipment = cfg.range == 4 ? l.fit : cfg.range;
     if (!(l.equipment & 1)) l.low = false;
     if (!(l.equipment & 2)) l.split = false;
@@ -318,7 +358,7 @@ void tick(double seconds) {
     tuning::Motion motionSample;
     const bool timingHud = cfg.hud && cfg.times;
     const bool parking = cfg.pedals && in.speed > .45f && in.speed <= 1.2f && pedalIntent(in);
-    const bool motion = controlling && (l.box.release.ready || l.box.release.active || l.timer.running || l.rhythm.firstShiftUntil ||
+    const bool motion = controlling && (tractionOn || l.box.release.ready || l.box.release.active || l.timer.running || l.rhythm.firstShiftUntil ||
         (cfg.mode && (parking || (!in.customRatio && in.gas > .15f && in.brake < .05f))));
     float forward = 0, side = 0;
     if (motion || timingHud || tuned) {
@@ -346,6 +386,11 @@ void tick(double seconds) {
         l.jake = level && (cfg.jake == 1 || (cfg.jake == 2 && l.jakeUpgrade)) && !command.disengage && l.gear > 0 &&
                  in.speed > 3.f && in.rpm > in.idle + 300.f && in.gas < .05f && !in.hand;
         if (l.jake) command.braking(std::max({command.brake, in.brake, .055f * level}));
+        if (tractionOn) {
+            const bool available = l.wheels.listener && motionSample.valid && l.physicalGas &&
+                !l.struggle.active && !ui::textInputActive() && !ENTITY::IS_ENTITY_IN_AIR(v);
+            l.traction.tick(cfg, in, l.gear, command, l.wheels.sample, sample.ecs, wheelNow, available);
+        } else l.traction = {};
         float factor = (l.low ? 2.25f : 1.f) * (l.split ? sample.factor : 1.f);
         if (!apply(l.car, command, factor)) return clear("Vehicle released after validation failed");
         l.timer.sample(in, command, l.gear);
@@ -444,6 +489,102 @@ void drawTimes(const Live& l, float x, float y, float w, float light) {
         }
     }
 }
+// An amber slip telltale shares the tachometer's outer edge without
+// resizing the panel. Keep its silhouette legible through the dim phase.
+void drawTCS(const Live& l, float x, float y, float w, float h, float aspect) {
+    const auto& t = l.traction;
+    if (!cfg.asrLamp || !t.active() || l.input.time < t.blink) return;
+    const bool lit = (l.input.time - t.blink) % 310 < 186;
+    const uint32_t ink = lit ? 0xffb02eff : 0xba7628ff;
+    const float unit = .001f / aspect;
+    const bool showCut = cfg.asrLamp == 2;
+    const float width = unit*(showCut ? 128.f : 80.f);
+    const float top = y > .045f ? y-.034f : y+h;
+    const float left = x + w - width;
+    ui::rect(left,top,width,.034f,0x15120bf8);
+    ui::rect(left,top,width,.0016f,ink);
+    auto block = [&](float u, float v, float a, float b) {
+        ui::rect(left+unit*u,top+.001f*v,unit*a,.001f*b,ink);
+    };
+    // Small car silhouette with two slipping tyre tracks.
+    block(11,7,12,2); block(9,9,3,4); block(22,9,3,4);
+    block(7,13,20,5); block(9,18,4,2); block(21,18,4,2);
+    for (int i=0; i<7; ++i) {
+        const float dx = i<3 ? float(i) : 5.f-i;
+        block(10+dx,21.f+float(i),3,1.2f); block(22+dx,21.f+float(i),3,1.2f);
+    }
+    ui::text("TCS",left+unit*34,top+.0175f,.016f,ink,0);
+    if (showCut) cluster::fit(util::fmt("-%d%%",int(t.cut*100.f+.5f)),left+width-unit*7,top+.0175f,
+                              .0145f,0xffddb0ff,2,unit*43);
+}
+// Optional wheel monitor. The raw driveline average can differ from the filtered TCS input.
+void drawWheelMonitor(const Live& l, float x, float y, float w, float h, float aspect) {
+    const auto& d = l.wheels;
+    const auto& s = d.sample;
+    const float k = cfg.units ? 3.6f : 2.2369363f;
+    const bool liveNow = d.live && d.listener;
+    const int count = liveNow ? std::clamp(s.count,2,wheeldata::maxWheels) : 4;
+    const uint32_t paper = 0xf0f6ffff, dim = 0xa5b7caff, teal = 0x66e4ceff, orange = 0xffb566ff;
+    const float width = std::min(.363f / aspect, .425f);
+    const float left = cfg.layout == 1 ? .5f - .5f * width : std::max(.008f,x + w - width);
+    const float room = std::max(y - .052f, .948f - (y+h));
+    const float row = std::min(.022f,room / (count + 9.6f));
+    if (row < .013f) return;
+    const float height = row * (count + 9.6f);
+    const float gap = cfg.asrLamp && cfg.asrMode ? .040f : .006f;
+    const float top = y > height + gap + .008f ? y - height - gap : y + h + gap;
+    ui::rect(left,top,width,height,0x080f1bee);
+    ui::rect(left,top,width,.0017f, liveNow ? teal : orange);
+    auto text = [&](float u, float v, const std::string& msg, uint32_t ink, int align, float size=.64f) {
+        ui::text(msg, left+width*u, top+row*v, row*size, ink, align);
+    };
+    auto num = [](float val, const char* fmt="%.1f") {
+        return std::isfinite(val) ? util::fmt(fmt,val) : std::string("--");
+    };
+    auto raw = [&](float val, const char* fmt="%.1f") { return num(liveNow ? val : wheeldata::na,fmt); };
+    const bool extra = liveNow && d.diff > 1.5f && l.input.gas > .05f;
+    text(.035f,.77f,"WHEELS", paper,0,.7f);
+    text(.965f,.77f,liveNow ? tractionStatus() : d.listener ? "Waiting for wheels" : "No signal",
+         liveNow ? teal : orange,2);
+    auto cell = [&](int i, const char* title, float v, uint32_t ink) {
+        const float u = (float(i)+.5f)/3.f;
+        text(u,1.9f,title,dim,1,.57f);
+        text(u,3.f,num(v),ink,1,.92f);
+    };
+    cell(0,cfg.units ? "CAR km/h" : "CAR mph",l.input.speed*k,paper);
+    cell(1,"DRIVE *",liveNow ? d.driveSpeed*k : wheeldata::na,teal);
+    cell(2,"DELTA",liveNow ? d.diff*k : wheeldata::na,extra ? orange : paper);
+    text(.035f,4.14f,"2s peak   "+raw(d.high*k),orange,0);
+    text(.965f,4.14f,"Slip *   "+raw(d.slip,"%.0f")+" %",extra ? orange : dim,2);
+    ui::rect(left+.03f*width,top+row*4.8f,.94f*width,.0008f,0x374458ff);
+    text(.035f,5.43f,"Wheel",dim,0,.56f);
+    text(.337f,5.43f,cfg.units ? "km/h *" : "mph *",dim,2,.56f);
+    text(.543f,5.43f,"rad/s *",dim,2,.56f);
+    text(.728f,5.43f,"Radius *",dim,2,.56f);
+    text(.964f,5.43f,"Raw A",dim,2,.56f);
+    for (int i=0;i<count;++i) {
+        const auto& wheel = s.wheels[i];
+        const float v = 6.45f + i;
+        const bool active = liveNow && wheel.used;
+        const bool ahead = liveNow && std::abs(d.wheelSpeed[i])-std::abs(s.along)>1.5f;
+        const auto ink = active ? teal : paper;
+        text(.035f,v,util::fmt("%d%s",i+1,active ? " +" : ""),ink,0);
+        text(.337f,v,raw(d.wheelSpeed[i]*k), ahead ? orange : ink,2);
+        text(.543f,v,raw(wheel.omega),paper,2);
+        text(.728f,v,raw(wheel.radius,"%.3f"),dim,2);
+        text(.964f,v,raw(wheel.aux,"%.2f"),dim,2);
+    }
+    const float bt = count + 6.f;
+    ui::rect(left+.03f*width,top+row*(bt-.03f),.94f*width,.0008f,0x374458ff);
+    text(.035f,bt+.66f,"Road *  "+raw(s.along*k),paper,0);
+    text(.965f,bt+.66f,"Fastest  "+raw(d.rawMax*k),teal,2);
+    const auto& t = l.traction;
+    const bool ready = liveNow && t.reading.driven;
+    text(.035f,bt+1.66f,"TCS delta  "+num(ready ? t.reading.spin*k : wheeldata::na),teal,0);
+    text(.965f,bt+1.66f,"Threshold  "+num(ready ? asr::allowance(t.setup,t.reading.road)*k : wheeldata::na),paper,2);
+    text(.035f,bt+2.86f,"* Raw data",dim,0,.56f);
+    text(.965f,bt+2.86f,util::fmt("Gas %.0f%%   Brake %.0f%%",l.input.gas*100.f,l.input.brake*100.f),dim,2,.56f);
+}
 } // namespace
 bool draw() {
     auto& l = live;
@@ -510,6 +651,10 @@ bool draw() {
         l.input.rpm>=.01f*tuning::tune.flashPct*l.input.redline)
         ui::rect(x,y,w,.0045f,0xff4846ff);
     if (h>normalH) tuning::draw(x,y+normalH,w);
+    if (l.driver && !l.car.telemetryOnly()) {
+        if (cfg.wheelPanel) drawWheelMonitor(l,x,y,w,h,a);
+        if (cfg.asrMode) drawTCS(l,x,y,w,h,a);
+    }
     panel::publish(x, y, w, h);
     return true;
 }

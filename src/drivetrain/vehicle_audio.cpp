@@ -6,6 +6,7 @@
 #include "version.h"
 #include "drivetrain_car.h"
 #include "drivetrain_routes.h"
+#include "drivetrain_wheelread.h"
 #if defined(_WIN32) && defined(_MSC_VER)
 #include <atomic>
 #include <cstring>
@@ -39,6 +40,32 @@ bool stagingTurbo = false;
 std::atomic<bool> selected{false}, running{false}, ready{false}, stopping{false}, fault{false};
 std::atomic<uint64_t> heartbeat{0};
 std::atomic<unsigned> users{0};
+// Read wheel speeds for traction control and the HUD before the gearbox branches.
+constexpr uint32_t wheelSite = 0x5198abf;
+wheeldata::Feed wheelFeed;
+std::atomic<bool> wheelReady{false};
+bool wheelLayout() {
+    __try {
+        return !memcmp((void*)(base + wheelSite), "\x48\x8b\x46\x08\xc5\xf8\x28\xf8\x80\x78\x71\x00", 12) &&
+               !memcmp((void*)(base + 0x519895d), "\x4e\x8b\xac\xf8\xe8\x02\x00\x00\x41\xf6\x85\x98\x11\x00\x00\x10", 16) &&
+               !memcmp((void*)(base + 0x5198ab9), "\xc5\x7a\x59\x64\x24\x7c", 6) &&
+               !memcmp((void*)(base + 0x5198b80), "\xe8\x6b\x0d\x00\x00", 5) &&
+               !memcmp((void*)(base + 0x519c2ca), "\xc4\xc1\x7a\x58\x47\x14", 6);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+bool readWheels(const SafetyHookContext& v, wheeldata::Sample& s) {
+    __try { return wheeldata::collect(v, s); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+void wheelFrame(SafetyHookContext& v) {
+    if (!v.rdi || wheelFeed.wanted.load(std::memory_order_relaxed) != v.rdi || stopping || !wheelReady) return;
+    wheeldata::Sample p{};
+    if (readWheels(v,p)) {
+        p.time = GetTickCount64();
+        wheelFeed.publish(v.rdi, v.rbx, p);
+    }
+}
+
 // At the final dashboard publish site the game's
 // own 51-float instrument array is complete. Copy only its 18 engine values.
 probe::Feed instruments;
@@ -252,6 +279,9 @@ void lifetime() {
     SafetyHookMid dash;
     if (instrumentLayout()) dash = safetyhook::create_mid(base + instrumentSite, dashboardFrame);
     instrumentReady = bool(dash);
+    SafetyHookMid wheels;
+    if (wheelLayout()) wheels = safetyhook::create_mid(base + wheelSite, wheelFrame);
+    wheelReady = bool(wheels);
     ready = true;
     for (;;) {
         Sleep(30);
@@ -260,6 +290,9 @@ void lifetime() {
     }
     ready = false;
     instrumentReady = false;
+    wheelReady = false;
+    wheelFeed.wanted = 0;
+    wheels.reset();
     dash.reset();
     turboReady = false;
     turboEngine = 0;
@@ -341,6 +374,10 @@ bool request(uint32_t id, bool exhaustOnly, tuning::Note note) {
     }
 }
 } // namespace
+bool wheeldata::poll(uintptr_t box, uintptr_t engine, uint32_t id, wheeldata::Sample& out) {
+    wheelFeed.poll(box, engine, id, out);
+    return wheelReady.load();
+}
 void sampleDashboard(uint32_t id, probe::Packet& out, Ms& now, bool& installed) {
     instruments.poll(id, out);
     now = GetTickCount64();

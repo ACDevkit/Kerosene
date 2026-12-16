@@ -23,6 +23,8 @@ struct Options {
     int times = 0, launchLight = 0, hudStyle = 0;
     // Keep the D-pad available for vehicle actions such as detaching trailers.
     int smoke = 0, density = 100, range = 4, rangePad = 0, splitPad = 0, modePad = 0, jake = 2, jakeLevel = 2;
+    int asrMode = 0, asrSlip = 20, asrStrength = 85, asrRecovery = 550, asrLamp = 2;
+    bool asrLaunch = true, wheelPanel = false;
     Burst up, down;
 };
 enum Selector { Park, Reverse, Neutral, Drive, Second, First };
@@ -132,6 +134,7 @@ struct Command {
     bool overrideGas = false, overrideBrake = false;
     bool nativeDrive = false, neutral = false, ownRange = false;
     bool launched = false, assisting = false;
+    int tractionMs = 0;
     void throttle(float x) {
         gas = std::clamp(x, -1.f, 1.f);
         overrideGas = true;
@@ -149,6 +152,7 @@ inline float neutralPitch(const Input& in, const Command& out) {
         return -1.f;
     return std::clamp((out.rev - in.idle) / (in.redline - in.idle), 0.f, 1.f);
 }
+inline constexpr float launchThrottle = .85f;
 // A release is armed only by a completed staging ramp. A gear change, a
 // pedal lift or an interruption ends it permanently for that launch.
 struct LaunchRelease {
@@ -164,7 +168,7 @@ struct LaunchRelease {
             return;
         }
         if (!ready && !active) return;
-        if (!c.launch || in.hand || in.gas < .85f || in.brake >= .10f || in.shift || gear != 1 ||
+        if (!c.launch || in.hand || in.gas < launchThrottle || in.brake >= .10f || in.shift || gear != 1 ||
             in.current != 1 || (c.mode && in.target != 1) || out.nativeDrive || out.stall ||
             in.customRatio || in.sliding() || (ready && in.speed > 1.5f) ||
             (clutchUntil && in.time > clutchUntil)) {
@@ -293,7 +297,7 @@ struct Box {
         const int shift = canShift && !atDrive ? std::clamp(in.shift, -1, 1) : 0;
         const int intent = c.mode && c.pedals ? pedalIntent(in) : 0;
         // Read the physical triggers before R remaps the accelerator to the brake.
-        const bool launchInput = c.launch && in.hand && in.gas >= .85f && in.brake < .1f;
+        const bool launchInput = c.launch && in.hand && in.gas >= launchThrottle && in.brake < .1f;
         // A firm two-pedal burnout is forward even if the brake arrived first.
         // Leave partial overlap during parking and handbrake use alone.
         const bool burnoutInput = !in.hand && in.gas >= .75f && in.brake >= .75f;

@@ -102,11 +102,11 @@ bool read(const vmods::Info& obj, Car& a, Input& v) {
         return false;
     }
 }
-void pedal(Address controller, uint64_t action, float value) {
+void pedal(Address controller, uint64_t action, float value, int duration = 55) {
     // A short-lived driver input. Never renew a pedal in a passenger seat or after unload.
     float pair[2] = {value, 0};
     using Write = int64_t (*)(Address, uint64_t, const float*, int, int);
-    reinterpret_cast<Write>(image + 0x5299a50)(controller, action, pair, 1, 55);
+    reinterpret_cast<Write>(image + 0x5299a50)(controller, action, pair, 1, duration);
 }
 void clutch(Address t, bool engaged) {
     field<float>(t, 0x58) = field<float>(t, 0x60) = engaged ? 1.f : 0.f;
@@ -292,7 +292,7 @@ bool apply(Car& a, const Command& o, float multiplier) {
         if (o.disengage || a.open || sync) clutch(t, !o.disengage);
         a.open = o.disengage;
         if (o.rev >= 0 && o.rev <= 25000) field<float>(a.engine, 0x34) = o.rev / rpmPerRad;
-        if (o.overrideGas) pedal(a.control, 0xEA0151DC00000000ull, o.gas);
+        if (o.overrideGas) pedal(a.control, 0xEA0151DC00000000ull, o.gas, o.tractionMs ? o.tractionMs : 55);
         if (o.overrideBrake) pedal(a.control, 0x0E83633C00000000ull, o.brake);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {

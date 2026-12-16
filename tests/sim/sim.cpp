@@ -2184,6 +2184,10 @@ static int drivetrainRun(int phase) {
     auto& cfg = drive::settings;
     if (phase == 2) {
         CHECK(!cfg.enabled && cfg.preset == 1, "saved controller binding persists when the feature is off");
+        CHECK(cfg.asrMode == 2 && cfg.asrSlip == 21 && !cfg.asrLaunch && cfg.asrLamp == 1 && cfg.wheelPanel,
+              "TCS settings survive restart even with the drivetrain disabled");
+        CHECK(cfg.rpmMode == 1 && cfg.launchPct == 61 && cfg.launchRpm == 3500,
+              "adaptive launch target persists without overwriting fixed RPM");
         tap(VK_F7);frames(10);
         CHECK(open("Vehicle")&&open("Drivetrain & Sound")&&open("Automatic")&&selectRow("Full Throttle Upshift",12),"automatic reopened after restart");
         tap(VK_RIGHT);frames(30);
@@ -2321,6 +2325,25 @@ static int drivetrainRun(int phase) {
     tap(VK_RETURN);frames(4);
     CHECK(open("Session Results"),"session results");
     back();back();back();
+    CHECK(!cfg.asrMode && cfg.asrSlip == 20 && cfg.asrLaunch && cfg.asrLamp == 2 && !cfg.wheelPanel, "TCS defaults");
+    CHECK(open("Traction Control (TCS)") && selectRow("TCS Mode", 12), "TCS menu");
+    tap(VK_RIGHT); tap(VK_RIGHT); frames(4);
+    CHECK(cfg.asrMode == 2 && selectRow("Slip Threshold", 12), "shared threshold in Normal mode");
+    tap(VK_RIGHT); frames(4);
+    CHECK(cfg.asrSlip == 21 && selectRow("TCS After Launch", 12), "adjust slip and select launch policy");
+    tap(VK_RETURN); frames(4);
+    CHECK(!cfg.asrLaunch && selectRow("TCS Indicator", 12), "launch opt-out and lamp mode");
+    tap(VK_LEFT); frames(4);
+    CHECK(cfg.asrLamp == 1 && selectRow("Wheel Monitor", 12), "lamp without cut percentage");
+    tap(VK_RETURN); frames(4);
+    CHECK(cfg.wheelPanel && !cfg.enabled, "configuring wheel telemetry leaves the drivetrain off");
+    back();
+    CHECK(!cfg.rpmMode && selectRow("RPM Settings", 20), "fixed RPM is the default");
+    tap(VK_RIGHT); frames(4);
+    CHECK(cfg.rpmMode == 1 && open("Launch Control") && selectRow("Launch RPM", 20), "adaptive launch target");
+    tap(VK_RIGHT); frames(4);
+    CHECK(cfg.launchPct == 61 && cfg.launchRpm == 3500, "fixed and adaptive targets are independent");
+    back();
     CHECK(!cfg.enabled && !cfg.fast && cfg.up.count==2 && cfg.preset==1,"main setup unaffected");
     frames(180);
     return g_fail ? 1 : 0;
