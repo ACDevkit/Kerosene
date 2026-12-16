@@ -17,6 +17,8 @@ struct Options {
          trace = false;
     int mode = 1, start = 1, units = 1, layout = 0, brake = 1, creep = 2, bite = 1, preset = 0, clutch = 0, keys = 0;
     int launchRpm = 3500, dip = 120, launchMs = 65, limitMs = 125;
+    // Separate banks. A vehicle change never rewrites either set of values.
+    int rpmMode = 0, launchPct = 60, dipPct = 3, upPct = 0, downPct = 0, burblePct = 70;
     int launchRelease = 0, releasePops = 0, firstShiftPops = 0;
     int times = 0, launchLight = 0, hudStyle = 0;
     // Keep the D-pad available for vehicle actions such as detaching trailers.
@@ -43,12 +45,19 @@ struct PadPriority {
         return active;
     }
 };
+// Taps are delivered on release. If their meaning changes mid-press,
+// discard that tap instead of turning a downshift into a shift to N.
+inline int shiftRole(bool automatic, int selector, bool paddles, float speed) {
+    if (!automatic) return -1;
+    return selector == Drive && paddles && speed > 6.f ? 6 : selector;
+}
 struct Button {
+    int pressedRole = 0;
     bool down = false, passed = false, ignore = false;
     Ms since = 0;
     // The mask is normally armed before a press. Release the mask at the hold
     // boundary, not the next time a key goes down. A held key never shifts.
-    bool update(bool pressed, Ms t, bool valid, bool& mask) {
+    bool update(bool pressed, Ms t, bool valid, bool& mask, int role = 0) {
         mask = false;
         if (!valid) {
             ignore = pressed;
@@ -61,6 +70,7 @@ struct Button {
         }
         if (!down && pressed) {
             since = t;
+            pressedRole = role;
             passed = false;
         }
         if (t < since) {
@@ -69,7 +79,7 @@ struct Button {
         }
         const bool held = (pressed || down) && t - since >= 300;
         if (held) passed = true;
-        const bool tap = down && !pressed && !passed;
+        const bool tap = down && !pressed && !passed && pressedRole == role;
         mask = !passed;
         down = pressed;
         if (!down) passed = false;
@@ -86,10 +96,28 @@ struct Input {
     int current = 1, target = 1, top = 6, shift = 0;
     bool clutch = false, hand = false, neutral = false, hasR = true, armed = false;
     bool padShift = false;
+    bool acceleratorHeld = false;
     bool sliding() const {
         return forward < -.40f || (std::abs(side) > 1.1f && std::abs(side) > .70f * std::abs(forward));
     }
 };
+// Read the current engine limit, including on bikes. Round once to whole RPM
+// before applying the percentage, avoiding jitter from radians/sec conversion.
+inline int rpmAt(float limit, int pct) {
+    if (!(limit >= 1000.f && limit <= 25000.f)) return 0;
+    return (int(limit + .5f) * std::clamp(pct, 0, 100) + 50) / 100;
+}
+inline float launchTarget(const Options& c, const Input& x) {
+    const int rpm = c.rpmMode ? rpmAt(x.redline, c.launchPct) : c.launchRpm;
+    return std::clamp(float(rpm), x.idle, x.redline);
+}
+inline float launchDrop(const Options& c, const Input& x, float target) {
+    if (!c.rpmMode) return float(c.dip);
+    return std::min(float(rpmAt(x.redline, c.dipPct)), std::max(0.f, target - x.idle));
+}
+inline int shiftMinimum(const Options& c, const Input& x, bool up) {
+    return c.rpmMode ? rpmAt(x.redline, up ? c.upPct : c.downPct) : (up ? c.up : c.down).minimum;
+}
 // Both triggers can arrive via more than one pad provider. Treat a small
 // resting value as released only when the other pedal is clearly pressed.
 inline int pedalIntent(const Input& in) {
@@ -125,24 +153,37 @@ inline float neutralPitch(const Input& in, const Command& out) {
 // pedal lift or an interruption ends it permanently for that launch.
 struct LaunchRelease {
     bool ready = false, active = false;
-    Ms start = 0;
+    Ms start = 0, clutchUntil = 0;
     float target = 0;
     void update(const Options& c, const Input& in, int gear, Command& out) {
         if (out.stage) {
             active = false;
+            clutchUntil = 0;
             ready = out.pulse;
-            target = std::clamp(float(c.launchRpm), in.idle, in.redline);
+            target = launchTarget(c, in);
+            return;
+        }
+        if (!ready && !active) return;
+        if (!c.launch || in.hand || in.gas < .85f || in.brake >= .10f || in.shift || gear != 1 ||
+            in.current != 1 || (c.mode && in.target != 1) || out.nativeDrive || out.stall ||
+            in.customRatio || in.sliding() || (ready && in.speed > 1.5f) ||
+            (clutchUntil && in.time > clutchUntil)) {
+            *this = {};
+            return;
+        }
+        // Releasing the handbrake slightly before the clutch is normal.
+        // Do not start the timer or apply torque until the clutch actually closes.
+        if (ready && !c.mode && in.clutch && out.disengage) {
+            if (!clutchUntil) clutchUntil = in.time + 500;
+            return;
+        }
+        if (out.disengage) {
+            *this = {};
             return;
         }
         const bool armed = ready;
+        clutchUntil = 0;
         ready = false;
-        if (!armed && !active) return;
-        if (!c.launch || in.hand || in.gas < .85f || in.brake >= .10f || in.shift || gear != 1 ||
-            in.current != 1 || (c.mode && in.target != 1) || out.disengage || out.nativeDrive ||
-            in.customRatio || in.sliding() || (armed && in.speed > 1.5f)) {
-            active = false;
-            return;
-        }
         if (armed) {
             out.launched = true;
             start = in.time;
@@ -173,7 +214,8 @@ struct LaunchRelease {
 };
 struct Box {
     LaunchRelease release;
-    int drivenGear = 0;
+    int drivenGear = 0, coastingNext = 0, lightGear = 0;
+    Ms lightUntil = 0;
     Ms settleUntil = 0;
     int selector = Drive, gear = 1, previous = 1, mode = -1, held = 0;
     Ms slideUntil = 0, creepSince = 0;
@@ -213,7 +255,15 @@ struct Box {
     Command tick(const Options& c, const Input& in) {
         Command out;
         const auto now = in.time;
-        if (mode != c.mode || now < last) start(c, in);
+        if (mode != c.mode || now < last) {
+            // In N the physical gearbox still reports the last engaged gear.
+            const bool keepNeutral = mode >= 0 && mode != c.mode && !gear && (!mode || selector == Neutral);
+            start(c, in);
+            if (keepNeutral) {
+                gear = previous = 0;
+                selector = Neutral;
+            }
+        }
         const float ms = last ? (float)std::min<Ms>(now - last, 80) : 16.f;
         if (now - last > 200) {
             creepDirection = 0;
@@ -222,6 +272,9 @@ struct Box {
         }
         // Only consecutive samples of uninterrupted, powered driving can
         // carry a fast-shift decision across frames (including early exits).
+        const int allowed = now - last <= 200 ? coastingNext : 0;
+        const int lastLight = now - last <= 200 ? lightGear : 0;
+        coastingNext = lightGear = 0;
         const int lastDriven = drivenGear;
         drivenGear = 0;
         const bool newSelection = !acquired;
@@ -291,7 +344,8 @@ struct Box {
         const bool park = c.mode && selector == Park;
         const bool reversePedals = reverse && c.mode && c.pedals;
         // While still rolling backwards, brake instead of feeding reverse torque.
-        const float gas = reversePedals ? (intent > 0 || burnoutInput ? 0.f : in.brake) : in.gas;
+        const bool brakingInR = in.gas >= .15f && in.gas > in.brake;
+        const float gas = reversePedals ? (brakingInR || burnoutInput ? 0.f : in.brake) : in.gas;
         const float brake = reversePedals ? (intent < 0 ? 0.f : in.gas) : in.brake;
         const float load = in.rpm / std::max(1.f, in.redline);
         // In D, give a powered slide the normal automatic gearbox. Otherwise a
@@ -313,15 +367,18 @@ struct Box {
         } else {
             slideUntil = 0;
         }
-        if (!gear || !needsClutch || !c.stall || useClutch || in.speed > 1.0f || gas > .15f || in.hand) {
+        if (!gear || !needsClutch || !c.stall || useClutch) {
             stallAt = 0;
             stalled = false;
+        } else if (in.speed > 1.0f || gas > .15f || in.hand) {
+            // Extra throttle can prevent a stall, but a stalled manual needs N or clutch.
+            stallAt = 0;
         } else if (!stallAt)
             stallAt = now;
         else if (now - stallAt >= 380)
             stalled = true;
         out.stall = stalled;
-        const bool launch = launchInput && gear == 1 && in.speed < 1.f;
+        const bool launch = launchInput && !stalled && gear == 1 && in.speed < 1.f;
         out.neutral = !gear && !park;
         if (out.neutral) {
             // N overrides a pending manual shift. Free revs must not become
@@ -329,7 +386,7 @@ struct Box {
             cutUntil = biteUntil = 0;
         }
         const bool open = !gear || useClutch || now < cutUntil || launch || stalled;
-        if (staged && c.launchRelease)
+        if ((staged || release.ready) && c.launchRelease)
             biteUntil = 0;
         else if (!open && wasOpen && previous != 0 && gas > .4f && c.bite && freeRpm > 0.f)
             biteUntil = now + (c.bite == 2 ? 185 : 90);
@@ -338,7 +395,7 @@ struct Box {
                 since = now;
                 seed = in.rpm;
             }
-            const float target = std::clamp(float(c.launchRpm), in.idle, in.redline);
+            const float target = launchTarget(c, in);
             const float first = std::clamp(seed, in.idle, target);
             const Ms rise = Ms(std::ceil((target - first) / 8.f));
             const Ms elapsed = now - since;
@@ -348,7 +405,7 @@ struct Box {
             else {
                 const Ms cycle = std::clamp(c.launchMs, 40, 200);
                 const float f = float((elapsed - rise) % cycle) / float(cycle);
-                out.rev = std::max(in.idle, target - c.dip * (f < .3f ? f / .3f : (1 - f) / .7f));
+                out.rev = std::max(in.idle, target - launchDrop(c, in, target) * (f < .3f ? f / .3f : (1 - f) / .7f));
                 out.pulse = true;
             }
             freeRpm = out.rev;
@@ -392,10 +449,16 @@ struct Box {
         } else {
             const int top = std::min(in.top, selector == Second ? 2 : selector == First ? 1 : in.top);
             out.hi = top;
-            if (c.coast && selector == Drive && gas < .055f && brake < .05f && !in.hand) {
+            // A gentle start is not coasting. Leave first open to the automatic
+            // gearbox under power and let a pending 1 -> 2 shift finish on lift.
+            const bool leavingFirst = in.current == 1 && (gas > 0.f || (in.target == 2 && in.speed >= 2.f));
+            if (c.coast && selector == Drive && !leavingFirst && !in.acceleratorHeld &&
+                gas <= 0.f && brake < .05f && !in.hand) {
                 if (!held) held = std::clamp(gear, 1, top);
                 if (in.speed < 2.f)
                     held = 1;
+                else if (allowed == in.current && allowed > 0)
+                    held = std::min(top, in.current);
                 else if (load > .94f && in.current > held)
                     held = std::min(top, in.current);
                 else if (in.current < held && in.current > 0 && in.speed < 5.f * (held - 1))
@@ -405,12 +468,22 @@ struct Box {
                     out.hi = std::min(held + 1, top);
                 else if (held > 1 && (in.speed < 4.f || (in.speed <= 5.f * (held - 1) && load < .24f)))
                     out.lo--;
+                if (out.lo != out.hi) coastingNext = out.hi > held ? out.hi : out.lo;
             } else {
                 held = 0;
-                if (c.fast && !open && gas > .08f && brake <= .05f && !in.hand && in.current > 0 && in.target >= 1 &&
+                const bool lowWait = c.fast && !open && lastLight > 0 && lastLight == in.current &&
+                                     now < lightUntil && selector == Drive && !in.customRatio &&
+                                     gas > 0.f && gas < .8f && brake < .05f && !in.hand &&
+                                     in.speed > 1.f && in.rpm < in.redline * .97f && in.target >= in.current;
+                if (lowWait) {
+                    lightGear = in.current;
+                    out.hi = in.current;
+                    out.ownRange = true;
+                } else if (c.fast && !open && gas > .08f && brake <= .05f && !in.hand && in.current > 0 && in.target >= 1 &&
                     in.target <= top && !out.force) {
                     int next = in.target;
-                    if (selector == Drive && gas >= .8f && in.speed > 1.f && in.current <= top && !in.customRatio) {
+                    const bool regularD = selector == Drive && in.speed > 1.f && in.current <= top && !in.customRatio;
+                    if (regularD && (gas >= .8f || (lastDriven && now < settleUntil && gas >= .70f))) {
                         // Fast mode completes a shift before the next engine
                         // speed sample. Ignore follow-up requests on stale RPM,
                         // even when the native box has already switched gears.
@@ -424,6 +497,13 @@ struct Box {
                             settleUntil = now + 140;
                         }
                         drivenGear = next;
+                    } else if (regularD && next > in.current) {
+                        // Allow the first request immediately, then give the engine
+                        // time to settle before accepting another upshift at light load.
+                        lightGear = next = in.current + 1;
+                        const float soft = std::clamp((.8f - gas) / .55f, 0.f, 1.f);
+                        lightUntil = now + 140 + Ms(180.f * soft);
+                        out.hi = next;
                     }
                     if (next != in.current || next != in.target || previous != next) out.force = next;
                 }
@@ -507,6 +587,7 @@ struct Rhythm {
     Ms last = 0, due = 0;
     Ms firstShiftUntil = 0, previousSample = 0;
     int previous = 0, count = 0, gap = 0, releaseLeft = 0;
+    bool burstUp = false;
     float lastRpm = 0, lastGas = 0;
     bool pulse(Ms now, int interval) {
         if (last && now >= last && now - last < Ms(interval)) return false;
@@ -536,11 +617,12 @@ struct Rhythm {
             releaseLeft = 0;
         else if (out.launched)
             releaseLeft = c.releasePops;
-        if (!gear || gear != before || out.stage) count = 0;
+        if (!gear || gear != before || out.stage || (count && !(burstUp ? c.up : c.down).on)) count = 0;
         if (out.stage) return c.launchPops && out.pulse && pulse(in.time, c.launchMs);
         if (before > 0 && gear > 0 && gear != before) {
             const Burst& b = gear > before ? c.up : c.down;
-            if (b.on && peak >= b.minimum) {
+            if (b.on && peak >= shiftMinimum(c, in, gear > before)) {
+                burstUp = gear > before;
                 count = firstShift && c.firstShiftPops ? c.firstShiftPops : b.count;
                 gap = b.interval;
                 due = in.time;

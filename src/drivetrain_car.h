@@ -1,10 +1,15 @@
 #pragma once
 #include "drivetrain.h"
+#include <string>
 #include "drivetrain_tuning_logic.h"
 #include "drivetrain_boost.h"
 #include "drivetrain_probe.h"
 namespace util { struct Ini; }
 namespace drive {
+const Input* menuEngine();
+std::string rpmPercentText(int percent);
+void rpmControl(int page, const char* label, int* fixed, int lo, int hi, int step,
+                int* percent, int pctLo, int pctHi, const char* description);
 namespace tuning {
 struct Pages {int burble, instruments, timer, results, turbo, fuel, engine;};
 Pages createPages();
@@ -19,6 +24,7 @@ struct Car {
     uint32_t ecs = 0;
     int first = 1, reverse = 0, count = 0;
     bool cvt = false;
+    bool telemetryOnly() const { return cvt || count == 1; }
     int stockLo = 0, stockHi = 0;
     float stockFinal = 1.f;
     uint64_t plate = 0;

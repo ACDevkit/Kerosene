@@ -16,6 +16,9 @@ struct Tune {
     bool measure() const { return quarter || brake || rolling || delta || records || graph; }
     bool anyHUD() const { return pedals || globe || drift || prediction || timing || measure(); }
 };
+inline int overrunMinimum(const Options& c, const Tune& t, const Input& x) {
+    return c.rpmMode ? rpmAt(x.redline, c.burblePct) : t.minRpm;
+}
 struct Ratios {
     float value[17]{};
     float predict(const Input& x, int next) const {
@@ -63,7 +66,7 @@ struct Sound {
         end = begin + t.duration;
     }
     void tick(const Tune& t, const Input& x, const Command& y, int g, bool shift, bool regular, bool samplePop,
-              bool sampleRun, bool blocked) {
+              bool sampleRun, bool blocked, const Options* options = nullptr) {
         const Ms now = x.time;
         mixRPM = gas = -1.f;
         shot = false;
@@ -80,7 +83,7 @@ struct Sound {
         gear = g;
         bool revving = g > 0 && !y.disengage && !x.clutch && !x.hand && !x.sliding() && !y.nativeDrive;
         const bool drive = revving && x.speed > 3 && x.forward > x.speed * .65f && x.brake < .15f;
-        const bool liftAllowed = drive && x.rpm >= t.minRpm;
+        const bool liftAllowed = drive && x.rpm >= (options ? overrunMinimum(*options, t, x) : t.minRpm);
         if (!liftAllowed || changed || shift) {
             loaded = expires = 0;
             armed = false;
@@ -227,8 +230,68 @@ struct PowerShift {
         return selected;
     }
 };
+// On a large throttle lift the native shift point falls slowly. It can hold
+// first for seconds and then request several gears at nearly constant speed.
+// Only intervene in fast D. Let the native box decide every gear after second.
+struct LiftShift {
+    int gear = 0;
+    Ms lightSince = 0, shifted = 0;
+    bool fromPower = false;
+    float secondSpeed = 0.f, lightPedal = 0.f;
+
+    bool update(const Input& x, const Ratios& rs, bool available) {
+        if (!available || x.brake >= .05f || x.speed < 3.f || x.target < 1 ||
+            x.top < 2 || !PowerShift::valid(rs, x.top) || !(x.redline > x.idle && x.idle > 0.f)) {
+            *this = {};
+            return false;
+        }
+        // Pace the sequence out of first only. An isolated highway shift
+        // does not start a hold, and a fresh acceleration cancels it.
+        if (shifted && x.time - shifted > 3000) shifted = 0;
+        if ((gear == 1 || shifted) && x.current > gear) shifted = x.time;
+        if (x.current < gear || x.gas >= .80f) *this = {};
+        gear = x.current;
+        if (gear != 1) {
+            if (gear != 2 || x.time - shifted >= 2400 || x.speed < .90f * secondSpeed ||
+                x.rpm < 1.25f * x.idle)
+                secondSpeed = 0.f;
+            lightSince = 0;
+            fromPower = false;
+            return false;
+        }
+        if (x.gas >= .80f) fromPower = true;
+        if (x.gas >= .80f || (x.gas <= 0.f && !x.acceleratorHeld)) {
+            lightSince = 0;
+            return false;
+        }
+        // Wait for the pedal to settle. A gradual release all the way
+        // to zero must still enter the user's coast mode in the same gear.
+        if (!lightSince || x.gas < lightPedal - .09f) {
+            lightSince = x.time;
+            lightPedal = x.gas;
+        }
+        const float minimum = fromPower ? .39f + .30f * x.gas : .55f + .30f * x.gas;
+        if (x.time - lightSince < (fromPower ? 145u : 300u) || x.target != 1 ||
+            x.rpm < minimum * x.redline || x.speed < 4.5f ||
+            rs.predict(x, 2) < std::max(1.55f * x.idle, (.19f + .22f * x.gas) * x.redline))
+            return false;
+        secondSpeed = x.speed;
+        return true;
+    }
+    bool wait(const Input& x) const {
+        if (!shifted || x.gas >= .80f || (x.target < x.current && !secondSpeed) ||
+            (x.gas <= 0.f && !x.acceleratorHeld))
+            return false;
+        // The first RPM sample can still belong to the previous gear.
+        if (x.time - shifted >= 140 && x.rpm >= x.redline * .91f) return false;
+        const float light = std::clamp((.80f - x.gas) / .55f, 0.f, 1.f);
+        return x.time - shifted < Ms(520.f + 310.f * light);
+    }
+};
 struct SelectorControl {
-    int holdGear = 0, request = 0, actualMs = -1;
+    LiftShift lift;
+    int holdGear = 0, request = 0, actualMs = -1, pendingTap = 0;
+    float firstPerSpeed = 0;
     Ms last = 0, holdUntil = 0, settle = 0, requestAt = 0, denied = 0;
     float up = 0, down = 0;
     PowerShift power;
@@ -257,16 +320,38 @@ struct SelectorControl {
             if (inD) tap = x.shift;
             p.shift = 0;
         }
-        if (!opt.mode && t.guard && x.shift < 0 && b.gear > 1 && x.speed > 2.f && !x.customRatio) {
-            if (!down || b.gear != x.current || down > x.redline * .985f) {
+        // An open clutch can let the engine fall to idle. Retain the last
+        // road-speed estimate before neutral so N -> 1 cannot bypass the guard.
+        if (x.speed <= 2.f || x.customRatio || !t.guard) firstPerSpeed = 0;
+        else if (b.gear > 0 && x.current == b.gear && !x.sliding() && !x.clutch &&
+                 !b.wasOpen && x.rpm > x.idle * 1.05f)
+            firstPerSpeed = rs.predict(x, 1) / x.speed;
+        if (!opt.mode && t.guard && x.speed > 2.f && !x.customRatio && !x.neutral) {
+            const bool lower = x.shift < 0 && b.gear > 1;
+            const bool fromN = x.shift > 0 && !b.gear;
+            const float first = rs.predict(x, 1);
+            const float limit = x.redline * .985f;
+            if ((lower && (!down || b.gear != x.current || down > limit)) ||
+                (fromN && (!first || std::max(first, firstPerSpeed * x.speed) > limit))) {
                 p.shift = 0;
                 denied = x.time + 700;
             }
         }
         if (!inD || !t.paddles || x.time >= holdUntil || holdGear > x.top ||
-            (x.time >= settle && (x.rpm >= .977f * x.redline || x.rpm < x.idle * 1.1f)))
-            holdGear = 0;
-        if (tap && x.time >= settle) {
+            (x.time >= settle && (x.rpm >= .977f * x.redline || x.rpm < x.idle * 1.1f))) {
+            holdGear = pendingTap = 0;
+            settle = 0;
+        }
+        // Buffer at most one more tap, then check the actual gear and RPM again.
+        // Cancellation, menu/phone priority and loss of D invalidate it immediately.
+        if (holdGear && x.time < settle) {
+            if (tap) pendingTap = tap;
+            tap = 0;
+        } else if (pendingTap) {
+            if (!tap && holdGear == x.current) tap = pendingTap;
+            pendingTap = 0;
+        }
+        if (tap) {
             const int g = x.current + tap;
             const float pred = rs.predict(x, g);
             if (pred >= x.idle * .95f && pred < x.redline * .98f) {
@@ -280,6 +365,12 @@ struct SelectorControl {
                            x.time >= b.slideUntil && (!p.shift || (p.padShift && p.shift > 0));
         int selected = power.choose(x, rs, t.shiftPct, drive);
         if (holdGear) selected = holdGear;
+        if (lift.update(x, rs, drive && opt.fast && !selected && !x.shift)) selected = 2;
+        const bool wait = lift.wait(x);
+        // Until the stock shift points catch up, do not immediately undo an
+        // early 1 -> 2 at unchanged demand. Braking and kickdown always win.
+        const bool protectSecond = lift.secondSpeed > 0.f && x.current == 2;
+        if (wait || (protectSecond && x.target < 2)) p.target = x.current;
         if (selected) {
             // Do not feed GTA's pending target to the base fast-shift path.
             opt.fast = false;
@@ -290,6 +381,12 @@ struct SelectorControl {
             actualMs = -1;
         }
         Command y = b.tick(opt, p);
+        if ((wait || protectSecond) && !y.disengage && !y.nativeDrive && !y.force && y.lo <= x.current &&
+            y.hi >= x.current) {
+            if (wait) y.hi = x.current;
+            if (protectSecond) y.lo = x.current;
+            y.ownRange = true;
+        }
         if (selected && b.selector == Drive && !y.disengage && !y.nativeDrive && !y.stage && !y.launched &&
             !y.assisting) {
             y.lo = y.hi = selected;
@@ -300,7 +397,8 @@ struct SelectorControl {
             b.settleUntil = 0;
         } else if (selected) {
             power = {};
-            holdGear = 0;
+            holdGear = pendingTap = 0;
+            settle = 0;
         }
         if (y.force > 0 && y.force != x.current && request != y.force) {
             request = y.force;

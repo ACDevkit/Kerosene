@@ -2,6 +2,7 @@
 #include "drivetrain_car.h"
 #include <charconv>
 #include <type_traits>
+#include <vector>
 namespace drive {
 Options settings;
 namespace {
@@ -35,6 +36,12 @@ void transfer(bool writing) {
     bind("rev_limiter", s.limiter, 0, 1);
     bind("launch_control", s.launch, 0, 1);
     bind("launch_turbo_sound", s.launchTurbo, 0, 1);
+    bind("rpm_mode", s.rpmMode, 0, 1);
+    bind("launch_pct", s.launchPct, 20, 100);
+    bind("launch_drop_pct", s.dipPct, 0, 15);
+    bind("up_rpm_pct", s.upPct, 0, 100);
+    bind("down_rpm_pct", s.downPct, 0, 100);
+    bind("burble_rpm_pct", s.burblePct, 1, 100);
     bind("launch_rpm", s.launchRpm, 2000, 6000);
     bind("launch_dip", s.dip, 0, 400);
     bind("launch_pops", s.launchPops, 0, 1);
@@ -73,9 +80,8 @@ void transfer(bool writing) {
     bind("down_ms", s.down.interval, 50, 300);
     bind("down_rpm", s.down.minimum, 0, 10000);
 }
-void value(ui::Menu& m, const char* label, int* target, int lo, int hi, int step, const char* fmt, const char* description) {
-    m.integer(label, target, lo, hi, step, fmt, std::string(description) + " Left/right adjusts. Select to enter a value.", save);
-    m.onEnter([=] {
+auto numberEntry(const char* label, int* target, int lo, int hi) {
+    return [=] {
         ui::textInput(util::fmt("%s (%d - %d)", label, lo, hi), std::to_string(*target), [=](const std::string& text) {
             int d = 0;
             auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), d);
@@ -86,9 +92,61 @@ void value(ui::Menu& m, const char* label, int* target, int lo, int hi, int step
             *target = d;
             save();
         });
-    });
+    };
+}
+void value(ui::Menu& m, const char* label, int* target, int lo, int hi, int step, const char* fmt, const char* description) {
+    m.integer(label, target, lo, hi, step, fmt, std::string(description) + " Left/right adjusts. Select to enter a value.", save);
+    m.onEnter(numberEntry(label, target, lo, hi));
+}
+struct RpmRow {
+    int page;
+    size_t index;
+    const char* label;
+    int* fixed;
+    int lo, hi, step;
+    int* percent;
+    int pctLo, pctHi;
+};
+std::vector<RpmRow> rpmRows;
+std::string rpmText(int pct, const int* field) {
+    auto label = util::fmt("%d%%", pct);
+    const auto* x = menuEngine();
+    if (!x || !pct) return label;
+    int rpm = rpmAt(x->redline, pct);
+    if (field == &s.launchPct) rpm = int(launchTarget(s, *x) + .5f);
+    if (field == &s.dipPct) rpm = int(launchDrop(s, *x, launchTarget(s, *x)) + .5f);
+    std::string digits = std::to_string(rpm);
+    if (digits.size() > 3) {
+        const auto lang = i18n::language().substr(0, 2);
+        const char* sep = lang == "de" || lang == "es" || lang == "it" || lang == "pt" ? "." :
+                          lang == "fr" || lang == "ru" || lang == "pl" ? " " : ",";
+        digits.insert(digits.size() - 3, sep);
+    }
+    return label + " (" + digits + " RPM)";
+}
+// Bind the slider, text entry and menu integrations to the same units.
+// Keep indices, never references into a growing menu.
+void syncRpmRows() {
+    for (const auto& r : rpmRows) {
+        auto& item = ui::get(r.page).items[r.index];
+        item.i = s.rpmMode ? r.percent : r.fixed;
+        item.imin = s.rpmMode ? r.pctLo : r.lo;
+        item.imax = s.rpmMode ? r.pctHi : r.hi;
+        item.istep = s.rpmMode ? 1 : r.step;
+        item.fmt = s.rpmMode ? "%d%%" : "%d RPM";
+        item.enter = numberEntry(r.label, item.i, item.imin, item.imax);
+        item.value = {};
+        if (s.rpmMode) item.value = [p = r.percent] { return rpmText(*p, p); };
+    }
 }
 } // namespace
+std::string rpmPercentText(int percent) { return rpmText(percent, nullptr); }
+void rpmControl(int page, const char* label, int* fixed, int lo, int hi, int step,
+                int* percent, int pctLo, int pctHi, const char* description) {
+    auto& menu = ui::get(page);
+    rpmRows.push_back({page, menu.items.size(), label, fixed, lo, hi, step, percent, pctLo, pctHi});
+    value(menu, label, fixed, lo, hi, step, "%d RPM", description);
+}
 void load() {
     config.load(path());
     transfer(false);
@@ -101,6 +159,7 @@ void save() {
     config.saveSoon(path(), "# Kerosene - Drivetrain & Sound\n");
 }
 int buildMenu() {
+    rpmRows.clear();
     const int id_main = ui::create("Drivetrain & Sound", "drive_main");
     const int id_automatic = ui::create("Automatic", "drive_automatic");
     const int id_manual = ui::create("Manual & Clutch", "drive_manual");
@@ -141,6 +200,9 @@ int buildMenu() {
         save);
     main.list("Transmission", &s.mode, {"Manual", "Automatic"},
               "Change mode without leaving the vehicle. Num / also switches modes.", save);
+    main.list("RPM Settings", &s.rpmMode, {"Fixed RPM", "Adaptive RPM"},
+              "Adaptive uses a percentage of each engine's redline for launch, shift pops and overrun. "
+              "Both modes keep their own values.", [] { syncRpmRows(); save(); });
     main.link("Automatic", id_automatic, "Shift speed, automatic shift points, temporary manual control and reversing.")
         .link("Manual & Clutch", id_manual, "Clutch, shifting and launch bite.")
         .link("Launch Control", id_launch, "Stage with the handbrake. Set RPM, drop and exhaust rhythm.")
@@ -153,7 +215,7 @@ int buildMenu() {
         .link("Downshift Pops", id_down, "Configure the sound when changing down.")
         .link("Overrun & Burble", pages.burble, "Adjust sound on lift-off and preview it at idle.");
     automatic.toggle("Fast Shifts", &s.fast,
-                     "Shift quickly under power. At high throttle in D, upshift one gear at a time. Off keeps normal shift timing.", save);
+                     "Shift quickly under power. In D, space out consecutive upshifts at light throttle. Off keeps normal shift timing.", save);
     automatic.toggle("Show Gear in D", &s.showGear, "Show the actual forward gear instead of the selector letter.", save);
     automatic.toggle("Hold L2 for Reverse", &s.pedals,
                      "Brake to a stop and keep holding L2 to reverse. Hold R2 to return to D. Off uses the selector and R2 in R.",
@@ -176,9 +238,10 @@ int buildMenu() {
     main.toggle("Rev Limiter", &s.limiter, "Limit overshoot above redline without cutting the accelerator during wheelspin.", save);
     launch.toggle("Launch Control", &s.launch,
                   "Stop in first gear or D. Hold the handbrake and full throttle. Release the handbrake to launch.", save);
-    value(launch, "Launch RPM", &s.launchRpm, 2000, 6000, 250, "%d RPM",
+    rpmControl(id_launch, "Launch RPM", &s.launchRpm, 2000, 6000, 250, &s.launchPct, 20, 100,
           "Target speed while staged. The engine limit takes priority.");
-    value(launch, "RPM Drop", &s.dip, 0, 400, 25, "%d RPM", "RPM lost on each cut. Zero holds a steady speed.");
+    rpmControl(id_launch, "RPM Drop", &s.dip, 0, 400, 25, &s.dipPct, 0, 15,
+               "RPM lost per cut. Adaptive uses a percentage of redline. Zero holds steady.");
     launch.list("Launch Release", &s.launchRelease, {"Classic", "Sport", "Aggressive"},
                 "Classic uses Clutch Bite. Sport holds revs briefly. Aggressive holds launch RPM longer and may spin the wheels. Ends on lift or shift.", save);
     launch.toggle("Full Turbo Sound", &s.launchTurbo,
@@ -247,14 +310,15 @@ int buildMenu() {
     value(up, "Pops per Shift", &s.up.count, 1, 8, 1, "%d", "Number of pops for this direction only.");
     value(up, "Pop Interval", &s.up.interval, 50, 300, 5, "%d ms",
           "Delay between pops in a burst. Set Pops per Shift above one.");
-    value(up, "Minimum RPM", &s.up.minimum, 0, 10000, 250, "%d RPM",
+    rpmControl(id_up, "Minimum RPM", &s.up.minimum, 0, 10000, 250, &s.upPct, 0, 100,
           "Use the higher RPM before or after a shift. Zero allows every shift.");
     value(down, "Pops per Shift", &s.down.count, 1, 8, 1, "%d", "Number of pops for this direction only.");
     value(down, "Pop Interval", &s.down.interval, 50, 300, 5, "%d ms",
           "Delay between pops in a burst. Set Pops per Shift above one.");
-    value(down, "Minimum RPM", &s.down.minimum, 0, 10000, 250, "%d RPM",
+    rpmControl(id_down, "Minimum RPM", &s.down.minimum, 0, 10000, 250, &s.downPct, 0, 100,
           "Use the higher RPM before or after a shift. Zero allows every shift.");
     tuning::buildMenu(pages,id_automatic,id_manual,config);
+    syncRpmRows();
     automatic.action("Restore Stock Automatic", "Use normal shift speed, D, manual reverse selection and normal coasting.", [] {
         s.fast = s.showGear = s.pedals = s.coast = false;
         tuning::resetAutomatic();

@@ -80,7 +80,7 @@ void mount(const std::string& id, uint64_t model, bool driver, const Car& car, i
     bool electric = entry && (entry->name == "neon" || entry->name == "raiden");
     s.electric = electric;
     s.turbo.factory = entry && boost::factoryTurbo(entry->name);
-    s.allowed = driver && !car.cvt && !electric && gears > 1;
+    s.allowed = driver && !car.telemetryOnly() && !electric && gears > 1;
     s.status = !driver ? "Driver only" : !s.allowed ? "Unsupported drive" : "Ready";
     if (auto it = records.find(id); it != records.end()) {
         auto& m = s.meter;
@@ -110,7 +110,7 @@ void run(const Input& in, const Command& cmd, int gear, bool changed, bool prior
     auto& v = s.voice;
     const int pending = s.pending;
     s.pending = 0;
-    v.tick(tune, in, cmd, gear, changed, priority, pending == 1, pending == 2, suspended);
+    v.tick(tune, in, cmd, gear, changed, priority, pending == 1, pending == 2, suspended, &settings);
     if (pending && !v.shot && !v.preview) util::toast("Wait for idle in D or N, then try again");
     if (tune.anyHUD() && !suspended)
         s.meter.sample(tune, in, cmd, gear, motion, game, settings.units != 0);
@@ -348,7 +348,7 @@ void draw(float x, float y, float w) {
     }
 }
 } // namespace
-bool readRatios() { return tune.guard || tune.paddles || tune.shiftPct || tune.prediction; }
+bool readRatios() { return (settings.mode && settings.fast) || tune.guard || tune.paddles || tune.shiftPct || tune.prediction; }
 void resetAutomatic() {
     tune.shiftPct = 0;
     tune.paddles = false;
@@ -413,7 +413,8 @@ void buildMenu(const Pages& ids, int automaticId, int manualId, util::Ini& confi
               changeSound)
         .action("Play One", "Stop in D or N and release the accelerator to hear one pulse.", [] { previewSound(1); })
         .action("Play Sequence", "Preview this pattern once at idle. Pull away to cancel.", [] { previewSound(2); });
-    num(soundMenu, tune.minRpm, "minRpm", "Minimum RPM", 1000, 9000, 100, "%d RPM",
+    bindings.push_back({"minRpm", &tune.minRpm, nullptr, 1000, 9000});
+    rpmControl(ids.burble, "Minimum RPM", &tune.minRpm, 1000, 9000, 100, &settings.burblePct, 1, 100,
         "Stay above this RPM as you lift. A low automatic shift point may prevent reaching it.");
     num(soundMenu, tune.minLoad, "minLoad", "Minimum Throttle", 15, 100, 5, "%d%%",
         "How much pedal input arms the next lift.");
@@ -438,17 +439,18 @@ void buildMenu(const Pages& ids, int automaticId, int manualId, util::Ini& confi
         "Events Accepted", "Accepted exhaust requests since the last preview. Actual volume varies by car.",
         [] { return tune.style == 5 ? std::string("Engine only") : util::fmt("%d / %d", s.accepted, s.sent); });
     flag(shifts, tune.paddles, "paddles", "Temporary Manual in D",
-         "Above 22 km/h, shift buttons select a gear temporarily. At lower "
-         "speeds they still change the selector.");
+         "Above 22 km/h, shift temporarily. One quick follow-up tap can wait for engagement. "
+         "At low speed, use the selector. A pad tap crossing the threshold is ignored.");
     num(shifts, tune.holdSec, "holdSec", "Return to D", 1, 15, 1, "%d s",
         "Hold the gear after the last tap. Approaching either RPM limit releases "
         "it early.");
     flag(manual, tune.guard, "guard", "Manual Downshift Guard",
-         "Reject a manual downshift if predicted RPM is too high or ratios are "
-         "missing.");
+         "Reject unsafe downshifts, including first gear from neutral, if predicted RPM is too high "
+         "or the ratios are missing.");
     num(shifts, tune.shiftPct, "shiftPct", "Full Throttle Upshift", 0, 100, 5, "%d%%",
         "0 uses regular automatic shifting. In D at high throttle, shift at this percentage of redline. "
         "Only shift up if the next gear stays above idle.");
+    shifts.val([] { return rpmPercentText(tune.shiftPct); });
     hud.link("Engine & Climate", ids.engine, "Engine and oil temperatures, outside air, load, voltage and RPM percentage.");
     hud.link("Boost Gauge", ids.turbo, "Use the turbo signal, estimate boost from load or combine both on turbo cars.");
     flag(turbo, boostCfg.enabled, "boost", "Show Boost Gauge",
@@ -564,6 +566,7 @@ void buildMenu(const Pages& ids, int automaticId, int manualId, util::Ini& confi
          "point.");
     num(hud, tune.flashPct, "flashPct", "Light Threshold", 55, 100, 1, "%d%%",
         "Percentage of redline that lights the bar.");
+    hud.val([] { return rpmPercentText(tune.flashPct); });
     flag(hud, tune.pedals, "pedals", "Pedal Bars", "Show accelerator and brake input side by side.");
     flag(hud, tune.globe, "globe", "G Forces", "Smoothed horizontal acceleration along and across the car in g.");
     flag(hud, tune.drift, "drift", "Slide Angle & Time",

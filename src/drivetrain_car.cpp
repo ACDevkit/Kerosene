@@ -64,7 +64,9 @@ bool read(const vmods::Info& obj, Car& a, Input& v) {
         a.first = field<int>(t, 0xe8);
         a.reverse = field<int>(t, 0xe4);
         a.cvt = field<unsigned char>(t, 0xf5) != 0;
-        if (a.count < 2 || a.count > 16 || a.first < 1 || a.first >= a.count || a.reverse < -1 || a.reverse >= a.first)
+        // On gearboxes without reverse, slot zero can be the first forward
+        // ratio. Neutral is a clutch state, never a physical index.
+        if (a.count < 1 || a.count > 16 || a.first < 0 || a.first >= a.count || a.reverse < -1 || a.reverse >= a.first)
             return false;
         v.top = a.count - a.first;
         v.hasR = a.reverse >= 0;
@@ -78,8 +80,13 @@ bool read(const vmods::Info& obj, Car& a, Input& v) {
         if (!std::isfinite(a.stockFinal) || a.stockFinal <= .0001f || a.stockFinal > 200) return false;
         auto ratios = field<Address>(t, 0x28);
         if (!valid(ratios)) return false;
-        if (tuning::readRatios() && !a.cvt)
-            for (int i = 1; i <= v.top; ++i) a.ratios.value[i] = field<float>(ratios, (a.first + i - 1) * 4);
+        if (!a.telemetryOnly() && (a.first == 0 || tuning::readRatios())) {
+            for (int i = 1; i <= v.top; ++i) {
+                const float ratio = field<float>(ratios, (a.first + i - 1) * 4);
+                if (a.first == 0 && !(ratio > 0.f && ratio < 100.f)) return false;
+                a.ratios.value[i] = ratio;
+            }
+        }
         float first = field<float>(ratios, a.first * 4), last = field<float>(ratios, (a.count - 1) * 4);
         a.factor = first > last && last > 0 && v.top > 1 ? std::pow(last / first, .5f / (v.top - 1)) : .85f;
         v.rpm = field<float>(a.engine, 0x34) * rpmPerRad;
@@ -231,7 +238,7 @@ bool inspectCar(const Vehicle& v, Car& a, Input& in, const char*& why) {
 }
 bool apply(Car& a, const Command& o, float multiplier) {
     __try {
-        if (!same(a) || a.cvt || component(0x4ec2d10, a.ecs) != a.control ||
+        if (!same(a) || a.telemetryOnly() || component(0x4ec2d10, a.ecs) != a.control ||
             field<Address>(component(0x50572a0, a.ecs), 0xf0) != a.engine)
             return false;
         if (o.neutral) {

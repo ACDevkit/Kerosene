@@ -12,6 +12,9 @@ namespace drive {
 bool requestedNeutral = false, requestedRestart = false;
 namespace {
 Options& cfg = settings;
+// Updated by the game tick only. Drawing the menu never queries the game.
+Input previewInput;
+bool previewAvailable = false;
 struct Live {
     Car car;
     Box box;
@@ -115,8 +118,9 @@ void controls(Live& l, Input& in, bool blocked) {
     const auto p = cfg.preset;
     const bool shifting = usePad && p && !(p == 1 && in.armed);
     bool mu = false, md = false;
-    const bool plus = l.up.update((buttons & upBits[p]) != 0, in.time, shifting, mu);
-    const bool minus = l.down.update((buttons & downBits[p]) != 0, in.time, shifting, md);
+    const int role = shiftRole(cfg.mode != 0, l.box.selector, tuning::active() && tuning::tune.paddles, in.speed);
+    const bool plus = l.up.update((buttons & upBits[p]) != 0, in.time, shifting, mu, role);
+    const bool minus = l.down.update((buttons & downBits[p]) != 0, in.time, shifting, md, role);
     unsigned hide = (mu ? gameUp[p] : 0) | (md ? gameDown[p] : 0);
     const bool clutchAllowed = !cfg.mode && !(cfg.armed && in.armed) && !blocked;
     if (clutchAllowed) in.clutch = ui::keyDown(VK_LSHIFT) || ui::keyDown(VK_SHIFT);
@@ -148,6 +152,9 @@ void controls(Live& l, Input& in, bool blocked) {
         (buttons & 0x1000) != 0 || ui::keyDown(VK_SPACE) || PAD::GET_CONTROL_NORMAL(0, util::joaat("INPUT_VEH_HANDBRAKE")) > .5f;
     in.gas = pad.rightTrigger / 255.f;
     in.brake = pad.leftTrigger / 255.f;
+    // A very light physical input can be rounded to zero by the fallback.
+    // Only release the coast hold. Never write artificial throttle.
+    in.acceleratorHeld = pad.rightTrigger >= 6;
     if (!blocked && in.gas < .05f && in.brake < .05f) {
         in.gas = ui::keyDown('W') ? 1.f : PAD::GET_CONTROL_UNBOUND_NORMAL(0, util::joaat("INPUT_VEH_ACCELERATE"));
         in.brake = ui::keyDown('S') ? 1.f : PAD::GET_CONTROL_UNBOUND_NORMAL(0, util::joaat("INPUT_VEH_BRAKE"));
@@ -175,6 +182,9 @@ void controls(Live& l, Input& in, bool blocked) {
     l.request = 0;
 }
 } // namespace
+const Input* menuEngine() {
+    return previewAvailable ? &previewInput : nullptr;
+}
 const char* status() {
     return !settings.enabled ? "Off" : reason;
 }
@@ -220,6 +230,7 @@ void rangeButton(int function) {
     if (live.driver) live.request = function;
 }
 void off() {
+    previewAvailable = false;
     cfg.enabled = false;
     clear("Off");
     save();
@@ -229,17 +240,34 @@ void detach() {
     // Do not call into the game from DllMain. Exit the vehicle, or use Off before a hot reload.
 }
 void tick(double seconds) {
+    previewAvailable = false;
+    const bool preview = ui::isOpen();
     if (!cfg.enabled) {
         if (live.have || live.car.box || requestedNeutral || requestedRestart) clear("Off");
-        return;
+        if (!preview) return;
     }
     if (CAM::IS_SCREEN_FADED_OUT() || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || noclip::active() || teleport::busy() ||
-        spooner::active())
-        return clear("Controls suspended");
+        spooner::active()) {
+        if (cfg.enabled) clear("Controls suspended");
+        return;
+    }
     const auto v = game::vehicle();
-    if (!v.valid() || !game::exists(v)) return clear("Enter a road vehicle");
+    if (!v.valid() || !game::exists(v)) {
+        if (cfg.enabled) clear("Enter a road vehicle");
+        return;
+    }
     const bool driver = game::driverSeat() && !vautodrive::active();
-    if (!driver && !cfg.passenger) return clear("Waiting for the driver");
+    // Read-only preview when driving controls are off or the player is a passenger.
+    if (!cfg.enabled || (!driver && !cfg.passenger)) {
+        if (cfg.enabled) clear("Waiting for the driver");
+        if (preview && vehicles::drivetrainSupported(game::modelOf(v))) {
+            Car readOnly;
+            const char* ignored = nullptr;
+            previewInput = {};
+            previewAvailable = inspectCar(v, readOnly, previewInput, ignored);
+        }
+        return;
+    }
     auto model = game::modelOf(v);
     if (!vehicles::drivetrainSupported(model)) return clear("Not a road vehicle");
     auto& l = live;
@@ -249,6 +277,10 @@ void tick(double seconds) {
     in.speed = std::abs(ENTITY::GET_ENTITY_SPEED(v));
     if (!std::isfinite(in.speed) || in.speed > 700) return clear("No speed sample");
     if (!inspectCar(v, sample, in, reason)) return clear(reason);
+    if (preview) {
+        previewInput = in;
+        previewAvailable = true;
+    }
     if (l.car.ecs != sample.ecs || l.car.control != sample.control || l.car.box != sample.box || l.car.engine != sample.engine ||
         l.driver != driver || l.model != model) {
         if (l.car.box) {
@@ -274,7 +306,7 @@ void tick(double seconds) {
     int previous = l.gear;
     l.gear = in.current;
     l.jake = false;
-    const bool controlling = driver && !sample.cvt;
+    const bool controlling = driver && !sample.telemetryOnly();
     if (controlling) controls(l, in, blocked);
     in.customRatio = l.low || l.split;
     const bool tuned = controlling && tuning::active();
@@ -323,8 +355,8 @@ void tick(double seconds) {
                                                          : "Active";
     } else {
         pads::drivingMask(0);
-        reason = driver ? "CVT - telemetry only" : "Passenger";
-        if (sample.cvt) l.gear = std::max(1, l.gear);
+        reason = !driver ? "Passenger" : sample.cvt ? "CVT - telemetry only" : "Single speed - telemetry only";
+        if (sample.telemetryOnly()) l.gear = std::max(1, l.gear);
     }
     if (timingHud) {
         Input road = in;
@@ -358,10 +390,10 @@ void tick(double seconds) {
     const bool audio =
         controlling || cfg.up.on || cfg.down.on || cfg.freePops || cfg.limitPops || cfg.launchPops || cfg.jakeSound || previewing;
     const bool turbo = controlling && command.stage && cfg.launchTurbo;
-    soundTick((audio && !sample.cvt) || session.listening ? l.car.ecs : 0, turbo);
+    soundTick((audio && !sample.telemetryOnly()) || session.listening ? l.car.ecs : 0, turbo);
     if (tuned && voice.shot && !scheduled && !previewing) tuning::event(l.car);
     if (previewing) {
-        if (sample.cvt) {
+        if (sample.telemetryOnly()) {
             l.previewUntil = 0;
             util::toast("No exhaust preview for this vehicle");
             return;
@@ -369,7 +401,7 @@ void tick(double seconds) {
         if (!emitterReady() && in.time < l.previewUntil) return;
         l.previewUntil = 0;
     }
-    if ((scheduled || previewing) && !sample.cvt) {
+    if ((scheduled || previewing) && !sample.telemetryOnly()) {
         bool ok = sound(l.car, previewing || l.gear != 0 || cfg.clean || command.stage);
         if (previewing && !ok) util::toast("Exhaust preview unavailable - %s", soundState());
         if (cfg.trace) util::log("drivetrain: exhaust preview=%d accepted=%d", previewing, ok);
@@ -444,7 +476,7 @@ bool draw() {
     const float light = l.light.intensity(cfg.launchLight, l.input.time);
     const uint32_t accent = light ? 0xfff0eaff : l.out.stall ? 0xff594aff : l.out.stage ? 0xffbd4bff : ui::accent();
     std::string gear;
-    if (l.car.cvt)
+    if (l.car.telemetryOnly())
         gear = "D";
     else if (l.driver && cfg.mode && (!cfg.showGear || l.box.selector < Drive))
         gear = letter(l.box.selector);

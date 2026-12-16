@@ -1,5 +1,10 @@
+#ifdef OLD
+#include "../../Kerosene-Drivetrain-Experimental02/src/drivetrain_trial_logic.h"
+using namespace drive::trial;
+#else
 #include "../src/drivetrain_tuning_logic.h"
 using namespace drive::tuning;
+#endif
 #include <cassert>
 #include <cstdio>
 using namespace drive;
@@ -41,6 +46,7 @@ static void stopping(int ms, bool km, float a, int offset) {
         error = std::max(error, std::abs(captured - expected));
         assert(m.recent.braking == captured && !m.braking);
     }
+#ifndef OLD
     if (!(captured > 0 && std::abs(captured - expected) < .025f))
         fprintf(stderr, "bad dt=%d km=%d a=%f offset=%d captured=%f expected=%f\n", ms, km, a, offset, captured,
                 expected);
@@ -55,7 +61,9 @@ static void stopping(int ms, bool km, float a, int offset) {
         m.sample(t, x, {}, 2, {v, 0, 1, 0, true}, uint32_t(x.time), km);
     }
     assert(!m.braking && m.recent.braking == captured && m.best.braking == captured);
+#endif
 }
+#ifndef OLD
 static void staging(int ms, bool launchPops, bool burble, int style, int point) {
     Options o;
     o.mode = 1;
@@ -117,16 +125,19 @@ static void staging(int ms, bool launchPops, bool burble, int style, int point) 
     assert(releases == (launchPops ? 3 : 0));
     ++launchCount;
 }
+#endif
 int main() {
     for (int ms : {4, 8, 11, 16, 22, 33, 50, 67}) {
         for (int offset = 0; offset < ms; offset++) {
             for (bool km : {true, false})
                 for (float a : {4.f, 7.f, 9.f, 12.f, 16.f, 22.f, 32.f}) stopping(ms, km, a, offset);
         }
+#ifndef OLD
         for (bool pop : {true, false})
             for (bool burble : {true, false})
                 for (int style = 0; style < 6; style++)
                     for (int point : {0, 45, 95}) staging(ms, pop, burble, style, point);
+#endif
     }
     printf("Braking results held after crossing zero %d/%d, reverse selected %d, max distance error %.4f m, launch "
            "cases %d\n",
