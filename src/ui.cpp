@@ -3700,7 +3700,9 @@ void drawPhoneCard(const Card& c) {
     const float aspect = winAspect();
     if (!(aspect > .25f && aspect < 12.f)) return;
     const float w = std::min(.29f, .46f / aspect), h = w * aspect / 2.f;
-    drawCardFace(c, SnapX(.055f + w * .5f), SnapY(.43f - h * .5f), w, h, 1.f);
+    // Align the left edge with the default minimap inset (62 px at 3840 wide).
+    constexpr float left = 31.f / 1920.f;
+    drawCardFace(c, SnapX(left), SnapY(.43f - h * .5f), w, h, 1.f);
 }
 
 // ---------------------------------------------------------------------------------------------

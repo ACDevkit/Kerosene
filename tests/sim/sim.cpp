@@ -2396,7 +2396,7 @@ static int vpicRun() {
             while (fgets(line, sizeof line, g_drawOut)) {
                 float x, y, w, h, opacity;
                 if (sscanf(line, "I mem:512x256 %f %f %f %f %f", &x, &y, &w, &h, &opacity) == 5)
-                    left = std::fabs(x - (.055f + w * .5f)) < .001f && x + w < .50f &&
+                    left = std::fabs(x - 31.f / 1920.f) < .001f && x + w < .31f &&
                            std::fabs(w - .25875f) < .001f && std::fabs(h - .23f) < .001f &&
                            std::fabs(y + h * .5f - .43f) < .001f && opacity > .95f;
             }
