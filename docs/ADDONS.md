@@ -68,7 +68,7 @@ Open `ViceHook.log` (next to `ViceHook.dll`) and look for lines starting with `a
 
 ## Try the examples
 
-The Kerosene source has two example addons in `examples\`. Each folder has a `build.bat`: double-click it and it builds
+The Kerosene source has three example addons in `examples\`. Each folder has a `build.bat`: double-click it and it builds
 the `.asi` next to it. You need the same as for building Kerosene: Visual Studio 2022 or newer (Community is free) or
 the Build Tools, with the **Desktop development with C++** workload. Then install the `.asi` as above.
 
@@ -84,6 +84,11 @@ the Build Tools, with the **Desktop development with C++** workload. Then instal
   the top of the screen counts down to the next one. You can pick which effects are in, change the timing, or fire one
   by hand. *Turn Everything Off* stops it. Meant for offline story mode. It's the example of an addon that changes the
   game itself, so it builds against the ViceHook SDK that ships with Kerosene in `sdk\vicehook`.
+- **Vehicle Doors** (`examples\vehicle-doors`, builds `VehicleDoors.asi`) adds **Addons > Vehicle Doors**. In a
+  parked vehicle, select a closed door to open it or an open or partly open door to close it. Each row reads back
+  the door's position. Missing and damaged doors are hidden. The description shows the slot number because its
+  location can vary by model. A bus door or cargo ramp needs its own script slot to move independently.
+  This example uses the bundled ViceHook SDK and the [door queries documented for build 1.0.2.1](https://github.com/letilav0/VISE/blob/81f76bf3e4a48b5b092cae2b6a53da9c9bdb5ca2/docs/re-deep/vehicle-physics-controls-1.0.2.1.md#L129-L137).
 
 ## Make your first addon
 
