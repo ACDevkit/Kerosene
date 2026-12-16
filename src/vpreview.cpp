@@ -74,6 +74,7 @@ const std::pair<const char*, const char*> kNames[] = {
     {"polmav", "GRID_SML_L_VEH_POLMAV_UNIQUE_POLICESPECIAL_PRESET1"},
     {"digger", "GRID_SML_L_VEH_DIGGER_BUCKET"},
     {"taco", "GRID_SML_L_VEH_TACO_TRUCK"},
+    {"inflatableflamingo", "GRID_SML_L_VEH_FLAMINGO"},
 };
 std::string textureName(const std::string& model) {
     for (const auto& [m, n] : kNames)
@@ -333,6 +334,16 @@ void init() {
     ui::cardFor("vehicle", fill);
     ui::cardFor("ped", mapped(picture_keys::animals, 16, false));
     ui::cardFor("weapon", mapped(picture_keys::weapons, 8, true));
+    // A unique variant has its own favorite ID, but only the base item has
+    // a catalog icon. Label the shared art and leave the row identity alone.
+    ui::cardFor("weapon_variant", [](const std::string& id, ui::Card* c) {
+        if (!ui::settings.pictures || id.size() != 8 ||
+            id.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) return false;
+        const auto base = weapons::variantPictureBase(uint32_t(strtoul(id.c_str(), nullptr, 16)));
+        if (!picture(picture_keys::lookup(picture_keys::weapons, base), c, true)) return false;
+        c->tags.push_back(i18n::tr("Base icon"));
+        return true;
+    });
     ui::cardFor("item", mapped(picture_keys::items, 8, true));
     ui::cardFor("prop", mapped(picture_keys::props, 16, true));
 }

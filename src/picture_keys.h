@@ -116,6 +116,7 @@ inline constexpr Binding animals[] = {
     {0x50781DF9655BC276ull, 0x24B41D559270E972ull},  // crb_finch_goldamerican_m_00 -> finch_american_gold
     {0x524F727E17D9E3DAull, 0x3A08F546599B66B4ull},  // crm_dog_bulldogfrench_f_00 -> dog_frenchbulldog
     {0x530119CE2C8C2C7Bull, 0x8670317BEEFCFD63ull},  // crm_dog_foxhoundamerican_f_00 -> dog_americanfoxhound
+    {0x5346443AEC578397ull, 0xA5EDEC9EDF9324A3ull},  // crb_peafowl_indian_m_00 (Indian Peafowl, visually verified)
     {0x540996C4036DDA07ull, 0xCCD89330A1049C0Eull},  // crm_fox_gray_m_00 -> fox_gray
     {0x55583DCC6F7F4F4Dull, 0xAEB8818FEEF7DE99ull},  // crf_parrotfish_stoplight_m_00 -> parrotfish_stoplight
     {0x567E5686EE64E605ull, 0x83C5BFF689A3BD1Bull},  // crm_dog_carolinastray_m_00 -> dog_carolina

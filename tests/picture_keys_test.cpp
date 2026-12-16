@@ -5,6 +5,10 @@
 #include <cassert>
 #include <cstdio>
 
+namespace catalog {
+#include "../src/weapons_catalog.inc"
+}
+
 using namespace picture_keys;
 
 template<size_t N>
@@ -43,6 +47,15 @@ int main(int argc, char** argv) {
     check(weapons, true);
     check(items, true);
     check(props, true);
+    assert(lookup(animals, ttpf::name64("crb_peafowl_indian_m_00")) == 0xA5EDEC9EDF9324A3ull);
+    for (const auto& row : catalog::kVariants)
+        assert(lookup(weapons, row.base));  // shared icon, never a guessed variant image
+    if (ttpf::isOpen()) {
+        ttpf::Picture pic;
+        std::string why;
+        assert(ttpf::decode(ttpf::name64("GRID_SML_L_VEH_FLAMINGO"), &pic, 1, &why));
+        assert(pic.width == 512 && pic.height == 256);
+    }
     const auto gator = ttpf::name64("GRID_SML_L_ANML_ALLIGATOR_AMERICAN");
     assert(lookup(animals, ttpf::name64("crr_alligator_american_m_00")) == gator);
     assert(lookup(animals, ttpf::name64("crr_alligator_american_m_01")) == gator);
