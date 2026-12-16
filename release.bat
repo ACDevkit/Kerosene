@@ -14,6 +14,8 @@ rem update.bat (the updater: downloads the newest release and runs its install.b
 rem Kerosene folder, with the copy of install.bat it uses to find Kerosene, Kerosene\updater\install.bat),
 rem its install guide, the changelog and the licences. dist\Kerosene-<version>-SHA256SUMS.txt lists both zips'
 rem SHA-256: attach it to the release with the zips (update.bat installs nothing it can't check against it).
+rem Both zips are for Linux too (0.12.1, #42): install.sh and update.sh beside install.bat and update.bat do the same
+rem under Wine and Proton (Kerosene/update.sh and Kerosene/updater/install.sh too). Same files, so no Linux zips.
 rem ViceHook is not built here:
 rem put the files you ship at build\ViceHook.dll and build\xinput1_4.dll, or set VICEHOOK_DLL and
 rem VICEHOOK_LOADER to their paths.
@@ -43,6 +45,12 @@ echo No developer lab in build\Kerosene.asi.
 rem The scripts in the zips never bypass PowerShell's execution policy (0.12.0): it covers script files, never the
 rem -Command calls they make, so the flag only made them look like a dropper to antivirus engines.
 findstr /m /i /c:"ExecutionPolicy" release\install.bat release\update.bat >nul && (echo release\install.bat or update.bat has -ExecutionPolicy in it. Nothing was zipped. & goto fail)
+rem The Linux scripts (0.12.1): LF line endings and plain ASCII, or bash stops at the first CR ($'\r': command not
+rem found). .gitattributes keeps them LF in a checkout; this catches an editor that changed them.
+for %%S in (release\install.sh release\update.sh) do (
+  if not exist "%%S" (echo %%S is missing. Nothing was zipped. & goto fail)
+  powershell -NoProfile -Command "$b=[IO.File]::ReadAllBytes('%%S'); if (($b | Where-Object { $_ -eq 13 -or $_ -gt 127 }).Count) { exit 1 }" || (echo %%S has Windows line endings or non-ASCII characters: run "git add --renormalize release" or save it with LF. Nothing was zipped. & goto fail)
+)
 
 rem ---- 2. ViceHook.dll ----------------------------------------------------------------------------
 if "%VICEHOOK_DLL%"=="" set "VICEHOOK_DLL=%~dp0build\ViceHook.dll"
@@ -64,7 +72,7 @@ rem release names what it is: Kerosene.asi's version info must match src\version
 rem build.bat), and ViceHook.dll and its loader must carry ViceHook's (src\version.rc and loader\xinput1_4.rc in
 rem ViceHook's source, from 0.3.5 on the larp-support branch). Windows' own reader checks them, as Properties shows them.
 set "KASI=%~dp0build\Kerosene.asi"
-powershell -NoProfile -Command "$ok = $true; $k = (Get-Item -LiteralPath $env:KASI).VersionInfo; if ($k.ProductName -ne 'Kerosene' -or $k.ProductVersion -ne $env:VER -or $k.FileVersion -ne $env:VER) { Write-Host ('build\Kerosene.asi has the version info [' + $k.ProductName + ' ' + $k.ProductVersion + '], not Kerosene ' + $env:VER + ': build.bat builds it in with rc.exe from the Windows SDK (Desktop development with C++).'); $ok = $false }; foreach ($f in @($env:VICEHOOK_DLL, $env:VICEHOOK_LOADER)) { $v = (Get-Item -LiteralPath $f).VersionInfo; if ($v.ProductName -ne 'ViceHook' -or -not $v.ProductVersion) { Write-Host ($f + ' has no ViceHook version info: build ViceHook from a source that has it (src\version.rc, larp-support).'); $ok = $false } }; if (-not $ok) { exit 1 }" || goto fail
+powershell -NoProfile -Command "$ok = $true; $k = (Get-Item -LiteralPath $env:KASI).VersionInfo; if ($k.ProductName -ne 'Kerosene' -or $k.ProductVersion -ne $env:VER -or $k.FileVersion -ne $env:VER) { Write-Host ('build\Kerosene.asi has the version info [' + $k.ProductName + ' ' + $k.ProductVersion + '], not Kerosene ' + $env:VER + ': build.bat builds it in with rc.exe from the Windows SDK (Desktop development with C++).'); $ok = $false }; foreach ($f in @($env:VICEHOOK_DLL, $env:VICEHOOK_LOADER)) { $v = (Get-Item -LiteralPath $f).VersionInfo; if ($v.ProductName -ne 'ViceHook' -or -not $v.ProductVersion) { Write-Host ($f + ' has no ViceHook version info: build ViceHook from a source that has it (build_vicehook_only.cmd: ACDevkit/vicehook, larp-support).'); $ok = $false } }; if (-not $ok) { exit 1 }" || goto fail
 echo Version info: Kerosene %VER% on Kerosene.asi, ViceHook's on ViceHook.dll and its loader.
 
 rem SDL 3 for the larp zip (sdl3\SDL3.dll): install.bat puts it into larp's bin only when there is none (tools\get_sdl3.cmd).
@@ -89,8 +97,10 @@ copy /y sdk\vicehook\NOTICE.md "%STAGE%\licenses\ViceHook-NOTICE.md" >nul || got
 copy /y release\THIRD-PARTY.txt "%STAGE%\licenses\THIRD-PARTY.txt" >nul || goto fail
 rem update.bat in the Kerosene folder, so every install has it, with the installer it uses to find Kerosene's copies.
 copy /y release\update.bat "%STAGE%\mods\Kerosene\update.bat" >nul || goto fail
+copy /y release\update.sh "%STAGE%\mods\Kerosene\update.sh" >nul || goto fail
 mkdir "%STAGE%\mods\Kerosene\updater" || goto fail
 copy /y release\install.bat "%STAGE%\mods\Kerosene\updater\install.bat" >nul || goto fail
+copy /y release\install.sh "%STAGE%\mods\Kerosene\updater\install.sh" >nul || goto fail
 rem The larp package: the same mods, changelog and licences, plus bin\xinput1_4.dll.
 xcopy /e /i /q /y "%STAGE%" "%LSTAGE%" >nul || goto fail
 mkdir "%LSTAGE%\bin" || goto fail
@@ -106,15 +116,33 @@ copy /y release\install.bat "%STAGE%\install.bat" >nul || goto fail
 copy /y release\install.bat "%LSTAGE%\install.bat" >nul || goto fail
 copy /y release\update.bat "%STAGE%\update.bat" >nul || goto fail
 copy /y release\update.bat "%LSTAGE%\update.bat" >nul || goto fail
+rem The same for Linux: install.sh and update.sh (0.12.1, #42).
+for %%D in ("%STAGE%" "%LSTAGE%") do (
+  copy /y release\install.sh "%%~D\install.sh" >nul || goto fail
+  copy /y release\update.sh "%%~D\update.sh" >nul || goto fail
+)
 rem The version goes into the install guides' first line, the installer and the updater (every copy).
-for %%P in ("%STAGE%\INSTALL.txt" "%LSTAGE%\INSTALL.txt" "%STAGE%\install.bat" "%LSTAGE%\install.bat" "%STAGE%\update.bat" "%LSTAGE%\update.bat" "%STAGE%\mods\Kerosene\update.bat" "%LSTAGE%\mods\Kerosene\update.bat" "%STAGE%\mods\Kerosene\updater\install.bat" "%LSTAGE%\mods\Kerosene\updater\install.bat") do (
+for %%P in ("%STAGE%\INSTALL.txt" "%LSTAGE%\INSTALL.txt" "%STAGE%\install.bat" "%LSTAGE%\install.bat" "%STAGE%\update.bat" "%LSTAGE%\update.bat" "%STAGE%\mods\Kerosene\update.bat" "%LSTAGE%\mods\Kerosene\update.bat" "%STAGE%\mods\Kerosene\updater\install.bat" "%LSTAGE%\mods\Kerosene\updater\install.bat" "%STAGE%\install.sh" "%LSTAGE%\install.sh" "%STAGE%\update.sh" "%LSTAGE%\update.sh" "%STAGE%\mods\Kerosene\update.sh" "%LSTAGE%\mods\Kerosene\update.sh" "%STAGE%\mods\Kerosene\updater\install.sh" "%LSTAGE%\mods\Kerosene\updater\install.sh") do (
   powershell -NoProfile -Command "$p='%%~P'; (Get-Content -Raw $p).Replace('{VERSION}','%VER%') | Set-Content -NoNewline $p" || goto fail
 )
 
+rem The .sh files must still be LF after that (Set-Content -NoNewline writes the text as it was read).
+for /r "%~dp0dist" %%S in (*.sh) do (
+  powershell -NoProfile -Command "if ([IO.File]::ReadAllText('%%S').Contains([char]13)) { exit 1 }" || (echo %%S got Windows line endings. Nothing was zipped. & goto fail)
+)
+
+rem ---- 3b. Nothing but Kerosene's own files --------------------------------------------------------
+rem ViceMenu (ViceHook's own menu) is never part of Kerosene, and Kerosene.asi is the only plugin a zip carries.
+for %%D in ("%STAGE%" "%LSTAGE%") do (
+  dir /s /b "%%~D\*ViceMenu*" >nul 2>&1 && (echo %%~D has a ViceMenu file in it: ViceMenu is never shipped with Kerosene. Nothing was zipped. & goto fail)
+)
+for /r "%STAGE%" %%A in (*.asi) do if /i not "%%~nxA"=="Kerosene.asi" (echo %%A: Kerosene.asi is the only plugin the zips carry. Nothing was zipped. & goto fail)
+for /r "%LSTAGE%" %%A in (*.asi) do if /i not "%%~nxA"=="Kerosene.asi" (echo %%A: Kerosene.asi is the only plugin the zips carry. Nothing was zipped. & goto fail)
+
 rem ---- 4. Zip -----------------------------------------------------------------------------------
 rem Windows 10 and 11 ship tar.exe, which writes a standard zip.
-tar -a -c -f "%~dp0dist\%NAME%.zip" -C "%STAGE%" install.bat update.bat INSTALL.txt CHANGELOG.md mods licenses || goto fail
-tar -a -c -f "%~dp0dist\%LNAME%.zip" -C "%LSTAGE%" install.bat update.bat INSTALL.txt CHANGELOG.md bin sdl3 mods licenses || goto fail
+tar -a -c -f "%~dp0dist\%NAME%.zip" -C "%STAGE%" install.bat update.bat install.sh update.sh INSTALL.txt CHANGELOG.md mods licenses || goto fail
+tar -a -c -f "%~dp0dist\%LNAME%.zip" -C "%LSTAGE%" install.bat update.bat install.sh update.sh INSTALL.txt CHANGELOG.md bin sdl3 mods licenses || goto fail
 rem The SHA-256 list update.bat checks every download against (the sha256sum format: "<hash>  <file>").
 powershell -NoProfile -Command "$d='%~dp0dist'; $o=@(); foreach ($n in @('%NAME%.zip','%LNAME%.zip')) { $o += (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $d $n)).Hash.ToLower() + '  ' + $n }; [IO.File]::WriteAllLines((Join-Path $d 'Kerosene-%VER%-SHA256SUMS.txt'), [string[]]$o)" || goto fail
 if not exist "%SUMS%" goto fail

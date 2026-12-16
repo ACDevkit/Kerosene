@@ -1,3 +1,5 @@
+#include <thread>
+#include <mutex>
 #include <sstream>
 #include "version.h"
 // Kerosene simulator: runs the real plugin source against a fake GTA VI + ViceHook on Linux.
@@ -6,6 +8,7 @@
 #include <filesystem>
 #include <chrono>
 #include <ucontext.h>
+#include <sys/mman.h>
 #include <cstdlib>
 #include <cstdarg>
 #include <cmath>
@@ -22,6 +25,7 @@
 
 double g_simTime = 100.0;
 static std::string g_root = getenv("KEROSENE_SIM_ROOT") ? getenv("KEROSENE_SIM_ROOT") : "run/";
+static std::string util_hex8(uint32_t v) { char b[12]; snprintf(b, sizeof b, "%08X", v); return b; }
 std::string simPath(const wchar_t* w) {
     std::string s;
     for (; *w; ++w) s += (*w == L'\\') ? '/' : char(*w);
@@ -72,6 +76,10 @@ static const uint64_t PLAYER = 0x1000, PLAYER_KEY = 0x6B13B6B43F959856ull;
 static std::set<uint64_t> g_vehKeys, g_pedOk, g_boats;
 static std::set<uint64_t> g_objKeys;   // Spawn by Hash (0.12.0): object models the game has (empty: none, as before)
 static std::set<uint32_t> g_weaponOk;  // and weapons IS_WEAPON_VALID accepts (empty: the default answer, as before)
+static std::set<uint32_t> g_simCarried;  // IS_PED_CARRYING_WEAPON says yes for these (the weapon catalog run)
+static std::map<uint32_t, uint32_t> g_simWeaponGroup;  // GET_WEAPONTYPE_GROUP's answers (the ammo run)
+static std::map<uint32_t, int> g_simMaxAmmo;           // GET_MAX_AMMO's answers (the ammo run; none: the default 0)
+static uint32_t g_simCurrentWeapon = 0;                // GET_CURRENT_PED_WEAPON's answer (the ammo run)
 static std::set<uint64_t> g_lazyPeds, g_requested;  // peds the game knows only once they've been requested (REQUEST_MODEL)
 static uint64_t newEnt(int kind, uint64_t model, float x, float y, float z, float h) { uint64_t id = g_nextId++; Ent e; e.kind = kind; e.model = model; e.x = x; e.y = y; e.z = z; e.h = h; W[id] = e; return id; }
 static bool alive(uint64_t a) { auto it = W.find(a); return it != W.end() && !it->second.deleted; }
@@ -117,6 +125,7 @@ static std::map<int, uint32_t> g_cams; static int g_nextCam = 3, g_activeCam = -
 static float g_camPos[3] = {0, 0, 0};
 static float g_camRot[3] = {0, 0, 0};  // 0.12.0: the script camera's pitch and heading (SET_CAM_ROT)
 static int g_groundCalls = 0;
+static float g_simGround = NAN;  // a run's own ground height (the Super Jump run's Explosive Landing); NAN: as before
 static std::map<uint64_t, uint32_t> g_applied;  // vehicle -> the preset applied to it
 // Trackers (0.9.2): a part from the factory preset. The tracked models below come out with integrated_tracker; a
 // preset with a tracker in its parts fits one, a tracker-free preset takes it off. The remove-part native takes it
@@ -130,7 +139,7 @@ namespace asplayer { bool* enabled(); std::string compare(); }
 namespace failsafe { void testReset(); void restore(int w, bool golden); }  // failsafe.cpp (0.12.0)
 namespace game { int lead(); int swappedFrom(); }
 namespace peds { void testBecome(uint64_t key, const std::string& label, int look); bool testIsAnimal(uint64_t key); void testRestore(); }
-namespace player { void testSwap(); }  // Swap Character, as the row does (0.12.0)
+namespace player { void testSwap(); void reset(); }  // Swap Character, as the row does (0.12.0)
 namespace wearlook { int* mode(); bool* keep(); bool* match(); char bodyOf(uint64_t model); int start(uint64_t model, int index, std::string* why); std::string status(); void revert(); void again(); void testReset(); uint64_t model(); bool active(); }
 namespace animals { bool controlling(); void becameAnimal(const Ped& me); }
 namespace vmods {  // the simulator's mod component (vehmods.cpp)
@@ -147,7 +156,7 @@ namespace wardrobe { void testWear(uint32_t id); void testRemove(uint32_t id); v
                      void testPedStrip(const Ped& p); void testPedRestore(const Ped& p); void testPedKeep(const Ped& p, bool on); bool testPedSaveOutfit(const Ped& p, int slot);
                      void testPedWearOutfit(const Ped& p, int slot); void testDressLikeMe(const Ped& p); int testPedState(const Ped& p, int what);
                      void testPedLook(const Ped& p, int index); int testPedLastLook(const Ped& p);
-                     std::string testPedOutfitValue(const Ped& p, int slot); void testSelfWearOutfit(int slot); std::string testStoryOutfit(); void testApplyStoryList(const std::string& list); void testRestoreStoryOutfit();
+                     std::string testPedOutfitValue(const Ped& p, int slot); void testSelfWearOutfit(int slot); std::string testStoryOutfit(); void testApplyStoryList(const std::string& list); void testRestoreStoryOutfit(); void testStoryLiveOff(uint32_t item); bool testLayers(std::vector<std::string>* rows, const std::string& select); int testLayersReads(); int testReloadLayers();
                      bool testListed(uint32_t id, bool both); std::string testRowName(uint32_t id, bool both); bool testPedListed(uint32_t id, bool male, int key); int testWhoMale(); void testTakeAll(); void testPutBack(); std::string testCatTitle(uint32_t id, bool male); int testBehaviourCat(uint32_t id);
                      int testExtraCount(int kind); uint32_t testExtraPick(int kind, int gender, uint32_t* pack); void testWearExtraStory(uint32_t item, uint32_t pack); void testPhoneCase(uint32_t id);
                      bool testExtraRows(const std::string& group, bool both, std::vector<std::string>* rows, const std::string& select);
@@ -163,7 +172,10 @@ extern bool simOn; extern std::map<uint64_t, int> simLooks; extern double simLoa
 extern int simDresses, simAsks, simDressCalls;
 extern std::set<uint64_t> simPinned; extern std::function<void(uint64_t)> simPin;  // kit pins (0.12.0)
 }
-namespace wardrobe { int testPins(uint64_t model); }  // kit pins: how many are kept (+1000 when `model` is one)
+namespace wardrobe { int testPins(uint64_t model); }
+namespace items { extern std::function<bool(uint32_t, int, std::string*)> simGive; const int& testAmount(); }  // 0.13.0: the Item Spawner's give, here
+namespace hashspawn { enum { kAuto = 0, kVehicle, kPed, kObject, kClothing, kPart, kWeapon, kPreset, kItem };
+                      void testSet(const std::string& text, int kind); int testFoundKind(); std::string testFoundLabel(); std::string testFoundWhy(); size_t testResults(); }  // kit pins: how many are kept (+1000 when `model` is one)
 namespace looks {
 extern std::function<void(const Ped&, int)> simDress;
 }
@@ -218,6 +230,12 @@ std::string list(const std::vector<uint32_t>& categories);
 struct InvRec { uint64_t id; uint32_t item, slot; uint64_t parent; bool worn; std::vector<uint64_t> kids; };
 static std::map<uint64_t, InvRec> g_inv;  // empty: no wardrobe (the natives say no)
 static std::map<uint32_t, uint32_t> g_pieceCat;  // item -> MetaPed category the dress call puts on
+// 0.13.0: the game's collectable registry (items it tracks -> found count); an item it doesn't track answers 0.
+static std::map<uint32_t, int> g_simColl;
+// 0.13.0: the game's add (0xBA84388F35C64927): items it refuses, and items it accepts and keeps nowhere (n more times).
+static std::set<uint32_t> g_simAddRefuse;
+static std::map<uint32_t, int> g_simAddVanish;
+static int g_simAdds = 0;
 static void invAdd(uint64_t id, uint64_t parent, uint32_t item, bool worn) {
     g_inv[id] = {id, item, 0x1000u + uint32_t(id), parent, worn, {}};
     if (parent) g_inv[parent].kids.push_back(id);
@@ -329,6 +347,17 @@ static float g_timeScale = 1.f; static int g_timeScaleCalls = 0;
 // Weather (0.9.2): the game's previous / next weather and its freeze flag, as SET_WEATHER_TYPE's handler sets them.
 static uint32_t g_wPrev = 0x12345678, g_wNext = 0x12345678; static bool g_wFrozen = false; static float g_wRain = -0.01f;
 static uint32_t g_tcMod = 0; static int g_tcIdx = -1;  // the script timecycle modifier
+// Fix Game Weather (0.13.0, KEROSENE_SIM_WFIX): a stand-in for the game's image with 1.0.2.1's weather state at its
+// addresses (weatherfix.cpp), the seasons' tables and the story condition set. The natives below change it as the game
+// does: the season native, CLEAR_WEATHER_TYPE_PERSIST, SET_WEATHER_TYPE now + kept, the freeze, the clock.
+static uint8_t* g_wfImg = nullptr;
+static bool g_wfClockStops = false;
+static int32_t g_wfEpoch0 = 1564531200;  // 31/7/2019, where the game starts
+static int32_t wfI(uint32_t rva) { int32_t v; memcpy(&v, g_wfImg + rva, 4); return v; }
+static void wfSetI(uint32_t rva, int32_t v) { memcpy(g_wfImg + rva, &v, 4); }
+static uint32_t wfSeasonHash(int set) { return 0x5EA50000u + uint32_t(set); }
+static uint32_t wfPartHash(int set, int part) { return 0xC1C10000u + uint32_t(set * 16 + part); }
+static int32_t wfEpoch() { return g_wfEpoch0 + (g_wfClockStops ? 0 : int32_t(g_simTime * 30.0)); }
 
 static int countCalls(const std::string& n, double since = 0) { int c = 0; for (auto& k : g_calls) if (k.name == n && k.t >= since) ++c; return c; }
 static const Call* lastCall(const std::string& n) { for (auto it = g_calls.rbegin(); it != g_calls.rend(); ++it) if (it->name == n) return &*it; return nullptr; }
@@ -349,7 +378,14 @@ void scriptWait(DWORD ms) { Script* s = g_cur; s->wakeAt = g_simTime + ms / 1000
 static uint64_t g_nid; static std::vector<uint64_t> g_cells; static uint64_t g_ret[16];
 // Health and the six vitals, kept per ped only in the health test (KEROSENE_SIM_HEALTH): the other runs see 200 / 0 as before.
 static bool g_healthModel = false;
+// Aim Assist (KEROSENE_SIM_AIM, 0.12.1): a real projection from the gameplay camera (a 50-degree view), the line-of-sight
+// probe answered (a ped in g_simBehindWall is hidden from the camera), IS_ENTITY_DEAD from the health model, and bullets
+// that hurt the ped they cross when g_simBulletsHit.
+static bool g_simAim = false, g_simBulletsHit = false;
+static std::set<uint64_t> g_simBehindWall;
+static float g_simProbe[6];
 static int g_simInventory = -1;
+static int g_simInvId = 0;  // 0.13.0: an inventory id as the game gives it (Jason's was negative); 0: the usual 7
 static bool g_simProfileArmour = false;  // the health test: the armour profile native gives vital 1 a max  // the health test: an inventory id for the player (a story character), -1 as before
 static std::map<uint64_t, int> g_hp;
 static std::map<std::pair<uint64_t, int>, float> g_vital, g_vitalMax;
@@ -368,7 +404,9 @@ void keyboardHandlerRegister(KeyboardHandler h) { g_handlers.push_back(h); }
 void keyboardHandlerUnregister(KeyboardHandler) {}
 static uint32_t g_block = 0;
 void blockGameInput(uint32_t w) { g_block |= w; }
-void drawRect(float x, float y, float w, float h, uint32_t c) { ++g_drawCount; if (g_drawOut) fprintf(g_drawOut, "R %f %f %f %f %08x\n", x, y, w, h, c); }
+static int g_lingerPx = 0;  // wine.cpp: the alpha-1 pixel drawn under Gamescope (0.12.1)
+static int g_aimRingPx = 0;  // aimassist.cpp: the FOV circle's dots (either colour, 0.12.1)
+void drawRect(float x, float y, float w, float h, uint32_t c) { ++g_drawCount; if (c == 0x00000001u) ++g_lingerPx; if (c == 0xE1E8EF68u || c == 0x91DDC695u) ++g_aimRingPx; if (g_drawOut) fprintf(g_drawOut, "R %f %f %f %f %08x\n", x, y, w, h, c); }
 void drawText(const char* s, float x, float y, float sz, uint32_t c, int a) { ++g_drawCount; if (g_drawOut) fprintf(g_drawOut, "T %f %f %f %08x %d %s\n", x, y, sz, c, a, s); }
 int createTexture(const char* p) { std::string s(p); for (char& ch : s) if (ch == 0x5C) ch = 0x2F; FILE* f = fopen(s.c_str(), "rb"); if (!f) return -1; fclose(f); g_texPaths.push_back(s); return int(g_texPaths.size() - 1); }
 void drawImage(int t, float x, float y, float w, float h, float o) { ++g_drawCount; if (g_drawOut) fprintf(g_drawOut, "I %s %f %f %f %f %f\n", g_texPaths[size_t(t)].c_str(), x, y, w, h, o); }
@@ -393,7 +431,7 @@ BOOL spawnVehicle(uint64_t key, Vector3 p, float h, Vehicle* out) {
 }
 BOOL spawnPed(uint64_t key, Vector3 p, float h, Ped* out) {
     scriptWait(0);
-    if (!g_pedOk.count(key)) return FALSE;
+    if (!g_pedOk.count(key) && !(g_lazyPeds.count(key) && g_requested.count(key))) return FALSE;  // a lazy ped once requested, as IS_MODEL_A_PED
     out->a = newEnt(0, key, p.x, p.y, p.z, h); out->b = 0xBEEF;
     if (key == g_copModel) { g_rel[out->a] = joaat("COP"); g_relHome[out->a] = joaat("COP"); }  // a police model comes from COP
     g_calls.push_back({"<spawnPed>", {key}, g_simTime});
@@ -401,7 +439,8 @@ BOOL spawnPed(uint64_t key, Vector3 p, float h, Ped* out) {
 }
 uint32_t getGameVersion() { return 1794606036u; }
 uint32_t getHookVersion() { return 0x000300; }
-void logLine(const char* s) { g_logs.push_back(s); g_logT.push_back(g_simTime); if (getenv("KEROSENE_SIM_LOG") && strstr(s, getenv("KEROSENE_SIM_LOG"))) printf("    [log] %s\n", s); }
+static std::mutex g_logMutex;  // vpreview's thread logs too (0.13.0)
+void logLine(const char* s) { std::lock_guard<std::mutex> lk(g_logMutex); g_logs.push_back(s); g_logT.push_back(g_simTime); if (getenv("KEROSENE_SIM_LOG") && strstr(s, getenv("KEROSENE_SIM_LOG"))) printf("    [log] %s\n", s); }
 void* getGameBase() { return nullptr; }
 
 // ------------------------------------------------------------------ native dispatcher
@@ -415,6 +454,8 @@ static bool g_simInAir = false;  // IS_ENTITY_IN_AIR for the player (No Ragdoll 
 static bool g_simJumping = false;  // IS_PED_JUMPING for the player (Super Jump)
 // Auto Drive (KEROSENE_SIM_DRIVE): the player in the driver's seat of g_playerVeh, the car's speed, the waypoint.
 static bool g_simSeat = false, g_simWaypoint = true;
+static bool g_simOnBike = false;   // IS_PED_ON_ANY_BIKE for the player (No Vehicle Ejection, 0.12.1)
+static int g_simRiderSeat = -1;    // the seat the player is in (-1 the driver's)
 static float g_simCarSpeed = 0.f, g_simWpX = 500.f, g_simWpY = 600.f;
 static BYTE g_simPadRT = 0, g_simPadLT = 0;
 // Mod Shop, Saved Vehicles, Brake Power (KEROSENE_SIM_SHOP, 0.11.1): each car's part in each slot, the game's slot of each
@@ -449,16 +490,46 @@ static void simMove() {
     g_simPushX = g_simPushY = 0;
 }
 
+// The wanted level (0.12.1, Clear Wanted Level, #85), only when a test turns it on (g_simWanted): a chase keeps the crime
+// (g_wCrime), so a level cleared comes back while the cap is above 0, as in game mid-chase (research/wanted/NOTES.md);
+// the police drop it once the cap has been 0 for half a second (Never Wanted on and off got to 0), unless g_wStubborn.
+static bool g_simWanted = false, g_wDisabled = false, g_wStubborn = false;
+static int g_wLevel = 0, g_wCrime = 0, g_wMax = 5;
+static double g_wZeroSince = -1;
+static bool simWantedNative(const std::string& n, const std::vector<uint64_t>& c) {
+    auto E = [&](size_t i) { return c.size() > i ? c[i] : 0; };
+    if (n == "GET_PLAYER_WANTED_LEVEL") {
+        if (g_wLevel == 0 && g_wCrime > 0 && g_wMax > 0 && !g_wDisabled) g_wLevel = std::min(g_wCrime, g_wMax);  // the police come back
+        g_ret[0] = uint64_t(g_wLevel);
+    } else if (n == "GET_MAX_WANTED_LEVEL") g_ret[0] = uint64_t(g_wMax);
+    else if (n == "SET_MAX_WANTED_LEVEL") {
+        g_wMax = int(E(0));
+        g_wZeroSince = g_wMax == 0 ? (g_wZeroSince < 0 ? g_simTime : g_wZeroSince) : -1;
+        g_wLevel = std::min(g_wLevel, g_wMax);
+    } else if (n == "CLEAR_PLAYER_WANTED_LEVEL") {
+        g_wLevel = 0;
+        if (g_wMax == 0 && g_wZeroSince >= 0 && g_simTime - g_wZeroSince >= 0.5 && !g_wStubborn) g_wCrime = 0;
+    } else if (n == "_SET_DISABLE_PLAYER_WANTED_LEVEL") g_wDisabled = E(2) != 0;  // a ped is two cells
+    else if (n == "VI_RAISE_PLAYER_WANTED_LEVEL") g_wLevel = std::max(g_wLevel, std::min(int(E(2)), g_wMax));
+    else return false;
+    return true;
+}
+
 uint64_t* nativeCall() {
     memset(g_ret, 0, sizeof(g_ret));
     auto it = g_ndb.find(g_nid);
     std::string n = it == g_ndb.end() ? "<unknown>" : it->second->name;
-    if (it != g_ndb.end() && int(g_cells.size()) != it->second->args && !g_argMismatch.count(n)) g_argMismatch[n] = {int(g_cells.size()), it->second->args};
+    // Natives Kerosene sends on purpose with the player's index as well as the entity the NativeDB lists (0.12.1, #207:
+    // GTA V's PLAYER natives take the index): one cell less is expected for these.
+    static const std::set<std::string> kBothForms = {"SET_EVERYONE_IGNORE_PLAYER", "SET_POLICE_IGNORE_PLAYER"};
+    const bool bothForms = it != g_ndb.end() && kBothForms.count(n) && int(g_cells.size()) == it->second->args - 1;
+    if (it != g_ndb.end() && int(g_cells.size()) != it->second->args && !bothForms && !g_argMismatch.count(n)) g_argMismatch[n] = {int(g_cells.size()), it->second->args};
     g_calls.push_back({n, g_cells, g_simTime});
     auto& c = g_cells;
     auto E = [&](size_t i) { return c.size() > i ? c[i] : 0; };
     auto ent = [&](size_t i) -> Ent* { auto f = W.find(E(i)); return f == W.end() ? nullptr : &f->second; };
     if (g_tpWorld && tpNative(n, c, g_ret)) return g_ret;
+    if (g_simWanted && simWantedNative(n, c)) return g_ret;
     if (n == "PLAYER_PED_ID") retEnt(g_playerPed);
     else if (n == "_GET_PERSCHAR_OUTFIT") g_ret[0] = E(0) == joaat("player_jason") ? g_simHeld : 0;
     else if (n == "_SET_PERSCHAR_OUTFIT") { if (E(0) == joaat("player_jason")) g_simHeld = uint32_t(E(1)); }
@@ -493,6 +564,15 @@ uint64_t* nativeCall() {
                                               (g_lazyPeds.count(E(0)) && g_requested.count(E(0)));
     else if (n == "REQUEST_MODEL") g_requested.insert(E(0));
     else if (n == "IS_WEAPON_VALID" && !g_weaponOk.empty()) g_ret[0] = g_weaponOk.count(uint32_t(E(0)));
+    else if (n == "IS_PED_CARRYING_WEAPON" && !g_simCarried.empty()) g_ret[0] = g_simCarried.count(uint32_t(E(2)));
+    // The weapon catalog run: SET_CURRENT_PED_WEAPON takes any carried weapon but the Metal Detector, which only the
+    // GUID way puts in your hands (as in game, 15 Dec).
+    else if (n == "SET_CURRENT_PED_WEAPON" && !g_simCarried.empty() && g_simCarried.count(uint32_t(E(2))) && uint32_t(E(2)) != 0xD17E2826u)
+        g_simCurrentWeapon = uint32_t(E(2));
+    else if (n == "SET_CURRENT_PED_WEAPON_BY_GUID" && !g_simCarried.empty()) { auto f = g_inv.find(((uint64_t*)E(2))[0]); if (f != g_inv.end()) g_simCurrentWeapon = f->second.item; }
+    else if (n == "GET_WEAPONTYPE_GROUP" && g_simWeaponGroup.count(uint32_t(E(0)))) g_ret[0] = g_simWeaponGroup[uint32_t(E(0))];
+    else if (n == "GET_MAX_AMMO" && g_simMaxAmmo.count(uint32_t(E(3)))) { int v = g_simMaxAmmo[uint32_t(E(3))]; memcpy((void*)E(2), &v, 4); g_ret[0] = 1; }
+    else if (n == "GET_CURRENT_PED_WEAPON" && g_simCurrentWeapon) { uint32_t v = g_simCurrentWeapon; memcpy((void*)E(2), &v, 4); g_ret[0] = 1; }
     else if (n == "HAS_MODEL_LOADED") g_ret[0] = countCalls("REQUEST_MODEL") > 0;
     else if (n == "SET_PLAYER_MODEL") { if (g_pedOk.count(E(1))) W[PLAYER].model = E(1); }
     else if (n == "SET_PED_INTO_VEHICLE") { if (E(0) == PLAYER) g_playerVeh = E(2); }
@@ -548,6 +628,7 @@ uint64_t* nativeCall() {
         Ent* e = ent(0); const float lx = fcell(c[3]), ly = fcell(c[3], 1), h = e ? e->h : 0.f;
         g_simPushX += lx * std::cos(h) - ly * std::sin(h); g_simPushY += lx * std::sin(h) + ly * std::cos(h); }
     else if (n == "IS_PED_ON_FOOT") g_ret[0] = E(0) == g_playerPed && !alive(g_playerVeh);
+    else if (n == "IS_PED_ON_ANY_BIKE") g_ret[0] = E(0) == g_playerPed && g_simOnBike;
     else if (n == "CLEAR_PED_TASKS_IMMEDIATELY") { dropCombat(E(0)); if (E(0) == PLAYER && alive(g_playerVeh)) {
         if (g_simLateExit > 0) { if (!g_simExitIn) g_simExitIn = g_simLateExit; }
         else { Ent& v = W[g_playerVeh]; W[PLAYER].x = v.x + 2.f; W[PLAYER].y = v.y; W[PLAYER].z = v.z; g_playerVeh = 0; } } }
@@ -568,7 +649,38 @@ uint64_t* nativeCall() {
         for (auto& [id, e] : W) if (e.kind == kind && id != g_playerPed && id != g_playerVeh && !e.deleted && k < 64) { a[5 + k * 2] = id; a[6 + k * 2] = 0xBEEF; ++k; }
         a[0] = 0x7FFB10294750ull; a[2] = uint64_t(k);
         ((uint64_t*)E(n == "GET_PED_NEARBY_PEDS" ? 2 : 2))[0] = (uint64_t)a; }
+    else if (n == "GET_SCREEN_COORD_FROM_WORLD_COORD" && g_simAim) {
+        const float k = 0.0174533f, wx = fcell(c[0]), wy = fcell(c[0], 1), wz = fcell(c[1]);
+        const float fx = -std::sin(g_camYaw * k) * std::cos(g_camPitch * k), fy = std::cos(g_camYaw * k) * std::cos(g_camPitch * k), fz = std::sin(g_camPitch * k);
+        const Ent& p = W[PLAYER];
+        const float cx = p.x - fx * 4.f, cy = p.y - fy * 4.f, cz = p.z + 0.4f - fz * 4.f;  // as GET_GAMEPLAY_CAM_COORD
+        const float dx = wx - cx, dy = wy - cy, dz = wz - cz;
+        const float rx = std::cos(g_camYaw * k), ry = std::sin(g_camYaw * k);  // right; up = right x forward
+        const float ux = ry * fz, uy = -rx * fz, uz = rx * fy - ry * fx;
+        const float depth = dx * fx + dy * fy + dz * fz, tanHalf = 0.4663f, aspect = 16.f / 9.f;
+        const float sx = depth > 0.1f ? 0.5f + (dx * rx + dy * ry) / depth / (2.f * tanHalf * aspect) : -1.f;
+        const float sy = depth > 0.1f ? 0.5f - (dx * ux + dy * uy + dz * uz) / depth / (2.f * tanHalf) : -1.f;
+        writeFloat(E(2), sx); writeFloat(E(3), sy);
+        g_ret[0] = sx >= 0.f && sx <= 1.f && sy >= 0.f && sy <= 1.f; }
     else if (n == "GET_SCREEN_COORD_FROM_WORLD_COORD") { writeFloat(E(2), 0.52f); writeFloat(E(3), 0.41f); g_ret[0] = 1; }
+    else if (n == "START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE" && g_simAim) {
+        g_simProbe[0] = fcell(c[0]); g_simProbe[1] = fcell(c[0], 1); g_simProbe[2] = fcell(c[1]);
+        g_simProbe[3] = fcell(c[2]); g_simProbe[4] = fcell(c[2], 1); g_simProbe[5] = fcell(c[3]); g_ret[0] = 7; }
+    else if (n == "GET_SHAPE_TEST_RESULT" && g_simAim) {
+        uint64_t wall = 0;  // a ped behind a wall whose aim point is where the line ends
+        for (uint64_t id : g_simBehindWall) if (alive(id) && std::hypot(W[id].x - g_simProbe[3], W[id].y - g_simProbe[4]) < 0.5f) wall = id;
+        if (wall) {  // the wall: two metres before the end
+            const float lx = g_simProbe[3] - g_simProbe[0], ly = g_simProbe[4] - g_simProbe[1], lz = g_simProbe[5] - g_simProbe[2];
+            const float l = std::max(0.01f, std::sqrt(lx * lx + ly * ly + lz * lz)), s = (l - 2.f) / l;
+            ((uint64_t*)E(1))[0] = 1;
+            writeFloat(E(2), g_simProbe[0] + lx * s); writeFloat(E(2) + 4, g_simProbe[1] + ly * s); writeFloat(E(2) + 8, g_simProbe[2] + lz * s);
+        }
+        g_ret[0] = 2; }
+    else if (n == "IS_ENTITY_DEAD" && g_simAim) g_ret[0] = g_hp.count(E(0)) && g_hp[E(0)] <= 0;
+    else if (n == "SHOOT_SINGLE_BULLET_BETWEEN_COORDS" && g_simAim && g_simBulletsHit) {
+        const float tx = fcell(c[2]), ty = fcell(c[2], 1);
+        for (auto& [id, e] : W) if (e.kind == 0 && id != PLAYER && !e.deleted && std::hypot(e.x - tx, e.y - ty) < 2.f) {
+            const int hp = g_hp.count(id) ? g_hp[id] : 200; g_hp[id] = std::max(0, hp - int(c[4])); break; } }
     else if (n == "GET_ENTITY_PLAYER_IS_FREE_AIMING_AT") { uint64_t* o = (uint64_t*)E(1); for (auto& [id, e] : W) if (e.kind == 0 && id != PLAYER && !e.deleted) { o[0] = id; o[1] = 0xBEEF; g_ret[0] = 1; break; } }
     else if (n == "GET_GAMEPLAY_CAM_ROT") retVec(g_camPitch, 0, g_camYaw);
     else if (n == "GET_GAMEPLAY_CAM_COORD") { Ent& p = W[PLAYER]; float k = 0.0174533f; float fx = -std::sin(g_camYaw * k) * std::cos(g_camPitch * k), fy = std::cos(g_camYaw * k) * std::cos(g_camPitch * k), fz = std::sin(g_camPitch * k);
@@ -582,17 +694,30 @@ uint64_t* nativeCall() {
     else if (n == "IS_CAM_RENDERING") g_ret[0] = g_renderScript && int(E(0)) == g_activeCam;
     else if (n == "DESTROY_CAM") { if (int(E(0)) == g_activeCam) { g_activeCam = -1; } g_cams.erase(int(E(0))); }
     else if (n == "GET_FINAL_RENDERED_CAM_COORD") { if (g_renderScript) retVec(g_camPos[0], g_camPos[1], g_camPos[2]); else retVec(0, 0, 0); }
-    else if (n == "GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD") { if (++g_groundCalls >= 3) { writeFloat(E(2), 12.f); g_ret[0] = 1; } }
+    else if (n == "GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD") {
+        if (!std::isnan(g_simGround)) { writeFloat(E(2), g_simGround); g_ret[0] = 1; }
+        else if (++g_groundCalls >= 3) { writeFloat(E(2), 12.f); g_ret[0] = 1; }
+    }
     else if (n == "IS_WAYPOINT_ACTIVE") g_ret[0] = g_simWaypoint;
     else if (n == "_GET_WAYPOINT_COORDS") retVec(g_simWpX, g_simWpY, 0);
     else if (n == "GET_PED_IN_VEHICLE_SEAT" && (g_simSeat || g_simDrivers.count(E(0))))
-        retEnt(g_simSeat && E(0) == g_playerVeh && alive(g_playerVeh) && int(c[2]) == -1 ? g_playerPed
+        retEnt(g_simSeat && E(0) == g_playerVeh && alive(g_playerVeh) && int(c[2]) == g_simRiderSeat ? g_playerPed
                : int(c[2]) == -1 && g_simDrivers.count(E(0)) && alive(g_simDrivers[E(0)]) ? g_simDrivers[E(0)] : 0);
     else if (n == "SET_TIME_SCALE") { g_timeScale = fcell(E(0)); ++g_timeScaleCalls; }
-    else if (n == "SET_WEATHER_TYPE") { if (uint32_t(c[1]) && uint32_t(c[2])) g_wPrev = g_wNext = uint32_t(c[0]); }
+    else if (n == "SET_WEATHER_TYPE") {
+        if (uint32_t(c[1]) && uint32_t(c[2])) g_wPrev = g_wNext = uint32_t(c[0]);
+        if (g_wfImg && uint32_t(c[1])) wfSetI(0x0AB461CC, uint32_t(c[2]) ? 7 : -1);  // now + kept: forced; now: the cycle's way
+    }
+    else if (n == "CLEAR_WEATHER_TYPE_PERSIST" && g_wfImg) wfSetI(0x0AB461CC, -1);
+    else if (n == "CLEAR_OVERRIDE_WEATHER" && g_wfImg) wfSetI(0x0AB46418, -1);
+    else if (n == "VI_GET_CLOCK_EPOCH_SECONDS") g_ret[0] = uint64_t(int64_t(wfEpoch()));
+    else if (n == "_0xA1AFF1EBFAAD1345" && g_wfImg) {  // the season native: by the season's and the part's name hashes
+        for (int s = 0; s < 4; ++s) for (int pt = 0; pt < 2; ++pt)
+            if (uint32_t(c[0]) == wfSeasonHash(s) && uint32_t(c[1]) == wfPartHash(s, pt)) { wfSetI(0x0AB46548, s); wfSetI(0x0AB4654C, pt); wfSetI(0x0AB46140, 0); }
+    }
     else if (n == "GET_PREV_WEATHER_TYPE_HASH_NAME") g_ret[0] = g_wPrev;
     else if (n == "GET_NEXT_WEATHER_TYPE_HASH_NAME") g_ret[0] = g_wNext;
-    else if (n == "_SET_WEATHER_TYPE_FROZEN") g_wFrozen = uint32_t(c[0]) != 0;
+    else if (n == "_SET_WEATHER_TYPE_FROZEN") { g_wFrozen = uint32_t(c[0]) != 0; if (g_wfImg) g_wfImg[0x0AB461D0] = g_wFrozen ? 1 : 0; }
     else if (n == "SET_RAIN") g_wRain = fcell(c[0]);
     else if (n == "SET_TRANSITION_TIMECYCLE_MODIFIER") { g_tcMod = uint32_t(c[0]); g_tcIdx = int(g_tcMod % 200); }
     else if (n == "CLEAR_TIMECYCLE_MODIFIER") { g_tcMod = 0; g_tcIdx = -1; }
@@ -634,11 +759,32 @@ uint64_t* nativeCall() {
     else if (n == "VI_GET_PLAYER_CHARACTER_HASH") g_ret[0] = g_playerPed == 0x8899 ? joaat("player_lucia") : joaat("player_jason");
     else if (n == "IS_ENTITY_VISIBLE") g_ret[0] = alive(E(0)) && W[E(0)].visible;
     else if (n == "GET_CLOCK_HOURS") g_ret[0] = 9;
-    else if (n == "_INVENTORY_GET_INVENTORY_ID_FROM_PED") g_ret[0] = g_simInventory >= 0 ? uint64_t(g_simInventory) : g_inv.empty() ? uint64_t(-1) : 7;
+    else if (n == "_INVENTORY_GET_INVENTORY_ID_FROM_PED") g_ret[0] = g_simInventory >= 0 ? uint64_t(g_simInventory) : g_inv.empty() ? uint64_t(-1) : g_simInvId ? uint64_t(int64_t(g_simInvId)) : 7;
     else if (n == "INVENTORY_GET_GUID_FROM_ITEMID") { for (auto& [id, r] : g_inv) if (r.item == uint32_t(E(2))) { uint64_t* o = (uint64_t*)E(4); o[0] = id; o[1] = 0x5151; g_ret[0] = 1; break; } }
     else if (n == "INVENTORY_GET_INVENTORY_ITEM") { auto f = g_inv.find(((uint64_t*)E(1))[0]); if (f != g_inv.end()) { invWrite(f->second, E(2)); g_ret[0] = 1; } }
     else if (n == "_INVENTORY_GET_INVENTORY_ITEM_CHILD") { auto f = g_inv.find(((uint64_t*)E(1))[0]); size_t i = size_t(E(2));
         if (f != g_inv.end() && i < f->second.kids.size()) { invWrite(g_inv[f->second.kids[i]], E(3)); g_ret[0] = 1; } }
+    else if (n == "_0xBA84388F35C64927") {  // the add: (inventory, object) -> status; the object as the game reads it
+        const uint8_t* o = (const uint8_t*)E(1);
+        uint64_t hdr = 0, tag = 0, parent[2] = {}; uint32_t reason = 0, item = 0, slot = 0; int amount = 0;
+        memcpy(&hdr, o, 8); memcpy(&tag, (const uint8_t*)hdr + 0x10, 8); memcpy(&reason, o + 8, 4); memcpy(parent, o + 0x14, 16);
+        memcpy(&item, o + 0x24, 4); memcpy(&amount, o + 0x28, 4); memcpy(&slot, o + 0x2C, 4);
+        ++g_simAdds;
+        g_ret[0] = uint64_t(-1);
+        if (tag == 0xEF1C886300B87CD0ull && reason == 0x644AFCBEu && amount > 0 && g_inv.count(parent[0]) && !g_simAddRefuse.count(item)) {
+            g_ret[0] = 3;
+            if (g_simAddVanish[item] > 0) --g_simAddVanish[item];
+            else {
+                static uint64_t next = 5000;
+                const uint32_t want = g_inv[parent[0]].item == 0x4F31C2D3u ? 0xDFB35A06u : 0xB0B67F6Bu;  // where the game puts things
+                if (slot == want) for (int i = 0; i < amount; ++i) { invAdd(next, parent[0], item, false); g_inv[next].slot = slot; ++next; }
+            }
+        }
+    }
+    else if (n == "_INVENTORY_GET_INVENTORY_ITEM_COUNT_WITH_ITEMID") { int q = 0; for (auto& [id, r] : g_inv) q += r.item == uint32_t(E(1)); g_ret[0] = uint64_t(q); }
+    else if (n == "_COLLECTABLE_GET_CATEGORY") g_ret[0] = g_simColl.count(uint32_t(E(0))) ? 0xC0117EC7u : 0;
+    else if (n == "_COLLECTABLE_GET_NUM_FOUND") { auto f = g_simColl.find(uint32_t(E(0))); g_ret[0] = f == g_simColl.end() ? 0 : uint64_t(f->second); }
+    else if (n == "_COLLECTABLE_INCREMENT_NUM_FOUND") { auto f = g_simColl.find(uint32_t(E(0))); if (f != g_simColl.end()) f->second += int(E(1)); }
     else if (n == "_INVENTORY_EQUIP_ITEM_WITH_GUID") { auto f = g_inv.find(((uint64_t*)E(1))[0]); if (f != g_inv.end()) { f->second.worn = E(2) != 0; g_ret[0] = 1; } }
     // vehicle presets (0.9.2): applying one puts it on the car; the car's presets and parts are the game's managed arrays
     else if (n == "_0x6641A3E95C5A9BCF") { g_applied[E(0)] = uint32_t(E(2));
@@ -1060,6 +1206,82 @@ static bool simCalledWith(const std::string& name, uint64_t a0, uint64_t a1, dou
     for (auto& c : g_calls) if (c.name == name && c.t >= since && c.cells.size() >= 2 && c.cells[0] == a0 && (c.cells.back() & 0xFF) == a1) return true;  // the entity first, the switch last
     return false;
 }
+// ------------------------------------------------------------------ 0.12.1: No Vehicle Ejection (KEROSENE_SIM_EJECTION=1, then =2)
+// TRYINGTHINGSYO's #161 (his checks): on a bike as rider or passenger held every frame, given back once when you get off,
+// a car left alone, a bicycle by its model, a character switch, Remember Options across a restart, switching it off on
+// a bike. Added on merge: Turn Everything Off while riding.
+static int ejectionRun(int phase) {
+    const char* setter = "SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE";
+    const char* key = "remember.player.No Vehicle Ejection";
+    printf("== 0.12.1 No Vehicle Ejection (#161), session %d\n", phase);
+    W[PLAYER].model = PLAYER_KEY;
+    g_pedOk.insert(PLAYER_KEY);
+    g_playerVeh = newEnt(1, mkey("sanchez"), 0, 0, 0, 0);
+    g_simSeat = true;
+    g_simOnBike = true;
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(420);
+    tap(VK_F7); frames(10);
+    CHECK(open("Player") && open("Health & Abilities") && selectRow("No Ragdoll", 60), "found No Ragdoll");
+    tap(VK_DOWN);
+    CHECK(selectRow("No Vehicle Ejection", 1), "No Vehicle Ejection directly below No Ragdoll");
+    if (phase == 1) {
+        CHECK(!countCalls(setter), "off by default");
+        tap(VK_RETURN); frames(90);
+        CHECK(simRemembered()[key] == "1", "saved in settings.ini");
+        const double t = g_simTime + g_simStep;  // countCalls includes the starting timestamp
+        frames(20);
+        CHECK(countCalls(setter, t) == 20 && simCalledWith(setter, PLAYER, 1, t), "motorcycle driver protected every frame");
+        g_simRiderSeat = 0;
+        g_simDrivers[g_playerVeh] = newEnt(0, PLAYER_KEY, 0, 0, 0, 0);
+        const double passenger = g_simTime + g_simStep;
+        frames(10);
+        CHECK(countCalls(setter, passenger) == 10 && simCalledWith(setter, PLAYER, 1, passenger), "motorcycle passenger protected");
+        CHECK(!countCalls("SET_PED_CAN_RAGDOLL"), "does not need No Ragdoll");
+        const uint64_t other = newEnt(0, PLAYER_KEY, 0, 0, 0, 0);
+        g_playerPed = other; frames(3);
+        CHECK(simCalledWith(setter, PLAYER, 0, t) && simCalledWith(setter, other, 1, t), "switch restores previous rider");
+        g_playerPed = PLAYER; frames(3);
+        CHECK(simCalledWith(setter, other, 0, t), "switch back restores the other rider");
+        g_simOnBike = false; g_playerVeh = 0;
+        const double exitTime = g_simTime + g_simStep;
+        frames(10);
+        CHECK(countCalls(setter, exitTime) == 1 && simCalledWith(setter, PLAYER, 0, exitTime), "voluntary exit resets once");
+        g_playerVeh = newEnt(1, mkey("buffalo"), 0, 0, 0, 0);
+        frames(3);
+        CHECK(countCalls(setter, exitTime) == 1, "car left alone");
+        g_playerVeh = newEnt(1, mkey("bmx"), 0, 0, 0, 0);
+        const double bicycle = g_simTime + g_simStep;
+        frames(10);
+        CHECK(countCalls(setter, bicycle) == 10 && simCalledWith(setter, PLAYER, 1, bicycle), "bicycle model fallback without driver seat");
+        g_simRiderSeat = -1;
+        const double pedalling = g_simTime + g_simStep;
+        frames(10);
+        CHECK(countCalls(setter, pedalling) == 10 && simCalledWith(setter, PLAYER, 1, pedalling), "bicycle driver protected");
+        CHECK(!countCalls("SET_PED_INTO_VEHICLE") && !countCalls("SET_ENTITY_COORDS") &&
+              !countCalls("CLEAR_PED_TASKS_IMMEDIATELY") && !countCalls("SET_ENTITY_VELOCITY"), "no reseating, teleport, task or velocity changes");
+        // 0.12.1: Turn Everything Off while riding gives the default back at once, and holds nothing after it.
+        for (int i = 0; i < 4; ++i) { tap(VK_BACK); frames(2); }
+        tap(VK_F7); frames(10);
+        CHECK(open("Settings") && selectRow("Turn Everything Off", 80), "Settings > Turn Everything Off");
+        const double off = g_simTime;
+        tap(VK_RETURN);
+        frames(10);
+        { int resets = 0; bool heldAfter = false;
+          for (auto& k : g_calls) if (k.t >= off && k.name == setter) { if ((k.cells.back() & 0xFF) == 0) ++resets; else if (resets) heldAfter = true; }
+          CHECK(resets == 1 && !heldAfter, "Turn Everything Off on a bike: the default back once, nothing held after it (%d)", resets); }
+    } else {
+        CHECK(simCalledWith(setter, PLAYER, 1, 0), "remembered protection active on restart");
+        const double t = g_simTime + g_simStep;
+        tap(VK_RETURN); frames(90);
+        CHECK(countCalls(setter, t) == 1 && simCalledWith(setter, PLAYER, 0, t), "disabled while mounted restores default once");
+        CHECK(!simRemembered().count(key), "default removed from settings.ini");
+    }
+    CHECK(g_argMismatch.empty(), "native cell counts match NativeDB");
+    printf("%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 static int rememberRun(int phase) {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.5f; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
@@ -1238,6 +1460,57 @@ static int heatRun() {
     frames(120);
     { auto kv = simRemembered(); int heatKeys = 0; for (auto& k : kv) heatKeys += k.first.rfind("remember.heat.", 0) == 0;
       CHECK(heatKeys == 0, "the Heat page isn't remembered (Remember Options)"); }
+
+    // 0.12.1 (Syarx's #85): Clear Wanted Level ends the chase and the heat in one press, so the police don't come back.
+    printf("== 0.12.1 Clear Wanted Level: the stars and the heat (#85)\n");
+    g_simWanted = true;
+    tap(VK_BACK); frames(5);
+    CHECK(selectRow("Clear Wanted Level", 40), "Player > Wanted Level > Clear Wanted Level");
+    auto press = [] { selectRow("Clear Wanted Level", 40); tap(VK_RETURN); frames(3); };
+    // a chase at 4 stars with its heat: a plain clear comes back, the press doesn't
+    simRecord(a, true);
+    g_wLevel = g_wCrime = 4; g_wMax = 5;
+    n0 = g_notes.size();
+    press(); frames(360);
+    CHECK(g_wLevel == 0 && g_wCrime == 0 && simAt(a, 0xD0) == 0 && notedSince("Wanted level and heat cleared (1 police record, heat level 3)", n0),
+          "a 4-star chase: the stars held at 0 until the police dropped the crime, the heat cleared, one notification (stars %d, crime %d)", g_wLevel, g_wCrime);
+    frames(300);
+    { int lv = 0; for (int i = 0; i < 3; ++i) { frames(20); lv = std::max(lv, g_wLevel); }
+      CHECK(lv == 0 && g_wMax == 5 && !g_wDisabled, "5 s later: still 0 stars, the 5-star cap back and the wanted level working again (cap %d)", g_wMax); }
+    CHECK(simAt(a, 0x30) == 0x2A7DE5DD && simAt(a, 0x10) == 0xAE3D0233, "the description isn't touched (only the heat level)");
+    // stars and no heat; then nothing at all
+    g_wLevel = 2; g_wCrime = 0;
+    n0 = g_notes.size();
+    press(); frames(420);
+    CHECK(g_wLevel == 0 && notedSince("Wanted level cleared", n0) && !notedSince("heat cleared", n0), "2 stars, no heat: \"Wanted level cleared\"");
+    n0 = g_notes.size();
+    press(); frames(360);
+    CHECK(notedSince("No wanted level or heat to clear", n0), "nothing to clear: says so");
+    // heat only (the stars already gone): the heat is cleared
+    simRecord(a, false);
+    n0 = g_notes.size();
+    press(); frames(360);
+    CHECK(simAt(a, 0xD0) == 0 && notedSince("Heat cleared (1 police record, heat level 3)", n0) && !notedSince("Wanted level", n0),
+          "heat with no stars left: the heat goes, in the Heat page's words");
+    // 6 stars: the 5-star cap comes back
+    g_wMax = 6; g_wLevel = 6; g_wCrime = 6;
+    press(); frames(420);
+    CHECK(g_wLevel == 0 && g_wMax == 5, "6 stars: cleared, and the cap is 5 again (cap %d)", g_wMax);
+    // police that never drop the crime: held twice, then said, and the cap still goes back
+    g_wLevel = g_wCrime = 3; g_wStubborn = true;
+    n0 = g_notes.size();
+    press(); frames(480);
+    CHECK(notedSince("The stars came back at 3", n0) && g_wMax == 5 && !g_wDisabled, "a crime the police keep: said, never claimed cleared; the cap back (cap %d)", g_wMax);
+    g_wStubborn = false; g_wCrime = 0;
+    // Turn Everything Off during the hold: the cap goes back at once
+    g_wLevel = g_wCrime = 2;
+    press(); frames(15);
+    CHECK(g_wMax == 0, "during the hold the cap is 0");
+    player::reset(); frames(1);
+    CHECK(g_wMax == 5 && !g_wDisabled, "Turn Everything Off mid-hold: the cap is 5 again at once (cap %d)", g_wMax);
+    frames(420);
+    CHECK(g_wMax == 5, "and the press finishing afterwards leaves it at 5");
+    g_simWanted = false;
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
@@ -1392,11 +1665,191 @@ static int jumpRun() {
     { float x = 0, y = 0, z = 0; const bool got = firstVel(t, &x, &y, &z);
       CHECK(got && std::fabs(std::hypot(x, y) - z) < 0.05f && z > 13.f, "Jump Forward: %.1f m/s along the ground, %.1f up (45 degrees)", std::hypot(x, y), z); }
     frames(70);
+    selectRow("Jump Forward", 60); tap(VK_RETURN); frames(3);
+
+    // 0.12.1, Explosive Landing (Gamen0ut's #138): a blast at your feet on a super jump's landing, bigger with the Jump
+    // Height, a ring of them from 8 m; never for a hop, never twice for one landing, and at your feet under a roof.
+    struct Boom { float x, y, z, size, shake; int audible; };
+    auto booms = [](double since) {
+        std::vector<Boom> v;
+        for (auto& k : g_calls) if (k.t >= since && k.name == "ADD_EXPLOSION" && k.cells.size() >= 7)
+            v.push_back({fcell(k.cells[0]), fcell(k.cells[0], 1), fcell(k.cells[1]), fcell(k.cells[3]), fcell(k.cells[6]), int(k.cells[4] & 0xFF)});
+        return v; };
+    CHECK(booms(0).empty(), "Explosive Landing off: no blast on any landing so far");
+    CHECK(selectRow("Explosive Landing", 60), "Explosive Landing row (under Jump Forward)");
+    tap(VK_RETURN); frames(3);
+    g_simGround = 29.f;  // the ground under your feet (you stand at 30)
+    t = g_simTime;
+    jump(40.f, 30.f, 120);
+    frames(10);
+    { const std::vector<Boom> b = booms(t);
+      CHECK(b.size() == 5, "10 m: the blast and a ring of 4 around it (%zu)", b.size());
+      CHECK(!b.empty() && std::fabs(b[0].x - me.x) < 0.01f && std::fabs(b[0].y - me.y) < 0.01f && std::fabs(b[0].z - 29.f) < 0.01f &&
+            std::fabs(b[0].size - 1.5f) < 0.01f && b[0].audible == 1 && std::fabs(b[0].shake - 1.f) < 0.01f,
+            "the main blast: at your feet, size 1.5, heard, a camera shake (%.1f %.1f %.1f, %.2f)", b.empty() ? 0.f : b[0].x, b.empty() ? 0.f : b[0].y,
+            b.empty() ? 0.f : b[0].z, b.empty() ? 0.f : b[0].size);
+      bool ring = b.size() == 5;
+      for (size_t i = 1; i < b.size(); ++i)
+          ring = ring && std::fabs(std::hypot(b[i].x - me.x, b[i].y - me.y) - 2.7f) < 0.05f && std::fabs(b[i].z - 29.f) < 0.01f &&
+                 std::fabs(b[i].size - 0.9f) < 0.01f && b[i].audible == 0 && b[i].shake == 0.f;
+      CHECK(ring, "the ring: 2.7 m out on the ground, 60%% the size, silent, no shake"); }
+    CHECK(simCalledWith("SET_ENTITY_INVINCIBLE", PLAYER, 1, t) && !simCalledWith("SET_ENTITY_INVINCIBLE", PLAYER, 0, t),
+          "you're protected through the blast (the jump's protection still on)");
+    t = g_simTime;
+    g_simInAir = true; frames(6); g_simInAir = false; frames(70);
+    CHECK(booms(t).empty(), "a bounce after it, and the rest of the landing: no second blast");
+    t = g_simTime;
+    jump(31.f, 30.f, 40);
+    frames(70);
+    CHECK(booms(t).empty(), "a hop that comes down less than 1.5 m: no blast");
+    // Under a roof: the game's ground (looked for from 1 km up) is the roof 15 m over you. #138 set the blast off up there.
+    g_simGround = 45.f;
+    t = g_simTime;
+    jump(40.f, 30.f, 120);
+    frames(70);
+    { const std::vector<Boom> b = booms(t); bool feet = b.size() == 5;
+      for (const Boom& x : b) feet = feet && std::fabs(x.z - 29.f) < 0.01f;
+      CHECK(feet, "under a roof: every blast at your feet's height, none on the roof (%zu, main at %.1f)", b.size(), b.empty() ? 0.f : b[0].z); }
+    g_simGround = 29.f;
+    CHECK(selectRow("Jump Height", 60), "Jump Height row");
+    for (int i = 0; i < 20; ++i) tap(VK_RIGHT);  // 10 m -> 30 m
+    frames(3);
+    t = g_simTime;
+    jump(60.f, 30.f, 160);
+    frames(70);
+    { const std::vector<Boom> b = booms(t);
+      CHECK(b.size() == 7 && std::fabs(b[0].size - 3.5f) < 0.01f && std::fabs(b[0].shake - 2.f) < 0.01f &&
+            std::fabs(std::hypot(b[1].x - me.x, b[1].y - me.y) - 5.1f) < 0.05f,
+            "30 m: a size 3.5 blast and a ring of 6 at 5.1 m (%zu)", b.size()); }
+    CHECK(selectRow("Explosive Landing", 60), "Explosive Landing row");
+    tap(VK_RETURN); frames(3);
+    t = g_simTime;
+    jump(60.f, 30.f, 160);
+    frames(70);
+    CHECK(booms(t).empty(), "Explosive Landing off again: a super jump lands quietly");
+    g_simGround = NAN;
     CHECK(selectRow("Super Jump", 60), "Super Jump row again");
     tap(VK_RETURN); frames(3);
     t = g_simTime;
     jump(31.f, 30.f, 40);
     CHECK(mine("SET_ENTITY_VELOCITY", t) == 0 && mine("APPLY_FORCE_TO_ENTITY", t) == 0, "off again: a jump is the game's");
+    printf("== native argument counts vs NativeDB\n");
+    CHECK(g_argMismatch.empty(), "every native call pushed the cell count the NativeDB lists");
+    for (auto& [name, pe] : g_argMismatch) printf("    %s: pushed %d, expected %d\n", name.c_str(), pe.first, pe.second);
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
+// ------------------------------------------------------------------ 0.12.1: Remove All Ammo through the ammo records (KEROSENE_SIM_AMMO=1)
+// Gamen0ut's #120 (#115): the game's weapon pool and ammo records, laid out as research/ammo/NOTES.md found them, in test
+// memory: a stray pistol-class object of an NPC's first (#120's search stopped at it), then the pool: your rifle (the
+// other class), pistol, a grenade, a record that doesn't look like ammo, an NPC's pistol, a gap, your SMG.
+namespace ammo { void setTestMemory(const std::vector<std::pair<const void*, size_t>>& parts); }
+static int ammoRun() {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    printf("== 0.12.1 Remove All Ammo (#120)\n");
+    constexpr size_t kImg = 0x0B06D000, kStr = 0x11D0, kHeap = 0x80000;
+    uint8_t* img = static_cast<uint8_t*>(calloc(1, kImg));
+    uint8_t* heap = static_cast<uint8_t*>(calloc(1, kHeap));
+    const uint64_t base = uint64_t(img), clsA = base + 0x065FB960, clsB = base + 0x06650250, me = 0x2000036B1C8E0Cull, npc = 0x2000036B1D000Cull;
+    auto q = [](uint8_t* at, uint64_t v) { memcpy(at, &v, 8); };
+    auto d = [](uint8_t* at, uint32_t v) { memcpy(at, &v, 4); };
+    q(img + 0x065FB960, base + 0x1000); q(img + 0x06650250, base + 0x2000); q(img + 0x0AB56E38, me);
+    uint8_t* owners = heap + 0x70000;  // owner components: owner - 0x70 holds the entity
+    q(owners + 0x100 - 0x70, me); q(owners + 0x300 - 0x70, npc);
+    uint8_t* recs = heap + 0x60000;
+    int nrec = 0;
+    auto rec = [&](uint32_t size, uint32_t mag, uint32_t total) {  // a record: rec-0xC size, rec-4 magazine, rec total
+        uint8_t* r = recs + 0x40 + 0x40 * nrec++;
+        d(r - 0xC, size); d(r - 4, mag); d(r, total);
+        return r; };
+    auto obj = [&](uint8_t* o, uint64_t cls, uint32_t hash, uint8_t* r, bool mine) {
+        q(o, cls); d(o + 0xE90, hash); q(o + 0x11A8, uint64_t(r) - 0x10); q(o + 0x11C8, uint64_t(owners + (mine ? 0x100 : 0x300)));
+        d(o + 0x1198, 0x00010001); };
+    const uint32_t rifle = 0x298D4E30, pistol = 0x362C337E, gren = 0x93E220BD, smg = 0x2BE6766B, odd = 0x11111111, shotgun = 0x1D073A89;
+    for (uint32_t w : {rifle, pistol, gren, smg, odd, shotgun}) g_weaponOk.insert(w);
+    g_simWeaponGroup[gren] = joaat("GROUP_THROWN");
+    g_simMaxAmmo[rifle] = 300; g_simMaxAmmo[pistol] = 100; g_simMaxAmmo[smg] = 200; g_simMaxAmmo[shotgun] = 60;
+    uint8_t* stray = heap + 0x1000;          // an NPC's pistol on its own, lower than the pool: found first
+    uint8_t* rStray = rec(15, 15, 100);
+    obj(stray, clsA, pistol, rStray, false);
+    uint8_t* pool = heap + 0x20000;          // 16-byte aligned, off the stray's stride
+    uint8_t* rRifle = rec(30, 25, 295), *rPistol = rec(15, 12, 97), *rGren = rec(1, 1, 5), *rOdd = rec(10, 12, 5),
+           *rNpc = rec(15, 15, 100), *rSmg = rec(20, 20, 200), *rShot = rec(8, 8, 60);
+    obj(pool + 0 * kStr, clsB, rifle, rRifle, true);
+    obj(pool + 1 * kStr, clsA, pistol, rPistol, true);
+    obj(pool + 2 * kStr, clsB, gren, rGren, true);
+    obj(pool + 3 * kStr, clsA, odd, rOdd, true);
+    obj(pool + 4 * kStr, clsA, pistol, rNpc, false);
+    obj(pool + 8 * kStr, clsB, smg, rSmg, true);  // 5 to 7 unused: the walk goes on over gaps
+    ammo::setTestMemory({{img, kImg}, {heap, kHeap}});
+    auto get = [](uint8_t* r) { uint32_t s, m, t; memcpy(&s, r - 0xC, 4); memcpy(&m, r - 4, 4); memcpy(&t, r, 4); char b[48]; snprintf(b, sizeof b, "%u %u/%u", s, m, t); return std::string(b); };
+    auto poolAt = [](const void* p) { char b[64]; snprintf(b, sizeof b, "weapon pool at %p", p); return std::string(b); };
+    auto logs = [](const char* text) { int n = 0; for (auto& l : g_logs) n += l.find(text) != std::string::npos; return n; };
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    tap(VK_F7); frames(10);
+    CHECK(open("Weapons") && open("Ammo"), "Weapons > Ammo");
+    auto press = [](const char* label) { const bool ok = selectRow(label, 40); tap(VK_RETURN); frames(3); return ok; };
+    // Refill before any Remove: the natives only, no search, no record touched.
+    size_t n0 = g_notes.size();
+    CHECK(press("Refill All Ammo"), "Refill All Ammo row");
+    frames(30);
+    CHECK(get(rRifle) == "30 25/295" && logs("ammo: weapon pool") == 0 && !notedSince("looking for your weapons", n0),
+          "Refill before any Remove: no search, no record written (rifle %s)", get(rRifle).c_str());
+    // Infinite Ammo and No Reload on: Remove turns them off.
+    CHECK(press("Infinite Ammo") && press("No Reload"), "Infinite Ammo and No Reload on");
+    n0 = g_notes.size();
+    CHECK(press("Remove All Ammo"), "Remove All Ammo row");
+    const double tOff = g_simTime;
+    frames(120);
+    CHECK(get(rRifle) == "30 0/0" && get(rPistol) == "15 0/0" && get(rSmg) == "20 0/0", "your rifle, pistol and SMG: 0 / 0 (%s, %s, %s)",
+          get(rRifle).c_str(), get(rPistol).c_str(), get(rSmg).c_str());
+    { uint32_t c; memcpy(&c, pool + 0x1198, 4); CHECK((c >> 16) == 0 && (c & 0xFFFF) == 1, "the object's copy of the total follows (%08X)", c); }
+    CHECK(get(rGren) == "1 1/5" && get(rNpc) == "15 15/100" && get(rStray) == "15 15/100" && get(rOdd) == "10 12/5",
+          "the grenade, an NPC's pistols and a record that isn't ammo: untouched");
+    CHECK(notedSince("Ammo removed from 3 weapons", n0) && notedSince("looking for your weapons", n0), "says it's looking (the first time), then: 3 weapons");
+    CHECK(logs(poolAt(pool).c_str()) == 1 && logs("4 of them yours") == 1,
+          "the stray NPC pistol found first doesn't end the search: the pool with yours is found (the rifle class)");
+    CHECK(logs("doesn't look like ammo") == 1, "the odd record is logged once");
+    CHECK(!simCalledWith("SET_PED_INFINITE_AMMO_CLIP", PLAYER, 1, tOff) && countCalls("GET_CURRENT_PED_WEAPON", tOff) == 0,
+          "Infinite Ammo and No Reload are off (no bottomless magazine, nothing refilling the weapon in your hands)");
+    // Again: no new search, the pool walked again; nothing left to remove.
+    n0 = g_notes.size();
+    press("Remove All Ammo"); frames(60);
+    CHECK(notedSince("No ammo to remove", n0) && !notedSince("looking for your weapons", n0) && logs("ammo: weapon pool at") == 1 && logs("doesn't look like ammo") == 1,
+          "a second Remove: no search, nothing left, the odd record not logged again");
+    // Refill: what Remove emptied, through the records (the natives can't).
+    n0 = g_notes.size();
+    press("Refill All Ammo"); frames(10);
+    CHECK(get(rRifle) == "30 30/300" && get(rPistol) == "15 15/100" && get(rSmg) == "20 20/200" && notedSince("Ammo refilled", n0),
+          "Refill All Ammo: each to its max and a full magazine (%s, %s, %s)", get(rRifle).c_str(), get(rPistol).c_str(), get(rSmg).c_str());
+    CHECK(get(rGren) == "1 1/5" && get(rNpc) == "15 15/100", "and nothing it didn't empty");
+    // A weapon picked up since is in the pool's next walk; Infinite Ammo fills an emptied weapon in your hands.
+    obj(pool + 6 * kStr, clsA, shotgun, rShot, true);
+    press("Remove All Ammo"); frames(60);
+    CHECK(get(rShot) == "8 0/0" && get(rRifle) == "30 0/0", "a shotgun picked up since: emptied with the rest");
+    g_simCurrentWeapon = pistol;
+    press("Infinite Ammo"); frames(30);
+    CHECK(get(rPistol) == "15 15/100" && get(rRifle) == "30 0/0", "Infinite Ammo: the emptied pistol in your hands fills again, the rest stays empty");
+    press("Infinite Ammo"); frames(3);
+    g_simCurrentWeapon = 0;
+    // The pool moves (a load): searched for again, once.
+    std::vector<uint8_t> old(pool, pool + 9 * kStr);
+    memset(pool, 0, 9 * kStr);
+    uint8_t* pool2 = heap + 0x40000;
+    memcpy(pool2, old.data(), old.size());
+    press("Refill All Ammo"); frames(10);
+    CHECK(get(rRifle) == "30 0/0", "the pool gone: Refill doesn't search, and can't reach the old slots");
+    n0 = g_notes.size();
+    press("Remove All Ammo"); frames(120);
+    CHECK(logs(poolAt(pool2).c_str()) == 1 && get(rPistol) == "15 0/0" && notedSince("Ammo removed from 1 weapon", n0),
+          "Remove after a load: the pool is found again where it is now");
+    press("Refill All Ammo"); frames(10);
+    CHECK(get(rRifle) == "30 30/300" && get(rShot) == "8 8/60", "and Refill fills them again");
+    // Writes: never outside a record that checks out (the NPC's, the grenade's) through the whole run.
+    CHECK(get(rNpc) == "15 15/100" && get(rStray) == "15 15/100" && get(rGren) == "1 1/5", "an NPC's weapons and the grenade: never written");
     printf("== native argument counts vs NativeDB\n");
     CHECK(g_argMismatch.empty(), "every native call pushed the cell count the NativeDB lists");
     for (auto& [name, pe] : g_argMismatch) printf("    %s: pushed %d, expected %d\n", name.c_str(), pe.first, pe.second);
@@ -1527,6 +1980,14 @@ static int shopRun() {
     CHECK(countCalls("SET_VEHICLE_FIXED", t) == 0, "an undamaged car isn't repaired over and over (turrets stay turned)");
     g_simCarHealth = 600.f; t = g_simTime; frames(60);
     CHECK(countCalls("SET_VEHICLE_FIXED", t) > 0, "a damaged one is");
+    // 0.12.1 (#186): a car standing against a step loses a sliver of body health where it touches.
+    g_simCarHealth = 990.f; t = g_simTime; frames(120);
+    CHECK(countCalls("SET_VEHICLE_FIXED", t) == 0, "a scrape on a car standing still waits (no repair twice a second, #186)");
+    { const bool seat = g_simSeat; const float sp = g_simCarSpeed; g_simSeat = true; g_simCarSpeed = 12.f; t = g_simTime; frames(60);
+      CHECK(countCalls("SET_VEHICLE_FIXED", t) > 0, "the same scrape is fixed once the car moves");
+      g_simSeat = seat; g_simCarSpeed = sp; }
+    g_simCarHealth = 960.f; t = g_simTime; frames(60);
+    CHECK(countCalls("SET_VEHICLE_FIXED", t) > 0, "real damage on a car standing still is fixed at once");
     g_simCarHealth = 1000.f;
     back(); back();
 
@@ -1539,6 +2000,606 @@ static int shopRun() {
     back(); back();
     CHECK(open("Police & Service") && selectRow("Police Rhode", 120) && selectRow("Lifeguard Verus", 120),
           "the kit versions the catalog sells are listed (Police Rhode, Lifeguard Verus)");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
+// ------------------------------------------------------------------ 0.13.0: the weapon catalog (KEROSENE_SIM_WEAPONS=1)
+// Issue #17: every weapon of the game's item catalog (src/weapons_catalog.inc), by category and by maker, the unique
+// variants, the hidden ones; the game accepts all but one hidden item here. Giving needs the game (not simulated).
+namespace simcat {
+#include "../../src/weapons_catalog.inc"
+}
+namespace ui { std::vector<std::string> testRowLabels(); std::string testCurrentTitle(); std::string testSelectedLabel(); bool textInputLiveActive(); int testPageByTitle(const char* title); std::string testRowValue(int menu, const char* key); }
+static int weaponsRun() {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    printf("== 0.13.0 the weapon catalog (#17)\n");
+    const uint32_t refused = 0x117C38E9u;  // Unarmed Variant 1: the game says no
+    size_t total = 0;
+    for (const auto& c : simcat::kCatalog) { ++total; if (c.hash != refused) g_weaponOk.insert(c.hash); }
+    CHECK(total == 130 && std::size(simcat::kVariants) == 130 && std::size(simcat::kCatNames) == 17,
+          "the catalog: 130 weapons, 130 unique variants, 17 categories (%zu, %zu, %zu)", total, std::size(simcat::kVariants), std::size(simcat::kCatNames));
+    bool cleaned = true;
+    for (const auto& c : simcat::kCatalog)
+        for (const char* junk : {"9mm", "12-Gauge", "Klose", "Girardi", "Full Auto", "3-Round Burst", "Klose K17 Pistol"})
+            cleaned &= std::string(c.name) != junk;
+    CHECK(cleaned, "no calibers, makers, firing modes or long names left among the weapons");
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    tap(VK_F7); frames(10);
+    auto labels = [] { return ui::testRowLabels(); };
+    auto count = [](const std::vector<std::string>& v, const std::string& s) { int n = 0; for (auto& x : v) n += x == s; return n; };
+    auto key = [](int vk, bool down) { g_pending.push_back({vk, down}); frame(); };
+    auto chord = [&](int mod, int vk) { key(mod, true); tap(vk); key(mod, false); };
+    auto back = [] { tap(VK_BACK); frames(3); };
+    CHECK(open("Weapons") && open("Give Weapons"), "Weapons > Give Weapons");
+    const int give = ui::testPageByTitle("Give Weapons");
+    std::vector<std::string> rows = labels();
+    int cats = 0;
+    for (const char* c : simcat::kCatNames) cats += count(rows, c);
+    CHECK(cats == 17 && count(rows, "Unique Variants") && count(rows, "By Manufacturer") && count(rows, "Weapons Found"),
+          "17 categories, Unique Variants, By Manufacturer, Weapons Found (%d categories, %zu rows)", cats, rows.size());
+    CHECK(ui::testRowValue(give, "Weapons Found") == "129 / 130", "Weapons Found: the game's yes of all the catalog has (%s)",
+          ui::testRowValue(give, "Weapons Found").c_str());
+    CHECK(ui::testRowValue(give, "Pistols") == "8" && ui::testRowValue(give, "Hidden & Unused") == "12" &&
+          ui::testRowValue(give, "Unique Variants") == "130", "counts: Pistols 8, Hidden & Unused 12 (one refused), Unique Variants 130");
+    bool logged = false; for (auto& l : g_logs) logged |= l.find("129 of 130 catalog weapons") != std::string::npos && l.find("117C38E9") != std::string::npos;
+    CHECK(logged, "the log names the weapon the game refused");
+    CHECK(open("Pistols"), "Give Weapons > Pistols");
+    rows = labels();
+    const int cat = ui::testPageByTitle("Pistols");
+    CHECK(rows.size() == 8 && rows.front() == "Duke 1922" && count(rows, "Klose K17") && count(rows, "Klose K17 MCD"),
+          "Pistols: 8, by name (%s first)", rows.empty() ? "-" : rows.front().c_str());
+    CHECK(ui::testRowValue(cat, "Klose K17") == "Service Pistol" && ui::testRowValue(cat, "Girardi ES18") == "Burst Pistol",
+          "each row shows the game's class (%s)", ui::testRowValue(cat, "Klose K17").c_str());
+    back();
+    CHECK(open("Sports & Toys"), "Give Weapons > Sports & Toys");
+    rows = labels();
+    CHECK(count(rows, "Golf Club (Driver)") && count(rows, "Golf Club (Mini Putter)") && count(rows, "Wheee Disc") && rows.size() == 12,
+          "Sports & Toys: the five golf clubs by their own names, the balls, the disc (%zu)", rows.size());
+    back();
+    CHECK(open("Bats, Clubs & Tools"), "Give Weapons > Bats, Clubs & Tools");
+    rows = labels();
+    CHECK(count(rows, "Shovel") && count(rows, "Shovel #2") && count(rows, "Shovel #3") && count(rows, "Claw Hammer #3"),
+          "the Shovels 0.12 never listed are there, numbered after the one it did");
+    back();
+    CHECK(open("Story & NPC Versions"), "Give Weapons > Story & NPC Versions");
+    rows = labels();
+    CHECK(rows.size() == 4 && count(rows, "Hauners H-AT (Story Version)") && count(rows, "Pistol (Story Version)"), "the story versions (%zu)", rows.size());
+    back();
+    CHECK(open("Hidden & Unused"), "Give Weapons > Hidden & Unused");
+    rows = labels();
+    CHECK(rows.size() == 12 && !count(rows, "Unarmed Variant 1") && count(rows, "Unarmed Variant 2") && count(rows, "Unnamed Throwable"),
+          "Hidden & Unused: what the game accepts of it (%zu)", rows.size());
+    back();
+    CHECK(open("Unique Variants"), "Give Weapons > Unique Variants");
+    const int var = ui::testPageByTitle("Unique Variants");
+    rows = labels();
+    CHECK(rows.size() >= 50 && rows.front() == "Duke 1922" && count(rows, "Klose K17") && count(rows, "Bushcraft Knife"),
+          "Unique Variants: by the weapon they're built on (%zu weapons)", rows.size());
+    CHECK(ui::testRowValue(var, "Duke 1922") == "9" && ui::testRowValue(var, "Klose K17") == "6", "Duke 1922 9, Klose K17 6 (%s)",
+          ui::testRowValue(var, "Duke 1922").c_str());
+    CHECK(open("Duke 1922"), "Unique Variants > Duke 1922");
+    rows = labels();
+    const int duke = ui::testPageByTitle("Duke 1922");
+    CHECK(rows.size() == 9 && count(rows, "The Silver 1922") && count(rows, "Raul's 1922") && count(rows, "Brainwasher 1922"),
+          "its 9: the shop exclusive and the named ones (%zu)", rows.size());
+    CHECK(ui::testRowValue(duke, "The Silver 1922") == "Shop Exclusive" && ui::testRowValue(duke, "Raul's 1922") == "Named",
+          "each says what it is (%s, %s)", ui::testRowValue(duke, "The Silver 1922").c_str(), ui::testRowValue(duke, "Raul's 1922").c_str());
+    back(); back();
+    CHECK(open("By Manufacturer"), "Give Weapons > By Manufacturer");
+    rows = labels();
+    const int makers = ui::testPageByTitle("By Manufacturer");
+    CHECK(rows.size() == 22 && rows.front() == "Armurerie de Belgique" && ui::testRowValue(makers, "Girardi") == "5",
+          "22 makers, by name; Girardi 5 (%zu, %s)", rows.size(), ui::testRowValue(makers, "Girardi").c_str());
+    CHECK(open("Klose"), "By Manufacturer > Klose");
+    rows = labels();
+    CHECK(rows.size() == 10 && count(rows, "Klose K17") && count(rows, "Klose K17 MCD") && count(rows, "Caminos Signature K17") && count(rows, "Stoner K17 MCD"),
+          "Klose: its two guns and their 8 unique variants (%zu)", rows.size());
+    back(); back(); back(); back();
+    printf("== 0.13.0 Search All finds weapons and variants\n");
+    while (ui::testCurrentTitle() != "Main Menu" && ui::testCurrentTitle() != "") back();
+    tap(VK_OEM_2); frames(3);
+    type("nightmare");
+    frames(3);
+    CHECK(count(labels(), "Nightmare KZ-59") == 1, "\"nightmare\": the Nightmare KZ-59 unique variant");
+    chord(VK_CONTROL, 'A'); type("wheee");
+    frames(3);
+    { auto l = labels(); std::string all; for (auto& s : l) all += s + ", ";
+      CHECK(count(l, "Wheee Disc") == 1, "\"wheee\": the Wheee Disc (%s)", all.c_str()); }
+    tap(VK_ESCAPE); frames(2);
+    printf("== 0.13.0 Give Weapons > Search Weapons: Search All on weapons only\n");
+    while (ui::testCurrentTitle() != "Main Menu" && ui::testCurrentTitle() != "") back();
+    CHECK(open("Weapons") && open("Give Weapons") && selectRow("Search Weapons", 10), "Give Weapons > Search Weapons");
+    tap(VK_RETURN); frames(3);
+    CHECK(ui::testCurrentTitle() == "Search All", "it opens Search All (%s)", ui::testCurrentTitle().c_str());
+    type("1922"); frames(3);
+    { auto l = labels(); int dukes = count(l, "Duke 1922") + count(l, "Raul's 1922") + count(l, "Deadringer 1922");
+      bool rowsOnly = !count(l, "Menu Options");
+      std::string all; for (auto& s : l) all += s + ", ";
+      CHECK(dukes == 3 && rowsOnly, "typing \"1922\": the Duke 1922 and its variants, weapons only (%s)", all.c_str()); }
+    { const int sa = ui::testPageByTitle("Search All");
+      CHECK(ui::testRowValue(sa, "Look In") == "Weapons", "Look In: Weapons (%s)", ui::testRowValue(sa, "Look In").c_str()); }
+    tap(VK_ESCAPE); frames(2);
+
+    printf("== 0.13.0 a unique variant: the gun, then its part found anywhere in the inventory and put on\n");
+    // root > character > wallet, and a weapon store holding The Silver 1922's part (not on yet); the Duke 1922 carried.
+    g_inv.clear();
+    invAdd(1, 0, 0xAAAA0001u, false);
+    invAdd(2, 1, 0x4F31C2D3u, false);
+    invAdd(3, 2, 0x350BCC77u, false);  // the wardrobe: where the root is found from
+    invAdd(4, 2, 0x7A2BBA25u, false);  // the weapon locker
+    invAdd(8, 4, 0x63701876u, false); g_inv[8].slot = 0x7A78C04Du;  // the Duke 1922
+    invAdd(9, 8, 0x3CA840BDu, false); g_inv[9].slot = 0x5EA59A44u;  // its base part
+    invAdd(5, 8, 0x0094BE96u, false); g_inv[5].slot = 0x5EA59A44u;  // The Silver 1922's part, in the base slot, not on yet
+    g_simCarried.insert(0x63701876u);  // Duke 1922
+    while (ui::testCurrentTitle() != "Main Menu" && ui::testCurrentTitle() != "") back();
+    CHECK(open("Weapons") && open("Give Weapons") && open("Unique Variants") && open("Duke 1922"), "Weapons > Give Weapons > Unique Variants > Duke 1922");
+    size_t n0 = g_notes.size();
+    CHECK(selectRow("The Silver 1922"), "The Silver 1922");
+    tap(VK_RETURN); frames(120);
+    bool where = false; for (auto& l : g_logs) where |= l.find("variant The Silver 1922") != std::string::npos && l.find("under 63701876") != std::string::npos && l.find("held 3CA840BD") != std::string::npos && l.find(", on") != std::string::npos;
+    CHECK(g_inv[5].worn && where && notedSince("The Silver 1922", n0), "the part found on your Duke 1922 and put on; the log says where and what the base slot held");
+    bool faulty = false; for (auto& c : g_calls) faulty |= c.name == "_ADD_INVENTORY_ITEM_TO_PED" || c.name.find("CB938A84ADA7AA53") != std::string::npos;
+    CHECK(!faulty, "never _ADD_INVENTORY_ITEM_TO_PED (it faulted in game)");
+    // A part the game doesn't add (the give needs the game): the gun stays, and it says so.
+    g_simCarried.insert(0x5DD5E66Du);  // Kozlov KZ-59
+    back();
+    CHECK(open("Kozlov KZ-59"), "Unique Variants > Kozlov KZ-59");
+    n0 = g_notes.size();
+    CHECK(selectRow("Nightmare KZ-59"), "Nightmare KZ-59");
+    tap(VK_RETURN); frames(200);
+    CHECK(notedSince("wouldn't fit the Nightmare KZ-59 part", n0), "no part: the gun is given and the notification says so");
+    printf("== 0.13.0 the Metal Detector: grayed out, EXP\n");
+    g_inv.clear();
+    invAdd(1, 0, 0xAAAA0001u, false);
+    invAdd(2, 1, 0x4F31C2D3u, false);
+    invAdd(3, 2, 0x7C407083u, false);
+    invAdd(6, 2, 0xD17E2826u, false);  // the Metal Detector, owned
+    g_simCarried.insert(0xD17E2826u);
+    g_simCurrentWeapon = 0x5595784Fu;  // Unarmed
+    while (ui::testCurrentTitle() != "Give Weapons" && ui::testCurrentTitle() != "") back();
+    CHECK(open("Gadgets") && selectRow("Metal Detector"), "Give Weapons > Gadgets > Metal Detector");
+    n0 = g_notes.size();
+    const size_t calls0 = g_calls.size();
+    tap(VK_RETURN); frames(60);
+    bool gave = false; for (size_t i = calls0; i < g_calls.size(); ++i) gave |= g_calls[i].name.find("SET_CURRENT_PED_WEAPON") != std::string::npos;
+    CHECK(!gave && !notedSince("Metal Detector", n0) && ui::testRowValue(ui::testPageByTitle("Gadgets"), "Binoculars") == "",
+          "the Metal Detector is grayed out (the game won't put it in your hands from a menu): nothing happens");
+    g_inv.clear(); g_simCarried.clear(); g_simCurrentWeapon = 0;
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
+// ------------------------------------------------------------------ 0.13.0: the Item Spawner (KEROSENE_SIM_ITEMS=1)
+namespace simitems {
+#include "../../src/items_catalog.inc"
+}
+// 0.13.0 (#195): Weapons > Customize Weapons. Jason's Duke 1922 in his locker: its base part, an 8-round magazine and a
+// standard frame fitted. The game's transaction is the simulator's (wmods::simFit): it books the part under its parent.
+namespace wmods { extern std::function<bool(uint32_t, const uint64_t*, uint32_t)> simFit; bool* noSpread(); }
+namespace favorites { int count(); int thingTotal(); bool pageIsFavorite(); }
+static int wmodsRun() {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    constexpr uint32_t kDuke = 0x63701876u, kHind = 0x01B42DD9u;
+    for (const auto& c : simcat::kCatalog) g_weaponOk.insert(c.hash);
+    g_simCarried = {kDuke};
+    g_simCurrentWeapon = kDuke;
+    g_simWeaponGroup[kDuke] = joaat("GROUP_PISTOL");
+    g_inv.clear();
+    invAdd(1, 0, 0x48C58E62u, false);
+    invAdd(2, 1, 0x4F31C2D3u, false);
+    invAdd(3, 2, 0x350BCC77u, false); g_inv[3].slot = 0x3DABBFA7u;
+    invAdd(10, 2, 0x7A2BBA25u, false);
+    invAdd(11, 10, kDuke, false); g_inv[11].slot = 0x7A78C04Du;
+    invAdd(12, 11, 0x3CA840BDu, true); g_inv[12].slot = 0x5EA59A44u;       // base part
+    invAdd(13, 12, 0x08AC41C7u, true); g_inv[13].slot = 0xC5B5BC6Fu;       // 8-Round
+    invAdd(14, 12, 0x49EEA88Bu, true); g_inv[14].slot = 0xA0372EECu;       // Standard frame
+    g_simInvId = -1879048191;
+    uint64_t next = 100;
+    std::vector<uint64_t> booked;
+    wmods::simFit = [&](uint32_t part, const uint64_t* parent, uint32_t slot) {
+        if (!g_inv.count(parent[0])) return false;
+        invAdd(next, parent[0], part, false); g_inv[next].slot = slot; booked.push_back(next); ++next;
+        return true;
+    };
+    auto fitted = [](uint32_t item) { for (auto& [id, r] : g_inv) if (r.item == item && r.worn) return true; return false; };
+    auto copies = [](uint32_t item) { int n = 0; for (auto& [id, r] : g_inv) n += r.item == item; return n; };
+    { FILE* f = fopen((g_root + "mods/Kerosene/loadouts.txt").c_str(), "w"); fputs("# old\nOld One|63701876\n", f); fclose(f); }  // 0.12's
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    tap(VK_F7); frames(10);
+    auto labels = [] { return ui::testRowLabels(); };
+    auto has = [](const std::vector<std::string>& v, const std::string& s) { for (auto& x : v) if (x == s) return true; return false; };
+    auto back = [] { tap(VK_BACK); frames(3); };
+    auto key = [](int vk, bool down) { g_pending.push_back({vk, down}); frame(); };
+    auto chord = [&](int mod, int vk) { key(mod, true); tap(vk); key(mod, false); };
+    auto settingsHas = [](const std::string& s) {
+        FILE* f = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "r"); char line[2048]; bool found = false;
+        while (f && fgets(line, sizeof line, f)) if (std::string(line).find(s) != std::string::npos) found = true;
+        if (f) fclose(f); return found; };
+    printf("== 0.13.0 Weapons > Customize Weapons (#195)\n");
+    CHECK(open("Weapons") && open("Customize Weapons"), "Weapons > Customize Weapons");
+    const int top = ui::testPageByTitle("Customize Weapons");
+    { auto l = labels(); CHECK(has(l, "Weapon in Hand") && has(l, "Every Weapon") && has(l, "Saved Weapons") && has(l, "No Spread") && has(l, "No Recoil"),
+                               "Weapon in Hand, Every Weapon, Saved Weapons, No Spread, No Recoil"); }
+    CHECK(ui::testRowValue(top, "Weapon in Hand") == "Duke 1922" && ui::testRowValue(top, "Every Weapon") == "85",
+          "the Duke 1922 in hand; 85 weapons with parts or finishes (%s, %s)", ui::testRowValue(top, "Weapon in Hand").c_str(),
+          ui::testRowValue(top, "Every Weapon").c_str());
+    // Search Weapons: Search All on the weapons that take parts, each opening its page here
+    CHECK(selectRow("Search Weapons", 20), "Customize Weapons > Search Weapons");
+    tap(VK_RETURN); frames(3);
+    type("duke 1922"); frames(3);
+    { auto l = labels(); std::string all; for (auto& s : l) all += s + ", ";
+      CHECK(has(l, "Duke 1922") && !has(l, "Raul's 1922") && ui::testCurrentTitle() == "Search All",
+            "typing \"duke 1922\": the Duke 1922, no unique variants (%s)", all.c_str()); }
+    tap(VK_ESCAPE); frames(2);
+    CHECK(selectRow("Duke 1922", 20), "its row");
+    tap(VK_RETURN); frames(3);
+    CHECK(ui::testCurrentTitle() == "Duke 1922" && has(labels(), "Stock Setup"), "Enter: its Customize Weapons page (%s)", ui::testCurrentTitle().c_str());
+    while (ui::testCurrentTitle() != "Customize Weapons" && ui::testCurrentTitle() != "") { tap(VK_BACK); frames(3); }
+    CHECK(open("Weapon in Hand") && ui::testCurrentTitle() == "Duke 1922", "its page: Duke 1922");
+    const int gun = ui::testPageByTitle("Duke 1922");
+    { auto l = labels(); CHECK(has(l, "Magazine") && has(l, "Muzzle") && has(l, "Optic") && has(l, "Light / Laser") && has(l, "Frame") &&
+                               has(l, "Finishes") && has(l, "Unique Variants") && has(l, "Stock Setup") && has(l, "Best Accuracy") &&
+                               has(l, "Save This Weapon..."), "its part slots, Finishes, Unique Variants and setups"); }
+    CHECK(ui::testRowValue(gun, "Part Stats") == "Stock" && ui::testRowValue(gun, "Magazine") == "8-Round" &&
+          ui::testRowValue(gun, "Muzzle") == "None", "what's on it: Stock stats, 8-Round, no muzzle (%s, %s, %s)",
+          ui::testRowValue(gun, "Part Stats").c_str(), ui::testRowValue(gun, "Magazine").c_str(), ui::testRowValue(gun, "Muzzle").c_str());
+    size_t n0 = g_notes.size();
+    CHECK(selectRow("Magazine", 40), "Magazine");
+    tap(VK_RIGHT); frames(2);
+    CHECK(ui::testRowValue(gun, "Magazine") == "10-Round" && copies(0x6F27DDD5u) == 0, "Right: 10-Round shown, nothing fitted yet");
+    tap(VK_RETURN); frames(120);
+    CHECK(fitted(0x6F27DDD5u) && !fitted(0x08AC41C7u) && notedSince("10-Round", n0), "Enter: 10-Round booked under the base part and fitted, the 8-Round off");
+    CHECK(g_inv[booked.back()].parent == 12 && g_inv[booked.back()].slot == 0xC5B5BC6Fu, "booked under the base part, in the magazine slot");
+    CHECK(ui::testRowValue(gun, "Part Stats") == "Handling -3", "Part Stats: Handling -3 (%s)", ui::testRowValue(gun, "Part Stats").c_str());
+    // a part that needs another: the Duke's lights need the Tactical frame
+    n0 = g_notes.size();
+    CHECK(selectRow("Light / Laser", 40), "Light / Laser");
+    tap(VK_RIGHT); frames(2);
+    const std::string light = ui::testRowValue(gun, "Light / Laser");
+    tap(VK_RETURN); frames(200);
+    CHECK(fitted(0x9BA8CBFEu) && !fitted(0x49EEA88Bu) && (fitted(0x38F5754Cu) || fitted(0x134E29FEu)) && notedSince("which it needs", n0),
+          "a light: the Tactical frame it needs fitted first, then the light (%s)", light.c_str());
+    // finishes
+    CHECK(open("Finishes"), "Finishes");
+    { auto l = labels(); CHECK(has(l, "Primary Frame") && has(l, "Camo & Pattern") && has(l, "Wood Furniture"), "by region: Primary Frame, Camo & Pattern, Wood Furniture..."); }
+    CHECK(open("Primary Frame"), "Primary Frame");
+    { auto l = labels(); CHECK(has(l, "Color") && has(l, "Coating"), "Color and Coating"); }
+    const int region = ui::testPageByTitle("Primary Frame");
+    CHECK(ui::testRowValue(region, "Color") == "Game's Own", "Color: Game's Own (%s)", ui::testRowValue(region, "Color").c_str());
+    selectRow("Color", 5); tap(VK_RIGHT); frames(2);
+    const std::string color = ui::testRowValue(region, "Color");
+    n0 = g_notes.size();
+    tap(VK_RETURN); frames(120);
+    bool colorOn = false; for (uint64_t id : booked) colorOn |= g_inv[id].slot == 0x45302DECu && g_inv[id].worn && g_inv[id].parent == 12;
+    CHECK(colorOn && notedSince(color, n0), "Enter: %s on the frame", color.c_str());
+    back(); back();
+    // save, stock, put back
+    CHECK(selectRow("Save This Weapon...", 80), "Save This Weapon...");
+    tap(VK_RETURN); frames(2); chord(VK_CONTROL, 'A'); type("mine"); tap(VK_RETURN); frames(5);
+    { FILE* f = fopen((g_root + "mods/Kerosene/weapons_saved.ini").c_str(), "r"); char line[4096]; std::string s1;
+      while (f && fgets(line, sizeof line, f)) if (strncmp(line, "slot.1=", 7) == 0) s1 = line; if (f) fclose(f);
+      CHECK(s1.rfind("slot.1=mine|63701876:3CA840BD:", 0) == 0 && s1.find("C5B5BC6F=6F27DDD5") != std::string::npos,
+            "kept 1:1 in weapons_saved.ini slot 1 (base part, every slot)"); }
+    CHECK(selectRow("Stock Setup", 80), "Stock Setup");
+    tap(VK_RETURN); frames(600);
+    CHECK(fitted(0x08AC41C7u) && !fitted(0x6F27DDD5u) && fitted(0x49EEA88Bu) && !fitted(0x38F5754Cu) && !fitted(0x134E29FEu),
+          "Stock Setup: the 8-Round and the Standard frame back, the light off");
+    CHECK(ui::testRowValue(gun, "Part Stats") == "Stock", "Part Stats: Stock again (%s)", ui::testRowValue(gun, "Part Stats").c_str());
+    CHECK(selectRow("1. mine", 80), "the saved weapon is on the gun's page");
+    tap(VK_OEM_PLUS); frames(2);
+    CHECK(favorites::thingTotal() == 1, "= on it: Favorites > Saved Weapons");
+    tap(VK_RETURN); frames(600);
+    CHECK(fitted(0x6F27DDD5u) && fitted(0x9BA8CBFEu), "Enter: the saved setup back on (10-Round, Tactical frame)");
+    CHECK(copies(0x6F27DDD5u) == 1 && copies(0x9BA8CBFEu) == 1, "parts it already had fitted again, not booked twice");
+    // the game's own builds and the weapon's facts
+    CHECK(ui::testRowValue(gun, "Game Builds") == "36", "Game Builds: the Duke 1922's 36 (%s)", ui::testRowValue(gun, "Game Builds").c_str());
+    CHECK(open("Game Builds"), "Game Builds page");
+    { auto l = labels(); CHECK(l.size() == 36 && l[0].rfind("1. ", 0) == 0, "36 builds, numbered, named by their parts (%s)", l.empty() ? "" : l[0].c_str()); }
+    n0 = g_notes.size();
+    tap(VK_RETURN); frames(600);
+    CHECK(notedSince("Game Build 1:", n0), "Enter: Game Build 1 fitted whole");
+    back();
+    CHECK(open("About This Weapon"), "About This Weapon");
+    { const int about = ui::testPageByTitle("Duke 1922 - About");
+      auto l = labels();
+      CHECK(has(l, "Class") && has(l, "Caliber") && has(l, "Magazine") && has(l, "Shop: Handling"), "class, caliber, magazine, the shop's bars");
+      CHECK(ui::testRowValue(about, "Caliber") == ".45 Cal" && ui::testRowValue(about, "Magazine") == "8",
+            "the Duke 1922: .45 Cal, 8 rounds (%s, %s)", ui::testRowValue(about, "Caliber").c_str(), ui::testRowValue(about, "Magazine").c_str()); }
+    back();
+    CHECK(selectRow("1. mine", 80), "back to the saved one");
+    tap(VK_RETURN); frames(600);
+    CHECK(fitted(0x6F27DDD5u) && fitted(0x9BA8CBFEu), "the saved weapon over the build: 10-Round and Tactical frame again");
+    back();
+    // a weapon not owned
+    CHECK(open("Every Weapon") && open("Kozlov Hind"), "Every Weapon > Kozlov Hind");
+    { auto l = labels(); CHECK(has(l, "Not Yours Yet") && has(l, "Give It to Me"), "not owned: Not Yours Yet, Give It to Me"); }
+    (void)kHind;
+    back(); back();
+    CHECK(*wmods::noSpread() == false, "No Spread off by default");
+    // Saved Loadouts, 1:1 (0.13.0): the Duke with its 10-Round and Tactical frame kept, and put back
+    printf("== 0.13.0 Saved Loadouts, 1:1\n");
+    while (ui::testCurrentTitle() != "Weapons" && ui::testCurrentTitle() != "") back();
+    CHECK(open("Loadouts"), "Weapons > Loadouts");
+    { auto l = labels(); CHECK(has(l, "1. Old One"), "0.12's loadouts.txt came in as slot 1"); }
+    CHECK(selectRow("Save Current Loadout...", 60), "Save Current Loadout...");
+    tap(VK_RETURN); frames(2); chord(VK_CONTROL, 'A'); type("dukes"); tap(VK_RETURN); frames(5);
+    { FILE* f = fopen((g_root + "mods/Kerosene/loadouts_saved.ini").c_str(), "r"); char line[4096]; std::string s2;
+      while (f && fgets(line, sizeof line, f)) if (strncmp(line, "slot.2=", 7) == 0) s2 = line; if (f) fclose(f);
+      CHECK(s2.find("dukes|63701876|63701876|63701876:3CA840BD:") != std::string::npos && s2.find("C5B5BC6F=6F27DDD5") != std::string::npos &&
+            s2.find("A0372EEC=9BA8CBFE") != std::string::npos, "slot 2: the Duke in hand, its 10-Round and Tactical frame (%s)", s2.substr(0, 60).c_str()); }
+    back();
+    CHECK(open("Customize Weapons") && open("Weapon in Hand") && selectRow("Stock Setup", 80), "Customize Weapons > Stock Setup");
+    tap(VK_RETURN); frames(600);
+    CHECK(fitted(0x08AC41C7u) && !fitted(0x6F27DDD5u), "stock again: the 8-Round");
+    back(); back();
+    CHECK(open("Loadouts") && selectRow("2. dukes", 60), "Loadouts > 2. dukes");
+    const size_t nl = g_notes.size();
+    tap(VK_RETURN); frames(600);
+    CHECK(fitted(0x6F27DDD5u) && fitted(0x9BA8CBFEu) && notedSince("Parts and finishes", nl), "Enter equips it 1:1: the 10-Round and Tactical frame back");
+    tap(VK_RIGHT); frames(3);
+    { auto l = labels(); CHECK(ui::testCurrentTitle() == "dukes" && has(l, "Equip") && has(l, "Duke 1922"), "Right: its page, with the Duke and what's on it"); }
+    back(); back();
+    tap(VK_F7); frames(5);
+    wmods::simFit = nullptr; g_inv.clear(); g_simInvId = 0; g_simCarried.clear(); g_simCurrentWeapon = 0; g_simWeaponGroup.erase(kDuke);
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
+// 0.13.0: Vehicle Pictures, from the game's own store (KEROSENE_SIM_TTPF: the real data\ttdb\ui\ttdb_ui.ttpf; skipped
+// without it). ViceHook's createTextureFromPixels / setTexturePixels are the simulator's.
+static std::mutex g_pxMutex;
+static std::vector<std::pair<int, int>> g_pxSizes;  // per texture made from pixels: its size
+static std::vector<uint32_t> g_pxSample;            // its middle pixel
+static int simCreatePx(const uint32_t* px, int w, int h) {
+    std::lock_guard<std::mutex> lk(g_pxMutex);
+    std::string path = "mem:" + std::to_string(w) + "x" + std::to_string(h);
+    if (getenv("KEROSENE_SIM_VPIC_SHOTS")) {  // for render.py: the pixels as a picture file
+        path = "/tmp/vpic_tex" + std::to_string(g_pxSizes.size()) + ".ppm";
+        if (FILE* f = fopen(path.c_str(), "wb")) {
+            fprintf(f, "P6 %d %d 255\n", w, h);
+            for (size_t i = 0; i < size_t(w) * size_t(h); ++i) { unsigned char rgb[3] = {(unsigned char)(px[i] >> 16), (unsigned char)(px[i] >> 8), (unsigned char)px[i]}; fwrite(rgb, 1, 3, f); }
+            fclose(f);
+        }
+    }
+    g_texPaths.push_back(path);
+    g_pxSizes.push_back({w, h});
+    g_pxSample.push_back(px[size_t(h / 2) * size_t(w) + size_t(w / 2)]);
+    return int(g_texPaths.size() - 1);
+}
+static BOOL simSetPx(int, const uint32_t*, int, int) { return TRUE; }
+static int vpicRun() {
+    const char* store = getenv("KEROSENE_SIM_TTPF");
+    if (!store || !fopen(store, "rb")) { printf("vehicle pictures: no store (KEROSENE_SIM_TTPF): skipped\n0 passed, 0 failed\n"); return 0; }
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    for (const char* m : {"banshee", "lazer", "baletrailer", "comet7"}) g_vehKeys.insert(mkey(m));
+    simVhExports()["createTextureFromPixels"] = reinterpret_cast<FARPROC>(&simCreatePx);
+    simVhExports()["setTexturePixels"] = reinterpret_cast<FARPROC>(&simSetPx);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    tap(VK_F7); frames(10);
+    printf("== 0.13.0 Vehicle Pictures\n");
+    auto pictureFor = [](const char* search, const char* row) {
+        tap(VK_OEM_2); frames(2);
+        g_pending.push_back({VK_CONTROL, true}); frame(); tap('A'); g_pending.push_back({VK_CONTROL, false}); frame();
+        type(search); tap(VK_ESCAPE); frames(2);
+        const bool sel = selectRow(row, 60);
+        const size_t before = g_pxSizes.size();
+        for (int i = 0; i < 200 && g_pxSizes.size() == before; ++i) { frames(1); std::this_thread::sleep_for(std::chrono::milliseconds(2)); }
+        frames(3);
+        return sel && g_pxSizes.size() > before;
+    };
+    CHECK(pictureFor("banshee", "Banshee"), "Search All \"banshee\": its picture decoded (zlib, BC7)");
+    CHECK(g_pxSizes.back() == std::make_pair(512, 256) && (g_pxSample.back() >> 24) > 0xC0, "512 x 256, opaque (middle pixel %08X)", g_pxSample.back());
+
+    g_drawOut = fopen("/tmp/vpic_draw.txt", "w"); frames(2); fclose(g_drawOut); g_drawOut = nullptr;
+    { FILE* f = fopen("/tmp/vpic_draw.txt", "r"); char line[512]; bool drawn = false;
+      while (f && fgets(line, sizeof line, f)) drawn |= strncmp(line, "I mem:512x256", 13) == 0 || strncmp(line, "I /tmp/vpic_tex", 15) == 0;
+      if (f) fclose(f);
+      CHECK(drawn, "drawn in the card beside the menu"); }
+    CHECK(pictureFor("lazer", "P-996 LAZER"), "\"lazer\": its picture decoded (BCPack)");
+    tap(VK_OEM_2); frames(2);
+    g_pending.push_back({VK_CONTROL, true}); frame(); tap('A'); g_pending.push_back({VK_CONTROL, false}); frame();
+    type("baletrailer"); tap(VK_ESCAPE); frames(2);
+    { const size_t before = g_pxSizes.size(); selectRow("Bale Trailer", 60); for (int i = 0; i < 50; ++i) { frames(1); std::this_thread::sleep_for(std::chrono::milliseconds(2)); }
+      CHECK(g_pxSizes.size() == before, "a vehicle the game has no picture of: none made"); }
+    {   // Settings > Appearance > Picture Previews off: no card at all
+        tap(VK_ESCAPE); frames(2);
+        while (ui::testCurrentTitle() != "Main Menu" && ui::testCurrentTitle() != "") { tap(VK_BACK); frames(3); }
+        CHECK(open("Settings") && open("Appearance") && selectRow("Picture Previews", 40), "Settings > Appearance > Picture Previews");
+        tap(VK_RETURN); frames(3);
+        tap(VK_BACK); frames(3); tap(VK_BACK); frames(3);
+        tap(VK_OEM_2); frames(2);
+        g_pending.push_back({VK_CONTROL, true}); frame(); tap('A'); g_pending.push_back({VK_CONTROL, false}); frame();
+        type("banshee"); tap(VK_ESCAPE); frames(2);
+        selectRow("Banshee", 60); frames(10);
+        g_drawOut = fopen("/tmp/vpic_draw.txt", "w"); frames(2); fclose(g_drawOut); g_drawOut = nullptr;
+        FILE* f = fopen("/tmp/vpic_draw.txt", "r"); char line[512]; bool drawn = false;
+        while (f && fgets(line, sizeof line, f)) drawn |= strncmp(line, "I mem:", 6) == 0 || strncmp(line, "I /tmp/vpic_tex", 15) == 0;
+        if (f) fclose(f);
+        CHECK(!drawn, "Picture Previews off: no card beside the menu");
+    }
+    if (getenv("KEROSENE_SIM_VPIC_SHOTS")) {  // pictures of the card for these names (render.py)
+        const std::pair<const char*, const char*> shots[] = {{"vitello", "Vitello"}, {"gauntlet custom", "Gauntlet Custom"},
+                                                             {"vigero zx", "Vigero ZX"}, {"dominator buggy", "Dominator Buggy"}};
+        int k = 0;
+        for (const auto& [q, row] : shots) {
+            pictureFor(q, row);
+            frames(30);
+            shot("vpic_" + std::to_string(k++));
+        }
+    }
+    tap(VK_F7); frames(5);
+    simVhExports().clear();
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
+static int itemsRun() {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    printf("== 0.13.0 the item catalog (#17)\n");
+    std::map<int, int> perCat;
+    std::set<std::pair<int, std::string>> names;
+    bool unique = true, named = true;
+    for (const auto& it : simitems::kItems) {
+        ++perCat[it.cat];
+        unique &= names.insert({it.cat, it.name}).second;
+        named &= *it.name != 0;
+    }
+    CHECK(std::size(simitems::kItems) == 1627 && std::size(simitems::kItemCats) == 15 && perCat[0] == 513 && perCat[12] == 633,
+          "the catalog: 1,627 items in 15 categories, 513 STAKS cards, 633 hunting (%zu, %zu)", std::size(simitems::kItems), std::size(simitems::kItemCats));
+    CHECK(unique && named, "every item named, no name twice in a category");
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    tap(VK_F7); frames(10);
+    auto labels = [] { return ui::testRowLabels(); };
+    auto count = [](const std::vector<std::string>& v, const std::string& s) { int n = 0; for (auto& x : v) n += x == s; return n; };
+    auto key = [](int vk, bool down) { g_pending.push_back({vk, down}); frame(); };
+    auto chord = [&](int mod, int vk) { key(mod, true); tap(vk); key(mod, false); };
+    auto back = [] { tap(VK_BACK); frames(3); };
+    auto home = [&] { while (ui::testCurrentTitle() != "Main Menu" && ui::testCurrentTitle() != "") back(); };
+    // Jason's inventory: root > character (wardrobe, pockets with one card, Jesenia - Gold) > and a membership at the top.
+    constexpr uint32_t kGold = 0x004F662Au, kSilver = 0xE8CF3A5Eu, kBronze = 0xF4E701E5u, kWatch = 0x51F0E05Fu, kGym = 0x2BF30EFCu;
+    g_inv.clear();
+    invAdd(1, 0, 0x48C58E62u, false);
+    invAdd(2, 1, 0x4F31C2D3u, false);
+    invAdd(3, 2, 0x350BCC77u, false); g_inv[3].slot = 0x3DABBFA7u;
+    invAdd(4, 2, kGold, false); g_inv[4].slot = 0xDFB35A06u;
+    invAdd(5, 1, kGym, false); g_inv[5].slot = 0xB0B67F6Bu;
+    uint64_t next = 100;
+    auto& refuse = g_simAddRefuse;
+    auto& vanish = g_simAddVanish;
+    // The game's purchase transaction (wallet::addItems; no game here): what it refuses, what it books and keeps nowhere.
+    items::simGive = [&](uint32_t h, int n, std::string* why) {
+        if (refuse.count(h)) { *why = "status 7"; return false; }
+        if (vanish[h] > 0) { --vanish[h]; return true; }
+        for (int i = 0; i < n; ++i) { invAdd(next, 2, h, false); g_inv[next].slot = 0xDFB35A06u; ++next; }
+        return true;
+    };
+    g_simColl = {{kBronze, 0}, {kWatch, 0}, {kGym, 0}};
+    g_simInvId = -1879048191;  // Jason's inventory id in game (15 Dec) was negative: still his inventory
+    printf("== 0.13.0 Spawner > Item Spawner\n");
+    CHECK(open("Spawner") && open("Item Spawner"), "Spawner > Item Spawner");
+    const int main = ui::testPageByTitle("Item Spawner");
+    std::vector<std::string> rows = labels();
+    int cats = 0;
+    for (const char* c : simitems::kItemCats) cats += count(rows, c);
+    CHECK(cats == 15 && count(rows, "Search Items") && count(rows, "Missing Only") && count(rows, "Unique Weapon Variants") &&
+          count(rows, "Register What I Have"), "15 categories, Search Items, Missing Only, Unique Weapon Variants, Register What I Have (%d)", cats);
+    CHECK(ui::testRowValue(main, "STAKS Cards") == "1 / 513" && ui::testRowValue(main, "Memberships & Passes") == "1 / 20" &&
+          ui::testRowValue(main, "Treasures & Relics") == "0 / 57",
+          "what you have, by category: a card in your pockets, a membership at the top (%s, %s)",
+          ui::testRowValue(main, "STAKS Cards").c_str(), ui::testRowValue(main, "Memberships & Passes").c_str());
+    CHECK(open("STAKS Cards") && selectRow("Jesenia") && ui::testRowValue(ui::testPageByTitle("STAKS Cards"), "Jesenia") == "1 / 3",
+          "STAKS Cards > Jesenia: 1 of its 3 (%s)", ui::testRowValue(ui::testPageByTitle("STAKS Cards"), "Jesenia").c_str());
+    CHECK(open("Jesenia"), "Jesenia");
+    const int jes = ui::testPageByTitle("Jesenia");
+    rows = labels();
+    CHECK(rows.size() == 3 && count(rows, "Jesenia - Gold") && ui::testRowValue(jes, "Jesenia - Gold") == "Have" && ui::testRowValue(jes, "Jesenia - Silver") == "",
+          "Gold, Silver, Bronze; Gold: Have (%zu)", rows.size());
+    printf("== 0.13.0 giving: into your inventory, checked there\n");
+    size_t n0 = g_notes.size();
+    CHECK(selectRow("Jesenia - Silver"), "Jesenia - Silver");
+    tap(VK_RETURN); frames(30);
+    CHECK(notedSince("Jesenia - Silver: in your inventory", n0) && ui::testRowValue(ui::testPageByTitle("Jesenia"), "Jesenia - Silver") == "Have",
+          "given: in your inventory, and the row says Have");
+    CHECK(!notedSince("collection", n0), "an item the game's collection doesn't track: nothing said about it");
+    n0 = g_notes.size();
+    CHECK(selectRow("Jesenia - Bronze"), "Jesenia - Bronze");
+    tap(VK_RETURN); frames(30);
+    CHECK(notedSince("found in the game's collection", n0) && g_simColl[kBronze] == 1 &&
+          ui::testRowValue(ui::testPageByTitle("Jesenia"), "Jesenia - Bronze") == "Have, Found",
+          "a tracked item: marked found in the game's collection, once (%d)", g_simColl[kBronze]);
+    tap(VK_RETURN); frames(30);
+    CHECK(g_simColl[kBronze] == 1, "given again: the collection isn't counted up twice (%d)", g_simColl[kBronze]);
+    refuse.insert(kGold);
+    n0 = g_notes.size();
+    CHECK(selectRow("Jesenia - Gold"), "Jesenia - Gold");
+    tap(VK_RETURN); frames(260);  // three places and the weapon give
+    CHECK(notedSince("The game didn't take Jesenia - Gold (status 7)", n0), "refused: the notification says so and why");
+    back();
+    // Amount: as many as asked, in one transaction.
+    CHECK(selectRow("Aimie"), "STAKS Cards > Aimie");
+    tap(VK_RETURN); frames(3);
+    n0 = g_notes.size();
+    {
+        int& amount = *const_cast<int*>(&items::testAmount());
+        const int was = amount;
+        amount = 3;
+        CHECK(selectRow("Aimie - Pink"), "Aimie - Pink");
+        tap(VK_RETURN); frames(60);
+        amount = was;
+    }
+    CHECK(notedSince("Aimie - Pink: in your inventory", n0) && ui::testRowValue(ui::testPageByTitle("Aimie"), "Aimie - Pink") == "Have x3",
+          "Amount 3: three of it, and the row says so (%s)", ui::testRowValue(ui::testPageByTitle("Aimie"), "Aimie - Pink").c_str());
+    vanish[0x9117BD52u] = 3;  // Aimie - Purple: accepted every way, kept nowhere
+    n0 = g_notes.size();
+    CHECK(selectRow("Aimie - Purple"), "Aimie - Purple");
+    tap(VK_RETURN); frames(260);  // three tries, up to 60 frames each
+    CHECK(notedSince("isn't in your inventory", n0), "kept nowhere every way: it says so");
+    back(); back();
+    printf("== 0.13.0 Missing Only\n");
+    CHECK(selectRow("Missing Only"), "Missing Only");
+    tap(VK_RETURN); frames(3);
+    CHECK(open("STAKS Cards"), "STAKS Cards, Missing Only on");
+    rows = labels();
+    CHECK(!count(rows, "Jesenia") && count(rows, "Jesenia - Gold") == 0 && rows.size() > 150,
+          "Jesenia gone: all three owned (%zu groups and cards left)", rows.size());
+    back();
+    CHECK(open("Treasures & Relics") && count(labels(), "Ornate Pocket Watch"), "Treasures: the Ornate Pocket Watch, missing");
+    g_simColl[kWatch] = 1;  // found in the world and sold: not missed
+    back();
+    CHECK(open("Treasures & Relics") && !count(labels(), "Ornate Pocket Watch"),
+          "found by the game's collection (sold since): not missing, so not shown");
+    back();
+    CHECK(selectRow("Missing Only"), "Missing Only off");
+    tap(VK_RETURN); frames(3);
+    printf("== 0.13.0 Register What I Have, Story Items, Hidden\n");
+    n0 = g_notes.size();
+    CHECK(selectRow("Register What I Have"), "Register What I Have");
+    tap(VK_RETURN); frames(5);
+    CHECK(g_simColl[kGym] == 1 && notedSince("Registered 1", n0), "the membership you have, tracked and not found: registered (%d)", g_simColl[kGym]);
+    CHECK(open("Story Items") && count(labels(), "Lucia's Chain"), "Story Items: Lucia's Chain");
+    back();
+    CHECK(open("Hidden & Unused") && count(labels(), "Unnamed Relic 1") && count(labels(), "Unnamed Voucher 1"), "Hidden & Unused: named by kind");
+    back();
+    printf("== 0.13.0 search\n");
+    CHECK(selectRow("Search Items"), "Search Items");
+    tap(VK_RETURN); frames(2);
+    type("doubloon"); tap(VK_RETURN); frames(5);
+    rows = labels();
+    CHECK(ui::testCurrentTitle() == "doubloon" && count(rows, "Gold Doubloon") && count(rows, "Rusty Doubloon") && rows.size() == 8,
+          "\"doubloon\": the 8 doubloons (%zu, %s)", rows.size(), ui::testCurrentTitle().c_str());
+    home();
+    tap(VK_OEM_2); frames(3);
+    type("golden llama");
+    frames(3);
+    CHECK(count(labels(), "Golden Llama") == 1, "Search All: \"golden llama\"");
+    tap(VK_ESCAPE); frames(2);
+    printf("== 0.13.0 Spawn by Hash: inventory items\n");
+    hashspawn::testSet("0x51F0E05F", hashspawn::kAuto);
+    CHECK(hashspawn::testFoundKind() == hashspawn::kItem && hashspawn::testFoundLabel() == "Ornate Pocket Watch",
+          "0x51F0E05F: an inventory item, the Ornate Pocket Watch (%d, %s)", hashspawn::testFoundKind(), hashspawn::testFoundLabel().c_str());
+    hashspawn::testSet("rusty doubloon", hashspawn::kAuto);
+    CHECK(hashspawn::testFoundKind() == hashspawn::kItem && hashspawn::testFoundLabel() == "Rusty Doubloon", "\"rusty doubloon\": by name");
+    hashspawn::testSet("novak watch", hashspawn::kAuto);
+    CHECK(hashspawn::testResults() > 1, "\"novak watch\": the item and the wardrobe's Novak Laurent watches, to pick from (%zu)", hashspawn::testResults());
+    hashspawn::testSet("0x12345678", hashspawn::kItem);
+    CHECK(hashspawn::testFoundKind() == hashspawn::kItem && !hashspawn::testFoundWhy().empty(), "Type Inventory Item: any hash, flagged as unknown");
+    printf("== 0.13.0 not Jason or Lucia\n");
+    g_inv.clear();
+    home();
+    CHECK(open("Spawner") && open("Item Spawner") && open("Food & Drink") && selectRow("Apple"), "Item Spawner > Food & Drink > Apple");
+    n0 = g_notes.size();
+    tap(VK_RETURN); frames(10);
+    CHECK(notedSince("Only Jason and Lucia keep items", n0), "as someone else: the game has no inventory to give to, and it says so");
+    items::simGive = nullptr; g_simColl.clear(); g_simInvId = 0; g_simAddRefuse.clear(); g_simAddVanish.clear();
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
@@ -1695,6 +2756,10 @@ static std::vector<std::string> simTexts() {  // every text drawn in one frame
 }
 static int simCount(const std::vector<std::string>& t, const std::string& s) { int n = 0; for (auto& x : t) n += x == s; return n; }
 static bool simHasPrefix(const std::vector<std::string>& t, const std::string& s) { for (auto& x : t) if (x.rfind(s, 0) == 0) return true; return false; }
+namespace ui { bool testPageDot(int menu); int testPageByTitle(const char* title); std::string testRowValue(int menu, const char* key); }
+namespace i18n { bool setLanguage(const std::string& language); }
+namespace anims { int testSearchCount(const char* q); }
+static int hotkeysPage() { return ui::testPageByTitle("Hotkeys"); }
 static int newRun(int phase) {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
@@ -1702,61 +2767,655 @@ static int newRun(int phase) {
     frames(60);
     auto back = [] { tap(VK_BACK); frames(3); };
     tap(VK_F7); frames(10);
-    // 0.12.0: the tags of this release series. Pages new in it (the Spooner, the Sandbox) show NEW on the home rows that
-    // link to them; rows new in it (Training Levels, Swap Character on Jason & Lucia) show it on their own page. The 0.11.x
-    // tags (Health & Abilities, Heat...) belong to an older series and never show.
+    // 0.13.0: the tags of this release series: Search All and Favorites on the home page (rows new in 0.13.0), and their
+    // hotkeys on Settings > Hotkeys. The 0.12.x tags (the Spooner, the Sandbox, No Vehicle Ejection...) belong to an
+    // older series and never show.
     if (phase == 1) {
-        printf("== 0.12.0 NEW tags, session 1\n");
+        printf("== 0.13.0 NEW tags, session 1\n");
         auto home = simTexts();
-        CHECK(simCount(home, "NEW") == 2, "home: NEW on the two new pages, the Spooner and the Sandbox (%d)", simCount(home, "NEW"));
-        CHECK(open("Player"), "Player page");
-        CHECK(simCount(simTexts(), "NEW") == 0, "Player: no NEW pills, its new rows are a page further down (dots)");
-        CHECK(open("Health & Abilities") && simCount(simTexts(), "NEW") == 0, "Health & Abilities: the 0.11.0 tags don't show in 0.12");
-        back();
-        CHECK(open("Jason & Lucia"), "Jason & Lucia page");
-        frames(2);
-        const int pageNew = simCount(simTexts(), "NEW");
-        CHECK(pageNew == 2, "Jason & Lucia: NEW on Training Levels and Swap Character (%d)", pageNew);
-        CHECK(selectRow("Swap Character", 60), "rest on Swap Character");
-        { auto d = simTexts(); CHECK(simHasPrefix(d, "New in 0.12.0."), "its description says \"New in 0.12.0.\""); }
-        const int before = simCount(simTexts(), "NEW");
+        CHECK(simCount(home, "NEW") == 2, "home: NEW on Search All and Favorites (%d)", simCount(home, "NEW"));
+        CHECK(simHasPrefix(home, "New in 0.13.0."), "Search All (selected) says \"New in 0.13.0.\"");
         frames(45);
-        const int after = simCount(simTexts(), "NEW");
-        CHECK(after == before - 1, "after a moment it's seen: one NEW fewer (%d -> %d)", before, after);
+        CHECK(simCount(simTexts(), "NEW") == 1, "rested on Search All a moment: seen, one NEW left (Favorites)");
+        CHECK(open("Player") && simCount(simTexts(), "NEW") == 0, "Player: no NEW (the 0.12 tags don't show in 0.13)");
+        CHECK(open("Health & Abilities") && simCount(simTexts(), "NEW") == 0, "Health & Abilities: none either (0.12.1's No Vehicle Ejection)");
         back(); back();
-        CHECK(selectRow("Sandbox", 60) && simCount(simTexts(), "NEW") == 2, "the Sandbox link: NEW (a new page)");
-        tap(VK_RETURN); frames(5); back();
-        selectRow("Sandbox", 60);
-        CHECK(simCount(simTexts(), "NEW") == 1, "opened once: the Sandbox link is quiet, the Spooner's still NEW");
-        CHECK(open("Settings") && selectRow("NEW Tags", 60), "Settings > NEW Tags");
-        tap(VK_RETURN); frames(3);
+        CHECK(open("Favorites"), "Favorites opened (used: seen)");
         back();
+        CHECK(simCount(simTexts(), "NEW") == 0, "home: no NEW left");
+        // 0.12.1 (#172): Settings > Hotkeys has its dot from its rows, built at start: here the 0.13.0 Search All and
+        // Favorites rows, unseen, before the page was ever opened.
+        const int hk = hotkeysPage();
+        CHECK(hk >= 0 && ui::testPageDot(hk), "Settings > Hotkeys: the NEW dot before it's ever opened (Search All and Favorites, 0.13.0)");
+        CHECK(open("Settings") && open("Hotkeys") && selectRow("Search All", 60), "Settings > Hotkeys > Search All");
+        frames(45);
+        CHECK(selectRow("Favorites", 60), "Settings > Hotkeys > Favorites");
+        frames(45);
+        CHECK(selectRow("Add / Remove Favorite", 60), "Settings > Hotkeys > Add / Remove Favorite");
+        frames(45);
+        CHECK(selectRow("Pad Combo Window", 60), "Settings > Hotkeys > Pad Combo Window");
+        frames(45);
+        back(); back();
+        CHECK(!ui::testPageDot(hk), "its rows seen: no dot on the link any more");
+        CHECK(open("Settings") && open("Appearance") && selectRow("NEW Tags", 60), "Settings > Appearance > NEW Tags");
+        tap(VK_RETURN); frames(3);
+        back(); back();
         CHECK(simCount(simTexts(), "NEW") == 0, "NEW Tags off: none on the home page");
-        open("Settings"); selectRow("NEW Tags", 60); tap(VK_RETURN); frames(3); back();
+        open("Settings"); open("Appearance"); selectRow("NEW Tags", 60); tap(VK_RETURN); frames(3); back(); back();
         tap(VK_F7); frames(10);  // closing the menu writes what's seen
         std::string seen;
         { FILE* f = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "r"); char line[1024];
           while (f && fgets(line, sizeof line, f)) if (strncmp(line, "new_seen=", 9) == 0) seen = line; if (f) fclose(f); }
         int ids = 0; for (char c : seen) ids += c == ',';
-        CHECK(seen.rfind("new_seen=0.12.0:", 0) == 0 && ids >= 1, "settings.ini: new_seen=0.12.0:<ids> (%d+ ids)", ids + 1);
+        CHECK(seen.rfind("new_seen=0.13.0:", 0) == 0 && ids >= 1, "settings.ini: new_seen=0.13.0:<ids> (%d+ ids)", ids + 1);
     } else if (phase == 3) {  // pictures only (tests/sim/render.py): not part of run_sim.sh
         shot("new_home");
         open("Player"); frames(1); shot("new_player");
         open("Jason & Lucia"); selectRow("Swap Character", 60); frames(1); shot("new_jason_lucia");
-        back(); back(); open("Settings"); selectRow("NEW Tags", 60); frames(1); shot("new_settings");
+        back(); back(); open("Settings"); open("Appearance"); selectRow("NEW Tags", 60); frames(1); shot("new_settings");
     } else {
-        printf("== 0.12.0 NEW tags, session 2\n");
-        CHECK(open("Player") && open("Jason & Lucia"), "Player > Jason & Lucia");
-        CHECK(simCount(simTexts(), "NEW") == 1, "seen last session: Swap Character stays quiet (1 NEW on screen, not 2)");
-        CHECK(selectRow("Training Levels", 60) && simCount(simTexts(), "NEW") == 1, "what wasn't seen still has its NEW");
-        back(); back();
-        CHECK(simCount(simTexts(), "NEW") == 1, "home: the Sandbox opened last session is still quiet, the Spooner isn't");
-        CHECK(open("Settings") && selectRow("Mark All as Seen", 60), "Mark All as Seen");
+        printf("== 0.13.0 NEW tags, session 2\n");
+        CHECK(!ui::testPageDot(hotkeysPage()), "after a restart, Hotkeys not opened: its dot stays away (#172)");
+        CHECK(simCount(simTexts(), "NEW") == 0, "home: what was seen last session stays quiet");
+        CHECK(open("Settings") && open("Appearance") && selectRow("Mark All as Seen", 60), "Settings > Appearance > Mark All as Seen");
         tap(VK_RETURN); frames(5);
+        CHECK(simCount(simTexts(), "NEW") == 0, "Appearance: no NEW left");
+        back();
         CHECK(simCount(simTexts(), "NEW") == 0, "Settings: no NEW left");
-        CHECK(open("Hotkeys") && simCount(simTexts(), "NEW") == 0, "Hotkeys (Spooner Mode's row is new, never opened before): none either");
+        CHECK(open("Hotkeys") && simCount(simTexts(), "NEW") == 0, "Hotkeys: none either");
         back(); back(); CHECK(simCount(simTexts(), "NEW") == 0, "home: none");
         CHECK(open("Player") && simCount(simTexts(), "NEW") == 0, "Player: none");
+    }
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
+// ------------------------------------------------------------------ 0.13.0: Fix Game Weather (KEROSENE_SIM_WFIX=1)
+// The fix on a stand-in game image (no image first: it says so and stays off). The season follows the story forward;
+// a weather a mission forced is kept during the mission and let go 20 s after it; a scripted change in progress, a
+// stopped clock and Kerosene's own weather are left alone; a hold days ahead is cleared, one an hour ahead kept; a
+// season picked is set and put back after a save changes it, and Follow the Story never moves it back; Let Go Now;
+// the three bytes go in with the fix and come out with it.
+namespace weatherfix { void testUseImage(void* base); }
+namespace ui { std::vector<std::string> testRowLabels(); }
+namespace weather { void testFallen(void* items); void testSnowImage(void* image); int testGroundState(); float testSnowLevelNow(); }
+static uint8_t* wfMakeImage() {
+    void* m = mmap(nullptr, 0x0AC00000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (m == MAP_FAILED) return nullptr;
+    uint8_t* b = static_cast<uint8_t*>(m);
+    const uint32_t pe = 0x80, stamp = 1794606036u;
+    memcpy(b + 0x3C, &pe, 4); memcpy(b + pe + 8, &stamp, 4);
+    struct R { uint32_t insn; uint8_t at, len; uint32_t target; };
+    const R refs[] = {{0x02370F62, 2, 7, 0x0AB461D0}, {0x02370F9B, 2, 7, 0x0AB461CC}, {0x02370FA8, 2, 6, 0x0AB46548},
+                      {0x02370FAE, 3, 7, 0x0AB46538}, {0x02370FB5, 2, 6, 0x0AB4654C}, {0x02371055, 2, 10, 0x0AB461C8},
+                      {0x02371079, 2, 6, 0x0AB46418}, {0x02370976, 2, 6, 0x0AB461E8}, {0x02370ECF, 2, 6, 0x0AB461B0},
+                      {0x02370EEC, 3, 7, 0x0AB461C5}, {0x02370E28, 2, 7, 0x0AB461C6}, {0x023710A9, 2, 6, 0x0AB46140},
+                      {0x023710C3, 4, 8, 0x0AB46144}, {0x02370891, 4, 8, 0x0AB46540}, {0x000FCE84, 3, 7, 0x09DF7A28},
+                      {0x000FCE93, 3, 7, 0x09DF7A30}, {0x03E95DE0, 2, 6, 0x09E40E38}, {0x03EB0740, 2, 6, 0x098F84A8},
+                      {0x017F9695, 3, 7, 0x0856E340}};
+    for (const R& r : refs) { const int32_t d = int32_t(int64_t(r.target) - (int64_t(r.insn) + r.len)); memcpy(b + r.insn + r.at, &d, 4); }
+    const uint8_t stay[] = {0x44, 0x89, 0xC3}, timed[] = {0x89, 0xC1, 0x41, 0xB0, 0x01, 0xE8};
+    memcpy(b + 0x03E950FF, stay, 3); memcpy(b + 0x03E9513F, timed, 6);
+    const int32_t rel = int32_t(0x02370EB0 - (0x03E95144 + 5)); memcpy(b + 0x03E95145, &rel, 4);
+    g_wfImg = b;
+    for (uint32_t a : {0x0AB461CCu, 0x0AB461B0u, 0x0AB461E8u, 0x0AB46418u}) wfSetI(a, -1);
+    static uint8_t sets[4 * 0x18], parts[4][2 * 0x28], conds[16 * 12];
+    for (int st = 0; st < 4; ++st) {
+        const uint32_t h = wfSeasonHash(st); const uint64_t pp = reinterpret_cast<uint64_t>(parts[st]); const uint16_t two = 2;
+        memcpy(sets + st * 0x18, &h, 4); memcpy(sets + st * 0x18 + 8, &pp, 8); memcpy(sets + st * 0x18 + 0x10, &two, 2);
+        for (int pt = 0; pt < 2; ++pt) { const uint32_t ph = wfPartHash(st, pt); memcpy(parts[st] + pt * 0x28, &ph, 4); }
+    }
+    const uint64_t sp = reinterpret_cast<uint64_t>(sets), cp = reinterpret_cast<uint64_t>(conds); const uint16_t four = 4; const uint32_t slots = 16;
+    memcpy(b + 0x0AB46538, &sp, 8); memcpy(b + 0x0AB46540, &four, 2); memcpy(b + 0x09DF7A28, &slots, 4); memcpy(b + 0x09DF7A30, &cp, 8);
+    return b;
+}
+static void wfAddCond(uint32_t h) {  // into the story condition set, as the game keeps it (linear probing)
+    uint64_t t; memcpy(&t, g_wfImg + 0x09DF7A30, 8); uint8_t* tab = reinterpret_cast<uint8_t*>(t);
+    for (uint32_t i = h & 15;; i = (i + 1) & 15) { uint32_t e; memcpy(&e, tab + i * 12, 4); if (!e || e == h) { memcpy(tab + i * 12, &h, 4); return; } }
+}
+namespace ui { int testPageByTitle(const char* title); std::string testRowValue(int menu, const char* key); int testRowToggle(int menu, const char* key); std::string testSelectedLabel(); std::vector<std::string> testRowLabels(); std::string testCurrentTitle(); }
+static int wfixRun() {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(400);
+    auto secs = [](double s) { frames(int(s * 60.0)); };
+    auto back = [] { tap(VK_BACK); frames(3); };
+    auto enter = [](const char* row) { bool ok = selectRow(row, 40); tap(VK_RETURN); frames(3); return ok; };
+    auto loggedSince = [](const std::string& t, size_t from) { for (size_t i = from; i < g_logs.size(); ++i) if (g_logs[i].find(t) != std::string::npos) return true; return false; };
+    const uint32_t kForced = 0x0AB461CC, kSet = 0x0AB46548, kPart = 0x0AB4654C, kHold = 0x0AB461C8, kScripted = 0x0AB461E8;
+    printf("== 0.13.0 Fix Game Weather\n");
+    tap(VK_F7); frames(10);
+    CHECK(open("World") && open("Time & Weather") && open("Fix Game Weather"), "World > Time & Weather > Fix Game Weather");
+    const int pg = ui::testPageByTitle("Fix Game Weather");
+    size_t n = g_notes.size();
+    enter("Fix Game Weather");
+    CHECK(ui::testRowToggle(pg, "Fix Game Weather") == 0 && notedSince("isn't available", n),
+          "no game to fix (the simulator's base is null): it says so and stays off");
+
+    uint8_t* img = wfMakeImage();
+    CHECK(img != nullptr, "a stand-in game image");
+    if (!img) return 1;
+    weatherfix::testUseImage(img);
+    wfAddCond(0x01612DBBu); wfAddCond(0x63F7F2EBu);  // the story has reached early spring
+    size_t l = g_logs.size();
+    enter("Fix Game Weather");
+    CHECK(ui::testRowToggle(pg, "Fix Game Weather") == 1 && loggedSince("weather fix: ready", l), "on: every address checked");
+    CHECK(img[0x03E95141] == 0x41 && img[0x03E95142] == 0x88 && img[0x03E95143] == 0xD8, "Timed Weather Ends Properly: mov r8b,bl in");
+    CHECK(ui::testRowValue(pg, "Season Now") == "Early Winter" && ui::testRowValue(pg, "Story Season") == "Early Spring",
+          "Season Now: %s, Story Season: %s", ui::testRowValue(pg, "Season Now").c_str(), ui::testRowValue(pg, "Story Season").c_str());
+    secs(7);
+    CHECK(wfI(kSet) == 1 && wfI(kPart) == 0 && ui::testRowValue(pg, "Season Now") == "Early Spring",
+          "the season follows the story: early spring (season %d part %d)", wfI(kSet), wfI(kPart));
+    wfAddCond(0x47B03A5Cu);
+    secs(12);
+    CHECK(wfI(kSet) == 2 && wfI(kPart) == 0, "the story moves on: early summer (season %d part %d)", wfI(kSet), wfI(kPart));
+
+    g_wfImg[0x098F84A8] = 1; wfSetI(kForced, 7);  // a mission forces a weather
+    secs(240);
+    CHECK(wfI(kForced) == 7 && ui::testRowValue(pg, "Status").find("mission") != std::string::npos,
+          "during the mission its weather stays (4 min; status: %s)", ui::testRowValue(pg, "Status").c_str());
+    g_wfImg[0x098F84A8] = 0; l = g_logs.size();
+    secs(15);
+    CHECK(wfI(kForced) == 7, "15 s after the mission: still its weather");
+    secs(8);
+    CHECK(wfI(kForced) == -1 && loggedSince("after a mission", l), "20 s after: let go, back to the cycle (forced %d)", wfI(kForced));
+
+    wfSetI(kForced, 7); wfSetI(kScripted, 3);  // a scripted change in progress
+    secs(200);
+    CHECK(wfI(kForced) == 7, "a scripted weather change in progress: left alone");
+    wfSetI(kScripted, -1); wfSetI(kForced, -1);
+    g_wfClockStops = true; wfSetI(kForced, 7); secs(1); g_wfClockStops = true;
+    secs(300);
+    CHECK(wfI(kForced) == 7, "the clock stopped: the time doesn't count (5 min)");
+    g_wfClockStops = false; g_wfEpoch0 -= int32_t(g_simTime * 30.0) - 0;  // the clock runs on from where it stood
+    secs(200);
+    CHECK(wfI(kForced) == -1, "the clock runs again: let go after 3 minutes of free roam");
+
+    back();
+    CHECK(selectRow("Weather", 40), "Time & Weather > Weather: Kerosene's own weather");
+    tap(VK_RIGHT); frames(3);
+    CHECK(wfI(kForced) == 7, "forced by Kerosene");
+    secs(300);
+    CHECK(wfI(kForced) == 7 && ui::testRowValue(pg, "Weather Lock") == "Kerosene's weather", "Kerosene's weather is never let go (lock: %s)",
+          ui::testRowValue(pg, "Weather Lock").c_str());
+    enter("Back to Normal Weather");
+    CHECK(wfI(kForced) == -1, "Back to Normal Weather hands it back");
+
+    wfSetI(kHold, wfEpoch() + 3 * 86400); secs(2);
+    CHECK(wfI(kHold) == 0, "a hold three days ahead: cleared");
+    wfSetI(kHold, wfEpoch() + 7200); secs(2);
+    CHECK(wfI(kHold) != 0, "a hold two game hours ahead: kept");
+    wfSetI(kHold, 0);
+
+    CHECK(open("Fix Game Weather") && selectRow("Season", 20), "Season");
+    for (int i = 0; i < 7; ++i) tap(VK_RIGHT);
+    frames(3);
+    CHECK(ui::testRowValue(pg, "Season") == "Early Autumn", "picked: %s", ui::testRowValue(pg, "Season").c_str());
+    secs(2);
+    CHECK(wfI(kSet) == 3 && wfI(kPart) == 0, "set at once: early autumn (season %d part %d)", wfI(kSet), wfI(kPart));
+    wfSetI(kSet, 0); wfSetI(kPart, 0);  // a save puts winter back
+    secs(12);
+    CHECK(wfI(kSet) == 3 && wfI(kPart) == 0, "a save put winter back: the season picked again (season %d)", wfI(kSet));
+    for (int i = 0; i < 7; ++i) tap(VK_LEFT);
+    frames(3);
+    secs(12);
+    CHECK(ui::testRowValue(pg, "Season") == "Follow the Story" && wfI(kSet) == 3, "Follow the Story never moves the season back (season %d)", wfI(kSet));
+
+    wfSetI(kForced, 7); n = g_notes.size();
+    enter("Let Go of Stuck Weather Now");
+    CHECK(wfI(kForced) == -1 && notedSince("handed back", n), "Let Go of Stuck Weather Now");
+    n = g_notes.size();
+    enter("Let Go of Stuck Weather Now");
+    CHECK(notedSince("isn't stuck", n), "nothing held: it says so");
+    CHECK(ui::testRowValue(pg, "Fixed This Session").rfind("4 season changes, 3 weathers let go, 1 holds cleared", 0) == 0, "Fixed This Session: %s",
+          ui::testRowValue(pg, "Fixed This Session").c_str());
+
+    enter("Fix Game Weather");
+    CHECK(ui::testRowToggle(pg, "Fix Game Weather") == 0 && img[0x03E95141] == 0x41 && img[0x03E95142] == 0xB0 && img[0x03E95143] == 0x01,
+          "off: the three bytes back as the game has them");
+    wfSetI(kForced, 7); secs(300);
+    CHECK(wfI(kForced) == 7, "off: nothing is touched");
+    wfSetI(kForced, -1);
+
+#ifndef KEROSENE_SNOW_GROUND
+    // A release build: Snow on the Ground is in lab builds only (0.13.0); Snow and Snow Day as 0.12.1 had them.
+    printf("== 0.13.0 Snow on the Ground: lab builds only\n");
+    back();
+    {
+        const std::vector<std::string> rows = ui::testRowLabels();
+        bool none = true, snow = false, day = false;
+        for (const std::string& r : rows) {
+            if (r == "Snow on the Ground" || r == "White Christmas" || r == "Snow Cover Settings") none = false;
+            if (r == "Snow") snow = true;
+            if (r == "Snow Day") day = true;
+        }
+        CHECK(none && snow && day, "Time & Weather: Snow and Snow Day, no Snow on the Ground, White Christmas or Snow Cover Settings (%zu rows)", rows.size());
+        const int tw = ui::testPageByTitle("Time & Weather");
+        bool found = false;
+        for (int i = 0; i < 40 && !found; ++i) { if (ui::testSelectedLabel() == "Snow") found = true; else tap(VK_DOWN); }
+        CHECK(found, "Time & Weather > Snow");
+        bool whiteout = false;
+        std::string seen;
+        for (int i = 0; i < 7; ++i) { tap(VK_RIGHT); frames(2); const std::string v = ui::testRowValue(tw, "Snow"); seen += v + " "; if (v == "Whiteout") whiteout = true; }
+        CHECK(!whiteout && seen.find("Blizzard Off") != std::string::npos, "Snow: Off to Blizzard, then round to Off, no Whiteout (%s)", seen.c_str());
+        const int setBefore = wfI(kSet);
+        while (ui::testRowValue(tw, "Snow") != "Heavy") { tap(VK_RIGHT); frames(2); }
+        frames(3);
+        CHECK(g_tcMod == joaat("w_mod_misc_hail") && weather::testGroundState() == 0 && wfI(kSet) == setBefore,
+              "Snow Heavy: falling snow, the snow renderer never looked for, the season left alone (season %d)", wfI(kSet));
+        while (ui::testRowValue(tw, "Snow") != "Off") { tap(VK_LEFT); frames(2); }
+        frames(3);
+        CHECK(g_tcMod == 0, "Snow Off: the hail module cleared");
+    }
+#else
+    // Snow on the Ground (0.13.0): eight items as fallensnow.xml has them (winter, spring, summer, fall x terrain, props).
+    printf("== 0.13.0 Snow on the Ground\n");
+    struct FI { float f[12]; int32_t noiseOff, season, channel; float extra; };
+    static FI items[8];
+    const float vals[8][12] = {{1, .45f, 1, 1, .1f, 9.888f, 0, 180, 210, 482, 492, 0},   {1, 1, 1, 1, .1f, 3.744f, 0, 180, 210, 250, 24, .4f},
+                               {1, .4f, 1, 1, 1.246f, 2.016f, .521f, 129, 159, 200, 24, .6f}, {1, .4f, 1, 1, 1.246f, 2.016f, .521f, 129.8f, 159.8f, 200, 24, .6f},
+                               {1, .2f, 1, 1, 1.246f, 1.168f, .521f, 129.8f, 159.8f, 160, 12, .7f}, {1, .3f, 1, 1, 1.246f, 1.168f, .521f, 129.8f, 159.8f, 160, 12, .7f},
+                               {1, .4f, 1, 1, 1.246f, 2.016f, .521f, 129.8f, 159.8f, 50, 150, 0},  {1, .4f, 1, 1, 1.246f, 2.016f, .521f, 129.8f, 159.8f, 50, 150, 0}};
+    for (int i = 0; i < 8; ++i) { memcpy(items[i].f, vals[i], sizeof vals[i]); items[i].noiseOff = i >= 6; items[i].season = i / 2; items[i].channel = i & 1; items[i].extra = -1.f; }
+    FI orig[8]; memcpy(orig, items, sizeof items);
+    // The renderer (image+0x92E32C8 in game): coverage type +0x220, items +0x230 / count +0x238, buffers +0x2A0.
+    static uint8_t rend[0x850];
+    auto rI = [](int off) { int32_t v; memcpy(&v, rend + off, 4); return v; };
+    auto rQ = [](int off) { uint64_t v; memcpy(&v, rend + off, 8); return v; };
+    { const uint64_t ip = reinterpret_cast<uint64_t>(items); const uint16_t c8 = 8; const uint64_t bufs[3] = {0x1111, 0x2222, 0x3333};
+      memcpy(rend + 0x230, &ip, 8); memcpy(rend + 0x238, &c8, 2); memcpy(rend + 0x2A0, bufs, sizeof bufs); rend[0x228] = 1; }
+    weather::testFallen(rend);
+    // The coverage texture (image+0x9165038: none streamed) and the engine's 1x1 white (image+0x9DD6F30).
+    auto coverAt = [img]() { uint64_t v; memcpy(&v, img + 0x09165038, 8); return v; };
+    { const uint64_t white = 0x7777, none = 0; memcpy(img + 0x09DD6F30, &white, 8); memcpy(img + 0x09165038, &none, 8); }
+    weather::testSnowImage(img);
+    back();
+    auto go = [](const char* row) { for (int i = 0; i < 40; ++i) { if (ui::testSelectedLabel() == row) return true; tap(VK_DOWN); } return false; };
+    CHECK(go("Snow on the Ground"), "Time & Weather > Snow on the Ground");
+    for (int i = 0; i < 5; ++i) tap(VK_RIGHT);
+    frames(3);
+    const int tw = ui::testPageByTitle("Time & Weather");
+    bool ext = weather::testGroundState() == 1;
+    for (int i = 0; i < 8; ++i) ext = ext && items[i].f[11] == 0.f && items[i].noiseOff == 1 && items[i].f[8] >= 10000.f && items[i].f[1] == 1.f &&
+                                 items[i].season == i / 2 && items[i].channel == (i & 1);
+    CHECK(rend[0x810] == 1 && rend[0x808] == 1, "built up whatever the temperature (+0x810) and drawn with the built-up layer (+0x808)");
+    CHECK(coverAt() == 0x7777, "the coverage texture is the 1x1 white, not the black default (%llX)", (unsigned long long)coverAt());
+    CHECK(rI(0x220) == 2 && rQ(0x2A0) == 0x1111 && rQ(0x2A8) == 0x1111 && rQ(0x2B0) == 0x1111,
+          "Extreme: the xmas coverage type (2: drawn everywhere), every buffer the draw binds winter's (type %d, %llX %llX %llX)",
+          rI(0x220), (unsigned long long)rQ(0x2A0), (unsigned long long)rQ(0x2A8), (unsigned long long)rQ(0x2B0));
+    CHECK(ui::testRowValue(tw, "Snow on the Ground") == "Extreme" && ext,
+          "Extreme: every season and channel solid (no threshold, noise off), wrapped, out to 10 km (%s, summer threshold %.2f, fade %.0f)",
+          ui::testRowValue(tw, "Snow on the Ground").c_str(), items[4].f[11], items[4].f[8]);
+    for (int i = 0; i < 3; ++i) tap(VK_LEFT);
+    frames(3);
+    CHECK(ui::testRowValue(tw, "Snow on the Ground") == "Light" && items[4].f[11] == 0.f && items[4].f[9] == 482.f && items[5].f[11] == .4f &&
+          items[4].noiseOff == 0 && items[4].f[8] == 210.f && rI(0x220) == 2 && rQ(0x2A8) == 0x2222 && rQ(0x2B0) == 0x3333,
+          "Light: the xmas type with its own buffers, winter's items (summer threshold %.2f, noise %.0f, fade %.0f)",
+          items[4].f[11], items[4].f[9], items[4].f[8]);
+    tap(VK_LEFT); frames(3);
+    CHECK(ui::testRowValue(tw, "Snow on the Ground") == "None" && memcmp(items, orig, sizeof items) == 0 && rI(0x220) == 0 && rend[0x810] == 0 && rend[0x808] == 0 &&
+          rQ(0x2A0) == 0x1111 && rQ(0x2A8) == 0x2222 && rQ(0x2B0) == 0x3333, "None: the game's own type, flags, buffers and items back, byte for byte");
+    CHECK(coverAt() == 0, "None: the coverage slot empty again, as the game had it (%llX)", (unsigned long long)coverAt());
+    tap(VK_LEFT); frames(3);
+    CHECK(ui::testRowValue(tw, "Snow on the Ground") == "Follow the Snow", "Follow the Snow");
+    tap(VK_UP); frames(2);
+    CHECK(ui::testSelectedLabel() == "Snow", "Snow (%s)", ui::testSelectedLabel().c_str());
+    for (int i = 0; i < 4; ++i) tap(VK_RIGHT);
+    frames(3);
+    CHECK(ui::testRowValue(tw, "Snow") == "Heavy" && items[4].noiseOff == 1 && items[4].f[8] == 2000.f && g_tcMod == joaat("w_mod_misc_hail"),
+          "Snow Heavy: falling snow and Deep on the ground (summer fade %.0f)", items[4].f[8]);
+    for (int i = 0; i < 2; ++i) tap(VK_RIGHT);
+    frames(3);
+    CHECK(ui::testRowValue(tw, "Snow") == "Whiteout" && items[0].f[8] == 10000.f, "Whiteout: Extreme on the ground (fade %.0f)", items[0].f[8]);
+    enter("Back to Normal Weather");
+    CHECK(memcmp(items, orig, sizeof items) == 0 && rI(0x220) == 0 && rQ(0x2B0) == 0x3333 && ui::testRowValue(tw, "Snow") == "Off" && g_tcMod == 0 &&
+          coverAt() == 0,
+          "Back to Normal Weather: snow off, the game's settings back");
+
+    // Settings not found: winter held through the season native, and the season before put back.
+    weather::testFallen(nullptr);
+    weather::testSnowImage(nullptr);
+    wfSetI(kSet, 2); wfSetI(kPart, 0);
+    CHECK(go("Snow on the Ground"), "Snow on the Ground again, no settings to find");
+    for (int i = 0; i < 3; ++i) tap(VK_RIGHT);
+    frames(3);
+    CHECK(weather::testGroundState() == -1 && wfI(kSet) == 0 && wfI(kPart) == 0, "not found: the season held at early winter (season %d part %d)", wfI(kSet), wfI(kPart));
+    for (int i = 0; i < 3; ++i) tap(VK_LEFT);
+    frames(3);
+    CHECK(wfI(kSet) == 2 && wfI(kPart) == 0, "off: early summer back (season %d)", wfI(kSet));
+#endif
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
+// ------------------------------------------------------------------ 0.13.0: text boxes, Search All, Favorites
+// (KEROSENE_SIM_QUICK=1, then =2 on the same folder). Text boxes: a held Backspace repeats, the caret, Ctrl+Backspace and
+// Ctrl+A, Esc. Search All: / opens it typing, the results follow the letters, Enter uses one (a switch flips there), a
+// page opens above it and Back returns, Right goes to a row, things by name (vehicles, places), a held Backspace ends
+// the typing without leaving the page. Favorites: = adds a row and a page, they work on Favorites, Shift+Down moves
+// one, = takes one off, a row behind a category link is reached and used, Rename; session 2: all kept, the hotkeys.
+namespace ui {
+std::string testTextValue(); std::string testCurrentTitle(); std::string testSelectedLabel();
+int testRowToggle(int menu, const char* key); std::vector<std::string> testRowLabels();
+bool textInputActive(); bool textInputLiveActive(); int currentMenu(); bool isOpen(); int menuCount(); std::string pageName(int id);
+}
+namespace favorites { int count(); int thingTotal(); bool pageIsFavorite(); }
+static int quickRun(int phase) {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    { FILE* vf = fopen("/tmp/veh_names.txt", "r"); char buf[256];
+      while (vf && fgets(buf, sizeof buf, vf)) { std::string s(buf); while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back(); g_vehKeys.insert(mkey(s)); }
+      if (vf) fclose(vf); }
+    if (phase == 2) {  // the hotkeys, as Settings > Hotkeys writes them
+        FILE* f = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "a");
+        if (f) { fprintf(f, "search_key=End\nfavorites_key=Home\n"); fclose(f); }
+    }
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(400);  // in control, the models checked
+    auto key = [](int vk, bool down) { g_pending.push_back({vk, down}); frame(); };
+    auto chord = [&](int mod, int vk) { key(mod, true); tap(vk); key(mod, false); };
+    auto back = [] { tap(VK_BACK); frames(3); };
+    auto labels = [] { return ui::testRowLabels(); };
+    auto hasLabel = [](const std::vector<std::string>& v, const std::string& s) { for (auto& x : v) if (x.rfind(s, 0) == 0) return true; return false; };
+    auto settingsHas = [](const std::string& s) {
+        FILE* f = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "r"); char line[2048]; bool found = false;
+        while (f && fgets(line, sizeof line, f)) if (std::string(line).find(s) != std::string::npos) found = true;
+        if (f) fclose(f); return found; };
+    int abilities = -1;
+    for (int id = 0; id < ui::menuCount() && abilities < 0; ++id) if (ui::pageName(id) == "player") abilities = id;  // God Mode's page
+    if (phase == 1) {
+        printf("== 0.13.0 text boxes\n");
+        tap(VK_F7); frames(10);
+        CHECK(open("Teleport") && open("Saved Locations") && selectRow("Save Current Location", 20), "Teleport > Saved Locations > Save Current Location...");
+        tap(VK_RETURN); frames(2);
+        CHECK(ui::textInputActive() && ui::testTextValue() == "Spot 1", "a text box opens with its name (\"%s\")", ui::testTextValue().c_str());
+        CHECK(g_block & VH_BLOCK_KEYBOARD, "typing: no key reaches the game");
+        hold(VK_BACK, 0.25);
+        CHECK(ui::testTextValue() == "Spot ", "Backspace tapped (held 0.25 s): one character (\"%s\")", ui::testTextValue().c_str());
+        hold(VK_BACK, 1.0);
+        CHECK(ui::testTextValue().empty() && ui::textInputActive(), "Backspace held 1 s: it keeps deleting, to nothing (\"%s\")", ui::testTextValue().c_str());
+        type("hello world");
+        CHECK(ui::testTextValue() == "hello world", "typed: \"%s\"", ui::testTextValue().c_str());
+        chord(VK_CONTROL, VK_BACK);
+        CHECK(ui::testTextValue() == "hello ", "Ctrl+Backspace: the last word (\"%s\")", ui::testTextValue().c_str());
+        tap(VK_LEFT); tap(VK_LEFT); type("x");
+        CHECK(ui::testTextValue() == "hellxo ", "the caret: Left twice, then a letter goes there (\"%s\")", ui::testTextValue().c_str());
+        tap(VK_HOME); type("y"); tap(VK_END); type("z");
+        CHECK(ui::testTextValue() == "yhellxo z", "Home and End (\"%s\")", ui::testTextValue().c_str());
+        tap(VK_HOME); tap(VK_DELETE);
+        CHECK(ui::testTextValue() == "hellxo z", "Delete: the character after the caret (\"%s\")", ui::testTextValue().c_str());
+        hold(VK_LEFT, 0.2); hold(VK_RIGHT, 1.0); type("q");
+        CHECK(ui::testTextValue() == "hellxo zq", "Right held: the caret runs to the end (\"%s\")", ui::testTextValue().c_str());
+        chord(VK_CONTROL, 'A'); type("home");
+        CHECK(ui::testTextValue() == "home", "Ctrl+A, then typing replaces it all (\"%s\")", ui::testTextValue().c_str());
+        key(VK_SHIFT, true); tap(VK_OEM_MINUS); key(VK_SHIFT, false); tap('2');
+        CHECK(ui::testTextValue() == "home_2", "Shift: _ ; digits (\"%s\")", ui::testTextValue().c_str());
+        { std::string longText(60, 'a'); for (char& c : longText) tap('A'); }
+        CHECK(ui::testTextValue().size() == 40, "40 characters at most (%zu)", ui::testTextValue().size());
+        chord(VK_CONTROL, 'A'); type("my spot");
+        size_t n = g_notes.size();
+        tap(VK_RETURN); frames(3);
+        CHECK(!ui::textInputActive() && notedSince("Saved \"my spot\"", n), "Enter saves it (\"my spot\")");
+        CHECK(ui::testCurrentTitle() == "Saved Locations", "the Enter that saved it isn't the menu's: still on Saved Locations (%s)", ui::testCurrentTitle().c_str());
+        selectRow("Save Current Location", 20); tap(VK_RETURN); frames(2);
+        key(VK_ESCAPE, true); frames(3);
+        CHECK(!ui::textInputActive(), "Esc closes the text box");
+        CHECK(g_block & VH_BLOCK_KEYBOARD, "while Esc is still held it's kept from the game (its pause menu)");
+        key(VK_ESCAPE, false); frames(3);
+        CHECK(ui::testCurrentTitle() == "Saved Locations", "and the menu stays where it was");
+        selectRow("Save Current Location", 20); tap(VK_RETURN); frames(2);
+        hold(VK_BACK, 3.0);  // to nothing, held on: the menu's Back mustn't fire once the box is empty
+        CHECK(ui::textInputActive() && ui::testCurrentTitle() == "Saved Locations", "a text box: Backspace held past empty stays in the box");
+        tap(VK_ESCAPE); frames(3);
+
+        printf("== 0.13.0 Search All\n");
+        back(); back();
+        CHECK(ui::testCurrentTitle() == "Main Menu", "home");
+        const std::vector<std::string> home = labels();
+        CHECK(home.size() > 2 && home[0] == "Search All" && home[1] == "Favorites", "home: Search All and Favorites at the top");
+        tap(VK_OEM_2); frames(3);
+        CHECK(ui::testCurrentTitle() == "Search All" && ui::textInputLiveActive(), "/ opens Search All, typing");
+        bool indexed = false; for (auto& l : g_logs) if (l.find("search: ") != std::string::npos && l.find("indexed in") != std::string::npos) { indexed = true; printf("    %s\n", l.c_str()); }
+        CHECK(indexed, "the menu was indexed (its log line)");
+        type("god");
+        CHECK(ui::testSelectedLabel() == "God Mode", "\"god\": God Mode first, selected as you type (%s)", ui::testSelectedLabel().c_str());
+        const int godBefore = ui::testRowToggle(abilities, "God Mode");
+        tap(VK_RETURN); frames(3);
+        CHECK(ui::testRowToggle(abilities, "God Mode") == 1 - godBefore && godBefore >= 0, "Enter flips God Mode right there (%d -> %d)", godBefore, ui::testRowToggle(abilities, "God Mode"));
+        CHECK(!ui::textInputActive() && ui::testCurrentTitle() == "Search All", "the typing ended, the results stay");
+        tap(VK_RETURN); frames(3);
+        CHECK(ui::testRowToggle(abilities, "God Mode") == godBefore, "Enter again, with the menu's own keys: back off");
+        tap(VK_OEM_2); frames(2);
+        CHECK(ui::textInputLiveActive() && ui::testTextValue() == "god", "/ again: typing, the text kept (\"%s\")", ui::testTextValue().c_str());
+        chord(VK_CONTROL, 'A'); type("hotkeys");
+        CHECK(ui::testSelectedLabel() == "Hotkeys", "\"hotkeys\": the Hotkeys page (%s)", ui::testSelectedLabel().c_str());
+        tap(VK_RETURN); frames(3);
+        CHECK(ui::testCurrentTitle() == "Hotkeys", "Enter on a page opens it (%s)", ui::testCurrentTitle().c_str());
+        CHECK(hasLabel(labels(), "Search All") && hasLabel(labels(), "Favorites"), "Settings > Hotkeys has Search All and Favorites");
+        back();
+        CHECK(ui::testCurrentTitle() == "Search All" && ui::testSelectedLabel() == "Hotkeys", "Back: the results again");
+        tap(VK_OEM_2); frames(2); chord(VK_CONTROL, 'A'); type("instant repair");
+        CHECK(ui::testSelectedLabel() == "Instant Repair", "two words: \"instant repair\" (%s)", ui::testSelectedLabel().c_str());
+        tap(VK_ESCAPE); frames(2);
+        CHECK(!ui::textInputActive() && ui::testCurrentTitle() == "Search All", "Esc stops typing, the page stays");
+        tap(VK_RIGHT); frames(3);
+        CHECK(ui::testCurrentTitle() == "Vehicle" && ui::testSelectedLabel() == "Instant Repair", "Right goes to it: Vehicle, Instant Repair selected (%s, %s)",
+              ui::testCurrentTitle().c_str(), ui::testSelectedLabel().c_str());
+        back();
+        CHECK(ui::testCurrentTitle() == "Main Menu", "Back from there: up the menu as if you'd gone there yourself");
+        tap(VK_OEM_2); frames(2); chord(VK_CONTROL, 'A'); type("infernus");
+        { auto l = labels(); CHECK(hasLabel(l, "Vehicles") && hasLabel(l, "Infernus"), "\"infernus\": Vehicles, and the Infernus"); }
+        { int vehBefore = countCalls("CREATE_VEHICLE"); (void)vehBefore; }
+        chord(VK_CONTROL, 'A'); type("airport");
+        { auto l = labels(); CHECK(hasLabel(l, "Locations"), "\"airport\": Locations"); }
+        chord(VK_CONTROL, 'A'); type("xqzv");
+        { auto l = labels(); CHECK(hasLabel(l, "No matches"), "nothing by that name: No matches"); }
+        chord(VK_CONTROL, 'A'); type("abc");
+        hold(VK_BACK, 2.0);
+        CHECK(ui::textInputLiveActive() && ui::testTextValue().empty() && ui::testCurrentTitle() == "Search All",
+              "Backspace held: the text goes, you're still typing, on the page (%s)", ui::testCurrentTitle().c_str());
+        back();
+        CHECK(!ui::textInputActive() && ui::testCurrentTitle() == "Search All", "Backspace once more with nothing left: the typing ends, the page stays");
+        back();
+        CHECK(ui::testCurrentTitle() == "Main Menu", "a new press of Backspace goes back");
+        open("Search All"); frames(3);
+        CHECK(ui::textInputLiveActive(), "Main Menu > Search All: typing at once");
+        { auto l = labels(); CHECK(hasLabel(l, "god") && hasLabel(l, "hotkeys"), "the last searches are listed"); }
+        tap(VK_ESCAPE); frames(2); back();
+
+        printf("== 0.13.0 Favorites\n");
+        size_t n0 = g_notes.size();
+        CHECK(open("Player") && selectRow("God Mode", 40), "Player > God Mode");
+        tap(VK_OEM_PLUS); frames(2);
+        CHECK(favorites::count() == 1 && notedSince("Added to Favorites (1 / 50)", n0), "= adds it (1 / 50)");
+        CHECK(settingsHas("favorite.1=player|God Mode|1||God Mode|Player"), "kept in settings.ini as favorite.1");
+        CHECK(selectRow("Movement", 40), "Player > Movement (the row that opens the page)");
+        tap(VK_OEM_PLUS); frames(2);
+        CHECK(favorites::count() == 2, "= on a page's row: the page (2)");
+        back();
+        CHECK(open("Favorites"), "Main Menu > Favorites");
+        { auto l = labels(); CHECK(l.size() >= 2 && l[0] == "God Mode" && l[1] == "Movement", "Favorites: God Mode, Movement"); }
+        selectRow("God Mode", 5);
+        const int g0 = ui::testRowToggle(abilities, "God Mode");
+        tap(VK_RETURN); frames(2);
+        CHECK(ui::testRowToggle(abilities, "God Mode") == 1 - g0, "God Mode flips right there on Favorites");
+        tap(VK_RETURN); frames(2);
+        CHECK(selectRow("Movement", 5), "select Movement");
+        tap(VK_RETURN); frames(3);
+        CHECK(ui::testCurrentTitle() == "Movement", "Enter on a page favorite opens it");
+        back();
+        CHECK(ui::testCurrentTitle() == "Favorites", "Back: Favorites again");
+        selectRow("God Mode", 12);
+        key(VK_SHIFT, true); tap(VK_DOWN); key(VK_SHIFT, false); frames(2);
+        { auto l = labels(); CHECK(l.size() >= 2 && l[0] == "Movement" && l[1] == "God Mode" && ui::testSelectedLabel() == "God Mode",
+                                   "Shift+Down moves God Mode down, still selected"); }
+        CHECK(settingsHas("favorite.1=player|Movement|1||Movement|Player") && settingsHas("favorite.2=player|God Mode|1|"), "and settings.ini has the new order");
+        selectRow("Movement", 12);
+        tap(VK_RIGHT); frames(3);
+        CHECK(ui::testCurrentTitle() == "Player" && ui::testSelectedLabel() == "Movement", "Right on it: goes to it in the menu (Player > Movement selected)");
+        back();
+        // = on a search result adds the original
+        tap(VK_OEM_2); frames(2); chord(VK_CONTROL, 'A'); type("noclip"); tap(VK_ESCAPE); frames(2);
+        CHECK(ui::testSelectedLabel() == "Noclip", "Search All: Noclip");
+        tap(VK_OEM_PLUS); frames(2);
+        CHECK(favorites::count() == 3, "= on a search result adds the row itself (3)");
+        back();
+        // a row behind a category link: a vehicle
+        CHECK(open("Spawner") && open("Vehicle Spawner"), "Spawner > Vehicle Spawner");
+        { auto l = labels(); int cat = -1; for (size_t i = 0; i < l.size(); ++i) if (l[i] == "Super") cat = int(i);
+          CHECK(cat >= 0 && open("Super"), "its category Super"); }
+        const std::string car = (frames(2), ui::testSelectedLabel());
+        tap(VK_DOWN); frames(1);
+        const std::string car2 = ui::testSelectedLabel();
+        tap(VK_OEM_PLUS); frames(2);
+        CHECK(favorites::count() == 3 && favorites::thingTotal() == 1, "= on a vehicle in a category: the vehicle itself (Favorites > Vehicles): %s", car2.c_str());
+        back(); back(); back();
+        CHECK(open("Favorites") && open("Vehicles") && selectRow(car2, 10), "Favorites > Vehicles: the vehicle, by name");
+        const size_t made = g_notes.size();
+        tap(VK_RETURN); frames(120);
+        CHECK(ui::testCurrentTitle() == "Vehicles" && notedSince("Spawned", made), "Enter spawns it right there (%s)", car2.c_str());
+        tap(VK_RIGHT); frames(3);
+        CHECK(ui::testCurrentTitle() != "Vehicles", "Right: every version of it, as on its category (%s)", ui::testCurrentTitle().c_str());
+        back();
+        selectRow(car2, 10); tap(VK_OEM_PLUS); frames(2);
+        CHECK(favorites::thingTotal() == 0, "= takes it off there");
+        back(); back();
+        // = takes one off, on Favorites
+        CHECK(open("Favorites") && selectRow("Noclip", 10), "Favorites: Noclip");
+        tap(VK_OEM_PLUS); frames(2);
+        CHECK(favorites::count() == 2 && !hasLabel(labels(), "Noclip"), "= takes it off (2)");
+        // Rename
+        CHECK(open("Organize Favorites") && open("2."), "Organize Favorites > the second one");
+        CHECK(selectRow("Rename", 10), "Rename...");
+        tap(VK_RETURN); frames(2); chord(VK_CONTROL, 'A'); type("gm"); tap(VK_RETURN); frames(3);
+        back(); back();
+        { auto l = labels(); CHECK(l.size() >= 2 && l[1] == "gm", "renamed: gm (%s)", l.size() >= 2 ? l[1].c_str() : "-"); }
+        // Shift+= on a page: the page you're on
+        back();
+        CHECK(open("Player") && open("Health & Abilities"), "Player > Health & Abilities");
+        CHECK(!favorites::pageIsFavorite(), "not a favorite yet: no mark on its title");
+        { const size_t np = g_notes.size(); const int c0 = favorites::count();
+          key(VK_SHIFT, true); tap(VK_OEM_PLUS); key(VK_SHIFT, false); frames(2);
+          CHECK(favorites::count() == c0 + 1 && notedSince("Added the page Health & Abilities to Favorites", np),
+                "Shift+= on a page adds the page you're on (%d)", favorites::count());
+          CHECK(favorites::pageIsFavorite(), "its title shows it's a favorite");
+          CHECK(settingsHas("=player|Health & Abilities|1||Health & Abilities|Player"), "kept as the Player page's link to it");
+          back();
+          CHECK(selectRow("Health & Abilities", 40) && ui::testSelectedLabel() == "Health & Abilities", "on Player, its row");
+          tap(VK_OEM_PLUS); frames(2);
+          CHECK(favorites::count() == c0, "the same favorite as = on its row: = there takes it off (%d)", favorites::count());
+          tap(VK_RETURN); frames(3);
+          key(VK_SHIFT, true); tap(VK_OEM_PLUS); key(VK_SHIFT, false); frames(2);
+          CHECK(favorites::count() == c0 + 1, "added again from inside it");
+          back(); back();
+          CHECK(open("Favorites") && selectRow("Health & Abilities", 20), "on Favorites");
+          tap(VK_RETURN); frames(3);
+          CHECK(ui::testCurrentTitle() == "Health & Abilities", "it opens the page");
+          back();
+          tap(VK_OEM_PLUS); frames(2);
+          CHECK(favorites::count() == c0, "= takes it off again");
+          back();
+          key(VK_SHIFT, true); tap(VK_OEM_PLUS); key(VK_SHIFT, false); frames(2);
+          CHECK(favorites::count() == c0, "Shift+= on the Main Menu adds nothing"); }
+        {   // 0.13.0, expanded: things (a vehicle, an item, an animation) from Search All's results, each on its own list
+            printf("== 0.13.0 Favorites: things\n");
+            const int c0 = favorites::count();
+            size_t nt = g_notes.size();
+            tap(VK_OEM_2); frames(2); chord(VK_CONTROL, 'A'); type("infernus"); tap(VK_ESCAPE); frames(2);
+            CHECK(selectRow("Infernus", 60), "Search All \"infernus\": the Infernus");
+            tap(VK_OEM_PLUS); frames(2);
+            CHECK(favorites::thingTotal() == 1 && favorites::count() == c0 && notedSince("Added to Favorites > Vehicles (1): Infernus", nt),
+                  "= on it: the vehicle itself, on Favorites > Vehicles (not a row favorite)");
+            CHECK(settingsHas("favthing.1=vehicle|"), "kept in settings.ini as favthing.1=vehicle|<model key>|...");
+            chord(VK_CONTROL, 'A'); tap(VK_OEM_2); frames(2); chord(VK_CONTROL, 'A'); type("golden llama"); tap(VK_ESCAPE); frames(2);
+            CHECK(selectRow("Golden Llama", 60), "Search All \"golden llama\"");
+            tap(VK_OEM_PLUS); frames(2);
+            CHECK(favorites::thingTotal() == 2 && notedSince("Added to Favorites > Items (1): Golden Llama", nt), "an item: Favorites > Items");
+            tap(VK_OEM_PLUS); frames(2);
+            CHECK(favorites::thingTotal() == 1 && notedSince("Removed from Favorites > Items: Golden Llama", nt), "= again takes it off");
+            tap(VK_OEM_PLUS); frames(2);
+            CHECK(favorites::thingTotal() == 2, "and on again");
+            back(); frames(2);
+            while (ui::testCurrentTitle() != "Main Menu" && ui::isOpen()) { back(); frames(1); }
+            CHECK(open("Favorites"), "Main Menu > Favorites");
+            { auto l = labels(); CHECK(hasLabel(l, "Vehicles") && hasLabel(l, "Items"), "Favorites lists Vehicles and Items"); }
+            CHECK(open("Vehicles"), "Favorites > Vehicles");
+            { auto l = labels(); CHECK(!l.empty() && l[0].rfind("Infernus", 0) == 0, "the Infernus, made by the spawner's own code (%s)", l.empty() ? "-" : l[0].c_str()); }
+            const size_t made = g_notes.size();
+            tap(VK_RETURN); frames(120);
+            CHECK(notedSince("Spawned", made), "Enter spawns it, as from its category");
+            tap(VK_OEM_PLUS); frames(2);
+            CHECK(favorites::thingTotal() == 1, "= on it there takes it off");
+            { auto l = labels(); CHECK(hasLabel(l, "None left"), "the list says so"); }
+            back(); frames(2);
+            { auto l = labels(); CHECK(!hasLabel(l, "Vehicles") && hasLabel(l, "Items"), "Vehicles goes from Favorites, Items stays"); }
+            back(); frames(2);
+            // All Switches On / Off: God Mode and another switch
+            CHECK(open("Player") && open("Movement"), "Player > Movement");
+            CHECK(selectRow("Noclip", 60), "Movement > Noclip (a switch)");
+            tap(VK_OEM_PLUS); frames(2);
+            back(); back();
+            CHECK(open("Favorites"), "Favorites");
+            CHECK(selectRow("All Switches On", 80), "All Switches On, with two switches on Favorites");
+            tap(VK_RETURN); frames(2);
+            CHECK(ui::testRowToggle(abilities, "God Mode") == 1, "All Switches On turns God Mode on");
+            CHECK(selectRow("All Switches Off", 5), "All Switches Off");
+            tap(VK_RETURN); frames(2);
+            CHECK(ui::testRowToggle(abilities, "God Mode") == 0, "All Switches Off turns it off");
+            back();
+            (void)c0;
+        }
+        // full at 50: rows from a few pages
+        size_t nf = g_notes.size();
+        for (std::vector<const char*> path : {std::vector<const char*>{"Settings", "Hotkeys"}, std::vector<const char*>{"Settings"},
+                                              std::vector<const char*>{"Vehicle"}, std::vector<const char*>{"Teleport"},
+                                              std::vector<const char*>{"World"}, std::vector<const char*>{"Weapons"}}) {
+            while (ui::testCurrentTitle() != "Main Menu" && ui::isOpen()) { back(); frames(1); }
+            bool ok = true;
+            for (const char* p : path) ok = ok && open(p);
+            if (!ok) continue;
+            for (int i = 0; i < 40 && favorites::count() < 50; ++i) {
+                const int before = favorites::count();
+                tap(VK_OEM_PLUS); frames(1);
+                if (favorites::count() < before) { tap(VK_OEM_PLUS); frames(1); }  // was one already: put it back
+                tap(VK_DOWN);
+            }
+            if (favorites::count() >= 50) break;
+        }
+        CHECK(favorites::count() == 50, "50 favorites (%d)", favorites::count());
+        for (int i = 0; i < 3; ++i) { tap(VK_DOWN); tap(VK_OEM_PLUS); frames(2); if (notedSince("Favorites is full (50)", nf)) break; }
+        CHECK(favorites::count() == 50 && notedSince("Favorites is full (50)", nf), "50 at most: the 51st is refused, and you're told");
+        while (ui::testCurrentTitle() != "Main Menu" && ui::isOpen()) { back(); frames(1); }
+        tap(VK_F7); frames(10);
+    } else if (phase == 3) {  // pictures only (render.py): not part of run_sim.sh
+        tap(VK_F7); frames(10);
+        tap(VK_OEM_2); frames(3); type("god"); frames(30); shot("q_search_typing");
+        tap(VK_ESCAPE); frames(3); chord(VK_CONTROL, 'A');
+        tap(VK_OEM_2); frames(3); chord(VK_CONTROL, 'A'); type("police"); frames(3); shot("q_search_police");
+        tap(VK_ESCAPE); frames(3); back();
+        open("Player"); selectRow("God Mode", 40); tap(VK_OEM_PLUS); selectRow("Movement", 40); tap(VK_OEM_PLUS);
+        selectRow("Heal", 40); tap(VK_OEM_PLUS); back();
+        open("Vehicle"); selectRow("Instant Repair", 40); tap(VK_OEM_PLUS); back();
+        open("Favorites"); frames(30); shot("q_favorites");
+        back(); open("Player"); frames(30); shot("q_player_marks"); back();
+        open("Teleport"); open("Saved Locations"); selectRow("Save Current Location", 20); tap(VK_RETURN); frames(2);
+        chord(VK_CONTROL, 'A'); type("ocean beach spot"); tap(VK_LEFT); tap(VK_LEFT); frames(1); shot("q_textbox");
+    } else {
+        printf("== 0.13.0 Favorites and Search All, session 2\n");
+        CHECK(favorites::count() == 50, "50 favorites kept (%d)", favorites::count());
+        CHECK(favorites::thingTotal() == 1, "the Golden Llama kept on Favorites > Items (%d)", favorites::thingTotal());
+        CHECK(!ui::isOpen(), "menu closed");
+        tap(VK_HOME); frames(3);
+        CHECK(ui::isOpen() && ui::testCurrentTitle() == "Favorites", "the Favorites hotkey (Home) opens Favorites");
+        { auto l = labels(); CHECK(l.size() >= 2 && l[0] == "Movement" && l[1] == "gm", "in its order, with its own name (%s, %s)",
+                                   l.size() > 0 ? l[0].c_str() : "-", l.size() > 1 ? l[1].c_str() : "-"); }
+        tap(VK_HOME); frames(3);
+        CHECK(!ui::isOpen(), "its hotkey again closes it");
+        tap(VK_END); frames(3);
+        CHECK(ui::isOpen() && ui::testCurrentTitle() == "Search All" && ui::textInputLiveActive(), "the Search All hotkey (End): Search All, typing");
+        tap(VK_ESCAPE); frames(2);
+        { auto l = labels(); CHECK(hasLabel(l, "noclip") && hasLabel(l, "god"), "the last searches came back"); }
     }
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
@@ -1786,7 +3445,7 @@ static int gripRun() {
         g_playerVeh = newEnt(1, mkey(model), 100.f, 200.f, 30.f, 0.f); frames(2); };
     tap(VK_F7); frames(10);
     CHECK(open("Vehicle") && open("Performance") && selectRow("Grip", 60), "Vehicle > Performance > Grip");
-    { auto t = simTexts(); CHECK(simCount(t, "1.0x") >= 1 && simCount(t, "NEW") >= 1, "Grip: 1.0x and NEW (no EXP: checked in game)"); }
+    { auto t = simTexts(); CHECK(simCount(t, "1.0x") >= 1 && (KEROSENE_VERSION_MINOR != 11 || simCount(t, "NEW") >= 1), "Grip: 1.0x, NEW in 0.11.x (no EXP: checked in game)"); }
     inCar("banshee"); g_simSeat = true; g_simCarSpeed = 30.f;
     { Push p = oneSecond("1x"); CHECK(p.n == 0, "1x (stock): nothing pushed (%d)", p.n); }
     for (int i = 0; i < 4; ++i) { tap(VK_RIGHT); frames(2); }
@@ -1853,7 +3512,7 @@ static int gripRun() {
     for (int i = 0; i < 8 && menuShown(); ++i) { tap(VK_BACK); frames(2); }  // closes it at the main menu
     tap(VK_F7); frames(5);
     CHECK(open("Vehicle") && open("Vehicle Modifications") && selectRow("Police Siren", 40), "Vehicle > Vehicle Modifications > Police Siren");
-    { auto t = simTexts(); CHECK(simCount(t, "NEW") >= 1, "NEW"); }
+    { auto t = simTexts(); CHECK(KEROSENE_VERSION_MINOR != 11 || simCount(t, "NEW") >= 1, "NEW (in 0.11.x, the release series it's new in)"); }
     { size_t n0 = g_notes.size(); tap(VK_RETURN); frames(5);
       CHECK(notedSince("Police Siren: needs game build 1.0.2.1", n0), "without the game's memory it says so (no crash, no job)"); }
     g_playerVeh = 0; frames(3);
@@ -1918,6 +3577,211 @@ static int updateRun(const std::string& mode) {
     return g_fail ? 1 : 0;
 }
 
+// Linux (0.12.1, wine.cpp): Wine noticed, the log line, Gamescope's UseTakeFocus and its last overlay picture, the
+// Wayland tip once. KEROSENE_SIM_WINE_RUN: windows, gamescope, gamescope-set, wayland (twice on one folder), driver.
+namespace wine { bool detected(); bool gamescope(); std::string scripts(std::string s); }
+namespace aimassist { void testSet(int mode, int part, int filter, int fov, int maxDist, int damage, bool los); uint64_t testLocked(); int testInFlight(); }
+// Weapons > Aim Assist (0.12.1, from selebate's #29; aimassist.cpp). KEROSENE_SIM_AIM=1: who is locked (the circle, the
+// filters, distance, walls, bodyguards' rule aside), what a shot does in both modes (direct hit, a bullet that lands, one
+// that doesn't and its make-up 0.15 s later, three in flight at once), nothing with the menu open or without a gun, the
+// cost per frame, Turn Everything Off. =2 (the same folder): Remember Options brings the mode back.
+static int aimRun(int phase) {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    g_simAim = true; g_healthModel = true; g_camYaw = 0.f; g_camPitch = 0.f;
+    const uint32_t pistol = 0x1B06D571u, unarmed = 0x5595784Fu;
+    g_simWeaponGroup[pistol] = joaat("GROUP_PISTOL"); g_simWeaponGroup[unarmed] = joaat("GROUP_UNARMED");
+    g_simCurrentWeapon = pistol;
+    printf("== 0.12.1 Aim Assist (#29), phase %d\n", phase);
+    auto ped = [](const char* model, float x, float y) { uint64_t id = newEnt(0, mkey(model), x, y, 30.f, 0.f); g_simHuman.insert(id); return id; };
+    const uint64_t foe = ped("a_m_m_aa_corporate_formal_mixed_high_00", 100.f, 224.f);      // straight ahead, fighting you
+    const uint64_t civ = ped("a_m_m_aa_touristhigh_mixed_mixed_high_00", 101.5f, 219.f);    // a little right
+    const uint64_t cop = ped("ci_up_mmcops_m_00", 98.f, 229.f);                             // a little left: police
+    ped("a_m_m_aa_corporate_formal_mixed_high_00", 125.f, 205.f);                          // off screen
+    g_combat.insert({foe, PLAYER});
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    auto shoot = [] { g_shooting.insert(PLAYER); frame(); g_shooting.erase(PLAYER); };
+    auto lockIs = [](uint64_t id) { return aimassist::testLocked() == id; };
+    if (phase == 2) {
+        frames(60 * 8);  // Remember Options restores once you've been in control 5 s
+        CHECK(lockIs(foe), "the next start: Remember Options brought Direct Hit back, and it locks the one fighting you");
+        printf("\n%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+    frames(60);
+    { const int ring = g_aimRingPx; const double t = g_simTime; frames(30);
+      CHECK(!aimassist::testLocked() && g_aimRingPx == ring && countCalls("START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE", t) == 0,
+            "Off (the default): no lock, no circle, no line-of-sight test"); }
+    aimassist::testSet(2, 0, 0, 12, 100, 100, false);
+    frames(30);
+    CHECK(lockIs(foe), "Direct Hit, Hostile Only: the one fighting you is locked, not the closer civilian");
+    CHECK(g_aimRingPx > 0, "the FOV circle is drawn");
+    { const double t = g_simTime; shoot(); frames(2);
+      const Call* c = lastCall("SET_ENTITY_HEALTH");
+      CHECK(c && c->t >= t && c->cells[0] == foe && c->cells[2] == 0 && c->cells[3] == PLAYER, "a head shot takes 2 x 100: health 0, your doing (hp %d, by %llX)",
+            c ? int(c->cells[2]) : -1, c ? (unsigned long long)c->cells[3] : 0ull);
+      CHECK(countCalls("APPLY_FORCE_TO_ENTITY", t) >= 1, "and the body is pushed back");
+      CHECK(countCalls("SHOOT_SINGLE_BULLET_BETWEEN_COORDS", t) == 0, "no bullet in Direct Hit"); }
+    frames(30);
+    CHECK(!aimassist::testLocked(), "the dead aren't locked, and nobody else is hostile");
+    { const double t = g_simTime; shoot(); frames(2);
+      CHECK(countCalls("SET_ENTITY_HEALTH", t) == 0, "a shot with nobody locked does nothing"); }
+    aimassist::testSet(2, 0, 2, 12, 100, 100, false); frames(30);
+    CHECK(lockIs(cop), "All Living Peds: the one nearest the crosshair (the police officer, left of centre)");
+    aimassist::testSet(2, 0, 1, 12, 100, 100, false); frames(30);
+    CHECK(lockIs(cop), "Hostile, Police & Gangs: the police officer, by the ped list's category");
+    W[cop].deleted = true; frames(30);
+    CHECK(!aimassist::testLocked(), "... but not the civilian");
+    aimassist::testSet(2, 0, 2, 3, 100, 100, false); frames(30);
+    CHECK(!aimassist::testLocked(), "a 3%% circle: the civilian is outside it");
+    aimassist::testSet(2, 0, 2, 12, 100, 100, false); frames(30);
+    CHECK(lockIs(civ), "12%%: the civilian");
+    aimassist::testSet(2, 0, 2, 12, 20, 100, false); frames(30);
+    CHECK(lockIs(civ), "Max Distance 20 m: the civilian 19 m away is in reach");
+    W[civ].y = 222.f; frames(30);
+    CHECK(!aimassist::testLocked(), "22 m away: out of reach");
+    W[civ].y = 219.f;
+    // Walls: a second civilian nearer the centre, behind a wall.
+    const uint64_t hidden = ped("a_m_m_aa_touristhigh_mixed_mixed_high_00", 100.3f, 240.f);
+    g_simBehindWall.insert(hidden);
+    aimassist::testSet(2, 0, 2, 12, 100, 100, false); frames(30);
+    CHECK(lockIs(hidden), "Line-of-Sight Check off: the one behind the wall (nearest the crosshair)");
+    aimassist::testSet(2, 0, 2, 12, 100, 100, true); frames(30);
+    CHECK(lockIs(civ), "on: the visible one instead");
+    { const double t = g_simTime; frames(60); const int probes = countCalls("START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE", t);
+      CHECK(probes <= 3 * 16 && probes >= 15, "at most three line-of-sight tests a look, 15 looks a second (%d in 1 s)", probes); }
+    // Bullet mode.
+    g_hp.erase(civ);
+    aimassist::testSet(1, 1, 2, 12, 100, 100, true); frames(30);
+    { const double t = g_simTime; shoot();
+      const Call* b = lastCall("SHOOT_SINGLE_BULLET_BETWEEN_COORDS");
+      CHECK(b && b->t >= t && uint32_t(b->cells[6]) == pistol && b->cells[7] == PLAYER && int(b->cells[4]) == 100,
+            "Bullet: your pistol fires one bullet of 100 (chest) into the target, as your shot");
+      CHECK(countCalls("SET_ENTITY_HEALTH", t) == 0 && aimassist::testInFlight() == 1, "nothing else yet: the shot is checked a moment later");
+      frames(6); CHECK(countCalls("SET_ENTITY_HEALTH", t) == 0, "not after 0.1 s");
+      frames(6); const Call* c = lastCall("SET_ENTITY_HEALTH");
+      CHECK(c && c->t >= t && c->cells[0] == civ && int(c->cells[2]) == 100, "a bullet that didn't hurt: 100 taken after 0.15 s (%d)", c ? int(c->cells[2]) : -1);
+      CHECK(aimassist::testInFlight() == 0, "and the shot is settled"); }
+    g_simBulletsHit = true; g_hp[civ] = 200;
+    { const double t = g_simTime; shoot(); frames(20);
+      CHECK(g_hp[civ] == 100 && countCalls("SET_ENTITY_HEALTH", t) == 0, "a bullet that lands: nothing made up (health %d)", g_hp[civ]); }
+    g_simBulletsHit = false; g_hp[civ] = 200;
+    aimassist::testSet(1, 1, 2, 12, 100, 20, true); frames(30);
+    { for (int i = 0; i < 3; ++i) { shoot(); frames(2); }
+      frames(20);
+      CHECK(g_hp[civ] == 140, "three shots in flight that all missed: 3 x 20 made up, not less (health %d)", g_hp[civ]); }
+    // The menu open, no gun.
+    g_hp[civ] = 200;
+    tap(VK_F7); frames(10);
+    { const double t = g_simTime; shoot(); frames(20);
+      CHECK(countCalls("SHOOT_SINGLE_BULLET_BETWEEN_COORDS", t) == 0, "the menu open: your shots are your own"); }
+    tap(VK_F7); frames(20);
+    g_simCurrentWeapon = unarmed; frames(30);
+    { const int ring = g_aimRingPx; const double t = g_simTime; shoot(); frames(20);
+      CHECK(!aimassist::testLocked() && g_aimRingPx == ring && countCalls("SHOOT_SINGLE_BULLET_BETWEEN_COORDS", t) == 0,
+            "no gun in your hands: no lock, no circle, no shot"); }
+    g_simCurrentWeapon = pistol; frames(30);
+    // Cost: 30 more people around.
+    for (int i = 0; i < 30; ++i) ped("a_m_m_aa_touristhigh_mixed_mixed_high_00", 80.f + float(i % 10) * 4.f, 230.f + float(i / 10) * 8.f);
+    auto perFrame = [&] { frames(30); const size_t n0 = g_calls.size(); frames(60); return double(g_calls.size() - n0) / 60.0; };
+    aimassist::testSet(0, 0, 2, 12, 100, 100, true); const double off = perFrame();
+    aimassist::testSet(1, 0, 2, 12, 100, 100, true); const double on = perFrame();
+    if (getenv("KEROSENE_SIM_AIM_PROFILE")) { std::map<std::string, int> n; const size_t n0 = g_calls.size(); frames(60);
+      for (size_t i = n0; i < g_calls.size(); ++i) ++n[g_calls[i].name];
+      for (auto& [k, v] : n) if (v >= 60) printf("    %5.1f/frame %s\n", v / 60.0, k.c_str()); }
+    CHECK(on - off < 60.0, "34 people around: %.0f natives a frame more with Aim Assist on (%.0f -> %.0f)", on - off, off, on);
+    // Remember Options keeps it for phase 2; Turn Everything Off switches it off (checked after the save).
+    aimassist::testSet(2, 0, 0, 12, 100, 100, false);
+    W[foe].deleted = false; g_hp[foe] = 200; g_combat.insert({foe, PLAYER});
+    frames(60 * 3);
+    CHECK(lockIs(foe), "Direct Hit again, Hostile Only (kept for the next start)");
+    // Everyone Ignores You (0.12.1, #207): someone already fighting you stops, and the flag goes to the player's index too.
+    printf("== 0.12.1 Everyone Ignores You (#207)\n");
+    { const double t = g_simTime;
+      tap(VK_F7); frames(5);
+      const bool on = open("Player") && open("Health & Abilities") && selectRow("Everyone Ignores You", 60);
+      tap(VK_RETURN); frames(60);
+      CHECK(on, "Player > Health & Abilities > Everyone Ignores You on");
+      bool index = false; for (auto& c : g_calls) if (c.t >= t && c.name == "SET_EVERYONE_IGNORE_PLAYER" && c.cells.size() >= 2 && c.cells[0] < 32 && c.cells[1] == 1) index = true;
+      CHECK(index, "the flag is set with the player's index (GTA V's argument), not only your ped");
+      CHECK(!g_combat.count({foe, PLAYER}), "the one fighting you has stopped (its tasks cleared, you off its targets)");
+      const double t2 = g_simTime; tap(VK_RETURN); frames(30);
+      bool off = false; for (auto& c : g_calls) if (c.t >= t2 && c.name == "SET_EVERYONE_IGNORE_PLAYER" && c.cells.size() >= 2 && c.cells[0] < 32 && c.cells[1] == 0) off = true;
+      CHECK(off, "off: given back, in both forms");
+      tap(VK_F7); frames(5); }
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+static int wineRun(const std::string& mode) {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    printf("== 0.12.1 Linux (Wine): %s\n", mode.c_str());
+    for (const char* v : {"GAMESCOPE_WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "WAYLAND_DISPLAY",
+                          "PROTON_ENABLE_WAYLAND", "KEROSENE_SIM_WINE", "KEROSENE_SIM_WINE_WAYLAND"}) unsetenv(v);
+    setenv("DISPLAY", ":0", 1);
+    if (mode != "windows") setenv("KEROSENE_SIM_WINE", "9.0 (Staging)", 1);
+    if (mode == "gamescope" || mode == "gamescope-set") { setenv("GAMESCOPE_WAYLAND_DISPLAY", "gamescope-0", 1); setenv("XDG_CURRENT_DESKTOP", "gamescope", 1); }
+    if (mode == "wayland" || mode == "driver") { setenv("XDG_SESSION_TYPE", "wayland", 1); setenv("WAYLAND_DISPLAY", "wayland-0", 1); setenv("XDG_CURRENT_DESKTOP", "GNOME", 1); }
+    if (mode == "driver") setenv("KEROSENE_SIM_WINE_WAYLAND", "1", 1);
+    const std::string reg = "Software\\Wine\\X11 Driver\\UseTakeFocus";
+    if (mode == "gamescope-set") simRegistry()[reg] = "Y";
+    auto noted = [](const char* s) { for (auto& n : g_notes) if (n.find(s) != std::string::npos) return true; return false; };
+    auto logged = [](const char* s) { for (auto& l : g_logs) if (l.find(s) != std::string::npos) return true; return false; };
+    const std::string sample = "kerosene.gg/download, or update.bat in the Kerosene folder (install.bat too)";
+    if (mode == "windows") {
+        CHECK(!wine::detected() && !wine::gamescope(), "Windows: no Wine");
+        CHECK(wine::scripts(sample) == sample, "Windows: update.bat stays update.bat");
+    } else {
+        CHECK(wine::detected(), "Wine noticed (ntdll's wine_get_version)");
+        CHECK(wine::scripts(sample) == "kerosene.gg/download, or update.sh in the Kerosene folder (install.sh too)",
+              "under Wine the notifications name update.sh and install.sh: %s", wine::scripts(sample).c_str());
+        CHECK(wine::gamescope() == (mode == "gamescope" || mode == "gamescope-set"), "Gamescope %s", wine::gamescope() ? "noticed" : "not there");
+    }
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60 * 6);  // the ready notification and any Linux one, shown and gone (4.9 s) and the pixel after it
+    if (mode == "windows") {
+        CHECK(!logged("Linux: "), "Windows: no Linux log line");
+        CHECK(simRegistry().empty(), "Windows: Wine's settings untouched");
+    } else {
+        CHECK(logged("Linux: Wine 9.0 (Staging) on Linux 6.12.0-sim"), "the log names Wine and the host");
+    }
+    if (mode == "gamescope") {
+        CHECK(simRegistry().count(reg) && simRegistry()[reg] == "N", "Gamescope: UseTakeFocus=N set (it wasn't set)");
+        CHECK(noted("Restart the game once"), "and the player is told to restart once");
+    }
+    if (mode == "gamescope-set") {
+        CHECK(simRegistry()[reg] == "Y", "Gamescope: a UseTakeFocus already set is left alone");
+        CHECK(!noted("UseTakeFocus"), "and nothing is said");
+        CHECK(logged("UseTakeFocus is set (Y)"), "the log says what it is");
+    }
+    const bool tip = noted("PROTON_ENABLE_WAYLAND=1");
+    if (mode == "wayland") {
+        std::string ini; { FILE* f = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "rb"); if (f) { char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) ini.append(b, n); fclose(f); } }
+        const bool seen = ini.find("linux_wayland_tip=1") != std::string::npos;
+        static bool second = getenv("KEROSENE_SIM_WINE_SECOND") != nullptr;
+        if (!second) CHECK(tip && seen, "Wayland through XWayland: the borderless / PROTON_ENABLE_WAYLAND tip, once (settings.ini remembers)");
+        else CHECK(!tip && seen, "the next start: no tip again");
+    } else {
+        CHECK(!tip, "%s: no Wayland tip", mode.c_str());
+    }
+    // The menu opened and closed: under Gamescope a pixel nobody sees for a moment after, so Gamescope shows the empty overlay.
+    g_lingerPx = 0;
+    tap(VK_F7); frames(60);
+    const int open = g_lingerPx;
+    tap(VK_F7); frames(60 * 2);
+    const int after = g_lingerPx - open;
+    const int lateBefore = g_lingerPx; frames(60); const int late = g_lingerPx - lateBefore;
+    if (wine::gamescope()) {
+        CHECK(open == 0, "Gamescope: no extra pixel while the menu is drawn (%d)", open);
+        CHECK(after >= 18 && after <= 40, "the menu closed: the pixel for about 0.4 s after its last frame (%d frames)", after);
+        CHECK(late == 0, "then nothing (%d)", late);
+    } else {
+        CHECK(open + after + late == 0, "%s: never an extra pixel (%d)", mode.c_str(), open + after + late);
+    }
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 static int vjumpRun() {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
@@ -1936,7 +3800,7 @@ static int vjumpRun() {
     g_playerVeh = newEnt(1, mkey("banshee"), 100.f, 200.f, g_simCarGround, 0.f); g_simSeat = true; g_simCarPhys = true; frames(5);
     tap(VK_F7); frames(10);
     CHECK(open("Vehicle") && open("Vehicle Jump") && selectRow("Vehicle Jump Key", 80), "Vehicle > Vehicle Jump > Vehicle Jump Key");
-    { auto t = simTexts(); CHECK(simCount(t, "-") >= 1 && simCount(t, "NEW") >= 1, "no key until you pick one (-), NEW"); }
+    { auto t = simTexts(); CHECK(simCount(t, "-") >= 1 && (KEROSENE_VERSION_MINOR != 11 || simCount(t, "NEW") >= 1), "no key until you pick one (-), NEW in 0.11.x"); }
     CHECK(selectRow("Vehicle Jump Height", 80), "Vehicle Jump Height");
     { auto t = simTexts(); CHECK(simCount(t, "3.0 m") >= 1, "3.0 m by default"); }
     // From the menu, at 3 m: the kick is sqrt(2 g h) up, in world directions, relative to the mass.
@@ -2258,6 +4122,7 @@ static int keybindsRun(int phase) {
     return g_fail ? 1 : 0;
 }
 
+namespace pads { extern uint32_t g_simGuardHide, g_simGuardPass; }
 static int padKeysRun(int phase) {
     simGameInView() = reinterpret_cast<FARPROC>(&simGameInViewFn);
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
@@ -2333,6 +4198,25 @@ static int padKeysRun(int phase) {
     CHECK(noclip::active(), "menu closed: LB + Down switches Noclip on");
     combo(kLB, kDown); frames(5);
     CHECK(!noclip::active(), "and off");
+    // 0.13.0, the combo guard: a combo's buttons are kept from the game until they turn out to be a combo or not.
+    g_simPadButtons = kLB; frames(1);
+    CHECK((pads::g_simGuardHide & (kLB | kRB | kDown)) == (kLB | kRB | kDown) && !(pads::g_simGuardPass & kLB),
+          "LB down: the game doesn't get LB, RB or Down yet (hide %X, pass %X)", pads::g_simGuardHide, pads::g_simGuardPass);
+    frames(15);  // 0.25 s: longer than the window
+    CHECK(pads::g_simGuardPass & kLB, "LB held past the window: the game gets it (pass %X)", pads::g_simGuardPass);
+    g_simPadButtons = kLB | kDown; frames(3);
+    CHECK(!noclip::active(), "Down pressed later with LB held for the game (aiming): not a combo, Noclip stays off");
+    g_simPadButtons = 0; frames(20);
+    CHECK(pads::g_simGuardPass == 0, "let go: nothing handed on");
+    g_simPadButtons = kDown; frames(2);
+    CHECK(!(pads::g_simGuardPass & kDown), "Down tapped: kept while it could still be a combo");
+    g_simPadButtons = 0; frames(1);
+    CHECK(pads::g_simGuardPass & kDown, "let go first: handed to the game as a tap, just later");
+    frames(20);
+    g_simPadButtons = kLB; frames(4); g_simPadButtons = kLB | kDown; frames(3); g_simPadButtons = 0; frames(5);
+    CHECK(noclip::active(), "LB then Down within the window: the combo, Noclip on");
+    CHECK(!(pads::g_simGuardPass & (kLB | kDown)), "and the game got neither button");
+    combo(kLB, kDown); frames(5);
     { const std::string ini = readIni();
       CHECK(ini.find("noclip_pad=LB+Down") != std::string::npos && ini.find("menu_pad=LB+RB") != std::string::npos &&
             ini.find("first_person_pad=LT+RT") != std::string::npos && ini.find("ghost_pad=none") != std::string::npos,
@@ -2423,6 +4307,8 @@ static int dumpRun() {
     while (vf && fgets(buf, sizeof buf, vf)) { std::string s(buf); while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back(); g_vehKeys.insert(mkey(s)); }
     if (vf) fclose(vf);
     const bool json = std::string(getenv("KEROSENE_SIM_DUMP")) == "json";
+    if (json)  // 0.13.0: and every weapon of the catalog (the game accepts all 130 in 1.0.2.1), for Give Weapons' pages
+        for (const auto& c : simcat::kCatalog) g_weaponOk.insert(c.hash);
     if (json) {  // 0.12.0, for the website: the game has every model in Kerosene's lists, as on a real install
         for (const char* list : {"vehicles.txt", "peds.txt", "objects.txt"}) {
             FILE* lf = fopen((g_root + "mods/Kerosene/" + list).c_str(), "r");
@@ -2527,6 +4413,8 @@ int main() {
     if (getenv("KEROSENE_SIM_DUMP")) return dumpRun();
     if (const char* pk = getenv("KEROSENE_SIM_PADKEYS")) return padKeysRun(atoi(pk));
     if (const char* kb = getenv("KEROSENE_SIM_KEYBINDS")) return keybindsRun(atoi(kb));
+    if (const char* w = getenv("KEROSENE_SIM_WINE_RUN")) return wineRun(w);
+    if (const char* a = getenv("KEROSENE_SIM_AIM")) return aimRun(atoi(a));
     if (getenv("KEROSENE_SIM_VJUMP")) return vjumpRun();
     if (const char* u = getenv("KEROSENE_SIM_UPDATE")) return updateRun(u);
     if (getenv("KEROSENE_SIM_GRIP")) return gripRun();
@@ -2537,10 +4425,18 @@ int main() {
     if (getenv("KEROSENE_SIM_HEAT")) return heatRun();
     if (getenv("KEROSENE_SIM_HEALTH")) return healthRun();
     if (getenv("KEROSENE_SIM_JUMP")) return jumpRun();
+    if (getenv("KEROSENE_SIM_AMMO")) return ammoRun();
+    if (const char* e = getenv("KEROSENE_SIM_EJECTION")) return ejectionRun(atoi(e));
     if (getenv("KEROSENE_SIM_DRIVE")) return driveRun();
     if (getenv("KEROSENE_SIM_DELETE")) return deleteRun();
     if (getenv("KEROSENE_SIM_SHOP")) return shopRun();
     if (const char* nn = getenv("KEROSENE_SIM_NEW")) return newRun(atoi(nn));
+    if (const char* q = getenv("KEROSENE_SIM_QUICK")) return quickRun(atoi(q));
+    if (getenv("KEROSENE_SIM_WFIX")) return wfixRun();
+    if (getenv("KEROSENE_SIM_WEAPONS")) return weaponsRun();
+    if (getenv("KEROSENE_SIM_ITEMS")) return itemsRun();
+    if (getenv("KEROSENE_SIM_WMODS")) return wmodsRun();
+    if (getenv("KEROSENE_SIM_VPIC")) return vpicRun();
     // fake game content
     FILE* vf = fopen("/tmp/veh_names.txt", "r"); char buf[256];
     while (fgets(buf, sizeof buf, vf)) { std::string s(buf); while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back(); g_vehKeys.insert(mkey(s)); }
@@ -2616,6 +4512,7 @@ int main() {
           std::string all(buf, len); free(buf);
           for (size_t p = all.find("xmas/"); p != std::string::npos; p = all.find("xmas/", p + 1)) ++imgs; }
         CHECK(imgs >= 40, "the Christmas banner draws its pictures (%d)", imgs);
+        frames(60);  // 0.13.0: the first row (Search All) is NEW: resting on it sees its tag (one change) before the count
         const int still0 = changes(2.0);
         CHECK(still0 == 0, "0.11.1: Snow is off by default: nothing changes while you rest (%d changes in 2 s)", still0);
         CHECK(open("Settings") && open("Appearance") && selectRow("Snow", 40), "Settings > Appearance > Snow");
@@ -2683,7 +4580,7 @@ int main() {
     CHECK(!anyOverlap(), "still nothing overlaps");
 
     printf("== Despawn Previous off: many vehicles, each in its own clear spot\n");
-    auto toggleRow = [&](const char* label) { bool ok = selectRow(label, 20); tap(VK_RETURN); frames(3); return ok; };
+    auto toggleRow = [&](const char* label) { bool ok = selectRow(label, 40); tap(VK_RETURN); frames(3); return ok; };
     tap(VK_BACK); frames(3);
     CHECK(toggleRow("Spawn Inside") && toggleRow("Despawn Previous"), "Spawn Inside and Despawn Previous switched off");
     CHECK(open("Super"), "back in Super");
@@ -2921,7 +4818,11 @@ int main() {
     CHECK(g_wNext == joaat("am_drizzle") && g_tcMod == joaat("w_mod_misc_hail"), "Snow Light: drizzle with the hail module (Rain gives way)");
     CHECK(selectRow("Snow Day"), "found Snow Day"); tap(VK_RETURN); frames(2);
     CHECK(g_wNext == joaat("am_heavyrain") && g_tcMod == joaat("w_mod_misc_hail"), "Snow Day: heavy rain with the hail module");
+#ifdef KEROSENE_SNOW_GROUND  // lab builds (0.13.0): Snow on the Ground between them
+    tap(VK_UP); tap(VK_UP); frames(1); CHECK(true, "back on Snow (two rows above Snow Day: Snow on the Ground between, 0.13.0)"); tap(VK_LEFT); tap(VK_LEFT); tap(VK_LEFT); tap(VK_LEFT); frames(2);
+#else
     tap(VK_UP); frames(1); CHECK(true, "back on Snow (the row above Snow Day)"); tap(VK_LEFT); tap(VK_LEFT); tap(VK_LEFT); tap(VK_LEFT); frames(2);
+#endif
     CHECK(g_tcMod == 0 && g_wNext == joaat("am_highpressure_cool"), "Snow Off: the module cleared, the weather from before back (tc 0x%08X, weather 0x%08X)", g_tcMod, g_wNext);
     CHECK(open("More Weather Types") && open("Classic") && selectRow("Sandstorm"), "found Classic > Sandstorm");
     tap(VK_RETURN); frames(3);
@@ -3195,6 +5096,128 @@ int main() {
             g_simFrameHook = nullptr;
             metaped::simDress = syncDress;
             wardrobe::testWear(specs); frames(900);
+        }
+        {   // 0.12.1 (a 0.12.0 report): blue gloves (0x8C8642BF) and a black balaclava (0xC0DE3D00) put on with Wear by Hash
+            // are in neither the catalog nor Extra Pieces; the game builds their key. The game won't add them to the
+            // wardrobe, so they're live pieces, and their record holds no key. Saved in an outfit, then worn again: the
+            // outfit's one build left them out without a word, the 1:1 pass had no key for them, and the outfit came back
+            // without both ("except 2 pieces the game wouldn't change"). Now they go on by hand once the build has landed.
+            const uint32_t gloves = 0x8C8642BFu, clava = 0xC0DE3D00u;
+            const std::string wasWearing = wardrobe::testStoryOutfit();  // put back at the end, for the tests after this one
+            g_pieceCat[gloves] = joaat("gloves"); g_pieceCat[clava] = joaat("wraps");
+            metaped::simKeyless.insert(gloves); metaped::simKeyless.insert(clava);
+            auto wears = [](uint32_t item) { return std::count(metaped::simDefs.begin(), metaped::simDefs.end(), uint64_t(item)) > 0; };
+            size_t m = g_notes.size();
+            wardrobe::testWear(gloves); frames(900);
+            wardrobe::testWear(clava); frames(900);
+            CHECK(wears(gloves) && wears(clava) && !notedSince("didn't go on", m),
+                  "0.12.1 setup: gloves and a balaclava by hash, outside the catalog and Extra Pieces, on Jason's live look (%s)", metaped::list(metaped::simLook).c_str());
+            const std::string saved = wardrobe::testStoryOutfit();
+            CHECK(saved.find("live:8C8642BF") != std::string::npos && saved.find("live:C0DE3D00") != std::string::npos &&
+                  saved.find("=8C8642BF:EABE0032") != std::string::npos && saved.find("=C0DE3D00:BF718B3A") != std::string::npos,
+                  "0.12.1: Save Current As keeps both, as live pieces and in the 1:1 list (%s)", saved.c_str());
+            // he changes (another T-shirt from the wardrobe) and takes both off: the outfit puts them back in one press
+            wardrobe::testWear(tee2); frames(900);
+            metaped::removeItem(Ped{}, gloves, nullptr); metaped::removeItem(Ped{}, clava, nullptr); frames(5);
+            CHECK(!wears(gloves) && !wears(clava), "0.12.1: both off before the outfit (%s)", metaped::list(metaped::simLook).c_str());
+            m = g_notes.size();
+            double t0 = g_simTime;
+            wardrobe::testApplyStoryList(saved); frames(1500);
+            CHECK(wears(gloves) && wears(clava) && notedSince("exactly as saved", m) && !notedSince("except", m) && loggedSince("in one build", t0) == 1,
+                  "0.12.1: the saved outfit puts the gloves and the balaclava back, exactly as saved (%s)", metaped::list(metaped::simLook).c_str());
+            frames(300);
+            CHECK(wears(gloves) && wears(clava), "0.12.1: and they're still on 5 s later (%s)", metaped::list(metaped::simLook).c_str());
+            // saved again from that: still both, as live pieces (Kerosene remembers them as its own after the outfit)
+            const std::string again = wardrobe::testStoryOutfit();
+            CHECK(again.find("live:8C8642BF") != std::string::npos && again.find("live:C0DE3D00") != std::string::npos,
+                  "0.12.1: saved again after the outfit, both are still its live pieces (%s)", again.c_str());
+            // an outfit saved before 0.11.0 (no 1:1 list, only live: pieces) brings them back too
+            std::string old;
+            { std::stringstream ss(saved); std::string t; while (std::getline(ss, t, ',')) if (!t.empty() && t[0] != '=') old += (old.empty() ? "" : ",") + t; }
+            metaped::removeItem(Ped{}, gloves, nullptr); metaped::removeItem(Ped{}, clava, nullptr);
+            wardrobe::testWear(tee); frames(900);
+            m = g_notes.size();
+            wardrobe::testApplyStoryList(old); frames(1500);
+            CHECK(wears(gloves) && wears(clava) && !notedSince("except", m),
+                  "0.12.1: an outfit with live: pieces only (no 1:1 list) puts both back too (%s)", metaped::list(metaped::simLook).c_str());
+            // a piece the game keeps taking off: reported, never "exactly as saved"
+            g_simFrameHook = [&] { metaped::removeItem(Ped{}, clava, nullptr); };
+            wardrobe::testWear(tee2); frames(900);
+            m = g_notes.size();
+            wardrobe::testApplyStoryList(saved); frames(1500);
+            CHECK(notedSince("except", m) && !notedSince("exactly as saved", m) && wears(gloves),
+                  "0.12.1: a balaclava the game keeps taking off is reported, the gloves still go on (%s)", metaped::list(metaped::simLook).c_str());
+            g_simFrameHook = nullptr;
+            metaped::removeItem(Ped{}, gloves, nullptr); metaped::removeItem(Ped{}, clava, nullptr); frames(5);
+            metaped::simKeyless.erase(gloves); metaped::simKeyless.erase(clava);
+            wardrobe::testApplyStoryList(wasWearing); frames(1500);
+            CHECK(!wears(gloves) && !wears(clava) && has("shades") == 1, "0.12.1: back in what he wore before (%s)", metaped::list(metaped::simLook).c_str());
+        }
+        {   // 0.12.1: a give the wardrobe refuses can leave the item as the character's outfit override, and the first override
+            // cleared was kept as "the story outfit" (in game: the gloves, and the Buzz Cut). Restore Story Outfit then put
+            // that piece on. A piece kept that way is now forgotten, never put on.
+            const std::string path = g_root + "mods/Kerosene/outfits.ini";
+            auto storyLine = [&path](const std::string* set) {
+                std::string all, v; FILE* f = fopen(path.c_str(), "r"); char b[8192];
+                while (f && fgets(b, sizeof b, f)) { if (!strncmp(b, "jason_story=", 12)) { v = b + 12; while (!v.empty() && (v.back() == '\n' || v.back() == '\r')) v.pop_back(); } else all += b; }
+                if (f) fclose(f);
+                if (set) { f = fopen(path.c_str(), "w"); if (f) { fputs(all.c_str(), f); if (!set->empty()) fprintf(f, "jason_story=%s\n", set->c_str()); fclose(f); } }
+                return v; };
+            const std::string keep = storyLine(nullptr);
+            const uint32_t specs = simcat::pick("Glasses");
+            const std::string bogus = util_hex8(specs);
+            storyLine(&bogus);
+            const uint32_t held0 = g_simHeld;
+            const size_t m = g_notes.size();
+            wardrobe::testRestoreStoryOutfit(); frames(300);
+            CHECK(notedSince("No story outfit was replaced yet", m) && g_simHeld == held0 && storyLine(nullptr).empty(),
+                  "0.12.1: a piece kept as the story outfit (%s) is forgotten, never put on as one", bogus.c_str());
+            storyLine(&keep);
+        }
+        {   // 0.12.1 (Syarx's #66): Wardrobe > Body Layers. Each layer of the body that isn't clothing, off and on; a layer
+            // taken off stays off (the game puts it back, Kerosene takes it off again), after a restart too (body_layers.ini);
+            // a saved outfit doesn't put it back; Put All Back does.
+            const uint32_t pubic = 0x76978833u, freckles = 0x0BB0D001u, pubicCat = 0x5EC7A001u, skinCat = 0x5EC7A002u;
+            g_pieceCat[pubic] = pubicCat; g_pieceCat[freckles] = skinCat;
+            auto wears = [](uint32_t item) { return std::count(metaped::simDefs.begin(), metaped::simDefs.end(), uint64_t(item)) > 0; };
+            auto put = [](uint32_t item, uint32_t cat) { metaped::simDefs.resize(metaped::simLook.size()); metaped::simLook.push_back(cat); metaped::simDefs.push_back(item); };
+            auto layersFile = [] { std::string v; FILE* f = fopen((g_root + "mods/Kerosene/body_layers.ini").c_str(), "r"); char b[512];
+                                   while (f && fgets(b, sizeof b, f)) if (b[0] != '#' && strchr(b, '=')) v += b; if (f) fclose(f); return v; };
+            put(pubic, pubicCat); put(freckles, skinCat);
+            const std::string withLayers = wardrobe::testStoryOutfit();  // an outfit saved with every layer on
+            std::vector<std::string> rows;
+            wardrobe::testLayers(&rows, "");
+            const bool listed = std::find(rows.begin(), rows.end(), "Pubic hair") != rows.end() &&
+                                std::any_of(rows.begin(), rows.end(), [](const std::string& r) { return r.find("0BB0D001") != std::string::npos; });
+            const bool noClothes = std::none_of(rows.begin(), rows.end(), [](const std::string& r) { return r.find("Shades") != std::string::npos || r.find("Glasses") != std::string::npos; });
+            CHECK(listed && noClothes, "Body Layers: the body's layers are listed (pubic hair by name, an unnamed one by its item), no clothing (%zu rows)", rows.size());
+            size_t m = g_notes.size();
+            CHECK(wardrobe::testLayers(nullptr, "Pubic hair"), "Body Layers: Pubic hair selected");
+            frames(300);
+            CHECK(!wears(pubic) && wears(freckles) && notedSince("Pubic hair off", m) && layersFile().find("76978833") != std::string::npos,
+                  "Body Layers: that layer comes off, the other stays, and it's kept in body_layers.ini (%s)", metaped::list(metaped::simLook).c_str());
+            CHECK(wardrobe::testReloadLayers() == 1, "Body Layers: body_layers.ini read back as at the next game start: the layer is still kept off");
+            double t0 = g_simTime;
+            put(pubic, pubicCat); frames(60);  // the game builds the look again
+            CHECK(!wears(pubic) && loggedSince("taken off again", t0) == 1, "Body Layers: the game puts it back: taken off again within a second");
+            frames(30);
+            const int reads0 = wardrobe::testLayersReads();
+            frames(300);
+            const int reads = wardrobe::testLayersReads() - reads0;
+            CHECK(!wears(pubic) && loggedSince("taken off again", t0) == 1 && reads == 0,
+                  "Body Layers: 5 s with the look unchanged: nothing taken off again, no piece read but the look (%d reads)", reads);
+            m = g_notes.size();
+            t0 = g_simTime;
+            wardrobe::testApplyStoryList(withLayers); frames(1500);
+            CHECK(!wears(pubic) && !notedSince("except", m) && loggedSince("taken off again", t0) == 0,
+                  "Body Layers: an outfit saved with the layer on leaves it off (never put back on to be taken off again), and says nothing differs (%s)",
+                  metaped::list(metaped::simLook).c_str());
+            m = g_notes.size();
+            CHECK(wardrobe::testLayers(nullptr, "Put All Back"), "Body Layers: Put All Back");
+            frames(300);
+            CHECK(wears(pubic) && notedSince("1 of 1 layers back on", m) && layersFile().empty(), "Body Layers: Put All Back: the layer is back, body_layers.ini empty (%s)",
+                  metaped::list(metaped::simLook).c_str());
+            metaped::removeItem(Ped{}, pubic, nullptr); metaped::removeItem(Ped{}, freckles, nullptr); frames(5);
         }
         {   // #40 (kleokaye-del): mission and cutscene outfits. The game keeps them as looks of Jason's and Lucia's own models;
             // Character Looks was only on the page for a model you became (which breaks the story), now it's on their own
@@ -4471,6 +6494,41 @@ int main() {
                           && hasRow(cos, "Animal Costume 1 Head (style 2, costume head)"),
                           "costume heads: Animal Costume 1 (style 2) goes on with its own head, named after it (%s)", metaped::list(metaped::simLook).c_str());
                     metaped::removeItem(Ped{}, suit, nullptr); metaped::removeItem(Ped{}, head, nullptr); frames(5);
+                    // 0.12.1: a costume is a set. The black suit's head goes on over a balaclava and a hat (they come off
+                    // and are kept); another costume takes the old head off (or swaps it); the suit taken off takes its head
+                    // with it and puts back what the set replaced.
+                    const uint32_t clava = 0xC0DE3D00u, cap = 0x0CA90001u, suit6a = 0x1A63CD8Eu, head6a = 0xF253EF95u, suit6b = 0x291A16D4u;
+                    g_pieceCat[clava] = joaat("wraps"); g_pieceCat[cap] = joaat("hats");
+                    g_pieceCat[suit6a] = joaat("costume"); g_pieceCat[head6a] = joaat("masks"); g_pieceCat[suit6b] = joaat("costume");
+                    auto put = [](uint32_t item, const char* c) { metaped::simDefs.resize(metaped::simLook.size()); metaped::simLook.push_back(joaat(c)); metaped::simDefs.push_back(item); };
+                    auto pick = [&](const char* row) { const bool ok = wardrobe::testExtraRows("Costumes", false, nullptr, rowWith(cos, row));
+                                                       for (const double tk = g_simTime; g_simTime < tk + 15.0;) frame(); return ok; };
+                    put(clava, "wraps"); put(cap, "hats");
+                    nh = g_notes.size();
+                    CHECK(pick("Animal Costume 1 (style 2)") && wearsItem(suit) && wearsItem(head) && !wearsItem(clava) && !wearsItem(cap) && notedSince("with its head", nh),
+                          "costume sets: over a balaclava and a cap, the black suit's head goes on and they come off (%s)", metaped::list(metaped::simLook).c_str());
+                    CHECK(pick("Animal Costume 6 (style 1)") && wearsItem(suit6a) && wearsItem(head6a) && !wearsItem(suit) && !wearsItem(head) && !wearsItem(clava),
+                          "costume sets: another costume with a head: suit and head swapped, nothing of the old set left (%s)", metaped::list(metaped::simLook).c_str());
+                    CHECK(pick("Animal Costume 6 (style 2)") && std::count(metaped::simLook.begin(), metaped::simLook.end(), joaat("costume")) == 1 && !wearsItem(suit6a) && !wearsItem(head6a) && wearsItem(clava) && wearsItem(cap),
+                          "costume sets: a costume with no head: the old head comes off, the balaclava and cap go back (%s)", metaped::list(metaped::simLook).c_str());
+                    CHECK(pick("Animal Costume 1 (style 2)") && wearsItem(suit) && wearsItem(head) && !wearsItem(clava) && std::count(metaped::simLook.begin(), metaped::simLook.end(), joaat("costume")) == 1,
+                          "costume sets: the black suit again: its head, the balaclava off again, one costume on");
+                    metaped::removeItem(Ped{}, head, nullptr); frames(5);
+                    nh = g_notes.size();
+                    CHECK(pick("Animal Costume 1 (style 2)") && wearsItem(head) && notedSince("with its head", nh),
+                          "costume sets: picked again with its head gone: the head goes back on (%s)", metaped::list(metaped::simLook).c_str());
+                    wardrobe::testStoryLiveOff(suit); frames(300);
+                    CHECK(!wearsItem(suit) && !wearsItem(head) && wearsItem(clava) && wearsItem(cap),
+                          "costume sets: the suit taken off takes its head with it, and the balaclava and cap go back (%s)", metaped::list(metaped::simLook).c_str());
+                    // a mask put on over the set's place meanwhile isn't overwritten when the set comes off
+                    pick("Animal Costume 1 (style 2)");
+                    const uint32_t mask2 = 0x0CA90002u; g_pieceCat[mask2] = joaat("wraps");
+                    metaped::removeItem(Ped{}, head, nullptr); put(mask2, "wraps"); frames(5);
+                    wardrobe::testStoryLiveOff(suit); frames(300);
+                    CHECK(!wearsItem(suit) && wearsItem(mask2) && !wearsItem(clava) && wearsItem(cap),
+                          "costume sets: a wrap put on since stays; the old balaclava doesn't go over it, the cap goes back (%s)", metaped::list(metaped::simLook).c_str());
+                    for (uint32_t it : {clava, cap, mask2}) metaped::removeItem(Ped{}, it, nullptr);
+                    frames(5);
                 }
                 {   // 0.12.0: with none of its pieces on any ped Kerosene dressed for 2 minutes, a kit pin is let go (before, up
                     // to 24 kits stayed in the game's memory, asked for every 3 s, for the rest of the session)
@@ -4617,6 +6675,23 @@ int main() {
         tap(VK_BACK); frames(3);  // Creator & Freecam: home
         CHECK(open("Spooner") && selectRow("Spooner Mode", 30) && selectRow("Controls", 30) && selectRow("Spawn", 30) && selectRow("Attach to Vehicle", 30),
               "the Spooner page: Spooner Mode, Controls, Spawn, Selected, Attach to Vehicle");
+        {   // 0.12.1: Spooner > Controls shows its keys as on the key in every language (in Chinese the arrow key Down
+            // was 倒地, "knocked down", and Delete the verb 删除)
+            CHECK(open("Controls"), "Spooner > Controls");
+            const int cp = ui::testPageByTitle("Controls");
+            i18n::setLanguage("zh-CN");
+            const std::string down = ui::testRowValue(cp, "Look Down"), del = ui::testRowValue(cp, "Delete");
+            i18n::setLanguage("en-US");
+            CHECK(down == "Down" && del == "Delete", "in Chinese, Look Down's key reads Down and Delete's Delete (%s, %s)", down.c_str(), del.c_str());
+            // 0.12.1 (#141): an animation search in Polish finds the Polish names, and English still works
+            i18n::setLanguage("pl-PL");
+            const int plHits = anims::testSearchCount("taniec"), enHits = anims::testSearchCount("dance");
+            i18n::setLanguage("en-US");
+            const int enOnly = anims::testSearchCount("taniec");
+            CHECK(plHits > 50 && enHits > 50 && enOnly == 0,
+                  "Polish: an animation search for \"taniec\" finds the dances (%d, \"dance\" %d; in English \"taniec\" finds %d)", plHits, enHits, enOnly);
+            tap(VK_BACK); frames(3);
+        }
         CHECK(selectRow("Freeze When Placed", 40), "Freeze When Placed found");
         tap(VK_RETURN); frames(120);
         std::string ini; for (auto& l : util::readLines(util::dataDir() + L"settings.ini")) ini += l + "\n";
@@ -5827,7 +7902,9 @@ int main() {
             if (e.path().filename().string().rfind("reset-", 0) == 0) backupDir = e.path().string();
         std::string moved;
         if (!backupDir.empty()) { FILE* f = fopen((backupDir + "/settings.ini").c_str(), "r"); char b[256] = {}; if (f) { if (fread(b, 1, sizeof b - 1, f)) {} fclose(f); } moved = b; }
-        CHECK(!util::fileExists(dir + L"settings.ini") && !util::fileExists(dir + L"training.ini") && moved.find("Kerosene settings") != std::string::npos
+        // what's moved is the settings.ini there was: written by the menu since (its header), or the test's own (0.13.0)
+        CHECK(!util::fileExists(dir + L"settings.ini") && !util::fileExists(dir + L"training.ini") &&
+              (moved.find("Kerosene settings") != std::string::npos || moved.find("reset_marker=1") != std::string::npos)
               && util::fileExists(dir + L"outfits.ini") && notedSince("back to their defaults", n) && notedSince("Restart the game to finish", n),
               "reset: settings.ini and training.ini moved into Kerosene\\backup\\reset-..., saved outfits kept, told to restart (%s)", backupDir.c_str());
         util::writeFileSoon(dir + L"settings.ini", "stale=1\n"); util::writeFile(dir + L"training.ini", "stale=1\n"); remember::forget();
