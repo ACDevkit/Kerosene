@@ -251,7 +251,7 @@ only. The full list, with reasons: [docs/KNOWN-LIMITS.md](docs/KNOWN-LIMITS.md).
 
 ## Drivetrain & Sound
 
-Open **Vehicle > Drivetrain & Sound** to enable the gearbox, launch control, exhaust settings and tachometer.
+Open **Vehicle > Drivetrain & Sound** to configure shifting, traction control, launch control, exhaust effects and the tachometer.
 The feature and controller shifts both start off. See the [driving guide](docs/DRIVETRAIN.md) for controls
 and vehicle support.
 

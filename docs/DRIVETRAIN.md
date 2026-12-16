@@ -35,12 +35,48 @@ available to detach a trailer. Existing bindings are preserved. If a truck shows
 the splitter is engaged. Press K to switch it off, then clear any binding on Right in **Controller & Keyboard**.
 You can still use L, K and Y with the pad bindings off.
 
+## Traction control (TCS)
+
+Open **Traction Control (TCS)** and select **Normal** for a first run. TCS starts off.
+It compares the driven wheels with vehicle speed and briefly reduces throttle when they spin too fast.
+It leaves the brakes alone. The driver can still steer, shift and lift off while it intervenes.
+
+- **Slip Threshold** applies to all active modes. Choose 3 to 50% with the arrows or type a value.
+  At the default 20%, a car moving at 100 km/h allows roughly 120 km/h at the driven wheels.
+  A small allowance near standstill keeps the calculation stable. The controller also accounts for
+  different wheel speeds through turns and ignores brief, small spikes.
+- **Normal** uses 85% strength and 550 ms recovery. **Sport** uses 60% and 350 ms.
+  **Custom** lets you set strength from 0 to 100% and recovery from 150 to 1,400 ms.
+  Strength limits how quickly and how far TCS can reduce throttle. Recovery controls how gently power returns.
+- **TCS After Launch** starts on. Turn it off to let the wheels spin after a Launch Control start.
+  The exemption lasts through upshifts while you hold at least 85% throttle. Lifting below that,
+  braking, using the handbrake or leaving a forward gear ends it. Normal starts still use TCS.
+- **TCS Indicator** flashes amber beside the tachometer during a cut. **Lamp + Cut** also shows how much
+  of your throttle input was removed. **Wheel Monitor** shows the individual wheel speeds and marks
+  driven wheels with a plus. TCS works even with the tachometer hidden.
+
+Try two straight starts with the same car and full throttle, first with TCS off and then with Normal.
+Leave the brake and handbrake released. Using both pedals deliberately bypasses TCS for burnouts.
+Missing, stale or invalid wheel readings also leave the throttle alone.
+
+## Motorcycles and RPM settings
+
+Supported multi-speed motorcycles can use the tachometer, Fast Shifts and manual shifting.
+A gearbox without a reverse slot can use its first slot for first gear.
+
+**RPM Settings** starts on **Fixed RPM**. **Adaptive RPM** uses a percentage of the current
+engine's redline for the launch target, launch drop, upshift and downshift pops and overrun.
+The menu shows the corresponding RPM beside the percentage when engine data is available.
+Each mode keeps its settings when you switch vehicles or return to the other mode.
+
 ## What to try
 
 - In **Automatic**, compare normal and fast shifts under throttle. Coasting in D holds the gear by default,
   with exceptions near idle and the limiter. Braking or applying throttle releases the hold.
   At high throttle in D, **Fast Shifts** advances one gear at a time. After an upshift it waits 140 ms
   before accepting another change so the engine speed can settle. A lift or braking clears this guard.
+  With Fast Shifts, try lifting from full to light throttle before the first upshift. The gearbox
+  checks that second can pull at the new speed and spaces out further changes under light throttle.
   If you slide sideways or backwards under power in D, the game temporarily controls the gears
   until the car straightens out. Low range and the splitter keep their own ratios.
 - Turn on **Temporary Manual in D** under **Automatic** to select a gear with a tap above 22 km/h.
@@ -132,7 +168,9 @@ then switch to an Elegy and accelerate gently.
 ## Compatibility and persistence
 
 - Story mode on the supported 1.0.2.1 build. The transmission, audio, and effects paths validate their game layouts.
-  Some vehicles, especially those with a CVT, only provide telemetry. A missing vehicle emitter prevents custom pops.
+  CVTs and single-slot gearboxes only provide telemetry. A missing vehicle emitter prevents custom pops.
+  TCS requires the wheel sensor in the full build. Builds compiled with `AUDIO=0` omit that sensor.
+  TCS only controls the player's vehicle from the driver's seat while driving forward.
 - Use only one gearbox mod at a time. Switch the feature off or leave the vehicle before reloading plugins.
   A hot reload while driving can leave a gear clamp in place because a DLL unload cannot safely call game functions.
 - Settings live in `drivetrain.ini` and equipment in `drivetrain_vehicles.ini` in the Kerosene data folder.
@@ -157,6 +195,9 @@ See [third-party notices](../release/THIRD-PARTY.txt) for the audio library and 
 Run `g++ -std=c++17 -O2 tests/drivetrain_test.cpp -o /tmp/drive-test && /tmp/drive-test` for the portable rules.
 The same command works with `tests/launch_release_test.cpp`, `tests/drivetrain_hud_test.cpp` and
 `tests/drivetrain_routes_test.cpp` for launches, timing, visibility, fast shifts and exhaust selection.
+`drivetrain_asr_test.cpp` covers the slip threshold, launches, shifts, bypasses and loss of wheel data.
+`wheel_probe_test.cpp` checks the wheel readings and concurrent updates. Compile it with `-pthread`.
+`drivetrain_transitions_test.cpp` and `drivetrain_rpm_test.cpp` cover shifting and engine-specific RPM targets.
 The simulator also runs `drivetrain_tuning_test.cpp`, `drivetrain_stop_test.cpp` and `drivetrain_power_test.cpp`
 for overrun, telemetry, stopping distance, launch priority and automatic shift points.
 `drivetrain_boost_test.cpp`, `drivetrain_fuel_test.cpp` and `drivetrain_instruments_test.cpp` cover gauge
