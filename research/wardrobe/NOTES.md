@@ -483,17 +483,26 @@ so it has no item id); no radio drawable exists.
   [Native research](https://github.com/ragetools/vi-natives/blob/a8b349159fd28da7a86da203204b39dc5d92173c/natives/PERSCHAR/_TriggerPerscharMakeupDegradation.md)
   (medium confidence) describes a higher level replacing that kit and recording a timestamp. Passing zero
   isn't a verified reset. Kerosene never calls it. There is no confirmed mapping from a kit to a wear level.
-- The EXP switch samples the live pieces once a second. Only a change of wear kit with the same makeup
-  on the same Lucia can trigger a request. It checks twice and keeps checking as the old piece loads.
-  A missing key needs a matching [worn kit state](https://github.com/ragetools/vi-natives/blob/a8b349159fd28da7a86da203204b39dc5d92173c/natives/PED/_GetItemslotKitForPed.md)
-  and a key the game can build for that exact item and pack. It uses `metaped::wearPiece` for the wear
-  piece alone. That [appearance call](https://github.com/ragetools/vi-natives/blob/a8b349159fd28da7a86da203204b39dc5d92173c/natives/INVENTORY/_ApplyInventoryItemToPed.md)
+- Washing and sleeping were reported to remove the makeup with protection on. The first version discarded
+  its only saved key when the wear layer or the styles disappeared. The EXP switch now keeps each visible
+  makeup piece and its pack, including the wear piece if present. Two matching reads a second apart confirm
+  the choice. A new style or pack replaces it. Losing pieces alone triggers a restore of just those pieces.
+  Use **Remove Makeup** for deliberate removal. It turns the switch off, forgets the choice and uses the
+  Body Layers removal path for live makeup only. Switching off by itself leaves the face as it is.
+- The check pauses during fades, switches, wardrobe jobs and Wear Their Look. Each missing piece needs
+  a recorded key or a matching [worn kit state](https://github.com/ragetools/vi-natives/blob/a8b349159fd28da7a86da203204b39dc5d92173c/natives/PED/_GetItemslotKitForPed.md)
+  and a key the game can build for that exact item and pack. Loading is checked on later ticks. A refusal
+  backs off for 15 seconds. The [appearance call](https://github.com/ragetools/vi-natives/blob/a8b349159fd28da7a86da203204b39dc5d92173c/natives/INVENTORY/_ApplyInventoryItemToPed.md)
   can update the persistent character's outfit. Check autosaves. No game timer or save field is edited directly.
+- With Remember Options on, `state.ini` holds the current choice in `lucia_makeup` using the saved outfit
+  format. On restart the model and wardrobe GUID must match and the game must confirm each
+  [kit category](https://github.com/ragetools/vi-natives/blob/a8b349159fd28da7a86da203204b39dc5d92173c/natives/MISC/_GetKitCategory.md).
+  Check whether these identifiers stay the same between loads. Neither identifies a save slot.
 - The [other fork's in-game notes](https://github.com/jhonboy123/kerosene-protagonist-extra/blob/e7c36e4d70624a6a1ad598df59db30070e84945d/README.md)
   mention mirror grooming and makeup. The scenario `Mirror Oversink Lipstick (Female)` in `animations_data.inc`
   identifies an animation. Neither tells us whether a reapply row exists, what enables it or which action
-  commits the result. No mirror changes or separate makeup history are implemented. Saving a preview or a
-  mission outfit as the player's choice could overwrite their intended look on the next load.
+  commits the result. The native mirror is unchanged. A long preview or scripted replacement could still
+  look like a new choice. A tint that changes without changing any item or pack cannot be detected here.
 
 ### In-game checks still needed
 
@@ -507,9 +516,12 @@ worn flags and live category, item and pack. A zero pack on a keyless piece mean
    script calls in `ViceTrace.log`. Match their times to kit changes and check whether sleep removes a kit,
    swaps it or clears the entire look.
 2. Apply the same makeup fresh, enable **Player > Wardrobe > Hair & Body > Disable Makeup Degradation**
-   and repeat. Check for flicker and for changes to hair, lashes, tattoos, skin and clothes. Change one
-   colour, change presets, remove makeup and switch to Jason and back. Try a respawn and a restart with
-   Remember Options on and off. Disable the switch and check that wear resumes.
+   and wait two seconds. Wash Lucia's face, then sleep. Check the face and layer keys within five seconds
+   of regaining control after each. Check for flicker and for changes to hair, lashes, tattoos, skin and
+   clothes. Change colour or preset, wash again, switch to Jason and back, respawn and restart with
+   Remember Options on and off. Test **Remove Makeup** while a restore is pending. Check the switch is off,
+   the face stays bare and the wardrobe still lists the purchases. Reapply and check that toggling off
+   alone leaves the makeup on until normal wear or another wash.
 3. Independently, with the switch off, check the original mirror before and after a shop preview, cancel,
    purchase, application through the game and a Wardrobe selection. Record the mirror location, story
    progress, exact rows and prompts with fresh, faded and absent makeup. If a reapply action appears,

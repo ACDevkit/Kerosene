@@ -45,12 +45,13 @@ marked **N/A**, and say what to use instead.
   item that comes in several packs is listed once per pack, with the same name and a style number. The
   game's own pieces (a shop or mission mask) are kept over a Wardrobe change, Put Clothes Back and saved outfits by
   their key or one built for them; one the game has no key for on that body can't be put back (the log names it).
-- **Disable Makeup Degradation** (Player > Wardrobe > Hair & Body, EXP, off by default). Apply Lucia's makeup first.
-  The switch tries to keep the current amount of wear. A change can show for a few seconds. It leaves missing
-  makeup off, including after sleep, and starts again from what Lucia wears after a respawn or character switch.
-  Turn it off before refreshing the same style, since that can look like a wear change. Remember Options keeps
-  only the switch. The game may save changes to Lucia's appearance. Test on a separate save. The native mirror
-  is unchanged. See the [research and in-game checks](../research/wardrobe/NOTES.md#lucias-makeup-and-the-mirror).
+- **Disable Makeup Degradation** (Player > Wardrobe > Hair & Body, EXP, off by default). Apply Lucia's makeup,
+  turn this on and give it two seconds. Kerosene keeps the current wear level and tries to put missing pieces
+  back after washing, sleeping or changing characters. It can take a few seconds. A new style replaces the
+  protected look. Turn protection off before refreshing the same style or removing just one piece.
+  **Remove Makeup** switches protection off and takes off Lucia's live makeup. She keeps her purchases.
+  Remember Options can restore the look on restart if the body and wardrobe match. The game may save changes
+  to Lucia's appearance. Test on a separate save. See the [research and in-game checks](../research/wardrobe/NOTES.md#lucias-makeup-and-the-mirror).
 - **Body Layers** (Wardrobe, 0.12.1, EXP, from Syarx's #66): Jason and Lucia only. Layers the game has no name for show
   their item number, so finding the one you want can take a few tries. A layer is kept off by taking it off again when
   the game puts it back, so it can show for up to half a second after a change of clothes, an interior or a respawn; if
