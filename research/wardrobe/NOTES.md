@@ -485,14 +485,22 @@ so it has no item id); no radio drawable exists.
   isn't a verified reset. Kerosene never calls it. There is no confirmed mapping from a kit to a wear level.
 - Washing and sleeping were reported to remove the makeup with protection on. The first version discarded
   its only saved key when the wear layer or the styles disappeared. The EXP switch now keeps each visible
-  makeup piece and its pack, including the wear piece if present. Two matching reads a second apart confirm
-  the choice. A new style or pack replaces it. Losing pieces alone triggers a restore of just those pieces.
+  makeup piece and its pack, including the wear piece if present. A new style or pack replaces the choice
+  after two matching reads a second apart. When pieces disappear, a second read after 0.25 s confirms
+  the loss before Kerosene tries to restore just those pieces.
   Use **Remove Makeup** for deliberate removal. It turns the switch off, forgets the choice and uses the
   Body Layers removal path for live makeup only. Switching off by itself leaves the face as it is.
+- On a settled look, compare the live definitions every 0.5 s. Read all the keys on a change and every
+  2 s even if the definitions match, since a colour can change just the pack. The
+  [active outfit](https://github.com/ragetools/vi-natives/blob/a8b349159fd28da7a86da203204b39dc5d92173c/natives/PERSCHAR/_GetActivePerscharOutfitHash.md)
+  read uses 0x191BF9A5317725A0 with player_lucia and false. [Modmee's activity slots](https://github.com/Modmee/modmee-character-editor/blob/f7a3d8f3bc529beb1f42541179a63edfbb47fa73/source/src/dressgate.inc#L962-L969)
+  identify Lucia's bed (0x1116FCCB) and the shower (0xA714BF1A). On entering or leaving one, check the
+  keys and check the look every 0.25 s for 2 s. The slot alone never triggers a restore. Washing at a
+  sink still works in the simulator with no slot change. Verify the slots and timing in game.
 - The check pauses during fades, switches, wardrobe jobs and Wear Their Look. Each missing piece needs
   a recorded key or a matching [worn kit state](https://github.com/ragetools/vi-natives/blob/a8b349159fd28da7a86da203204b39dc5d92173c/natives/PED/_GetItemslotKitForPed.md)
-  and a key the game can build for that exact item and pack. Loading is checked on later ticks. A refusal
-  backs off for 15 seconds. The [appearance call](https://github.com/ragetools/vi-natives/blob/a8b349159fd28da7a86da203204b39dc5d92173c/natives/INVENTORY/_ApplyInventoryItemToPed.md)
+  and a key the game can build for that exact item and pack. Check loading every 0.25 s, with up to three
+  requests a second apart and a 15 s pause after a failed restore. The [appearance call](https://github.com/ragetools/vi-natives/blob/a8b349159fd28da7a86da203204b39dc5d92173c/natives/INVENTORY/_ApplyInventoryItemToPed.md)
   can update the persistent character's outfit. Check autosaves. No game timer or save field is edited directly.
 - With Remember Options on, `state.ini` holds the current choice in `lucia_makeup` using the saved outfit
   format. On restart the model and wardrobe GUID must match and the game must confirm each
@@ -516,9 +524,10 @@ worn flags and live category, item and pack. A zero pack on a keyless piece mean
    script calls in `ViceTrace.log`. Match their times to kit changes and check whether sleep removes a kit,
    swaps it or clears the entire look.
 2. Apply the same makeup fresh, enable **Player > Wardrobe > Hair & Body > Disable Makeup Degradation**
-   and wait two seconds. Wash Lucia's face, then sleep. Check the face and layer keys within five seconds
-   of regaining control after each. Check for flicker and for changes to hair, lashes, tattoos, skin and
-   clothes. Change colour or preset, wash again, switch to Jason and back, respawn and restart with
+   and wait two seconds. Wash Lucia's face at a sink, shower and sleep separately. Time the return of
+   the makeup from the end of each fade or interaction. Compare the keys and check for flicker or changes
+   to hair, lashes, tattoos, skin and clothes. Change just the colour, wait four seconds and wash again.
+   Try a new preset, switch to Jason and back, respawn and restart with
    Remember Options on and off. Test **Remove Makeup** while a restore is pending. Check the switch is off,
    the face stays bare and the wardrobe still lists the purchases. Reapply and check that toggling off
    alone leaves the makeup on until normal wear or another wash.

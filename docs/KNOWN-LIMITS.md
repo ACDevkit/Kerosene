@@ -47,8 +47,9 @@ marked **N/A**, and say what to use instead.
   their key or one built for them; one the game has no key for on that body can't be put back (the log names it).
 - **Disable Makeup Degradation** (Player > Wardrobe > Hair & Body, EXP, off by default). Apply Lucia's makeup,
   turn this on and give it two seconds. Kerosene keeps the current wear level and tries to put missing pieces
-  back after washing, sleeping or changing characters. It can take a few seconds. A new style replaces the
-  protected look. Turn protection off before refreshing the same style or removing just one piece.
+  back after washing, sleeping or changing characters. The makeup can disappear briefly while the pieces
+  load. Kerosene checks sooner around bed and shower outfit changes. Give a new colour a few seconds to
+  register before washing. Turn protection off before refreshing the same style or removing just one piece.
   **Remove Makeup** switches protection off and takes off Lucia's live makeup. She keeps her purchases.
   Remember Options can restore the look on restart if the body and wardrobe match. The game may save changes
   to Lucia's appearance. Test on a separate save. See the [research and in-game checks](../research/wardrobe/NOTES.md#lucias-makeup-and-the-mirror).
