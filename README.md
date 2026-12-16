@@ -138,7 +138,8 @@ over USB or Bluetooth with nothing to install, and WASD still drives while the m
 **Elgato Stream Deck.** In the Stream Deck app, add a Kerosene menu action to a key. Browse the trainer menu or
 search for an action. You can set a value per key, such as a fixed amount for **Add Cash**. Switch keys show their
 current state. With the game closed, you can configure keys using the saved or bundled menu catalog.
-To use a key, focus the game and close the trainer menu. [Stream Deck plugin and downloads](https://github.com/Daniel210191/Kerosene-Stream-Deck/releases/latest)
+Keys work with the trainer menu open or another window in focus while the game is running. Finish text entry
+or key binding before using a key. [Stream Deck plugin and downloads](https://github.com/Daniel210191/Kerosene-Stream-Deck/releases/latest)
 
 ## Addons
 

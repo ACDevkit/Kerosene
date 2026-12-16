@@ -2,13 +2,14 @@
 #include "core.h"
 #include "streamdeck.h"
 
-#ifdef _WIN32
 #include <charconv>
 
 namespace streamdeck {
 namespace {
+#ifdef _WIN32
 constexpr wchar_t pipeName[] = LR"(\\.\pipe\Kerosene.StreamDeck.v1)";
 constexpr DWORD maxRequest = 4096;
+#endif
 constexpr size_t chunk = 16;
 bool field(const std::string& value) {
     return !value.empty() && value.size() < 800 && value.find_first_of("\t\r\n") == value.npos;
@@ -24,19 +25,84 @@ int findPage(const std::string& key, const std::string& title) {
     return found;
 }
 
+bool editing() {
+    return ui::textInputActive() || ui::capturingKey() || ui::pickingRow();
+}
+
+bool displayed(int page) {
+    return ui::isOpen() && ui::currentMenu() == page;
+}
+
 void preparePage(int page) {
     auto& menu = ui::get(page);
     if (menu.prepareBinding) menu.prepareBinding();
     ui::rebuildMenu(page);
 }
 
+std::string session() {
+#ifdef _WIN32
+    static const std::string instance = std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64());
+#else
+    static const std::string instance = "sim";
+#endif
+    return instance + "-" + std::to_string(ui::menuCount());
+}
+
+// Use the visible rows as they are. Rebuild independent pages in place,
+// without navigating or running any action. findPage excludes pages that
+// depend on a particular parent selection.
+bool readable(int page, const std::string& key, const std::string& title) {
+    if (page < 0) return false;
+    if (ui::get(page).rebuild && !displayed(page)) {
+        if (editing()) return false;
+        ui::rebuildMenu(page);
+        return findPage(key, title) == page;
+    }
+    return true;
+}
+
+const char* toggleState(int page, const std::string& key) {
+    const ui::Item* match = nullptr;
+    for (const auto& item : ui::get(page).items) {
+        if (item.key != key) continue;
+        if (match) return nullptr;
+        match = &item;
+    }
+    if (!match || match->type != ui::Type::Toggle || !match->b || match->badge == ui::Badge::NA || !field(key))
+        return nullptr;
+    return *match->b ? "on" : "off";
+}
+
+// A single, bounded read for switches on different pages. Reply by index
+// because different pages can have identical row names. A missing row is
+// unknown. Only copy values out, never retain a pointer across rebuilds.
+std::string switches(const std::vector<std::string>& args) {
+    if (args.size() < 4 || args.size() > 49 || (args.size() - 1) % 3 != 0)
+        return "ERR\tInvalid request";
+    for (size_t i = 1; i < args.size(); ++i)
+        if (!field(args[i])) return "ERR\tInvalid field";
+    std::string reply = "OK\t" + session();
+    for (size_t i = 1; i < args.size(); i += 3) {
+        bool seen = false;
+        for (size_t j = 1; j < i; j += 3)
+            if (args[j] == args[i] && args[j + 1] == args[i + 1]) { seen = true; break; }
+        if (seen) continue;
+        const int page = findPage(args[i], args[i + 1]);
+        if (!readable(page, args[i], args[i + 1])) continue;
+        for (size_t j = i; j < args.size(); j += 3) {
+            if (args[j] != args[i] || args[j + 1] != args[i + 1]) continue;
+            if (const char* state = toggleState(page, args[j + 2]))
+                reply += "\n" + std::to_string((j - 1) / 3) + "\t" + state;
+        }
+    }
+    return reply;
+}
+
 std::string handle(const std::string& request) {
     const auto args = util::split(request, '\t');
     if (args.empty()) return "ERR\tInvalid request";
-    if (args.size() == 1 && args[0] == "hello") {
-        static const std::string instance = std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64());
-        return "OK\t" + instance + "-" + std::to_string(ui::menuCount());
-    }
+    if (args.size() == 1 && args[0] == "hello") return "OK\t" + session() + "\tswitches";
+    if (args[0] == "switches") return switches(args);
     const bool pages = args[0] == "pages" && args.size() == 2;
     const bool rows = (args[0] == "rows" || args[0] == "peek") && args.size() == 4;
     const bool run = args[0] == "run" && args.size() == 4;
@@ -47,33 +113,21 @@ std::string handle(const std::string& request) {
     const int page = pages ? -1 : findPage(args[1], args[2]);
     if (!pages && page < 0) return args[0] == "peek" ? "OK\t-1" : "ERR\tPage unavailable";
     if (states) {
-        const auto& menu = ui::get(page);
-        // A dynamic page can own pointers into context-dependent game data.
-        if (menu.rebuild && ui::isOpen() && ui::currentMenu() != page) return "OK";
-        if (menu.rebuild && !ui::isOpen()) ui::rebuildMenu(page);
-        if (findPage(args[1], args[2]) != page) return "OK";
+        if (!readable(page, args[1], args[2])) return "OK";
         std::string reply = "OK";
-        for (size_t i = 3; i < args.size(); ++i) {
-            const ui::Item* match = nullptr;
-            for (const auto& item : ui::get(page).items) {
-                if (item.key != args[i]) continue;
-                if (match) { match = nullptr; break; }
-                match = &item;
-            }
-            if (match && match->type == ui::Type::Toggle && match->b && match->badge != ui::Badge::NA && field(match->key))
-                reply += "\n" + match->key + "\t" + (*match->b ? "on" : "off");
-        }
+        for (size_t i = 3; i < args.size(); ++i)
+            if (const char* state = toggleState(page, args[i])) reply += "\n" + args[i] + "\t" + state;
         return reply;
     }
     if (run || preset || spec) {
-        if (!spec) {
-            DWORD foreground = 0;
-            GetWindowThreadProcessId(GetForegroundWindow(), &foreground);
-            if (foreground != GetCurrentProcessId()) return "ERR\tGame not in foreground";
-            if (ui::isOpen() || ui::textInputActive() || ui::capturingKey() || ui::pickingRow())
-                return "ERR\tClose the trainer menu first";
+        // A device request invokes a menu callback, never a keyboard
+        // shortcut. Focus and an open menu are independent of dispatch.
+        // Leave active prompts and binding capture in control of input.
+        if (!spec && editing()) return "ERR\tFinish the current input or binding first";
+        if (!displayed(page)) {
+            if (editing() && ui::get(page).rebuild) return "ERR\tPage busy";
+            if (!editing()) preparePage(page);
         }
-        if (!ui::isOpen()) preparePage(page);
         if (findPage(args[1], args[2]) != page) return "ERR\tPage context changed";
         const auto& items = ui::get(page).items;
         int found = -1;
@@ -82,7 +136,7 @@ std::string handle(const std::string& request) {
             if (found >= 0) return "ERR\tAmbiguous row";
             found = int(i);
         }
-        if (found < 0) return "ERR\tRow unavailable";
+        if (found < 0 || items[found].badge == ui::Badge::NA) return "ERR\tRow unavailable";
         if (spec) {
             std::string reply = "OK";
             for (const auto& part : ui::presetSpec(ui::get(page), items[found])) reply += "\t" + part;
@@ -95,7 +149,7 @@ std::string handle(const std::string& request) {
     size_t start = 0;
     const auto parsed = std::from_chars(raw.data(), raw.data() + raw.size(), start);
     if (parsed.ec != std::errc{} || parsed.ptr != raw.data() + raw.size()) return "ERR\tInvalid offset";
-    if (args[0] == "rows" && start == 0 && !ui::isOpen()) preparePage(page);
+    if (args[0] == "rows" && start == 0 && !displayed(page) && !editing()) preparePage(page);
     if (rows && findPage(args[1], args[2]) != page) return "ERR\tPage context changed";
     const size_t count = pages ? size_t(ui::menuCount()) : ui::get(page).items.size();
     const size_t end = std::min(start, count) + std::min(chunk, count - std::min(start, count));
@@ -119,10 +173,11 @@ std::string handle(const std::string& request) {
     return out;
 }
 
+#ifdef _WIN32
 struct Channel {
     HANDLE pipe = INVALID_HANDLE_VALUE;
     bool connected = false, answered = false;
-    ULONGLONG since = 0, next = 0;
+    ULONGLONG since = 0, next = 0, burstUntil = 0;
     std::string request;
     ~Channel() { if (pipe != INVALID_HANDLE_VALUE) CloseHandle(pipe); }
     void disconnect() {
@@ -137,7 +192,10 @@ void tick() {
     static Channel channel;
     const auto now = GetTickCount64();
     if (now < channel.next) return;
-    channel.next = now + 40;
+    // A client closes its pipe after each reply. Check for disconnect
+    // and the next request promptly during a burst, then return to the
+    // idle cadence. Never spin or process two requests in one script tick.
+    channel.next = now + (now < channel.burstUntil ? 12 : 40);
     if (channel.pipe == INVALID_HANDLE_VALUE) {
         channel.pipe = CreateNamedPipeW(pipeName, PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
             PIPE_TYPE_BYTE | PIPE_NOWAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 65536, maxRequest, 0, nullptr);
@@ -170,8 +228,13 @@ void tick() {
         channel.disconnect(); return;
     }
     channel.answered = true;
+    channel.burstUntil = now + 140;
+    channel.next = now + 12;
 }
 }
 #else
-void streamdeck::tick() {}
+}  // namespace
+void tick() {}
+std::string simulate(const std::string& request) { return handle(request); }
+}
 #endif

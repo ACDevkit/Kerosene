@@ -2,6 +2,7 @@
 // EXP / N/A / NEW, and where links lead. For reviewing the menu's layout.
 #include <cstdlib>
 #include "kerosene.h"
+#include "streamdeck.h"
 
 #include <cstdio>
 #include <functional>
@@ -110,6 +111,47 @@ int deckPresetTest() {
     menu.list("Amount", &cash, {"a","b"}, "");
     check(!run(1,"list","1000"), "duplicate selector rejected");
     check(!run(-1,"int","1") && !ui::runPreset(-1,0,"int","1"), "invalid row or page rejected");
+
+    // Exercise the same parser and menu callbacks as a real Stream Deck.
+    // The test service has no window or keyboard focus.
+    const int home = ui::create("Deck Home", "deck_home");
+    const int toggles = ui::create("Deck Controls", "deck_controls");
+    int builds = 0, actions = 0;
+    bool power = false;
+    ui::get(home).action("Keep selection", "", [] {}).link("Controls", toggles, "");
+    ui::get(toggles).rebuild = [&](ui::Menu& m) {
+        ++builds;
+        m.toggle("Power", &power, "").action("Apply", "", [&] { ++actions; })
+            .action("Unavailable", "", [&] { ++actions; }).na();
+    };
+    auto request = [](const std::string& msg) { return streamdeck::simulate(msg); };
+    const std::string row = "deck_controls\tDeck Controls\tPower";
+    auto press = [&] { return request("run\t" + row) == "OK"; };
+    auto off = [&] { return request("preset\t" + row + "\ttoggle\toff") == "OK"; };
+    ui::close();
+    check(press() && power && !ui::isOpen(), "direct dispatch with no active window");
+    ui::open();
+    ui::push(home);
+    const int selection = ui::selected();
+    check(off() && !power && ui::currentMenu() == home && ui::selected() == selection, "preset keeps open page and selection");
+    check(press() && power && ui::currentMenu() == home, "toggle from a different page");
+    check(request("switches\t" + row + "\tdeck_home\tDeck Home\tMissing").find("\n0\ton") != std::string::npos,
+          "live state across pages with the menu open");
+    check(request("run\tdeck_controls\tDeck Controls\tApply") == "OK" && actions == 1, "ordinary action with menu open");
+    check(request("run\tdeck_controls\tDeck Controls\tUnavailable") != "OK" && actions == 1, "disabled action rejected");
+    check(request("run\tdeck_home\tDeck Home\tControls") == "OK" && ui::currentMenu() == toggles, "explicit link can navigate");
+    const int visibleBuilds = builds;
+    check(off() && !power && builds == visibleBuilds && ui::currentMenu() == toggles, "visible page is not rebuilt by a key");
+    ui::textInput("Busy", "", [](const std::string&) {});
+    check(!press() && !off() && !power && ui::textInputActive(), "leave text prompt untouched");
+    ui::textInputStop();
+    check(press() && power, "first press after prompt succeeds");
+    ui::pickRow([](int, int) {});
+    check(!off() && power && ui::pickingRow(), "leave row picker untouched");
+    ui::close();
+    ui::captureKey([](int) {});
+    check(!press() && power && ui::capturingKey(), "leave key capture untouched");
+
     printf("%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }
