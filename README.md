@@ -42,7 +42,7 @@ Not sure? Download either one and run `install.bat`: it finds your game and tell
   what you missed (king-linxi, #17).
 - **Search All** (**/** on any page) and **Favorites** (**=** on any row): the whole menu by name as you type, and your
   own shortlist of options, pages and things.
-- **Vehicle Pictures:** each vehicle's own picture from the game beside the menu, read from your game's files.
+- **Picture Previews** show the selected vehicle or animal beside the menu. Some weapons, items and Object Spooner props have inventory icons too. Pictures come from the game's files and availability varies. Toggle them in Settings > Appearance > Picture Previews.
 - **Fix Game Weather** (EXP): the season follows your story out of winter on 1.0.2.1, and weather a mission left behind
   lets go.
 - RB + Left no longer puts you in cover, text boxes type like text boxes, and ViceHook 0.10.1 is in both zips.

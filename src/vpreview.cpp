@@ -13,6 +13,7 @@
 // and afkarxyz's #151 (picture packs); the store's format is from bcpack-rs (Ahmet Dedeler) and the research notes in
 // research/vehicles/PICTURES.md.
 #include "kerosene.h"
+#include "picture_keys.h"
 #if __has_include("ttpf.h")
 #include "ttpf.h"
 #else  // (while ttpf.cpp is being written: no pictures)
@@ -41,7 +42,7 @@ CreateFn g_create = nullptr;
 SetFn g_set = nullptr;
 
 constexpr size_t kSlots = 24;  // pictures kept (512 x 256: 512 KB each)
-struct Slot { int tex = -1; std::string model; uint64_t used = 0; };
+struct Slot { int tex = -1; uint64_t texture = 0, used = 0; float aspect = 2.f; };
 enum class State { Unknown, Queued, Ready, None, Failed };
 struct Entry { State state = State::Unknown; int slot = -1; std::string why; };
 
@@ -52,8 +53,9 @@ bool g_started = false;
 constexpr double kIdle = 20.0;  // the thread ends after this long with nothing asked (as pads.cpp's reader does)
 std::string g_storeWhy;  // why there are no pictures at all ("" while it works)
 bool g_storeOpen = false;
-std::deque<std::string> g_queue;  // models to decode, newest first
-std::map<std::string, Entry> g_entries;
+// Cache by texture so variants and props sharing art use one decode and one slot.
+std::deque<uint64_t> g_queue;
+std::map<uint64_t, Entry> g_entries;
 Slot g_slots[kSlots];
 uint64_t g_useClock = 1;
 
@@ -150,12 +152,12 @@ void worker() {
         std::lock_guard<std::mutex> lk(g_lock);
         g_storeOpen = ok;  // (once: not found stays not found this session)
         g_storeWhy = path.empty() ? "the game's picture store wasn't found: set game_folder= in settings.ini (the log says where it looked)" : ok ? "" : why;
-        util::log("vpreview: %s", ok ? util::fmt("the game's vehicle pictures, from %s", util::toUtf8(path).c_str()).c_str()
+        util::log("vpreview: %s", ok ? util::fmt("the game's pictures, from %s", util::toUtf8(path).c_str()).c_str()
                                      : util::fmt("%s (looked under: %s; settings.ini game_folder= sets it)", g_storeWhy.c_str(),
                                                  tried.c_str()).c_str());
     }
     for (;;) {
-        std::string model;
+        uint64_t key;
         {
             std::unique_lock<std::mutex> lk(g_lock);
             if (!g_cv.wait_for(lk, std::chrono::milliseconds(int(kIdle * 1000)), [] { return g_stop.load() || !g_queue.empty(); }) ||
@@ -163,17 +165,16 @@ void worker() {
                 g_running = false;
                 return;
             }
-            model = g_queue.front();
+            key = g_queue.front();
             g_queue.pop_front();
         }
         ttpf::Picture pic;
         std::string why;
-        const uint64_t key = ttpf::name64(textureName(model));
         const bool have = g_storeOpen && ttpf::has(key);
         const double t0 = util::now();
         const bool ok = have && ttpf::decode(key, &pic, 1, &why) && pic.width > 0 && pic.height > 0;
         std::lock_guard<std::mutex> lk(g_lock);
-        Entry& e = g_entries[model];
+        Entry& e = g_entries[key];
         if (!have) {
             e.state = State::None;
             continue;
@@ -181,17 +182,17 @@ void worker() {
         if (!ok) {
             e.state = State::Failed;
             e.why = why;
-            util::log("vpreview: %s (%s): %s", model.c_str(), textureName(model).c_str(), why.c_str());
+            util::log("vpreview: texture %016llX: %s", (unsigned long long)key, why.c_str());
             continue;
         }
         // a slot: a free one, else the one used longest ago (its model goes back to unknown)
         size_t best = 0;
         for (size_t i = 0; i < kSlots; ++i) {
-            if (g_slots[i].model.empty()) { best = i; break; }
+            if (!g_slots[i].texture) { best = i; break; }
             if (g_slots[i].used < g_slots[best].used) best = i;
         }
         Slot& s = g_slots[best];
-        if (!s.model.empty()) g_entries[s.model] = Entry{};
+        if (s.texture) g_entries[s.texture] = Entry{};
         bool shown = false;
         if (s.tex < 0) {
             s.tex = g_create(pic.bgra.data(), pic.width, pic.height);
@@ -204,12 +205,13 @@ void worker() {
             e.why = "ViceHook didn't take the picture";
             continue;
         }
-        s.model = model;
+        s.texture = key;
+        s.aspect = float(pic.width) / float(pic.height);
         s.used = g_useClock++;
         e.state = State::Ready;
         e.slot = int(best);
         static int logged = 0;
-        if (logged++ < 3) util::log("vpreview: %s decoded in %.1f ms (%dx%d)", model.c_str(), (util::now() - t0) * 1000.0, pic.width, pic.height);
+        if (logged++ < 3) util::log("vpreview: %016llX decoded in %.1f ms (%dx%d)", (unsigned long long)key, (util::now() - t0) * 1000.0, pic.width, pic.height);
     }
 }
 
@@ -256,37 +258,36 @@ bool start() {
     return true;
 }
 
-// The card for a vehicle row (ui::cardFor "vehicle": "<model key>|<setup>").
-bool fill(const std::string& id, ui::Card* c) {
-    const size_t bar = id.find('|');
-    const uint64_t key = strtoull(id.substr(0, bar).c_str(), nullptr, 16);
-    const models::Model* m = models::find(models::VEHICLES, key);
-    if (!m || !ui::settings.pictures) return false;
-    // the name is the row's (a version's own name too); tags: its category, then its spawn code
-    if (!m->category.empty()) c->tags.push_back(i18n::name("category", m->category, m->category));
-    c->tags.push_back(m->name);
-    c->aspect = 2.f;
+// Extra categories only have pictures for some entries. Leave unmapped rows
+// alone and keep the existing vehicle card's status messages.
+bool picture(uint64_t key, ui::Card* c, bool icon, bool vehicle = false) {
+    if (!key || !ui::settings.pictures) return false;
     if (!start()) {
+        if (!vehicle) return false;
         c->note = i18n::tr(g_storeWhy);
         return true;
     }
     std::lock_guard<std::mutex> lk(g_lock);
-    Entry& e = g_entries[m->name];
+    Entry& e = g_entries[key];
     switch (e.state) {
     case State::Ready:
         c->tex = g_slots[size_t(e.slot)].tex;
+        if (icon) c->iconAspect = g_slots[size_t(e.slot)].aspect;
         g_slots[size_t(e.slot)].used = g_useClock++;
         return true;
     case State::None:
+        if (!vehicle) return false;
         c->note = i18n::tr(g_storeWhy.empty() ? "The game has no picture of this one" : g_storeWhy);
         return true;
     case State::Failed:
+        if (!vehicle) return false;
         c->note = i18n::tr("The picture couldn't be read (the log says why)");
         return true;
     case State::Unknown:
         ensureThread();
+        if (!g_running) return false;
         e.state = State::Queued;
-        g_queue.push_front(m->name);
+        g_queue.push_front(key);
         if (g_queue.size() > 8) {  // scrolled past: only the latest few still wanted
             g_entries[g_queue.back()].state = State::Unknown;
             g_queue.pop_back();
@@ -300,10 +301,41 @@ bool fill(const std::string& id, ui::Card* c) {
     }
     return true;
 }
+
+// The card for a vehicle row (ui::cardFor "vehicle": "<model key>|<setup>").
+bool fill(const std::string& id, ui::Card* c) {
+    const size_t bar = id.find('|');
+    const uint64_t key = strtoull(id.substr(0, bar).c_str(), nullptr, 16);
+    const models::Model* m = models::find(models::VEHICLES, key);
+    if (!m || !ui::settings.pictures) return false;
+    // the name is the row's (a version's own name too); tags: its category, then its spawn code
+    if (!m->category.empty()) c->tags.push_back(i18n::name("category", m->category, m->category));
+    c->tags.push_back(m->name);
+    c->aspect = 2.f;
+    return picture(ttpf::name64(textureName(m->name)), c, false, true);
+}
+
+// Thing IDs are fixed-width hex strings produced by the model and item lists.
+// Fail closed on malformed references, including IDs from old favorites.
+template<size_t N>
+auto mapped(const picture_keys::Binding (&rows)[N], size_t digits, bool icon) {
+    return [&rows, digits, icon](const std::string& id, ui::Card* c) {
+        if (!ui::settings.pictures || id.size() != digits ||
+            id.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) return false;
+        const auto key = picture_keys::lookup(rows, strtoull(id.c_str(), nullptr, 16));
+        return picture(key, c, icon);
+    };
+}
 }  // namespace
 
 bool* enabled() { return &ui::settings.pictures; }  // Settings > Appearance > Picture Previews (saved there)
-void init() { ui::cardFor("vehicle", fill); }
+void init() {
+    ui::cardFor("vehicle", fill);
+    ui::cardFor("ped", mapped(picture_keys::animals, 16, false));
+    ui::cardFor("weapon", mapped(picture_keys::weapons, 8, true));
+    ui::cardFor("item", mapped(picture_keys::items, 8, true));
+    ui::cardFor("prop", mapped(picture_keys::props, 16, true));
+}
 // DllMain detach: the thread is told to end (it holds its own reference to the DLL, so it's never waited on here).
 void shutdown() {
     {

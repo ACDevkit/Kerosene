@@ -2231,6 +2231,7 @@ void buildCat(ui::Menu& m) {
         const std::string name = it.name;
         m.action(name, util::fmt("0x%016llX. Spawns at the crosshair in Spooner Mode, else in front of you.", (unsigned long long)key),
                  [key, name] { spawnModel(key, name); });
+        if (g_group == kObject) m.thing("prop", util::fmt("%016llX", (unsigned long long)key));
     }
 }
 
