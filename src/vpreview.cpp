@@ -14,6 +14,7 @@
 // research/vehicles/PICTURES.md.
 #include "kerosene.h"
 #include "picture_keys.h"
+#include "extra_picture_keys.h"
 #if __has_include("ttpf.h")
 #include "ttpf.h"
 #else  // (while ttpf.cpp is being written: no pictures)
@@ -334,6 +335,34 @@ auto mapped(const picture_keys::Binding (&rows)[N], size_t digits, bool icon) {
 bool* enabled() { return &ui::settings.pictures; }  // Settings > Appearance > Picture Previews (saved there)
 void init() {
     ui::cardFor("vehicle", fill);
+    ui::cardFor("base_vehicle", [](const std::string& id, ui::Card* c) {
+        if (!fill(id, c)) return false;
+        c->tags.front() = i18n::tr("Base model");
+        return true;
+    });
+    ui::cardFor("base_icon", [](const std::string& id, ui::Card* c) {
+        if (!mapped(picture_keys::weapons, 8, true)(id, c)) return false;
+        c->tags.push_back(i18n::tr("Base icon"));
+        return true;
+    });
+    ui::cardFor("vehicle_part", mapped(picture_keys::vehicleParts, 8, true));
+    ui::cardFor("wardrobe", [](const std::string& id, ui::Card* c) {
+        if (mapped(picture_keys::styles, 8, true)(id, c)) return true;
+        if (mapped(picture_keys::tattoos, 8, true)(id, c)) {
+            c->light = true;
+            return true;
+        }
+        if (!mapped(picture_keys::categoryIcons, 8, true)(id, c)) return false;
+        c->tags.push_back(i18n::tr("Category icon"));
+        return true;
+    });
+    ui::cardFor("paint_rgb", [](const std::string& id, ui::Card* c) {
+        if (!ui::settings.pictures || id.size() != 8 || id.compare(0, 2, "00") != 0 ||
+            id.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) return false;
+        c->swatch = int32_t(strtoul(id.c_str(), nullptr, 16));
+        c->tags.push_back("#" + id.substr(2));
+        return true;
+    });
     ui::cardFor("ped", mapped(picture_keys::animals, 16, false));
     ui::cardFor("weapon", mapped(picture_keys::weapons, 8, true));
     // A unique variant has its own favorite ID, but only the base item has
@@ -346,7 +375,12 @@ void init() {
         c->tags.push_back(i18n::tr("Base icon"));
         return true;
     });
-    ui::cardFor("item", mapped(picture_keys::items, 8, true));
+    ui::cardFor("item", [](const std::string& id, ui::Card* c) {
+        if (mapped(picture_keys::items, 8, true)(id, c)) return true;
+        if (!mapped(picture_keys::wildlife, 8, false)(id, c)) return false;
+        c->tags.push_back(i18n::tr("Species"));
+        return true;
+    });
     // A Spooner row places the model at the crosshair. Keep it distinct
     // from a regular spawner favorite even when it reuses the same art.
     ui::cardFor("spooner", [](const std::string& id, ui::Card* c) {

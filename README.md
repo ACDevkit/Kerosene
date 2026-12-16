@@ -42,7 +42,7 @@ Not sure? Download either one and run `install.bat`: it finds your game and tell
   what you missed (king-linxi, #17).
 - **Search All** (**/** on any page) and **Favorites** (**=** on any row): the whole menu by name as you type, and your
   own shortlist of options, pages and things.
-- **Picture Previews** show the selected vehicle or animal beside the menu. Some weapons, items and Object Spooner props have inventory icons too. Unique Variants show the base icon with a label. Spooner shows the same cards in Spawn and the free-camera browser. Models without artwork in the game's files have no card. Toggle them in Settings > Appearance > Picture Previews.
+- **Picture Previews** show game artwork beside supported rows in the spawners, Spooner, Customize Weapons, loadouts, Saved Vehicles, Mod Shop and Wardrobe. Labels identify shared base images, category icons and wildlife photos. Paint sliders show the requested RGB color. Toggle previews in Settings > Appearance > Picture Previews.
 - **Fix Game Weather** (EXP): the season follows your story out of winter on 1.0.2.1, and weather a mission left behind
   lets go.
 - RB + Left no longer puts you in cover, text boxes type like text boxes, and ViceHook 0.10.1 is in both zips.

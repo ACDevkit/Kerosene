@@ -2213,6 +2213,7 @@ void buildSpawn(ui::Menu& m) {
     });
     m.action("Spawn Last Again", util::fmt(i18n::tr("The last model you spawned. In Spooner Mode: %s.").c_str(), keyOf(aAgain).c_str()),
              spawnAgain);
+    m.picture([] { return ui::PictureRef{"spooner", g_lastKey, g_lastName}; });
     for (int g = 0; g < 3; ++g)
         m.link(util::fmt("%s (%zu)", i18n::tr(kGroupNames[g]).c_str(), groupSize(g)), g_groupM,
                g == 0 ? "Props from objects.txt, by category. Spawn by Model Name takes any object not listed here." :g == 1 ? "Every vehicle in Kerosene's list." : "Every ped in Kerosene's list.",

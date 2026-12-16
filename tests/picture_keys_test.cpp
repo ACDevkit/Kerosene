@@ -1,6 +1,6 @@
 // Standalone: compile this file and src/ttpf.cpp with C++17.
 // Pass the game's data/ttdb/ui/ttdb_ui.ttpf to also exercise the decoder.
-#include "../src/picture_keys.h"
+#include "../src/extra_picture_keys.h"
 #include "../src/ttpf.h"
 #include <cassert>
 #include <cstdio>
@@ -12,7 +12,7 @@ namespace catalog {
 using namespace picture_keys;
 
 template<size_t N>
-void check(const Binding (&table)[N], bool icons) {
+void check(const Binding (&table)[N], bool icons, bool square = false) {
     uint64_t last = 0;
     for (auto b : table) {
         assert(b.row > last && b.texture);
@@ -26,7 +26,9 @@ void check(const Binding (&table)[N], bool icons) {
         assert(ok && pic.width > 0 && pic.height > 0);
         assert(pic.bgra.size() == size_t(pic.width) * pic.height);
         assert(std::any_of(pic.bgra.begin(), pic.bgra.end(), [](uint32_t p) { return p >> 24; }));
-        if (icons) {
+        if (square) {
+            assert(pic.width == pic.height);
+        } else if (icons) {
             assert(std::any_of(pic.bgra.begin(), pic.bgra.end(), [](uint32_t p) { return !(p >> 24); }));
         } else {
             assert(pic.width == 2 * pic.height);
@@ -47,6 +49,18 @@ int main(int argc, char** argv) {
     check(weapons, true);
     check(items, true);
     check(props, true);
+    check(vehicleParts, false, true);
+    check(styles, false, true);
+    check(tattoos, false, true);
+    check(categoryIcons, true);
+    check(wildlife, false);
+    for (const auto& b : styles) {
+        assert(!lookup(categoryIcons, b.row));
+        assert(!lookup(tattoos, b.row));
+    }
+    for (const auto& b : wildlife) assert(!lookup(items, b.row));
+    assert(lookup(vehicleParts, 0x008DAB45u));
+    assert(!lookup(vehicleParts, 0));
     assert(lookup(animals, ttpf::name64("crb_peafowl_indian_m_00")) == 0xA5EDEC9EDF9324A3ull);
     for (const auto& row : catalog::kVariants)
         assert(lookup(weapons, row.base));  // shared icon, never a guessed variant image
