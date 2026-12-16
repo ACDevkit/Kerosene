@@ -627,6 +627,7 @@ namespace lab       { void tick(double now); }
 namespace anims     { int buildMenu(); }  // scenario animations (animations.cpp)
 namespace weapons  {
 int buildMenu();
+void shutdown();  // DllMain detach: No Spread / No Recoil put the game's values back (no natives)
 std::vector<uint32_t> carriedList(const Ped& p);  // the weapons on p's body (what its wheel shows)
 bool giveTo(const Ped& p, uint32_t weapon);        // worker fiber: one weapon onto p's body (no swap, nothing thrown)
 void tick(double now);

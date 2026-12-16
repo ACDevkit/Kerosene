@@ -294,6 +294,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         bodyshape::shutdown(reserved != nullptr);  // our pose callbacks off, once no game thread is inside them (no natives)
         spooner::shutdown();      // the game window's messages stop coming to this DLL (no natives)
         firstperson::shutdown();  // puts the game's camera call and view request back (no natives)
+        weapons::shutdown();      // No Spread / No Recoil: the game's values back (no natives)
         keyboardHandlerUnregister(ui::onKeyboard);
         scriptUnregister(module);
         instance::release();      // a copy that waits can take the game over (no natives)

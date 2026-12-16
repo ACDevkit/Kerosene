@@ -30,6 +30,8 @@
 
 #include "weapons_default.inc"
 
+#include <array>
+
 namespace weapons {
 namespace {
 struct Weapon {
@@ -61,6 +63,122 @@ int g_explosionType = 0;
 float g_explosionSize = 1.0f;
 bool g_explosionSound = true;
 double g_nextImpact = 0, g_nextAmmo = 0;
+
+// ---- No Spread / No Recoil (#195, #214; research\weapons\NOTES.md, found 2026-12-16 on 1.0.2.1) --------------------
+// No Spread: the weapon's stats block is [[def + 0x28] + 0x68] (def from the item-definition lookup at RVA 0x0081790);
+// +0x24 is how far each bullet strays (AccuracySpread) and +0x50 how wide the crosshair circle grows while firing
+// (RecoilAccuracyMax). Both go to 0. +0x68 must stay: at 0 the circle sits at its widest.
+// No Recoil: the climb is the camera following your ped's recoil state. As the camera finds it (RVA 0x17B2C40): the
+// ped's entity id at +0x9C to its object (RVA 0x4F3A1D0), whose +0x1410 goes to RVA 0x50975B0; [that + 0xBB0] holds
+// the held weapon's recoil states (an array at +0x10, count at +0x28; the rifle has 3). Each state's [+0] is its recoil
+// pattern: entries at [+0x30] (count, word [+0x38]), 0x18 bytes each, with a list of range boxes at [+8] (count, word
+// [+0x10]). Each shot draws a kick from a box, sideways and up (the rifle: -1..1 and 0..2), and the camera adds it for
+// good. The boxes' ranges go to 0. A pattern can be shared with others' weapons of the same kind. Both write the
+// game's own data, keep the values they replaced and put them back when turned off or when Kerosene unloads.
+bool g_noSpread = false, g_noRecoil = false;
+double g_nextAccuracy = 0;
+std::map<uintptr_t, std::array<float, 2>> g_spreadKept;  // stats block -> its +0x24, +0x50
+std::map<uintptr_t, std::array<float, 8>> g_recoilKept;  // range box -> its +0x10..+0x2C
+constexpr uintptr_t kWeaponDefFn = 0x0081790, kRecoilOwnerFn = 0x50975B0, kEntityFn = 0x4F3A1D0, kRangeBoxVtbl = 0x63E5680;
+
+#if defined(_WIN32) && defined(_MSC_VER)
+bool memRead(uintptr_t a, void* out, size_t n) {
+    __try { memcpy(out, reinterpret_cast<const void*>(a), n); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+bool memWrite(uintptr_t a, const void* in, size_t n) {
+    __try { memcpy(reinterpret_cast<void*>(a), in, n); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+uintptr_t gameBase() {
+    return getGameVersion() == KEROSENE_GAME_BUILD ? reinterpret_cast<uintptr_t>(getGameBase()) : 0;
+}
+uintptr_t weaponDef(uint32_t h) {
+    const uintptr_t b = gameBase();
+    if (!b) return 0;
+    __try { return reinterpret_cast<uintptr_t (*)(uint32_t)>(b + kWeaponDefFn)(h); } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+uintptr_t recoilOwner(uintptr_t ped) {
+    const uintptr_t b = gameBase();
+    if (!b || ped < 0x10000) return 0;
+    // as the camera does (0x17B2C40): the ped's entity id at +0x9C to the object that holds its weapon state
+    uint32_t id = 0;
+    if (!memRead(ped + 0x9C, &id, 4) || (id & 0x3E0000) != 0x60000) return 0;
+    __try {
+        const uintptr_t obj = reinterpret_cast<uintptr_t (*)(uint32_t)>(b + kEntityFn)(id);
+        return obj < 0x10000 ? 0 : reinterpret_cast<uintptr_t (*)(uintptr_t, uint32_t)>(b + kRecoilOwnerFn)(obj + 0x1410, 0);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+#else
+bool memRead(uintptr_t, void*, size_t) { return false; }
+bool memWrite(uintptr_t, const void*, size_t) { return false; }
+uintptr_t gameBase() { return 0; }
+uintptr_t weaponDef(uint32_t) { return 0; }
+uintptr_t recoilOwner(uintptr_t) { return 0; }
+#endif
+
+// The stats block of weapon w, 0 when unknown.
+uintptr_t statsOf(uint32_t w) {
+    uintptr_t def = weaponDef(w), data = 0, stats = 0;
+    if (def < 0x10000 || !memRead(def + 0x28, &data, 8) || data < 0x10000 || !memRead(data + 0x68, &stats, 8) || stats < 0x10000) return 0;
+    return stats;
+}
+void spreadOff(uint32_t w) {
+    const uintptr_t s = statsOf(w);
+    if (!s || g_spreadKept.count(s)) return;
+    std::array<float, 2> was{};
+    if (!memRead(s + 0x24, &was[0], 4) || !memRead(s + 0x50, &was[1], 4)) return;
+    const float zero = 0.f;
+    if (memWrite(s + 0x24, &zero, 4) && memWrite(s + 0x50, &zero, 4)) g_spreadKept[s] = was;
+}
+// Zeroes the range boxes of one recoil pattern, keeping what was there.
+void patternOff(uintptr_t base, uintptr_t pattern) {
+    uintptr_t entries = 0;
+    uint16_t n = 0;
+    if (pattern < 0x10000 || !memRead(pattern + 0x30, &entries, 8) || entries < 0x10000 || !memRead(pattern + 0x38, &n, 2)) return;
+    for (uint16_t i = 0; i < n && i < 16; ++i) {
+        uintptr_t list = 0;
+        uint16_t m = 0;
+        if (!memRead(entries + i * 0x18 + 8, &list, 8) || list < 0x10000 || !memRead(entries + i * 0x18 + 0x10, &m, 2)) continue;
+        for (uint16_t j = 0; j < m && j < 16; ++j) {
+            uintptr_t box = 0, vt = 0;
+            if (!memRead(list + j * 8, &box, 8) || box < 0x10000 || g_recoilKept.count(box)) continue;
+            if (!memRead(box, &vt, 8) || vt != base + kRangeBoxVtbl) continue;  // only the range boxes this was found on
+            std::array<float, 8> was{};
+            if (!memRead(box + 0x10, was.data(), sizeof was)) continue;
+            const std::array<float, 8> zero{};
+            if (memWrite(box + 0x10, zero.data(), sizeof zero)) g_recoilKept[box] = was;
+        }
+    }
+}
+// owner+0xBB0 holds the held weapon's recoil states: +0x10 an array of them, +0x28 how many; each starts with its pattern.
+void recoilOff(const Ped& p) {
+    const uintptr_t base = gameBase();
+    const uintptr_t owner = recoilOwner(uintptr_t(metaped::pedObject(p)));
+    uintptr_t holder = 0;
+    uint32_t count = 0;
+    if (!base || owner < 0x10000 || !memRead(owner + 0xBB0, &holder, 8) || holder < 0x10000 || !memRead(holder + 0x28, &count, 4)) return;
+    for (uint32_t k = 0; k < count && k < 8; ++k) {
+        uintptr_t state = 0, pattern = 0;
+        if (memRead(holder + 0x10 + k * 8, &state, 8) && state > 0x10000 && memRead(state, &pattern, 8)) patternOff(base, pattern);
+    }
+}
+void spreadBack() {
+    for (auto& [s, was] : g_spreadKept) { memWrite(s + 0x24, &was[0], 4); memWrite(s + 0x50, &was[1], 4); }
+    g_spreadKept.clear();
+}
+void recoilBack() {
+    for (auto& [box, was] : g_recoilKept) memWrite(box + 0x10, was.data(), sizeof was);
+    g_recoilKept.clear();
+}
+void accuracyTick(const Ped& p, uint32_t w, double now) {
+    if (!g_noSpread && !g_spreadKept.empty()) spreadBack();
+    if (!g_noRecoil && !g_recoilKept.empty()) recoilBack();
+    if ((!g_noSpread && !g_noRecoil) || now < g_nextAccuracy) return;
+    g_nextAccuracy = now + 0.25;
+    if (!w || w == 0x5595784Fu) return;  // Unarmed (kUnarmed, below)
+    if (g_noSpread) spreadOff(w);
+    if (g_noRecoil) recoilOff(p);
+}
 
 constexpr uint32_t kUnarmed = 0x5595784Fu;
 constexpr uint64_t kGiveCount1 = 1ull | (0xFFFFFFFFull << 32);  // one of it
@@ -749,7 +867,7 @@ int buildMenu() {
               "Swaps without dropping anything.")
         .link("Give Weapons", giveM, "Every weapon in the game by category, with its real name.")
         .link("Ammo", ammo, "Refill, infinite ammo, no reload.")
-        .link("Bullets & Gun Modes", gun, "Explosive and incendiary rounds, teleport / delete / force guns, one-hit kills.")
+        .link("Bullets & Gun Modes", gun, "Explosive and incendiary rounds, teleport / delete / force guns, one-hit kills, no spread, no recoil.")
         .link("Aim Assist", aim, "Your shots go to the person nearest your crosshair: silent aim inside a circle round it, "
               "with target filters and a line-of-sight check.")
         .markNew("0.12.1")
@@ -815,7 +933,9 @@ int buildMenu() {
         .integer("Explosion Type", &g_explosionType, 0, 80, 1, "%d", "The game's explosion type for Explosive rounds.")
         .real("Explosion Size", &g_explosionSize, 0.1f, 10.f, 0.1f, "%.1fx", "Explosion scale.")
         .toggle("Explosion Sound", &g_explosionSound, "Audible explosions.")
-        .toggle("One-Hit Kills", &g_oneHit, "Any ped you shoot dies at once.");
+        .toggle("One-Hit Kills", &g_oneHit, "Any ped you shoot dies at once.")
+        .toggle("No Spread", &g_noSpread, "Your bullets go where the crosshair points, and its circle stays small while you fire. For whatever weapon you hold; turning it off puts the game's values back.")
+        .toggle("No Recoil", &g_noRecoil, "Your aim doesn't climb as you fire. Changes the held weapon's recoil pattern, so others using the same kind of weapon have none either; turning it off puts it back.");
     return id;
 }
 
@@ -824,6 +944,7 @@ void tick(double now) {
     if (!p.valid()) return;
     if (!g_validated && models::validationDone()) validate();  // once, after the model checks
     if (g_noReload) WEAPON::SET_PED_INFINITE_AMMO_CLIP(p, TRUE);
+    if (g_noSpread || g_noRecoil || !g_spreadKept.empty() || !g_recoilKept.empty()) accuracyTick(p, currentWeapon(p), now);
     if (g_infAmmo && now >= g_nextAmmo) {
         g_nextAmmo = now + 0.25;
         uint32_t w = currentWeapon(p);
@@ -837,6 +958,9 @@ void tick(double now) {
 
 // The ped you become (asplayer.cpp, 0.11.0): your carried weapons go with you.
 std::vector<uint32_t> carriedList(const Ped& p) { return game::exists(p) ? carriedAll(p) : std::vector<uint32_t>{}; }
+// DllMain detach: the game's own spread and recoil values back (plain memory writes, no natives), so a reload
+// can't leave them at zero with nothing kept to restore them.
+void shutdown() { spreadBack(); recoilBack(); }
 bool giveTo(const Ped& p, uint32_t w) { return game::exists(p) && give(p, w, false); }
 // Spawn by Hash (0.12.0): any weapon the game has, by its hash; named when Kerosene's list has it.
 bool valid(uint32_t w) { return w && w != kUnarmed && WEAPON::IS_WEAPON_VALID(w); }
