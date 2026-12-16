@@ -3211,18 +3211,19 @@ void textWithCaret(const std::string& v, size_t caret, bool all, bool caretOn, f
     }
 }
 
+}  // namespace
+
 // The picture card (0.13.0; from kipavy's side card, pull request #221): the picture is the card. Level with the
 // menu's title bar, to its right (left when the menu sits at the screen's right edge): the picture edge to edge, the
 // accent line across its top and bottom, small tags in its top left corner (the first in the accent colour), and the
 // name big along its bottom over a dark fade, in Pricedown like the page titles, with a short accent stroke under it.
 // A new picture rises into place and fades in; while one decodes, a shimmer runs across the card.
-void drawCard(Menu& m, const Frame& f, float x, float w, float menuTop) {
-    const Item* it = f.sel >= 0 && f.sel < int(m.items.size()) ? &m.items[size_t(f.sel)] : nullptr;
-    auto fill = it && it->thing ? g_cardFill.find(it->thing->kind) : g_cardFill.end();
+void drawPictureCard(const Thing* thing, const std::string& label, float x, float w, float titleTop) {
+    auto fill = thing ? g_cardFill.find(thing->kind) : g_cardFill.end();
     Card c;
-    if (fill == g_cardFill.end() || !fill->second(it->thing->id, &c)) { g_cardShown = CardShown{}; return; }
-    if (c.title.empty()) c.title = it->label;
-    const std::string key = it->thing->kind + "|" + it->thing->id;
+    if (fill == g_cardFill.end() || !fill->second(thing->id, &c)) { g_cardShown = CardShown{}; return; }
+    if (c.title.empty()) c.title = label;
+    const std::string key = thing->kind + "|" + thing->id;
     if (c.loading && g_cardShown.key == key && g_cardShown.tex >= 0) c.tex = g_cardShown.tex;  // keep it while it reloads
     if (key != g_cardShown.key) g_cardShown = CardShown{key, c.tex, util::now()};
     else if (c.tex != g_cardShown.tex) g_cardShown.tex = c.tex, g_cardShown.since = util::now();
@@ -3236,7 +3237,7 @@ void drawCard(Menu& m, const Frame& f, float x, float w, float menuTop) {
     if (cx + cw > 0.995f) cx = x - gap - cw;
     cx = SnapX(cx);
     const float ch = cw / std::clamp(c.aspect, 0.5f, 4.f) * (g_winW / g_winH);
-    const float top = SnapY(menuTop + th::BannerH + PY(6.f * (1.f - ease)));
+    const float top = SnapY(titleTop + PY(6.f * (1.f - ease)));
     const float padX = PX(14), padY = PY(12);
     // glow (the theme's), then the picture or what stands in for it
     if (th::GlowPx > 0.f && (th::Glow & 0xFF)) {
@@ -3345,6 +3346,7 @@ void drawCard(Menu& m, const Frame& f, float x, float w, float menuTop) {
     g_alpha = menuAlpha;
 }
 
+namespace {
 void drawMenu() {
     if (g_nav.empty()) return;
     ensureTheme();
@@ -3675,7 +3677,10 @@ void drawMenu() {
     }
 
     // 6b. The picture card (0.13.0): beside the menu, for the selected row's thing
-    if (!(g_text.active && !g_text.live)) drawCard(m, f, x, w, menuTop);
+    if (!(g_text.active && !g_text.live)) {
+        if (cur) drawPictureCard(cur->thing.get(), cur->label, x, w, menuTop + th::BannerH);
+        else g_cardShown = CardShown{};
+    }
 
     // 7. Text entry box over the list (a live one types into the page's search field instead)
     if (g_text.active && !g_text.live) {

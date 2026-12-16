@@ -353,6 +353,8 @@ int selected();                   // the selected row of the current page, -1 if
 // (pull request #221).
 struct Card { int tex = -1; float aspect = 2.f; bool loading = false; std::string title, note; std::vector<std::string> tags; float iconAspect = 0.f; };  // title "": the row's name
 void cardFor(const char* kind, std::function<bool(const std::string& id, Card* out)> fill);
+// Shared by the standard menu and Spooner's free-camera browser.
+void drawPictureCard(const Thing* thing, const std::string& label, float x, float w, float top);
 void select(int index);           // selects that row of the current page (scrolled into view)
 bool currentRef(RowRef* out);     // where the selected row is (a copy: where its original is); false if nothing is selected
 bool currentPageRef(RowRef* out); // the page shown, as the link that opens it; false on the Main Menu or when not known

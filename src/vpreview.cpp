@@ -259,8 +259,8 @@ bool start() {
     return true;
 }
 
-// Extra categories only have pictures for some entries. Leave unmapped rows
-// alone and keep the existing vehicle card's status messages.
+// Missing art is normal. Only a store or overlay problem warrants a
+// diagnostic card. Individual decode failures are already logged by the worker.
 bool picture(uint64_t key, ui::Card* c, bool icon, bool vehicle = false) {
     if (!key || !ui::settings.pictures) return false;
     if (!start()) {
@@ -277,13 +277,11 @@ bool picture(uint64_t key, ui::Card* c, bool icon, bool vehicle = false) {
         g_slots[size_t(e.slot)].used = g_useClock++;
         return true;
     case State::None:
-        if (!vehicle) return false;
-        c->note = i18n::tr(g_storeWhy.empty() ? "The game has no picture of this one" : g_storeWhy);
+        if (!vehicle || g_storeWhy.empty()) return false;
+        c->note = i18n::tr(g_storeWhy);
         return true;
     case State::Failed:
-        if (!vehicle) return false;
-        c->note = i18n::tr("The picture couldn't be read (the log says why)");
-        return true;
+        return false;
     case State::Unknown:
         ensureThread();
         if (!g_running) return false;
@@ -297,6 +295,9 @@ bool picture(uint64_t key, ui::Card* c, bool icon, bool vehicle = false) {
         [[fallthrough]];
     case State::Queued:
         ensureThread();  // (it ended while this waited: idle, never in practice)
+        // Avoid even a one-frame placeholder on a missing model. has()
+        // only consults the in-memory index after the worker opens it.
+        if (!g_storeOpen || !ttpf::has(key)) return false;
         c->loading = true;
         return true;
     }
@@ -310,10 +311,11 @@ bool fill(const std::string& id, ui::Card* c) {
     const models::Model* m = models::find(models::VEHICLES, key);
     if (!m || !ui::settings.pictures) return false;
     // the name is the row's (a version's own name too); tags: its category, then its spawn code
+    if (!picture(ttpf::name64(textureName(m->name)), c, false, true)) return false;
     if (!m->category.empty()) c->tags.push_back(i18n::name("category", m->category, m->category));
     c->tags.push_back(m->name);
     c->aspect = 2.f;
-    return picture(ttpf::name64(textureName(m->name)), c, false, true);
+    return true;
 }
 
 // Thing IDs are fixed-width hex strings produced by the model and item lists.
@@ -345,7 +347,16 @@ void init() {
         return true;
     });
     ui::cardFor("item", mapped(picture_keys::items, 8, true));
-    ui::cardFor("prop", mapped(picture_keys::props, 16, true));
+    // A Spooner row places the model at the crosshair. Keep it distinct
+    // from a regular spawner favorite even when it reuses the same art.
+    ui::cardFor("spooner", [](const std::string& id, ui::Card* c) {
+        if (!ui::settings.pictures || id.size() != 16 ||
+            id.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) return false;
+        const auto model = strtoull(id.c_str(), nullptr, 16);
+        if (const auto icon = picture_keys::lookup(picture_keys::props, model)) return picture(icon, c, true);
+        if (const auto photo = picture_keys::lookup(picture_keys::animals, model)) return picture(photo, c, false);
+        return fill(id, c);
+    });
 }
 // DllMain detach: the thread is told to end (it holds its own reference to the DLL, so it's never waited on here).
 void shutdown() {

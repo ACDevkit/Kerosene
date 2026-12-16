@@ -1738,6 +1738,18 @@ void label(const std::string& s, float x, float y, uint32_t c) {
     ui::text(s, x, y - ui::PY(19), size, c, 1);
 }
 
+// The browser is separate from Menu. Read its selected model without
+// spawning anything or using an entity handle as a model ID.
+uint64_t browserPictureKey(const BRow& r) {
+    switch (r.kind) {
+    case rItem: return g_groups[r.g][size_t(r.c)].items[size_t(r.i)].key;
+    case rRecent: return size_t(r.i) < g_recent.size() ? g_recent[size_t(r.i)].key : 0;
+    case rPlaced: if (const Rec* rec = recById(r.i)) return rec->key; break;
+    case rCat: break;
+    }
+    return 0;
+}
+
 // The object browser, where the menu sits and in its theme. Only the rows in view are drawn.
 void drawBrowser() {
     Browser& b = g_br;
@@ -1748,6 +1760,16 @@ void drawBrowser() {
     const float x = ui::settings.x, w = std::max(ui::settings.width, 0.235f);
     float y = ui::settings.y;
     const int n = int(b.rows.size());
+
+    if (ui::settings.pictures && size_t(b.sel) < b.rows.size()) {
+        const BRow& row = b.rows[size_t(b.sel)];
+        const auto model = browserPictureKey(row);
+        const auto* name = model ? rowName(row) : nullptr;
+        if (name) {
+            const ui::Thing thing{"spooner", util::fmt("%016llX", (unsigned long long)model)};
+            ui::drawPictureCard(&thing, *name, x, w, y);
+        }
+    }
 
     // Where the next one goes: a marker at the crosshair's spot.
     float mx, my;
@@ -2231,7 +2253,7 @@ void buildCat(ui::Menu& m) {
         const std::string name = it.name;
         m.action(name, util::fmt("0x%016llX. Spawns at the crosshair in Spooner Mode, else in front of you.", (unsigned long long)key),
                  [key, name] { spawnModel(key, name); });
-        if (g_group == kObject) m.thing("prop", util::fmt("%016llX", (unsigned long long)key));
+        m.thing("spooner", util::fmt("%016llX", (unsigned long long)key));
     }
 }
 
