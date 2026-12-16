@@ -344,6 +344,12 @@ static std::vector<Script*> g_scripts; static ucontext_t g_mainCtx; static Scrip
 static void trampoline() { g_cur->main(); g_cur->done = true; }  // a script that returns ends (as in ViceHook)
 static std::vector<KeyboardHandler> g_handlers;
 
+#ifdef KEROSENE_SIM_VEHICLE_DOORS
+namespace doorTest {
+static bool active;
+static bool native();
+}
+#endif
 // ------------------------------------------------------------------ draw recording
 static FILE* g_drawOut = nullptr; static int g_drawCount = 0; static std::vector<std::string> g_texPaths;
 
@@ -502,6 +508,9 @@ uint64_t* nativeCall() {
     auto& c = g_cells;
     auto E = [&](size_t i) { return c.size() > i ? c[i] : 0; };
     auto ent = [&](size_t i) -> Ent* { auto f = W.find(E(i)); return f == W.end() ? nullptr : &f->second; };
+#ifdef KEROSENE_SIM_VEHICLE_DOORS
+    if (doorTest::active && doorTest::native()) return g_ret;
+#endif
     if (g_tpWorld && tpNative(n, c, g_ret)) return g_ret;
     if (g_simWanted && simWantedNative(n, c)) return g_ret;
     if (n == "PLAYER_PED_ID") retEnt(g_playerPed);
@@ -3089,6 +3098,150 @@ static int dumpRun() {
     return 0;
 }
 
+#ifdef KEROSENE_SIM_VEHICLE_DOORS
+// Synthetic layouts exercise script slots independently of the vehicle model.
+bool loadVehicleDoors();  // addons_test.cpp
+namespace doorTest {
+struct Slot { bool present = false, broken = false; float angle = 0; };
+static std::map<uint64_t, std::array<Slot, 6>> layouts;
+static int writes, queries, invalidCalls;
+static bool ignoreCommand;
+static constexpr uint64_t existsId = 0x668E1BDBC2DA5019ull;
+static constexpr uint64_t brokenId = 0x1CCF9BB8A9653CFAull;
+static constexpr uint64_t angleId = 0x098A5D55219FEBD4ull;
+static constexpr uint64_t openId = 0x5B98DBEDAAF31C6Dull;
+static constexpr uint64_t shutId = 0xE02F15F695C3DB46ull;
+
+static bool native() {
+    if (g_nid != existsId && g_nid != brokenId && g_nid != angleId && g_nid != openId && g_nid != shutId)
+        return false;
+    ++queries;
+    if (g_cells.size() < 3 || g_cells[0] != g_playerVeh || g_cells[1] != 0xBEEF ||
+        !alive(g_cells[0]) || g_cells[2] >= 6) {
+        ++invalidCalls;
+        return true;
+    }
+    auto& slot = layouts[g_cells[0]][g_cells[2]];
+    if (g_nid == existsId) g_ret[0] = slot.present;
+    else if (!slot.present) ++invalidCalls;
+    else if (g_nid == brokenId) g_ret[0] = slot.broken;
+    else if (slot.broken) ++invalidCalls;
+    else if (g_nid == angleId) std::memcpy(g_ret, &slot.angle, sizeof slot.angle);
+    else {
+        ++writes;
+        if (g_cells.size() != (g_nid == openId ? 5u : 4u) || g_cells[3] ||
+            (g_nid == openId && g_cells[4])) ++invalidCalls;
+        if (!ignoreCommand) slot.angle = g_nid == openId ? 1.f : 0.f;
+    }
+    return true;
+}
+
+static bool shown(const char* label) { return simHasPrefix(simTexts(), label); }
+
+static int run(bool unsupported) {
+    active = true;
+    Ent player;
+    player.model = PLAYER_KEY;
+    W[PLAYER] = player;
+    g_pedOk.insert(PLAYER_KEY);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    if (unsupported) g_ndb.erase(angleId);
+    CHECK(loadVehicleDoors(), "Kerosene loads the add-on");
+    frames(8);
+    const int menuKey = std::getenv("KEROSENE_SIM_LAYER") ? VK_F4 : VK_F7;
+    tap(menuKey);
+    frames(10);
+    CHECK(open("Addons") && open("Vehicle Doors"), "navigate to Addons > Vehicle Doors");
+    if (g_fail) return 1;
+    if (unsupported) {
+        CHECK(shown("Door controls unavailable") && !queries, "missing native disables controls");
+    } else {
+        CHECK(shown("Get in a vehicle") && !queries, "on foot, no door probes");
+        const auto bus = newEnt(1, mkey("bus2"), 1.f, 2.f, 3.f, 0.f);
+        auto& b = layouts[bus];
+        b[1].present = b[3].present = true;
+        b[4] = {true, true, 0.f};
+        g_playerVeh = bus;
+        frames(15);
+        CHECK(shown("Front Right  [Closed]") && shown("Rear Right  [Closed]") &&
+              !shown("Front Left") && !shown("Rear Left") && !shown("Hood") && !shown("Trunk"),
+              "only intact sparse slots appear");
+        CHECK(open("Front Right") && b[1].angle == 1 && b[3].angle == 0 && writes == 1,
+              "front opens independently");
+        CHECK(open("Rear Right") && b[1].angle == 1 && b[3].angle == 1 && writes == 2,
+              "rear opens with front still open");
+        CHECK(open("Front Right") && b[1].angle == 0 && b[3].angle == 1 && writes == 3,
+              "front closes with rear still open");
+        b[3].angle = .35f;
+        frames(12);
+        CHECK(shown("Rear Right  [Ajar]") && open("Rear Right") && b[3].angle == 0 && writes == 4,
+              "external partial opening is reflected and can be closed");
+        ignoreCommand = true;
+        CHECK(open("Front Right") && writes == 5 && shown("Front Right  [Closed]"),
+              "a refused command does not fake an open state");
+        ignoreCommand = false;
+        // The game opens this door between rendering a closed row and pressing Enter.
+        b[1].angle = 1.f;
+        tap(VK_RETURN);
+        frames(12);
+        CHECK(writes == 5 && b[1].angle == 1 && shown("Front Right  [Open]"), "stale closed row leaves an open door alone");
+        b[1].angle = NAN;
+        b[3].broken = true;
+        frames(14);
+        CHECK(shown("No operable doors") && !shown("Rear Right") && !shown("Front Right"),
+              "broken and invalid slots disappear");
+        b[1].angle = 0.f;
+        frames(12);
+        CHECK(selectRow("Front Right", 10), "repaired slot becomes selectable again");
+        const auto plane = newEnt(1, mkey("shamal"), 1.f, 2.f, 3.f, 0.f);
+        auto& p = layouts[plane];
+        p[0].present = p[5].present = true;
+        g_playerVeh = plane;
+        tap(VK_RETURN);
+        frames(15);
+        CHECK(writes == 5 && shown("Front Left") && shown("Trunk / Cargo") && !shown("Front Right"),
+              "switching vehicles drops the previous selection");
+        CHECK(open("Trunk / Cargo") && p[5].angle == 1 && p[0].angle == 0 && writes == 6,
+              "slot five works even with slots one through four absent");
+        CHECK(open("Front Left") && open("Trunk / Cargo") && p[0].angle == 1 && p[5].angle == 0 && writes == 8,
+              "closing cargo leaves the passenger slot open");
+        W[plane].deleted = true;
+        tap(VK_RETURN);
+        frames(12);
+        CHECK(writes == 8 && shown("Get in a vehicle"), "a despawned vehicle receives no commands");
+        const auto car = newEnt(1, mkey("banshee"), 1.f, 2.f, 3.f, 0.f);
+        g_playerVeh = car;
+        for (auto& slot : layouts[car]) slot.present = true;
+        frames(12);
+        bool independent = true;
+        const char* names[] = {"Front Left", "Front Right", "Rear Left", "Rear Right", "Hood", "Trunk / Cargo"};
+        for (int i = 0; i < 6; ++i) {
+            independent &= open(names[i]);
+            for (int j = 0; j < 6; ++j) independent &= layouts[car][j].angle == (i == j ? 1.f : 0.f);
+            independent &= open(names[i]) && layouts[car][i].angle == 0.f;
+        }
+        CHECK(independent && writes == 20, "all six slots open and shut individually on a full layout");
+        CHECK(selectRow("Front Right", 10), "select a slot also shared by the next vehicle");
+        g_playerVeh = bus;
+        tap(VK_RETURN);
+        frames(15);
+        CHECK(writes == 20 && b[1].angle == 0, "same slot on a replacement vehicle is left alone");
+        tap(menuKey);
+        frames(12);
+        const auto before = queries;
+        frames(60);
+        CHECK(before == queries, "door polling stops when the menu closes");
+        CHECK(invalidCalls == 0, "valid target, slot, query order and animation flags");
+    }
+    for (auto& [name, counts] : g_argMismatch)
+        printf("  %s pushed %d, expected %d\n", name.c_str(), counts.first, counts.second);
+    CHECK(g_argMismatch.empty(), "all native argument counts match the NativeDB");
+    printf("%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+}  // namespace doorTest
+#endif
 int simPedAttr(int which) { auto f = g_pedAttr.find({g_playerPed, which}); return f != g_pedAttr.end() ? f->second : 0; }
 void trainingTest(int phase, void (*frames)(int));
 void hashTest(int phase, void (*frames)(int));
@@ -3103,6 +3256,9 @@ uint64_t simLastEntity(int kind) { uint64_t last = 0; for (auto& [id, e] : W) if
 
 int main() {
     for (auto& n : kNDB) g_ndb[n.id] = &n;
+#ifdef KEROSENE_SIM_VEHICLE_DOORS
+    if (const char* mode = getenv("KEROSENE_SIM_DOORS")) return doorTest::run(strcmp(mode, "unsupported") == 0);
+#endif
     if (const char* phase = getenv("KEROSENE_SIM_TRAINING")) {
         Ent player;
         player.model = PLAYER_KEY;

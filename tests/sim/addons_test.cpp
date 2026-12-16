@@ -3,6 +3,14 @@
 // checks are from Kyuhl's pull request #102 (github.com/Kyuhl), with more for what 0.12.1 added on merge.
 #include "kerosene.h"
 
+#ifdef KEROSENE_SIM_VEHICLE_DOORS
+// Exercise the actual example through the same entry points as an installed addon.
+extern "C" int32_t kerosene_addon_info(KeroseneAddonInfoV1*);
+extern "C" int32_t kerosene_addon_init(const KeroseneApiV1*);
+bool loadVehicleDoors() {
+    return addons::load({kerosene_addon_info, kerosene_addon_init, nullptr, 0x7000, "VehicleDoors.asi"});
+}
+#endif
 // A fake addon: what an addon author's code looks like from the other side of the C API.
 struct FakeAddon {
     const KeroseneApiV1* api = nullptr;
