@@ -12,8 +12,9 @@ How Kerosene is built and where its data comes from. For install and use, see th
 | `vehicles_saved.ini` | Saved Vehicles (0.11.1): `count=N` (10 to 200), `slot.N=name|model|key|kit|preset|dirt|slot:part,...|part,...` (hex) |
 | `vehicles_captured.txt` | vehicles added with Add Current Vehicle to List: `Captured|model|0xKEY|preset=0x...;items=0x...,...;kind=police` (0.9.2; older ones may still be at the end of `vehicles.txt`) |
 | `bookmarks.txt` | `name|x|y|z|heading` |
-| `spawn_by_hash.ini` | Spawner > Spawn by Hash's Recent (0.12.0): `recent.N=<type>|0x<hash>|<name>`, newest first, 20 at most (type: 1 vehicle, 2 ped, 3 object, 4 clothing, 5 part, 6 weapon, 7 preset) |
+| `spawn_by_hash.ini` | Spawner > Spawn by Hash's Recent (0.12.0): `recent.N=<type>|0x<hash>|<name>`, newest first, 20 at most (type: 1 vehicle, 2 ped, 3 object, 4 clothing, 5 part, 6 weapon, 7 preset, 8 inventory item (0.13.0)) |
 | `training.ini` | Training Levels' locks (0.12.0): `jason.` / `lucia.` + `strength.` / `cardio.` / `focus.` + `level`, `points`, `sessions` (levels from 0), only for a skill that's locked |
+| `items.txt` | the Item Spawner's list (0.13.0, `tools/re/gen_items.py`), for reading: `0xHASH|name|category|group` (1,627 items of the game's item catalog); the menu uses `src/items_catalog.inc` |
 | `objects.txt` | the Spooner's object names (0.12.0, Kyuhl's #106): `category|model name`, about 4,800 read from the running game (not every object: the game's name lists are obfuscated) |
 | `sandbox_state.ini` | what the Sandbox made (0.12.0, Gamen0ut's #174): `pid`, `count`, `e<N>=<handle>:<handle>` (hex), `fxcount`, `fx<N>`; deleted after a hot reload in the same run of the game (same `pid`), else cleared |
 | `loadouts.txt` | your loadouts: `name|weapon hash,weapon hash,...` (hex), written by Weapons > Loadouts |
@@ -31,6 +32,7 @@ How Kerosene is built and where its data comes from. For install and use, see th
 | `saved_npcs.ini` | Model Changer > Saved NPCs (0.10.1): `npc.N` = `<model name>|<outfit>`, the outfit written as in `outfits.ini`'s `slot.N` (empty after the bar: the model's own look), N 1 to 20; since 0.11.0 the outfit also has its 1:1 list (`=` entries), and `count` is how many slots there are (20 at first, Add More Slots adds 10) |
 | `state.ini` | runtime state used after a hot reload: the freecam camera, noclip and your bodyguards; your hidden story character while you're another ped (`original_ped`, `original_borrowed` when it's an NPC you took over, and `original_session`, the run of the game the ped reference was written in, 0.10.1); since 0.11.0 who you left across game runs (`away`, `original_char`), the bodies Jason and Lucia were seen in (`story_model.<character>`) and the models Kerosene put you in (`became_models`), so Restore Original Character works after a restart; `swapped_from` (0.12.0): the lead Match Body swapped you away from (1 Jason, 0 Lucia), undone by Revert to Yourself or Restore Original Character and dropped once you're that lead again |
 | `wear_look.ini` | Wear Their Look (0.11.0): per lead (`jason_` / `lucia_`) the look worn (`_model`, `_look`, `_on`), `keep`, `match`, `mode`; the way back: `_guard` (has worn a look), `_donor` / `_donor_model` / `_donor_look` (the look's own pieces, read off a hidden ped), `_base` (body pieces every ped of the lead's model has), `_before` (every piece worn when the first look went on, `item:category[:key lo:key hi:gender]`), `_restored`, `_self` (as last seen without the look), `_chosen` (pieces from outfits worn since, never the look's) and, since 0.11.1, `_settled` (pieces of the look the game put straight back after three fixes: the guard leaves them alone; cleared by your own Restore, Revert or the next look) and `_paused` (the guard paused after more than 4 fixes in 5 minutes, until your own Restore, Revert or the next look) |
+| `body_layers.ini` | Wardrobe > Body Layers (0.12.1, from Syarx's #66): the layers of Jason's and Lucia's body taken off, kept off between sessions: `<model key hex>.<item hex> = <category> <key lo> <key hi> <key gender> <keyed>`; delete it to have them all back (Reset Kerosene moves it aside with the other settings) |
 
 ### Exact categories from your game files
 
@@ -52,7 +54,18 @@ hook, for files not yet moved), one file per feature area, `i18n.cpp` (translati
 `docs/ADDONS.md`; 0.10.0, by NaVAWU), `bodyshape.cpp` (Wardrobe > Body Shape: body controls, size and a
 hook on the game's skeleton posing for face, fit, bounce and standing; 0.10.0, from the Modmee Character Editor, KLVS
 and Z-ROX), `keybinds.cpp` (Settings > Key Bindings: any key, combination or pad combo runs a menu row with the menu
-closed, through `ui::pickRow` / `ui::runRow`; 0.11.0, from Gamen0ut's #109), `main.cpp` (entry, two script fibers). Features on the
+closed, through `ui::pickRow` / `ui::runRow`; 0.11.0, from Gamen0ut's #109), `favorites.cpp` and `search.cpp` (0.13.0:
+Favorites and Search All, on the menu engine alone: rows named by `ui::RowRef`, found with `ui::findRef`, reached with
+`ui::goToRef`; a module offers its things by name to Search All with `search::addSource`, made by its own row code),
+`weapons.cpp` (0.13.0: the weapon catalog from `src/weapons_catalog.inc`, which `tools/re/gen_weapons.py` writes from the
+game's item catalog with the locale keys; `research/weapons/CATALOG.md`; simulator `KEROSENE_SIM_WEAPONS=1`),
+`items.cpp` (0.13.0: the Item Spawner, from `src/items_catalog.inc`, which `tools/re/gen_items.py` writes from the game's
+item catalog with the locale keys; `research/items/CATALOG.md`; simulator `KEROSENE_SIM_ITEMS=1`, `items::simGive` stands in
+for the game's give), `inventory.cpp` (0.13.0: a story character's inventory walked, `namespace inv`, shared by the weapons
+page and the Item Spawner),
+`weatherfix.cpp` (0.13.0: Fix Game Weather, the game's own stuck weather on 1.0.2.1: every address it uses checked
+against the instruction that uses it; `research/weather/FIX-NOTES.md`; simulator `KEROSENE_SIM_WFIX=1` on a stand-in image),
+`main.cpp` (entry, two script fibers). Features on the
 engine can't call natives at all; `src/ENGINE.md` explains moving a feature, adding a build or swapping the hook,
 and `python tools/check_layers.py` shows how far the move has got. Slow work (spawning, model loading, ground
 probing) runs on a second fiber so the menu never freezes. `tests/sim` runs the whole plugin against a
@@ -61,7 +74,7 @@ simulated game and checks every native call's cell count against the NativeDB (`
 the website's menu replica and "What's in it" are built from that file, so run it before a release when the menu
 changed). It also
 plays the game's side of the issues it guards: a second start of the plugin (#9), a sinking spawn and parked cars (#8),
-combat, damage and relationship groups for the bodyguards (#10), fake addons for the addon API (`addons_test.cpp`) and the Body Shape menu with a simulated Jason and Lucia
+combat, damage and relationship groups for the bodyguards (#10), fake addons for the addon API (`addons_test.cpp`, spawning through Kerosene since 0.12.1) and the Body Shape menu with a simulated Jason and Lucia
 (`bodyshape_test.cpp`), and the way back from Wear Their Look (0.11.0: a look kept across a restart, the game dressing
 Jason in it again, a record that holds the look and adds a piece; `g_simRebuild` builds Jason afresh on a despawn and
 spawn, `metaped::simLookOf` gives the hidden peds their own looks; 0.11.1: what the guard costs in an idle minute, a piece the game puts straight back, the pause kept across a restart, a nail job that no build gives back, and a look of the lead's own model; 0.12.0: Match Body's swap remembered and undone by Revert to Yourself and Restore Original Character, and Swap Character). It needs `/tmp/veh_names.txt` and `/tmp/kits.txt`
@@ -71,7 +84,9 @@ old `settings.ini`) runs it as larp, for the hotkeys (#5); `minixs` / `minixs-mi
 Bindings and Reload Plugins against a fake ViceHook that has `getHookKey` / `setHookKey` / `requestPluginReload`
 (`simVhExports()` in the shim hands any export in by name). The main run (0.12.0) also covers the NPC kit pieces: `metaped::simUnregistered` holds items no registered kit defines
 (never loaded, as in game) and `looks::simPin` is what asking for a model's look registers; the "== restore failsafe" block
-takes restore points and restores an invisible Jason; "== reset kerosene" checks Reset Kerosene (the files moved aside and
+takes restore points and restores an invisible Jason; 0.12.1: the story wardrobe block wears gloves and a balaclava by
+hash (outside the catalog and Extra Pieces, keyless, refused by the wardrobe), saves them in an outfit and wears it back,
+with and without the 1:1 list; "== reset kerosene" checks Reset Kerosene (the files moved aside and
 not written back), and the keybinds run its plugin reload. "== spooner" turns Spooner Mode on and off on its key, flies it, and checks its page, a setting, the
 Hotkeys row, that the pad is kept from the game, and the object browser by keyboard (search, spawn, Recent, Placed,
 Delete); the pad run (`KEROSENE_SIM_PAD=1`, in run_sim.sh) flies, looks, opens the browser and spawns from it, and rotates
@@ -81,7 +96,8 @@ Options keeps, and the cleanup after a hot reload (only with this run's process 
 `tools/re/wardrobe_audit/scripts/npc_kits.py` (npc_kit_items.json, kit_pins.json, kit_record_holders.json, from the decoded
 ped kit files) and then `tools/re/gen_wardrobe2.py` (README in tools/re). `KEROSENE_SIM_HASH=1`, then `=2` (0.12.0), runs Spawn by Hash: parsing, every kind, the page's actions,
 objects through ViceHook's `spawnObject` and Recent across a restart; `KEROSENE_SIM_TRAINING=1`, then `=2`, Training Levels
-against a fake story arena. `KEROSENE_SIM_DELETE=1` runs Delete Current Vehicle against a
+against a fake story arena. `KEROSENE_SIM_AMMO=1` (0.12.1, #120) runs Remove All Ammo against a weapon pool and ammo
+records laid out in test memory as the game has them (`ammo::setTestMemory`). `KEROSENE_SIM_DELETE=1` runs Delete Current Vehicle against a
 game that lets you out of the car late, or never (0.11.1, #112). Controllers (`src/pads.cpp`) are tested
 without the game on Windows by `tests\pads\run-pads-test.cmd` (`live` shows what Kerosene reads from your pads);
 `tools\get_sdl3.cmd` puts the pinned SDL 3 in `build\sdl3\` for the larp zip. `KEROSENE_SIM_TP=1` runs the teleports (`teleport.cpp`) against simulated
@@ -122,8 +138,24 @@ first), and PowerShell is called with `-NoProfile -NonInteractive -Command` only
   and `release.bat` then refuses it). ViceHook's `src/version.h`, `src/version.rc` and `loader/xinput1_4.rc` do the same
   for `ViceHook.dll` and the loader: bump ViceHook's version in its `src/version.h` for every build you hand out.
   A DLL that names nobody is one of the things antivirus engines count against it. Keep the strings plain ASCII.
+- Building on Linux (0.12.1, from saucecode's #118): `make` builds the same `Kerosene.asi` build.bat does, into
+  `build-linux/` (never `build/`, which holds build.bat's output, ViceHook.dll and the loader for release.bat), with
+  clang-cl, lld-link and llvm-rc (LLVM 17 or newer: `apt install clang lld llvm`) and Microsoft's C++ runtime and
+  Windows SDK, which [xwin](https://github.com/Jake-Shadle/xwin) downloads (`xwin --accept-license --arch x86_64
+  --manifest-version 16 splat --output ~/.xwin`; doing so accepts Microsoft's license terms; `XWIN=<folder>` if it's
+  elsewhere). `--manifest-version 16` takes Visual Studio 2019's runtime and SDK 10.0.22621: in December 2026 xwin 0.6.5
+  and 0.7.0 stop on Visual Studio 2022's list ("unable to find x86_64 headers for Win11SDK_10.0.26100"). The switches are
+  build.bat's (`/std:c++17 /O2 /EHsc /MT /utf-8 /W3 /Brepro`, no UNICODE), with the version resource; `make LAB=1` is
+  `build.bat lab`; `make check` runs release.bat's checks on the result (no lab, the version marker); `make clean`
+  deletes `build-linux/` only. The release zips are still made by `release.bat` on Windows.
+- Linux players (0.12.1): `release/install.sh` and `release/update.sh` are the Linux side of install.bat and
+  update.bat, in the same zips. Keep the two pairs doing the same things: a change to one installer goes into the
+  other, with its tests (`tests/installer/run-tests.cmd` and `tests/installer/run-tests.sh`; the second runs on any
+  Linux with bash, python3 and sha256sum, and uses shellcheck when it's there). Both .sh files stay plain ASCII with LF
+  line endings (`.gitattributes`; release.bat refuses them otherwise). In game, `src/wine.cpp` is everything that
+  differs under Wine and Proton; it does nothing on Windows. `KEROSENE_SIM_WINE_RUN` in the simulator covers it.
 - Research folders: `research\larp` (running ViceHook and Kerosene under larp / CNF), `research\cash` (wallet), `research\map` (fog of war: the game's one fog map behind Reveal Map, 0.10.1; `BLIPS.md` and `blip_styles.txt` are the game's blip styles and icons behind Game Minimap Blips, decoded by `tools\re\blips\blip_styles.py`),
-  `research\wardrobe` (the game's MetaPed look, its 241 categories, Take Off Everything and how a piece is put on and taken off in place), `research\camera` (the game's first-person view: the camera component, its fields and how Kerosene finds it), `research\weapons` (how a give lands, the carry limits and classes, and how Loadouts swap without drops), `research\wardrobe` (outfit natives, what works and the leads), `research\paint` (vehicle paint and parts, N/A), `research\relationships` (ped attitudes and wanted tuning, untested), `research\visuals` (how the overlay draws
+  `research\wardrobe` (the game's MetaPed look, its 241 categories, Take Off Everything and how a piece is put on and taken off in place), `research\camera` (the game's first-person view: the camera component, its fields and how Kerosene finds it), `research\weapons` (how a give lands, the carry limits and classes, and how Loadouts swap without drops; CATALOG.md: every weapon and unique variant; MODS.md: parts, finishes and how a part is fitted in game; DATA.md: stats, the game's builds, finish colours and slot names; NOTES.md: the stats block and recoil, from Gamen0ut's #242), `research\wardrobe` (outfit natives, what works and the leads), `research\paint` (vehicle paint and parts, N/A), `research\relationships` (ped attitudes and wanted tuning, untested), `research\visuals` (how the overlay draws
   and captures, what ESP is built on, what's next).
   0.10.1 adds `research\criminal` and `research\temperament` (Criminal Profile: the condition behind Irredeemable, and the
   score with its bands and setter), `research\relationship` (Jason and Lucia's relationship and its range),

@@ -26,11 +26,27 @@ cp -r ../../data/. "$hash_run/mods/Kerosene/"
 KEROSENE_SIM_ROOT="$hash_run/" KEROSENE_SIM_HASH=1 ./sim
 KEROSENE_SIM_ROOT="$hash_run/" KEROSENE_SIM_LAYER=minixs KEROSENE_SIM_HASH=2 ./sim
 )
+# Weapons > Aim Assist (0.12.1, selebate's #29): the run, then a second start on the same folder (Remember Options).
+rm -rf run_aim && mkdir -p run_aim/mods/Kerosene && cp -r ../../data/* run_aim/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_aim/" KEROSENE_SIM_AIM=1 ./sim
+KEROSENE_SIM_ROOT="$PWD/run_aim/" KEROSENE_SIM_AIM=2 ./sim
+rm -rf run_aim
+# Linux (0.12.1, wine.cpp): Windows, Gamescope (UseTakeFocus unset and set), Wayland (two starts) and Proton's Wayland driver.
+for mode in windows gamescope gamescope-set wayland driver; do
+  rm -rf run_wine && mkdir -p run_wine/mods/Kerosene && cp -r ../../data/* run_wine/mods/Kerosene/
+  KEROSENE_SIM_ROOT="$PWD/run_wine/" KEROSENE_SIM_WINE_RUN=$mode ./sim
+  [ "$mode" = wayland ] && KEROSENE_SIM_ROOT="$PWD/run_wine/" KEROSENE_SIM_WINE_RUN=$mode KEROSENE_SIM_WINE_SECOND=1 ./sim
+done
+rm -rf run_wine
 # Remember Options (0.10.3): three sessions on one Kerosene folder.
 rm -rf run_remember && mkdir -p run_remember/mods/Kerosene && cp -r ../../data/* run_remember/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_remember/" KEROSENE_SIM_REMEMBER=1 ./sim
 KEROSENE_SIM_ROOT="$PWD/run_remember/" KEROSENE_SIM_REMEMBER=2 ./sim
 KEROSENE_SIM_ROOT="$PWD/run_remember/" KEROSENE_SIM_REMEMBER=3 ./sim
+# No Vehicle Ejection (0.12.1, #161): switched on on a bike, a restart, then off while mounted.
+rm -rf run_ejection && mkdir -p run_ejection/mods/Kerosene && cp -r ../../data/* run_ejection/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_ejection/" KEROSENE_SIM_EJECTION=1 ./sim
+KEROSENE_SIM_ROOT="$PWD/run_ejection/" KEROSENE_SIM_EJECTION=2 ./sim
 # Heat (0.10.3): fake police records in memory.
 rm -rf run_heat && mkdir -p run_heat/mods/Kerosene && cp -r ../../data/* run_heat/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_heat/" KEROSENE_SIM_HEAT=1 ./sim
@@ -40,12 +56,40 @@ KEROSENE_SIM_ROOT="$PWD/run_health/" KEROSENE_SIM_HEALTH=1 ./sim
 # Super Jump (0.10.3).
 rm -rf run_jump && mkdir -p run_jump/mods/Kerosene && cp -r ../../data/* run_jump/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_jump/" KEROSENE_SIM_JUMP=1 ./sim
+# Remove All Ammo through the ammo records (0.12.1, #120): a fake weapon pool in memory.
+rm -rf run_ammo && mkdir -p run_ammo/mods/Kerosene && cp -r ../../data/* run_ammo/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_ammo/" KEROSENE_SIM_AMMO=1 ./sim
 # Auto Drive and the 0.10.3 hotkeys.
 rm -rf run_drive && mkdir -p run_drive/mods/Kerosene && cp -r ../../data/* run_drive/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_drive/" KEROSENE_SIM_DRIVE=1 ./sim
 # Delete Current Vehicle keeps trying (0.11.1, #112).
 rm -rf run_delete && mkdir -p run_delete/mods/Kerosene && cp -r ../../data/* run_delete/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_delete/" KEROSENE_SIM_DELETE=1 ./sim
+# Text boxes, Search All and Favorites (0.13.0): two sessions on one folder.
+rm -rf run_quick && mkdir -p run_quick/mods/Kerosene && cp -r ../../data/* run_quick/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_quick/" KEROSENE_SIM_QUICK=1 ./sim
+KEROSENE_SIM_ROOT="$PWD/run_quick/" KEROSENE_SIM_QUICK=2 ./sim
+# Fix Game Weather (0.13.0): a stand-in game image (season, locks, holds, the patch); a release build has no Snow on the
+# Ground. Then the same with Snow on the Ground built in, as a lab build has it (-DKEROSENE_SNOW_GROUND: the snow cover settings).
+rm -rf run_wfix && mkdir -p run_wfix/mods/Kerosene && cp -r ../../data/* run_wfix/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_wfix/" KEROSENE_SIM_WFIX=1 ./sim
+g++ -std=c++17 -O1 -w -DKEROSENE_SNOW_GROUND -Ishim -I"$VICEHOOK/sdk/inc" -I../../src sim.cpp training_test.cpp hashspawn_test.cpp addons_test.cpp bodyshape_test.cpp dump_test.cpp ../../src/*.cpp -o sim_ground
+rm -rf run_wfix && mkdir -p run_wfix/mods/Kerosene && cp -r ../../data/* run_wfix/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_wfix/" KEROSENE_SIM_WFIX=1 ./sim_ground
+rm -rf run_wfix sim_ground
+rm -rf run_quick
+# The weapon catalog (0.13.0, #17): every weapon of the game's item catalog, categories, makers, unique variants, search.
+rm -rf run_weapons && mkdir -p run_weapons/mods/Kerosene && cp -r ../../data/* run_weapons/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_weapons/" KEROSENE_SIM_WEAPONS=1 ./sim
+rm -rf run_weapons
+# Spawner > Item Spawner (0.13.0, #17): the item catalog, what you have, giving, Missing Only, the collection, search.
+rm -rf run_items && mkdir -p run_items/mods/Kerosene && cp -r ../../data/* run_items/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_items/" KEROSENE_SIM_ITEMS=1 ./sim
+rm -rf run_items
+# Weapons > Customize Weapons (0.13.0, #195): parts fitted under the base part, needs, finishes, setups saved and put back.
+rm -rf run_wmods && mkdir -p run_wmods/mods/Kerosene && cp -r ../../data/* run_wmods/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_wmods/" KEROSENE_SIM_WMODS=1 ./sim
+rm -rf run_wmods
 # NEW tags (0.10.3): two sessions.
 rm -rf run_new && mkdir -p run_new/mods/Kerosene && cp -r ../../data/* run_new/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_new/" KEROSENE_SIM_NEW=1 ./sim
@@ -75,3 +119,7 @@ done
 # Mod Shop, Saved Vehicles, Brake Power, versions (0.11.1).
 rm -rf run_shop && mkdir -p run_shop/mods/Kerosene && cp -r ../../data/* run_shop/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_shop/" KEROSENE_SIM_SHOP=1 ./sim
+# Vehicle Pictures (0.13.0): the game's own pictures, when its store is there (KEROSENE_SIM_TTPF, else skipped).
+rm -rf run_vpic && mkdir -p run_vpic/mods/Kerosene && cp -r ../../data/* run_vpic/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_vpic/" KEROSENE_SIM_VPIC=1 ./sim
+rm -rf run_vpic

@@ -415,15 +415,17 @@ enum Act {
     aFwd, aBack, aLeft, aRight, aUp, aUp2, aDown, aFast, aSlow, aLookL, aLookR, aLookU, aLookD,
     aGrab, aNear, aFar, aYaw, aPitch, aRoll, aGround, aFreeze, aLevel, aCopy, aAgain, aAttach, aDelete, aBrowse, aCount
 };
+// 0.12.1: the camera rows say "Fly ..." (they were Forward, Back, Left, Right, Up, Down, whose translations elsewhere in
+// the menu mean other things: "Down" is knocked down). Their keys are saved by `ini`, so nothing saved changes.
 struct Bind { const char* group; const char* label; const char* ini; const char* desc; int def; };
 const Bind kBinds[aCount] = {
-    {"Camera", "Forward", "forward", "", 'W'},
-    {"Camera", "Back", "back", "", 'S'},
-    {"Camera", "Left", "left", "", 'A'},
-    {"Camera", "Right", "right", "", 'D'},
-    {"Camera", "Up", "up", "", VK_SPACE},
-    {"Camera", "Up (Second Key)", "up2", "", 'E'},
-    {"Camera", "Down", "down", "", 'Q'},
+    {"Camera", "Fly Forward", "forward", "", 'W'},
+    {"Camera", "Fly Back", "back", "", 'S'},
+    {"Camera", "Fly Left", "left", "", 'A'},
+    {"Camera", "Fly Right", "right", "", 'D'},
+    {"Camera", "Fly Up", "up", "", VK_SPACE},
+    {"Camera", "Fly Up (Second Key)", "up2", "", 'E'},
+    {"Camera", "Fly Down", "down", "", 'Q'},
     {"Camera", "Fast (Hold)", "fast", "Four times the speed while held.", VK_SHIFT},
     {"Camera", "Slow (Hold)", "slow", "A quarter of the speed while held.", VK_MENU},
     {"Camera", "Look Left", "look_left", "Turn the camera without the mouse.", VK_LEFT},
@@ -431,7 +433,8 @@ const Bind kBinds[aCount] = {
     {"Camera", "Look Up", "look_up", "", VK_UP},
     {"Camera", "Look Down", "look_down", "", VK_DOWN},
     {"Editing", "Select / Drag", "grab", "Does what the left mouse button does: a tap selects, held drags.", 'X'},
-    {"Editing", "Nearer / Faster", "nearer", "What the wheel does forwards: pulls a held thing nearer, else flies faster. With a turn key held: turns it.", VK_PRIOR},
+    {"Editing", "Nearer / Faster", "nearer", "Wheel forward: pulls a held thing nearer, otherwise flies faster. With "
+                                             "a turn key held: turns it.", VK_PRIOR},
     {"Editing", "Farther / Slower", "farther", "What the wheel does backwards.", VK_NEXT},
     {"Editing", "Turn: Yaw (Hold)", "yaw", "Hold with the wheel (or Nearer / Farther) to turn the selection left and right.", VK_SHIFT},
     {"Editing", "Turn: Pitch (Hold)", "pitch", "Hold with the wheel to tip it forwards and back.", VK_MENU},
@@ -443,8 +446,8 @@ const Bind kBinds[aCount] = {
     {"Editing", "Spawn Last Again", "again", "", 'V'},
     {"Editing", "Attach / Detach", "attach", "Attach the selection to the vehicle under the crosshair, or detach it.", 'T'},
     {"Editing", "Delete", "delete", "", VK_DELETE},
-    {"Editing", "Object Browser", "browser", "Opens the object browser in Spooner Mode: everything you can spawn, by category, with "
-     "search, what you spawned last and what you've placed. Pad: Y.", VK_TAB},
+    {"Editing", "Object Browser", "browser", "Opens the Spooner's object browser: everything you can spawn by "
+     "category, with search, recent spawns and placed items. Pad: Y.", VK_TAB},
 };
 int g_bindIdx[aCount];  // index into g_keyOpts (the Controls rows edit these)
 int vkOf(Act a) { return g_keyOpts[size_t(std::clamp(g_bindIdx[a], 0, int(g_keyOpts.size()) - 1))].vk; }
@@ -2098,8 +2101,8 @@ void buildAttach(ui::Menu& m) {
         }
     });
     m.toggle("Solid", &g_ed.solid,
-             "On: other vehicles hit it (the Spooner moves it with the vehicle; the vehicle it's on doesn't feel the hits). "
-             "Off: the game's own attach, perfectly smooth, but other vehicles pass through it.",
+             "On: other vehicles hit it. Off: the game's own attach, perfectly smooth, but other vehicles pass "
+             "through it.",
              [] {
                  Rec* s = sel();
                  if (!s || g_ed.solid == s->solid) return;
@@ -2119,7 +2122,8 @@ void buildDb(ui::Menu& m) {
     prune();
     g_dbDirty = false;
     m.action("Delete All Spawned", "Remove everything the Spooner spawned. What it took over from the map or traffic stays.", deleteAllSpawned);
-    m.action("Forget Taken Over", "Stop tracking the props, vehicles and peds you moved but didn't spawn (they stay where you put them until the area reloads).", [] {
+    m.action("Forget Taken Over", "Stop tracking things you moved but didn't spawn. They stay where you put them "
+                                  "until the area reloads.", [] {
         for (Rec& r : g_db)
             if (!r.spawned) ENTITY::SET_ENTITY_AS_MISSION_ENTITY(r.e, FALSE, TRUE);
         g_db.erase(std::remove_if(g_db.begin(), g_db.end(), [](const Rec& r) { return !r.spawned; }), g_db.end());
@@ -2150,26 +2154,24 @@ void buildControls(ui::Menu& m) {
     m.info("Mouse", "Fixed: left click selects (hold to drag), right click deselects, the wheel does Nearer / Farther.",
            [] { return std::string("left, right, wheel"); });
     // 0.12.0: the pad's buttons are fixed (every pad Kerosene reads; the game gets none of it in Spooner Mode)
-    m.info("Pad: Fly and Look", "Left stick flies, right stick looks (finer near the middle, faster the wider the view), the "
-           "left and right triggers fly down and up, the left stick's click switches fast (x4) on and off.",
+    m.info("Pad: Fly and Look", "Left stick flies, right stick looks, triggers go down and up, left stick click "
+           "toggles fast mode.",
            [] { return i18n::tr("sticks, triggers"); });
-    m.info("Pad: Select and Rotate", "A selects (hold it to drag), B deselects. LB / RB turn the selection a Turn Step; hold LB with the "
-           "right stick to turn it round (left / right) and tip it (up / down), hold RB with the right stick to roll it (left / "
-           "right) and push a dragged thing farther or nearer (up / down). D-pad up / down: nearer / farther while dragging, else "
-           "faster / slower.", [] { return ui::padButtonName(kPadA) + ", " + ui::padButtonName(kPadLB) + " / " + ui::padButtonName(kPadRB); });
-    m.info("Pad: Actions", "X places on the ground, Start freezes or frees, the right stick's click levels, d-pad left copies, d-pad "
-           "right attaches or detaches, View deletes (press it twice), Y opens the object browser.",
+    m.info("Pad: Select and Rotate", "A selects (hold to drag), B deselects. LB / RB turn it; hold LB or RB with the "
+           "right stick to turn, tip or roll it. D-pad up / down: nearer or farther.", [] { return ui::padButtonName(kPadA) + ", " + ui::padButtonName(kPadLB) + " / " + ui::padButtonName(kPadRB); });
+    m.info("Pad: Actions", "X drops to the ground, Start freezes, right stick click levels, d-pad left copies, d-pad "
+           "right attaches, View deletes (twice), Y opens the browser.",
            [] { return ui::padButtonName(kPadY) + " " + i18n::tr("objects"); });
     const char* group = "";
     for (int i = 0; i < aCount; ++i) {
         if (strcmp(group, kBinds[i].group) != 0) {
             group = kBinds[i].group;
-            m.info(std::string("---- ") + group + " ----", "");
+            m.info(std::string("---- ") + i18n::tr(group) + " ----", "");  // 0.12.1: the group's name translated
         }
         m.list(kBinds[i].label, &g_bindIdx[i], g_keyOptNames, kBinds[i].desc, [i] {
             g_actWas[i] = true;  // a key held while rebinding doesn't fire it
             savePrefs();
-        });
+        }).keyNames();  // 0.12.1: "Down", "Delete" and the rest as on the key, not translated as words
     }
     m.action("Reset to Defaults", "WASD, Space / E / Q, G F R C V T Delete, Tab and the rest, as they came.", [] {
         resetBinds();
@@ -2187,11 +2189,24 @@ void buildSpawn(ui::Menu& m) {
             if (!t.empty()) spawnModel(keyFrom(t), t);
         });
     });
-    m.action("Spawn Last Again", "The last model you spawned. In Spooner Mode: " + keyOf(aAgain) + ".", spawnAgain);
+    m.action("Spawn Last Again", util::fmt(i18n::tr("The last model you spawned. In Spooner Mode: %s.").c_str(), keyOf(aAgain).c_str()),
+             spawnAgain);
     for (int g = 0; g < 3; ++g)
-        m.link(util::fmt("%s (%zu)", kGroupNames[g], groupSize(g)), g_groupM,
-               g == 0 ? "Props from objects.txt, by category. Not every object in the game: Spawn by Model Name takes any other." :g == 1 ? "Every vehicle in Kerosene's list." : "Every ped in Kerosene's list.",
-               [g] { g_group = g; });
+        m.link(util::fmt("%s (%zu)", i18n::tr(kGroupNames[g]).c_str(), groupSize(g)), g_groupM,
+               g == 0 ? "Props from objects.txt, by category. Spawn by Model Name takes any object not listed here." :g == 1 ? "Every vehicle in Kerosene's list." : "Every ped in Kerosene's list.",
+               [g] { g_group = g; })
+            .saveAs(kGroupNames[g]);  // known by its English name (Remember Options, Key Bindings), shown translated
+}
+
+// A category's name in the menu's language (0.12.1): the game's category names (name.category.*, as the Vehicle and Ped
+// Spawners show them), else Kerosene's own text; an animal's path (Animals/Mammals/Land) part by part. It was shown in
+// English in every language.
+std::string catName(const std::string& c) {
+    auto one = [](const std::string& s) { return i18n::name("category", s, i18n::tr(s)); };
+    if (c.find('/') == std::string::npos) return one(c);
+    std::string out;
+    for (const std::string& part : util::split(c, '/')) out += (out.empty() ? "" : "/") + one(part);
+    return out;
 }
 
 void buildGroup(ui::Menu& m) {
@@ -2200,17 +2215,17 @@ void buildGroup(ui::Menu& m) {
     if (cats.empty()) m.info(g_group == 0 ? "objects.txt is missing or empty" : "Nothing in the list", "");
     else if (g_group == 0)
         m.info("Not every object in the game",
-               "GTA VI's lists of model names are obfuscated, so objects.txt only has the names (about 4,800) read from the "
-               "running game across the map. Spawn by Model Name takes any other model name or key; you can add lines to objects.txt "
-               "(category|name).");
+               "GTA VI's model name lists are scrambled, so objects.txt holds the ~4,800 names read in game. Spawn "
+               "by Model Name takes any other; you can add lines to objects.txt.");
     for (size_t c = 0; c < cats.size(); ++c)
-        m.link(util::fmt("%s (%zu)", cats[c].name.c_str(), cats[c].items.size()), g_catM, "Pick one to spawn it.", [c] { g_cat = int(c); });
+        m.link(util::fmt("%s (%zu)", catName(cats[c].name).c_str(), cats[c].items.size()), g_catM, "Pick one to spawn it.", [c] { g_cat = int(c); })
+            .saveAs(cats[c].name);
 }
 
 void buildCat(ui::Menu& m) {
     const std::vector<Cat>& cats = g_groups[g_group];
     if (g_cat < 0 || size_t(g_cat) >= cats.size()) return;
-    m.title = cats[size_t(g_cat)].name;
+    m.title = catName(cats[size_t(g_cat)].name);
     for (const Item& it : cats[size_t(g_cat)].items) {
         const uint64_t key = it.key;
         const std::string name = it.name;
@@ -2276,12 +2291,13 @@ int buildMenu() {
     static const std::vector<std::string> kTurnNames = {"1\xC2\xB0", "5\xC2\xB0", "15\xC2\xB0", "45\xC2\xB0", "90\xC2\xB0"};
     ui::get(g_mainM)
         .toggle("Spooner Mode", &g_want,
-                "A free camera with a crosshair. Fly with WASD, Space / E up, Q down. Left click selects an object, vehicle or ped; "
-                "hold it to drag. The wheel pushes it nearer or farther, and turns it with Shift / Alt / Ctrl held. Right click "
-                "deselects. The keys are on the bar at the bottom and can be changed on Controls; the hotkey is in Settings > Hotkeys.",
+                "A free camera with a crosshair. WASD fly, Space / Q up and down. Left click selects (hold to drag), "
+                "the wheel moves it nearer or farther, right click deselects.",
                 [] { if (g_want) ui::close(); })  // turned on here: close the menu so the camera, mouse and keys are the Spooner's at once
         .info("Status", "Spooner Mode's hotkey is in brackets.", [] { return status() + " (" + modeKey() + ")"; })
-        .link("Controls", g_controlsM, "Every key Spooner Mode uses.")
+        .link("Controls", g_controlsM, "Every key Spooner Mode uses.");
+    settingsm::hotkeyRow(ui::get(g_mainM), ui::Hotkey::Spooner, "Spooner Mode Hotkey");
+    ui::get(g_mainM)
         .link("Spawn", g_spawnM, "Objects (objects.txt), vehicles and peds, at the crosshair.")
         .link("Selected", g_editM, "Exact position and rotation, freeze, collision, visibility, copy, delete.")
         .link("Attach to Vehicle", g_attachM, "Attach the selection to a vehicle and move it there.")
@@ -2293,15 +2309,15 @@ int buildMenu() {
         .list("Turn Step", &g_turnIdx, kTurnNames, "Degrees per wheel click when turning, and the step of the rotation rows.", savePrefs)
         .toggle("Freeze When Placed", &g_freezePlaced, "New objects, and props you pick up, stay frozen where you leave them.", savePrefs)
         .toggle("Freeze Vehicles & Peds When Placed", &g_freezeVehicles,
-                "Off: vehicles and peds you spawn or pick up are free when you let go (vehicles roll and fall, peds stand and "
-                "fall). On: they stay frozen where you leave them, like objects. The Freeze key changes one.", savePrefs)
+                "On: spawned or moved vehicles and peds stay frozen where you leave them. Off: they roll, fall or "
+                "walk off once you let go.", savePrefs)
         .toggle("Spawn on Ground", &g_spawnGround, "Settle new ones on the ground: objects flat, vehicles on their wheels, peds on their feet.", savePrefs)
         .toggle("Attach Solid", &g_solidDefault,
-                "How things go on vehicles. On: other vehicles hit them. Off: the game's own attach (smooth, but other vehicles "
-                "pass through). Each attachment can be switched on its Attach page.", savePrefs)
+                "How things attach to vehicles. On: other vehicles hit them. Off: the game's smooth attach, but "
+                "vehicles pass through. Each attachment can be changed on its own page.", savePrefs)
         .list("Solid Style", &g_solidStyle, {"Fixed", "Moving"},
-              "Fixed: immovable, but cars can sink in a little before they bounce. Moving: given the vehicle's speed so cars "
-              "meet it properly, but a light prop can be knocked about for a moment.",
+              "Fixed: immovable, though cars sink in slightly before bouncing. Moving: carries the vehicle's speed "
+              "so hits feel right, but light props may jiggle.",
               [] {
                   savePrefs();
                   for (Rec& x : g_db)
