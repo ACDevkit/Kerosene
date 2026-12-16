@@ -490,13 +490,26 @@ Asked for: one row that puts every catalog piece a story character doesn't own i
   `result 0`, 179 kept, 0 without a slot, the wardrobe stayed 3110 -> 3110 (`Kerosene\addall.txt`). A diagnostic build
   logging each piece a committed batch left out (`Kerosene\addall-miss.txt`) showed all 179 are catalog category 31
   (Hairstyles, 101) or 32 (Hair Color, 78), and `FindSlots` offers each of them exactly one slot: `0x68146FBF` for a
-  hairstyle, `0xC428C925` for a hair colour, owner `0000000080000000D47183CF9FDD66F8` (the character's own head slots),
-  never the wardrobe slot `0x3DABBFA7`. `wallet::addItems` takes the first slot offered, books the change there, and the
-  commit is accepted; the wardrobe lists nothing new because hair is not a wardrobe item (the game offers every
-  hairstyle and colour at the barber without owning one). The row now checks `wallet::slotOwners(ped, item,
-  kWardrobeSlot)` first and leaves out pieces with no wardrobe slot (the male catalog's facial hair, categories 33-34,
-  will be the same), reporting how many it left out. No change to `wallet::addItems` itself: the generic call still
-  books whatever slot the game offers.
+  hairstyle, `0xC428C925` for a hair colour, owner `0000000080000000D47183CF9FDD66F8` (the character's own head slots).
+  `wallet::addItems` takes the first slot offered, books the change there, and the commit is accepted; the wardrobe lists
+  nothing new because hair is not a wardrobe item (the game offers every hairstyle and colour at the barber without
+  owning one). The row's first filter (only slots of type `kWardrobeSlot` 0x3DABBFA7) was wrong: that slot is the
+  wardrobe container's own slot on the character item, not the type of the clothing slots (2026-12-16, as Jason: 30
+  slot types by category, e.g. tops `025DD593`; every unowned piece skipped).
+- **The slot the wardrobe offers room in decides, not its type** (2026-12-16, Jason, wardrobe 83). A diagnostic build
+  logging `wallet::slotOwners(ped, item, 0, ...)` per unowned piece (`Kerosene\addall-diag.txt`: slot, owner == wardrobe
+  GUID, `fits`) showed every offered slot is owned by the wardrobe container (`0000000080000000D47183D99FDD66F8`),
+  clothing ones with `fits = 1`; 295 of 2,995 unowned pieces come back with `fits = 0`: hairstyle slot `68146FBF` 130,
+  hair colour `C428C925` 78, `104DDB0A` 44 and `1EEEB258` 42 (facial hair / brow slots) and `DA736954` 1. The row now
+  keeps a piece only if the slot search offers a slot owned by `g_c.wardrobe` with `fits > 0`, and skips (and reports)
+  the rest. In game as Jason: 2,700 pieces, 295 skipped, 108 transactions of 25, every one `result 0` and 25 kept,
+  wardrobe 83 -> 2,783 (`Kerosene\addall.txt`, `addall-plan.txt`). No change to `wallet::addItems` itself: the generic
+  call still books whatever slot the game offers.
+- **Pace** (2026-12-16, as Jason): 250 ms between commits with a wardrobe read-back after each crashed the game twice in
+  a row (once after 30 commits, once after 15; unhandled breakpoint 0x80000003 in the game's own thread,
+  `larp-image+0x375702F`, same registers both times; 90 s idle did not). 600 ms between commits, the read-back every 4
+  commits and a progress notice every 10 ran all 108 commits through (about 70 s). The crash's cause is not known; the
+  slower pace is what shipped.
 
 What ships: `wallet::addItems` (wallet.cpp) and `addAllToWardrobe` (wardrobe.cpp), menu Wardrobe > Add All to Wardrobe
 (EXP). The simulator has no transaction code, so the row reports it unavailable there.

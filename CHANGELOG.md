@@ -15,16 +15,17 @@ transaction code.**
 - **Wardrobe > Add All to Wardrobe** (EXP; ReSerendipity's, this pull request). Every catalog piece the character doesn't
   own goes in, 25 to a transaction, committed the way the game commits a shop purchase: the transaction builder 0.12.0
   uses for BuckMe (`NewTransaction` / `FindSlots` / `MakeChange` / `AddChange` / `Commit`), with items as its changes and
-  no cash change (`wallet::addItems`). Each batch is read back through the wardrobe before the next one, and
-  `Kerosene\addall.txt` logs every batch. **Works in game** (2026-12-15, as Lucia): 3,149 pieces in 126 transactions, all
-  committed, the wardrobe 140 -> 3,110. The other 179 (101 hairstyles, 78 hair colours) are not wardrobe pieces: the
-  game's slot search offers them the character's own head slots (`0x68146FBF`, `0xC428C925`), not the wardrobe slot
-  (`0x3DABBFA7`), and a change booked there adds nothing to the wardrobe (2026-12-16: 8 transactions, all `result 0`,
-  the wardrobe 3110 -> 3110). The row now skips pieces with no wardrobe slot and says how many it left out. Pieces come
-  in unworn, nothing is put on and nothing is taken off. Why not the give
+  no cash change (`wallet::addItems`), 600 ms apart. The wardrobe is read back every 4 commits and `Kerosene\addall.txt`
+  logs every batch. **Works in game** for both characters (2026-12-15/16): as Lucia 3,149 pieces in 126 transactions,
+  the wardrobe 140 -> 3,110; as Jason 2,700 pieces in 108 transactions, 83 -> 2,783. A piece only sticks from a slot the
+  wardrobe owns that has room in it (`fits > 0`); hairstyles, hair colours, facial hair and brow colours come back from
+  the slot search with `fits = 0` (head and grooming slots), and a change booked there adds nothing to the wardrobe
+  (Lucia 179 = 101 hairstyles + 78 hair colours; Jason 295 = 130 hairstyles + 78 hair colours + facial hair/brow slots).
+  The row skips those pieces and says how many it left out. Pieces come in unworn, nothing is put on and nothing is
+  taken off. Why not the give
   native: `VI_GIVE_ITEM_TO_PED_ASYNC` answers status 5 and drops the piece (100 pieces over 50 tops and 35 categories,
-  2026-12-15, the wardrobe never moved). Jason not checked yet; the simulator cannot run a transaction, so it reports the
-  feature as unavailable there.
+  2026-12-15, the wardrobe never moved). The simulator cannot run a transaction, so it reports the feature as
+  unavailable there.
 
 ### Research notes
 

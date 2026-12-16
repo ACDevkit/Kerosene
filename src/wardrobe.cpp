@@ -4071,18 +4071,23 @@ void addAllToWardrobe() {
             return;
         }
         std::vector<uint32_t> todo;
-        int notHeld = 0;  // catalog pieces the wardrobe has no slot for (hairstyles, hair colours)
+        int noRoom = 0;  // catalog pieces the wardrobe offers no room for (hairstyles, hair colours, facial hair, brows)
         for (int i = 0; i < kItemCount; ++i) {
             const CatItem& it = kItems[i];
             if (isBody(it.id) || !fits(it) || owned(it.id)) continue;
-            // The wardrobe only takes pieces its slot search offers a wardrobe slot for. Hairstyles and hair colours
-            // come back by the character's own head slots instead (0x68146FBF, 0xC428C925; in game 2026-12-16: 101 +
-            // 78 pieces), and a change booked there commits and shows nowhere in the wardrobe. -1: no slot search on
-            // this build (the simulator), so leave it to addItems, which reports the build.
-            wallet::SlotOwner so[1];
-            const int offers = wallet::slotOwners(storyPed(), it.id, kWardrobeSlot, so, 1);
-            if (offers == 0) {
-                ++notHeld;
+            // A piece only sticks from a slot the wardrobe container offers with room in it. The slot search answers
+            // with the closest match only, and for hairstyles, hair colours, facial hair and brow colours that is a
+            // grooming slot with fits = 0 (in game 2026-12-16: Lucia 179 = 101 hairstyles + 78 hair colours; Jason
+            // 295 = 130 + 78 + facial hair/brow slots + 1): the change commits and shows nowhere in the wardrobe.
+            // Every slot offered is owned by the wardrobe, so which slot it is says nothing; its room does. -1: no
+            // slot search on this build (the simulator), so leave the piece to addItems, which reports the build.
+            wallet::SlotOwner so[8];
+            const int offers = wallet::slotOwners(storyPed(), it.id, 0, so, 8);
+            bool room = false;
+            for (int j = 0; j < offers && j < 8 && !room; ++j)
+                room = so[j].fits > 0 && so[j].guid[0] == g_c.wardrobe[0] && so[j].guid[1] == g_c.wardrobe[1];
+            if (offers >= 0 && !room) {
+                ++noRoom;
                 continue;
             }
             todo.push_back(it.id);
@@ -4090,26 +4095,32 @@ void addAllToWardrobe() {
         std::sort(todo.begin(), todo.end());  // the theme groups list a piece twice: one change each, not two
         todo.erase(std::unique(todo.begin(), todo.end()), todo.end());
         if (todo.empty()) {
-            if (notHeld) {
-                util::log("addall: nothing to add: every piece the wardrobe holds is owned (%d more the wardrobe has no slot for)", notHeld);
-                util::notify("Add All: nothing to add, the wardrobe holds every piece it can (%d hairstyles/hair colours have no wardrobe slot)", notHeld);
+            if (noRoom) {
+                util::log("addall: nothing to add: every piece the wardrobe holds is owned (%d more the wardrobe has no room for)", noRoom);
+                util::notify("Add All: nothing to add, the wardrobe holds every piece it has room for (%d hairstyles, hair colours or facial hair)", noRoom);
             } else {
                 util::notify("Add All: nothing to add, every listed piece is owned");
             }
             return;
         }
         const int start = int(g_c.items.size());
-        util::log("addall: %zu pieces to add for %s (wardrobe %d now, %d without a wardrobe slot skipped)", todo.size(), who.c_str(), start, notHeld);
+        util::log("addall: %zu pieces to add for %s (wardrobe %d now, %d without wardrobe room skipped)", todo.size(), who.c_str(), start, noRoom);
         std::string rep = "# Kerosene add all: " + who + ", " + util::fmt("%d", int(todo.size())) +
                           " catalog pieces, through the game's own transaction\n# result\tkept\tno slot\n";
-        int failed = 0, batches = 0;
+        int failed = 0;
         bool stopped = false;
+        size_t batches = 0;
+        // 600 ms between commits, the wardrobe read back every 4, a progress notice every 10 (250 pieces). 250 ms
+        // between commits with a read-back each crashed the game twice in a row (2026-12-16, as Jason: once after 30
+        // commits, once after 15, unhandled breakpoint in the game's own thread, larp-image+0x375702F); at this pace
+        // all 108 commits ran through, 83 -> 2,783 pieces.
         const size_t kBatch = 25;
         for (size_t at = 0; at < todo.size() && !stopped; at += kBatch) {
             const int n = int(std::min(kBatch, todo.size() - at));
             int kept = 0, refused = 0;
             const int r = wallet::addItems(storyPed(), todo.data() + at, n, &kept, &refused);
             if (r != 0) ++failed;
+            ++batches;
             rep += util::fmt("%d\t%d\t%d\n", r, kept, refused);
             util::log("addall: %zu / %zu: transaction %d, %d kept, %d without a slot", at + size_t(n), todo.size(), r,
                       kept, refused);
@@ -4118,9 +4129,9 @@ void addAllToWardrobe() {
                 util::notify("Add All: the game's transaction code isn't available on this build (ViceHook.log)");
                 break;
             }
-            WAIT(250);
-            reload();
-            if (++batches % 4 == 0) util::notify("Add All: %zu / %zu", at + size_t(n), todo.size());
+            WAIT(600);
+            if (batches % 4 == 0) reload();
+            if (batches % 10 == 0) util::notify("Add All: %zu / %zu", at + size_t(n), todo.size());
         }
         reload();
         const int end = int(g_c.items.size());
