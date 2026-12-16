@@ -6,16 +6,22 @@
 #include "drivetrain_probe.h"
 namespace util { struct Ini; }
 namespace drive {
+template<class T, class... Fields> void restoreFields(T& current, Fields... fields) {
+    const T defaults{};
+    ((current.*fields = defaults.*fields), ...);
+}
 const Input* menuEngine();
 std::string rpmPercentText(int percent);
 void rpmControl(int page, const char* label, int* fixed, int lo, int hi, int step,
                 int* percent, int pctLo, int pctHi, const char* description);
 namespace tuning {
-struct Pages {int burble, instruments, timer, results, turbo, fuel, engine;};
+struct Pages {int burble, instruments, timer, results, turbo, fuel, engine, flames;};
 Pages createPages();
 void buildMenu(const Pages&,int automaticId,int manualId,util::Ini&);
 void writeDefaults(util::Ini&);
 void resetAutomatic();
+void resetManual();
+void resetAll();
 bool readRatios();
 }
 struct Car {
@@ -37,11 +43,12 @@ void sampleDashboard(uint32_t, probe::Packet&, Ms&, bool&);
 probe::Direct engineProbe(const Car&);
 bool apply(Car&, const Command&, float multiplier);
 void release(Car&);
-void soundTick(uint32_t seated, bool fullTurbo = false);
+void soundTick(uint32_t seated, bool fullTurbo = false, bool keepLift = false);
 const char* turboState();
 void effects(const Car&, float throttle, float smoke, float pitch = -1.f);
 bool sound(const Car&, bool, tuning::Note note = {});
 const char* soundState();
 bool emitterReady();
+unsigned liftGap();
 void shutdownSound();
 } // namespace drive

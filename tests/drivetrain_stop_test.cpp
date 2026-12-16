@@ -101,8 +101,7 @@ static void staging(int ms, bool launchPops, bool burble, int style, int point) 
         bool original = baseline.shouldPop(o, x, a.gear, y, false);
         bool pop = live.shouldPop(o, x, b.gear, z, false);
         v.tick(t, x, z, b.gear, false, pop, false, false, false);
-        assert(y.stage && z.stage && z.rev == y.rev && original == pop && z.pulse == y.pulse && !v.shot &&
-               v.mixRPM < 0);
+        assert(y.stage && z.stage && z.rev == y.rev && original == pop && z.pulse == y.pulse && !v.shot && !v.preview && !v.end && z.overrideGas == y.overrideGas);
         if (pop) hits++;
     }
     if (launchPops)

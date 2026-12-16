@@ -3,9 +3,11 @@
 // camera mix and effects. In N only the audio snapshot receives the free
 // revs. Nothing is written to a sound bank or model.
 #include "kerosene.h"
+#include "drivetrain_wheelbrake.h"
 #include "version.h"
 #include "drivetrain_car.h"
 #include "drivetrain_routes.h"
+#include "drivetrain_lift_routes.h"
 #include "drivetrain_wheelread.h"
 #if defined(_WIN32) && defined(_MSC_VER)
 #include <atomic>
@@ -31,6 +33,10 @@ bool rpmLayout() {
 constexpr uint32_t mixSite = 0x500604c;
 std::atomic<DWORD> wanted{0};
 std::atomic<uint32_t> allowed{0};
+std::atomic<bool> liftMode{false};
+std::atomic<unsigned> liftSpacing{0};
+exhaust::PlayingLift playing;
+unsigned clipCursor[exhaust::count]{};
 std::atomic<uint32_t> turboOwner{0};
 std::atomic<Addr> turboEngine{0};
 std::atomic<bool> turboReady{false};
@@ -40,7 +46,7 @@ bool stagingTurbo = false;
 std::atomic<bool> selected{false}, running{false}, ready{false}, stopping{false}, fault{false};
 std::atomic<uint64_t> heartbeat{0};
 std::atomic<unsigned> users{0};
-// Read wheel speeds for traction control and the HUD before the gearbox branches.
+// Wheel speed telemetry. Sample before the per-car gearbox branches.
 constexpr uint32_t wheelSite = 0x5198abf;
 wheeldata::Feed wheelFeed;
 std::atomic<bool> wheelReady{false};
@@ -63,6 +69,40 @@ void wheelFrame(SafetyHookContext& v) {
     if (readWheels(v,p)) {
         p.time = GetTickCount64();
         wheelFeed.publish(v.rdi, v.rbx, p);
+    }
+}
+
+// Called once after the last per-wheel accumulator, before the epilogue
+// reloads xmm6. RSI is still this vehicle's context. Version 1.0.2.1 only.
+constexpr uint32_t brakeSite = 0x51911f8;
+bool brakeLayout() {
+    __try {
+        return !memcmp((void*)(base + 0x5190e2b), "\xe8\x60\x7a\x00\x00\x48\x8d\x4c\x24\x78\xe8\x36\x02\x00\x00",15) &&
+               !memcmp((void*)(base + 0x51910a4), "\x48\x89\xce\x48\x8b\x49\x10",7) &&
+               !memcmp((void*)(base + 0x519118c), "\x4b\x8b\xbc\xfc\x70\x12\x00\x00",8) &&
+               !memcmp((void*)(base + 0x51911cb), "\xc5\xfa\x10\x50\x48\xc5\xaa\x59\xc8\xe8\x77\x00\x00\x00",14) &&
+               !memcmp((void*)(base + brakeSite), "\xc5\xf8\x28\x74\x24\x20\xc5\xf8\x28\x7c\x24\x30",12) &&
+               !memcmp((void*)(base + 0x5191230), "\xc5\xea\x59\xc1\xc5\xfa\x5e\x01\xc5\xfa\x58\x41\x0c\xc5\xfa\x11\x41\x0c\xc3",19) &&
+               !memcmp((void*)(base + 0x5191250), "\xc5\xea\x59\xc1\xc5\xfa\x5e\x01\xc5\xfa\x58\x41\x10\xc5\xfa\x11\x41\x10\xc3",19) &&
+               !memcmp((void*)(base + 0x518eb90), "\x48\xc7\x41\x0c\x00\x00\x00\x00\xc3",9);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+void brakeFrame(SafetyHookContext& v) {
+    auto& ch = wheelbrake::channel;
+    if (!ch.enabled.load(std::memory_order_relaxed) || stopping || !wheelReady || ch.failed) return;
+    wheelbrake::Request r;
+    if (!ch.take(r) || wheelFeed.wanted.load() != r.box) return;
+    const auto now = GetTickCount64();
+    __try {
+        bool reduced=false;
+        if (wheelbrake::intervene(v.rsi,r,now,&reduced)) {
+            if (reduced) ch.clipped.store(r.bits);
+            ch.seen.store(r.bits);
+            ch.last.store(now);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ch.failed.store(true);
+        ch.cancel();
     }
 }
 
@@ -226,7 +266,15 @@ void chooseExhaust(SafetyHookContext& voice) {
     if (!owner || owner != GetCurrentThreadId()) return;
     const auto* route = exhaust::match(voice.rcx, allowed.load());
     if (route && wanted.compare_exchange_strong(owner, 0)) {
-        voice.rcx = exhaust::voiceId(route->pair);
+        if (liftMode.load()) {
+            const auto index = route - exhaust::routes;
+            const auto& layer = exhaust::liftRoutes[index];
+            const auto& clip = exhaust::clips[layer.first + clipCursor[index]++ % layer.count];
+            voice.rcx = exhaust::voiceId(clip.id);
+            liftSpacing = clip.ms + 25;
+        } else {
+            voice.rcx = exhaust::voiceId(route->pair);
+        }
         selected.store(true);
     }
 }
@@ -282,15 +330,25 @@ void lifetime() {
     SafetyHookMid wheels;
     if (wheelLayout()) wheels = safetyhook::create_mid(base + wheelSite, wheelFrame);
     wheelReady = bool(wheels);
+    SafetyHookMid brake;
+    bool attemptedBrake = false;
     ready = true;
     for (;;) {
         Sleep(30);
         const auto now = GetTickCount64(), last = heartbeat.load();
         if (stopping || instance::otherCopyOwns() || !last || (now > last && now - last > 5000)) break;
+        // Don't install an extra physics listener until ESC needs a wheel correction.
+        if (!attemptedBrake && wheelReady && wheelbrake::channel.enabled && !wheelbrake::channel.failed) {
+            attemptedBrake = true;
+            if (brakeLayout()) brake = safetyhook::create_mid(base + brakeSite, brakeFrame);
+            if (!brake) wheelbrake::channel.failed = true;
+        }
     }
     ready = false;
     instrumentReady = false;
     wheelReady = false;
+    wheelbrake::channel.cancel();
+    brake.reset();
     wheelFeed.wanted = 0;
     wheels.reset();
     dash.reset();
@@ -317,15 +375,59 @@ DWORD WINAPI soundWorker(void* module) {
     FreeLibraryAndExitThread(static_cast<HMODULE>(module), 0);
     return 0;
 }
-uint32_t verifiedRoutes() {
+uint32_t verifiedRoutes(bool lift) {
     using Resolve = uint32_t (*)(uint32_t);
     auto hash = reinterpret_cast<Resolve>(base + 0x4e66270);
-    return exhaust::verified(hash);
+    return lift ? exhaust::verifiedLift(hash) : exhaust::verified(hash);
 }
 void param(unsigned char* p, uint32_t name, float value) {
     uint32_t bits;
     memcpy(&bits, &value, 4);
     reinterpret_cast<void (*)(void*, uint32_t, uint32_t)>(base + 0x3e1f30)(p, name, bits);
+}
+// Preserve the vehicle emitter, the native throttle-release event and its
+// cooldown. Select only its rumble branch on the calling thread.
+bool liftLayout() {
+    // Same append and stop sites used by the engine's own exhaust list.
+    return !memcmp((void*)(base + 0x840a06),
+             "\x8d\x50\x01\x48\x8b\x8e\xf8\x01\x00\x00\x89\xc0\x89\x96\xf4\x01\x00\x00"
+             "\x48\x8b\x54\x24\x28\x48\x89\x14\xc1", 27) &&
+           !memcmp((void*)(base + 0x8379b5), "\x4a\x8b\x0c\x33\xba\x5d\xd4\x85\x75\xe8\x4d\x54\xc6\x04", 14) &&
+           !memcmp((void*)(base + 0x549ce10), "\x56\x48\x83\xec\x30\x48\x8d\x44\x24\x28\x89\xd6\x48\x89\x08", 15);
+}
+void stopOwnLift(exhaust::PlayingLift old) {
+    __try {
+        if (fault || !ready || !old.engine || vehicleEngine(old.vehicle) != old.engine || !liftLayout()) return;
+        const auto count = *reinterpret_cast<const unsigned*>(old.engine + 0x1f4);
+        const auto list = *reinterpret_cast<const uint64_t* const*>(old.engine + 0x1f8);
+        if (!list || count > 128) return;
+        // The game can compact the list. Never stop by array position or
+        // by vehicle alone. Its own stop helper also validates the generation.
+        for (unsigned i=0; i<count; ++i) {
+            if (list[i] != old.token) continue;
+            reinterpret_cast<void (*)(uint64_t, uint32_t)>(base + 0x549ce10)(old.token, 0x7585d45d);
+            break;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { fault = true; }
+}
+bool requestLift(uint32_t id, Addr engine, unsigned char* init, float intensity) {
+    if (playing.token || !liftLayout() || vehicleEngine(id) != engine) return false;
+    if (memcmp((void*)(base + 0x837740),
+               "\xba\x3d\x99\xcd\xef\xc5\xf8\x28\xd6\x41\xb1\x01\xe8\xcf\x41\xc1\x04"
+               "\x48\x89\xf1\xba\x92\xe4\x9a\xd0\x49\x89\xd8\xe8\x4f\x90\x00\x00", 33) ||
+        memcmp((void*)(base + 0x544b920), "\xc5\xf9\x7e\xd0\x25\xff\xff\xff\x7f", 9))
+        return false;
+    using AppendFloat = bool (*)(void*, uint32_t, float, bool);
+    if (!reinterpret_cast<AppendFloat>(base + 0x544b920)(init, 0xefcd993d, intensity, true)) return false;
+    const auto* count = reinterpret_cast<volatile const unsigned*>(engine + 0x1f4);
+    const auto before = *count;
+    if (before >= 128) return false;
+    reinterpret_cast<void (*)(Addr, uint32_t, void*)>(base + 0x8407b0)(engine, 0xd09ae492, init);
+    if (!selected.load() || *count != before+1 || !liftSpacing.load()) return false;
+    const auto list = *reinterpret_cast<const uint64_t* const*>(engine + 0x1f8);
+    if (!list || !list[before]) return false;
+    playing = {list[before], GetTickCount64() + liftSpacing.load(), engine, id};
+    return true;
 }
 bool request(uint32_t id, bool exhaustOnly, tuning::Note note) {
     __try {
@@ -335,21 +437,29 @@ bool request(uint32_t id, bool exhaustOnly, tuning::Note note) {
         if (!audio) return false;
         const Addr engine = *reinterpret_cast<Addr*>(audio + 0x68);
         if (!engine) return false;
-        const uint32_t mask = exhaustOnly ? verifiedRoutes() : 0;
-        if (exhaustOnly && !mask) return false;
+        const uint32_t mask = exhaustOnly ? verifiedRoutes(note.nativeLift) : 0;
+        if ((exhaustOnly && !mask) || (note.nativeLift && !exhaustOnly)) return false;
         alignas(16) unsigned char init[0x3b0] = {};
         reinterpret_cast<Addr (*)(void*)>(base + 0x52b3070)(init);
         bool result = false;
         __try {
-            // Trial settings apply to the individual event, never to the mixer.
+            if (note.nativeLift) {
+                if (note.db < 0.f && note.db >= -40.f) memcpy(init + 0x14c, &note.db, sizeof note.db);
+                selected = false;
+                liftSpacing = 0;
+                allowed = mask;
+                liftMode = true;
+                wanted = GetCurrentThreadId();
+                return requestLift(id, engine, init, note.intensity);
+            }
+            // Sound parameters apply to the individual event, never to the mixer.
             if (exhaustOnly) {
                 param(init, 0xb8f9d92f, .25f);
                 param(init, 0xefcd993d, note.intensity);
                 param(init, 0xe326fbea, .01f);
                 param(init, 0x37b8b90d, 1.f);
                 param(init, 0xdb13ffbf, 0.f);
-                param(init, 0xda8f8d9b, note.alternate ? 0.f : 1.f);
-                if (note.db < 0.f && note.db >= -40.f) memcpy(init + 0x14c, &note.db, sizeof note.db);
+                param(init, 0xda8f8d9b, 1.f);
                 param(init, 0x7c46ecec, 0.f);
                 param(init, 0x742323d9, 1.f);
                 param(init, 0xbb304615, .1f);
@@ -363,6 +473,7 @@ bool request(uint32_t id, bool exhaustOnly, tuning::Note note) {
             result = (!exhaustOnly || selected.load()) && *reinterpret_cast<volatile unsigned*>(engine + 0x1f4) > active;
         } __finally {
             wanted = 0;
+            liftMode = false;
             allowed = 0;
             reinterpret_cast<void (*)(void*)>(base + 0x4de1380)(init + 0x37a);
         }
@@ -386,6 +497,7 @@ void sampleDashboard(uint32_t id, probe::Packet& out, Ms& now, bool& installed) 
 bool emitterReady() {
     return ready && !fault;
 }
+unsigned liftGap() { return liftSpacing.load(); }
 const char* soundState() {
     return fault     ? "Stopped after a fault"
            : ready   ? (hasEffects ? "Vehicle emitter ready" : "Emitter only - no extra FX")
@@ -412,8 +524,10 @@ const char* turboState() {
     if (!turboSeen.load()) return stagingTurbo ? "Waiting for turbo" : "No active turbo";
     return stagingTurbo ? "Spooling" : "Last launch active";
 }
-void soundTick(uint32_t seated, bool fullTurbo) {
+void soundTick(uint32_t seated, bool fullTurbo, bool keepLift) {
     if (fault || stopping) seated = 0;
+    if (playing.ended(seated, GetTickCount64(), keepLift))
+        playing.finish(stopOwnLift);
     if (!fullTurbo || seated != turboOwner.load()) turboEngine = 0;
     if (seated != turboOwner.load() || (fullTurbo && !stagingTurbo)) {
         turboSeen = false;
@@ -455,6 +569,7 @@ bool sound(const Car& a, bool clean, tuning::Note note) {
     return ok;
 }
 void shutdownSound() {
+    wheelbrake::channel.cancel();
     stopping = true;
     turboEngine = 0;
     turboOwner = 0;

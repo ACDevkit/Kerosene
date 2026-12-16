@@ -1,6 +1,10 @@
 # Drivetrain & Sound
 
 Open **Vehicle → Drivetrain & Sound** and switch **Enabled** on in a road vehicle. It starts off.
+The controller bindings, tachometer, launch control, ESC, TCS, exhaust effects and extra gauges are opt-in.
+**Reset All to Defaults** asks for confirmation, disables the drivetrain and keeps vehicle equipment.
+Individual page resets leave settings on other pages intact.
+
 For an automatic car with quick shifts, choose **Automatic**, then turn on **Fast Shifts** and **Show Gear in D**.
 Leave **Hold Gear in D** on to avoid gear changes while coasting. Use **Hold L2 for Reverse** if you prefer
 to brake to a stop and continue into reverse. Turn the feature off to return the gearbox to the game.
@@ -37,7 +41,8 @@ You can still use L, K and Y with the pad bindings off.
 
 ## Traction control (TCS)
 
-Open **Traction Control (TCS)** and select **Normal** for a first run. TCS starts off.
+Open **Traction Control (TCS)** and turn on **TCS Enabled**. The first activation selects **Normal**.
+Switching TCS off and back on restores your last active mode. The **TCS Mode** list also works on its own.
 It compares the driven wheels with vehicle speed and briefly reduces throttle when they spin too fast.
 It leaves the brakes alone. The driver can still steer, shift and lift off while it intervenes.
 
@@ -58,6 +63,27 @@ It leaves the brakes alone. The driver can still steer, shift and lift off while
 Try two straight starts with the same car and full throttle, first with TCS off and then with Normal.
 Leave the brake and handbrake released. Using both pedals deliberately bypasses TCS for burnouts.
 Missing, stale or invalid wheel readings also leave the throttle alone.
+
+## Stability control (ESC)
+
+Open **Stability Control (ESC)** and switch on **ESC Enabled**. For a first look, turn on **Monitor Only**
+and **ESC Telemetry**. With the tachometer visible, the panel shows steering, yaw rate, slide angle and
+the wheel ESC would slow. Monitor Only leaves both the wheels and throttle alone. TCS has its own switch.
+
+ESC compares steering input, the direction the car faces, its motion and how quickly it turns.
+If the rear steps out to the right in a left turn, ESC can briefly slow the right front wheel.
+It limits the selected wheel's rotation and drive input, leaving the brake pedal alone.
+Optional **Understeer Assist** can slow the inside rear wheel when the car turns too little.
+ESC requires a forward gear, four valid wheel readings and at least 25 km/h. It pauses in menus,
+in the air or while the handbrake is in use.
+
+- **Slide Threshold** sets how far the car can point away from its path before a correction, initially 7°.
+- **ESC Slip Limit** sets the largest requested speed reduction relative to rolling speed, initially 18%.
+  A higher setting allows stronger corrections. The percentage shown for the selected wheel is the target.
+- **ESC Throttle Assist** eases off the power during oversteer. **Max Throttle Cut** limits that reduction.
+  When TCS also intervenes, the lower throttle request wins. The two cuts do not add together.
+- **ESC Indicator** flashes amber during an intervention. **ESC Telemetry** and **Wheel Monitor** start off.
+  Wheel Monitor shows each wheel's speed and radius. ESC Telemetry replaces the radius with slip data.
 
 ## Motorcycles and RPM settings
 
@@ -115,11 +141,15 @@ Each mode keeps its settings when you switch vehicles or return to the other mod
   and minimum RPM. Use **Preview One Pop** in a supported vehicle. Actual sound, spatial mix and visible effects
   depend on the vehicle. The game controls the final mix. The trainer checks the requested engine sound
   against 19 supported families and selects the corresponding exhaust layers for that request only.
-- Open **Overrun & Burble** in **Exhaust & Limiter**. **Burble on Lift** defaults to on once you enable
-  the drivetrain. In a supported car, hold at least half throttle above 5,000 RPM for 175 ms or more in one
-  gear, then lift completely while still above that speed. Use **Play Sequence** at idle to preview the
-  sound. The default **Blended** profile requests 38% intensity and 16 dB damping. The car determines how
-  it sounds. Launch and shift pops take priority over a burble sequence.
+- Open **Overrun & Burble** in **Exhaust & Limiter**. Enable **Burble on Lift** and release the accelerator
+  in gear above the minimum RPM after holding enough throttle. **Native Lift** is preselected and uses the
+  car's own lift-off rumble. Choose **Original** for sharper pops. Set the thresholds, event chance, length,
+  interval, variation and taper. **Burble on Downshift** can start a new sequence while coasting.
+  Launch and shift pops take priority. Try **Play One** or **Play Sequence** while parked with the engine
+  running and the accelerator released. Previews ignore the road RPM, throttle and chance thresholds.
+- **Native Lift Flames** starts at **Off**. Choose **Quickshift** or **Backfire**, then adjust the size,
+  rear offset and repeat interval. **Test Flames** previews the visual effect without requesting extra pops.
+  Exhaust outlet placement and sound availability vary by car.
 - In **Tachometer & HUD**, choose mph or km/h and one of three positions. The regular speedometer is hidden only
   while the drivetrain panel owns the display. The panel stays visible in Kerosene and hides on the game map
   and pause screen. A long interruption to game frames can briefly hide it as well.
@@ -169,7 +199,7 @@ then switch to an Elegy and accelerate gently.
 
 - Story mode on the supported 1.0.2.1 build. The transmission, audio, and effects paths validate their game layouts.
   CVTs and single-slot gearboxes only provide telemetry. A missing vehicle emitter prevents custom pops.
-  TCS requires the wheel sensor in the full build. Builds compiled with `AUDIO=0` omit that sensor.
+  TCS, ESC and wheel telemetry require the full build. Builds with `AUDIO=0` omit the wheel and audio callbacks.
   TCS only controls the player's vehicle from the driver's seat while driving forward.
 - Use only one gearbox mod at a time. Switch the feature off or leave the vehicle before reloading plugins.
   A hot reload while driving can leave a gear clamp in place because a DLL unload cannot safely call game functions.
@@ -202,5 +232,7 @@ The simulator also runs `drivetrain_tuning_test.cpp`, `drivetrain_stop_test.cpp`
 for overrun, telemetry, stopping distance, launch priority and automatic shift points.
 `drivetrain_boost_test.cpp`, `drivetrain_fuel_test.cpp` and `drivetrain_instruments_test.cpp` cover gauge
 defaults, signal loss, equipment changes, fuel readings and camera transitions. The simulator checks menu
-navigation and persistence across two sessions. In-game verification is still
+navigation, persistence and a restart after a confirmed reset. The stability, wheel brake and ESC throttle
+tests check wheel selection, stale data and pedal priority. The lift and manual tests cover exhaust routing,
+clip cleanup, flame placement and sustained power in manual gears. In-game verification is still
 needed for pedal feel, vehicle-specific sounds and exhaust effects, actual hardware inputs and hot reloads.

@@ -153,7 +153,11 @@ static void transitions() {
             break;
         }
         auto y = r.step(20, i == 16);
-        assert(!y.ownRange && !r.controller.power.selected);
+        assert(!r.controller.power.selected);
+        if (i == 13) {
+            // Switching to manual holds the engaged gear without resyncing the clutch.
+            assert(y.ownRange && y.lo == r.x.current && y.hi == r.x.current && !y.force);
+        } else assert(!y.ownRange);
         if (i == 5 || i == 12) assert(y.neutral);
     }
     Rig z;

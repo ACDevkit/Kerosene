@@ -10,19 +10,18 @@ struct Burst {
     int count = 1, interval = 100, minimum = 0;
 };
 struct Options {
-    bool enabled = false, hud = true, passenger = false, fast = false, showGear = false, pedals = false, coast = true;
-    bool manualClutch = false, armed = true, stall = true, cut = true, limiter = true, launch = false;
+    bool enabled = false, hud = false, passenger = false, fast = false, showGear = false, pedals = false, coast = true;
+    bool manualClutch = false, armed = true, stall = false, cut = false, limiter = false, launch = false;
     bool launchTurbo = true;
-    bool launchPops = false, freePops = false, limitPops = false, clean = false, rangeFree = false, jakeSound = false,
-         trace = false;
-    int mode = 1, start = 1, units = 1, layout = 0, brake = 1, creep = 2, bite = 1, preset = 0, clutch = 0, keys = 0;
+    bool launchPops = false, freePops = false, limitPops = false, clean = false, rangeFree = false, jakeSound = false;
+    int mode = 1, start = 1, units = 1, layout = 0, brake = 1, creep = 0, bite = 1, preset = 0, clutch = 0, keys = 0;
     int launchRpm = 3500, dip = 120, launchMs = 65, limitMs = 125;
     // Separate banks. A vehicle change never rewrites either set of values.
     int rpmMode = 0, launchPct = 60, dipPct = 3, upPct = 0, downPct = 0, burblePct = 70;
     int launchRelease = 0, releasePops = 0, firstShiftPops = 0;
     int times = 0, launchLight = 0, hudStyle = 0;
     // Keep the D-pad available for vehicle actions such as detaching trailers.
-    int smoke = 0, density = 100, range = 4, rangePad = 0, splitPad = 0, modePad = 0, jake = 2, jakeLevel = 2;
+    int smoke = 0, density = 100, range = 0, rangePad = 0, splitPad = 0, modePad = 0, jake = 0, jakeLevel = 2;
     int asrMode = 0, asrSlip = 20, asrStrength = 85, asrRecovery = 550, asrLamp = 2;
     bool asrLaunch = true, wheelPanel = false;
     Burst up, down;
@@ -135,6 +134,7 @@ struct Command {
     bool nativeDrive = false, neutral = false, ownRange = false;
     bool launched = false, assisting = false;
     int tractionMs = 0;
+    bool escLimit = false;
     void throttle(float x) {
         gas = std::clamp(x, -1.f, 1.f);
         overrideGas = true;
@@ -447,7 +447,14 @@ struct Box {
             // not a request to keep forcing the last physical gear.
             out.hi = in.top;
             held = 0;
-        } else if (manual || gear <= 0) {
+        } else if (manual && gear > 0) {
+            // Hold the permitted range. A force on an already engaged gear
+            // resets the shift progress, clutch and effective ratio every tick.
+            out.lo = out.hi = gear;
+            out.ownRange = true;
+            if (gear != in.current) out.force = gear;
+            held = 0;
+        } else if (gear <= 0) {
             out.lo = out.hi = out.force = gear ? gear : std::clamp(in.current, 1, in.top);
             held = 0;
         } else {

@@ -254,6 +254,10 @@ bool apply(Car& a, const Command& o, float multiplier) {
         a.neutral = false;
         if (o.nativeDrive) {
             restoreDrive(a);
+            // Yield the gearbox during a slide. A short ESC accelerator
+            // cap still has to reach the game while this branch is active.
+            if (o.escLimit && o.overrideGas && o.gas>=0.f && o.gas<1.f)
+                pedal(a.control, 0xEA0151DC00000000ull, o.gas, std::clamp(o.tractionMs,20,55));
             return true;
         }
         const int lo = physical(a, o.lo), hi = physical(a, o.hi);
@@ -333,7 +337,8 @@ void effects(const Car&, float, float, float) {
 bool emitterReady() {
     return false;
 }
-void soundTick(uint32_t, bool) {
+unsigned liftGap() { return 0; }
+void soundTick(uint32_t, bool, bool) {
 }
 const char* turboState() { return soundState(); }
 bool sound(const Car&, bool, tuning::Note) {

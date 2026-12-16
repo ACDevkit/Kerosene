@@ -108,8 +108,11 @@ cl /nologo /TC /O2 /MT /Brepro /w /c /I"%SH%" /Fobuild\Zydis.obj "%SH%\Zydis.c"
 if errorlevel 1 goto fail
 cl /nologo /std:c++latest /O2 /EHsc /MT /Brepro /utf-8 /c /D_CRT_SECURE_NO_WARNINGS /I"%SH%" /I"%VICEHOOK_SDK%\inc" /Isrc /Fobuild\ "%SH%\safetyhook.cpp" src\drivetrain\vehicle_audio.cpp
 if errorlevel 1 goto fail
-cl /nologo /std:c++17 /O2 /EHsc /MT /LD /utf-8 /W3 /Brepro /D_CRT_SECURE_NO_WARNINGS %LAB_FLAG% /I"%VICEHOOK_SDK%\inc" /Isrc /Fobuild\ src\*.cpp build\safetyhook.obj build\Zydis.obj build\vehicle_audio.obj %RES% /link /Brepro /LIBPATH:"%VHLIBDIR%" ViceHook.lib user32.lib gdi32.lib /OUT:build\Kerosene.asi
-if errorlevel 1 goto fail
+cl /nologo /std:c++17 /O2 /EHsc /MT /LD /utf-8 /W3 /Brepro /D_CRT_SECURE_NO_WARNINGS %LAB_FLAG% /I"%VICEHOOK_SDK%\inc" /Isrc /Fobuild\ src\*.cpp build\safetyhook.obj build\Zydis.obj build\vehicle_audio.obj %RES% /link /Brepro /LIBPATH:"%VHLIBDIR%" ViceHook.lib user32.lib gdi32.lib /OUT:build\Kerosene.asi > build\cl.log 2>&1
+set "CL_ERR=%errorlevel%"
+rem The compiler's output is kept in build\cl.log (what failed, for a report), and shown here as before.
+type build\cl.log
+if not "%CL_ERR%"=="0" goto fail
 
 echo.
 if defined LAB_FLAG (

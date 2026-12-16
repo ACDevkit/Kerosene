@@ -16,6 +16,7 @@ static bool shift(Options c, Input x, bool up, int rpm) {
 
 static bool overrun(Options c, Input x, int rpm) {
     tuning::Tune t;
+    t.burble = true;
     t.minRpm = 4800;
     tuning::Sound sound;
     x.rpm = float(rpm);

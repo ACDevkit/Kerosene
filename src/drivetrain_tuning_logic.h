@@ -3,9 +3,14 @@
 #include "drivetrain_logic.h"
 #include <array>
 namespace drive::tuning {
+inline constexpr int originalStyle = 0, nativeLiftStyle = 1;
+inline constexpr bool rumbleStyle(int style) { return style == nativeLiftStyle; }
+// Keep the two existing on-disk IDs for rollback. Retired presets use the new default.
+inline constexpr int storedStyle(int style) { return rumbleStyle(style) ? 6 : 0; }
+inline constexpr int menuStyle(int saved) { return saved == 0 ? originalStyle : nativeLiftStyle; }
 struct Tune {
-    bool burble = true, fade = true;
-    int style = 3, intensity = 38, damp = 16, minRpm = 5000, minLoad = 50, duration = 2000, gap = 105, jitter = 45,
+    bool burble = false, fade = true, coastBurble = false;
+    int style = nativeLiftStyle, intensity = 38, minRpm = 5000, minLoad = 50, duration = 2000, gap = 105, jitter = 45,
         chance = 100;
     bool guard = false, paddles = false, lamp = false;
     int holdSec = 5, shiftPct = 0, flashPct = 90;
@@ -32,53 +37,73 @@ struct Ratios {
 struct Note {
     float intensity = 1.f;
     float db = 0.f;
-    bool alternate = false;
+    bool nativeLift = false;
 };
 inline Note timbre(const Tune& t, float progress) {
+    if (!rumbleStyle(t.style)) return {};
     float f = t.fade ? 1.f - .8f * std::clamp(progress, 0.f, 1.f) : 1;
     const float raw = .01f * t.intensity;
-    return {t.style == 1 || t.style >= 3 ? std::max(std::min(raw, .22f), raw * f) : 1.f,
-            t.style >= 2 ? -float(t.damp) - (1.f - f) * 10.f : 0.f, t.style == 4};
+    return {std::clamp(raw * f, .01f, 1.f), -8.f * (1.f-f), true};
 }
 struct Sound {
-    Ms last = 0, loaded = 0, expires = 0, next = 0, begin = 0, end = 0, ripple = 0;
-    float gas = -1.f, mixRPM = -1.f;
+    Ms last = 0, loaded = 0, expires = 0, next = 0, begin = 0, end = 0;
     unsigned previewNoise = 137;
-    bool shot = false, armed = false, preview = false;
+    bool shot = false, armed = false, preview = false, singleLift = false;
     int gear = 0;
+    int observed = 0, lower = 0;
+    Ms lowerUntil = 0;
     unsigned noise = 137;
     Note note{};
+    static bool parked(const Input& x) { return x.speed < .35f && x.gas < .05f; }
+    bool startingLiftPreview() const { return preview && shot && note.nativeLift && last == begin; }
+    bool keepLift(const Tune& t, const Input& x) const {
+        if (!rumbleStyle(t.style) || end <= x.time) return false;
+        if (preview) return parked(x);
+        return t.burble && x.speed > 3.f && x.gas < .05f && x.brake < .15f && !x.hand;
+    }
+    void acceptedLift(Ms now, unsigned gap) {
+        // The emitter reports clip length plus its scheduling margin. One
+        // preview must never schedule a second clip, even on a slow frame.
+        if (preview && singleLift) end = next = std::min(end, now + gap);
+        else next = std::max(next, now + gap);
+    }
     unsigned draw() {
         noise = noise * 1664525u + 1013904223u;
         return noise >> 8;
     }
     void cancel() {
-        begin = end = next = loaded = expires = ripple = 0;
-        armed = shot = preview = false;
-        mixRPM = gas = -1.f;
+        begin = end = next = loaded = expires = 0;
+        armed = shot = preview = singleLift = false;
+        observed = lower = 0;
+        lowerUntil = 0;
     }
     void play(const Input& x, const Tune& t, bool test) {
         preview = test;
+        singleLift = false;
         if (test) previewNoise = 137;
-        ripple = 0;
         begin = x.time;
-        next = begin + 35;
+        // Leave the actual pedal release to the game. Follow it with this
+        // car's own event, keeping its built-in cooldown intact.
+        // Reserve half the window for the first request even at low frame rates.
+        const int delay = std::min(std::clamp(t.gap, 75, 135), t.duration / 2);
+        next = begin + (rumbleStyle(t.style) ? (test ? 0 : delay) : 35);
         end = begin + t.duration;
     }
     void tick(const Tune& t, const Input& x, const Command& y, int g, bool shift, bool regular, bool samplePop,
               bool sampleRun, bool blocked, const Options* options = nullptr) {
         const Ms now = x.time;
-        mixRPM = gas = -1.f;
         shot = false;
         const bool interrupted = last && (now <= last || now - last > 180);
         const bool running = x.rpm >= x.idle * .70f && !y.stall;
         last = now;
-        if (!running || interrupted || blocked || y.stage || y.launched || y.assisting || g < 0 || x.customRatio) {
+        const bool parkedLift = rumbleStyle(t.style) && parked(x) && (samplePop || sampleRun || preview);
+        if (!running || interrupted || blocked || y.stage || y.launched || y.assisting ||
+            (!parkedLift && (g < 0 || x.customRatio))) {
             cancel();
             gear = g;
             return;
         }
-        const bool stopped = x.speed < .35f && x.gas < .05f && (!y.disengage || y.neutral) && x.rpm < x.idle * 1.65f;
+        const bool stopped = parkedLift || (parked(x) && (!y.disengage || y.neutral) && x.rpm < x.idle * 1.65f);
         const bool changed = g != gear;
         gear = g;
         bool revving = g > 0 && !y.disengage && !x.clutch && !x.hand && !x.sliding() && !y.nativeDrive;
@@ -102,8 +127,30 @@ struct Sound {
                 }
             }
         }
-        if (!t.burble || !liftAllowed || shift || changed || x.gas > .12f || regular) {
+        if (!t.burble || !liftAllowed || shift || changed || x.gas > .12f || regular ||
+            (rumbleStyle(t.style) && x.gas >= .05f)) {
             if (!preview) end = 0;
+        }
+        // A confirmed shift into a lower forward gear can bring RPM back
+        // above the threshold without a second pedal press. The controller's
+        // requested gear can lead the physical gearbox by one or more ticks.
+        const bool rolling = t.burble && t.coastBurble && rumbleStyle(t.style) &&
+            x.current > 0 && g > 0 && !x.neutral && !y.neutral && x.speed > 3.f &&
+            x.forward > .65f*x.speed && !x.sliding() && !x.hand && !y.nativeDrive &&
+            x.brake < .15f && x.gas < .05f;
+        if (!rolling || now > lowerUntil || x.current != lower) lower = 0;
+        if (rolling && observed > x.current && observed <= x.top) {
+            lower = x.current;
+            lowerUntil = now + 450;
+            end = 0;
+            armed = false;
+            loaded = expires = 0;
+        }
+        observed = rolling ? x.current : 0;
+        if (lower && !regular && !changed && !shift && liftAllowed &&
+            g == lower && x.target == lower && !preview) {
+            lower = 0;
+            if (draw() % 100 < unsigned(t.chance)) play(x, t, false);
         }
         if (sampleRun && stopped) play(x, t, true);
         if (preview && !stopped) end = 0;
@@ -117,40 +164,32 @@ struct Sound {
             return;
         }
         if (samplePop && stopped) {
-            if (t.style == 5) {
+            if (rumbleStyle(t.style)) {
                 play(x, t, true);
-                ripple = now;
-                end = next = now + 125;
+                singleLift = true;
+                // Bounded until acceptedLift supplies the selected clip length.
+                end = next = now + 3525;
             } else {
                 end = 0;
                 preview = false;
-                shot = true;
-                note = timbre(t, 0);
-                return;
             }
+            shot = true;
+            note = timbre(t, 0);
+            return;
         }
         if (end && now >= next) {
             const float p = float(now - begin) / float(end - begin);
             note = timbre(t, p);
-            shot = t.style != 5;
-            if (!shot) ripple = now;
+            shot = true;
             if (preview) previewNoise = previewNoise * 1664525u + 1013904223u;
             const int variation = int((preview ? previewNoise >> 8 : draw()) % (2 * t.jitter + 1)) - t.jitter;
             const float ms = t.gap * (1.f + variation * .01f) * (t.fade ? 1.f + .9f * p : 1.f);
             // Schedule against the preceding deadline so slow frames don't
             // continually stretch the sequence. Never issue catch-up bursts.
-            next = std::max(now + 50, next + Ms(std::max(55.f, ms)));
-        }
-        // Alternative F drives only the existing per-car audio snapshot. Never
-        // write engine RPM, wheel torque or accelerator input for a sound.
-        if (t.style == 5 && end && ripple && now >= ripple) {
-            const float age = float(now - ripple) / std::clamp(.8f * t.gap, 55.f, 135.f);
-            if (age < 1.f) {
-                const float envelope = t.fade ? 1.f - .8f * float(now - begin) / float(end - begin) : 1.f;
-                const float peak = .01f * t.intensity * envelope * (1.f - age) * (1.f - age);
-                gas = .82f * peak;
-                mixRPM = std::clamp(x.rpm + (stopped ? 750.f : 240.f) * peak, x.idle, x.redline);
-            }
+            if (rumbleStyle(t.style))
+                next = std::max(now + 65, next + Ms(std::max(65.f, ms)));
+            else
+                next = std::max(now + 50, next + Ms(std::max(55.f, ms)));
         }
     }
 };

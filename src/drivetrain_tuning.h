@@ -5,9 +5,11 @@
 #include <vector>
 #include "drivetrain_fuel.h"
 #include "drivetrain_cluster.h"
+#include "drivetrain_flames.h"
 namespace drive::tuning {
 namespace {
 Tune tune;
+flames::Settings flameCfg;
 boost::Options boostCfg;
 fuel::Options fuelCfg;
 probe::Instruments inst;
@@ -30,6 +32,10 @@ struct Session {
     bool allowed = false;
     const char* status = "Enter a car";
     Sound voice;
+    flames::Window flameWindow;
+    flames::Batch flameBatch;
+    bool testFlame = false;
+    Ms lastFlameTest = 0;
     SelectorControl box;
     Meter meter;
     boost::Gauge gauge;
@@ -44,6 +50,9 @@ struct Session {
     bool seen = false;
     void quiet() {
         voice = {};
+        flameWindow = {};
+        flameBatch = {};
+        testFlame = false;
         box = {};
         meter.stop();
         pending = 0;
@@ -54,6 +63,9 @@ Session s;
 bool active() { return settings.enabled && s.allowed; }
 void changeSound() {
     s.voice.cancel();
+    s.flameWindow = {};
+    s.flameBatch = {};
+    s.testFlame = false;
     s.pending = s.sent = s.accepted = 0;
     save();
 }
@@ -95,8 +107,8 @@ void mount(const std::string& id, uint64_t model, bool driver, const Car& car, i
 void previewSound(int kind) {
     if (!settings.enabled) return util::toast("Turn on Drivetrain & Sound > Enabled");
     if (!s.allowed) return util::toast("Sound preview unavailable - %s", s.status);
-    if (s.input.speed >= .35f || s.input.gas >= .05f) return util::toast("Stop and release the accelerator");
-    if (tune.style != 5 && !emitterReady()) return util::toast("Exhaust unavailable - %s", soundState());
+    if (!Sound::parked(s.input)) return util::toast("Stop and release the accelerator");
+    if (!emitterReady()) return util::toast("Exhaust unavailable - %s", soundState());
     s.sent = s.accepted = 0;
     s.pending = kind;
 }
@@ -110,16 +122,97 @@ void run(const Input& in, const Command& cmd, int gear, bool changed, bool prior
     auto& v = s.voice;
     const int pending = s.pending;
     s.pending = 0;
+    const bool finishedSilent = v.preview && v.end && in.time >= v.end && !s.accepted && s.sent;
     v.tick(tune, in, cmd, gear, changed, priority, pending == 1, pending == 2, suspended, &settings);
-    if (pending && !v.shot && !v.preview) util::toast("Wait for idle in D or N, then try again");
+    if (v.startingLiftPreview()) {
+        s.flameWindow = {};
+        s.flameBatch = {};
+    }
+    if (pending && !v.shot && !v.preview)
+        util::toast("Preview unavailable - stop with the engine running and release the accelerator");
+    else if (!pending && finishedSilent)
+        util::toast("No exhaust recording accepted for this preview");
     if (tune.anyHUD() && !suspended)
         s.meter.sample(tune, in, cmd, gear, motion, game, settings.units != 0);
     else
         s.meter.stop();
 }
-void event(const Car& a) {
+Ms event(const Car& a) {
     ++s.sent;
-    if (sound(a, true, s.voice.note)) ++s.accepted;
+    const bool ok = sound(a, true, s.voice.note);
+    if (ok) ++s.accepted;
+    if (!ok) {
+        if (s.voice.preview && s.voice.singleLift) {
+            s.voice.cancel();
+            util::toast("Native Lift preview was not accepted by this vehicle");
+        }
+        return 0;
+    }
+    if (!s.voice.note.nativeLift || s.voice.end <= s.input.time) return 0;
+    // liftGap includes a 25 ms audio scheduling margin, not part of the recording.
+    const unsigned gap = liftGap();
+    s.voice.acceptedLift(s.input.time, gap);
+    return gap > 25 ? std::min<Ms>(gap-25, s.voice.end-s.input.time) : 0;
+}
+void previewFlame() {
+    if (!settings.enabled) return util::toast("Turn on Drivetrain & Sound > Enabled");
+    if (!s.allowed) return util::toast("Flame preview unavailable - %s", s.status);
+    if (!flameCfg.enabled()) return util::toast("Choose Quickshift or Backfire first");
+    if (s.input.speed >= .35f || s.input.gas >= .05f) return util::toast("Stop and release the accelerator");
+    s.testFlame = true;
+}
+flames::Outlets locateOutlets(const Vehicle& v) {
+    // Vehicle skeleton names in 1.0.2.1: exhaust, exhaust_2 ... exhaust_16.
+    // Resolve only on a flash, so body kits and changed exhausts are picked up.
+    static constexpr uint32_t names[] = {
+        0x80116e55u,0xb5a13fd0u,0xfee4d256u,0x111776bbu,0x63571b31u,0x7594bfacu,0xbf06529au,0xd0ccf627u,
+        0x1a618947u,0x9afe161au,0xd6838d20u,0xe841b09cu,0xb228c46bu,0xc5ebebf1u,0x1f8b1f36u,0x31134246u
+    };
+    flames::Outlets outlets;
+    for (auto name : names) {
+        const int bone = ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME(v, int(name));
+        if (bone <= 0) continue;
+        const auto p = ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE(v, bone);
+        const auto local = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(v, p);
+        outlets.add(bone, local.x, local.y, local.z);
+    }
+    return outlets;
+}
+void liftFlames(const Vehicle& v, uint32_t owner, bool keepLift, Ms acceptedMs) {
+    const Ms now = s.input.time;
+    auto& batch = s.flameBatch;
+    const bool parked = s.allowed && s.input.speed < .35f && s.input.gas < .05f;
+    const bool test = s.testFlame && parked && flameCfg.enabled() &&
+                      (!s.lastFlameTest || now >= s.lastFlameTest + 250);
+    s.testFlame = false;
+    const bool pulse = s.flameWindow.pulse(flameCfg, now, owner, keepLift, acceptedMs);
+    if (!test && !pulse && !batch.pending()) return;
+    constexpr uint32_t core = 0xc27bfea1u;
+    if (!STREAMING::HAS_NAMED_PTFX_ASSET_LOADED(core)) {
+        batch = {};
+        STREAMING::REQUEST_NAMED_PTFX_ASSET(core);
+        if (test) util::toast("Loading particle effects - try again");
+        return;
+    }
+    if (test) s.lastFlameTest = now;
+    if (test || (pulse && (acceptedMs || !batch.pending()))) {
+        const auto outlets = locateOutlets(v);
+        if (test && !outlets.count) util::toast("No active exhaust outlets found");
+        batch.start(outlets, flameCfg, now, owner, test, s.flameWindow.end);
+    }
+    const int count = batch.take(flameCfg, now, owner, keepLift, parked);
+    if (!count) return;
+    const uint32_t fx = flameCfg.style==flames::Quickshift ? util::joaat("veh_exhaust_quickshift")
+                                                          : util::joaat("veh_exhaust_backfire");
+    for (int i=batch.cursor-count; i<batch.cursor; ++i) {
+        const auto& p = batch.points.ports[i];
+        // Use the tip's local position, but keep the car's orientation.
+        // A mirrored bone can otherwise point the flash inside the bumper.
+        const auto off = game::vec(p.x, p.y - flameCfg.back(), p.z);
+        GRAPHICS::USE_PARTICLE_FX_ASSET(int(core));
+        vh::invoke<int>(0xECCBF9DEA3198DF7ull, int(fx), v, off, Vector3{}, flameCfg.scale(),
+                        FALSE, FALSE, FALSE, FALSE, 0);
+    }
 }
 constexpr float line = .021f;
 void sampleInstruments(const Vehicle& v, const Car& car, const Input& in, const Command& command) {
@@ -355,16 +448,31 @@ void resetAutomatic() {
     tune.holdSec = Tune{}.holdSec;
     s.box = {};
 }
+void resetManual() { tune.guard = Tune{}.guard; }
+void resetAll() {
+    tune = {};
+    flameCfg = {};
+    s.flameWindow = {};
+    s.flameBatch = {};
+    s.testFlame = false;
+    boostCfg = {};
+    fuelCfg = {};
+    inst = {};
+    s.box = {};
+    s.gauge = {};
+    s.voice.cancel();
+    s.pending = s.sent = s.accepted = 0;
+}
 void writeDefaults(util::Ini& config) {
+    config.seti("drive_style", storedStyle(tune.style));
     for (const auto& b : bindings) config.seti("drive_" + b.name, b.number ? *b.number : int(*b.flag));
 }
 Pages createPages() {
     // Create every page before taking references into the menu vector.
-    // Keep existing identifiers for Stream Deck buttons already in use.
     return {ui::create("Overrun & Burble", "drive_lab_burble"), ui::create("Live Instruments", "drive_lab_hud"),
             ui::create("Performance Tests", "drive_lab_times"), ui::create("Session Results", "drive_lab_results"),
             ui::create("Boost Gauge", "drive_turbo_gauge"), ui::create("Fuel Gauge", "drive_fuel_gauge"),
-            ui::create("Engine & Climate", "drive_climate")};
+            ui::create("Engine & Climate", "drive_climate"), ui::create("Native Lift Flames", "drive_lift_flames")};
 }
 void buildMenu(const Pages& ids, int automaticId, int manualId, util::Ini& config) {
     bindings.clear();
@@ -374,6 +482,7 @@ void buildMenu(const Pages& ids, int automaticId, int manualId, util::Ini& confi
         return m;
     };
     auto& soundMenu = menu(ids.burble);
+    auto& flameMenu = menu(ids.flames);
     auto& shifts = menu(automaticId);
     auto& manual = menu(manualId);
     auto& hud = menu(ids.instruments);
@@ -405,39 +514,39 @@ void buildMenu(const Pages& ids, int automaticId, int manualId, util::Ini& confi
     flag(soundMenu, tune.burble, "burble", "Burble on Lift",
          "Hold the accelerator for at least 0.18 s above the thresholds, then "
          "lift completely in gear.");
-    bindings.push_back({"style", &tune.style, nullptr, 0, 5});
+    tune.style = menuStyle(config.geti("drive_style", storedStyle(Tune{}.style)));
     soundMenu
-        .list("Sound Profile", &tune.style, {"Original", "Intensity", "Damping", "Blended", "Alternate", "Engine Only"},
-              "Blended combines intensity and damping. Alternate changes the exhaust mix. Engine Only pulses the "
-              "engine sound without extra pops.",
-              changeSound)
-        .action("Play One", "Stop in D or N and release the accelerator to hear one pulse.", [] { previewSound(1); })
-        .action("Play Sequence", "Preview this pattern once at idle. Pull away to cancel.", [] { previewSound(2); });
+        .list("Sound Profile", &tune.style, {"Original", "Native Lift"},
+              "Native Lift plays this car's own rumble recordings. Original uses exhaust pops.", changeSound)
+        .action("Play One", "Preview one clip or pop while parked with the engine running.", [] { previewSound(1); })
+        .action("Play Sequence", "Preview the pattern at idle. Minimum RPM, throttle and chance apply only on the road. "
+                "Pull away to cancel.", [] { previewSound(2); });
+    flag(soundMenu, tune.coastBurble, "coastBurble", "Burble on Downshift",
+         "With Burble on Lift and Native Lift, a lower gear above Minimum RPM restarts the rumble "
+         "while coasting without throttle. Downshift Pops are separate.");
+    soundMenu.link("Native Lift Flames", ids.flames,
+                   "Add exhaust flashes to Native Lift without extra pops. Test the visuals while parked.");
     bindings.push_back({"minRpm", &tune.minRpm, nullptr, 1000, 9000});
     rpmControl(ids.burble, "Minimum RPM", &tune.minRpm, 1000, 9000, 100, &settings.burblePct, 1, 100,
         "Stay above this RPM as you lift. A low automatic shift point may prevent reaching it.");
     num(soundMenu, tune.minLoad, "minLoad", "Minimum Throttle", 15, 100, 5, "%d%%",
         "How much pedal input arms the next lift.");
     num(soundMenu, tune.intensity, "intensity", "Event Intensity", 5, 100, 5, "%d%%",
-        "Applies to Intensity, Blended, Alternate and Engine Only. Very low values can be silent.");
-    num(soundMenu, tune.damp, "damp", "Damping", 0, 30, 1, "%d dB",
-        "Reduces each pulse in Damping, Blended and Alternate. Some vehicles may ignore it.");
+        "Set the strength of Native Lift. Very low values can be silent. Original uses a fixed intensity.");
     num(soundMenu, tune.duration, "duration", "Duration", 200, 3500, 50, "%d ms",
         "Maximum sequence length. Throttle, braking and shifts end road "
         "sequences early.");
     num(soundMenu, tune.gap, "gap", "Pulse Interval", 60, 400, 5, "%d ms",
-        "Small values give a faster ripple. Actual spacing depends on frame "
-        "rate.");
+        "Small values give a faster ripple. Native Lift waits for the current recording to finish.");
     num(soundMenu, tune.jitter, "jitter", "Interval Variation", 0, 75, 5, "%d%%",
         "Random variation around the pulse interval. Zero gives an even rhythm.");
     num(soundMenu, tune.chance, "chance", "Chance on Lift", 5, 100, 5, "%d%%",
-        "Probability per qualifying lift. Parked previews always play.");
+        "Probability per qualifying lift. Parked previews ignore this setting.");
     flag(soundMenu, tune.fade, "fade", "Taper Off",
-         "Space the pulses farther apart toward the end. Also fade the selected "
-         "sound parameters.");
+        "Space the pulses farther apart toward the end. Native Lift also gets quieter.");
     soundMenu.info(
         "Events Accepted", "Accepted exhaust requests since the last preview. Actual volume varies by car.",
-        [] { return tune.style == 5 ? std::string("Engine only") : util::fmt("%d / %d", s.accepted, s.sent); });
+        [] { return util::fmt("%d / %d", s.accepted, s.sent); });
     flag(shifts, tune.paddles, "paddles", "Temporary Manual in D",
          "Above 22 km/h, shift temporarily. One quick follow-up tap can wait for engagement. "
          "At low speed, use the selector. A pad tap crossing the threshold is ignored.");
@@ -459,6 +568,25 @@ void buildMenu(const Pages& ids, int automaticId, int manualId, util::Ini& confi
         bindings.push_back({key, &v, nullptr, 0, int(opts.size()) - 1});
         page.list(label, &v, std::move(opts), help, save);
     };
+    choices(flameMenu, flameCfg.style, "flameStyle", "Flame Style", {"Off", "Quickshift", "Backfire"},
+            "Choose a visual effect. On the road, enable Burble on Lift and select Native Lift. No extra sound is requested.");
+    num(flameMenu, flameCfg.clearance, "flameClearance", "Rear Offset", 0, 50, 2, "%d cm",
+        "Move the flash back if it is hidden inside a bumper or a longer exhaust tip.");
+    num(flameMenu, flameCfg.size, "flameSize", "Flame Size", 25, 200, 5, "%d%%",
+        "Scale each flash relative to the game's particle effect.");
+    flag(flameMenu, flameCfg.repeat, "flameRepeat", "Repeat During Burble",
+         "Allow more flashes during long recordings. Turn off for just one flash at the start of each clip.");
+    num(flameMenu, flameCfg.interval, "flameInterval", "Repeat Interval", 100, 1200, 20, "%d ms",
+        "Time between flashes within one recording. Short recordings may finish before the next flash.");
+    flameMenu.action("Test Flames", "Stop and release the accelerator to preview one flash without playing any audio.",
+                     previewFlame)
+        .action("Reset to Defaults", "Turn off lift flames and reset this page only.", [] {
+            flameCfg = {};
+            s.flameWindow = {};
+            s.flameBatch = {};
+            s.testFlame = false;
+            save();
+        });
     const std::vector<std::string> layouts = {"Bar & Value", "Segments & Value", "Value Only", "Bar Only"};
     const std::vector<std::string> colours = {"Menu Accent", "Ice Blue", "Mint", "Amber", "Red", "White"};
     choices(turbo, boostCfg.model, "boostModel", "Boost Source", {"GTA Signal", "Signal + Load", "Load Estimate"},
@@ -630,6 +758,29 @@ void buildMenu(const Pages& ids, int automaticId, int manualId, util::Ini& confi
             records.erase(s.id);
             s.meter = {};
         });
+    soundMenu.action("Reset to Defaults", "Restore only the settings on this page.", [] {
+        restoreFields(tune, &Tune::burble, &Tune::coastBurble, &Tune::style, &Tune::minRpm, &Tune::minLoad, &Tune::intensity,
+                      &Tune::duration, &Tune::gap, &Tune::jitter, &Tune::chance, &Tune::fade);
+        settings.burblePct = Options{}.burblePct;
+        changeSound();
+    });
+    hud.action("Reset to Defaults", "Restore only the settings on this page.", [] {
+        restoreFields(tune, &Tune::lamp, &Tune::flashPct, &Tune::pedals, &Tune::globe, &Tune::drift,
+                      &Tune::angle, &Tune::prediction, &Tune::timing);
+        save();
+    });
+    timer.action("Reset to Defaults", "Restore only the settings on this page.", [] {
+        restoreFields(tune, &Tune::quarter, &Tune::rolling, &Tune::from, &Tune::to, &Tune::brake,
+                      &Tune::delta, &Tune::graph, &Tune::records);
+        save();
+    });
+    engine.action("Reset to Defaults", "Restore only the settings on this page.", [] { inst = {}; save(); });
+    turbo.action("Reset to Defaults", "Restore only the settings on this page.", [] {
+        boostCfg = {};
+        s.gauge = {};
+        save();
+    });
+    tank.action("Reset to Defaults", "Restore only the settings on this page.", [] { fuelCfg = {}; save(); });
     for (auto& b : bindings) {
         const auto key = "drive_" + b.name;
         if (b.number)

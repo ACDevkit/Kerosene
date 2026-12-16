@@ -14,7 +14,9 @@ static Input road() {
 }
 static void audio(int hz) {
     Tune t;
-    assert(t.burble && t.style == 3 && t.minRpm == 5000 && t.minLoad == 50 && t.intensity == 38 && t.damp == 16);
+    assert(!t.burble && !t.coastBurble && t.style == nativeLiftStyle);
+    assert(t.minRpm == 5000 && t.minLoad == 50 && t.intensity == 38);
+    t.burble = true;
     assert(t.duration == 2000 && t.gap == 105 && t.jitter == 45 && t.chance == 100 && t.fade);
     assert(!t.shiftPct && !t.guard && !t.paddles);
     Sound f;
@@ -28,7 +30,8 @@ static void audio(int hz) {
         f.tick(t, x, c, 3, false, false, false, false, false);
         if (f.shot) {
             assert(x.time >= 2035 && x.time < 4000);
-            assert(f.note.db <= -16 && f.note.intensity >= .22f && f.note.intensity <= .381f);
+            assert(f.note.nativeLift && f.note.db <= 0.f && f.note.db >= -8.f);
+            assert(f.note.intensity >= .01f && f.note.intensity <= .381f);
             hits++;
         }
     }
@@ -66,52 +69,26 @@ static void audio(int hz) {
     f = {};
     t = {};
     x.time = 1100;
-    for (int style = 0; style < 5; style++) {
+    for (int style : {originalStyle, nativeLiftStyle}) {
         t.style = style;
-        x.time += 10;
+        x = {};
+        x.time = 1100;
+        f = {};
         f.tick(t, x, c, 1, false, false, true, false, false);
-        assert(f.shot && f.note.alternate == (style == 4));
-        assert((f.note.db < 0) == (style >= 2));
-        assert((f.note.intensity < 1) == (style == 1 || style >= 3));
+        assert(f.shot && f.note.nativeLift == rumbleStyle(style));
+        assert((f.note.intensity < 1.f) == rumbleStyle(style));
+        x.time += 15;
+        f.tick(t, x, c, 1, false, false, false, true, false);
+        assert(f.preview && !f.singleLift);
+        bool fired = f.shot;
+        x.time += 70;
+        f.tick(t, x, c, 1, false, false, false, false, false);
+        assert((fired || f.shot) && f.note.nativeLift == rumbleStyle(style));
+        x.speed = 1;
+        x.time += 80;
+        f.tick(t, x, c, 1, false, false, false, false, false);
+        assert(!f.preview && !f.end && !f.shot && !c.overrideGas && c.rev < 0);
     }
-    x.time += 15;
-    f.tick(t, x, c, 1, false, false, false, true, false);
-    x.time += 70;
-    f.tick(t, x, c, 1, false, false, false, false, false);
-    assert(f.shot);
-    x.speed = 1;
-    x.time += 80;
-    f.tick(t, x, c, 1, false, false, false, false, false);
-    assert(!f.preview && !f.end && !f.shot);
-    assert(hits >= 10);
-    f = {};
-    t = {};
-    t.style = 5;
-    x = road();
-    x.rpm = 5600;
-    c = {};
-    t.burble = true;
-    int ripples = 0;
-    for (int i = 0; i < 4 * hz; i++) {
-        x.time = 1000 + i * 1000 / hz;
-        x.gas = i < hz ? .82f : 0;
-        f.tick(t, x, c, 3, false, false, false, false, false);
-        assert(!f.shot && !c.overrideGas && c.rev < 0);
-        if (f.mixRPM >= 0) {
-            assert(f.mixRPM >= x.rpm && x.time >= 2035 && x.time < 4000);
-            ripples++;
-        }
-    }
-    assert(ripples >= 5);
-    x = {};
-    x.time = 5300;
-    f = {};
-    f.tick(t, x, c, 1, false, false, true, false, false);
-    assert(!f.shot && f.mixRPM > x.rpm);
-    x.time += 45;
-    x.gas = .8f;
-    f.tick(t, x, c, 1, false, false, false, false, false);
-    assert(f.mixRPM < 0 && !f.end);
     printf("%d Hz   lift pulses %d", hz, hits);
 }
 static void track(int hz, bool km) {

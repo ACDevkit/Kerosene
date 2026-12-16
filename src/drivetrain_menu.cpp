@@ -1,5 +1,7 @@
 #include "kerosene.h"
+#include "drivetrain_stability.h"
 #include "drivetrain_car.h"
+#include "drivetrain_asr.h"
 #include <charconv>
 #include <type_traits>
 #include <vector>
@@ -9,6 +11,10 @@ namespace {
 Options& s = settings;
 const auto path = []() { return util::dataDir() + L"drivetrain.ini"; };
 util::Ini config;
+// Keep asr_mode authoritative for existing saves, list hotkeys and controllers.
+// The toggle mirrors it. Only the most recent active preset needs an extra key.
+bool tcsEnabled = false;
+int lastTcsMode = asr::Normal;
 void transfer(bool writing) {
     auto bind = [&](const char* key, auto& item, int lo, int hi) {
         if (writing)
@@ -22,7 +28,24 @@ void transfer(bool writing) {
     bind("auto_show_gear", s.showGear, 0, 1);
     bind("auto_pedal_reverse", s.pedals, 0, 1);
     bind("auto_hold_gear", s.coast, 0, 1);
-    bind("asr_mode", s.asrMode, 0, 3);
+    auto& esc = stability::config;
+    bind("esc_enabled", esc.enabled, 0, 1);
+    bind("esc_monitor", esc.monitor, 0, 1);
+    bind("esc_angle", esc.angle, 4, 16);
+    bind("esc_limit", esc.limit, 3, 35);
+    bind("esc_power", esc.power, 0, 1);
+    bind("esc_max_cut", esc.maxCut, 0, 90);
+    bind("esc_rear", esc.rear, 0, 1);
+    bind("esc_panel", esc.panel, 0, 1);
+    bind("esc_lamp", esc.lamp, 0, 1);
+    bind("asr_mode", s.asrMode, asr::Off, asr::Custom);
+    if (!writing) {
+        const int previous = config.geti("asr_last_mode", asr::Normal);
+        lastTcsMode = previous >= asr::Sport && previous <= asr::Custom ? previous : asr::Normal;
+    }
+    tcsEnabled = s.asrMode != asr::Off;
+    if (tcsEnabled) lastTcsMode = s.asrMode;
+    if (writing) config.seti("asr_last_mode", lastTcsMode);
     bind("asr_slip", s.asrSlip, 3, 50);
     bind("asr_strength", s.asrStrength, 0, 100);
     bind("asr_recovery_ms", s.asrRecovery, 150, 1400);
@@ -74,7 +97,6 @@ void transfer(bool writing) {
     bind("range_pad", s.rangePad, 0, 3);
     bind("splitter_pad", s.splitPad, 0, 3);
     bind("range_mode_pad", s.modePad, 0, 3);
-    bind("trace", s.trace, 0, 1);
     bind("range_policy", s.range, 0, 4);
     bind("range_without_clutch", s.rangeFree, 0, 1);
     bind("jake_policy", s.jake, 0, 2);
@@ -178,8 +200,10 @@ int buildMenu() {
     const int id_controls = ui::create("Controller & Keyboard", "drive_controls");
     const int id_trucks = ui::create("Range & Engine Brake", "drive_trucks");
     const int id_equipment = ui::create("Vehicle Equipment", "drive_equipment");
-    // Retain the preview build's hotkey and preset keys when displaying TCS labels.
+    // Keep the original page and row keys for existing hotkeys.
     const int id_asr = ui::create("Traction Control (TCS)", "drive_asr");
+    const int id_stability = ui::create("Stability Control (ESC)", "drive_stability");
+    const int id_reset = ui::create("Reset Drivetrain & Sound", "drive_reset");
     const auto pages = tuning::createPages();
     auto& traction = ui::get(id_asr);
     traction.remember = false;
@@ -218,6 +242,7 @@ int buildMenu() {
         .link("Manual & Clutch", id_manual, "Clutch, shifting and launch bite.")
         .link("Launch Control", id_launch, "Stage with the handbrake. Set RPM, drop and exhaust rhythm.")
         .link("Traction Control (TCS)", id_asr, "Reduce throttle when the driven wheels spin. Available in automatic and manual.").saveAs("Traction Control (ASR)")
+        .link("Stability Control (ESC)", id_stability, "Correct slides with short wheel and throttle adjustments.").saveAs("Stability Control (ESP)")
         .link("Exhaust & Limiter", id_sounds, "Shift pops, lift-off sound, limiter and exhaust smoke.")
         .link("Tachometer & HUD", id_display, "Speed, live instruments, performance tests and display settings.")
         .link("Controller & Keyboard", id_controls,
@@ -226,13 +251,47 @@ int buildMenu() {
     sounds.link("Upshift Pops", id_up, "Configure the sound when changing up.")
         .link("Downshift Pops", id_down, "Configure the sound when changing down.")
         .link("Overrun & Burble", pages.burble, "Adjust sound on lift-off and preview it at idle.");
+    auto& esc = ui::get(id_stability);
+    esc.remember = false;
+    auto& assist = stability::config;
+    esc.toggle("ESC Enabled", &assist.enabled,
+        "Stabilize slides from 25 km/h. Requires four wheels and the driver seat.", stability::change).saveAs("ESP Enabled");
+    esc.toggle("Monitor Only", &assist.monitor,
+        "Preview corrections without changing wheel speed or throttle.", stability::change);
+    esc.info("ESC Status", "Paused in menus, in reverse, in the air or while using the handbrake.",
+        [] { return i18n::tr(stability::status()); }).saveAs("ESP Status");
+    esc.info("Last Correction", "FL / FR are the front wheels, RL / RR the rear wheels. The percentage is requested slip.",
+        [] { return stability::lastAction(); });
+    esc.integer("Slide Threshold", &assist.angle, 4, 16, 1, "%d°",
+        "Angle between heading and travel direction. Lower values intervene earlier.", stability::change);
+    esc.integer("ESC Slip Limit", &assist.limit, 3, 35, 1, "%d%%",
+        "Maximum slip requested at one wheel. Higher values correct more sharply.", stability::change).saveAs("ESP Slip Limit");
+    esc.toggle("ESC Throttle Assist", &assist.power,
+        "Reduce power during oversteer. If TCS is active, the lower throttle request wins.", stability::change).saveAs("ESP Throttle Assist");
+    esc.integer("Max Throttle Cut", &assist.maxCut, 0, 90, 5, "%d%%",
+        "Maximum reduction at full throttle. Power returns as the car straightens.", stability::change);
+    esc.toggle("Understeer Assist", &assist.rear,
+        "Gently slow the inside rear wheel if the car barely turns despite strong steering.", stability::change);
+    esc.toggle("ESC Indicator", &assist.lamp,
+        "Flash amber on the tachometer when ESC limits wheel speed or throttle.", save);
+    esc.toggle("ESC Telemetry", &assist.panel,
+        "Show steering, yaw rate, slide angle and corrections above the tachometer.", save).saveAs("ESP Telemetry");
+    esc.action("Reset to Defaults", "Restore only the settings on this page.", [] {
+        stability::config = {};
+        stability::change();
+    });
+    traction.toggle("TCS Enabled", &tcsEnabled,
+                    "Switch traction control on or off. Turning it back on restores your last mode and keeps your settings.", [] {
+        s.asrMode = tcsEnabled ? lastTcsMode : asr::Off;
+        save();
+    });
     traction.list("TCS Mode", &s.asrMode, {"Off", "Sport", "Normal", "Custom"},
                   "Normal cuts more power. Sport is gentler and restores power faster. Custom lets you tune both. "
                   "Hold both pedals or the handbrake to bypass TCS.", save).saveAs("ASR Mode");
     traction.info("TCS Status", "Current intervention and wheel signal for the vehicle you drive.",
-                  [] { return std::string(tractionStatus()); }).saveAs("ASR Status");
+                  [] { return i18n::tr(tractionStatus()); }).saveAs("ASR Status");
     value(traction, "Slip Threshold", &s.asrSlip, 3, 50, 1, "%d%%",
-          "All modes. At 20%, wheels may run 20% faster than the car. A small allowance applies near rest.");
+          "All modes. At 20%, wheels may run 20% faster than the car. A small allowance applies near rest. Press Enter to type a value.");
     value(traction, "Custom Strength", &s.asrStrength, 0, 100, 5, "%d%%",
           "Custom only. Higher values allow a faster and deeper throttle reduction. Zero leaves throttle untouched.");
     value(traction, "Custom Recovery", &s.asrRecovery, 150, 1400, 50, "%d ms",
@@ -243,9 +302,10 @@ int buildMenu() {
                   "Flash amber at the tachometer only while TCS reduces throttle. Cut shows the percentage taken off your input.", save).saveAs("ASR Indicator");
     traction.toggle("Wheel Monitor", &s.wheelPanel,
                     "Show individual wheel speeds above the tachometer. A plus marks a driven wheel. TCS also works with the HUD hidden.", save);
-    traction.action("Reset TCS", "Switch TCS off, hide the wheel monitor and restore traction settings.", [] {
+    traction.action("Reset to Defaults", "Restore only the settings on this page.", [] {
         const Options d;
         s.asrMode = d.asrMode;
+        lastTcsMode = asr::Normal;
         s.asrSlip = d.asrSlip;
         s.asrStrength = d.asrStrength;
         s.asrRecovery = d.asrRecovery;
@@ -338,7 +398,6 @@ int buildMenu() {
                   "Toggle the half gear marked +. Keep Right free to detach trailers. K works with this setting off.", save);
     controls.list("Range Mode Button", &s.modePad, {"Off", "Left", "Right", "Down"},
                   "Cycle through gearbox types. Keep Right free to detach trailers.", save);
-    controls.toggle("Diagnostics", &s.trace, "Log vehicle and shift transitions in ViceHook.log.", save);
     trucks.list("Range & Splitter", &s.range, {"Off", "Range", "Splitter", "Both", "Per Vehicle"},
                 "Low range shortens the final drive. The splitter adds intermediate ratios.", save);
     trucks.toggle("Range Without Clutch", &s.rangeFree, "Permit changing range without pressing the manual clutch.", save);
@@ -380,6 +439,65 @@ int buildMenu() {
                             "Fit Range & Splitter",  "Fit Jake Brake", "Restore Stock Engine Brake"};
     for (int i = 0; i < 6; ++i)
         equipment.action(labels[i], "Per Vehicle mode uses this choice. No in-game cash is spent.", [i] { fit(i); });
+    // A reset is local to the visible page, including both RPM banks.
+    // Equipment, telemetry history and other pages have independent lifetimes.
+    automatic.action("Reset to Defaults", "Restore only the settings on this page.", [] {
+        restoreFields(s, &Options::fast, &Options::showGear, &Options::pedals, &Options::coast);
+        tuning::resetAutomatic();
+        save();
+    });
+    manual.action("Reset to Defaults", "Restore only the settings on this page.", [] {
+        restoreFields(s, &Options::manualClutch, &Options::cut, &Options::armed, &Options::stall, &Options::creep, &Options::bite);
+        tuning::resetManual();
+        save();
+    });
+    launch.action("Reset to Defaults", "Restore only the settings on this page.", [] {
+        restoreFields(s, &Options::launch, &Options::launchRpm, &Options::dip, &Options::launchPct, &Options::dipPct,
+                      &Options::launchRelease, &Options::launchTurbo, &Options::launchPops, &Options::launchMs,
+                      &Options::releasePops, &Options::firstShiftPops);
+        save();
+    });
+    sounds.action("Reset to Defaults", "Restore only the settings on this page.", [] {
+        restoreFields(s, &Options::freePops, &Options::clean, &Options::limitPops, &Options::limitMs, &Options::smoke, &Options::density);
+        save();
+    });
+    up.action("Reset to Defaults", "Restore only the settings on this page.", [] {
+        restoreFields(s, &Options::up, &Options::upPct);
+        save();
+    });
+    down.action("Reset to Defaults", "Restore only the settings on this page.", [] {
+        restoreFields(s, &Options::down, &Options::downPct);
+        save();
+    });
+    display.action("Reset to Defaults", "Restore only the settings on this page.", [] {
+        restoreFields(s, &Options::hud, &Options::units, &Options::hudStyle, &Options::layout, &Options::times,
+                      &Options::launchLight, &Options::passenger);
+        save();
+    });
+    controls.action("Reset to Defaults", "Restore only the settings on this page.", [] {
+        restoreFields(s, &Options::preset, &Options::clutch, &Options::keys, &Options::rangePad, &Options::splitPad,
+                      &Options::modePad);
+        save();
+    });
+    trucks.action("Reset to Defaults", "Restore only the settings on this page.", [] {
+        restoreFields(s, &Options::range, &Options::rangeFree, &Options::jake, &Options::jakeLevel, &Options::jakeSound);
+        save();
+    });
+    main.link("Reset All to Defaults", id_reset, "Review before resetting all Drivetrain & Sound settings.");
+    auto& confirm = ui::get(id_reset);
+    confirm.remember = false;
+    confirm.action("Cancel", "Keep all settings.", [id_reset] {
+        if (ui::currentMenu()==id_reset) ui::pop();
+    }).action("Confirm Reset", "Turn Drivetrain off and restore all its settings. Keep vehicle equipment.", [id_reset] {
+        if (ui::currentMenu()!=id_reset) return;
+        s = {};
+        lastTcsMode = asr::Normal;
+        tuning::resetAll();
+        stability::config = {};
+        syncRpmRows();
+        stability::change();
+        ui::pop();
+    });
     return id_main;
 }
 } // namespace drive

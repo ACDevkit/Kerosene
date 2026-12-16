@@ -100,7 +100,7 @@ int main() {
         for (int automatic : {0, 1}) {
             Options opt;
             opt.mode = automatic;
-            opt.launch = opt.limitPops = opt.pedals = opt.fast = true;
+            opt.launch = opt.limitPops = opt.limiter = opt.pedals = opt.fast = true;
             Input wheel;
             wheel.time = 1000;
             wheel.speed = wheel.forward = 5.f;
@@ -166,7 +166,7 @@ int main() {
         TEST(!run.tick(opt, x).nativeDrive);
         x.customRatio = false; opt.mode = 0;
         y = run.tick(opt,x);
-        TEST(!y.nativeDrive && y.force == 1 && !y.overrideGas);
+        TEST(!y.nativeDrive && y.ownRange && y.lo == 1 && y.hi == 1 && !y.force && !y.overrideGas);
     }
     // Hold the handbrake and R2 while backing up. Brake to a stop, then
     // stage in first without requiring a handbrake release or a second tap.
@@ -543,11 +543,12 @@ int main() {
     x = {};
     cfg = {};
     cfg.mode = 0;
-    cfg.manualClutch = true;
+    cfg.manualClutch = cfg.stall = true;
     x.time = 1000;
     box.start(cfg, x);
     x.shift = 1;
-    TEST(box.tick(cfg, x).force == 1);
+    auto held = box.tick(cfg, x);
+    TEST(!held.force && held.ownRange && held.lo == 1 && held.hi == 1);
     x.clutch = true;
     TEST(box.tick(cfg, x).force == 2);
     x.shift = 0;
