@@ -183,6 +183,7 @@ namespace resetkero { void testArmReset(); }
 namespace spooner { bool active(); bool browserShown(); }
 namespace pads { extern int g_simCamKeep; extern bool g_simCamRight; }
 namespace sandbox { void recoverAfterReload(); }
+namespace vdoors { void recoverAfterReload(); }
 namespace remember { void forget(); }
 namespace ui { extern const int kChristmasAccent; int themeCount(); }  // ui.cpp (the holiday theme)
 namespace simcat {  // the wardrobe catalog, to pick real pieces by category
@@ -344,12 +345,10 @@ static std::vector<Script*> g_scripts; static ucontext_t g_mainCtx; static Scrip
 static void trampoline() { g_cur->main(); g_cur->done = true; }  // a script that returns ends (as in ViceHook)
 static std::vector<KeyboardHandler> g_handlers;
 
-#ifdef KEROSENE_SIM_VEHICLE_DOORS
 namespace doorTest {
 static bool active;
 static bool native();
 }
-#endif
 // ------------------------------------------------------------------ draw recording
 static FILE* g_drawOut = nullptr; static int g_drawCount = 0; static std::vector<std::string> g_texPaths;
 
@@ -508,9 +507,7 @@ uint64_t* nativeCall() {
     auto& c = g_cells;
     auto E = [&](size_t i) { return c.size() > i ? c[i] : 0; };
     auto ent = [&](size_t i) -> Ent* { auto f = W.find(E(i)); return f == W.end() ? nullptr : &f->second; };
-#ifdef KEROSENE_SIM_VEHICLE_DOORS
     if (doorTest::active && doorTest::native()) return g_ret;
-#endif
     if (g_tpWorld && tpNative(n, c, g_ret)) return g_ret;
     if (g_simWanted && simWantedNative(n, c)) return g_ret;
     if (n == "PLAYER_PED_ID") retEnt(g_playerPed);
@@ -3098,11 +3095,7 @@ static int dumpRun() {
     return 0;
 }
 
-#ifdef KEROSENE_SIM_VEHICLE_DOORS
 // Synthetic layouts exercise script slots independently of the vehicle model.
-bool loadVehicleDoors();  // addons_test.cpp
-void stopVehicleDoorsEffects();
-void unloadVehicleDoors();
 namespace doorTest {
 struct Slot { bool present = false, broken = false; float angle = 0; };
 static std::map<uint64_t, std::array<Slot, 6>> layouts;
@@ -3158,15 +3151,16 @@ static int run(bool unsupported) {
     player.model = PLAYER_KEY;
     W[PLAYER] = player;
     g_pedOk.insert(PLAYER_KEY);
+    if (unsupported) {
+        g_ndb.erase(angleId);
+        g_playerVeh = newEnt(1, mkey("banshee"), 1.f, 2.f, 3.f, 0.f);
+    }
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
     frames(60);
-    if (unsupported) g_ndb.erase(angleId);
-    CHECK(loadVehicleDoors(), "Kerosene loads the add-on");
-    frames(8);
     const int menuKey = std::getenv("KEROSENE_SIM_LAYER") ? VK_F4 : VK_F7;
     tap(menuKey);
     frames(10);
-    CHECK(open("Addons") && open("Vehicle Doors"), "navigate to Addons > Vehicle Doors");
+    CHECK(open("Vehicle") && open("Doors"), "navigate to Vehicle > Doors");
     if (g_fail) return 1;
     if (unsupported) {
         CHECK(shown("Door controls unavailable") && !queries, "missing native disables controls");
@@ -3182,14 +3176,18 @@ static int run(bool unsupported) {
         CHECK(shown("Front Right  [Closed]") && shown("Rear Right  [Closed]") &&
               !shown("Front Left") && !shown("Rear Left") && !shown("Hood") && !shown("Trunk"),
               "only intact sparse slots appear");
+        const int page = ui::testPageByTitle("Doors");
+        CHECK(ui::testRowValue(page, "Front Right") == "Auto", "binding finds the closed passenger door");
         CHECK(step("Front Right") && b[2].angle == 1 && b[3].angle == 0 && writes == 1 && !flag,
               "front opens independently, player flag unchanged by default");
+        CHECK(ui::testRowValue(page, "Front Right") == "Force Open", "binding still finds the open passenger door");
         CHECK(step("Rear Right") && b[2].angle == 1 && b[3].angle == 1 && writes == 2, "rear opens too");
         CHECK(step("Front Right") && b[2].angle == 0 && b[3].angle == 1 && writes == 3,
               "front closes with rear still open");
         const double at = g_simTime;
-        CHECK(open("Log Door States") && loggedSince("snapshot", at) && loggedSince("slot=2", at) &&
-              loggedSince("angle=", at) && loggedSince("model=", at) && writes == 3, "read-only door snapshot");
+        CHECK(open("Log Door States") && loggedSince("vehicle-doors:", at) && loggedSince("snapshot", at) &&
+              loggedSince("slot=2", at) && loggedSince("angle=", at) && loggedSince("model=", at) && writes == 3,
+              "read-only door snapshot");
         tap(menuKey);
         b[2].angle = 1.f;
         b[3].angle = 0.f;
@@ -3264,10 +3262,28 @@ static int run(bool unsupported) {
 
         CHECK(open("Ignore Open Doors") && step("Rear Left") && !flag, "rear holds do not set the player flag");
         CHECK(step("Front Left") && flag, "optional player flag set for front holds");
+        shot("vehicle_doors");
+        const auto state = util::dataDir() + L"state.ini";
+        std::string marker;
+        for (const auto& line : util::readLines(state))
+            if (line.find("door_flag_owner=") == 0) marker = line;
         CHECK(step("Front Right") && step("Front Left") && flag, "flag retained for the other held front door");
         CHECK(open("Release All") && !flag, "Release All restores the original flag");
         flag = true;
         CHECK(open("Ignore Open Doors") && step("Front Left") && open("Release All") && flag, "pre-existing flag survives");
+        vdoors::recoverAfterReload();
+        CHECK(flag, "reload after a release leaves another owner's flag alone");
+        // Simulate reloading a DLL while it owned the flag. Only the original player in this session matches.
+        const auto original = util::readLines(state);
+        util::writeFile(state, marker + "-different-session\n");
+        vdoors::recoverAfterReload();
+        CHECK(flag, "stale ownership never clears the current player flag");
+        util::writeFile(state, marker + "\n");
+        vdoors::recoverAfterReload();
+        CHECK(!flag, "hot reload restores the temporary flag for the original player");
+        std::string savedState;
+        for (const auto& line : original) savedState += line + "\n";
+        util::writeFile(state, savedState);
         flag = false;
         CHECK(open("Ignore Open Doors") && step("Front Right") && flag, "hold passenger door before switching");
         const int held = writes;
@@ -3276,7 +3292,16 @@ static int run(bool unsupported) {
         frames(120);
         CHECK(!flag && writes == held && b[2].angle == 0, "switch clears flag and never redirects to the same slot");
         CHECK(open("Ignore Open Doors") && step("Front Right") && flag, "hold front door before effects off");
-        stopVehicleDoorsEffects();
+        tap(VK_BACK);
+        tap(VK_BACK);
+        CHECK(open("Settings") && open("Experimental Options") && !flag &&
+              ui::testRowValue(page, "Front Right") == "Force Open", "disabling EXP only releases the player flag");
+        CHECK(open("Experimental Options") && !flag, "enabling EXP does not silently reapply a player flag");
+        tap(VK_BACK);
+        CHECK(open("Vehicle") && open("Doors") && open("Ignore Open Doors") && flag, "opt back in for the held door");
+        tap(VK_BACK);
+        tap(VK_BACK);
+        CHECK(open("Settings") && open("Turn Everything Off"), "Settings > Turn Everything Off");
         frames(12);
         b[2].angle = 0.f;
         tap(menuKey);
@@ -3286,6 +3311,8 @@ static int run(bool unsupported) {
         CHECK(!flag && b[2].angle == 0 && before == queries, "effects off restores flag and stops idle polling");
         tap(menuKey);
         frames(12);
+        tap(VK_BACK);
+        CHECK(open("Vehicle") && open("Doors"), "return to Vehicle > Doors");
         CHECK(open("Ignore Open Doors") && step("Front Right") && flag, "hold front door before exiting");
         const int atExit = writes;
         g_simExitIn = 100;
@@ -3301,7 +3328,9 @@ static int run(bool unsupported) {
         frames(30);
         CHECK(!flag && open("Release All"), "do not reapply a player flag that the game cleared");
         CHECK(open("Ignore Open Doors") && step("Front Right") && flag, "hold front door before shutdown");
-        unloadVehicleDoors();
+        tap(VK_BACK);
+        tap(VK_BACK);
+        CHECK(open("Settings") && open("Advanced") && open("Unload Kerosene"), "Settings > Advanced > Unload Kerosene");
         CHECK(!flag, "shutdown restores flag");
         CHECK(invalidCalls == 0, "valid target, slot, query order and animation flags");
     }
@@ -3312,7 +3341,6 @@ static int run(bool unsupported) {
     return g_fail ? 1 : 0;
 }
 }  // namespace doorTest
-#endif
 int simPedAttr(int which) { auto f = g_pedAttr.find({g_playerPed, which}); return f != g_pedAttr.end() ? f->second : 0; }
 void trainingTest(int phase, void (*frames)(int));
 void hashTest(int phase, void (*frames)(int));
@@ -3327,9 +3355,7 @@ uint64_t simLastEntity(int kind) { uint64_t last = 0; for (auto& [id, e] : W) if
 
 int main() {
     for (auto& n : kNDB) g_ndb[n.id] = &n;
-#ifdef KEROSENE_SIM_VEHICLE_DOORS
     if (const char* mode = getenv("KEROSENE_SIM_DOORS")) return doorTest::run(strcmp(mode, "unsupported") == 0);
-#endif
     if (const char* phase = getenv("KEROSENE_SIM_TRAINING")) {
         Ent player;
         player.model = PLAYER_KEY;

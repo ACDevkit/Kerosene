@@ -182,7 +182,10 @@ INSTALL.txt has the rest.
 - **Weapons:** every weapon by name, infinite ammo, Remove All Ammo, Aim Assist (silent aim), explosive / incendiary rounds, one-hit kills, Loadouts
 - **Vehicles:** all 327 models by their real names, every version and preset (police, taxi, lifeguard, special kits),
   a Mod Shop with every slot and part, Wheels & Tires, Saved Vehicles (1:1, up to 200), Brake Power, repair and
-  performance, custom paint, nitrous, Police Siren, Auto Drive, Grip, Vehicle Jump, fuel and keys, no trackers
+  performance, custom paint, nitrous, Police Siren, Auto Drive, Grip, Vehicle Jump, fuel and keys, no trackers.
+  In **Vehicle > Doors**, use left/right to keep a door open or closed. Brackets show its actual position.
+  **Auto** releases one door and **Release All** releases every door. Leaving the vehicle clears the targets.
+  Buses and aircraft need separate script slots for panels to move independently.
 - **Spawner:** vehicles, peds and bodyguards that follow you and fight for you; Spawn by Hash: any vehicle, ped, object,
   clothing piece, vehicle part, weapon or preset by its hash or name (Ctrl+V pastes)
 - **Teleport:** waypoint, undo, saved spots, 1,414 named places, coordinates; always lands on the ground

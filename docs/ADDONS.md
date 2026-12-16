@@ -68,7 +68,7 @@ Open `ViceHook.log` (next to `ViceHook.dll`) and look for lines starting with `a
 
 ## Try the examples
 
-The Kerosene source has three example addons in `examples\`. Each folder has a `build.bat`: double-click it and it builds
+The Kerosene source has two example addons in `examples\`. Each folder has a `build.bat`: double-click it and it builds
 the `.asi` next to it. You need the same as for building Kerosene: Visual Studio 2022 or newer (Community is free) or
 the Build Tools, with the **Desktop development with C++** workload. Then install the `.asi` as above.
 
@@ -84,19 +84,6 @@ the Build Tools, with the **Desktop development with C++** workload. Then instal
   the top of the screen counts down to the next one. You can pick which effects are in, change the timing, or fire one
   by hand. *Turn Everything Off* stops it. Meant for offline story mode. It's the example of an addon that changes the
   game itself, so it builds against the ViceHook SDK that ships with Kerosene in `sdk\vicehook`.
-- **Vehicle Doors** (`examples\vehicle-doors`, builds `VehicleDoors.asi`) adds **Addons > Vehicle Doors**.
-  Use left/right on a row to choose **Auto**, **Force Open** or **Force Closed**. The brackets show the actual
-  position. Missing and damaged doors are hidden. A cargo ramp or bus door needs a separate script slot to move
-  independently. **Log Door States** writes the model, slot, target, position and angle to `ViceHook.log`.
-  A forced target stays active with the menu closed. The add-on releases a door after three unsuccessful
-  corrections. **Release All** stops all holds without moving any door. Leaving or changing vehicles also
-  releases them.
-  On build 1.0.2.1, **Ignore Open Doors** optionally sets player flag 546 while a front door is forced open.
-  [VISE documents it for exit](https://github.com/letilav0/VISE/blob/2c79b964d7799eef87dc4c94451d9b6f638dc7eb/docs/re-deep/ped-flags-anims-tasks-1.0.2.1.md#L137).
-  Its effect on a seated character is experimental. The add-on only restores a flag it changed.
-  The example uses the bundled ViceHook SDK, [VISE's door queries](https://github.com/letilav0/VISE/blob/81f76bf3e4a48b5b092cae2b6a53da9c9bdb5ca2/docs/re-deep/vehicle-physics-controls-1.0.2.1.md#L129-L137)
-  and [dot-mike's two- and four-door tests](https://github.com/ragetools/vi-natives/commit/d3bcddf104c92b518d90898e898eb15888353582)
-  for the slot order (front left 0, rear left 1, front right 2, rear right 3, hood 4, trunk 5).
 
 ## Make your first addon
 

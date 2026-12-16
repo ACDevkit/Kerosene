@@ -446,6 +446,7 @@ int buildMenu() {
             visuals::reset();
             npc::reset();
             vautodrive::reset();
+            vdoors::reset();
             aimassist::off();
             bodyshape::off();
             addons::shutdown();
@@ -508,6 +509,7 @@ int buildMenu() {
             visuals::reset();
             npc::reset();
             vautodrive::reset();
+            vdoors::reset();
             aimassist::off();
             util::notify("All Kerosene effects off");
             addons::event(KEROSENE_EVENT_EFFECTS_OFF);
