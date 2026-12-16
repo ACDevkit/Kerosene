@@ -176,8 +176,9 @@ marked **N/A**, and say what to use instead.
   game.
 - Add All to Wardrobe (EXP, 2026-12-15): the catalog's pieces go in through the game's own transaction, 25 to a commit.
   In game as Lucia: 3,149 pieces in 126 transactions, all committed, the wardrobe 140 -> 3,110 (`Kerosene\addall.txt` logs
-  each batch). 179 pieces of the catalog don't stick: asked for again on 2026-12-16 (8 transactions, all `result 0`, 179
-  kept, none without a slot) the wardrobe stayed 3110 -> 3110; they are not duplicates. A piece comes in unworn, so one
+  each batch). Hairstyles and hair colours are not wardrobe pieces (101 + 78 as Lucia): the game's slot search offers them
+  only the character's head slots (`0x68146FBF`, `0xC428C925`), and a change booked there never shows in the wardrobe, so
+  the row leaves pieces with no wardrobe slot (`0x3DABBFA7`) out and says how many. A piece comes in unworn, so one
   the game's own dressing leaves out still comes off with a safe house or
   a mission, as before. Jason's run isn't checked yet, and the simulator has no transaction code: the row says so there.
 - Wardrobe lists ([#76](https://github.com/ACDevkit/Kerosene/issues/76) by IAmZT90, [#89](https://github.com/ACDevkit/Kerosene/issues/89) by xiaomingwa, 0.11.0): a piece is listed for Jason or Lucia by the catalog's gender tag, or for an

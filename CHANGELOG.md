@@ -17,10 +17,11 @@ transaction code.**
   uses for BuckMe (`NewTransaction` / `FindSlots` / `MakeChange` / `AddChange` / `Commit`), with items as its changes and
   no cash change (`wallet::addItems`). Each batch is read back through the wardrobe before the next one, and
   `Kerosene\addall.txt` logs every batch. **Works in game** (2026-12-15, as Lucia): 3,149 pieces in 126 transactions, all
-  committed, the wardrobe 140 -> 3,110. A second run (2026-12-16) asked for the 179 pieces still unowned: 8 transactions,
-  all `result 0`, 179 kept, none without a slot, the wardrobe 3110 -> 3110. They don't stick and the cause is still open;
-  they are not duplicates (the row dedupes by item id). Pieces come in unworn, nothing is put on and nothing is taken off.
-  Why not the give
+  committed, the wardrobe 140 -> 3,110. The other 179 (101 hairstyles, 78 hair colours) are not wardrobe pieces: the
+  game's slot search offers them the character's own head slots (`0x68146FBF`, `0xC428C925`), not the wardrobe slot
+  (`0x3DABBFA7`), and a change booked there adds nothing to the wardrobe (2026-12-16: 8 transactions, all `result 0`,
+  the wardrobe 3110 -> 3110). The row now skips pieces with no wardrobe slot and says how many it left out. Pieces come
+  in unworn, nothing is put on and nothing is taken off. Why not the give
   native: `VI_GIVE_ITEM_TO_PED_ASYNC` answers status 5 and drops the piece (100 pieces over 50 tops and 35 categories,
   2026-12-15, the wardrobe never moved). Jason not checked yet; the simulator cannot run a transaction, so it reports the
   feature as unavailable there.

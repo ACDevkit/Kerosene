@@ -4071,19 +4071,35 @@ void addAllToWardrobe() {
             return;
         }
         std::vector<uint32_t> todo;
+        int notHeld = 0;  // catalog pieces the wardrobe has no slot for (hairstyles, hair colours)
         for (int i = 0; i < kItemCount; ++i) {
             const CatItem& it = kItems[i];
             if (isBody(it.id) || !fits(it) || owned(it.id)) continue;
+            // The wardrobe only takes pieces its slot search offers a wardrobe slot for. Hairstyles and hair colours
+            // come back by the character's own head slots instead (0x68146FBF, 0xC428C925; in game 2026-12-16: 101 +
+            // 78 pieces), and a change booked there commits and shows nowhere in the wardrobe. -1: no slot search on
+            // this build (the simulator), so leave it to addItems, which reports the build.
+            wallet::SlotOwner so[1];
+            const int offers = wallet::slotOwners(storyPed(), it.id, kWardrobeSlot, so, 1);
+            if (offers == 0) {
+                ++notHeld;
+                continue;
+            }
             todo.push_back(it.id);
         }
         std::sort(todo.begin(), todo.end());  // the theme groups list a piece twice: one change each, not two
         todo.erase(std::unique(todo.begin(), todo.end()), todo.end());
         if (todo.empty()) {
-            util::notify("Add All: nothing to add, every listed piece is owned");
+            if (notHeld) {
+                util::log("addall: nothing to add: every piece the wardrobe holds is owned (%d more the wardrobe has no slot for)", notHeld);
+                util::notify("Add All: nothing to add, the wardrobe holds every piece it can (%d hairstyles/hair colours have no wardrobe slot)", notHeld);
+            } else {
+                util::notify("Add All: nothing to add, every listed piece is owned");
+            }
             return;
         }
         const int start = int(g_c.items.size());
-        util::log("addall: %zu pieces to add for %s (wardrobe %d now)", todo.size(), who.c_str(), start);
+        util::log("addall: %zu pieces to add for %s (wardrobe %d now, %d without a wardrobe slot skipped)", todo.size(), who.c_str(), start, notHeld);
         std::string rep = "# Kerosene add all: " + who + ", " + util::fmt("%d", int(todo.size())) +
                           " catalog pieces, through the game's own transaction\n# result\tkept\tno slot\n";
         int failed = 0, batches = 0;

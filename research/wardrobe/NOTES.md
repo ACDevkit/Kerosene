@@ -485,11 +485,18 @@ Asked for: one row that puts every catalog piece a story character doesn't own i
   adds the piece. One piece in game (2026-12-15): `owned after: yes`, wardrobe 138 -> 139. A 3,149-piece run, 25 pieces
   to a transaction, 126 commits: 140 -> 3,110, every commit `result 0`. The definition argument being null is fine
   (0x03338D40 looks up currency definitions; `FindSlots` works without one).
-- The 179 difference between 3,149 changes and +2,970 is open. They are not duplicates: the row dedupes by item id
-  before the run. Asked for again on 2026-12-16 (Lucia, wardrobe 3110): 179 pieces, 8 transactions (7 x 25 + 4), every
-  one `result 0`, 179 kept, 0 without a slot, and the wardrobe stayed 3110 -> 3110 (`Kerosene\addall.txt`). So
-  `FindSlots` offers a slot and `Commit` returns an id for all 179, but the game does not list them afterwards; what
-  separates these 179 from the 2,970 that stuck is not yet known.
+- The 179 difference between 3,149 changes and +2,970 (2026-12-16): **hairstyles and hair colours, which the wardrobe
+  has no slot for.** Asked for again (Lucia, wardrobe 3110): 179 pieces, 8 transactions (7 x 25 + 4), every one
+  `result 0`, 179 kept, 0 without a slot, the wardrobe stayed 3110 -> 3110 (`Kerosene\addall.txt`). A diagnostic build
+  logging each piece a committed batch left out (`Kerosene\addall-miss.txt`) showed all 179 are catalog category 31
+  (Hairstyles, 101) or 32 (Hair Color, 78), and `FindSlots` offers each of them exactly one slot: `0x68146FBF` for a
+  hairstyle, `0xC428C925` for a hair colour, owner `0000000080000000D47183CF9FDD66F8` (the character's own head slots),
+  never the wardrobe slot `0x3DABBFA7`. `wallet::addItems` takes the first slot offered, books the change there, and the
+  commit is accepted; the wardrobe lists nothing new because hair is not a wardrobe item (the game offers every
+  hairstyle and colour at the barber without owning one). The row now checks `wallet::slotOwners(ped, item,
+  kWardrobeSlot)` first and leaves out pieces with no wardrobe slot (the male catalog's facial hair, categories 33-34,
+  will be the same), reporting how many it left out. No change to `wallet::addItems` itself: the generic call still
+  books whatever slot the game offers.
 
 What ships: `wallet::addItems` (wallet.cpp) and `addAllToWardrobe` (wardrobe.cpp), menu Wardrobe > Add All to Wardrobe
 (EXP). The simulator has no transaction code, so the row reports it unavailable there.
