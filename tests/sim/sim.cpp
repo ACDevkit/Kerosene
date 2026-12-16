@@ -412,7 +412,13 @@ int createTexture(const char* p) { std::string s(p); for (char& ch : s) if (ch =
 void drawImage(int t, float x, float y, float w, float h, float o) { ++g_drawCount; if (g_drawOut) fprintf(g_drawOut, "I %s %f %f %f %f %f\n", g_texPaths[size_t(t)].c_str(), x, y, w, h, o); }
 static std::vector<double> g_noteT, g_logT;
 void showNotification(const char* s) { g_notes.push_back(s); g_noteT.push_back(g_simTime); printf("    [notify] %s\n", s); }
+namespace trailerTest {
+static bool active = false, detachOnSpawn = false;
+static uint64_t attached = 0;
+bool native(const std::string& name);
+}
 BOOL spawnObject(uint64_t key, Vector3 p, Object* out) {
+    if (trailerTest::detachOnSpawn) trailerTest::attached = 0;
     scriptWait(0);
     if (!g_objKeys.count(key)) return FALSE;
     out->a = newEnt(2, key, p.x, p.y, p.z, 0.f); out->b = 0xBEEF;
@@ -528,6 +534,7 @@ uint64_t* nativeCall() {
     auto& c = g_cells;
     auto E = [&](size_t i) { return c.size() > i ? c[i] : 0; };
     auto ent = [&](size_t i) -> Ent* { auto f = W.find(E(i)); return f == W.end() ? nullptr : &f->second; };
+    if (trailerTest::active && trailerTest::native(n)) return g_ret;
     if (g_tpWorld && tpNative(n, c, g_ret)) return g_ret;
     if (g_simWanted && simWantedNative(n, c)) return g_ret;
     if (n == "PLAYER_PED_ID") retEnt(g_playerPed);
@@ -4370,6 +4377,8 @@ int simCalls(const char* name) { return countCalls(name); }
 bool simEntityExists(uint64_t id) { return alive(id); }
 uint64_t simLastEntity(int kind) { uint64_t last = 0; for (auto& [id, e] : W) if (e.kind == kind && alive(id) && id > last) last = id; return last; }
 
+#include "trailers.inc"
+
 int main() {
     for (auto& n : kNDB) g_ndb[n.id] = &n;
     if (const char* phase = getenv("KEROSENE_SIM_TRAINING")) {
@@ -4427,6 +4436,7 @@ int main() {
     if (const char* e = getenv("KEROSENE_SIM_EJECTION")) return ejectionRun(atoi(e));
     if (getenv("KEROSENE_SIM_DRIVE")) return driveRun();
     if (getenv("KEROSENE_SIM_DELETE")) return deleteRun();
+    if (getenv("KEROSENE_SIM_TRAILER")) return trailerTest::run();
     if (getenv("KEROSENE_SIM_SHOP")) return shopRun();
     if (const char* nn = getenv("KEROSENE_SIM_NEW")) return newRun(atoi(nn));
     if (const char* q = getenv("KEROSENE_SIM_QUICK")) return quickRun(atoi(q));
