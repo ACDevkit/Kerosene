@@ -2087,7 +2087,7 @@ namespace {
 // ---------------------------------------------------------------------------------------------
 std::string valueText(const Item& it) {
     switch (it.type) {
-    case Type::Int: return util::fmt(it.fmt ? it.fmt : "%d", *it.i);
+    case Type::Int: return it.value ? it.value() : util::fmt(it.fmt ? it.fmt : "%d", *it.i);
     case Type::Float: return util::fmt(it.fmt ? it.fmt : "%.2f", *it.f);
     case Type::List: {
         if (it.opts.empty()) return "-";
@@ -2135,11 +2135,18 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
     }
     case Type::Int:
     case Type::Float: {
-        float bw = th::SliderBoxW, bx = right - bw, t = fraction(it);
+        const std::string label = valueText(it);
+        float bw = th::SliderBoxW, font = th::TextRow;
+        if (it.type == Type::Int && it.value) {
+            const float width = estW(label, font);
+            bw = std::clamp(width + PX(32), bw, std::max(bw, th::ListBoxW + PX(32)));
+            if (width > bw - PX(28)) font *= (bw - PX(28)) / width;
+        }
+        float bx = right - bw, t = fraction(it);
         uint32_t chev = sel ? acc : th::TextMuted;
         text("<", bx, cy, th::TextRow, t <= 0.0001f ? WithA(chev, 0x40) : chev, 0);
         text(">", right, cy, th::TextRow, t >= 0.9999f ? WithA(chev, 0x40) : chev, 2);
-        text(valueText(it), bx + bw * 0.5f, cy, th::TextRow, sel ? th::TextSel : th::Text, 1);
+        text(label, bx + bw * 0.5f, cy, font, sel ? th::TextSel : th::Text, 1);
         float barX = bx + PX(14), barW = bw - PX(28), barY = rowY + th::RowH - PY(5);
         rect(barX, barY, barW, PY(2), th::Track);
         rect(barX, barY, std::max(PX(2), barW * t), PY(2), sel ? acc : WithA(acc, 0x70));
