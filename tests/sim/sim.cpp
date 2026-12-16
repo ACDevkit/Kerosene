@@ -3101,6 +3101,8 @@ static int dumpRun() {
 #ifdef KEROSENE_SIM_VEHICLE_DOORS
 // Synthetic layouts exercise script slots independently of the vehicle model.
 bool loadVehicleDoors();  // addons_test.cpp
+void stopVehicleDoorsEffects();
+void unloadVehicleDoors();
 namespace doorTest {
 struct Slot { bool present = false, broken = false; float angle = 0; };
 static std::map<uint64_t, std::array<Slot, 6>> layouts;
@@ -3113,6 +3115,10 @@ static constexpr uint64_t openId = 0x5B98DBEDAAF31C6Dull;
 static constexpr uint64_t shutId = 0xE02F15F695C3DB46ull;
 
 static bool native() {
+    if (g_nid == 0x9FEA8FB799F9C643ull) { // IS_PED_EXITING_TRANSPORT
+        g_ret[0] = g_simExitIn > 0;
+        return true;
+    }
     if (g_nid != existsId && g_nid != brokenId && g_nid != angleId && g_nid != openId && g_nid != shutId)
         return false;
     ++queries;
@@ -3138,6 +3144,14 @@ static bool native() {
 
 static bool shown(const char* label) { return simHasPrefix(simTexts(), label); }
 
+// Lists start at Auto. Right selects Force Open, Force Closed, then Auto again.
+static bool step(const char* label, int key = VK_RIGHT) {
+    if (!selectRow(label, 20)) return false;
+    tap(key);
+    frames(10);
+    return true;
+}
+
 static int run(bool unsupported) {
     active = true;
     Ent player;
@@ -3160,78 +3174,135 @@ static int run(bool unsupported) {
         CHECK(shown("Get in a vehicle") && !queries, "on foot, no door probes");
         const auto bus = newEnt(1, mkey("bus2"), 1.f, 2.f, 3.f, 0.f);
         auto& b = layouts[bus];
-        b[1].present = b[3].present = true;
+        b[2].present = b[3].present = true;
         b[4] = {true, true, 0.f};
         g_playerVeh = bus;
         frames(15);
+        bool& flag = g_pflags[{PLAYER, 546}];
         CHECK(shown("Front Right  [Closed]") && shown("Rear Right  [Closed]") &&
               !shown("Front Left") && !shown("Rear Left") && !shown("Hood") && !shown("Trunk"),
               "only intact sparse slots appear");
-        CHECK(open("Front Right") && b[1].angle == 1 && b[3].angle == 0 && writes == 1,
-              "front opens independently");
-        CHECK(open("Rear Right") && b[1].angle == 1 && b[3].angle == 1 && writes == 2,
-              "rear opens with front still open");
-        CHECK(open("Front Right") && b[1].angle == 0 && b[3].angle == 1 && writes == 3,
+        CHECK(step("Front Right") && b[2].angle == 1 && b[3].angle == 0 && writes == 1 && !flag,
+              "front opens independently, player flag unchanged by default");
+        CHECK(step("Rear Right") && b[2].angle == 1 && b[3].angle == 1 && writes == 2, "rear opens too");
+        CHECK(step("Front Right") && b[2].angle == 0 && b[3].angle == 1 && writes == 3,
               "front closes with rear still open");
+        const double at = g_simTime;
+        CHECK(open("Log Door States") && loggedSince("snapshot", at) && loggedSince("slot=2", at) &&
+              loggedSince("angle=", at) && loggedSince("model=", at) && writes == 3, "read-only door snapshot");
+        tap(menuKey);
+        b[2].angle = 1.f;
+        b[3].angle = 0.f;
+        frames(150);
+        CHECK(b[2].angle == 0 && b[3].angle == 1 && writes == 5, "both holds correct drift with the menu shut");
+        tap(menuKey);
+        frames(12);
+        CHECK(step("Front Right") && step("Rear Right", VK_LEFT), "return both to Auto");
         b[3].angle = .35f;
+        frames(120);
+        CHECK(shown("Rear Right  [Ajar]") && writes == 5, "Auto reports partial movement without fighting it");
+        CHECK(selectRow("Front Right", 20), "select a closed door");
+        b[2].angle = 1.f;  // The game opens it before the key press.
+        tap(VK_RIGHT);
         frames(12);
-        CHECK(shown("Rear Right  [Ajar]") && open("Rear Right") && b[3].angle == 0 && writes == 4,
-              "external partial opening is reflected and can be closed");
+        CHECK(b[2].angle == 1 && writes == 5 && shown("Front Right  [Open]"), "Force Open never toggles a stale row shut");
+        CHECK(open("Release All"), "release without changing the physical position");
+        b[2].angle = 0.f;
         ignoreCommand = true;
-        CHECK(open("Front Right") && writes == 5 && shown("Front Right  [Closed]"),
-              "a refused command does not fake an open state");
+        CHECK(step("Front Right") && shown("Front Right  [Closed]"), "a refused command does not fake an open state");
+        frames(480);
         ignoreCommand = false;
-        // The game opens this door between rendering a closed row and pressing Enter.
-        b[1].angle = 1.f;
-        tap(VK_RETURN);
-        frames(12);
-        CHECK(writes == 5 && b[1].angle == 1 && shown("Front Right  [Open]"), "stale closed row leaves an open door alone");
-        b[1].angle = NAN;
+        const int stopped = writes;
+        frames(180);
+        CHECK(stopped > 6 && stopped <= 9 && stopped == writes && b[2].angle == 0, "bounded retries then release");
+        CHECK(step("Rear Right") && b[3].angle == 1, "Force Open on a partially open door");
+        b[2].angle = NAN;
         b[3].broken = true;
         frames(14);
         CHECK(shown("No operable doors") && !shown("Rear Right") && !shown("Front Right"),
               "broken and invalid slots disappear");
-        b[1].angle = 0.f;
-        frames(12);
-        CHECK(selectRow("Front Right", 10), "repaired slot becomes selectable again");
+        b[2].angle = b[3].angle = 0.f;
+        b[3].broken = false;
+        frames(120);
+        CHECK(b[3].angle == 0 && selectRow("Front Right", 20), "repairs do not revive stale holds");
+
         const auto plane = newEnt(1, mkey("shamal"), 1.f, 2.f, 3.f, 0.f);
         auto& p = layouts[plane];
         p[0].present = p[5].present = true;
+        const int beforeSwitch = writes;
         g_playerVeh = plane;
-        tap(VK_RETURN);
+        tap(VK_RIGHT);
         frames(15);
-        CHECK(writes == 5 && shown("Front Left") && shown("Trunk / Cargo") && !shown("Front Right"),
+        CHECK(writes == beforeSwitch && shown("Front Left") && shown("Trunk / Cargo") && !shown("Front Right"),
               "switching vehicles drops the previous selection");
-        CHECK(open("Trunk / Cargo") && p[5].angle == 1 && p[0].angle == 0 && writes == 6,
-              "slot five works even with slots one through four absent");
-        CHECK(open("Front Left") && open("Trunk / Cargo") && p[0].angle == 1 && p[5].angle == 0 && writes == 8,
+        CHECK(step("Trunk / Cargo") && p[5].angle == 1 && p[0].angle == 0, "slot five with slots one through four absent");
+        CHECK(step("Front Left") && step("Trunk / Cargo") && p[0].angle == 1 && p[5].angle == 0,
               "closing cargo leaves the passenger slot open");
         W[plane].deleted = true;
-        tap(VK_RETURN);
+        tap(VK_RIGHT);
         frames(12);
-        CHECK(writes == 8 && shown("Get in a vehicle"), "a despawned vehicle receives no commands");
+        CHECK(writes == beforeSwitch + 3 && shown("Get in a vehicle"), "a despawned vehicle receives no commands");
+
         const auto car = newEnt(1, mkey("banshee"), 1.f, 2.f, 3.f, 0.f);
         g_playerVeh = car;
-        for (auto& slot : layouts[car]) slot.present = true;
+        auto& slots = layouts[car];
+        slots[0].present = slots[2].present = true;
+        frames(12);
+        CHECK(shown("Front Left") && shown("Front Right") && !shown("Rear Left"), "two-door passenger slot is 2");
+        for (auto& slot : slots) slot.present = true;
         frames(12);
         bool independent = true;
         const char* names[] = {"Front Left", "Front Right", "Rear Left", "Rear Right", "Hood", "Trunk / Cargo"};
+        const int physical[] = {0, 2, 1, 3, 4, 5};
+        const int initial = writes;
         for (int i = 0; i < 6; ++i) {
-            independent &= open(names[i]);
-            for (int j = 0; j < 6; ++j) independent &= layouts[car][j].angle == (i == j ? 1.f : 0.f);
-            independent &= open(names[i]) && layouts[car][i].angle == 0.f;
+            independent &= step(names[i]);
+            for (int j = 0; j < 6; ++j) independent &= slots[j].angle == (physical[i] == j ? 1.f : 0.f);
+            independent &= step(names[i]) && slots[physical[i]].angle == 0.f && step(names[i]);
         }
-        CHECK(independent && writes == 20, "all six slots open and shut individually on a full layout");
-        CHECK(selectRow("Front Right", 10), "select a slot also shared by the next vehicle");
+        CHECK(independent && writes == initial + 12, "all six labels target the right script slots");
+
+        CHECK(open("Ignore Open Doors") && step("Rear Left") && !flag, "rear holds do not set the player flag");
+        CHECK(step("Front Left") && flag, "optional player flag set for front holds");
+        CHECK(step("Front Right") && step("Front Left") && flag, "flag retained for the other held front door");
+        CHECK(open("Release All") && !flag, "Release All restores the original flag");
+        flag = true;
+        CHECK(open("Ignore Open Doors") && step("Front Left") && open("Release All") && flag, "pre-existing flag survives");
+        flag = false;
+        CHECK(open("Ignore Open Doors") && step("Front Right") && flag, "hold passenger door before switching");
+        const int held = writes;
         g_playerVeh = bus;
-        tap(VK_RETURN);
-        frames(15);
-        CHECK(writes == 20 && b[1].angle == 0, "same slot on a replacement vehicle is left alone");
+        tap(VK_RIGHT);
+        frames(120);
+        CHECK(!flag && writes == held && b[2].angle == 0, "switch clears flag and never redirects to the same slot");
+        CHECK(open("Ignore Open Doors") && step("Front Right") && flag, "hold front door before effects off");
+        stopVehicleDoorsEffects();
+        frames(12);
+        b[2].angle = 0.f;
         tap(menuKey);
         frames(12);
         const auto before = queries;
-        frames(60);
-        CHECK(before == queries, "door polling stops when the menu closes");
+        frames(120);
+        CHECK(!flag && b[2].angle == 0 && before == queries, "effects off restores flag and stops idle polling");
+        tap(menuKey);
+        frames(12);
+        CHECK(open("Ignore Open Doors") && step("Front Right") && flag, "hold front door before exiting");
+        const int atExit = writes;
+        g_simExitIn = 100;
+        b[2].angle = 0.f;
+        frames(90);
+        CHECK(!flag && writes == atExit, "beginning an exit stops corrections and restores the player flag");
+        frames(30);
+        CHECK(shown("Get in a vehicle"), "fully detached from previous vehicle");
+        g_playerVeh = bus;
+        frames(15);
+        CHECK(open("Ignore Open Doors") && step("Front Right") && flag, "enable the flag again after re-entry");
+        flag = false;
+        frames(30);
+        CHECK(!flag && open("Release All"), "do not reapply a player flag that the game cleared");
+        CHECK(open("Ignore Open Doors") && step("Front Right") && flag, "hold front door before shutdown");
+        unloadVehicleDoors();
+        CHECK(!flag, "shutdown restores flag");
         CHECK(invalidCalls == 0, "valid target, slot, query order and animation flags");
     }
     for (auto& [name, counts] : g_argMismatch)
