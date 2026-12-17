@@ -3216,27 +3216,8 @@ void textWithCaret(const std::string& v, size_t caret, bool all, bool caretOn, f
 // accent line across its top and bottom, small tags in its top left corner (the first in the accent colour), and the
 // name big along its bottom over a dark fade, in Pricedown like the page titles, with a short accent stroke under it.
 // A new picture rises into place and fades in; while one decodes, a shimmer runs across the card.
-void drawCard(Menu& m, const Frame& f, float x, float w, float menuTop) {
-    const Item* it = f.sel >= 0 && f.sel < int(m.items.size()) ? &m.items[size_t(f.sel)] : nullptr;
-    auto fill = it && it->thing ? g_cardFill.find(it->thing->kind) : g_cardFill.end();
-    Card c;
-    if (fill == g_cardFill.end() || !fill->second(it->thing->id, &c)) { g_cardShown = CardShown{}; return; }
-    if (c.title.empty()) c.title = it->label;
-    const std::string key = it->thing->kind + "|" + it->thing->id;
-    if (c.loading && g_cardShown.key == key && g_cardShown.tex >= 0) c.tex = g_cardShown.tex;  // keep it while it reloads
-    if (key != g_cardShown.key) g_cardShown = CardShown{key, c.tex, util::now()};
-    else if (c.tex != g_cardShown.tex) g_cardShown.tex = c.tex, g_cardShown.since = util::now();
-    const float in = std::min(1.f, float(util::now() - g_cardShown.since) / 0.20f);
-    const float ease = 1.f - (1.f - in) * (1.f - in) * (1.f - in);  // ease-out cubic
-    const float menuAlpha = g_alpha;
-    g_alpha = menuAlpha * (0.25f + 0.75f * ease);
+void drawCardFace(const Card& c, float cx, float top, float cw, float ch, float ease) {
     const uint32_t acc = accent(), acc2 = accent2();
-    const float cw = w * 1.04f, gap = PX(14.f + th::BorderPx);
-    float cx = x + w + gap;
-    if (cx + cw > 0.995f) cx = x - gap - cw;
-    cx = SnapX(cx);
-    const float ch = cw / std::clamp(c.aspect, 0.5f, 4.f) * (g_winW / g_winH);
-    const float top = SnapY(menuTop + th::BannerH + PY(6.f * (1.f - ease)));
     const float padX = PX(14), padY = PY(12);
     // glow (the theme's), then the picture or what stands in for it
     if (th::GlowPx > 0.f && (th::Glow & 0xFF)) {
@@ -3335,6 +3316,29 @@ void drawCard(Menu& m, const Frame& f, float x, float w, float menuTop) {
         rect(cx - bx, top, bx, ch, bc);
         rect(cx + cw, top, bx, ch, bc);
     }
+}
+
+void drawCard(Menu& m, const Frame& f, float x, float w, float menuTop) {
+    const Item* it = f.sel >= 0 && f.sel < int(m.items.size()) ? &m.items[size_t(f.sel)] : nullptr;
+    auto fill = it && it->thing ? g_cardFill.find(it->thing->kind) : g_cardFill.end();
+    Card c;
+    if (fill == g_cardFill.end() || !fill->second(it->thing->id, &c)) { g_cardShown = CardShown{}; return; }
+    if (c.title.empty()) c.title = it->label;
+    const std::string key = it->thing->kind + "|" + it->thing->id;
+    if (c.loading && g_cardShown.key == key && g_cardShown.tex >= 0) c.tex = g_cardShown.tex;  // keep it while it reloads
+    if (key != g_cardShown.key) g_cardShown = CardShown{key, c.tex, util::now()};
+    else if (c.tex != g_cardShown.tex) g_cardShown.tex = c.tex, g_cardShown.since = util::now();
+    const float in = std::min(1.f, float(util::now() - g_cardShown.since) / 0.20f);
+    const float ease = 1.f - (1.f - in) * (1.f - in) * (1.f - in);  // ease-out cubic
+    const float menuAlpha = g_alpha;
+    g_alpha = menuAlpha * (0.25f + 0.75f * ease);
+    const float cw = w * 1.04f, gap = PX(14.f + th::BorderPx);
+    float cx = x + w + gap;
+    if (cx + cw > 0.995f) cx = x - gap - cw;
+    cx = SnapX(cx);
+    const float ch = cw / std::clamp(c.aspect, 0.5f, 4.f) * (g_winW / g_winH);
+    const float top = SnapY(menuTop + th::BannerH + PY(6.f * (1.f - ease)));
+    drawCardFace(c, cx, top, cw, ch, ease);
     g_alpha = menuAlpha;
 }
 
@@ -3687,6 +3691,19 @@ void drawMenu() {
     g_alpha = 1.f;
 }
 }  // namespace
+
+// Same artwork and theme as the spawner, independent of the menu's selection,
+// visibility and last texture. Keep the lower left clear for the minimap.
+void drawPhoneCard(const Card& c) {
+    if (g_fade > .001f || hidden() || isOpen()) return;
+    ensureTheme();
+    const float aspect = winAspect();
+    if (!(aspect > .25f && aspect < 12.f)) return;
+    const float w = std::min(.29f, .46f / aspect), h = w * aspect / 2.f;
+    // Align the left edge with the default minimap inset (62 px at 3840 wide).
+    constexpr float left = 31.f / 1920.f;
+    drawCardFace(c, SnapX(left), SnapY(.43f - h * .5f), w, h, 1.f);
+}
 
 // ---------------------------------------------------------------------------------------------
 //  Frame

@@ -285,6 +285,7 @@ void uiMain() {
             PERF("visuals::draw", visuals::draw());
             PERF("aimassist::draw", aimassist::draw());
             PERF("speedometer::draw", speedometer::draw());
+            PERF("vpreview::drawPhone", vpreview::drawPhone(now));
             wine::frame(now, ui::takeDrew());  // Gamescope: the overlay's last picture cleared (#38)
             perf::frameEnd(now);
         }
