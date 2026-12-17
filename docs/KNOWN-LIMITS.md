@@ -564,7 +564,8 @@ marked **N/A**, and say what to use instead.
   Spare Story Characters spares the other lead and your group, not every mission ally. Throwing can start slowly in a
   room, and a tenant can take more shots than a passer-by (150 health, and some hits do little near the end). Another
   mod that hooks the same routines (bbc-mods' Free Combat) changes their first bytes: those checks are skipped and
-  ViceHook.log names them. Sprint Indoors' timing (0.35 s for a second press) isn't adjustable yet.
+  ViceHook.log names them. Sprint Indoors' first press in a room jogs 0.3 s late (it first checks whether the game
+  jogs by itself there).
   A tenant or story character you hurt or kill is muted (its lines were written for a friendly scene); street peds
   aren't. Whether that also silences a hurt ped's pain sounds isn't known yet.
 - Fix Game Weather's lag (0.13.1, #255): fixed in code, not yet seen in game. If it still lags, ViceHook.log has

@@ -28,9 +28,9 @@
 //   - Those peds' lines are written for a friendly scene: once one is hurt or dead it is muted (STOP_PED_SPEAKING),
 //     and a living one may speak again when the option goes off. Street peds, which have no protections, keep theirs.
 //   - Sprint Indoors: rooms hold your move blend ratio to a walk (1). A minimum move blend ratio wins over that
-//     (SET_PED_MIN_MOVE_BLEND_RATIO, with _CLEAR_PED_MAX_MOVE_BLEND_RATIO), as the game's own sprint does: one press of
-//     sprint jogs (2), a second within 0.35 s sprints (3), for as long as the move stick stays pushed and you keep
-//     moving on foot. Where the game gives that pace by itself (outside, the stairs' jog) it is left alone.
+//     (SET_PED_MIN_MOVE_BLEND_RATIO, with _CLEAR_PED_MAX_MOVE_BLEND_RATIO), as the game's own sprint does: a press of
+//     sprint jogs (2), the next sprints (3), the next jogs again, for as long as the move stick stays pushed and you
+//     keep moving on foot. Where the game gives that pace by itself (outside, the stairs' jog) it is left alone.
 //   - Spare Story Characters (on unless switched off): Jason or Lucia, whoever you aren't, and your group keep the
 //     game's answers, so the story can't end in Wasted.
 // Installing: the jumps are written while every other thread is held and none of them is at a routine's first bytes.
@@ -1128,12 +1128,13 @@ void unmuteAll() {
     }
 }
 
-// Sprint Indoors. A press of sprint (L3, Shift) jogs, a second within 0.35 s sprints; it lasts while the move stick
-// stays pushed and you keep moving on foot. For the first 0.3 s of each pace nothing is forced: if the game gives it
-// by itself there, it's left alone until the next press.
+// Sprint Indoors. A press of sprint (L3, Shift) jogs, the next sprints, the next jogs again, and so on; it lasts while
+// the move stick stays pushed and you keep moving on foot. A pace the game may give by itself (the first press, or
+// any press while it does) is first watched for 0.3 s with nothing forced: if the game gives it, it's left alone until
+// the next press. Once a pace is forced, the next one is forced at once (the game holds you below a jog there).
 struct Sprint {
-    double latchedAt = 0, lowSince = -1, lastPress = -10, levelAt = 0;
-    float level = 0, prevLevel = 0, everStick = 0;
+    double latchedAt = 0, lowSince = -1, checkUntil = 0;
+    float level = 0, everStick = 0;
     bool latched = false, native = false, wasDown = false, forcing = false;
 } g_run;
 void sprintRelease() {
@@ -1154,28 +1155,24 @@ void sprintTick(double now) {
     const bool moving = speed > 0.5f;
     const bool pushed = s.everStick < 0.05f ? moving : stick >= 0.6f;  // a stick that never reads: moving stands in
     if (down && !s.wasDown && onFoot) {
-        const float next = s.latched && now - s.lastPress < 0.35 ? 3.f : s.latched ? (s.level > 2.f ? s.level : 2.f) : 2.f;
+        const bool forced = s.latched && !s.native && now >= s.checkUntil;  // forced already: the next pace is too
+        s.level = s.latched && s.level < 3.f ? 3.f : 2.f;  // jog, sprint, jog, ...
         if (!s.latched) s.latchedAt = now;
-        if (next != s.level || !s.latched) {
-            s.prevLevel = s.latched && !s.native ? s.level : 0.f;
-            s.level = next;
-            s.levelAt = now;
-            s.native = false;
-        }
+        s.checkUntil = forced ? 0 : now + 0.3;
+        s.native = false;
         s.latched = true;
         s.lowSince = -1;
-        s.lastPress = now;
     }
     if (s.latched) {
         const bool keep = onFoot && (pushed || now - s.latchedAt < 0.3) && (moving || now - s.latchedAt < 0.6);
         if (keep) s.lowSince = -1;
         else if (s.lowSince < 0) s.lowSince = now;
         if (!onFoot || (s.lowSince >= 0 && now - s.lowSince > 0.25)) s.latched = false;
-        if (s.latched && now - s.levelAt < 0.3 && desired >= s.level - 0.1f && s.prevLevel < s.level - 0.5f) s.native = true;
-        if (!s.latched) s.level = s.prevLevel = 0.f;
+        if (s.latched && now < s.checkUntil && desired >= s.level - 0.1f) s.native = true;
+        if (!s.latched) s.level = 0.f;
     }
     s.wasDown = down;
-    const float pace = !s.latched ? 0.f : now - s.levelAt < 0.3 ? s.prevLevel : s.native ? 0.f : s.level;
+    const float pace = !s.latched || s.native || now < s.checkUntil ? 0.f : s.level;
     if (onFoot && pace > 0.f) {
         PED::_0x213B0A1D34B279B2(me);        // _CLEAR_PED_MAX_MOVE_BLEND_RATIO
         PED::_0x966C42A658E1B4E8(me, pace);  // SET_PED_MIN_MOVE_BLEND_RATIO
@@ -1296,7 +1293,7 @@ void addItems(int worldMenu) {
                 "Wasted. Off: anyone can be shot and killed.",
                 [] { apply(); })
         .toggle("Sprint Indoors", &g_sprint,
-                "Where you could only walk: press sprint once to jog, twice quickly to sprint, for as long as you keep "
+                "Where you could only walk: press sprint to jog, again to sprint, again to jog, for as long as you keep "
                 "moving.")
         .info("Status", "Whether the game's checks are lifted, and how often they've been since the game started.",
               [] { return status(); });
