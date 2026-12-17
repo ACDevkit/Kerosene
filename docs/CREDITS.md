@@ -95,6 +95,8 @@ each one is in.
   for Fix Game Weather, [lowbit's ps5-gta6-weather](https://github.com/lowbit/ps5-gta6-weather) (GPL-3.0), VI-Patch by
   ZiZc3, TaPiOn- and idarius (the story points of each season), [larp-weather-fix](https://github.com/sov87/larp-weather-fix)
   by sov87 / maxdoorman (GPL-3.0-or-later) and larp's own weather fix;
+  for No Restricted Areas, [bbc-mods](https://github.com/fxceless/bbc-mods) by fxceless (GPL-3.0, its Classic Mode's
+  findings) and keiran's Sprint Everywhere (shipped with SenorFinn's Golden Hour);
   [first-person-native](https://github.com/ChuangHoward902/first-person-native) (MIT); [openrage](https://github.com/ragetools/openrage)
   (MIT); [oakboat/gta6master](https://github.com/oakboat/gta6master) (MIT); and the emulators' own sources (LarpCity,
   larp-amd, MiniXS, Vodka, larp-dilih, foxhound, kilo-nvidia, darner, Ocean Drive).

@@ -557,6 +557,16 @@ marked **N/A**, and say what to use instead.
   look from Wear Their Look holds them (then they are kept with the look). Not yet checked in game.
 - Wearing Now (0.13.1): pieces the game builds into the body show as Not removable and can't be taken off; the head, eyes,
   teeth, skin and body layers are counted, never listed.
+- No Restricted Areas (EXP, World > Restricted Areas): 1.0.2.1 only. Tried in game around a story house, its rooms and
+  stairs; clubs, shops and other venues not yet (a venue's own script may still take your gun away). While it is on,
+  every limit of the player's area-lock words is lifted, not only the combat ones, and peds can be hurt by anyone, not only by you (their immunity checks don't say who the attacker is). A ped you
+  aim at or shoot loses its protections for good (the game may set them again later), even after the option is off.
+  Spare Story Characters spares the other lead and your group, not every mission ally. Throwing can start slowly in a
+  room, and a tenant can take more shots than a passer-by (150 health, and some hits do little near the end). Another
+  mod that hooks the same routines (bbc-mods' Free Combat) changes their first bytes: those checks are skipped and
+  ViceHook.log names them. Sprint Indoors' timing (0.35 s for a second press) isn't adjustable yet.
+  A tenant or story character you hurt or kill is muted (its lines were written for a friendly scene); street peds
+  aren't. Whether that also silences a hurt ped's pain sounds isn't known yet.
 - Fix Game Weather's lag (0.13.1, #255): fixed in code, not yet seen in game. If it still lags, ViceHook.log has
   "weather fix: a pass took X ms" for any pass over 3 ms.
 - Fix Game Weather (0.13.0, EXP): 1.0.2.1 only (later builds have Rockstar's own fix; it says so and stays off), and
