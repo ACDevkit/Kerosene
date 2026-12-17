@@ -2,6 +2,7 @@
 //
 // Translations (0.10.0): Settings > Language, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
+#include "surface_grip.h"
 
 extern bool g_unloaded;  // main.cpp
 
@@ -478,6 +479,7 @@ int buildMenu() {
             npc::reset();
             vautodrive::reset();
             aimassist::off();
+            surfaceGrip::off();
             bodyshape::off();
             addons::shutdown();
             ui::close();
@@ -531,6 +533,7 @@ int buildMenu() {
             npc::reset();
             vautodrive::reset();
             aimassist::off();
+            surfaceGrip::off();
             util::notify("All Kerosene effects off");
             addons::event(KEROSENE_EVENT_EFFECTS_OFF);
         })

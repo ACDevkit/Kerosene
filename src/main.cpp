@@ -2,6 +2,7 @@
 // waits; the worker fiber (jobs.cpp) runs anything that has to wait for the game. Only one copy of Kerosene runs a
 // game (instance.cpp): any other copy's UI fiber waits in instance::waitForTurn and does nothing.
 #include "kerosene.h"
+#include "surface_grip.h"
 
 #include <chrono>
 
@@ -172,6 +173,7 @@ void uiMain() {
     }
     started = true;
     instance::waitForTurn();  // another copy of Kerosene may already run this game: then nothing below runs
+    surfaceGrip::init(g_module);
     srand(GetTickCount());
     settingsm::load();
     {
