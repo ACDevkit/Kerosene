@@ -418,6 +418,7 @@ struct Settings {
     bool experimental = true;   // allow features built on unverified natives
     bool cleanMode = false;     // clean recording: hide all Kerosene drawing and notifications
     bool showHints = true;      // footer key hints
+    int scooterImage = 0; // 0: Example Pictures, 1: My Vehicles (optional local renderer)
     bool scooterPreview = true; // phone vehicle list and request page, independent of the menu cards
     bool pictures = true;       // picture previews beside the menu (0.13.0: the vehicles' own pictures)
     bool pricedown = true;      // page titles in Pricedown (Kerosene\pricedown letter images)

@@ -276,6 +276,7 @@ void load() {
     s.snow = ini.geti("snow2", s.snow) != 0;
     s.showHints = ini.geti("show_hints", s.showHints) != 0;
     s.pictures = ini.geti("picture_previews", s.pictures) != 0;
+    s.scooterImage = ini.geti("scooterbros_own_image", s.scooterImage) == 1 ? 1 : 0;
     s.scooterPreview = ini.geti("scooterbros_preview", s.scooterPreview) != 0;
     s.padWindow = std::clamp(ini.geti("pad_combo_window", s.padWindow), 0, 400);
     s.pricedown = ini.geti("pricedown_headings", s.pricedown) != 0;
@@ -342,6 +343,7 @@ void save() {
     ini.seti("snow2", s.snow);
     ini.seti("show_hints", s.showHints);
     ini.seti("picture_previews", s.pictures);
+    ini.seti("scooterbros_own_image", s.scooterImage);
     ini.seti("scooterbros_preview", s.scooterPreview);
     ini.seti("pad_combo_window", s.padWindow);
     ini.seti("pricedown_headings", s.pricedown);
@@ -412,6 +414,9 @@ int buildMenu() {
         .markNew("0.13.0")
         .toggle("ScooterBros Preview", &s.scooterPreview, "Shows the vehicle on the left while browsing or requesting it in "
                 "ScooterBros. Paint and upgrades may differ.", persist)
+        .list("ScooterBros Images", &s.scooterImage, {"Example Pictures", "My Vehicles"},
+              "My Vehicles uses the optional local renderer. See ScooterRender/README.md for setup. "
+              "Previews are approximate. Missing tools or unsupported cars use the example picture.", persist)
         .toggle("Show Logo Banner", &s.showLogo, "The Kerosene banner (Kerosene\\banner.png) in the header, or the drawn wordmark.", persist)
         .toggle("Pricedown Headings", &s.pricedown, "Page titles in the GTA Pricedown font. Off: the overlay's Segoe UI.", persist)
         .toggle("Snow", &s.snow, "The Christmas banner's snow, twinkling lights and stars. Off: nothing moves, so "

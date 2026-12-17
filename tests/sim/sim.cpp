@@ -2432,16 +2432,30 @@ static int vpicRun() {
             return false;
         };
         CHECK(written("scooterbros_preview=0"), "disabled state saved");
+        CHECK(written("scooterbros_own_image=0"), "fresh settings default to Example Pictures");
         tap(VK_F7); frames(12);
         for (int i=0; i<10 && ui::testCurrentTitle()!="Main Menu"; ++i) { tap(VK_BACK); frames(3); }
         CHECK(open("Settings") && open("Appearance") && selectRow("ScooterBros Preview", 40), "find phone toggle again");
         tap(VK_RETURN); frames(3);
         tap(VK_F7); frames(16);
         CHECK(written("scooterbros_preview=1") && phoneImage(tempesta), "enabled state saved and picture restored");
+        tap(VK_F7); frames(12);
+        for (int i=0; i<10 && ui::testCurrentTitle()!="Main Menu"; ++i) { tap(VK_BACK); frames(3); }
+        CHECK(open("Settings") && open("Appearance") && selectRow("ScooterBros Images", 40), "find phone image source");
+        tap(VK_RIGHT); frames(3);
+        CHECK(written("scooterbros_own_image=1") && written("scooterbros_preview=1") && *vpreview::enabled(),
+              "selecting My Vehicles leaves both switches alone");
+        tap(VK_F7); frames(16);
         *vpreview::enabled()=false;
         CHECK(phoneImage(tempesta), "phone preview independent of spawner pictures");
         settingsm::load();
         CHECK(*vpreview::enabled() && phoneImage(tempesta), "reload saved choices");
+        tap(VK_F7); frames(12);
+        for (int i=0; i<10 && ui::testCurrentTitle()!="Main Menu"; ++i) { tap(VK_BACK); frames(3); }
+        CHECK(open("Settings") && open("Appearance") && selectRow("ScooterBros Images", 40), "image source after reload");
+        tap(VK_LEFT); frames(3);
+        CHECK(written("scooterbros_own_image=0") && *vpreview::enabled(), "return to examples independently");
+        tap(VK_F7); frames(16);
     }
     tap(VK_F7); frames(10);
     printf("== 0.13.0 Vehicle Pictures\n");

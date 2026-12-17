@@ -14,6 +14,7 @@
 // research/vehicles/PICTURES.md.
 #include "kerosene.h"
 #include "scooter_focus.h"
+#include "scooter_records.h"
 #if __has_include("ttpf.h")
 #include "ttpf.h"
 #else  // (while ttpf.cpp is being written: no pictures)
@@ -30,6 +31,7 @@ inline bool decode(uint64_t, Picture*, int, std::string*) { return false; }
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <cstring>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -328,6 +330,9 @@ scooter::Arena storyArena() {
     }
     return a;
 }
+#if defined(_MSC_VER)
+#include "scooter_render.inl"
+#endif
 #endif
 }  // namespace
 
@@ -352,6 +357,9 @@ void drawPhone(double now) {
     if (!ui::settings.scooterPreview || ui::hidden() || ui::isOpen() || getGameVersion() != KEROSENE_GAME_BUILD ||
         !game::me().valid() || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || CAM::IS_SCREEN_FADED_OUT()) {
         focus.reset();
+#if defined(_MSC_VER)
+        owned::cancel();
+#endif
         previous = 0;
         wake = now + .10;
         return;
@@ -364,6 +372,29 @@ void drawPhone(double now) {
         util::log("ScooterBros: %s", m ? m->name.c_str() : (key ? "unknown model" : "hidden"));
         previous = key;
     }
+#if defined(_MSC_VER)
+    if (key && ui::settings.scooterImage == 1 && start()) {
+        const auto* model = models::find(models::VEHICLES, key);
+        if (model) {
+            const int tex = owned::lookup(focus.identity(), model->name, now);
+            if (tex >= 0) {
+                ui::Card card;
+                card.tex = tex;
+                card.aspect = 2.f;
+                card.title = models::vehicleName(*model);
+                if (!model->category.empty())
+                    card.tags.push_back(i18n::name("category", model->category, model->category));
+                card.tags.push_back(model->name);
+                ui::drawPhoneCard(card);
+                return;
+            }
+            if (owned::awaitingTile(now))
+                return;
+        } else
+            owned::cancel();
+    } else
+        owned::cancel();
+#endif
     drawPhoneVehicle(key);
 #else
     (void)now;
@@ -379,5 +410,8 @@ void shutdown() {
         g_stop = true;
     }
     g_cv.notify_all();
+#if defined(_WIN32) && defined(_MSC_VER)
+    owned::changed.notify_all();
+#endif
 }
 }  // namespace vpreview
