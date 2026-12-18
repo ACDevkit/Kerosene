@@ -64,4 +64,6 @@ through the map (a few small reads) every 0.75 s. Before 0.12.0 the search also 
 
 `tests/sim/training_test.cpp` builds a fake arena (map, owners, records, an ambiguous second owner) and runs two
 sessions on one Kerosene folder (`KEROSENE_SIM_TRAINING=1`, then `=2`): levels, workouts, points, locks kept across a
-restart, Lucia's special body, the rewards on the character and the ped, Max Out Training, and an idle search.
+restart, Lucia's special body, the rewards on the character and the ped, Max Out Training's page (Apply up and down,
+one lead or both, Reset to Base Level, Undo Last Change, a lock that holds what Apply set, its choices kept by
+Remember Options), and an idle search.

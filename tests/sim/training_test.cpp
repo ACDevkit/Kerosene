@@ -192,29 +192,95 @@ void trainingTest(int phase, void (*frames)(int)) {
         assert(records[5] == 2 && lucia[5] == 4);
         // Jason is the one being played: his ped gets the same ranks as his character.
         assert(attr(0, 30) == jHealth + 10 && simPedAttr(30) == jHealth + 10 && attr(0, 29) == 80 && simPedAttr(29) == 80);
-        // Max Out Training: every skill at level 4, progress at zero, both rewards.
+        // Max Out Training (0.13.1, its own page). The link on Jason's page opens it for Jason.
+        const int jLink = row(jpage, "Max Out Training");
+        assert(jLink >= 0 && ui::get(jpage).items[jLink].type == ui::Type::Link);
+        ui::get(jpage).items[jLink].fn();
+        const int mpage = ui::get(jpage).items[jLink].target;
+        ui::push(mpage);
+        frames(5);
+        auto mitem = [&](const char *label) {
+            const int i = row(mpage, label);
+            assert(i >= 0);
+            return ui::get(mpage).items[i];
+        };
+        auto press = [&](const char *label) { mitem(label).fn(); };
+        auto choose = [&](const char *label, int index) { *mitem(label).i = index; };
+        auto check = [&](bool strength, bool cardio, bool focus) {
+            *mitem("Strength").b = strength;
+            *mitem("Cardio").b = cardio;
+            *mitem("Focus").b = focus;
+        };
+        assert(*mitem("Character").i == 0 && *mitem("Target Level").i == 3);  // Jason; 4 (Max) by default
+        assert(*mitem("Strength").b && *mitem("Cardio").b && *mitem("Focus").b);
+        assert(value(mpage, "Undo Last Change") == "Nothing to undo");
+        // Apply at 4 (Max): every skill at level 4, progress at zero, both rewards.
         const int jCardio = int(records[8]);
-        auto maxOut = ui::get(jpage).items[row(jpage, "Max Out Training")];
-        maxOut.fn();
+        uint32_t jBefore[14];
+        std::memcpy(jBefore, records, sizeof(jBefore));
+        press("Apply");
         assert(records[5] == 3 && records[8] == 3 && records[11] == 3);
         assert(records[6] == 0 && records[7] == 0 && records[9] == 0 && records[10] == 0 && records[12] == 0);
         assert(records[1] == 12u + records[2]);  // his top body type at his weight
         assert(attr(0, 30) == jHealth + 20 && attr(0, 31) == jStamina + 10 * (3 - jCardio) && attr(0, 29) == 100);
-        const int topHealth = attr(0, 30);
-        maxOut = ui::get(jpage).items[row(jpage, "Max Out Training")];
-        maxOut.fn();  // already at the top: nothing written
-        assert(attr(0, 30) == topHealth && records[5] == 3);
-        // Lucia's special strength stays when she is maxed out.
+        assert(value(mpage, "Jason") == "4 / 4 / 4" && value(mpage, "Undo Last Change").empty());
+        const int topHealth = attr(0, 30), topStamina = attr(0, 31);
+        uint32_t jTop[14];
+        std::memcpy(jTop, records, sizeof(jTop));
+        press("Apply");  // already there: nothing written, and Undo still holds the first Apply
+        assert(attr(0, 30) == topHealth && !std::memcmp(records, jTop, sizeof(jTop)));
+        // Undo Last Change: levels, points, workouts, body and rewards as they were.
+        press("Undo Last Change");
+        assert(!std::memcmp(records, jBefore, sizeof(jBefore)));
+        assert(attr(0, 30) == jHealth + 10 && attr(0, 31) == jStamina && attr(0, 29) == 80 && simPedAttr(30) == jHealth + 10);
+        assert(value(mpage, "Undo Last Change") == "Nothing to undo");
+        press("Undo Last Change");  // nothing held: nothing moves
+        assert(!std::memcmp(records, jBefore, sizeof(jBefore)));
+        press("Apply");
+        assert(!std::memcmp(records, jTop, sizeof(jTop)) && attr(0, 30) == topHealth);
+        // Reset to Base Level, strength and cardio only: both to level 1, their rewards go; focus untouched.
+        check(true, true, false);
+        press("Reset to Base Level");
+        assert(records[5] == 0 && records[8] == 0 && records[11] == 3 && records[1] == records[2]);
+        assert(attr(0, 30) == topHealth - 30 && attr(0, 31) == topStamina - 30 && attr(0, 29) == 40);
+        // A skill the game moves after the change keeps the game's value on Undo; the others come back.
+        records[8] = 1;
+        press("Undo Last Change");
+        assert(records[5] == 3 && records[8] == 1 && attr(0, 30) == topHealth);
+        records[8] = 3;
+        // Nothing checked: nothing changes.
+        check(false, false, false);
+        std::memcpy(jTop, records, sizeof(jTop));
+        press("Apply");
+        assert(!std::memcmp(records, jTop, sizeof(jTop)));
+        // Exact levels, down as well as up: Lucia's strength from her special 5 down to 3, then 5 again.
+        choose("Character", 1);
+        check(true, false, false);
+        choose("Target Level", 2);
+        press("Apply");
+        assert(lucia[5] == 2 && lucia[1] == 8u + lucia[2] && records[5] == 3);
+        choose("Target Level", 4);
+        press("Apply");
+        assert(lucia[5] == 4 && lucia[1] == 16 && attr(1, 29) == 100);
+        // Both leads, at 5: Lucia's special strength, Jason's strength stops at his 4. Then Lucia's cardio and focus
+        // at 4: her locked cardio moves and the lock holds the new value; focus, already at 4, keeps its 87 points.
+        choose("Character", 2);
+        press("Apply");
+        assert(lucia[5] == 4 && records[5] == 3);
+        choose("Character", 1);
+        check(false, true, true);
+        choose("Target Level", 3);
+        press("Apply");
+        assert(lucia[8] == 3 && lucia[9] == 0 && lucia[10] == 0 && lucia[11] == 3 && lucia[12] == 87);
+        frames(100);
+        assert(lucia[8] == 3 && lucia[9] == 0 && lucia[10] == 0);  // the lock keeps what Apply set
+        remember::changed();  // the page's choices, written for session 2 (as a change in the menu is)
+        frames(60);
+        // Back on Training Levels: its own link to the page, and the level summary beside each name.
         ui::pop();
-        child(root, "Lucia");
-        frames(5);
-        const int lMaxOut = row(page, "Max Out Training");
-        assert(lMaxOut >= 0);
-        ui::get(page).items[lMaxOut].fn();
-        assert(lucia[5] == 4 && lucia[1] == 16 && lucia[8] == 3 && lucia[11] == 3);
-        // The level summary beside each name on Training Levels.
         ui::pop();
         frames(5);
+        assert(row(root, "Max Out Training") >= 0);
         assert(value(root, "Jason") == "4 / 4 / 4" && value(root, "Lucia") == "5 / 4 / 4");
     } else {
         assert(*item("Lock Current Cardio").b && *item("Lock Current Focus").b && !*item("Lock Current Strength").b);
@@ -256,6 +322,12 @@ void trainingTest(int phase, void (*frames)(int)) {
         const size_t passes = (training::testScannedBytes() - from) / sizeof(f);
         printf("  training: %zu full searches in 120 s for a lead who isn't there\n", passes);
         assert(passes >= 3 && passes <= 8);
+        // Max Out Training's choices came back (Remember Options, 5 s after the player is in control): Lucia, cardio
+        // and focus, level 4.
+        const int m = ui::get(root).items[row(root, "Max Out Training")].target;
+        auto opt = [&](const char *label) { return ui::get(m).items[row(m, label)]; };
+        assert(*opt("Character").i == 1 && *opt("Target Level").i == 3);
+        assert(!*opt("Strength").b && *opt("Cardio").b && *opt("Focus").b);
     }
     printf("Training levels session %d passed\n", phase);
 }
