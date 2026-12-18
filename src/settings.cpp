@@ -516,6 +516,7 @@ int buildMenu() {
             sandbox::reset();
             visuals::reset();
             npc::reset();
+            vehicles::resetPerformance();
             vautodrive::reset();
             aimassist::off();
             bodyshape::off();
@@ -573,6 +574,7 @@ int buildMenu() {
             sandbox::reset();
             visuals::reset();
             npc::reset();
+            vehicles::resetPerformance();
             vautodrive::reset();
             aimassist::off();
             util::notify("All Kerosene effects off");
