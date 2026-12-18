@@ -21,6 +21,7 @@ tests/sim/run_delete/
 tests/sim/run_keybinds/
 tests/sim/run_shop/
 tests/sim/sim
+tests/sim/lib*.so
 *.obj
 *.pdb
 *.ilk
@@ -64,3 +65,5 @@ research/*/*
 tools/re/wardrobe/
 research/vicerpf-src/
 tests/sim/native_db.inc
+# a menu dump the simulator writes when run from tests/sim (docs/menu.json is the one kept)
+tests/sim/menu.json
