@@ -67,7 +67,7 @@ const Accent kAccents[] = {
     X(On, 0x3CF5BEFF, "toggle_on") X(Off, 0x857C99FF, "toggle_off") X(TrackOff, 0x2C2639FF, "toggle_track") \
     X(Exp, 0xFFB547FF, "badge_exp") X(NA, 0x7A7290FF, "badge_na") X(Border, 0x00000000, "border_color") \
     X(New, 0x00000000, "badge_new") /* 0: the theme's accent */ \
-    X(SelectedArrow, 0x00000000, "selected_arrow") /* 0: the theme's accent */ \
+    X(SelectedArrow, 0x00000000, "selected_arrow") /* 0: arrow_text, else the accent */ \
     X(Sel, 0x00000000, "selection_color") X(Glow, 0x00000000, "glow_color")
 #define KEROSENE_THEME_SIZES(X) \
     X(BannerH, 0.088f, "banner_height") X(TitleH, 0.036f, "title_height") X(CrumbH, 0.024f, "breadcrumb_height") \
