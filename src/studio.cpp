@@ -20,6 +20,7 @@
 #include <cstring>
 #include <ctime>
 #include <deque>
+#include <filesystem>
 #include <initializer_list>
 #include <map>
 #include <set>
@@ -1493,15 +1494,15 @@ void deleteStudioTheme(const std::string& file) {
     const auto t = ui::themeRef(ui::settings.accent);
     if (!g_s.on || !t.folder || t.file != file || g_s.file != file || t.path != g_s.path) return;
     const auto root = ui::themesFolder();
-    const auto name = t.dir.substr(std::min(root.size(), t.dir.size()));
+    if (root.empty() || t.dir.compare(0, root.size(), root) != 0) return;
+    const auto name = t.dir.substr(root.size());
     if (name.size() < 2 || name.back() != L'\\') return;
     const auto leaf = name.substr(0, name.size()-1);
     const auto src = root + leaf;
-    const auto bin = util::dataDir() + L"Deleted Themes";
-    if (leaf == L"." || leaf == L".." || leaf.find_first_of(L"\\/:") != std::wstring::npos ||
+    if (leaf.back() == L'.' || leaf.back() == L' ' || leaf.find_first_of(L"\\/:") != std::wstring::npos ||
         t.path != src + L"\\theme.ini" || !isStudioFile(t.path)) return;
 #ifdef _WIN32
-    for (const auto& p : {src, t.path, bin, root.substr(0, root.size()-1)}) {
+    for (const auto& p : {src, t.path, root.substr(0, root.size()-1)}) {
         const DWORD attr = GetFileAttributesW(p.c_str());
         if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_REPARSE_POINT))
             return util::notify("Can't delete a linked theme folder");
@@ -1511,21 +1512,32 @@ void deleteStudioTheme(const std::string& file) {
     if (deleteTarget != file || now > deleteUntil) {
         deleteTarget = file;
         deleteUntil = now + 4.0;
-        return util::notify("Press again to delete %s", themeName().c_str());
+        return util::notify("Press again to permanently delete %s and all its files", themeName().c_str());
     }
     deleteTarget.clear();
-    if ((g_s.dirty || g_s.failed) && !save()) return;
-    CreateDirectoryW(bin.c_str(), nullptr);
-    std::wstring dest = bin + L"\\" + leaf;
-    for (int i = 2; i <= 999 && exists(dest); ++i)
-        dest = bin + L"\\" + leaf + L" (" + std::to_wstring(i) + L")";
-    if (exists(dest) || !MoveFileW(src.c_str(), dest.c_str()))
-        return util::notify("Couldn't move the theme to Deleted Themes");
+    namespace fs = std::filesystem;
+    std::error_code ec;
+#ifdef _WIN32
+    const fs::path folder(src);
+    // Reject junctions and other reparse points before removing any files.
+    for (fs::recursive_directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+        const DWORD attr = GetFileAttributesW(it->path().c_str());
+        if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_REPARSE_POINT))
+            return util::notify("Can't delete a linked theme folder");
+    }
+    if (ec) return util::notify("Couldn't read the theme folder");
+#else
+    const fs::path folder(simPath(src.c_str()));
+#endif
+    fs::remove_all(folder, ec);
+    if (ec && exists(t.path)) return util::notify("Couldn't delete all theme files");
+    g_s.dirty = false;  // Don't save pending edits back into the deleted folder.
     endSession();
     ui::settings.accent = 0;
     ui::reloadThemes();
     settingsm::save();
-    util::notify("Theme moved to Kerosene\\Deleted Themes");
+    if (ec) util::notify("Couldn't delete all theme files");
+    else util::notify("Theme permanently deleted");
 }
 
 void buildMain(ui::Menu& m) {
@@ -1588,7 +1600,7 @@ void buildMain(ui::Menu& m) {
              "(1.0.0, 1.0.1...). It also sets requires_kerosene when the theme needs this Kerosene.", exportTheme)
         .val([] { return g_lastExport; });
     m.action("Open Exports Folder", "Opens Kerosene\\exports in Windows, where Export as Workshop Theme puts its zips.", openExports);
-    m.action("Delete This Theme", "Press twice within 4 seconds to move this theme to Kerosene\\Deleted Themes and switch to Vice Violet.",
+    m.action("Delete This Theme", "Press twice within 4 seconds to permanently delete this theme folder and all its files. This cannot be undone.",
              [file = g_s.file] { deleteStudioTheme(file); });
     m.info("Saved", "Saved a second after every change, to " + util::toUtf8(g_s.path) + ". Kerosene\\themes\\README.txt has "
            "every key, to change the file by hand too.", [] {
