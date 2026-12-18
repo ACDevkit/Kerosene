@@ -68,6 +68,7 @@ void effectsOff() {
     sandbox::reset();
     visuals::reset();
     npc::reset();
+    vehicles::resetPerformance();
     vautodrive::reset();
     aimassist::off();
     addons::event(KEROSENE_EVENT_EFFECTS_OFF);
