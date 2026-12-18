@@ -155,7 +155,7 @@ int buildMenu() {
                 r.label = label;
                 teleport::go(r);
             });
-        })
+        }).withInputPreset()
         .info("Current Position", "Where you are now.", [] {
             Vector3 p = game::coords(game::mover());
             return util::fmt("%.1f  %.1f  %.1f", p.x, p.y, p.z);

@@ -269,6 +269,8 @@ struct Item {
     bool rawOpts = false;                // a List's options are shown as written, not translated (keyNames(): key names)
     const char* newIn = nullptr;         // NEW tag (markNew()): shown while Kerosene is this version, until you've seen it
     const char* rememberAs = nullptr;    // Remember Options keeps it under this page's name (rememberUnder(): a row moved off it)
+    enum class InputPreset { None, Text, WholeNumber } inputPreset = InputPreset::None;
+    const char* presetSource = nullptr;  // Optional selector consumed synchronously by this action.
     // 0.13.0: a copy of a row that lives on another page (Favorites, Search All): where the original is. Favoriting it,
     // binding it to a key or opening it (a link) goes by the original.
     std::shared_ptr<const RowRef> ref;
@@ -279,9 +281,11 @@ struct Item {
 
 struct Menu {
     std::string title;
+    bool needsLinkContext = false;  // A parent link selects the object edited by this page.
     std::string image;      // Pricedown title image name (Kerosene\titles\<image>.png), optional
     int tex = -2;
     std::vector<Item> items;
+    std::function<void()> prepareBinding;  // User opened this page on a device or used a bound action.
     std::function<void(Menu&)> rebuild;  // dynamic menus: run on enter and on ui::refresh()
     std::string filter;                  // search text for long lists
     bool remember = true;                // false: no row of this page is remembered (pages that save their own values)
@@ -310,6 +314,8 @@ struct Menu {
     Menu& na();                        // marks the last item unavailable (N/A badge, does nothing)
     Menu& val(std::function<std::string()> v);  // right-hand text for the last item
     Menu& right(std::function<void()> fn, std::string hint = "Action");  // a second action for the last item, on Right
+    Menu& withInputPreset(Item::InputPreset kind = Item::InputPreset::Text);
+    Menu& usingPreset(const char* selector);
     Menu& noWrap();                              // the last item (a list) stops at its first and last option
     Menu& onEnter(std::function<void()> fn);     // the last item (a list): run fn on select, not on each change
     Menu& noSave();                              // the last item isn't remembered between sessions (Remember Options)
@@ -522,6 +528,8 @@ bool pickingRow();
 void cancelPick();
 bool runnable(const Item& it);
 bool runRow(int menu, int index);
+std::vector<std::string> presetSpec(const Menu& page, const Item& row);
+bool runPreset(int menu, int index, const std::string& kind, const std::string& value);
 std::string pageName(int id);                 // a page's name for settings.ini: its image name, else its title
 // Pad combos (0.11.0): a hotkey on a pad is two buttons held together (one held, the other pressed), as the menu's
 // RB + d-pad left: every single button already does something in the game. Buttons are XInput's bits, from every pad
