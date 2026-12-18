@@ -69,6 +69,10 @@ static void bindPad(ui::Hotkey h, int combo) {
         util::notify("%s: change that key binding first", who.c_str());
         return ui::refresh();
     }
+    if (input::padUsed(combo, &who)) {  // an addon's hotkey (0.13.5)
+        util::notify("%s: change that one first (Addon Hotkeys)", who.c_str());
+        return ui::refresh();
+    }
     ui::settings.pads[int(h)] = combo;
     save();
     if (combo & (0x0001 | 0x0002 | 0x0004 | 0x0008 | 0x1000 | 0x2000)) {
@@ -111,6 +115,10 @@ static void rebindReload(int vk) {
         }
         if (keybinds::keyUsed(vk, -1, &who)) {
             util::notify("%s: change that key binding first", who.c_str());
+            return ui::refresh();
+        }
+        if (input::keyUsed(vk, -1, &who)) {  // an addon's hotkey (0.13.5)
+            util::notify("%s: change that one first (Addon Hotkeys)", who.c_str());
             return ui::refresh();
         }
     }
@@ -160,6 +168,10 @@ void rebindHotkey(ui::Hotkey h) {
             util::notify("%s: change that key binding first", who.c_str());
             return ui::refresh();
         }
+        if (input::keyUsed(vk, -1, &who)) {  // an addon's hotkey, with any modifiers (0.13.5)
+            util::notify("%s: change that one first (Addon Hotkeys)", who.c_str());
+            return ui::refresh();
+        }
         // A key you picked for another hotkey: change that one first. One an automatic hotkey has: that one moves to a
         // spare key.
         int moved = -1;
@@ -204,7 +216,7 @@ void clearHotkey(ui::Hotkey h) {
     if (h == ui::Hotkey::ReloadPlugins && ui::vhKeysChangeable() && ui::vhKey(1) != VK_INSERT) {
         // ViceHook's key back to Insert, unless a hotkey or a key binding has Insert now.
         std::string who;
-        bool taken = keybinds::keyUsed(VK_INSERT, -1, &who);
+        bool taken = keybinds::keyUsed(VK_INSERT, -1, &who) || input::keyUsed(VK_INSERT, -1, &who);
         for (int j = 0; j < int(ui::Hotkey::Count) && !taken; ++j)
             if (j != int(h) && ui::hotkey(ui::Hotkey(j)) == VK_INSERT)
                 taken = true, who = util::fmt("Insert is the %s hotkey", i18n::tr(ui::hotkeyLabel(ui::Hotkey(j))).c_str());
@@ -274,7 +286,11 @@ void load() {
     // Kept as snow2, so a settings.ini that saved snow=1 under the old default doesn't turn it back on; switching it on
     // in Settings > Appearance keeps it on.
     s.snow = ini.geti("snow2", s.snow) != 0;
+    s.themeAnimations = ini.geti("theme_animations", s.themeAnimations ? 1 : 0) != 0;  // 0.13.5
     s.showHints = ini.geti("show_hints", s.showHints) != 0;
+    s.menuSounds = ini.geti("menu_sounds", s.menuSounds) != 0;
+    s.menuSoundVolume = std::max(0, std::min(100, ini.geti("menu_sound_volume", s.menuSoundVolume)));
+    s.warnings = ini.geti("warning_notifications", s.warnings) != 0;  // 0.13.1
     s.pictures = ini.geti("picture_previews", s.pictures) != 0;
     s.padWindow = std::clamp(ini.geti("pad_combo_window", s.padWindow), 0, 400);
     s.pricedown = ini.geti("pricedown_headings", s.pricedown) != 0;
@@ -324,6 +340,9 @@ void load() {
         util::toast("%s: %s is %s, so it's %s now", i18n::tr(ui::hotkeyLabel(h)).c_str(), was.c_str(), i18n::tr(who).c_str(), ui::keyName(ui::hotkey(h)).c_str());
     }
     addons::readSettings(ini);
+    workshop::readSettings(ini);  // 0.13.5
+    hud::readSettings(ini);       // 0.13.5: HUD widgets
+    input::readSettings(ini);     // 0.13.5: addons' hotkeys
     // Clean recording mode always starts off, so a fresh game never hides the menu's notifications.
 }
 
@@ -339,7 +358,11 @@ void save() {
     ini.seti("holiday_2026", 1);
     ini.seti("show_logo", s.showLogo);
     ini.seti("snow2", s.snow);
+    ini.seti("theme_animations", s.themeAnimations);
     ini.seti("show_hints", s.showHints);
+    ini.seti("menu_sounds", s.menuSounds);
+    ini.seti("menu_sound_volume", s.menuSoundVolume);
+    ini.seti("warning_notifications", s.warnings);
     ini.seti("picture_previews", s.pictures);
     ini.seti("pad_combo_window", s.padWindow);
     ini.seti("pricedown_headings", s.pricedown);
@@ -355,6 +378,9 @@ void save() {
         ini.set(padIniKey(ui::Hotkey(i)).c_str(), s.pads[i] ? ui::padComboName(s.pads[i], true) : std::string(i ? "none" : "auto"));
     }
     addons::writeSettings(ini);
+    workshop::writeSettings(ini);  // 0.13.5
+    hud::writeSettings(ini);       // 0.13.5
+    input::writeSettings(ini);     // 0.13.5: addons' hotkeys
     ini.saveSoon(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
                          "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key, waypoint_key, undo_teleport_key,\n"
                          "# auto_drive_key, vehicle_jump_key, restore_character_key, spooner_key, search_key, favorites_key,\n"
@@ -363,9 +389,11 @@ void save() {
                          "# Page Up, Page Down, Delete, Insert (once ViceHook's plugin reload has another key), Num 9, Num *, Num /,\n"
                          "# Num -, Num +, Num ., Scroll Lock, Pause, ; ' , . / [ ] =, none (no key; not for menu_key),\n"
                          "# or auto (F7/F8/F9/F11/F5; F6/F10/F9/F11/F5 under darner;\n"
-                         "# F4/F3/F1/F11/F12 under larp; F5/F8/Home/F11/F12 under Nerr; F4/F2/Home/F11/End under MiniXS;\n"
-                         "# F4/F3/F2/F11/F12 under Vodka). Not the emulator's own keys: darner F1-F3/F7/F8, larp F2/F5-F10,\n"
-                         "# Nerr F1-F4/F6/F7/F9/F10, MiniXS F1/F3/F5-F8/F10/F12, Vodka F5-F10.\n"
+                         "# F4/F3/F1/F11/F12 under larp (End for First Person under larp-more-better); F5/F8/Home/F11/F12 under\n"
+                         "# Nerr; F4/F2/Home/F11/End under MiniXS;\n"
+                         "# F4/F3/F2/F11/F12 under Vodka; F4/F3/F2/Home/F12 under SHADDER). Not the emulator's own keys: darner\n"
+                         "# F1-F3/F7/F8, larp F2/F5-F10, Nerr F1-F4/F6/F7/F9/F10, MiniXS F1/F3/F5-F8/F10/F12, Vodka F5-F10,\n"
+                         "# SHADDER F5-F11.\n"
                          "# Pad combos (menu_pad, clean_pad, ...: two buttons held together): two of A B X Y LB RB LT RT LS RS\n"
                          "# View Menu Up Down Left Right, as RB+Left; none (menu_pad: auto, RB+Left). Not RB+Right (ViceMenu's).\n"
                          "# Reload Plugins: its key is ViceHook's own (ViceHook.ini beside ViceHook.dll: [keys] reload_key=Insert, or\n"
@@ -386,6 +414,7 @@ int buildMenu() {
     ui::get(advancedM).remember = false;
     int diag = ui::create("Diagnostics", "diagnostics");
     int about = ui::create("About", "about");
+    ui::get(about).noSearch = true;  // 0.13.1: Search All's results were landing people on About's rows
     int keysM = ui::create("Hotkeys", "hotkeys");
     const int bindM = keybinds::buildMenu();  // Key Bindings (0.11.0, Gamen0ut's #109)
     std::vector<std::string> accents = ui::themeNames();
@@ -396,8 +425,13 @@ int buildMenu() {
     // 0.13.0: in the order people reach for them: the theme, where the menu sits and how big, what it shows, then the
     // fine adjustment and the reset.
     ui::get(appearanceM)
-        .list("Accent Color", &s.accent, accents, "The accent color for the selection bar and sliders. Christmas "
-              "adds a holiday banner. Custom themes: put a .ini file in Kerosene\\themes (see its README).", persist)
+        .list("Theme", &s.accent, accents, "How the menu looks: Kerosene's own themes (Christmas adds a holiday banner), "
+              "then yours, the Workshop's and your addons'. Your own: Theme Studio, just below, or a .ini file in "
+              "Kerosene\\themes (see its README).", persist)
+        .saveAs("Accent Color")  // 0.13.5: renamed; Key Bindings and Favorites made before still find it
+        .link("Theme Studio", studio::buildMenu(), "Make your own theme, right here: copy the one you're wearing, then "
+              "change any color, font, picture, sound, corner or size, and see it at once. Saved as you go, with Undo.")
+        .markNew("0.13.5")
         .action("Reload Themes", "Re-scan Kerosene\\themes for theme files (also done every time the menu opens).", [] {
             int n = ui::reloadThemes();
             util::notify("%d custom theme%s found", n, i18n::plural(n));
@@ -412,7 +446,13 @@ int buildMenu() {
         .toggle("Pricedown Headings", &s.pricedown, "Page titles in the GTA Pricedown font. Off: the overlay's Segoe UI.", persist)
         .toggle("Snow", &s.snow, "The Christmas banner's snow, twinkling lights and stars. Off: nothing moves, so "
                                  "the menu stays completely still.", persist)
+        .toggle("Theme Animations", &s.themeAnimations, "A theme's particles (snow, rain, sparks, bubbles, stars, confetti) "
+                "and its animated pictures (GIFs). Off: none of them move, so the menu stays still.", persist)
+        .markNew("0.13.5")
         .toggle("Footer Key Hints", &s.showHints, "Show the controls under the menu.", persist)
+        .toggle("Warning & Error Notifications", &s.warnings, "Notifications that say why something didn't work or what to "
+                "watch out for. Off: only confirmations show, and ViceHook.log keeps every message.", persist)
+        .markNew("0.13.1")
         .toggle("NEW Tags", &s.newTags, "A small NEW tag on what's new in this version until you've seen it, and a "
                 "dot on pages that lead to something new.", persist)
         .action("Mark All as Seen", "Takes every NEW tag of this version away at once.", [] {
@@ -422,6 +462,11 @@ int buildMenu() {
         })
         .val([] { const int n = ui::unseenNewCount(); return n ? util::fmt("%d", n) : std::string(); })
         .real("Text Vertical Nudge", &s.textNudge, -0.30f, 0.30f, 0.02f, "%+.2f", "Raise or lower text inside its rows if it sits off-centre on your setup.", persist)
+        .toggle("Menu Sounds", &s.menuSounds, "The sounds of a theme that has them, as you move, select, go back, switch "
+                "and open or close the menu. Kerosene's own themes have none.", persist)
+        .markNew("0.13.5")
+        .integer("Menu Sounds Volume", &s.menuSoundVolume, 0, 100, 5, "%d%%", "How loud a theme's sounds play.", persist)
+        .markNew("0.13.5")
         .action("Reset UI", "Default position, size and colours.", [] {
             ui::Settings keep = ui::settings;
             ui::settings = ui::Settings{};
@@ -449,6 +494,9 @@ int buildMenu() {
         })
         .val([] { return updates::status(); })
         .link("Addon Settings", addons::settingsMenu(), "Switch addons on and off, rescan for new ones, their limits.")
+        .link("Workshop", workshop::settingsMenu(), "Themes and addons from kerosene.gg: on or off, automatic updates, "
+              "the picture cache.")
+        .markNew("0.13.5")
         .link("Diagnostics", diag, "What this game build supports, checked live.")
         .action("Reload Data Files", "Re-read vehicles.txt, peds.txt, bookmarks.txt and locations.txt from the Kerosene folder.", [] {
             models::load();
@@ -472,6 +520,7 @@ int buildMenu() {
             aimassist::off();
             bodyshape::off();
             addons::shutdown();
+            studio::flush();
             ui::close();
             g_unloaded = true;
             util::notify("Kerosene unloaded");
@@ -480,8 +529,11 @@ int buildMenu() {
     // sessions and Experimental Options, then the ways out (Turn Everything Off, Reset Kerosene), and what's rarely
     // needed (Advanced, About). NEW Tags moved to Appearance, with the rest of what the menu shows.
     ui::get(id)
-        .link("Appearance", appearanceM, "Theme, menu position and width, picture previews, banner, heading font, "
-              "snow, key hints and NEW tags.")
+        .link("Appearance", appearanceM, "Theme and Theme Studio, menu position and width, picture previews, banner, "
+              "heading font, snow, key hints, NEW tags and menu sounds.")
+        .link("HUD Widgets", hud::menu(), "What addons draw on the screen (speedometers, minimaps, custom HUDs): show or "
+              "hide each one, move it, resize it, fade it, or hide them all.")
+        .markNew("0.13.5")
         .link("Hotkeys", keysM, "Keys and pad combos for the menu, clean recording, Ghost Observer, Noclip, First "
               "Person, teleports, Auto Drive and more. Press one, then the new key or buttons.")
         .link("Key Bindings", bindM, "Run any menu row with the menu closed, from a key, a combo like Alt+E, or two "
@@ -583,6 +635,12 @@ int buildMenu() {
             if (h == ui::Hotkey::Spooner) m.markNew("0.12.0");  // Kyuhl's #106
             if (h == ui::Hotkey::Search || h == ui::Hotkey::Favorites || h == ui::Hotkey::FavoriteRow) m.markNew("0.13.0");
         }
+        // 0.13.5: addons' own hotkeys (addon API 1.3, register_hotkey), on a page of their own: they come and go with
+        // their addons
+        m.link("Addon Hotkeys", input::menu(), "Hotkeys your addons add: change, clear or reset each one here (or on "
+               "the addon's own page, if it shows one). Two can't share a key or a pad combo, nor one with Kerosene's "
+               "hotkeys or Key Bindings.")
+            .markNew("0.13.5");
         m.integer("Pad Combo Window", &ui::settings.padWindow, 0, 400, 10, "%d ms",
                   "How close together a pad combo's two buttons must be pressed. Until then neither reaches the "
                   "game, so RB + Left won't take cover. 0: the game gets every button at once.", [] { save(); })
@@ -621,10 +679,19 @@ int buildMenu() {
             })
             .info("One Copy Check", "Only one copy of Kerosene runs: any other copy in the mods folder waits, so "
                   "nothing happens twice.", [] { return instance::status(); })
-            .info("Vehicle Models", "Accepted by the game / checked / listed.", [] {
+            .info("Spawning", "Whether the game script Kerosene runs in can create vehicles, peds and objects: yes, lent (a "
+                  "script program it imports lends its own for each create, 0.13.1) or NO (spawning and model changes fail here).", [] {
+                static double at = -10;
+                static std::string text;
+                if (util::now() - at > 5) { at = util::now(); text = vspawn::status(); }
+                return text;
+            })
+            .info("Vehicle Models", "Accepted by the game / checked / listed. A model the game doesn't accept isn't in this "
+                  "game build: it can't be spawned or become (the same for everyone).", [] {
                 return util::fmt("%d / %d / %zu", models::accepted(models::VEHICLES), models::checked(models::VEHICLES), models::list(models::VEHICLES).size());
             })
-            .info("Ped Models", "Accepted by the game / checked / listed.", [] {
+            .info("Ped Models", "Accepted by the game / checked / listed. A model the game doesn't accept isn't in this game "
+                  "build: it can't be spawned or become (the same for everyone).", [] {
                 return util::fmt("%d / %d / %zu", models::accepted(models::PEDS), models::checked(models::PEDS), models::list(models::PEDS).size());
             })
             .info("Camera Rotation Units", "Learned in game from the gameplay camera.", [] { return i18n::tr(game::rotIsDegrees() ? "degrees" : "radians"); })
@@ -642,126 +709,19 @@ int buildMenu() {
         }
     };
 
+    // 0.13.1: what powers Kerosene (libraries, data, research), not who helped: contributors and issue reporters are in
+    // docs/CREDITS.md and the changelog.
     ui::get(about)
         .info("Kerosene", "A story-mode menu for GTA VI, built on the ViceHook SDK.", [] { return std::string("v" KEROSENE_VERSION_STRING); })
         .info("Target", "", [] { return std::string(KEROSENE_GAME_BUILD_STR); })
         .info("ViceHook", "Script hook, overlay and spawn calls: github.com/0x000NULL/vicehook (MIT).")
         .info("GTA VI NativeDB", "Native names and signatures: ScriptHook VI's NativeDB (CC BY 4.0), github.com/modpapi/scripthook-vi.")
         .info("Model Names", "Public GTA VI name list (ViceViewerVI, MIT; OpenVI-CE file list). Keys are MurmurHash3 of the names.")
-        .info("Translation", "Simplified Chinese and the translation system: xuanwoa (github.com/xuanwoa), pull request #15. Simplified Chinese for "
-              "everything 0.12.0 added: ReSerendipity (github.com/ReSerendipity), pull request #189. French: urattems, "
-              "pull request #80. Brazilian Portuguese: Guilherme, pull request #73. Turkish: akarakalp, pull request #51. Polish: "
-              "An0th3r (github.com/An0th3r), pull request #141. Clothing, vehicle and weapon names in each language: the game's "
-              "own text.")
-        .info("Wardrobe for Any Ped", "The CMetaPed load-and-equip path behind it: nvianin (github.com/nvianin), issue #1.")
-        .info("Character Looks", "A ped in one of its model's own looks: dschmidt10 (github.com/dschmidt10), pull request #26, after the Protagonist Swap Mod (github.com/Sweet-Victory).")
-        .info("No Ragdoll", "Holding against explosions, and the high-fall recovery: lemonteaau (github.com/lemonteaau), pull request #16.")
-        .info("Take Off Everything", "The game's MetaPed removal routine behind it: arcalone (github.com/arcalone), issue #13.")
-        .info("Addons", "The addon API, other plugins' pages under Addons: NaVAWU (github.com/NaVAWU), pull request #30.")
-        .info("Addon Spawning", "Vehicles, peds and props made through Kerosene for addons (addon API 1.2): Kyuhl (github.com/Kyuhl), "
-              "pull request #102.")
-        .info("Vodka and NPCs", "The Vodka port, Play as Nearest NPC, Saved Character Looks, Select Nearest Ped, Unlimited Focus and the "
-              "idea of Saved NPCs: woxa99 (github.com/woxa99), pull request #20.")
-        .info("Focus", "Refill Focus and the special-ability natives behind Unlimited Focus, checked in game: Gamen0ut (github.com/Gamen0ut), "
-              "pull request #56.")
-        .info("Fuel and No Key", "No Key Needed, Unlock (No Key), Refuel and Infinite Fuel: Gamen0ut, pull request #54, after "
-              "oakboat/gta6master and VISE (both MIT).")
-        .info("Criminal Profile", "The temperament score and its setter: lixiangwuxian (github.com/lixiangwuxian), pull request #35. "
-              "Irredeemable and the lock: Gamen0ut, pull request #55.")
-        .info("Relationship", "Set past the story's range, with a lock: Gamen0ut, pull request #57, after oakboat/gta6master (MIT).")
-        .info("Training Levels", "Strength, cardio and focus levels, workouts, points and locks: Daniel210191 (github.com/Daniel210191), "
-              "pull request #134. Max health and stamina and the reward per level: codeApe-7, pull request #160. Muscle, weight "
-              "and their setter: Syarx, pull request #100, after worldsmith by worldsmithh. Asked for by EgoHeroic, issue #168.")
-        .info("Spooner", "Placing objects, vehicles and peds from a free camera, and the object create behind it and Spawn by "
-              "Hash: Kyuhl (github.com/Kyuhl), pull request #106, first released as his Spooner addon "
-              "(github.com/Kyuhl/spooner-kerosene), after ViceHook's spawning notes.")
-        .info("Sandbox", "Tornado, Black Hole, Vehicle Gun, Super Punch, Ground Slam and the other toys: Gamen0ut, pull request "
-              "#174; asked for by Randomx6hype (github.com/Randomx6hype), issue #126.")
-        .info("Wardrobe Gear and Masks", "The NPC gear, novelty masks and costumes in Extra Pieces, and keeping the game's own masks in saved outfits: asked for and reported by TheAngryPenguin.")
-        .info("Restore Failsafe", "Restore Character (Failsafe), and never keeping a look without a head or body: from the reports of drako3333 (issue #149) and j4n3dyn4m1t3 (discussion #140); resetting the characters asked for by tomycrosound (issue #101).")
-        .info("Reset Kerosene", "Every setting back to its default and both characters back as they were: asked for by tomycrosound (github.com/tomycrosound), issue #101.")
-        .info("BuckMe You Can Spend", "Add, Set and Lock BuckMe paid in through the game's own transaction: realKarasu (github.com/realKarasu), "
-              "pull request #98, with the call details of Storm (github.com/AC-Storm-YT), pull request #125. Reported by fulltunn101 "
-              "(issue #53) and Dantasstic; Nihtmaere's Kerosene-VN notes on hand-written balances.")
-        .info("Swap Character", "Swap Character, and swapping back after Match Body: from the reports of players stuck as Lucia on the "
-              "Kerosene Discord.")
         .info("Ped Categories", "Peds sorted by DurtyFree's GTA VI data dumps (github.com/DurtyFree/gta-vi-data-dumps, the game's ped data) and the public name list.")
-        .info("Paste", "Ctrl+V pastes into every text box (Spawn by Hash, the searches, names): Gamen0ut, pull request #121.")
-        .info("Aim Assist", "Silent aim inside a circle round the crosshair, its target filters and line-of-sight check: selebate "
-              "(github.com/selebate), pull request #29.")
-        .info("Linux", "The Linux installer and updater and their search of Wine prefixes: herabel (github.com/herabel), pull "
-              "request #42. Building Kerosene on Linux: saucecode (github.com/saucecode), pull request #118. The keys and the "
-              "leftover menu under Gamescope: To0wnn (github.com/To0wnn), issue #38. The menu on Wayland: CashKhonshu and "
-              "ai-joe-git (issue #22), progsunc (issue #87).")
-        .info("Wanted and Money Locks", "The Wanted Level page, 6 stars, Lock Wanted Level, Lock Cash and Lock BuckMe: Gamen0ut, "
-              "pull request #58.")
-        .info("Reveal Map", "The game's one fog map, found in the running game: Kyuhl (github.com/Kyuhl), pull request #48.")
-        .info("Add Cash from $0", "Paying the character you control through the game's own transaction: the method from worldsmith by "
-              "worldsmithh and the worldsmith contributors (GPL-3.0-or-later), the 1.0.2.1 addresses found by woxa99. Kerosene's code is its own.")
-        .info("Body Shape", "Body sliders, size, face, fit and bounce: the Modmee Character Editor by Modmee (github.com/Modmee), built on the research of KLVS and Z-ROX; body control names from SixNG by holdmysocks.")
-        .info("Hotkeys under larp", "The menu off larp's F5 and F8, and keys of their own for Nerr and MiniXS: Marek-Codex (github.com/Marek-Codex), pull request #49.")
-        .info("Vehicle Mods", "Live custom paint from the game's own paint catalog, and nitrous: Marek-Codex, pull request #23, after VISE by letilav0 (MIT).")
-        .info("Remember Options", "Your menu options kept between sessions: Gamen0ut, pull request #59; asked for by gtxyy "
-              "(github.com/gtxyy), issue #77.")
-        .info("Heat", "Clear Heat and the profiling icons, from the police records in memory: Gamen0ut, pull request #62, with the "
-              "heat tiers worldsmith by worldsmithh lists.")
-        .info("Clear Wanted Level", "Clear Wanted Level ending the chase and the heat in one press: Syarx (github.com/Syarx), "
-              "pull request #85.")
-        .info("Body Layers", "Wardrobe > Body Layers, any layer of the body off and kept off: Syarx, pull request #66, after the "
-              "Skin pieces of worldsmith by worldsmithh (the idea and the pubic hair list; no code taken).")
-        .info("Auto Drive and Hotkeys", "Auto Drive, the Teleport to Waypoint and Undo Last Teleport hotkeys, and letters and digits as "
-              "hotkeys: akarakalp (github.com/akarakalp), pull requests #94 and #92; the waypoint key asked for by gtxyy, issue #78.")
-        .info("Super Jump", "Up to 50 m, keeping your run, landing on your feet: Gamen0ut, pull request #67, tuned from the game's "
-              "own per-frame readings.")
-        .info("0.12.1 Fixes", "The Hotkeys NEW dot that came back after a restart: Maksim1235678901 (github.com/Maksim1235678901), "
-              "pull request #172.")
-        .info("No Vehicle Ejection", "Never knocked off a motorcycle or bicycle in a crash: TRYINGTHINGSYO (github.com/TRYINGTHINGSYO), "
-              "pull request #161, first proposed by menger288 (github.com/menger288), pull request #107.")
-        .info("Remove All Ammo", "Remove All Ammo through the game's ammo records, and filling an emptied gun again: Gamen0ut, "
-              "pull request #120 (issue #115).")
-        .info("Explosive Landing", "A super jump landing with a blast, bigger with the Jump Height: Gamen0ut, pull request #138, "
-              "asked for by Randomx6hype (github.com/Randomx6hype), issue #126.")
-        .info("Regeneration and Armour", "Fast Health Regeneration and Armour Vest: SixEyedVixen (github.com/SixEyedVixen), pull "
-              "request #68; the armour profile as worldsmith by worldsmithh sets it.")
-        .info("Grip", "A downforce for the vehicle you drive, 1x to 5x: Gamen0ut, pull request #71, tuned in game.")
-        .info("Vehicle Jump", "The vehicle you drive hops on a key, the same height on a bike or a truck: Gamen0ut, pull request #72.")
-        .info("Police Siren", "A police siren on any car or motorbike, run with the horn, and the research behind it: Gamen0ut, "
-              "pull request #70, found in game.")
-        .info("Wardrobe Reports", "The 0.11.0 wardrobe and Model Changer fixes: BrianFinch-1 (#75, with the cause), Shametal (#25), "
-              "IAmZT90 (#76), xiaomingwa (#89), kleokaye-del (#40), 0x4D6174 and joe85 (#41), on github.com/ACDevkit/Kerosene.")
-        .info("Fighting and Looks", "Research behind Fight Like Your Character, Wear Their Look and Match Body: VISE by letilav0 (MIT), "
-              "the Protagonist Swap Mod by Sweet-Victory, VIper's Ped Shared Assets and DurtyFree's GTA VI data dumps. No code taken.")
-        .info("LarpCity Controller", "The report behind the controller fix, with the setting that showed it: TreehunterAPP "
-              "(Discord).")
-        .info("Performance Reports", "The 0.11.1 stutter and FPS fix: nathanielpj90-ctrl (#116, with the cause, and pull "
-              "request #117), GoodSmarts (pull request #124), Syarx (#66), Eisbrecher17, olegend965 and BryanHf2 (#119), "
-              "Gage97022751 (#123), PizzaTimeLOL (#135), on github.com/ACDevkit/Kerosene.")
-        .info("0.11.1 Fixes", "Heat during a chase: Gamen0ut, pull request #114 (issue #113). Density None that empties the "
-              "streets: akarakalp, pull request #111, reported by ryleymcc (issue #52). Deleting a vehicle you sit in: "
-              "akarakalp, pull request #112. The menu over a black screen: DeVerino-DVR, the cause and fix (issue #47, "
-              "reported by lol9h). The menu twice with Lossless Scaling: SgtBlade and BlueRigby (issue #61). DualSense "
-              "adaptive triggers under LarpCity: fentmonster (issue #108).")
-        .info("Vehicles Overhaul", "The 0.11.1 Mod Shop, Wheels & Tires and Saved Vehicles: Gamen0ut (pull request #133, the game's own part "
-              "lists, found in game), fraustiz (#128, the method), kellne (#86), Maksim1235678901 (#130). The "
-              "check that every vehicle is listed: DurtyFree's GTA VI data dumps.")
-        .info("Key Bindings", "Any key or combination such as Alt+E running a menu row with the menu closed: Gamen0ut, pull request "
-              "#109.")
-        .info("Reload Plugins Key", "ViceHook's plugin reload on a key of your choice, or none (OptiScaler's overlay is on Insert "
-              "too): asked for by a user in the Fluxer community.")
-        .info("Item Spawner", "Items given through the game's own purchase transaction: ReSerendipity (github.com/ReSerendipity), "
-              "pull request #223, as Gamen0ut's #236 fills the pockets; the transaction work of badswine (#131) and "
-              "Storm (#125). Asked for in issue #17.")
-        .info("Customize Weapons", "Parts and finishes fitted the game's way: the add request of Maxello1 (github.com/Maxello1), pull "
-              "request #122, and #223's purchase transaction. Asked for by wy2503240700-source (issue #195) and "
-              "HassanHitman88 (Discord).")
-        .info("No Spread and No Recoil", "Gamen0ut, pull request #242, with the spread and recoil research behind the gunplay sliders.")
-        .info("Search All, Favorites and Text Boxes", "A search of the whole menu and keys that repeat in text boxes: Gamen0ut, pull requests #200 and "
-              "#202. Favorites' All Switches On / Off: lemonteaau (github.com/lemonteaau), pull request #103.")
-        .info("Vehicle Pictures", "The picture card beside the menu: kipavy (github.com/kipavy), pull request #221. A picture for every "
-              "vehicle: afkarxyz (github.com/afkarxyz), pull request #151. The picture reader: a port of bcpack-rs "
-              "by Ahmet Dedeler (MIT), with Microsoft's silicon-rans tables (MIT).")
-        .info("Fix Game Weather", "Research only, no code taken: lowbit's ps5-gta6-weather, VI-Patch by ZiZc3, TaPiOn- and idarius, "
-              "larp-weather-fix by sov87 and maxdoorman, and larp's weather fix.")
+        .info("Research", "Methods and natives studied, no code taken: VISE by letilav0 (MIT), the Protagonist Swap Mod by Sweet-Victory, "
+              "VIper's Ped Shared Assets, worldsmith by worldsmithh, the Modmee Character Editor by Modmee, SixNG by holdmysocks, "
+              "oakboat/gta6master (MIT), and the weather fixes of lowbit, ZiZc3, sov87 and larp.")
+        .info("Vehicle Pictures", "The picture reader is a port of bcpack-rs by Ahmet Dedeler (MIT), with Microsoft's silicon-rans tables (MIT).")
         .info("SDL 3", "In the larp zip, for larp builds without one: the official SDL3.dll (zlib licence), libsdl.org.")
         .info("Offline Only", "Story mode only. Kerosene never touches online play.");
     return id;

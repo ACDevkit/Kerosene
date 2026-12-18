@@ -86,7 +86,8 @@ const wchar_t kProp[] = L"Kerosene.Spooner.WndProcForwarder.1";
 // too: its F6 cursor lock is larp's) are known to work that way: anywhere else an unclipped cursor proves nothing, and letting clicks through would let the game have them.
 bool larpHasMouse() {
     // Vodka (Layer::Vodka since 0.10.1) is a fork of larp and holds the mouse the same way
-    if (ui::layer() != ui::Layer::Larp && ui::layer() != ui::Layer::Vodka) return true;
+    // SHADDER (0.13.1) too: its engine is larp's, cursor lock (F6) included
+    if (ui::layer() != ui::Layer::Larp && ui::layer() != ui::Layer::Vodka && ui::layer() != ui::Layer::Shadder) return true;
     RECT r;
     if (!GetClipCursor(&r)) return true;
     return r.right - r.left <= 4 && r.bottom - r.top <= 4;
@@ -1745,8 +1746,8 @@ void drawBrowser() {
     const ui::PanelLook& L = ui::panelLook();
     const uint32_t acc = ui::accent(), acc2 = ui::accent2();
     auto withA = [](uint32_t c, uint32_t a) { return (c & 0xFFFFFF00u) | (a & 0xFF); };
-    const float x = ui::settings.x, w = std::max(ui::settings.width, 0.235f);
-    float y = ui::settings.y;
+    const float x = ui::menuX(), w = std::max(ui::menuWidth(), 0.235f);
+    float y = ui::menuY();
     const int n = int(b.rows.size());
 
     // Where the next one goes: a marker at the crosshair's spot.

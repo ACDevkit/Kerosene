@@ -1,4 +1,4 @@
-# Kerosene v0.13.0-alpha
+# Kerosene v0.13.5-alpha
 
 <p align="center">
   <img src="https://github.com/user-attachments/assets/eb4a60bf-39e7-4843-a749-6da4acd803c0" alt="Kerosene.gg" width="55%">
@@ -12,48 +12,45 @@
   <a href="https://www.youtube.com/watch?v=_8GTZNQ_laI"><b>▶ Watch the Kerosene 0.9.0 showcase</b></a>
 </p>
 
-A story-mode menu for **GTA VI** (Xbox Series build **1.0.2.1**) running under **VIctory**, **foxhound**, **darner**,
-**larp** (CNF, and its forks: GIMZZY's build, larp-amd, Nerr, MiniXS, LarpCity, bandaid), **Ocean Drive** or **Vodka**,
-built on the **ViceHook** SDK. Offline only.
+<p align="center">A free, open-source story-mode menu for <b>GTA VI</b>, built on the <b>ViceHook</b> SDK.</p>
 
-**[Download the latest release](https://kerosene.gg/download/)** · [kerosene.gg](https://kerosene.gg) · **Source:** [GitHub](https://github.com/ACDevkit/Kerosene) (mirror: [git.kerosene.gg/ACDevKit/Kerosene](https://git.kerosene.gg/ACDevKit/Kerosene))
+<p align="center">
+  <b><a href="https://kerosene.gg/download/">Download the latest release</a></b> · <a href="https://kerosene.gg">kerosene.gg</a> · <b>Source:</b> <a href="https://github.com/ACDevkit/Kerosene">GitHub</a> (mirror: <a href="https://git.kerosene.gg/ACDevKit/Kerosene">git.kerosene.gg/ACDevKit/Kerosene</a>)
+</p>
 
-**Community:** [Discord](https://discord.gg/sDN7XhsYy7) · [Fluxer](https://fluxer.gg/FzUNNmdM) · [YouTube](https://www.youtube.com/@GetKerosene) · [X](https://x.com/KEROSENEGG)
+<p align="center">
+  <b>Community:</b> <a href="https://discord.gg/sDN7XhsYy7">Discord</a> · <a href="https://fluxer.gg/FzUNNmdM">Fluxer</a> · <a href="https://www.youtube.com/@GetKerosene">YouTube</a> · <a href="https://x.com/KEROSENEGG">X</a>
+</p>
+
+Which download: Kerosene runs on GTA VI 1.0.2.1, the Xbox Series build. Find your emulator below.
 
 | Your build | You download |
 |---|---|
 | **VIctory**, **foxhound**, **Ocean Drive**, **darner** | [`Kerosene-<version>-victory-darner.zip`](https://kerosene.gg/download/victory-darner) |
-| **larp** (CNF) and its forks: GIMZZY's build, **larp-amd**, **Nerr**, **MiniXS**, LarpCity, **bandaid**; also **Vodka** | `Kerosene-<version>-larp.zip` from [kerosene.gg/download](https://kerosene.gg/download/) |
+| **larp** (CNF) and its forks: GIMZZY's build, **larp-amd**, **larp-more-better**, **Nerr**, **MiniXS**, LarpCity, **bandaid**; also **Vodka**, **vodka-rdna** and **SHADDER** | `Kerosene-<version>-larp.zip` from [kerosene.gg/download](https://kerosene.gg/download/) |
 
 Not sure? Download either one and run `install.bat`: it finds your game and tells you if it's the wrong zip.
 
-## New in 0.13.0
+## New in 0.13.5
 
-<p align="center">
-  <img src="https://github.com/user-attachments/assets/f4b73b41-b11e-4e50-8d3f-709381cae1ff" alt="Kerosene 0.13.0: Vehicle Pictures and Customize Weapons" width="100%">
-</p>
+- **The Workshop (Main Menu > Workshop):** [kerosene.gg/workshop](https://kerosene.gg/workshop/) in the game. Try a
+  theme on, then install, update or remove any theme or addon with one press. Only checked releases are listed, and
+  nothing goes online until you turn it on.
+- **Theme Studio (Settings > Appearance > Theme Studio):** make your own theme in the menu, see every change at once,
+  and export it to share.
+- **Themes style every part of the menu:** corners, gradients, glows, pictures and GIFs, fonts, sounds and particles.
+  Every key, and a playground to try them: the [themes guide](https://kerosene.gg/docs/themes/).
+- **Addons draw on the screen** (speedometers, minimaps, HUDs) in widgets you move or hide in Settings > HUD Widgets,
+  with hotkeys you change in Settings > Hotkeys > Addon Hotkeys. Making one: the
+  [addons guide](https://kerosene.gg/docs/addons/).
 
-- **Customize Weapons:** every part, finish, color and camo the game has, on 85 guns, with what each does to Handling,
-  Accuracy and Range, and the 639 Game Builds the game gives its own guns. **Saved Weapons** and **Saved Loadouts**,
-  200 each, 1:1. **No Spread** and **No Recoil** with spread and bloom sliders (Gamen0ut, #242).
-- **Every weapon in the game:** 130 from its own item catalog, by category or maker, and all 130 **Unique Variants**
-  (The Silver 1922, Raul's 1922, FIB SM-69...).
-- **Item Spawner:** any of 1,627 items (every STAKS card, treasure, magazine and story item), with **Missing Only** for
-  what you missed (king-linxi, #17).
-- **Search All** (**/** on any page) and **Favorites** (**=** on any row): the whole menu by name as you type, and your
-  own shortlist of options, pages and things.
-- **Vehicle Pictures:** each vehicle's own picture from the game beside the menu, read from your game's files.
-- **Fix Game Weather** (EXP): the season follows your story out of winter on 1.0.2.1, and weather a mission left behind
-  lets go.
-- RB + Left no longer puts you in cover, text boxes type like text boxes, and ViceHook 0.10.1 is in both zips.
-
-Every change, with credits, is in the [changelog](CHANGELOG.md).
+Older releases, and every change with credits: the [changelog](CHANGELOG.md).
 
 ## Install
 
 1. Download the zip for your build (the table at the top) from [kerosene.gg/download](https://kerosene.gg/download/).
 2. Extract it and double-click **`install.bat`**: **[1]** finds your game, or **[2]** drag in your emulator's .exe
-   (`victory.exe`, `darner.exe`, `larp.exe`, `vodka.exe`... not a launcher). It backs up what it replaces and needs no
+   (`victory.exe`, `darner.exe`, `larp.exe`, `vodka.exe`, `Shadder.exe`...). It backs up what it replaces and needs no
    admin rights.
 3. Start the game and press the menu key:
 
@@ -61,7 +58,7 @@ Every change, with credits, is in the [changelog](CHANGELOG.md).
 |---|---|
 | VIctory, foxhound, Ocean Drive | **F7** |
 | darner | **F6** |
-| larp, GIMZZY's build, larp-amd, LarpCity, MiniXS, bandaid, Vodka | **F4** |
+| larp, GIMZZY's build, larp-amd, larp-more-better, LarpCity, MiniXS, bandaid, Vodka, vodka-rdna, SHADDER | **F4** |
 | Nerr | **F5** |
 | Any, on a pad | **RB + d-pad left** (R1 + left) |
 
@@ -82,7 +79,7 @@ folder.
   Look, Play as / Copy Nearest NPC, Saved NPCs, Saved Character Looks, Restore Character (Failsafe)
 - **Wardrobe:** the game's whole 6,311-piece catalog for Jason, Lucia and any ped, plus 10,001 NPC pieces (police,
   SWAT and military gear, novelty masks, animal costumes), outfits 1:1 that keep everything worn, Character Looks, Take
-  Off Everything, Body Layers (EXP), Body Shape (EXP)
+  Off Everything, Body Layers, Body Shape (EXP)
 - **Weapons:** every weapon in the game (130, from its own item catalog, by category or maker, with the 130 unique variants), Customize Weapons (every part, finish, color and camo, with stats, setups and the game's own builds), Saved Weapons (200, 1:1), No Spread and No Recoil with spread and bloom sliders, infinite ammo, Remove All Ammo, Aim Assist (silent aim), explosive / incendiary rounds, one-hit kills, Loadouts (200 saved, 1:1)
 - **Vehicles:** all 327 models by their real names with each one's own picture from the game, every version and preset (police, taxi, lifeguard, special kits),
   a Mod Shop with every slot and part, Wheels & Tires, Saved Vehicles (1:1, up to 200), Brake Power, repair and
@@ -105,7 +102,8 @@ folder.
   give). Save and reload after a strength change to see the new body.
 - **Menu:** Search All (the whole menu, vehicles, peds, weapons, places and animations by name, as you type), Favorites
   (50 options and pages of your own, and lists of your favorite vehicles, peds, weapons, items, places and animations), Remember Options, Key Bindings, hotkeys on keyboard or pad, 9 languages,
-  custom themes, addons, Reset Kerosene (settings and characters back to how they were)
+  custom themes, addons, the Workshop (themes and addons from kerosene.gg, installed and updated in the menu), Reset
+  Kerosene (settings and characters back to how they were)
 
 Every feature, with its status, is in [docs/FEATURES.md](docs/FEATURES.md) and on [kerosene.gg](https://kerosene.gg/#status).
 
@@ -117,7 +115,7 @@ Experimental Options locks them); **N/A** = no native for it in 1.0.2.1 yet (the
 
 English, 简体中文, Français, Deutsch, Polski, Español (Latinoamérica), Português (Brasil), Русский and Türkçe:
 **Settings > Language**, then reload the plugins. Clothing, vehicle, weapon and item names are the game's own in each
-language; anything not translated yet (0.13.0's new rows, for now) shows in English. To translate:
+language; anything not translated yet (0.13.0's, 0.13.1's and 0.13.5's new rows, for now) shows in English. To translate:
 [docs/TRANSLATING.md](docs/TRANSLATING.md).
 
 ## Controls
@@ -131,22 +129,27 @@ language; anything not translated yet (0.13.0's new rows, for now) shows in Engl
 | Noclip, freecam | WASD, Space/E up, Ctrl/Q down, Shift fast, Alt slow | sticks, triggers |
 | Hotkeys and Key Bindings | keys you pick* | two buttons you pick* |
 
-\* Change them in **Settings > Hotkeys**. The automatic keys avoid each emulator's own; the full list, and the
+\* Change them in **Settings > Hotkeys** (your addons' own: **Settings > Hotkeys > Addon Hotkeys**). The automatic keys avoid each emulator's own; the full list, and the
 Spooner's controls, are in the [docs](https://kerosene.gg/docs/#hotkeys). Xbox, PlayStation and Switch Pro pads work
 over USB or Bluetooth with nothing to install, and WASD still drives while the menu is open.
 
-**Elgato Stream Deck.** In the Stream Deck app, add a Kerosene menu action to a key. Browse the trainer menu or
-search for an action. You can set a value per key, such as a fixed amount for **Add Cash**. Switch keys show their
-current state. With the game closed, you can configure keys using the saved or bundled menu catalog.
-Keys work with the trainer menu open or another window in focus while the game is running. Finish text entry
-or key binding before using a key. [Stream Deck plugin and downloads](https://github.com/Daniel210191/Kerosene-Stream-Deck/releases/latest)
+**Elgato Stream Deck.** Use the [companion plugin](https://github.com/Daniel210191/Kerosene-Stream-Deck/releases/latest)
+to search the trainer menu and assign actions to keys. Set a fixed value, cycle through selected options or put several
+actions on one key. Switch keys show their live state. The saved or bundled catalog also works with the game closed.
+Keys work while the menu is open or another window has focus. Finish text entry or key binding first.
 
-## Addons
+## Workshop, themes and addons
 
-Other plugins can add pages under **Addons**, and since addon API 1.2 spawn vehicles, peds and props through Kerosene:
-drop the addon's `.asi` next to `Kerosene.asi`. Only install addons you trust. Making one takes a single C header and
-two functions: [docs/ADDONS.md](docs/ADDONS.md) and `examples\` (addon API by [NaVAWU](https://github.com/NaVAWU), #30;
-spawning by [Kyuhl](https://github.com/Kyuhl), #102).
+- **Workshop:** Main Menu > Workshop installs and updates themes and addons from
+  [kerosene.gg/workshop](https://kerosene.gg/workshop/). Every file is checked against a list kerosene.gg signs, and
+  your changes to an addon's settings are kept through updates. Putting something on it:
+  [docs/WORKSHOP.md](docs/WORKSHOP.md).
+- **Themes:** pick one in Settings > Appearance > Theme, make one in the Theme Studio, or write a `.ini` by hand:
+  the [themes guide](https://kerosene.gg/docs/themes/) (also `Kerosene\themes\README.txt`).
+- **Addons:** other plugins that add pages, spawn things, draw on the screen and have hotkeys. Drop the addon's `.asi`
+  next to `Kerosene.asi`, or install it from the Workshop, and only install addons you trust. Making one takes a single
+  C header and two functions: the [addons guide](https://kerosene.gg/docs/addons/), [docs/ADDONS.md](docs/ADDONS.md)
+  and `examples\` (addon API by [NaVAWU](https://github.com/NaVAWU), #30; spawning by [Kyuhl](https://github.com/Kyuhl), #102).
 
 ## Known limits (alpha)
 
@@ -164,8 +167,8 @@ SHA-256 list in `dist\`. On Linux or macOS, `make` builds the same `Kerosene.asi
 
 ## Credits
 
-- [ViceHook](https://github.com/0x000NULL/vicehook) (MIT): the script hook Kerosene runs on (the zip's build is the
-  [`larp-support`](https://github.com/ACDevkit/vicehook/tree/larp-support) branch). ScriptHook VI's GTA VI NativeDB
+- [ViceHook](https://github.com/0x000NULL/vicehook) (MIT): the script hook Kerosene runs on (the zips carry it).
+  ScriptHook VI's GTA VI NativeDB
   (CC BY 4.0): native names. ViceViewerVI / OpenVI-CE name list (MIT): model names. vicerpf: the data scripts' archive
   tool. [bcpack-rs](https://github.com/Ahmet-Dedeler/bcpack-rs) by Ahmet Dedeler (MIT OR Apache-2.0): Vehicle
   Pictures' reader of the game's texture store (`src/ttpf.cpp` is a C++ port), with Microsoft's
