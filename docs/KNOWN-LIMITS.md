@@ -608,15 +608,17 @@ marked **N/A**, and say what to use instead.
   room, and a tenant can take more shots than a passer-by (150 health, and some hits do little near the end). Another
   mod that hooks the same routines (bbc-mods' Free Combat) changes their first bytes: those checks are skipped and
   ViceHook.log names them.
-  A tenant or story character you hurt or kill is muted (its lines were written for a friendly scene); street peds
-  aren't. Whether that also silences a hurt ped's pain sounds isn't known yet.
+  A tenant or story character you hurt or kill is muted (its lines were written for a friendly scene): the line it is
+  saying is cut, and so is any line it starts while muted; street peds aren't. Each cut comes up to a tenth of a second
+  late, so the start of a line can still be heard. Whether this also silences a hurt ped's pain sounds isn't known yet.
   Fighting them: the IsFriendly call that gives melee its target is also asked a few times a second outside melee,
   and what else it decides isn't known. Tried with fists, grapples and a knife on two tenants. Locking on still gives
   the game's social options (taunt, defuse) rather than a fight: attack without locking on, as with any ped that
   isn't hostile. With Spare Story Characters off, Jason or Lucia (whoever you aren't) can be shot and hit by a thrown
-  knife (the game takes relationship points for it) but not punched, even once hurt: the game never makes the other
-  lead your melee target while alive (not his flags, nor the friendly, group or lead checks, nor his protection; tried
-  in the lab). Once hurt he is muted like a tenant until the option goes off (or Attack Anyone does).
+  knife (the game takes relationship points for it), and punched and fought too, except while with you through the
+  game's meet-up: then the game never makes the other lead your melee target while alive, even once hurt (not his
+  flags, nor the friendly, group or lead checks, nor his protection; tried in the lab). Tried with Jason. Once hurt he
+  is muted like a tenant until the option goes off (or Attack Anyone does).
   Its parts' switches (Use Weapons, Attack Anyone, Steal Cars) are split by what each check was seen
   doing in the lab: each one alone isn't tried in game yet. With Use Weapons off and Attack Anyone on, guns may stay
   put away in the rooms (only the melee inputs are kept from the game's disables); with Attack Anyone off, a street ped in the neighbourhood may stay

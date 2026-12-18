@@ -33,8 +33,9 @@
 //     you last aimed or shot at loses its bullet proofs, bullet-ignore flags, invincibility and death lock, and when
 //     its health stays locked above 0, the game's own companion-lock undo and reserve unlock are run on it. This stays
 //     with that ped after the option is turned off (the game sets it again when it wants to).
-//   - Those peds' lines are written for a friendly scene: once one is hurt or dead it is muted (STOP_PED_SPEAKING),
-//     and a living one may speak again when the option goes off. Street peds, which have no protections, keep theirs.
+//   - Those peds' lines are written for a friendly scene: once one is hurt or dead it is muted (STOP_PED_SPEAKING) and
+//     the line it's saying is cut (STOP_CURRENT_PLAYING_SPEECH), as is any line it starts while muted; a living one may
+//     speak again when the option goes off. Street peds, which have no protections, keep theirs.
 //   - Spare Story Characters (on unless switched off): Jason or Lucia, whoever you aren't, and your group keep the
 //     game's answers, so the story can't end in Wasted.
 // Installing: the jumps are written while every other thread is held and none of them is at a routine's first bytes.
@@ -1049,16 +1050,21 @@ void deepUnlock(uintptr_t ped, uint32_t id, uintptr_t hc, uintptr_t hd) {
     }
 }
 // Peds whose protections were lifted here (tenants, story characters: never a street ped, which has none). Their
-// lines are written for a friendly scene, so once hurt or dead they're muted (STOP_PED_SPEAKING, which VISE called in
-// this build: it mutes the ped). Told apart by pointer and entity id; the handle is kept to unmute a living one when
-// the option goes off.
-struct Guarded { uintptr_t ped; uint32_t id; bool muted; Ped handle; };
+// lines are written for a friendly scene, so once hurt or dead they're muted: STOP_PED_SPEAKING (which VISE called in
+// this build: it mutes the ped) keeps new lines away, and STOP_CURRENT_PLAYING_SPEECH with 0 cuts the one already
+// playing. A line the hit itself sets off starts before the mute (a tenant still said one after being shot, user,
+// 2026-12-18), and muted tenants still started lines 0.1 to 4.4 s after it (ViceHook.log, the same day): so a muted
+// ped's line is cut whenever one plays, for as long as it stays muted. The handler (0x144BF9AF0 -> 0x145B172D0 ->
+// 0x140D87A10, read in game_scarlett_master.exe 1.0.2.1) stops each of the ped's current lines at once for 0, and for
+// any other number only sets the time it stops at. Told apart by pointer and entity id; the handle, once found, is
+// kept to check, cut and unmute it (a living one, when the option goes off).
+struct Guarded { uintptr_t ped; uint32_t id; bool muted; Ped handle; double mutedAt; };
 Guarded g_guarded[32] = {};
 int g_guardedNext = 0;
 void remember(uintptr_t ped, uint32_t id) {
     for (const Guarded& g : g_guarded)
         if (g.ped == ped && g.id == id) return;
-    g_guarded[g_guardedNext] = Guarded{ped, id, false, Ped{}};
+    g_guarded[g_guardedNext] = Guarded{ped, id, false, Ped{}, 0};
     g_guardedNext = (g_guardedNext + 1) % 32;
 }
 
@@ -1107,38 +1113,86 @@ void targetPass() {
     if (hdOk && !h124) put8(hd + 0x124, 1);
 }
 
-// Four times a second, while a guarded ped isn't muted yet: the peds around you (and the one you aim at), each
-// resolved to its CPed*; a guarded one that is dead, dying or below its full health is muted.
-double g_nextMute = 0;
-int g_muteLogs = 0;
+// The CPed* and entity id behind a handle, through the game's own resolver (no natives; a handle that isn't a ped, or
+// is gone, gives 0).
+uintptr_t objectOf(const Ped& p, uint32_t* id) {
+    if (!p.valid()) return 0;
+    Ped h = p;
+    bool ok = false;
+    const uintptr_t ptr = uintptr_t(callPtr(kResolvePed, reinterpret_cast<uintptr_t>(&h), &ok));
+    return ok && ptr && rd(ptr + kEntityId, id) ? ptr : 0;
+}
+// Guarded peds that have no handle yet take theirs from these.
+void findHandles(const Entity* from, int n) {
+    for (int i = 0; i < n; ++i) {
+        uint32_t id = 0;
+        const uintptr_t ptr = objectOf(from[i], &id);
+        if (!ptr) continue;
+        for (Guarded& g : g_guarded)
+            if (g.ped == ptr && g.id == id && !g.handle.valid()) {
+                g.handle = from[i];
+                break;
+            }
+    }
+}
+
+// Ten times a second. A guarded ped's handle comes from the ped you aim at or fight (two natives); only when one is
+// still missing within 10 s of aiming at or shooting a ped, the peds around you are looked through, at most once a
+// second (nearbyPeds asks natives of each one: the same search in the addon build took 12 to 20 ms frames, 2026-12-18).
+// A guarded ped with a handle is muted once dead, dying or below its full health; a muted one's line is cut whenever
+// one plays (logged with VISE's playing-context native, 0x56C92433B5671DD7, for what it was).
+double g_nextMute = 0, g_nextNearbyScan = 0;
+int g_muteLogs = 0, g_cutLogs = 0;
 void muteHurt(double now) {
     if (now < g_nextMute) return;
-    g_nextMute = now + 0.25;
-    bool waiting = false;
-    for (const Guarded& g : g_guarded) waiting = waiting || (g.ped && !g.muted);
-    if (!waiting) return;
-    std::vector<Ped> peds = game::nearbyPeds(60.f, 128);
-    const Entity aimed = game::aimedEntity();
-    if (aimed.valid() && ENTITY::IS_ENTITY_A_PED(aimed)) peds.push_back(aimed);
-    for (const Ped& p : peds) {
-        Ped h = p;
-        bool ok = false;
-        const uintptr_t ptr = uintptr_t(callPtr(kResolvePed, reinterpret_cast<uintptr_t>(&h), &ok));
-        if (!ok || !ptr) continue;
+    g_nextMute = now + 0.1;
+    bool missing = false;
+    for (Guarded& g : g_guarded) {
         uint32_t id = 0;
-        if (!rd(ptr + kEntityId, &id)) continue;
-        for (Guarded& g : g_guarded) {
-            if (g.muted || g.ped != ptr || g.id != id) continue;
-            if (PED::IS_PED_DEAD_OR_DYING(p, TRUE) || ENTITY::GET_ENTITY_HEALTH(p) < ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE)) {
-                AUDIO::STOP_PED_SPEAKING(p, TRUE);
-                g.muted = true;
-                g.handle = p;
-                if (g_muteLogs < 20) {
-                    ++g_muteLogs;
-                    util::log("restricted areas: a hurt or dead ped muted (id %08X)", id);
-                }
+        if (g.ped && g.handle.valid() && (objectOf(g.handle, &id) != g.ped || id != g.id)) {
+            if (g.muted) {  // gone: nothing left to cut or unmute
+                g = Guarded{};
+                continue;
             }
-            break;
+            g.handle = Ped{};
+        }
+        missing = missing || (g.ped && !g.handle.valid());
+    }
+    if (missing) {
+        const Entity yourTargets[2] = {game::aimedEntity(), PED::GET_MELEE_TARGET_FOR_PED(game::me())};
+        findHandles(yourTargets, 2);
+        missing = false;
+        for (const Guarded& g : g_guarded) missing = missing || (g.ped && !g.handle.valid());
+        if (missing && now >= g_nextNearbyScan && GetTickCount64() - uint64_t(g_shotAtWhen) < 10000) {
+            g_nextNearbyScan = now + 1.0;
+            const std::vector<Ped> peds = game::nearbyPeds(60.f, 128);
+            findHandles(peds.data(), int(peds.size()));
+        }
+    }
+    for (Guarded& g : g_guarded) {
+        if (!g.ped || !g.handle.valid()) continue;
+        const Ped p = g.handle;
+        if (g.muted) {
+            if (g_cutLogs < 20 && AUDIO::IS_ANY_SPEECH_PLAYING(p)) {
+                ++g_cutLogs;
+                util::log("restricted areas: a muted ped spoke %.1f s after its mute (id %08X, context %08X): cut",
+                          now - g.mutedAt, g.id, uint32_t(AUDIO::_0x56C92433B5671DD7(p)));
+            }
+            AUDIO::STOP_CURRENT_PLAYING_SPEECH(p, 0);
+            continue;
+        }
+        if (!PED::IS_PED_DEAD_OR_DYING(p, TRUE) && ENTITY::GET_ENTITY_HEALTH(p) >= ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE))
+            continue;
+        AUDIO::STOP_PED_SPEAKING(p, TRUE);
+        const bool speaking = AUDIO::IS_ANY_SPEECH_PLAYING(p) != FALSE;
+        const uint32_t context = speaking ? uint32_t(AUDIO::_0x56C92433B5671DD7(p)) : 0;
+        AUDIO::STOP_CURRENT_PLAYING_SPEECH(p, 0);
+        g.muted = true;
+        g.mutedAt = now;
+        if (g_muteLogs < 20) {
+            ++g_muteLogs;
+            util::log("restricted areas: a hurt or dead ped muted (id %08X)%s", g.id,
+                      speaking ? util::fmt(", its line cut (context %08X)", context).c_str() : "");
         }
     }
 }
