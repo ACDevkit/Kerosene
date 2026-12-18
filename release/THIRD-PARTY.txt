@@ -36,7 +36,6 @@ No Restricted Areas (used as research) - the limits some places put on the playe
   - fxceless, bbc-mods' Classic Mode "Free Combat" (GPL-3.0, https://github.com/fxceless/bbc-mods): the 1.0.2.1
     addresses, arguments and answers of the area, weapon, friendly, bullet and damage checks, the IsFriendly calls of
     aiming and firing, the player's area-lock words and stored flags, and the ped protections and health locks.
-  - keiran, "Sprint Everywhere" (shipped with Golden Hour by SenorFinn): a minimum move blend ratio beats a room's walk.
   Each address was found again in game_scarlett_master.exe 1.0.2.1 and is checked in the running game before use.
   No code of theirs is in Kerosene: src/restricted.cpp is its own.
 

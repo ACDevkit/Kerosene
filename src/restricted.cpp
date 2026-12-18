@@ -2,14 +2,15 @@
 //
 // In some places (the neighbourhood around a story house, its rooms and stairs) the game keeps you from most of what
 // you can do elsewhere: guns are put away and can't be drawn or aimed (an X or a blue crosshair), tenants, story
-// characters and the house can't be shot, nothing can be thrown, cars near it can't be stolen ("too close to the
-// neighbourhood"), and in the rooms you can only walk. This lifts it, for you only, while No Restricted Areas is on.
+// characters and the house can't be shot, nothing can be thrown and cars near it can't be stolen ("too close to the
+// neighbourhood"). This lifts it, for you only, while No Restricted Areas is on. (In the rooms you can also only walk:
+// that is Player > Movement > Sprint Indoors, in player.cpp.)
 // Each part has its own switch, all on by default: Use Weapons (the area checks but the theft bans, the gun's own
 // checks, the input disables, the stored flags), Attack Anyone (the friendly and protected-target checks, the hit, the
 // IsFriendly calls, the per-ped unlock and muting; on its own it keeps only the melee inputs from the input disables),
-// Spare Story Characters (within Attack Anyone), Steal Cars (the vehicle theft bans: area bits 0x12 and 0x13, the only
-// ones the vehicle check was asked about in the lab) and Sprint Indoors. The hooks go in with No Restricted Areas; the
-// switches only change which answers they change.
+// Spare Story Characters (within Attack Anyone) and Steal Cars (the vehicle theft bans: area bits 0x12 and 0x13, the
+// only ones the vehicle check was asked about in the lab). The hooks go in with No Restricted Areas; the switches only
+// change which answers they change.
 //
 // How (game build 1.0.2.1 only; every routine's first bytes were checked against game_scarlett_master.exe 1.0.2.1, PE
 // timestamp 1794606036, and are checked again in the running game before anything is changed):
@@ -34,10 +35,6 @@
 //     with that ped after the option is turned off (the game sets it again when it wants to).
 //   - Those peds' lines are written for a friendly scene: once one is hurt or dead it is muted (STOP_PED_SPEAKING),
 //     and a living one may speak again when the option goes off. Street peds, which have no protections, keep theirs.
-//   - Sprint Indoors: rooms hold your move blend ratio to a walk (1). A minimum move blend ratio wins over that
-//     (SET_PED_MIN_MOVE_BLEND_RATIO, with _CLEAR_PED_MAX_MOVE_BLEND_RATIO), as the game's own sprint does: a press of
-//     sprint jogs (2), the next sprints (3), the next jogs again, for as long as the move stick stays pushed and you
-//     keep moving on foot. Where the game gives that pace by itself (outside, the stairs' jog) it is left alone.
 //   - Spare Story Characters (on unless switched off): Jason or Lucia, whoever you aren't, and your group keep the
 //     game's answers, so the story can't end in Wasted.
 // Installing: the jumps are written while every other thread is held and none of them is at a routine's first bytes.
@@ -47,9 +44,9 @@
 //
 // Researched from the game code with the published findings of bbc-mods' Classic Mode (fxceless, GPL-3.0,
 // https://github.com/fxceless/bbc-mods): the addresses, arguments and answers of the checks above, the player's
-// area-lock words and stored flags, the ped protections and the companion and reserve locks. The sprint approach is
-// that of "Sprint Everywhere" (keiran, shipped with Golden Hour by SenorFinn). Each was tried in game with Kerosene's
-// lab (rzzone ... rzshoot, rzrun). Written for Kerosene; no code of theirs is in it. Credits: release/THIRD-PARTY.txt.
+// area-lock words and stored flags, the ped protections and the companion and reserve locks. Each was tried in game
+// with Kerosene's lab (rzzone ... rzshoot). Written for Kerosene; no code of theirs is in it. Credits:
+// release/THIRD-PARTY.txt.
 #include "kerosene.h"
 #include "version.h"
 
@@ -69,7 +66,6 @@ bool g_weapons = true;  // Use Weapons
 bool g_attack = true;   // Attack Anyone
 bool g_spare = true;    // Spare Story Characters
 bool g_cars = true;     // Steal Cars
-bool g_sprint = true;   // Sprint Indoors
 int g_state = 0;        // 0 not tried, 1 hooks in place, -1 not available (g_why)
 std::string g_why;
 int g_inPlace = 0, g_total = 0;
@@ -1154,61 +1150,6 @@ void unmuteAll() {
     }
 }
 
-// Sprint Indoors. A press of sprint (L3, Shift) jogs, the next sprints, the next jogs again, and so on; it lasts while
-// the move stick stays pushed and you keep moving on foot. A pace the game may give by itself (the first press, or
-// any press while it does) is first watched for 0.3 s with nothing forced: if the game gives it, it's left alone until
-// the next press. Once a pace is forced, the next one is forced at once (the game holds you below a jog there).
-struct Sprint {
-    double latchedAt = 0, lowSince = -1, checkUntil = 0;
-    float level = 0, everStick = 0;
-    bool latched = false, native = false, wasDown = false, forcing = false;
-} g_run;
-void sprintRelease() {
-    if (g_run.forcing) PED::_0xE15FC0E50D632A34(game::me());  // _CLEAR_PED_MIN_MOVE_BLEND_RATIO
-    g_run = Sprint{};
-}
-void sprintTick(double now) {
-    Sprint& s = g_run;
-    const Ped me = game::me();
-    const float desired = TASK::GET_PED_DESIRED_MOVE_BLEND_RATIO(me), speed = ENTITY::GET_ENTITY_SPEED(me);
-    const bool onFoot = PED::IS_PED_ON_FOOT(me) != FALSE;
-    static const uint32_t kSprint = util::joaat("INPUT_SPRINT"), kMoveLR = util::joaat("INPUT_MOVE_LR"),
-                          kMoveUD = util::joaat("INPUT_MOVE_UD");
-    const bool down = PAD::IS_CONTROL_PRESSED(0, kSprint) != FALSE;
-    const float lr = PAD::GET_CONTROL_NORMAL(0, kMoveLR), ud = PAD::GET_CONTROL_NORMAL(0, kMoveUD);
-    const float stick = sqrtf(lr * lr + ud * ud);
-    if (stick > s.everStick) s.everStick = stick;
-    const bool moving = speed > 0.5f;
-    const bool pushed = s.everStick < 0.05f ? moving : stick >= 0.6f;  // a stick that never reads: moving stands in
-    if (down && !s.wasDown && onFoot) {
-        const bool forced = s.latched && !s.native && now >= s.checkUntil;  // forced already: the next pace is too
-        s.level = s.latched && s.level < 3.f ? 3.f : 2.f;  // jog, sprint, jog, ...
-        if (!s.latched) s.latchedAt = now;
-        s.checkUntil = forced ? 0 : now + 0.3;
-        s.native = false;
-        s.latched = true;
-        s.lowSince = -1;
-    }
-    if (s.latched) {
-        const bool keep = onFoot && (pushed || now - s.latchedAt < 0.3) && (moving || now - s.latchedAt < 0.6);
-        if (keep) s.lowSince = -1;
-        else if (s.lowSince < 0) s.lowSince = now;
-        if (!onFoot || (s.lowSince >= 0 && now - s.lowSince > 0.25)) s.latched = false;
-        if (s.latched && now < s.checkUntil && desired >= s.level - 0.1f) s.native = true;
-        if (!s.latched) s.level = 0.f;
-    }
-    s.wasDown = down;
-    const float pace = !s.latched || s.native || now < s.checkUntil ? 0.f : s.level;
-    if (onFoot && pace > 0.f) {
-        PED::_0x213B0A1D34B279B2(me);        // _CLEAR_PED_MAX_MOVE_BLEND_RATIO
-        PED::_0x966C42A658E1B4E8(me, pace);  // SET_PED_MIN_MOVE_BLEND_RATIO
-        s.forcing = true;
-    } else if (s.forcing) {
-        PED::_0xE15FC0E50D632A34(me);        // _CLEAR_PED_MIN_MOVE_BLEND_RATIO
-        s.forcing = false;
-    }
-}
-
 // Weapon-block reasons seen for you since the last look: each logged once a session.
 long long g_keptLogged = 0, g_liftedLogged = 0;
 void logReasons() {
@@ -1238,10 +1179,7 @@ void sync() {
 }  // namespace
 
 void tick(double now) {
-    if (!g_on || g_state <= 0) {
-        if (g_run.forcing) sprintRelease();
-        return;
-    }
+    if (!g_on || g_state <= 0) return;
     logReasons();
     sync();
     look(now);
@@ -1251,8 +1189,6 @@ void tick(double now) {
         targetPass();
         muteHurt(now);
     }
-    if (g_sprint) sprintTick(now);
-    else if (g_run.forcing) sprintRelease();
 }
 
 // On or off from the menu (or Remember Options): the hooks go in the first time, then only answer differently.
@@ -1262,10 +1198,7 @@ void apply() {
         g_on = false;
     }
     sync();
-    if (!g_on) {
-        sprintRelease();
-        unmuteAll();
-    }
+    if (!g_on) unmuteAll();
     static bool s_was = false;
     if (g_on != s_was) util::log("restricted areas: %s", g_on ? "on" : "off");
     s_was = g_on;
@@ -1324,8 +1257,8 @@ void addItems(int worldMenu) {
     ui::get(id)
         .toggle("No Restricted Areas", &g_on,
                 "Lifts the limits some places put on you: guns put away, no aiming or shooting at tenants, story "
-                "characters or the house, no fighting them, no throwing, no car theft nearby, walking only in rooms. "
-                "Each part has its own switch below.",
+                "characters or the house, no fighting them, no throwing, no car theft nearby. Each part has its own "
+                "switch below.",
                 [] { apply(); })
         .exp()
         .toggle("Use Weapons", &g_weapons,
@@ -1342,14 +1275,11 @@ void addItems(int worldMenu) {
                 [] { apply(); })
         .toggle("Steal Cars", &g_cars, "Take cars near the neighbourhood, where the game says you're too close to it.",
                 [] { apply(); })
-        .toggle("Sprint Indoors", &g_sprint,
-                "Where you could only walk: press sprint to jog, again to sprint, again to jog, for as long as you keep "
-                "moving.")
         .info("Status", "Whether the game's checks are lifted, and how often they've been since the game started.",
               [] { return status(); });
     ui::get(worldMenu)
         .link("Restricted Areas", id,
-              "Use weapons, shoot or fight anyone, throw, steal cars and sprint where the game won't let you (the "
+              "Use weapons, shoot or fight anyone, throw and steal cars where the game won't let you (the "
               "neighbourhood and its rooms).")
         .val([] { return i18n::tr(g_on ? "On" : "Off"); })
         .exp();

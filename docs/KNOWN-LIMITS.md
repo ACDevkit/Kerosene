@@ -607,8 +607,7 @@ marked **N/A**, and say what to use instead.
   Spare Story Characters spares the other lead and your group, not every mission ally. Throwing can start slowly in a
   room, and a tenant can take more shots than a passer-by (150 health, and some hits do little near the end). Another
   mod that hooks the same routines (bbc-mods' Free Combat) changes their first bytes: those checks are skipped and
-  ViceHook.log names them. Sprint Indoors' first press in a room jogs 0.3 s late (it first checks whether the game
-  jogs by itself there).
+  ViceHook.log names them.
   A tenant or story character you hurt or kill is muted (its lines were written for a friendly scene); street peds
   aren't. Whether that also silences a hurt ped's pain sounds isn't known yet.
   Fighting them: the IsFriendly call that gives melee its target is also asked a few times a second outside melee,
@@ -618,7 +617,7 @@ marked **N/A**, and say what to use instead.
   knife (the game takes relationship points for it) but not punched, even once hurt: the game never makes the other
   lead your melee target while alive (not his flags, nor the friendly, group or lead checks, nor his protection; tried
   in the lab). Once hurt he is muted like a tenant until the option goes off (or Attack Anyone does).
-  Its parts' switches (Use Weapons, Attack Anyone, Steal Cars, Sprint Indoors) are split by what each check was seen
+  Its parts' switches (Use Weapons, Attack Anyone, Steal Cars) are split by what each check was seen
   doing in the lab: each one alone isn't tried in game yet. With Use Weapons off and Attack Anyone on, guns may stay
   put away in the rooms (only the melee inputs are kept from the game's disables); with Attack Anyone off, a street ped in the neighbourhood may stay
   out of reach of your gun as well.
