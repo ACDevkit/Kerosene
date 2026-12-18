@@ -1533,7 +1533,7 @@ void deleteStudioTheme(const std::string& file) {
     if (ec && exists(t.path)) return util::notify("Couldn't delete all theme files");
     g_s.dirty = false;  // Don't save pending edits back into the deleted folder.
     endSession();
-    ui::settings.accent = 0;
+    ui::settings.accent = ui::Settings{}.accent;
     ui::reloadThemes();
     settingsm::save();
     if (ec) util::notify("Couldn't delete all theme files");
