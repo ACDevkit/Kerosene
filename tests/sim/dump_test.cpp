@@ -89,16 +89,30 @@ int deckPresetTest() {
         .list("Profile", &profile, {"Normal", "Professional"}, "").onEnter([&] { applied = profile; })
         .action("Unavailable", "", [&] { applied = -2; }).usingPreset("Amount").na();
     auto run = [&](int row, const char* kind, const char* v) { return ui::runPreset(id, row, kind, v); };
+    ui::testWarnings(true);
     check(run(1,"list","1000") && applied == 0 && cash == 1, "per-key action uses chosen amount and restores trainer selection");
     check(ui::runRow(id,1) && applied == 1, "ordinary key uses trainer amount");
+    check(ui::testToasts().empty(), "temporary amount does not announce a change to the trainer selection");
     check(!run(1,"list","removed") && !run(1,"int","1") && applied == 1 && cash == 1, "stale or wrong-kind preset rejected");
     check(run(2,"int","5") && level == 5 && calls == 1, "numeric setting and callback");
     check(!run(2,"int","6") && !run(2,"int","5.0") && level == 5, "invalid integer rejected");
     check(run(3,"toggle","on") && run(3,"toggle","on") && enabled && calls == 2, "force on is idempotent");
     check(run(3,"toggle","off") && !enabled && calls == 3 && !run(3,"toggle","yes"), "force off and invalid toggle");
+    check(ui::testToasts() == std::vector<std::string>{"Level: 5", "Enabled: on", "Enabled: off"},
+          "numeric and toggle values use normal notifications in command order");
+    ui::testWarnings(true);
+    check(run(3,"toggle","off") && calls == 3 && ui::testToasts() == std::vector<std::string>{"Enabled: off"},
+          "reapplying a switch confirms its value without repeating the callback");
+    ui::testWarnings(true);
+    check(run(0,"list","1000") && run(0,"list","5000") && !run(0,"list","removed") &&
+          ui::testToasts() == std::vector<std::string>{"Amount: 1000", "Amount: 5000"},
+          "cycling reports each accepted choice without announcing rejected values");
+    ui::testWarnings(true);
     check(run(5,"real","7.5") && jumped == 7.5f && height == 3.f, "temporary float preset is restored");
     check(!run(5,"real","7.3") && !run(5,"real","nan") && !run(5,"real","inf"), "off-step and non-finite floats rejected");
     check(run(4,"real","10") && height == 10.f, "direct float setting persists");
+    check(ui::testToasts() == std::vector<std::string>{"Height: 10.0"}, "use the menu's number format");
+    ui::testWarnings(true);
     check(run(6,"list","Professional") && profile == 1 && applied == 1, "list with confirmation selects and applies");
     check(!run(7,"list","1000") && applied == 1, "unavailable action keeps both values");
     std::string typed;

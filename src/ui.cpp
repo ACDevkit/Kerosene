@@ -4548,6 +4548,17 @@ template<class T> struct ScopedSelector {
     ~ScopedSelector() { *pointer = previous; }
 };
 
+// A callback may rebuild its page or change the value again. Read from
+// the matching row afterwards, never from a saved item pointer.
+static void reportValue(int menu, int index, const std::string& key, const std::string& label) {
+    if (menu < 0 || menu >= menuCount()) return;
+    const auto& items = get(menu).items;
+    if (index < 0 || index >= int(items.size()) || items[index].key != key) return;
+    const auto& row = items[index];
+    const auto text = row.type == Type::Toggle && row.b ? i18n::tr(*row.b ? "on" : "off") : valueText(row);
+    if (!text.empty()) util::notify("%s: %s", label.c_str(), text.c_str());
+}
+
 bool runPreset(int menu, int index, const std::string& kind, const std::string& value) {
     if (menu < 0 || menu >= menuCount()) return false;
     auto& page = get(menu);
@@ -4614,6 +4625,7 @@ bool runPreset(int menu, int index, const std::string& kind, const std::string& 
         *item.i = integer;
         if (row.enter) return runRow(menu, index);  // Select the value and confirm, as in the trainer menu.
     }
+    const std::string label = row.label, key = row.key;
     if (changed) {
         usedNew(row);
         const bool rememberValue = row.remember;
@@ -4621,6 +4633,9 @@ bool runPreset(int menu, int index, const std::string& kind, const std::string& 
         if (onChange) onChange();
         if (rememberValue) remember::changed();
     }
+    // A fixed-value key also confirms an already selected value. Do not
+    // invoke the change callback twice to make this happen.
+    reportValue(menu, index, key, label);
     return true;
 }
 
@@ -4632,18 +4647,7 @@ bool runRow(int menu, int index) {
     if (!runnable(it)) return false;
     const std::string label = it.label, key = it.key;
     const size_t navBefore = g_nav.size();
-    // The value after a change, read from the row as it is then (a change can rebuild its page).
-    auto valueNow = [&]() -> std::string {
-        std::vector<Item>& now = get(menu).items;
-        if (index >= int(now.size()) || now[size_t(index)].key != key) return std::string();
-        const Item& r = now[size_t(index)];
-        if (r.type == Type::Toggle) return i18n::tr(*r.b ? "on" : "off");
-        return valueText(r);
-    };
-    auto say = [&] {
-        const std::string v = valueNow();
-        if (!v.empty()) util::notify("%s: %s", label.c_str(), v.c_str());
-    };
+    auto say = [&] { reportValue(menu, index, key, label); };
     switch (it.type) {
     case Type::Action: activate(it); break;
     case Type::Toggle:
