@@ -4,6 +4,12 @@
 // you can do elsewhere: guns are put away and can't be drawn or aimed (an X or a blue crosshair), tenants, story
 // characters and the house can't be shot, nothing can be thrown, cars near it can't be stolen ("too close to the
 // neighbourhood"), and in the rooms you can only walk. This lifts it, for you only, while No Restricted Areas is on.
+// Each part has its own switch, all on by default: Use Weapons (the area checks but the theft bans, the gun's own
+// checks, the input disables, the stored flags), Attack Anyone (the friendly and protected-target checks, the hit, the
+// IsFriendly calls, the per-ped unlock and muting; on its own it keeps only the melee inputs from the input disables),
+// Spare Story Characters (within Attack Anyone), Steal Cars (the vehicle theft bans: area bits 0x12 and 0x13, the only
+// ones the vehicle check was asked about in the lab) and Sprint Indoors. The hooks go in with No Restricted Areas; the
+// switches only change which answers they change.
 //
 // How (game build 1.0.2.1 only; every routine's first bytes were checked against game_scarlett_master.exe 1.0.2.1, PE
 // timestamp 1794606036, and are checked again in the running game before anything is changed):
@@ -19,8 +25,9 @@
 //     the weapon-use code (0x19, 0x1A, 0x1F, 0x21, 0x23), the reasons a weapon is blocked (a hold the game leaves
 //     when it holsters your gun at a safe zone's edge among them), the fire-at and attack checks, a bullet that would pass
 //     through, a ped's immunity to your damage, and the locks on a ped's health reserves.
-//   - Eleven calls of IsFriendly in aiming, firing and aim assist go through Kerosene, which answers "not friendly"
-//     when you aim at a ped (the call's target is rewritten; the site is told by the return address).
+//   - Twelve calls of IsFriendly in aiming, firing, aim assist and melee targeting go through Kerosene, which answers
+//     "not friendly" when you aim at or fight a ped (the call's target is rewritten; the site is told by the return
+//     address).
 //   - Every frame: the player's stored defensive and no-firing flags and the safe-zone weapon ban are cleared; the ped
 //     you last aimed or shot at loses its bullet proofs, bullet-ignore flags, invincibility and death lock, and when
 //     its health stays locked above 0, the game's own companion-lock undo and reserve unlock are run on it. This stays
@@ -58,7 +65,10 @@ namespace restricted {
 namespace {
 
 bool g_on = false;      // No Restricted Areas
+bool g_weapons = true;  // Use Weapons
+bool g_attack = true;   // Attack Anyone
 bool g_spare = true;    // Spare Story Characters
+bool g_cars = true;     // Steal Cars
 bool g_sprint = true;   // Sprint Indoors
 int g_state = 0;        // 0 not tried, 1 hooks in place, -1 not available (g_why)
 std::string g_why;
@@ -110,7 +120,10 @@ const Sig kCalled[] = {
 };
 
 uintptr_t g_base = 0;
-volatile long g_live = 0;       // the hooks lift (No Restricted Areas on, hooks in place)
+// What the hooks lift (No Restricted Areas on, hooks in place, and the part's own switch on).
+volatile long g_gunLive = 0;    // Use Weapons: the area checks, the gun's own checks, the stored flags
+volatile long g_hurtLive = 0;   // Attack Anyone: the friendly and protected-target checks, the hit, IsFriendly
+volatile long g_carLive = 0;    // Steal Cars: the vehicle theft bans (area bits 0x12, 0x13)
 volatile long g_spareLive = 1;  // Spare Story Characters
 volatile long g_inside = 0;     // game threads in Kerosene's hook code now
 volatile long long g_lifts = 0; // answers changed this session
@@ -288,35 +301,41 @@ Detour g_d[dCount];
 #define TRAMP(i) g_d[i].tramp
 
 // -- the area checks --
+// Area bits 0x12 and 0x13 are the vehicle theft bans (the only bits the vehicle check was asked about in the lab); the
+// rest are Use Weapons'.
+bool areaLive(uint64_t bit) {
+    const uint32_t b = uint32_t(bit);
+    return (b == 0x12 || b == 0x13) ? g_carLive != 0 : g_gunLive != 0;
+}
 uint64_t checkBitHook(uint64_t pos, uint64_t id, uint64_t bit, uint64_t d) {  // fn(pos, entity id, bit) -> u8
     Inside in;
     uint64_t r = TRAMP(dCheckBit)(pos, id, bit, d);
-    if (g_live && (r & 0xFF) && isYouId(id)) { lifted(); r &= ~0xFFull; }
+    if (areaLive(bit) && (r & 0xFF) && isYouId(id)) { lifted(); r &= ~0xFFull; }
     return r;
 }
 uint64_t checkMaskHook(uint64_t pos, uint64_t id, uint64_t mask, uint64_t item) {  // fn(pos, id, mask*[3], item) -> u8
     Inside in;
     uint64_t r = TRAMP(dCheckMask)(pos, id, mask, item);
-    if (g_live && (r & 0xFF) && isYouId(id)) { lifted(); r &= ~0xFFull; }
+    if (g_gunLive && (r & 0xFF) && isYouId(id)) { lifted(); r &= ~0xFFull; }
     return r;
 }
 uint64_t spatialHook(uint64_t pos, uint64_t bit, uint64_t c, uint64_t d) {  // fn(pos, bit) -> u8: within 30 m of you
     Inside in;
     uint64_t r = TRAMP(dSpatial)(pos, bit, c, d);
-    if (g_live && (r & 0xFF) && nearYou(uintptr_t(pos))) { lifted(); r &= ~0xFFull; }
+    if (areaLive(bit) && (r & 0xFF) && nearYou(uintptr_t(pos))) { lifted(); r &= ~0xFFull; }
     return r;
 }
 uint64_t vehBitHook(uint64_t entity, uint64_t bit, uint64_t ped, uint64_t d) {  // fn(vehicle, bit, ped) -> u8: theft bans
     Inside in;
     uint64_t r = TRAMP(dVehBit)(entity, bit, ped, d);
-    if (g_live && (r & 0xFF) && isYouPed(uintptr_t(ped))) { lifted(); r &= ~0xFFull; }
+    if (g_carLive && (r & 0xFF) && isYouPed(uintptr_t(ped))) { lifted(); r &= ~0xFFull; }
     return r;
 }
 // fn(targeting, posA, posB): your targeting state's area locks at +0x15F0..+0x15F3 (the X crosshair). With +0x15F0
 // already 1 the update sees no change, so it sends no "entered a locked area" event every frame (bbc-mods).
 uint64_t targetLocksHook(uint64_t self, uint64_t a, uint64_t b, uint64_t d) {
     Inside in;
-    const bool lift = g_live && self && g_youTgt && self == uint64_t(g_youTgt);
+    const bool lift = g_gunLive && self && g_youTgt && self == uint64_t(g_youTgt);
     if (lift) put8(uintptr_t(self) + 0x15F0, 1);
     const uint64_t r = TRAMP(dTargetLocks)(self, a, b, d);
     uint8_t f[4] = {};
@@ -329,7 +348,7 @@ uint64_t targetLocksHook(uint64_t self, uint64_t a, uint64_t b, uint64_t d) {
 uint64_t noCombatHook(uint64_t attacker, uint64_t tgt, uint64_t pos, uint64_t d) {  // fn(attacker, target, pos) -> u8
     Inside in;
     uint64_t r = TRAMP(dNoCombat)(attacker, tgt, pos, d);
-    if (g_live && (r & 0xFF) && isYouPed(uintptr_t(attacker))) { lifted(); r &= ~0xFFull; }
+    if (g_gunLive && (r & 0xFF) && isYouPed(uintptr_t(attacker))) { lifted(); r &= ~0xFFull; }
     return r;
 }
 // The routine that builds the player's area-lock words ([ctx+0x10], three u32): every bit cleared.
@@ -338,7 +357,7 @@ uint64_t accumHook(uint64_t ctx, uint64_t b, uint64_t c, uint64_t d) {
     const uint64_t r = TRAMP(dAccum)(ctx, b, c, d);
     uintptr_t m = 0;
     uint32_t w[3] = {};
-    if (g_live && ctx && rd(uintptr_t(ctx) + 0x10, &m) && m && peek(m, w, sizeof w) && (w[0] | w[1] | w[2])) {
+    if (g_gunLive && ctx && rd(uintptr_t(ctx) + 0x10, &m) && m && peek(m, w, sizeof w) && (w[0] | w[1] | w[2])) {
         for (int i = 0; i < 3; ++i) put32(m + 4 * i, 0);
         lifted();
     }
@@ -349,13 +368,13 @@ uint64_t accumHook(uint64_t ctx, uint64_t b, uint64_t c, uint64_t d) {
 uint64_t safetyTargetHook(uint64_t tgt, uint64_t b, uint64_t c, uint64_t d) {  // fn(targeting) -> the protected entity
     Inside in;
     uint64_t r = TRAMP(dSafetyTarget)(tgt, b, c, d);
-    if (g_live && r && youThis(tgt) && !(isPed(r) && spared(r))) { lifted(); r = 0; }
+    if (g_gunLive && r && youThis(tgt) && !(isPed(r) && (!g_hurtLive || spared(r)))) { lifted(); r = 0; }
     return r;
 }
 uint64_t targetingBlockedHook(uint64_t ped, uint64_t slot, uint64_t c, uint64_t d) {  // fn(ped, slot) -> u8, 1 blocked
     Inside in;
     uint64_t r = TRAMP(dTargetingBlocked)(ped, slot, c, d);
-    if (g_live && (r & 0xFF) && isYouPed(uintptr_t(ped))) {
+    if (g_gunLive && (r & 0xFF) && isYouPed(uintptr_t(ped))) {
         if (const uintptr_t t = uintptr_t(g_youTgt)) {
             put8(t + 0x15F0, 0);
             put8(t + 0x15F2, 0);
@@ -373,7 +392,7 @@ uint64_t canFireHook(uint64_t ctx, uint64_t kase, uint64_t c, uint64_t d) {
     uint64_t r = TRAMP(dCanFire)(ctx, kase, c, d);
     uintptr_t shooter = 0;
     const uint32_t k = uint32_t(kase);
-    if (g_live && (r & 0xFF) && ((k >= 4 && k <= 7) || k == 0x0D || k == 0x19) && ctx && rd(uintptr_t(ctx), &shooter) &&
+    if ((r & 0xFF) && (k >= 4 && k <= 7 ? g_hurtLive : (k == 0x0D || k == 0x19) && g_gunLive) && ctx && rd(uintptr_t(ctx), &shooter) &&
         isYouPed(shooter)) {
         lifted();
         r &= ~0xFFull;
@@ -382,7 +401,7 @@ uint64_t canFireHook(uint64_t ctx, uint64_t kase, uint64_t c, uint64_t d) {
 }
 uint64_t disableFiringHook(uint64_t player, uint64_t disable, uint64_t c, uint64_t d) {  // DISABLE_PLAYER_FIRING
     Inside in;
-    if (g_live && (disable & 0xFF)) { lifted(); return 0; }
+    if (g_gunLive && (disable & 0xFF)) { lifted(); return 0; }
     return TRAMP(dDisableFiring)(player, disable, c, d);
 }
 
@@ -425,12 +444,16 @@ int mapSlot(uint64_t map) {
 }
 bool keepInput(uint64_t map, uint64_t idp) {  // true: the game's disable is dropped
     uint32_t id = 0;
-    if (!g_live || !map || !idp || !peek(uintptr_t(idp), &id, 3)) return false;
+    if (!(g_gunLive || g_hurtLive) || !map || !idp || !peek(uintptr_t(idp), &id, 3)) return false;
     id &= 0xFFFFFF;
     const int mi = mapSlot(map);
     if (!id || mi < 0 || g_maps[mi].ready != 1) return false;
-    for (int n = 0; n < kKeepCount; ++n)
-        if (g_maps[mi].id[n] == id) { lifted(); return true; }
+    for (int n = 0; n < kKeepCount; ++n) {
+        if (g_maps[mi].id[n] != id) continue;
+        if (!g_gunLive && strncmp(kKeep[n], "INPUT_MELEE_", 12) != 0) return false;  // Attack Anyone alone: melee only
+        lifted();
+        return true;
+    }
     return false;
 }
 uint64_t inputDisableHook(uint64_t map, uint64_t idp, uint64_t flag, uint64_t d) {
@@ -444,13 +467,13 @@ uint64_t inputRelatedHook(uint64_t map, uint64_t idp, uint64_t flag, uint64_t d)
 uint64_t defensiveHook(uint64_t ped, uint64_t flags, uint64_t c, uint64_t d) {  // fn(ped, flags) -> u8: the gun held down
     Inside in;
     uint64_t r = TRAMP(dDefensive)(ped, flags, c, d);
-    if (g_live && (r & 0xFF) && isYouPed(uintptr_t(ped))) { lifted(); r &= ~0xFFull; }
+    if (g_gunLive && (r & 0xFF) && isYouPed(uintptr_t(ped))) { lifted(); r &= ~0xFFull; }
     return r;
 }
 uint64_t holdBack(int which, uint64_t self, uint64_t b, uint64_t c, uint64_t d) {  // fn(this) -> u8, [this+8] its ped
     Inside in;
     uint64_t r = TRAMP(which)(self, b, c, d);
-    if (g_live && (r & 0xFF) && youThis(self)) { lifted(); r &= ~0xFFull; }
+    if (g_gunLive && (r & 0xFF) && youThis(self)) { lifted(); r &= ~0xFFull; }
     return r;
 }
 uint64_t holdF610Hook(uint64_t s, uint64_t b, uint64_t c, uint64_t d) { return holdBack(dHoldF610, s, b, c, d); }
@@ -460,25 +483,25 @@ uint64_t reticleHook(uint64_t hud, uint64_t ped, uint64_t weapon, uint64_t out) 
     Inside in;
     const uint64_t r = TRAMP(dReticle)(hud, ped, weapon, out);
     uint8_t x = 0;
-    if (g_live && out && isYouPed(uintptr_t(ped)) && rd(uintptr_t(out), &x) && x && put8(uintptr_t(out), 0)) lifted();
+    if (g_gunLive && out && isYouPed(uintptr_t(ped)) && rd(uintptr_t(out), &x) && x && put8(uintptr_t(out), 0)) lifted();
     return r;
 }
 uint64_t lockOnFriendlyHook(uint64_t t, uint64_t b, uint64_t c, uint64_t d) {  // fn(target) -> u8, 0 no lock-on
     Inside in;
     uint64_t r = TRAMP(dLockOnFriendly)(t, b, c, d);
-    if (g_live && !(r & 0xFF) && g_youPed && target(t, false)) { lifted(); r = (r & ~0xFFull) | 1; }
+    if (g_hurtLive && !(r & 0xFF) && g_youPed && target(t, false)) { lifted(); r = (r & ~0xFFull) | 1; }
     return r;
 }
 uint64_t gunTaskFriendlyHook(uint64_t task, uint64_t ped, uint64_t c, uint64_t d) {  // fn(task, ped) -> u8, 1 blocked
     Inside in;
     uint64_t r = TRAMP(dGunTaskFriendly)(task, ped, c, d);
-    if (g_live && (r & 0xFF) && isYouPed(uintptr_t(ped))) { lifted(); r &= ~0xFFull; }
+    if (g_hurtLive && (r & 0xFF) && isYouPed(uintptr_t(ped))) { lifted(); r &= ~0xFFull; }
     return r;
 }
 uint64_t canFireFriendlyHook(uint64_t ped, uint64_t b, uint64_t c, uint64_t d) {  // fn(ped) -> u8, 0 blocked
     Inside in;
     uint64_t r = TRAMP(dCanFireFriendly)(ped, b, c, d);
-    if (g_live && !(r & 0xFF) && isYouPed(uintptr_t(ped))) { lifted(); r = (r & ~0xFFull) | 1; }
+    if (g_hurtLive && !(r & 0xFF) && isYouPed(uintptr_t(ped))) { lifted(); r = (r & ~0xFFull) | 1; }
     return r;
 }
 // fn(ped, use_b, no_shortcut, sel) -> u32, 1 = may use: the gun task's own "may I fire"
@@ -486,7 +509,7 @@ uint64_t useCodeHook(uint64_t ped, uint64_t b, uint64_t c, uint64_t d) {
     Inside in;
     uint64_t r = TRAMP(dUseCode)(ped, b, c, d);
     const uint32_t code = uint32_t(r);
-    if (g_live && code != 1 && (code == 0x19 || code == 0x1A || code == 0x1F || code == 0x21 || code == 0x23) &&
+    if (g_gunLive && code != 1 && (code == 0x19 || code == 0x1A || code == 0x1F || code == 0x21 || code == 0x23) &&
         isYouPed(uintptr_t(ped))) {
         lifted();
         r = (r & ~0xFFFFFFFFull) | 1;
@@ -496,7 +519,7 @@ uint64_t useCodeHook(uint64_t ped, uint64_t b, uint64_t c, uint64_t d) {
 uint64_t cannotFireAtPedHook(uint64_t player, uint64_t t, uint64_t c, uint64_t d) {  // fn(player, target, u8) -> reason
     Inside in;
     uint64_t r = TRAMP(dCannotFireAtPed)(player, t, c, d);
-    if (g_live && (r & 0xFF) && isYouPed(uintptr_t(player)) && target(t, false)) {
+    if (g_hurtLive && (r & 0xFF) && isYouPed(uintptr_t(player)) && target(t, false)) {
         aimedAt(t);
         lifted();
         r &= ~0xFFull;
@@ -506,14 +529,14 @@ uint64_t cannotFireAtPedHook(uint64_t player, uint64_t t, uint64_t c, uint64_t d
 uint64_t zoneCombatHook(uint64_t player, uint64_t t, uint64_t c, uint64_t d) {  // fn(player, target) -> u32 reason
     Inside in;
     uint64_t r = TRAMP(dZoneCombat)(player, t, c, d);
-    if (g_live && uint32_t(r) && isYouPed(uintptr_t(player))) { lifted(); r &= ~0xFFFFFFFFull; }
+    if (g_gunLive && uint32_t(r) && isYouPed(uintptr_t(player))) { lifted(); r &= ~0xFFFFFFFFull; }
     return r;
 }
 uint64_t fireAtTargetHook(uint64_t player, uint64_t t, uint64_t flags, uint64_t d) {  // fn(player, target, flags*) -> u32
     Inside in;
     uint64_t r = TRAMP(dFireAtTarget)(player, t, flags, d);
     const uint32_t why = uint32_t(r);
-    if (g_live && (why == 5 || why == 6 || why == 7 || why == 0x18 || why == 0x29 || why == 0x2A) &&
+    if (g_hurtLive && (why == 5 || why == 6 || why == 7 || why == 0x18 || why == 0x29 || why == 0x2A) &&
         isYouPed(uintptr_t(player)) && target(t, false)) {
         aimedAt(t);
         lifted();
@@ -525,7 +548,7 @@ uint64_t attackTargetHook(uint64_t player, uint64_t t, uint64_t a3, uint64_t a4,
     Inside in;
     uint64_t r = reinterpret_cast<Fn5>(TRAMP(dAttackTarget))(player, t, a3, a4, a5);
     const uint32_t why = uint32_t(r);
-    if (g_live && why >= 0x19 && why <= 0x1C && isYouPed(uintptr_t(player)) && target(t, false)) {
+    if (g_hurtLive && why >= 0x19 && why <= 0x1C && isYouPed(uintptr_t(player)) && target(t, false)) {
         aimedAt(t);
         lifted();
         r &= ~0xFFFFFFFFull;
@@ -535,7 +558,7 @@ uint64_t attackTargetHook(uint64_t player, uint64_t t, uint64_t a3, uint64_t a4,
 uint64_t fireAtEntityHook(uint64_t attacker, uint64_t wi, uint64_t t, uint64_t d) {  // fn(attacker, weapon, target) -> u8
     Inside in;
     uint64_t r = TRAMP(dFireAtEntity)(attacker, wi, t, d);
-    if (g_live && isYouPed(uintptr_t(attacker)) && target(t, false)) {
+    if (g_hurtLive && isYouPed(uintptr_t(attacker)) && target(t, false)) {
         aimedAt(t);
         if (!(r & 0xFF)) { lifted(); r = (r & ~0xFFull) | 1; }
     }
@@ -558,7 +581,7 @@ uint64_t blockReasonHook(uint64_t ped, uint64_t b, uint64_t c, uint64_t d) {
     Inside in;
     uint64_t r = TRAMP(dBlockReason)(ped, b, c, d);
     const uint32_t why = uint32_t(r);
-    if (!g_live || !why || !isYouPed(uintptr_t(ped))) return r;
+    if (!g_gunLive || !why || !isYouPed(uintptr_t(ped))) return r;
     if (why == 0x04 || why == 0x09 || why == 0x0A || why == 0x14 || why == 0x26 || why == 0x27 || why == 0x28 ||
         why == 0x2E) {
         noteReason(&g_blockLifted, why);
@@ -572,7 +595,7 @@ uint64_t blockInnerHook(uint64_t ped, uint64_t flags, uint64_t c, uint64_t d) {
     Inside in;
     uint64_t r = TRAMP(dBlockInner)(ped, flags, c, d);
     uint32_t why = uint32_t(r);
-    if (!g_live || !why || !isYouPed(uintptr_t(ped))) return r;
+    if (!g_gunLive || !why || !isYouPed(uintptr_t(ped))) return r;
     if (why == 0x0A && flags) {
         uint32_t f = 0;
         if (rd(uintptr_t(flags), &f)) {
@@ -600,7 +623,7 @@ uint64_t ignoreBulletHitHook(uint64_t t, uint64_t attacker, uint64_t type, uint6
     uint64_t r = TRAMP(dIgnoreBulletHit)(t, attacker, type, out);
     uint8_t skip = 0;
     if (out) rd(uintptr_t(out), &skip);
-    if (g_live && isYouPed(uintptr_t(attacker)) && target(t, false)) {
+    if (g_hurtLive && isYouPed(uintptr_t(attacker)) && target(t, false)) {
         aimedAt(t);
         if ((r & 0xFF) || skip) {
             if (skip) put8(uintptr_t(out), 0);
@@ -613,26 +636,26 @@ uint64_t ignoreBulletHitHook(uint64_t t, uint64_t attacker, uint64_t type, uint6
 uint64_t bulletCollideHook(uint64_t e, uint64_t b, uint64_t c, uint64_t d) {  // fn(entity) -> u8, 0 bullets pass through
     Inside in;
     uint64_t r = TRAMP(dBulletCollide)(e, b, c, d);
-    if (g_live && !(r & 0xFF) && target(e, false)) { lifted(); r = (r & ~0xFFull) | 1; }
+    if (g_hurtLive && !(r & 0xFF) && target(e, false)) { lifted(); r = (r & ~0xFFull) | 1; }
     return r;
 }
 uint64_t isImmuneHook(uint64_t e, uint64_t ev, uint64_t c, uint64_t d) {  // fn(entity, damage event) -> u8, 1 immune
     Inside in;
     uint64_t r = TRAMP(dIsImmune)(e, ev, c, d);
-    if (g_live && (r & 0xFF) && target(e, true)) { lifted(); r &= ~0xFFull; }
+    if (g_hurtLive && (r & 0xFF) && target(e, true)) { lifted(); r &= ~0xFFull; }
     return r;
 }
 uint64_t canBeDamagedHook(uint64_t e, uint64_t b, uint64_t c, uint64_t d) {  // fn(entity) -> u8, 0 can't be
     Inside in;
     uint64_t r = TRAMP(dCanBeDamaged)(e, b, c, d);
-    if (g_live && !(r & 0xFF) && target(e, true)) { lifted(); r = (r & ~0xFFull) | 1; }
+    if (g_hurtLive && !(r & 0xFF) && target(e, true)) { lifted(); r = (r & ~0xFFull) | 1; }
     return r;
 }
 // fn(entity, attacker, damage id, a4, a5, a6) -> u8, 0 no damage: from you (or no one)
 uint64_t takeDamageHook(uint64_t e, uint64_t attacker, uint64_t id, uint64_t a4, uint64_t a5, uint64_t a6) {
     Inside in;
     uint64_t r = reinterpret_cast<Fn6>(TRAMP(dTakeDamage))(e, attacker, id, a4, a5, a6);
-    if (g_live && !(r & 0xFF) && (!attacker || isYouPed(uintptr_t(attacker))) && target(e, true)) {
+    if (g_hurtLive && !(r & 0xFF) && (!attacker || isYouPed(uintptr_t(attacker))) && target(e, true)) {
         lifted();
         r = (r & ~0xFFull) | 1;
     }
@@ -640,7 +663,7 @@ uint64_t takeDamageHook(uint64_t e, uint64_t attacker, uint64_t id, uint64_t a4,
 }
 uint64_t reserveLockHook(uint64_t e, uint64_t reserve, uint64_t locked, uint64_t d) {  // fn(entity, reserve, u8 locked)
     Inside in;
-    if (g_live && (locked & 0xFF) && target(e, true)) { lifted(); return 0; }
+    if (g_hurtLive && (locked & 0xFF) && target(e, true)) { lifted(); return 0; }
     return TRAMP(dReserveLock)(e, reserve, locked, d);
 }
 
@@ -720,7 +743,7 @@ void defineDetours() {
     def(dReserveLock, 0x04BE0ED0, 7, {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x50}, &reserveLockHook, "health reserve lock");
 }
 
-// ---- the IsFriendly calls of aiming, firing and aim assist ----
+// ---- the IsFriendly calls of aiming, firing, aim assist and melee targeting ----
 struct FriendSite {
     uint32_t rva;
     uint8_t old[5];
@@ -740,6 +763,9 @@ FriendSite g_sites[] = {
     {0x028054E0, {0xE8, 0x3B, 0xAC, 0x7D, 0x02}, false},  // vehicle lock-on
     {0x02528432, {0xE8, 0xE9, 0x7C, 0xAB, 0x02}, false},  // bullet aim assist
     {0x016B23B3, {0xE8, 0x68, 0xDD, 0x92, 0x03}, true},   // lock-on threat grade
+    // Melee targeting (Kerosene's lab, not bbc-mods: the one call whose "not friendly" answer, given only when you are
+    // the one asking, gave your punches, grapples and knife a target; it is asked a few times a second outside melee too).
+    {0x04FE0838, {0xE8, 0xE3, 0xF8, 0xFF, 0xFF}, false},
 };
 constexpr int kSites = int(sizeof g_sites / sizeof g_sites[0]);
 uint8_t* g_friendSlot = nullptr;
@@ -748,7 +774,7 @@ uint64_t friendHook(uint64_t a, uint64_t b, uint64_t a3, uint64_t a4, uint64_t a
     Inside in;
     const uintptr_t ret = uintptr_t(_ReturnAddress());
     uint64_t r = reinterpret_cast<Fn6>(g_base + kIsFriendly)(a, b, a3, a4, a5, a6);
-    if (!g_live || !(r & 0xFF)) return r;
+    if (!g_hurtLive || !(r & 0xFF)) return r;
     for (const FriendSite& s : g_sites) {
         if (g_base + s.rva + 5 != ret) continue;
         const uint64_t me = s.targetFirst ? b : a, them = s.targetFirst ? a : b;
@@ -1199,6 +1225,16 @@ void logReasons() {
     }
 }
 
+// The parts' own switches, for the hooks on the game's threads. Attack Anyone going off: muted peds may speak again.
+void sync() {
+    const bool live = g_on && g_state > 0;
+    g_spareLive = g_spare ? 1 : 0;
+    _InterlockedExchange(&g_gunLive, live && g_weapons ? 1 : 0);
+    _InterlockedExchange(&g_carLive, live && g_cars ? 1 : 0);
+    const long hurt = live && g_attack ? 1 : 0;
+    if (_InterlockedExchange(&g_hurtLive, hurt) && !hurt) unmuteAll();
+}
+
 }  // namespace
 
 void tick(double now) {
@@ -1207,12 +1243,14 @@ void tick(double now) {
         return;
     }
     logReasons();
-    g_spareLive = g_spare ? 1 : 0;
+    sync();
     look(now);
     inputIds();
-    clearStored();
-    targetPass();
-    muteHurt(now);
+    if (g_weapons) clearStored();
+    if (g_attack) {
+        targetPass();
+        muteHurt(now);
+    }
     if (g_sprint) sprintTick(now);
     else if (g_run.forcing) sprintRelease();
 }
@@ -1223,8 +1261,7 @@ void apply() {
         util::notify("No Restricted Areas isn't available: %s", i18n::tr(g_why.c_str()).c_str());
         g_on = false;
     }
-    g_spareLive = g_spare ? 1 : 0;
-    _InterlockedExchange(&g_live, g_on && g_state > 0 ? 1 : 0);
+    sync();
     if (!g_on) {
         sprintRelease();
         unmuteAll();
@@ -1243,7 +1280,9 @@ void off() {
 // DllMain detach (no natives). Every stub points back at its routine first, so no game thread comes into this DLL
 // any more; then, unless the process is ending, the routines' own bytes go back.
 void shutdown(bool processExit) {
-    _InterlockedExchange(&g_live, 0);
+    _InterlockedExchange(&g_gunLive, 0);
+    _InterlockedExchange(&g_hurtLive, 0);
+    _InterlockedExchange(&g_carLive, 0);
     if (g_state <= 0) return;
     for (Detour& d : g_d)
         if (d.slot) pointSlot(d.slot, reinterpret_cast<uint64_t>(d.tramp));
@@ -1285,12 +1324,23 @@ void addItems(int worldMenu) {
     ui::get(id)
         .toggle("No Restricted Areas", &g_on,
                 "Lifts the limits some places put on you: guns put away, no aiming or shooting at tenants, story "
-                "characters or the house, no throwing, no car theft nearby, walking only in rooms.",
+                "characters or the house, no fighting them, no throwing, no car theft nearby, walking only in rooms. "
+                "Each part has its own switch below.",
                 [] { apply(); })
         .exp()
+        .toggle("Use Weapons", &g_weapons,
+                "Draw, aim, fire and throw where the game puts your weapons away: no forced holster, no X crosshair, "
+                "automatic fire and quick equip work.",
+                [] { apply(); })
+        .toggle("Attack Anyone", &g_attack,
+                "Tenants and story characters can be shot, fought and killed, and the house shot. Off: the game keeps "
+                "protecting them.",
+                [] { apply(); })
         .toggle("Spare Story Characters", &g_spare,
                 "Jason or Lucia (whoever you aren't) and your group keep their protection, so the story can't end in "
                 "Wasted. Off: anyone can be shot and killed.",
+                [] { apply(); })
+        .toggle("Steal Cars", &g_cars, "Take cars near the neighbourhood, where the game says you're too close to it.",
                 [] { apply(); })
         .toggle("Sprint Indoors", &g_sprint,
                 "Where you could only walk: press sprint to jog, again to sprint, again to jog, for as long as you keep "
@@ -1299,8 +1349,8 @@ void addItems(int worldMenu) {
               [] { return status(); });
     ui::get(worldMenu)
         .link("Restricted Areas", id,
-              "Use weapons, shoot anyone, throw, steal cars and sprint where the game won't let you (the neighbourhood "
-              "and its rooms).")
+              "Use weapons, shoot or fight anyone, throw, steal cars and sprint where the game won't let you (the "
+              "neighbourhood and its rooms).")
         .val([] { return i18n::tr(g_on ? "On" : "Off"); })
         .exp();
 }
