@@ -38,7 +38,11 @@ Address g_image = 0;
 size_t g_tlsOffset = 0;
 uint8_t* g_bridge = nullptr;
 constexpr size_t kBridgePage = 4096;
-std::atomic<bool> g_enabled{false};
+constexpr unsigned kReveal = 1;
+constexpr unsigned kOverride = 2;
+std::atomic<unsigned> g_modes{0};
+enum class Outcome : uint32_t { None, NoKey, Unavailable, DifferentLength, Applied };
+std::atomic<uint64_t> g_outcome{0};
 constexpr uint64_t kMissingLock = 1;
 std::atomic<uint64_t> g_original{0};
 std::atomic<uint64_t> g_input{0};
@@ -51,6 +55,7 @@ SRWLOCK g_captureLock = SRWLOCK_INIT;
 CapturedPin g_capturedPin;
 thread_local PendingKeypad g_pending;
 thread_local Entity g_pendingEntity{};
+uint64_t g_reported = 0;
 uint64_t g_reportedInput = 0;
 uint64_t g_inputReportUntil = 0;
 
@@ -101,7 +106,7 @@ uint32_t tracePc() {
     return pc;
 }
 
-void rememberMetadata(uint32_t pc, uint8_t result, Address object) {
+void rememberMetadata(uint32_t pc, uint8_t result, Address object, unsigned modes) {
     uint32_t kind = 0, lock = 0;
     if (result) {
         read(object + 0x14, kind);
@@ -109,60 +114,77 @@ void rememberMetadata(uint32_t pc, uint8_t result, Address object) {
     }
     g_pending.observe(pc, reinterpret_cast<uintptr_t>(GetCurrentFiber()), kind, lock);
     if (g_pending.key) return;
-    g_original.store(kMissingLock, std::memory_order_release);
+    if (modes & kOverride) g_outcome.store(static_cast<uint64_t>(Outcome::NoKey), std::memory_order_release);
+    if (modes & kReveal) g_original.store(kMissingLock, std::memory_order_release);
 }
 
 uint8_t objectMetadata(const Entity* entity, const Address* object) {
     using Method = uint8_t (*)(const Entity*, const Address*);
-    const uint32_t pc = g_enabled.load(std::memory_order_acquire) ? tracePc() : 0;
+    const unsigned modes = g_modes.load(std::memory_order_acquire);
+    const uint32_t pc = modes ? tracePc() : 0;
     const auto result = reinterpret_cast<Method>(g_image + kObjectMetadata)(entity, object);
     if (pc == kObjectKeypadSetup) {
         g_pendingEntity = {};
-        read(reinterpret_cast<Address>(entity), g_pendingEntity);
+        if (modes & kReveal) read(reinterpret_cast<Address>(entity), g_pendingEntity);
         Address managed = 0;
         read(reinterpret_cast<Address>(object), managed);
-        rememberMetadata(kObjectKeypadSetup, result, managed);
+        rememberMetadata(kObjectKeypadSetup, result, managed, modes);
     }
     return result;
 }
 
 uint8_t namedMetadata(uint32_t name, uint32_t index, Address object) {
     using Method = uint8_t (*)(uint32_t, uint32_t, Address);
-    const uint32_t pc = g_enabled.load(std::memory_order_acquire) ? tracePc() : 0;
+    const unsigned modes = g_modes.load(std::memory_order_acquire);
+    const uint32_t pc = modes ? tracePc() : 0;
     const auto result = reinterpret_cast<Method>(g_image + kNameMetadata)(name, index, object);
     if (pc == kNamedKeypadSetup) {
         g_pendingEntity = {};
-        rememberMetadata(kNamedKeypadSetup, result, object);
+        rememberMetadata(kNamedKeypadSetup, result, object, modes);
     }
     return result;
 }
 
 uint8_t copyCombination(uint32_t lock, Address output) {
     using Method = uint8_t (*)(uint32_t, Address);
-    const bool keypad = g_enabled.load(std::memory_order_acquire) && g_pending.key &&
+    const unsigned modes = g_modes.load(std::memory_order_acquire);
+    const bool keypad = modes && g_pending.key &&
         g_pending.consume(tracePc(), reinterpret_cast<uintptr_t>(GetCurrentFiber()), lock);
     const auto result = reinterpret_cast<Method>(g_image + kCopyCombination)(lock, output);
     if (!keypad) return result;
 
     uint32_t count = 0;
     std::array<uint32_t, kMaxPinDigits> digits{};
+    Outcome outcome = Outcome::Unavailable;
     uint32_t original = 0;
-    if (result && read(output + 0x2C, count) && read(output + 0x0C, digits))
-        original = encodePin(digits.data(), count);
-
-    const uint64_t captured = (static_cast<uint64_t>(lock) << 32) | original;
-    const uint64_t expires = GetTickCount64() + 60000;
-    AcquireSRWLockExclusive(&g_captureLock);
-    g_capturedPin = {captured, expires, g_pendingEntity};
-    ReleaseSRWLockExclusive(&g_captureLock);
-    g_original.store(captured, std::memory_order_release);
+    if (result && read(output + 0x2C, count)) {
+        if (count != 4) outcome = Outcome::DifferentLength;
+        if (read(output + 0x0C, digits)) {
+            if (modes & kReveal) original = encodePin(digits.data(), count);
+            // Capture the original before changing the current keypad's copy.
+            if ((modes & kOverride) && setPin(digits.data(), count)) {
+                std::memcpy(reinterpret_cast<void*>(output + 0x0C), digits.data(), 4 * sizeof(uint32_t));
+                outcome = Outcome::Applied;
+            }
+        }
+    }
+    const uint64_t lockBits = static_cast<uint64_t>(lock) << 32;
+    if (modes & kReveal) {
+        const uint64_t captured = lockBits | original;
+        const uint64_t expires = GetTickCount64() + 60000;
+        AcquireSRWLockExclusive(&g_captureLock);
+        g_capturedPin = {captured, expires, g_pendingEntity};
+        ReleaseSRWLockExclusive(&g_captureLock);
+        g_original.store(captured, std::memory_order_release);
+    }
+    if (modes & kOverride) g_outcome.store(lockBits | static_cast<uint32_t>(outcome), std::memory_order_release);
     return result;
 }
 
 uint8_t keypadInput(const Entity* entity, uint32_t flags) {
     using Method = uint8_t (*)(const Entity*, uint32_t);
     // The keypad's input delegate reaches this native after processing a key, even if the native returns false.
-    if (g_enabled.load(std::memory_order_acquire) && tracePc() == kKeypadInput) {
+    if ((g_modes.load(std::memory_order_acquire) & kReveal) && tracePc() == kKeypadInput) {
         Entity keypad{};
         read(reinterpret_cast<Address>(entity), keypad);
         AcquireSRWLockShared(&g_captureLock);
@@ -285,41 +307,65 @@ bool prepare(Address image) {
 }
 #endif
 
-bool configure(bool reveal) {
+bool configure(bool reveal, bool overridePin) {
 #if defined(_MSC_VER) && defined(_M_X64)
-    if (reveal == g_enabled.load(std::memory_order_acquire)) return true;
-    g_original.store(0, std::memory_order_relaxed);
-    g_input.store(0, std::memory_order_relaxed);
-    g_reportedInput = g_inputReportUntil = 0;
-    AcquireSRWLockExclusive(&g_captureLock);
-    g_capturedPin = {};
-    ReleaseSRWLockExclusive(&g_captureLock);
-    if (!reveal) {
-        g_enabled.store(false, std::memory_order_release);
+    const unsigned modes = (reveal ? kReveal : 0) | (overridePin ? kOverride : 0);
+    const unsigned previous = g_modes.load(std::memory_order_acquire);
+    if (modes == previous) return true;
+    if ((modes ^ previous) & kReveal) {
+        g_original.store(0, std::memory_order_relaxed);
+        g_input.store(0, std::memory_order_relaxed);
+        g_reportedInput = g_inputReportUntil = 0;
+        AcquireSRWLockExclusive(&g_captureLock);
+        g_capturedPin = {};
+        ReleaseSRWLockExclusive(&g_captureLock);
+    }
+    if ((modes ^ previous) & kOverride) {
+        g_outcome.store(0, std::memory_order_relaxed);
+        g_reported = 0;
+    }
+    if (!modes) {
+        g_modes.store(0, std::memory_order_release);
         g_pending = {};
         uninstall();
         return true;
     }
-    const auto image = reinterpret_cast<Address>(getGameBase());
-    if (!image || getGameVersion() != KEROSENE_GAME_BUILD || !prepare(image)) return false;
-    for (auto& patch : g_sites) {
-        if (patch.available && !patch.applied && !exchangeWord(patch, true) && !patch.optional) {
-            uninstall();
-            return false;
+    if (!previous) {
+        const auto image = reinterpret_cast<Address>(getGameBase());
+        if (!image || getGameVersion() != KEROSENE_GAME_BUILD || !prepare(image)) return false;
+        for (auto& patch : g_sites) {
+            if (patch.available && !patch.applied && !exchangeWord(patch, true) && !patch.optional) {
+                uninstall();
+                return false;
+            }
         }
+        setBridgeTargets(true);
     }
-    setBridgeTargets(true);
-    if (!g_inputPatch.applied) util::log("Safe Codes: keypad input signal unavailable, nearby display only");
-    g_enabled.store(true, std::memory_order_release);
+    if ((modes & kReveal) && !(previous & kReveal) && !g_inputPatch.applied)
+        util::log("Safe Codes: keypad input signal unavailable, nearby display only");
+    g_modes.store(modes, std::memory_order_release);
     return true;
 #else
-    return !reveal;
+    return !reveal && !overridePin;
 #endif
 }
 
 Readout poll(std::string& original, std::string& inputCode) {
 #if defined(_MSC_VER) && defined(_M_X64)
-    if (!g_enabled.load(std::memory_order_acquire)) return {};
+    const uint64_t event = g_outcome.load(std::memory_order_acquire);
+    const unsigned modes = g_modes.load(std::memory_order_acquire);
+    if ((modes & kOverride) && g_reported != event) {
+        g_reported = event;
+        const uint32_t lock = static_cast<uint32_t>(event >> 32);
+        switch (static_cast<Outcome>(static_cast<uint32_t>(event))) {
+        case Outcome::Applied: util::log("SafeCodes1111: keypad expects 1111, lock %08X", lock); break;
+        case Outcome::DifferentLength: util::log("SafeCodes1111: keypad length outside four digits, lock %08X", lock); break;
+        case Outcome::Unavailable: util::log("SafeCodes1111: keypad payload unavailable, lock %08X", lock); break;
+        case Outcome::NoKey: util::log("SafeCodes1111: keypad interaction has no readable lock identifier"); break;
+        case Outcome::None: break;
+        }
+    }
+    if (!(modes & kReveal)) return {};
     const uint64_t captured = g_original.exchange(0, std::memory_order_acquire);
     if (captured) {
         original = captured == kMissingLock ? std::string{} : decodePin(static_cast<uint32_t>(captured));
@@ -349,7 +395,7 @@ Readout poll(std::string& original, std::string& inputCode) {
 
 void shutdown() {
 #if defined(_MSC_VER) && defined(_M_X64)
-    g_enabled.store(false, std::memory_order_release);
+    g_modes.store(0, std::memory_order_release);
     uninstall();
 #endif
 }

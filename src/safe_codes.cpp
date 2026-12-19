@@ -14,6 +14,7 @@ struct TimedCode {
 };
 
 bool g_showCode = false;
+bool g_overridePin = false;
 TimedCode g_prepared;
 TimedCode g_input;
 bool g_inReach = false;
@@ -34,16 +35,25 @@ int buildMenu() {
                 "Show the original safe code in the lower-right corner during keypad input or close to a visible keypad. "
                 "Records the code in ViceHook.log.", [] {
                     clearReadout();
-                    if (keypad::configure(g_showCode)) return;
+                    if (keypad::configure(g_showCode, g_overridePin)) return;
                     g_showCode = false;
                     util::notify("Safe Codes: the keypad reader is unavailable on this game build.");
-                });
+                })
+        .toggle("SafeCodes1111", &g_overridePin,
+                "Use 1111 on four-digit safe keypads for this session. Reopen any keypad that is already open.", [] {
+                    if (!keypad::configure(g_showCode, g_overridePin)) {
+                        g_overridePin = false;
+                        return util::notify("SafeCodes1111: the keypad override is unavailable on this game build.");
+                    }
+                    util::log("SafeCodes1111: %s", g_overridePin ? "on" : "off");
+                }).noSave();
     return menu;
 }
 
 void reset() {
     g_showCode = false;
-    keypad::configure(false);
+    g_overridePin = false;
+    keypad::configure(false, false);
     clearReadout();
 }
 

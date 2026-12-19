@@ -34,8 +34,19 @@ int main() {
     assert(encodePin(nullptr, 4) == 0 && decodePin(0).empty());
 
     constexpr std::array<uint32_t, 5> original{0, 1, 8, 1, 5};
-    assert(decodePin(encodePin(original.data(), 4)) == "0181");
-    const std::array<uint32_t, 4> invalid{0, 1, 8, 10};
-    assert(encodePin(invalid.data(), 4) == 0);
-    std::puts("OK - original digits, leading zeroes and both keypad contexts");
+    auto digits = original;
+    assert(!setPin(digits.data(), 3) && digits == original);
+    assert(!setPin(digits.data(), 5) && digits == original);
+    assert(!setPin(nullptr, 4));
+    digits[3] = 10;
+    assert(!setPin(digits.data(), 4) && digits[3] == 10);
+    assert(encodePin(digits.data(), 4) == 0);
+    digits = original;
+    const uint32_t originalCode = encodePin(digits.data(), 4);
+    assert(decodePin(originalCode) == "0181" && digits == original);
+    assert(setPin(digits.data(), 4));
+    const std::array<uint32_t, 5> changed{1, 1, 1, 1, 5};
+    assert(digits == changed);
+    assert(decodePin(originalCode) == "0181");
+    std::puts("OK - original digits and leading zeroes, independent PIN 1111, both keypad contexts");
 }

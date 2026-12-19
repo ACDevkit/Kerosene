@@ -46,4 +46,10 @@ inline std::string decodePin(uint32_t encoded) {
     return std::to_string(encoded).substr(1);
 }
 
+inline bool setPin(uint32_t* digits, uint32_t count) {
+    if (!digits || count != 4 || digits[0] > 9 || digits[1] > 9 || digits[2] > 9 || digits[3] > 9) return false;
+    digits[0] = digits[1] = digits[2] = digits[3] = 1;
+    return true;
+}
+
 }  // namespace safecodes::keypad
