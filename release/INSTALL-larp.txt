@@ -120,6 +120,15 @@ Settings > Hotkeys > Emulator should say Vodka.
 
 To uninstall from Vodka: delete xinput1_4.dll and the mods folder beside vodka.exe.
 
+AMERICASLAUNCHER (WINDOWS)
+
+Select and build Vodka or Vodka-RDNA in AmericasLauncher, then close the game. Run install.bat and
+press 1 to find the builds, or press 2 and drag AmericasLauncher.exe or its folder into the window.
+The installer reads SelectedRunnerId from %LOCALAPPDATA%\AmericasLauncher\config.json. With no
+selection, a single installed Vodka build is used. Kerosene goes beside the runner in
+%LOCALAPPDATA%\AmericasLauncher\sources\vodka\target\release (or vodka-rdna\target\release).
+For a custom build location, drag the actual vodka.exe instead. Start the game as usual and press F4.
+
 VODKA-RDNA
 ----------
 

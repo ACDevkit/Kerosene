@@ -71,6 +71,7 @@ set "WANT="
 set "RC=0"
 set "NOTE_SRC="
 set "VODKA="
+set "AM_ROOT=%LOCALAPPDATA%\AmericasLauncher"
 set "LARP="
 set "LISTMODE="
 set "REC="
@@ -285,7 +286,7 @@ call :is_vodka "%%SRC%%" && goto larp_here_vodka
 call :is_vodka "%%SRC%%\.." && goto larp_here_vodka
 call :is_shadder "%%SRC%%" && goto larp_here_shadder
 call :is_shadder "%%SRC%%\.." && goto larp_here_shadder
-echo  Looking for larp, larp-more-better, Nerr, Vodka, vodka-rdna, MiniXS, bandaid and SHADDER...
+echo  Looking for larp, larp-more-better, Nerr, Vodka (including AmericasLauncher), vodka-rdna, MiniXS, bandaid and SHADDER...
 call :minixs_found
 call :larp_running
 call :vodka_running
@@ -299,6 +300,7 @@ if %NC%==1 goto larp_found_one
 goto larp_choose
 
 :larp_given
+call :americas_path "%%WANT%%" && goto larp_americas
 call :file_dir WANT
 call :is_larp "%%WANT%%" && goto larp_go
 call :is_vodka "%%WANT%%" && goto larp_given_vodka
@@ -306,6 +308,14 @@ call :is_bandaid "%%WANT%%" && goto larp_given_bandaid
 call :is_shadder "%%WANT%%" && goto larp_given_shadder
 echo  "%WANT%" isn't larp's, Vodka's, bandaid's or SHADDER's folder: there's no bin\larp.exe (runtime\bin\larp.exe
 echo  for Nerr), vodka.exe, target\release\bandaid.exe or Shadder.exe in it. For MiniXS, run:  install.bat minixs
+set "RC=1"
+goto end
+:larp_americas
+call :americas_vodka && goto larp_given_vodka
+echo  AmericasLauncher: could not identify a single active Vodka build.
+echo  Build or select Vodka in AmericasLauncher, or give the full path to its vodka.exe.
+echo  Default location: "%AM_ROOT%\sources\vodka\target\release\vodka.exe"
+if not defined WANT goto larp_ask
 set "RC=1"
 goto end
 :larp_given_vodka
@@ -385,7 +395,8 @@ goto end
 :larp_ask
 echo.
 echo  Drag the file you start the game with onto this window, then press Enter: its launcher
-echo  (vodka-launcher.exe, larp-launcher.exe, Nerr Launcher.exe, Shadder.exe), larp.exe or vodka.exe, or
+echo  (AmericasLauncher.exe, vodka-launcher.exe, larp-launcher.exe, Nerr Launcher.exe, Shadder.exe),
+echo  larp.exe, vodka.exe, or
 echo  series-x.cmd / play.cmd. Or paste the folder it is in:
 echo.
 echo    larp, GIMZZY's build, larp-amd,  the folder with a "bin" folder and series-x.cmd
@@ -393,6 +404,7 @@ echo    larp-more-better                 (larp-launcher.exe in larp-more-better)
 echo                                     (play.cmd in GIMZZY's build)
 echo    Nerr                             the Nerr-Windows-x64 folder (with Nerr Launcher.exe)
 echo    Vodka                            the folder with vodka.exe and vodka-launcher.exe
+echo    AmericasLauncher                 AmericasLauncher.exe or its folder (Vodka or vodka-rdna)
 echo    MiniXS                           the folder with MiniXS.exe, or just type: minixs
 echo    bandaid                          its folder (the one with series-x.cmd and target)
 echo    SHADDER                          the folder with Shadder.exe (and its engine folder)
@@ -409,6 +421,7 @@ if defined P for /f "tokens=* delims= " %%A in ("%P%") do set "P=%%A"
 if not defined P goto cancelled
 echo.
 call :is_minixs "%%P%%" && goto minixs_given
+call :americas_path "%%P%%" && goto larp_americas
 rem A file dragged in (a launcher, larp.exe, vodka.exe, series-x.cmd, play.cmd): the folder it is in.
 call :file_dir P
 call :is_larp "%%P%%" && goto larp_go
@@ -549,6 +562,7 @@ goto list_print
 
 :which_layer
 set "KS_WL=%~1"
+call :americas_path "%%KS_WL%%" && goto which_americas
 call :is_larp "%%KS_WL%%" && goto which_larp
 call :is_vodka "%%KS_WL%%" && goto which_vodka
 call :is_bandaid "%%KS_WL%%" && goto which_bandaid
@@ -558,6 +572,8 @@ exit /b 1
 call :kind "%%LARP%%"
 call :list_add "%%KIND%%" larp "%%LARP%%" "%%LARP%%\mods"
 exit /b 0
+:which_americas
+call :americas_vodka || exit /b 1
 :which_vodka
 call :kind "%%VODKA%%"
 call :list_add "%%KIND%%" larp "%%VODKA%%" "%%VODKA%%\mods"
@@ -1192,6 +1208,7 @@ set "KIND=larp-more-better"
 exit /b 0
 :kind_vodka
 set "KIND=Vodka"
+if /i "%~f1"=="%AM_ROOT%\sources\vodka-rdna\target\release" set "KIND=vodka-rdna" & exit /b 0
 findstr /b /l /c:"# vodka-rdna" "%~1\README.md" >nul 2>&1 && set "KIND=vodka-rdna"
 exit /b 0
 
@@ -1325,8 +1342,34 @@ rem ---- Add the Vodka folder :is_vodka just found to the list -----------------
 call :add_cand "%%VODKA%%"
 exit /b 0
 
+rem AmericasLauncher lives beside the game. Only its built runner is a mod target.
+:americas_path
+if "%~1"=="" exit /b 1
+if exist "%~1\AmericasLauncher.exe" exit /b 0
+if /i "%~nx1"=="AmericasLauncher.exe" if exist "%~1" if not exist "%~1\" exit /b 0
+exit /b 1
+
+:americas_vodka
+rem Never use arbitrary JSON text as a command or path. Only accept the two known runner IDs.
+set "AM_ID="
+if exist "%AM_ROOT%\config.json" for /f %%I in ('powershell -NoProfile -NonInteractive -Command "try { $id=(Get-Content -Raw -LiteralPath (Join-Path $env:AM_ROOT 'config.json') | ConvertFrom-Json).SelectedRunnerId; if ($id -eq 'vodka') { 'vodka' } elseif ($id -eq 'vodka-rdna') { 'vodka-rdna' } elseif ($id) { 'other' } } catch { 'other' }" 2^>nul') do set "AM_ID=%%I"
+if "%AM_ID%"=="other" exit /b 1
+if defined AM_ID goto americas_selected
+rem No selection: a single built runner is unambiguous. Never choose between two by search order.
+for %%I in (vodka vodka-rdna) do if exist "%AM_ROOT%\sources\%%I\target\release\vodka.exe" (
+    if defined AM_ID exit /b 1
+    set "AM_ID=%%I"
+)
+if not defined AM_ID exit /b 1
+:americas_selected
+set "VP=%AM_ROOT%\sources\%AM_ID%\target\release"
+if not exist "%VP%\vodka.exe" exit /b 1
+goto is_vodka_yes
+
 rem ---- The folder Vodka's launcher plays from (launcher-config.json: paths.larpExe) ------------------
 :vodka_launcher_config
+rem [1] and /list enumerate both builds, even when the launcher is closed. Skip Cargo's deps copies.
+for %%I in (vodka vodka-rdna) do if exist "%AM_ROOT%\sources\%%I\target\release\vodka.exe" call :add_cand "%%AM_ROOT%%\sources\%%I\target\release"
 if defined KEROSENE_LARP_SEARCH exit /b 0
 for /f "delims=" %%P in ('powershell -NoProfile -NonInteractive -Command "foreach ($f in @((Join-Path $env:APPDATA 'app.skuza.vodka\launcher-config.json'), (Join-Path $env:APPDATA 'app.vglalala.vodka-rdna\launcher-config.json'), 'F:\UserData\larp-launcher\launcher-config.json')) { if (Test-Path -LiteralPath $f) { try { (Get-Content -Raw -LiteralPath $f | ConvertFrom-Json).paths.larpExe } catch {} } }" 2^>nul') do set "KS_EXE=%%P" & call :vodka_from_exe "%%KS_EXE%%"
 exit /b 0

@@ -508,6 +508,42 @@ call :run "%ROOT%\zip-vd" vodka /y
 call :rc 1 "K16 VIctory/darner zip asked for Vodka: stops"
 call :missing "%HOME%\vodka\mods" "K16 nothing installed in Vodka"
 
+rem AmericasLauncher lives outside its Vodka build. Never install in the game or Cargo's deps.
+call :reset
+call :zip_larp "%ROOT%\zip-larp"
+set "GAME=%HOME%\Grand Theft Auto VI"
+set "AM=%LOCAL%\AmericasLauncher"
+set "VK=%AM%\sources\vodka\target\release"
+set "RDNA=%AM%\sources\vodka-rdna\target\release"
+mkdir "%GAME%" "%VK%\deps"
+> "%GAME%\AmericasLauncher.exe" echo fake launcher
+> "%VK%\deps\vodka.exe" echo dependency copy
+call :run "%ROOT%\zip-larp" "%GAME%\AmericasLauncher.exe" /y
+call :rc 1 "AM1 missing runner: stop"
+call :missing "%GAME%\mods" "AM1 no mods beside AmericasLauncher"
+call :missing "%VK%\deps\mods" "AM1 skip deps"
+> "%VK%\vodka.exe" echo fake vodka
+call :run "%ROOT%\zip-larp" /y
+call :rc 0 "AM2 automatic search finds the build"
+call :same "%ROOT%\zip-larp\mods\Kerosene.asi" "%VK%\mods\Kerosene.asi" "AM2 installed in Vodka"
+call :run_to "%ROOT%\which.txt" "%ROOT%\zip-larp" /which "%GAME%"
+call :has "%ROOT%\which.txt" "%VK%\mods" "AM3 launcher folder resolves to the only build"
+mkdir "%RDNA%"
+> "%RDNA%\vodka.exe" echo fake rdna
+call :run "%ROOT%\zip-larp" "%GAME%\AmericasLauncher.exe" /y
+call :rc 1 "AM4 two builds without a selection: stop"
+> "%AM%\config.json" echo {"SelectedRunnerId":"vodka-rdna"}
+call :run "%ROOT%\zip-larp" "%GAME%\AmericasLauncher.exe" /y
+call :rc 0 "AM5 launcher file resolves to the selected build"
+call :same "%ROOT%\zip-larp\bin\xinput1_4.dll" "%RDNA%\xinput1_4.dll" "AM5 loader beside selected vodka.exe"
+call :missing "%GAME%\xinput1_4.dll" "AM5 no loader beside AmericasLauncher"
+> "%AM%\config.json" echo {"SelectedRunnerId":"vodka"}
+call :run_to "%ROOT%\which.txt" "%ROOT%\zip-larp" /which "%GAME%\AmericasLauncher.exe"
+call :has "%ROOT%\which.txt" "%VK%\mods" "AM6 updater follows selected Vodka"
+> "%AM%\config.json" echo {"SelectedRunnerId":"victory"}
+call :run "%ROOT%\zip-larp" "%GAME%" /y
+call :rc 1 "AM7 another runner selected: stop"
+
 rem ===================================== MiniXS =====================================
 rem MiniXS (a fork of larp) loads the mods in %LOCALAPPDATA%\larp\mods itself: Kerosene, ViceHook and the data folder
 rem go there, with no loader. Either zip can do it with "minixs"; the larp zip also finds it when that folder exists.
