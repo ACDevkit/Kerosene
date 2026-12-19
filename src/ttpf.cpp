@@ -1822,8 +1822,8 @@ bool chunkData(const Store& s, size_t i, unsigned elem, std::vector<uint8_t>& ou
     }
 }
 
-const TexDesc* findTex(uint64_t key) {
-    const std::vector<TexDesc>& t = g_store.tex;
+const TexDesc* findTex(uint64_t key, const Store& store = g_store) {
+    const std::vector<TexDesc>& t = store.tex;
     auto it = std::lower_bound(t.begin(), t.end(), key, [](const TexDesc& d, uint64_t k) { return d.key < k; });
     return it != t.end() && it->key == key ? &*it : nullptr;
 }
@@ -1833,7 +1833,7 @@ const TexDesc* findTex(uint64_t key) {
 // =====================================================================================================================
 // API
 // =====================================================================================================================
-bool open(const std::wstring& path, std::string* why) {
+bool open(const std::wstring& path, std::string* why, std::initializer_list<uint64_t> probes) {
     std::lock_guard<std::mutex> lock(g_openMu);
     if (g_open.load(std::memory_order_acquire)) return true;
     uint64_t size = 0;
@@ -1874,6 +1874,8 @@ bool open(const std::wstring& path, std::string* why) {
         s.tex[i] = TexDesc{rd64(&idx[16 * (size_t)t + 8 * (size_t)i]), rd32(d), rd32(d + 4), rd32(d + 8)};
     }
     std::stable_sort(s.tex.begin(), s.tex.end(), [](const TexDesc& x, const TexDesc& y) { return x.key < y.key; });
+    if (probes.size() && std::none_of(probes.begin(), probes.end(), [&](uint64_t key) { return findTex(key, s); }))
+        return bad("no matching preview textures in this UI layer");
     g_store = std::move(s);
     g_open.store(true, std::memory_order_release);
     return true;

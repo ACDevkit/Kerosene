@@ -1,5 +1,7 @@
 // Standalone: compile this file and src/ttpf.cpp with C++17.
-// Pass the game's data/ttdb/ui/ttdb_ui.ttpf to also exercise the decoder.
+// Pass the main ttdb_ui.ttpf to exercise the decoder. Optional arguments after
+// it are partial UI layers to reject before loading the main store (#308).
+#include "../src/preview_store.h"
 #include "../src/extra_picture_keys.h"
 #include "../src/ttpf.h"
 #include <cassert>
@@ -37,10 +39,36 @@ void check(const Binding (&table)[N], bool icons, bool square = false) {
     assert(!lookup(table, 0) && !lookup(table, UINT64_MAX));
 }
 
+void checkStoreOrder() {
+    const std::wstring main = LR"(G:\Game\data\ttdb\ui\ttdb_ui.ttpf)";
+    const std::wstring patch = LR"(G:\Game\pack\core_restofworld\data\ttdb\ui\ttdb_ui.ttpf)";
+    std::vector<std::wstring> visited;
+    auto accept = [&](const std::wstring& file) {
+        visited.push_back(file);
+        return file == patch || file == main;
+    };
+    assert(vpreview::storeUnder(L"G:/Game/pack/core_restofworld/", accept) == main);
+    assert(visited.size() == 1);
+    assert(vpreview::storeUnder(LR"(G:\Game\PACK\core_restofworld001\data\ttdb\ui)", accept) == main);
+    assert(visited.size() == 2);
+    assert(vpreview::storeUnder(LR"(G:\Game\bin)", accept) == main);
+    assert(vpreview::storeUnder(LR"(G:\Game\pack\core_restofworld)", [&](const auto& file) { return file == patch; }) == patch);
+    assert(vpreview::storeUnder(LR"(G:\Missing)", [](const auto&) { return false; }).empty());
+}
+
 int main(int argc, char** argv) {
+    checkStoreOrder();
     if (argc > 1) {
         std::string path = argv[1], why;
-        if (!ttpf::open(std::wstring(path.begin(), path.end()), &why)) {
+        const uint64_t missing = ttpf::name64("GRID_SML_L_VEH_WHEELCHAIR");
+        const uint64_t known = ttpf::name64("GRID_SML_L_VEH_EMERUS");
+        for (int i = 2; i < argc; ++i) {
+            const std::string layer = argv[i];
+            assert(!ttpf::open(std::wstring(layer.begin(), layer.end()), &why, {missing, known}));
+            assert(!ttpf::isOpen() && why == "no matching preview textures in this UI layer");
+        }
+        // The first row can lack a picture even when the selected store is correct.
+        if (!ttpf::open(std::wstring(path.begin(), path.end()), &why, {missing, known})) {
             std::fprintf(stderr, "%s\n", why.c_str());
             return 1;
         }

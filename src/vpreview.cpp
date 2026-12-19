@@ -15,12 +15,15 @@
 #include "kerosene.h"
 #include "picture_keys.h"
 #include "extra_picture_keys.h"
+#include "preview_store.h"
+#include <initializer_list>
+#include <set>
 #if __has_include("ttpf.h")
 #include "ttpf.h"
 #else  // (while ttpf.cpp is being written: no pictures)
 namespace ttpf {
 struct Picture { int width = 0, height = 0; std::vector<uint32_t> bgra; };
-inline bool open(const std::wstring&, std::string* why) { if (why) *why = "no picture reader in this build"; return false; }
+inline bool open(const std::wstring&, std::string* why, std::initializer_list<uint64_t>) { if (why) *why = "no picture reader in this build"; return false; }
 inline bool isOpen() { return false; }
 inline uint64_t name64(const std::string&) { return 0; }
 inline bool has(uint64_t) { return false; }
@@ -93,17 +96,6 @@ std::string textureName(const std::string& model) {
 // whatever layer runs it, the game reads its own files through this process, so the files it has open (its handles)
 // and the ones mapped into memory name its folder. That works for every layer with no setting; the old places and
 // settings.ini's game_folder= (it still wins when set) are kept. Each folder tried, and up to 4 above it.
-std::wstring storeUnder(std::wstring dir) {
-    while (!dir.empty() && (dir.back() == L'\\' || dir.back() == L'/' || dir.back() == L'"')) dir.pop_back();
-    for (int up = 0; up < 5 && !dir.empty(); ++up) {
-        const std::wstring p = dir + L"\\data\\ttdb\\ui\\ttdb_ui.ttpf";
-        if (util::fileExists(p)) return p;
-        const size_t cut = dir.find_last_of(L"\\/");
-        if (cut == std::wstring::npos) break;
-        dir.resize(cut);
-    }
-    return std::wstring();
-}
 std::wstring jsonString(const std::string& json, const char* key) {  // "key": "C:\\Games\\..." (no full JSON parser needed)
     const size_t k = json.find(std::string("\"") + key + "\"");
     if (k == std::string::npos) return std::wstring();
@@ -198,8 +190,25 @@ void mappedFileDirs(std::vector<std::wstring>* dirs, int* seen) {
     }
 }
 #endif
-std::wstring findStore(std::string* tried) {
-    if (const char* sim = getenv("KEROSENE_SIM_TTPF")) return util::toWide(sim);
+std::wstring findAndOpenStore(uint64_t wanted, std::string* tried) {
+    std::set<std::wstring> checked;
+    // A first selection without artwork (e.g. wheelchair) must not rule out the main store.
+    const auto tryOpen = [&](const std::wstring& path) {
+        std::string why;
+        if (ttpf::open(path, &why, {wanted, ttpf::name64("GRID_SML_L_VEH_EMERUS"),
+                                    ttpf::name64("GRID_SML_L_VEH_FURIA"), ttpf::name64("GRID_SML_L_VEH_TEMPESTA")}))
+            return true;
+        util::log("vpreview: skipping %s (%016llX): %s", util::toUtf8(path).c_str(), (unsigned long long)wanted, why.c_str());
+        return false;
+    };
+    if (const char* sim = getenv("KEROSENE_SIM_TTPF")) {
+        const auto path = util::toWide(sim);
+        if (tried) *tried = "KEROSENE_SIM_TTPF";
+        return tryOpen(path) ? path : std::wstring();
+    }
+    const auto accept = [&](const std::wstring& path) {
+        return checked.insert(path).second && util::fileExists(path) && tryOpen(path);
+    };
     std::vector<std::wstring> dirs;
     {
         util::Ini ini;
@@ -208,7 +217,7 @@ std::wstring findStore(std::string* tried) {
     }
     auto tryDirs = [&](const std::vector<std::wstring>& ds, const char* from) {
         for (const std::wstring& d : ds)
-            if (const std::wstring p = storeUnder(d); !p.empty()) {
+            if (const std::wstring p = storeUnder(d, accept); !p.empty()) {
                 if (tried) *tried = from;
                 return p;
             }
@@ -252,17 +261,16 @@ std::wstring findStore(std::string* tried) {
 // reload never waits on it and the DLL is never unmapped under it (pads.cpp's reader does the same).
 std::atomic<double> g_lookedAt{-1e9};  // when the store was last looked for (not found: looked for again after kLookAgain)
 constexpr double kLookAgain = 30.0;
-void openStoreIfDue() {
+void openStoreIfDue(uint64_t wanted) {
     if (!ttpf::isOpen() && util::now() - g_lookedAt > kLookAgain) {
         g_lookedAt = util::now();
         std::string tried;
         const double t0 = util::now();
-        const std::wstring path = findStore(&tried);
-        std::string why;
-        const bool ok = !path.empty() && ttpf::open(path, &why);
+        const std::wstring path = findAndOpenStore(wanted, &tried);
+        const bool ok = !path.empty();
         std::lock_guard<std::mutex> lk(g_lock);
         g_storeOpen = ok;
-        g_storeWhy = path.empty() ? "The game's picture file wasn't found (ViceHook.log says where Kerosene looked)" : ok ? "" : why;
+        g_storeWhy = ok ? "" : "The game's picture file wasn't found (ViceHook.log says where Kerosene looked)";
         // Retry earlier misses once the store becomes available, even for shared artwork.
         if (ok) {
             for (auto& [texture, e] : g_entries)
@@ -289,7 +297,7 @@ void worker() {
             g_queue.pop_front();
         }
         // Continuous scrolling can keep this worker alive past the retry interval.
-        if (!g_storeOpen) openStoreIfDue();
+        if (!g_storeOpen) openStoreIfDue(key);
         ttpf::Picture pic;
         std::string why;
         const bool have = g_storeOpen && ttpf::has(key);
