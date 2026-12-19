@@ -92,6 +92,7 @@ void buildMenus() {
     const int locs = locations::buildMenu();
     const int teleportM = bookmarks::buildMenu();
     const int vspawner = vehicles::buildSpawner();
+    const int trainSpawner = railtrial::build();
     const int guardsM = bodyguards::buildMenu();
     const int spawnerM = ui::create("Spawner", "spawner");
     const int timeM = world::buildTime();
@@ -113,6 +114,7 @@ void buildMenus() {
     ui::get(spawnerM)
         .link("Vehicle Spawner", vspawner, "Every vehicle by category, with police, coast guard, military and taxi "
               "versions. Spawn inside, no trackers, despawn the previous one.")
+        .link("Train Spawner", trainSpawner, "Spawn a metro, passenger train or freight train and manage your trains.")
         .link("Ped Spawner", peds::spawnerMenu(), "Any ped in front of you: story characters, police, gangs, animals, by "
               "category or by name, and dressed as you like.")
         .link("Bodyguards", guardsM, "Armed guards that follow you, ride with you and fight anyone who comes for you.")
@@ -146,7 +148,7 @@ void buildMenus() {
             .link("Vehicle", vehicleM, "Repair and flip, Auto Drive, mods (paint, presets, siren, nitrous), "
                   "performance, grip, vehicle jump, fuel and the speedometer.")
             .link("Teleport", teleportM, "The waypoint, Undo Last Teleport, 1,400+ named places, your saved locations, coordinates.")
-            .link("Spawner", spawnerM, "Vehicles, peds and bodyguards, and anything by its hash.")
+            .link("Spawner", spawnerM, "Vehicles, trains, peds and bodyguards, and anything by its hash.")
             .link("World", worldM, "Time and weather, clear the area, freeze traffic, riot mode, traffic and peds, gravity, "
                   "reveal the map.")
             .link("NPC Inspector", npcM, "Director mode: scan, select and mark the peds around you, then command them, give them "
@@ -208,6 +210,7 @@ void uiMain() {
     // One log line for the start (the notification says the same, so it isn't logged a second time).
     const uint32_t ver = getGameVersion();
     const std::string key = ui::keyName(ui::hotkey(ui::Hotkey::Menu));
+    util::log("Vehicle tools integrated: Engine, Seats, Doors, Windows, Trailer Management, Train Spawner, Trains & Railway");
     util::log("v%s ready (game %u, ViceHook %06X, %s): %s opens the menu", KEROSENE_VERSION_STRING, ver, getHookVersion(),
               ui::layerName(), key.c_str());
     if (ver != KEROSENE_GAME_BUILD)
@@ -235,6 +238,7 @@ void uiMain() {
                 noclip::recoverAfterReload();
                 spooner::recoverAfterReload();
                 sandbox::recoverAfterReload();
+                vdoors::recoverAfterReload();
                 recovered = true;
             }
             PERF("pads::tick", pads::tick());       // the pad reader's log lines; the game's GameInput filter (pads.cpp)
@@ -293,6 +297,7 @@ void uiMain() {
             PERF("lab::tick", lab::tick(now));
             PERF("bodyshape::tick", bodyshape::tick(now));
             PERF("addons::tick", addons::tick(now, dt));
+            PERF("vseats::draw", vseats::draw());
             PERF("npc::drawHud", npc::drawHud());
             PERF("freecam::drawHud", freecam::drawHud());
             PERF("noclip::drawHud", noclip::drawHud());
