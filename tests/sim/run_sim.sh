@@ -9,6 +9,8 @@ g++ -std=c++17 -O1 -w -Ishim -I"$VICEHOOK/sdk/inc" -I../../src -I../../include s
 # Super Punch's hit rules (0.14.0, codeApe-7's #227): 1,440 approach angles on four vehicle lengths, damage sources,
 # stale flags, body contact, grapples, slaps and riding.
 g++ -std=c++17 -O1 -I"$VICEHOOK/sdk/inc" -I../../src punch_rules_test.cpp -o punch_rules_test && ./punch_rules_test
+# Safe Codes preserves original digits, including leading zeroes.
+g++ -std=c++17 -O1 -I../../src safe_codes_keypad_test.cpp -o safe_codes_keypad_test && ./safe_codes_keypad_test
 rm -rf run && mkdir -p run/mods/Kerosene && cp -r ../../data/* run/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run/" ./sim
 # Two sessions in a fresh trainer folder, including saved per-character lock targets.
