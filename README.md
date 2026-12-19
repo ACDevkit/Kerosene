@@ -108,7 +108,9 @@ folder.
   SWAT and military gear, novelty masks, animal costumes), outfits 1:1 that keep everything worn, Character Looks, Take
   Off Everything, Body Layers, Body Shape (EXP)
 - **Weapons:** every weapon in the game (130, from its own item catalog, by category or maker, with the 130 unique variants), Customize Weapons (every part, finish, color and camo, with stats, setups and the game's own builds), Saved Weapons (200, 1:1), No Spread and No Recoil with spread and bloom sliders, infinite ammo, Remove All Ammo, Aim Assist (silent aim), explosive / incendiary rounds, one-hit kills, Loadouts (200 saved, 1:1)
-- **Vehicles:** all 327 models by their real names with each one's own picture from the game, every version and preset (police, taxi, lifeguard, special kits),
+- **Picture Previews** show artwork from the game for vehicles, animals, weapons, clothing and supported props.
+  Shared icons are labeled. Rows without artwork leave the card hidden. Toggle previews in Settings > Appearance.
+- **Vehicles:** all 327 models by their real names, every version and preset (police, taxi, lifeguard, special kits),
   a Mod Shop with every slot and part, Wheels & Tires, Saved Vehicles (1:1, up to 200), Brake Power, repair and
   performance, custom paint, nitrous, Police Siren, Auto Drive, Grip, Vehicle Jump, fuel and keys, no trackers;
   Drivetrain & Sound: manual gearbox and clutch, launch control, TCS and ESC, exhaust pops and burble, a tachometer
