@@ -235,6 +235,7 @@ void uiMain() {
                 noclip::recoverAfterReload();
                 spooner::recoverAfterReload();
                 sandbox::recoverAfterReload();
+                wardrobe::recoverAfterReload();
                 recovered = true;
             }
             PERF("pads::tick", pads::tick());       // the pad reader's log lines; the game's GameInput filter (pads.cpp)
@@ -297,6 +298,7 @@ void uiMain() {
             PERF("freecam::drawHud", freecam::drawHud());
             PERF("noclip::drawHud", noclip::drawHud());
             PERF("spooner::drawHud", spooner::drawHud());
+            PERF("wardrobe::drawHud", wardrobe::drawHud());
             PERF("visuals::draw", visuals::draw());
             PERF("aimassist::draw", aimassist::draw());
             bool tachometer = false;  // #211: Drivetrain & Sound's tachometer takes the speedometer's place while it shows
