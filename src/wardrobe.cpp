@@ -178,6 +178,32 @@ Ped g_keepPed;                          // whose body-known flag is cached
 bool g_keepStory = false;
 constexpr double kKeepEvery = 0.4;
 constexpr int kKeepMaxPerMinute = 100;
+// Preview (2026-12-13): on a category page of Jason's or Lucia's wardrobe, the piece the cursor rests
+// on is shown on the character before it is taken, the way the game's shops show it. Nothing is added to the wardrobe and
+// no worn flag changes: the look is built from a list (composeStory), and built back from the list that was on when the
+// cursor leaves the piece or the page. Selecting the piece is the real change, as before.
+struct Preview {
+    bool on = true, cam = true;      // the Wardrobe page's two rows
+    bool active = false;             // base holds the look to go back to
+    int who = 0;                     // g_who when base was taken
+    std::vector<uint32_t> base;      // the catalog pieces that were on before the first preview
+    std::vector<uint32_t> outside;   // local: the pieces from outside the catalog that were on then (put on by hand)
+    uint32_t shown = 0;              // the piece showing over base (0: base itself)
+    std::vector<uint32_t> others;    // what else was on (sorted) once that piece's build had landed
+    uint32_t want = 0, handled = 0;  // the piece the cursor rests on (0: none), and the one the job last dealt with
+    bool running = false;            // the preview job is queued or on the worker fiber
+    bool building = false;           // ... and waiting for the game's build
+    bool drop = false;               // a real change was asked for: what shows stays, base is forgotten
+    int row = -1;                    // the row the cursor is on,
+    uint32_t rowId = 0;              // its piece,
+    double since = 0;                // and since when
+    std::string name, note;          // the wanted piece's name; why the last preview didn't show (status line)
+    std::string saidWhy;             // the reason previews are off that was last notified (said once)
+    std::vector<uint32_t> rows;      // the category page's rows: the catalog piece each one is (0: not a piece)
+};
+Preview g_pv;
+void previewDrop() { g_pv.drop = true; }
+bool missionOutfitOn(const Ped& sp);
 void keepOff(const char* why) {
     if (!g_keep) return;
     g_keep = false;
@@ -1137,6 +1163,7 @@ void setPiece(uint32_t id, std::string name, bool on) {
         }));
     }
     if (on) keepOff("you put something on");
+    previewDrop();  // a real change: a piece showing as a preview is no longer put back
     jobs::post(util::fmt(on ? "Wearing %s" : "Taking off %s", name.c_str()).c_str(), [id, name, on] {
         if (!reload()) return util::notify("Wardrobe unavailable: %s", i18n::tr(g_cWhy).c_str());
         std::vector<uint32_t> wentOn, cameOff;
@@ -4295,6 +4322,7 @@ void phoneCase(uint32_t id, std::string name) {
 void storyLiveOff(uint32_t item, uint32_t cat, std::string name) {
     const Ped p = storyPed();
     const std::string who = whoLabel();
+    previewDrop();
     jobs::post((i18n::tr("Undressing") + " " + who).c_str(), [p, who, item, cat, name] {
         if (takeOffPed(p, who, item, cat, name)) costumeOff(p, who, item);  // 0.12.1: a costume comes off with its head
     });
@@ -4651,6 +4679,401 @@ void layersTick(double now) {
     else g_layersLook = look;
 }
 
+// ---- Preview: see the Preview struct at the top of the menu code. -----------------------------------
+constexpr double kPreviewDwell = 0.45;  // seconds the cursor rests on a piece before it shows
+// Worker fiber: can the look be built from a list and built back? As setPiece's own test for one build, and stricter:
+// a piece that isn't in the catalog can't be in the list, so it would be lost on the way back.
+// The outfit the game holds isn't always a mission outfit: after a piece went on by hand it reports that piece (in
+// game, 2026-12-13: 0A3F0994, a top that never showed, back after every build; composeStory clears it each time, as
+// every wardrobe change does). So only an outfit that isn't a catalog piece, or a whole-body piece that is on, counts.
+bool missionOutfitOn(const Ped& sp) {
+    const uint32_t held = storyOutfit();
+    if (!held) return false;
+    const CatItem* hc = catalog(held);
+    if (!hc) return true;
+    const std::string n = kCats[hc->parts].name;
+    if (n == "Outfits & Uniforms" || n == "Coveralls & Unitards" || n == "Dresses & Jumpsuits")
+        for (const Piece& q : piecesOn(sp))
+            if (q.item == held) return true;
+    return false;
+}
+bool previewOk(const Ped& sp, std::string* why) {
+    if (!alive(sp) || sp != game::me()) return *why = "only for the character you play", false;
+    if (!metaped::canDress(why)) return false;
+    if (g_keep) return *why = "Stay Undressed is on", false;
+    if (wearlook::active()) return *why = "Wear Their Look is on", false;
+    if (missionOutfitOn(sp)) return *why = "a mission outfit is on", false;
+    if (lookShowing(sp, lastLook(sp))) return *why = "a Character Look is on", false;
+    // local: a piece from outside the catalog no longer turns the preview off; it goes on by hand with each build
+    // (composeStory's live pieces) and with the way back
+    return true;
+}
+// base with `id` in the place of what it replaces (as setPiece builds its list); id 0: base itself.
+std::vector<uint32_t> previewList(uint32_t id) {
+    std::vector<uint32_t> items;
+    const CatItem* nc = id ? catalog(id) : nullptr;
+    for (uint32_t it : g_pv.base) {
+        if (nc) {
+            const CatItem* lc = catalog(it);
+            if (it == id || (lc && (lc->parts == nc->parts || (placesOf(id).replaces & placesOf(it).places)))) continue;
+        }
+        items.push_back(it);
+    }
+    if (nc) items.push_back(id);
+    return items;
+}
+// Make-up, nails, grills, tattoos and brows: drawn on the body, not replaced by a build from a list.
+bool previewOverlay(uint32_t id) {
+    const CatItem* c = id ? catalog(id) : nullptr;
+    if (!c) return false;
+    const std::string n = kCats[c->cat].name;
+    return n == "Makeup" || n == "Nails" || n == "Grills" || n == "Tattoos" || n == "Eyebrows";
+}
+bool previewOn(const Ped& sp, uint32_t id) {
+    for (const Piece& q : piecesOn(sp))
+        if (q.item == id) return true;
+    return false;
+}
+// Everything on sp but `id`, sorted: to tell whether something else changed the look while a preview showed.
+std::vector<uint32_t> previewOthers(const Ped& sp, uint32_t id) {
+    std::vector<uint32_t> v;
+    for (const Piece& q : piecesOn(sp))
+        if (q.item != id) v.push_back(q.item);
+    std::sort(v.begin(), v.end());
+    return v;
+}
+// Worker fiber: show what the cursor rests on, until what shows is what's wanted. One job at a time (g_pv.running); the
+// UI fiber only sets want. It never ends with a preview showing that isn't wanted any more, so a job posted after the
+// page was left (an outfit, Put Clothes Back) finds the look that was on before.
+void previewJob() {
+    Preview& v = g_pv;
+    for (int guard = 0; guard < 200 && !v.drop; ++guard) {
+        const uint32_t w = v.want;
+        if (w == v.handled) break;
+        const int keepWho = g_who;
+        if (v.active) g_who = v.who;
+        const Ped sp = persPed();
+        // The look was changed by something else while a preview showed (a bound key, the game dressing them): nothing
+        // to put back.
+        // Only when the piece is gone and the rest differs too: a preview piece the game dropped by itself is still
+        // followed by the way back.
+        if (v.active && v.shown && alive(sp) && !previewOn(sp, v.shown) && previewOthers(sp, v.shown) != v.others) {
+            util::log("wardrobe: preview: %08X is gone from %s and the rest of the look changed elsewhere: nothing is put back", v.shown, whoName());
+            v.active = false, v.shown = 0;
+        }
+        if (v.active && !alive(sp)) v.active = false, v.shown = 0;
+        if (!v.active) {
+            g_who = keepWho;
+            if (!w) { v.handled = w; continue; }
+            std::string why;
+            if (!reload()) why = g_cWhy.empty() ? "the wardrobe can't be read" : g_cWhy;
+            else if (!previewOk(persPed(), &why) && why.empty()) why = "the game's dressing isn't available";
+            if (!why.empty()) {
+                v.note = why;
+                if (v.saidWhy != why) {
+                    v.saidWhy = why;
+                    util::log("wardrobe: preview off: %s", why.c_str());
+                    util::notify(i18n::tr("Preview off: %s").c_str(), i18n::tr(why).c_str());
+                }
+                v.handled = w;
+                continue;
+            }
+            v.saidWhy.clear();
+            v.base.clear();
+            v.outside.clear();
+            for (const Piece& q : piecesOn(persPed())) {
+                if (catalog(q.item) && !isBody(q.item)) v.base.push_back(q.item);
+                else if (!catalog(q.item) && (metaped::listable(q.cat) || metaped::hair(q.cat)) && !metaped::bodyPart(q.cat))
+                    v.outside.push_back(q.item);
+            }
+            v.active = true, v.shown = 0, v.who = g_who;
+            util::log("wardrobe: preview: %s's look kept to go back to: %zu pieces (+%zu outside the catalog)", whoName(), v.base.size(),
+                      v.outside.size());
+        }
+        const Ped p = persPed();
+        const uint32_t eff = w && std::find(v.base.begin(), v.base.end(), w) == v.base.end() ? w : 0;  // a piece that's on already: the look as it is
+        if (eff != v.shown) {
+            v.note.clear();
+            const uint32_t before = v.shown;  // what showed until now (0: the look from before)
+            const std::vector<uint32_t> items = previewList(eff);
+            // live: the pieces of the look from before that aren't the wardrobe's. Not the previewed piece: composeStory
+            // puts a live piece the build left out on by hand (two tries, 11 s in game, 2026-12-13, for tops that never
+            // showed on Lucia), and a piece put on by hand stays with the game as the outfit it holds. A previewed piece
+            // the build doesn't take just doesn't show.
+            std::vector<uint32_t> live;
+            for (uint32_t it : items)
+                if (it != eff && !owned(it)) live.push_back(it);
+            // local: the pieces from outside the catalog stay on (by hand after the build). One of them in the previewed
+            // piece's place would cover it: then that build is made again without them.
+            std::vector<uint32_t> liveOut = live;
+            for (uint32_t it : v.outside) liveOut.push_back(it);
+            const CatItem* ci = catalog(eff);
+            const std::string name = ci ? label(*ci) : std::string();
+            const double t0 = util::now();
+            v.building = true;
+            Composed c;
+            if (!items.empty()) {
+                c = composeStory(p, items, liveOut);
+                if (c.built && eff && !v.outside.empty() && alive(p) && !previewOn(p, eff)) {
+                    util::log("wardrobe: preview: %08X covered by a piece from outside the catalog: built again without them", eff);
+                    c = composeStory(p, items, live);
+                }
+            }
+            else  // nothing was on: the preview comes off by itself
+                for (const Piece& q : piecesOn(p))
+                    if (q.item == v.shown) c.built = takeOffPed(p, whoLabel(), q.item, q.cat, itemName(q.item), true);
+            v.building = false;
+            if (!c.built) {
+                util::log("wardrobe: preview: no build for %08X (%zu pieces)", eff, items.size());
+                if (!eff) {  // the way back failed: the wardrobe's look, as Put Clothes Back
+                    finishLook(true, {}, {});
+                    v.active = false, v.shown = 0;
+                } else {
+                    v.note = "the game didn't build it";
+                }
+            } else {
+                bool gone = false;
+                if (eff)
+                    gone = std::find(c.missing.begin(), c.missing.end(), eff) != c.missing.end() ||
+                           std::find(c.skipped.begin(), c.skipped.end(), eff) != c.skipped.end();
+                // Make-up, nails and other overlays aren't replaced by a build from a list: the piece shown before stayed on
+                // the character after the way back or the next preview ("sticks"). Taken off by hand when it's still on and
+                // isn't in this build's list.
+                if (before && before != eff && alive(p) && std::find(items.begin(), items.end(), before) == items.end()) {
+                    bool listed = false;
+                    for (const Piece& q : piecesOn(p))
+                        if (q.item == before) {
+                            listed = true;
+                            const bool off = takeOffPed(p, whoLabel(), q.item, q.cat, itemName(q.item), true);
+                            util::log("wardrobe: preview: %08X was still on after the build: %s", before, off ? "taken off" : "the game keeps it on");
+                            break;
+                        }
+                    // an overlay the piece list doesn't show (make-up): taken off by its item all the same
+                    if (!listed && previewOverlay(before)) {
+                        const bool off = takeOffPed(p, whoLabel(), before, 0, itemName(before), true);
+                        util::log("wardrobe: preview: %08X (an overlay) taken off by item: %s", before, off ? "gone" : "nothing changed");
+                    }
+                }
+                v.shown = eff;
+                v.others = previewOthers(p, eff);
+                // Make-up, nails, grills, tattoos, brows: a build from a list leaves most of them out. Put on by hand then;
+                // they come off by item later (below), so nothing stays.
+                if (gone && previewOverlay(eff) && alive(p) && wearOnPed(p, whoLabel(), eff, name, true)) {
+                    gone = false;
+                    util::log("wardrobe: preview: %08X put on by hand (the build left it out)", eff);
+                }
+                if (gone) v.note = "it didn't go on (it may not fit this body)";
+                util::log("wardrobe: preview: %s on %s in %.1f s%s", eff ? util::fmt("%08X %s", eff, name.c_str()).c_str() : "the look from before",
+                          whoName(), util::now() - t0, gone ? ", NOT showing" : "");
+            }
+        }
+        if (v.active && !w && !v.shown) v.active = false;  // back in the look from before, nothing wanted: done with it
+        g_who = keepWho;
+        v.handled = w;
+    }
+    v.building = false;
+    v.running = false;
+}
+
+// The preview camera: a script camera in front of the character, as the freecam makes one (its camera type, saved in
+// settings.ini once it has rendered). It turns with the gameplay camera (mouse, right stick: the freecam's way), Z / X
+// zoom. Framed by category: head, upper body, legs, feet, or the whole character.
+struct PreviewCam {
+    int cam = -1;
+    bool failed = false, verified = false;
+    double verifyAt = 0;
+    float yaw = 0, pitch = -4.f, dist = 2.7f, height = 0.f, fov = 42.f;
+    const char* bone = nullptr;  // the body part framed (a skeleton bone's name), else the height above the ped's position
+    int boneId = 0;              // the same bone by its id (GET_PED_BONE_INDEX), when the name isn't known to the game
+    Vector3 target{};            // the point looked at, smoothed (a hand moves with the idle animation)
+    bool haveTarget = false;
+    int forCat = -1;
+    Vector3 lastRot, pos;
+    bool haveRot = false, rendering = false;
+};
+PreviewCam g_pc;
+void previewCamState(bool on) {
+    util::Ini ini;
+    ini.load(util::dataDir() + L"state.ini");
+    ini.seti("wardrobe_preview_cam", on ? 1 : 0);
+    ini.save(util::dataDir() + L"state.ini", "# Kerosene runtime state (used to recover after a hot reload)\n");
+}
+void previewCamOff() {
+    if (g_pc.cam < 0) return;
+    CAM::SET_CAM_ACTIVE(g_pc.cam, FALSE);
+    CAM::DESTROY_CAM(g_pc.cam, FALSE);
+    CAM::RENDER_SCRIPT_CAMS(FALSE, FALSE, 0, TRUE, FALSE, 0);
+    g_pc.cam = -1;
+    g_pc.forCat = -1;
+    g_pc.rendering = false;
+    previewCamState(false);
+}
+void previewFrame(int cat) {
+    const std::string n = cat >= 0 && cat < kCatCount ? kCats[cat].name : "";
+    auto is = [&n](std::initializer_list<const char*> l) {
+        for (const char* s : l) if (n == s) return true;
+        return false;
+    };
+    PreviewCam& c = g_pc;
+    c.bone = nullptr, c.boneId = 0, c.pitch = -4.f, c.haveTarget = false;
+    if (is({"Piercings & Earrings", "Grills", "Makeup", "Eyebrows", "Facial Hair", "Facial Hair & Brow Color", "Glasses"}))
+        c.height = 0.62f, c.dist = 0.7f, c.bone = "head", c.boneId = 21030;  // the face, close
+    else if (is({"Hairstyles", "Hair Color", "Hats & Caps", "Helmets", "Masks", "Headphones & Earbuds"}))
+        c.height = 0.62f, c.dist = 0.95f, c.bone = "head", c.boneId = 21030;
+    else if (is({"Nails", "Rings", "Watches", "Bracelets", "Gloves"}))  // a hand, close, from a little above
+        c.height = -0.05f, c.dist = 0.55f, c.pitch = -25.f, c.bone = "hand", c.boneId = 22798;
+    else if (is({"Shoes", "Socks"})) c.height = -0.72f, c.dist = 1.1f, c.pitch = -15.f, c.bone = "foot", c.boneId = 45454;
+    else if (is({"Pants", "Shorts", "Skirts", "Bikini Bottoms & Leggings", "Leggings"}))
+        c.height = -0.35f, c.dist = 1.9f, c.bone = "pelvis", c.boneId = 56200;
+    else if (is({"T-Shirts & Tops", "Shirts", "Sweatshirts", "Hoodies", "Jackets & Coats", "Vests & Gilets", "Bras & Bikini Tops", "Necklaces & Chains",
+                 "Body Armor", "Chest Hair", "Bags"}))
+        c.height = 0.25f, c.dist = 1.6f, c.bone = "chest", c.boneId = 14415;
+    else if (is({"Tattoos"})) c.height = 0.1f, c.dist = 2.2f, c.bone = "chest", c.boneId = 14415;  // the upper body
+    else c.height = 0.f, c.dist = 2.8f;
+}
+// The framed body part's place: the bone by its name, else by its id; nullopt-like: false when the game knows neither or
+// it's far from the ped (then the height is used).
+bool previewBone(const Ped& sp, Vector3* at) {
+    const PreviewCam& c = g_pc;
+    if (!c.bone) return false;
+    // the bone ids the game's own scripts use (GET_PED_BONE_INDEX: 21030 head, 22798 a hand, 45454 a foot, 14415 the chest,
+    // 56200 the pelvis; found from where each one sits on the ped). bone is only the name for the log.
+    const int idx = c.boneId ? PED::GET_PED_BONE_INDEX(sp, c.boneId) : -1;
+    if (idx < 0) return false;
+    const Vector3 b = ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE(sp, idx);
+    if (game::dist(b, game::coords(sp)) > 2.f) return false;
+    *at = b;
+    return true;
+}
+void previewCamTick(double now, bool page, const Ped& sp) {
+    PreviewCam& c = g_pc;
+    static double last = 0;
+    const float dt = float(std::min(0.1, std::max(0.0, now - last)));
+    last = now;
+    const bool want = page && g_pv.cam && !c.failed && !freecam::active() && ui::settings.experimental && game::nativeOk(0x15B993B9A8320786ull) &&
+                      alive(sp) && sp == game::me();
+    if (!want) return previewCamOff();
+    const bool rad = !game::rotIsDegrees();
+    const float k = 0.01745329252f;
+    if (c.cam < 0) {
+        util::Ini ini;
+        ini.load(util::dataDir() + L"settings.ini");
+        uint32_t h = uint32_t(strtoul(ini.get("freecam_cam_hash", "0").c_str(), nullptr, 0));
+        if (!h) h = util::joaat("DEFAULT_SCRIPTED_CAMERA");
+        c.cam = CAM::CREATE_CAMERA(h, FALSE);
+        if (c.cam < 0) {
+            c.failed = true;
+            util::log("wardrobe: preview camera: no camera of type %08X", h);
+            return;
+        }
+        // In front of the character, looking at them: their forward from two points (no unit to guess).
+        const Vector3 at = game::coords(sp), ahead = game::offset(sp, 0.f, 1.f, 0.f);
+        c.yaw = std::atan2(-(ahead.x - at.x), ahead.y - at.y) / k + 180.f;
+        c.forCat = -1;
+        c.haveRot = false;
+        c.verified = false;
+        c.verifyAt = now + 0.6;
+        CAM::SET_CAM_ACTIVE(c.cam, TRUE);
+        previewCamState(true);
+    }
+    if (c.forCat != g_cat) c.forCat = g_cat, previewFrame(g_cat);
+    const Vector3 gr = CAM::GET_GAMEPLAY_CAM_ROT(2);
+    if (c.haveRot) {
+        float dy = (gr.z - c.lastRot.z) * (rad ? 57.2957795f : 1.f), dp = (gr.x - c.lastRot.x) * (rad ? 57.2957795f : 1.f);
+        while (dy > 180.f) dy -= 360.f;
+        while (dy < -180.f) dy += 360.f;
+        c.yaw += dy;
+        c.pitch += dp;
+    }
+    c.lastRot = gr;
+    c.haveRot = true;
+    if (!ui::textInputActive()) {
+        if (ui::keyDown('Z')) c.dist = std::max(0.5f, c.dist - 1.5f * dt);
+        if (ui::keyDown('X')) c.dist = std::min(5.0f, c.dist + 1.5f * dt);
+    }
+    c.pitch = std::max(-60.f, std::min(45.f, c.pitch));
+    Vector3 t = game::coords(sp);
+    Vector3 boneAt{};
+    if (previewBone(sp, &boneAt)) t = boneAt;
+    else t.z += c.height;
+    if (c.haveTarget && game::dist(t, c.target) < 1.5f) t = game::vec(c.target.x + (t.x - c.target.x) * 0.12f, c.target.y + (t.y - c.target.y) * 0.12f, c.target.z + (t.z - c.target.z) * 0.12f);
+    c.target = t, c.haveTarget = true;
+    static const char* saidBone = nullptr;
+    if (c.bone != saidBone) {
+        saidBone = c.bone;
+        util::log("wardrobe: preview camera: framing %s%s", c.bone ? c.bone : "the height", c.bone && !previewBone(sp, &boneAt) ? " (bone not found: the height)" : "");
+    }
+    const Vector3 f = game::vec(-std::sin(c.yaw * k) * std::cos(c.pitch * k), std::cos(c.yaw * k) * std::cos(c.pitch * k), std::sin(c.pitch * k));
+    c.pos = game::vec(t.x - f.x * c.dist, t.y - f.y * c.dist, t.z - f.z * c.dist);
+    CAM::SET_CAM_COORD(c.cam, c.pos, FALSE);
+    CAM::SET_CAM_ROT(c.cam, game::vec(rad ? c.pitch * k : c.pitch, 0.f, rad ? c.yaw * k : c.yaw), 2, FALSE);
+    CAM::SET_CAM_FOV(c.cam, c.fov);
+    if (!c.rendering) {  // once, with the camera in place (as the freecam does)
+        CAM::RENDER_SCRIPT_CAMS(TRUE, FALSE, 0, TRUE, FALSE, 0);
+        c.rendering = true;
+    }
+    if (!c.verified && now >= c.verifyAt) {
+        if (CAM::IS_CAM_RENDERING(c.cam) || game::dist(CAM::GET_FINAL_RENDERED_CAM_COORD(), c.pos) < 0.5f) {
+            c.verified = true;
+            util::log("wardrobe: preview camera renders (handle %d)", c.cam);
+        } else {
+            previewCamOff();
+            c.failed = true;
+            util::log("wardrobe: preview camera: the script camera didn't render; previews go on without it");
+            util::notify("%s", i18n::tr("Preview Camera: the script camera didn't render here. The preview works without it").c_str());
+        }
+    }
+}
+// UI fiber, every frame: which piece the cursor rests on, and the job that shows it.
+void previewTick(double now) {
+    Preview& v = g_pv;
+    if (v.drop && !v.running) {  // a real change took over: forget what was shown
+        v.drop = false;
+        v.active = false, v.shown = 0, v.handled = v.want;
+        v.note.clear();
+    }
+    const bool page = v.on && !ui::hidden() && ui::isOpen() && ui::currentMenu() == g_catMenu && g_catMenu >= 0;
+    Ped sp;
+    if (page) {
+        sp = persPed();
+        const int r = ui::currentRow();
+        const uint32_t id = r >= 0 && r < int(v.rows.size()) ? v.rows[size_t(r)] : 0;
+        if (r != v.row || id != v.rowId) v.row = r, v.rowId = id, v.since = now;
+        // A piece shows once the cursor has rested on its row. On the way to another row, and on a row that isn't a
+        // piece (Search), what shows stays.
+        if (id && now - v.since >= kPreviewDwell && !ui::textInputActive() && v.want != id) {
+            v.want = id;
+            const CatItem* c = catalog(id);
+            v.name = c ? label(*c) : std::string();
+            v.note.clear();
+        }
+    } else {
+        v.want = 0;
+        v.row = -1, v.rowId = 0;
+    }
+    previewCamTick(now, page, sp);
+    if (!v.running && !v.drop && v.want != v.handled && !jobs::busy()) {
+        v.running = true;
+        if (!jobs::post("Showing a preview", [] { previewJob(); })) v.running = false;
+    }
+}
+void previewHud() {
+    const Preview& v = g_pv;
+    if (!v.on || ui::hidden() || !ui::isOpen() || ui::currentMenu() != g_catMenu) return;
+    std::string s;
+    if (!v.saidWhy.empty() && !v.active) s = util::fmt(i18n::tr("PREVIEW off: %s").c_str(), i18n::tr(v.saidWhy).c_str());
+    else if (v.running && v.want && v.want != v.shown) s = util::fmt(i18n::tr("PREVIEW   loading %s ...").c_str(), v.name.c_str());
+    else if (v.running) s = i18n::tr("PREVIEW   putting the look back ...");
+    else if (!v.note.empty() && v.want) s = util::fmt(i18n::tr("PREVIEW   %s: %s").c_str(), v.name.c_str(), i18n::tr(v.note).c_str());
+    else if (v.shown) s = util::fmt(i18n::tr("PREVIEW   %s   |   select: keep it   |   another row or back: off again").c_str(), v.name.c_str());
+    else s = i18n::tr("PREVIEW   rest on a piece to see it on the character");
+    if (g_pc.cam >= 0) s += "   |   " + i18n::tr("mouse / right stick: turn   Z / X: zoom");
+    const float w = float(util::utf8Len(s)) * 0.0125f * 0.56f / ui::winAspect() + ui::PX(24);
+    ui::rect(0.5f - w * 0.5f, 0.955f, w, ui::PY(24), 0x0A0713B0);
+    ui::rect(0.5f - w * 0.5f, 0.955f, w, ui::PY(2), ui::accent());
+    ui::text(s, 0.5f, 0.955f + ui::PY(13), 0.0125f, 0xE9E4F5FF, 1);
+}
+
 // Stay Undressed for NPCs, and dropping the state of peds that are gone: UI fiber, a few reads every half second.
 // 0.13.1: Wearing Now keeps up with the ped. While one of its two pages is open, what the ped wears is read four times a
 // second (a few reads of the game's component list) and the page is built again when it changed: a piece put on or taken
@@ -4807,6 +5230,11 @@ int buildMenu() {
                  [] {});
         m.toggle("Both Genders", &g_allGenders, "Also list the other gender's pieces (they may not fit). Each tagged "
                  "piece then shows (Men's) or (Women's).", [] { ui::refresh(); });
+        m.toggle("Preview", &g_pv.on, "Rest on a piece in Clothing or Hair & Body and the character you play shows it, before you take it: "
+                 "nothing is added to the wardrobe. Select the piece to keep it; another row or leaving the page puts the look back. "
+                 "A build of the look takes a second or two.").exp();
+        m.toggle("Preview Camera", &g_pv.cam, "While a category page is open with Preview on: a camera in front of the character, framed for the "
+                 "category. Mouse or right stick turns it, Z / X zoom.").exp();
         m.info("Items Owned", "Clothing and cosmetic items in the character's wardrobe.",
                [] { return g_cOk ? util::fmt("%zu", g_c.items.size()) : std::string("-"); });
         m.info("Note", i18n::tr("Putting a piece on or off updates the wardrobe and changes the character where they "
@@ -4836,6 +5264,7 @@ int buildMenu() {
         const std::string f = util::lower(m.filter);
         const std::string catName = kCats[g_cat].name;
         std::vector<std::pair<uint32_t, uint32_t>> live = storyLivePieces();  // on the live look, not in the wardrobe (0.10.0)
+        g_pv.rows.clear();  // preview: which piece each row is (the rows before the pieces: none)
         for (int i = 0; i < kItemCount; ++i) {
             const CatItem& c = kItems[i];
             if (std::string(kCats[c.cat].name) != catName || kCats[c.cat].group != kCats[g_cat].group) continue;
@@ -4868,7 +5297,10 @@ int buildMenu() {
                                idv, i18n::tr(c.gender == 1 ? " Men's." : c.gender == 2 ? " Women's." : "").c_str()) + flagNote(c),
                      [idv, l, worn] { setPiece(idv, l, !worn); })
                 .val([worn, has] { return i18n::tr(worn ? "Wearing" : has ? "Owned" : "Add"); });
+            g_pv.rows.resize(m.items.size(), 0);
+            g_pv.rows.back() = idv;
         }
+        g_pv.rows.resize(m.items.size(), 0);
     };
 
     ui::get(g_wearingMenu).rebuild = [](ui::Menu& m) {
@@ -5062,9 +5494,19 @@ int buildMenu() {
 
 // Stay Undressed: UI fiber, no waiting. A look is a few pointer reads under SEH; a removal is only made when clothes are
 // really on the character, and never while a wardrobe job is running.
+void drawHud() { previewHud(); }
+void recoverAfterReload() {
+    util::Ini ini;
+    if (!ini.load(util::dataDir() + L"state.ini") || ini.geti("wardrobe_preview_cam", 0) == 0) return;
+    // Kerosene was unloaded (a reload, a crash) while the preview camera was on: the gameplay camera back.
+    CAM::RENDER_SCRIPT_CAMS(FALSE, FALSE, 0, TRUE, FALSE, 0);
+    previewCamState(false);
+    util::log("wardrobe: recovered the camera after an unload during a preview");
+}
 void tick(double now) {
     pinTick(now);
     liveTick(now);
+    previewTick(now);
     if (!g_keep || now < g_keepNext) return;
     g_keepNext = now + kKeepEvery;
     if (jobs::busy()) return;
