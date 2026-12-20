@@ -1,5 +1,7 @@
 # Kerosene v0.14.1-alpha
 
+**English** | [Türkçe](README.tr.md)
+
 <p align="center">
   <img src="https://github.com/user-attachments/assets/eb4a60bf-39e7-4843-a749-6da4acd803c0" alt="Kerosene.gg" width="55%">
 </p>
