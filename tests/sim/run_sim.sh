@@ -15,6 +15,13 @@ trap 'rm -f -- "$toast_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../toast_layout_test.cpp -o "$toast_test"
 "$toast_test"
 )
+# Vehicle Pictures: the game's own store, not a pack's patch layer (#308).
+(
+store_test=$(mktemp)
+trap 'rm -f -- "$store_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../vpreview_store_test.cpp -o "$store_test"
+"$store_test"
+)
 rm -rf run && mkdir -p run/mods/Kerosene && cp -r ../../data/* run/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run/" ./sim
 # Two sessions in a fresh trainer folder, including saved per-character lock targets.
