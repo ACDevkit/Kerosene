@@ -4,7 +4,7 @@ static int simVEngine() {
     W[PLAYER].model = PLAYER_KEY;
     g_pedOk.insert(PLAYER_KEY);
     g_simShop = true;
-    g_simCarHealth = 920.f;
+    g_simCarHealth = 0.92f;
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
     frames(60);
     tap(VK_F7); frames(12);
@@ -29,6 +29,9 @@ static int simVEngine() {
     frames(5);
     CHECK(ui::testRowValue(page, "Engine Health") == "92%", "shows engine health as a percentage");
     shot("vehicle_engine");
+    g_simCarHealth = 1.f;
+    frames(3);
+    CHECK(ui::testRowValue(page, "Engine Health") == "100%", "full health reads 1.0 even though repair writes 1000");
     CHECK(press("Start Engine") && countCalls(ignition) == 1 && !countCalls(health), "ignition is independent of repair");
     CHECK(press("Fix Engine Only") && countCalls(health) == 1 && countCalls(ignition) == 1, "engine-only repair keeps ignition untouched");
     CHECK(!countCalls("SET_VEHICLE_FIXED") && !countCalls("SET_VEHICLE_BODY_HEALTH") &&

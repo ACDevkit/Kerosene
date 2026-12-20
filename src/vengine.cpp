@@ -99,7 +99,7 @@ int build() {
         const Vehicle v = current();
         if (!v.valid() || !game::nativeOk(kHealth)) return std::string("-");
         const float health = VEHICLE::GET_VEHICLE_ENGINE_HEALTH(v);
-        return std::isfinite(health) ? util::fmt("%.0f%%", std::clamp(health * 0.1f, 0.f, 100.f)) : std::string("-");
+        return std::isfinite(health) ? util::fmt("%.0f%%", std::clamp(health * 100.f, 0.f, 100.f)) : std::string("-");
     });
     m.action("Start Engine", "Request ignition without repairing or refuelling.", [] { setRunning(current(), true); });
     if (!game::nativeOk(kIgnition)) m.na();
