@@ -52,8 +52,16 @@ the save ("albums", last section) is the way to keep more.
   files are missing and ignores files no list names (and near 255 files it may delete unlisted ones). [code]
 - Swapping a character's rows in every save slot's list (with the game closed, rebuilding the save with the GTA VI
   save editor's core) and moving the matching file pairs in and out of `storage` (keeping the others outside it)
-  works on copies of real saves: lists written and read back, everything else in the saves unchanged. Shown in game:
-  being tested.
+  works on copies of real saves: lists written and read back, everything else in the saves unchanged; the album showed
+  in the gallery in game. [run]
+- **In game, at save load** [code] [run]: the list's persistence object has a vtable at `0x1462FBD30` whose entry +1
+  is the export adapter `0x142885C00` (`add rcx,8; jmp 0x142885C90`) and entry +2 the import adapter `0x142885C10`
+  (`add rcx,8; jmp 0x142885C30`); the block at rcx+8 is the 128 rows plus a u32 at +0x400. Swapping entry +2 for a
+  plugin function (a pointer write, no code patched) lets a plugin rewrite the rows as a save loads. In a run on a
+  copy of real saves: the import came through it at save load, about 6 s before ViceHook plugin scripts start (so
+  install it when the plugin loads), and the autosave a minute later exported the swapped list (read back from the
+  save: the album's photos). The game scans storage and loads the pictures itself. The import's start
+  (`C7 05 ?? ?? ?? ?? 00 00 00 00 31 D2 4C 8D 05`) is unique, its `lea r8` gives the live list (`0x1478CCE70`).
 
 ## How check 3 was found
 In vicerpf's script listings a native call reads `native native_<handler RVA>`, and text labels are pushed as
