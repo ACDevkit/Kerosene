@@ -395,6 +395,9 @@ void reset();
 
 namespace trailers {
 Vehicle attachedTrailer();
+void rememberSpawn(const Vehicle& trailer, uint64_t model);
+void manualRelease(Vehicle cab, Vehicle trailer, double now);
+bool menuRelease(bool enabled, WORD down, WORD blocked, bool pedals, double now);
 int doorMenu();
 int buildMenu();  // Vehicle > Trailer Management
 void selectHitch();
@@ -415,6 +418,11 @@ std::string partName(uint32_t item);
 struct Kit { uint32_t kit = 0; std::string name; std::vector<uint32_t> presets; };
 const std::vector<Kit>& kitsOf(const std::string& model);  // a model's mod kits (its own first) and their presets
 std::vector<uint32_t> knownSlots();                        // every slot vehicle_parts.txt names
+std::vector<uint32_t> wheelSlots();
+const std::vector<uint32_t>& modelWheelParts(uint64_t model, uint32_t slot);
+bool trailerKitHas(uint64_t model, uint32_t slot, uint32_t item);
+const std::vector<uint32_t>& wheelParts(uint32_t slot, int page = -1);
+bool wheelCatalogLoading();
 int64_t readSlot(const Vehicle& v, uint32_t slot);         // the item in a slot (0 empty, -1 unknown)
 // The mod shop's fit: what's in the slot off, the item on (0: just off), checked 0.4 s later; anyPart: the game's add
 // routine first (no kit check), as a part the car's kit doesn't list needs. Fits between beginBatch and endBatch are
@@ -423,6 +431,7 @@ int64_t readSlot(const Vehicle& v, uint32_t slot);         // the item in a slot
 void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, bool allowRetry = true);
 void beginBatch(const std::string& what);
 void endBatch();
+void endRepairBatch(int unavailable);  // report verified changes, including removals and unavailable originals
 void forgetCar();  // read the car's mod component again (after a preset changed its kit)
 // Spawn by Hash (0.12.0): a part by its item hash.
 uint32_t slotOf(uint32_t item);  // the slot the game puts it in (0: not a mod part, or unknown off build 1.0.2.1)

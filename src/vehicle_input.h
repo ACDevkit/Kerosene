@@ -7,6 +7,7 @@
 namespace vehicleInput {
 constexpr uint16_t left = 4, right = 8, y = 0x8000;
 constexpr double holdSeconds = .6;
+constexpr double pulseSeconds = .1;
 enum class Action { None, Tap, Hold };
 struct Button {
     double since = 0;
@@ -65,7 +66,7 @@ struct Road {
         auto read = [&](Button& button, uint16_t bit, double threshold = holdSeconds) {
             return button.update(down & bit, fresh & bit, scope & ~blocked & bit, now, threshold);
         };
-        auto emit = [&](uint16_t bit) { replay = bit; until = now + .1; };
+        auto emit = [&](uint16_t bit) { replay = bit; until = now + pulseSeconds; };
         // Only a towing driver owns both directions. A passenger's native left
         // takes the wheel, so never forward a physical left hold in that seat.
         const bool towing = scope == (left | right);

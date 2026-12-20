@@ -2655,8 +2655,9 @@ void padGuard(bool reading, double now, const util::Pad& pad) {
     WORD blocked = g_padSwallow;
     for (int i = 0; i < n; ++i)
         if ((down & combos[i]) == combos[i]) blocked |= WORD(combos[i]);
-    const bool driving = reading && gameInFront() && !isOpen() && !g_capturing && !textInputActive() &&
-                         !spooner::active() && !freecam::active() && !noclip::active();
+    const bool vehiclePad = reading && gameInFront() && !g_capturing && !textInputActive() &&
+                            !spooner::active() && !freecam::active() && !noclip::active();
+    const bool driving = vehiclePad && !isOpen();
     // Combine vehicle actions with the existing combo guard in a single pad update.
     const bool pedals = vehicleInput::pressure(pad.leftTrigger) > 0 || vehicleInput::pressure(pad.rightTrigger) > 0;
     const WORD railTap = vseats::roadPad(down, fresh, blocked, now, driving, pedals, hide, pass);
@@ -2667,6 +2668,14 @@ void padGuard(bool reading, double now, const util::Pad& pad) {
     }
     railway::triggers(driving && !(blocked & kPadLT) ? pad.leftTrigger : 0,
                       driving && !(blocked & kPadRT) ? pad.rightTrigger : 0, now);
+    // GameInput applies the guard after the menu mask. Keep physical navigation
+    // filtered and send only the requested unhitch pulse to the game. The menu
+    // still reads the real pad, so the pulse cannot move the selection.
+    if (trailers::menuRelease(vehiclePad && isOpen() && pads::cameraPadKept(), down, blocked, pedals, now)) {
+        hide |= kPadNav;
+        pass = vehicleInput::right;
+        passFor = .06;
+    }
     if (!hide && !pass) {
         if (g_guardOn) pads::guardPad(0, 0, 0), g_guardOn = false;
         return;

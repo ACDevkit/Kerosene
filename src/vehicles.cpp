@@ -664,6 +664,7 @@ void spawnNow(uint64_t key, const std::string& label0, const std::string& setup,
     // the Key Cloner.
     if (vnokey::enabled()) vnokey::watch(v);
     if (then) then(v);  // Saved Vehicles: every part put back (waits frames: this is the worker)
+    trailers::rememberSpawn(v, key);
     g_last = v;
     g_lastName = label;
 
@@ -831,6 +832,8 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
                 ui::push(g_versionsMenu);
             }, "Versions")
             .thing("vehicle", id);
+        // Right shows versions. Keep Select on the guarded Train Spawner route.
+        if (m.category == "Trailers & Trains" && railspawn::isRail(key)) menu.val([] { return ">"; });
         if (m.state < 0) menu.na();
     }
 }

@@ -2,26 +2,44 @@
 namespace vseats {
 WORD roadPad(WORD, WORD, WORD, double, bool, bool, WORD&, WORD&);
 }
+namespace trailers { void rememberSpawn(const Vehicle&, uint64_t); }
 namespace trailerTest {
 static std::map<uint64_t, uint64_t> parent;
 static float angle = 0.f;
 static int writes = 0, retries = 0;
 static int hooks = 0, unhooks = 0;
 static bool direct = false;
+static bool refuseHook = false;
+static std::map<uint64_t, bool> protectedBody, protectedTires;
+static bool emptyNearby = false;
+static uint64_t rolling = 0;
+static uint64_t otherTow = 0, takenTrailer = 0;
 static bool stuck = false, reject = false, refuseFit = false;
 static uint64_t lastDoor = 0, repaired = 0, fixedTire = 0;
+static bool puncture = false, refuseStock = false;
 
 bool native(const std::string& n) {
     const auto& c = g_cells;
-    if (n == "GET_VEHICLE_TRAILER_VEHICLE") {
-        if (c.size() == 3 && c[0] == g_playerVeh && attached) {
+    if (n == "GET_PED_NEARBY_VEHICLES" && emptyNearby) {
+        // A valid managed array with a count of zero, as when the detached trailer
+        // no longer appears in the nearby list but the entity is still live.
+        static uint64_t emptyArray[6] = {0x7FFB10294750ull};
+        *reinterpret_cast<uint64_t*>(c[2]) = reinterpret_cast<uint64_t>(emptyArray);
+    } else if (n == "GET_ENTITY_SPEED" && rolling && c[0] == rolling) {
+        const float speed = 1.f;
+        memcpy(g_ret, &speed, sizeof(speed));
+    } else if (n == "GET_VEHICLE_TRAILER_VEHICLE") {
+        if (c.size() == 3 && ((c[0] == g_playerVeh && attached) || (otherTow && c[0] == otherTow))) {
             auto* out = reinterpret_cast<Vehicle*>(c[2]);
-            out->a = attached;
+            out->a = c[0] == otherTow ? takenTrailer : attached;
             out->b = 0xBEEF;
             g_ret[0] = 1;
         }
     } else if (n == "ATTACH_VEHICLE_TO_TRAILER") {
-        if (c.size() == 5 && c[0] == g_playerVeh && !attached) { ++hooks; attached = c[2]; }
+        if (c.size() == 5 && c[0] == g_playerVeh && !attached) {
+            ++hooks;
+            if (!refuseHook) attached = c[2];
+        }
     } else if (n == "DETACH_ENTITY") {
         if (c.size() == 4 && c[0] == attached) { ++unhooks; attached = 0; }
     } else if (n == "_0x668E1BDBC2DA5019") g_ret[0] = c[2] == 1 || c[2] == 3 || c[2] == 5;
@@ -34,8 +52,18 @@ bool native(const std::string& n) {
         lastDoor = c[0];
         if (!stuck && c[2] == 1) angle = n == "SET_VEHICLE_DOOR_OPEN" ? 1.f : 0.f;
     } else if (n == "SET_VEHICLE_FIXED") repaired = c[0];
-    else if (n == "SET_VEHICLE_TYRE_FIXED") fixedTire = c[0];
-    else if (n == "ATTACH_ENTITY_TO_ENTITY") {
+    else if (n == "IS_VEHICLE_TYRE_BURST") g_ret[0] = c[0] == attached && c[2] == 0 && puncture;
+    else if (n == "SET_VEHICLE_TYRE_FIXED") {
+        fixedTire = c[0];
+        if (c[0] == attached && c[2] == 0) puncture = false;
+    }
+    else if (n == "GET_ENTITY_CAN_BE_DAMAGED" || n == "SET_ENTITY_CAN_BE_DAMAGED") {
+        if (n == "GET_ENTITY_CAN_BE_DAMAGED") g_ret[0] = !protectedBody[c[0]];
+        else if (c.size() == 3) protectedBody[c[0]] = !c[2];
+    } else if (n == "GET_VEHICLE_TYRES_CAN_BURST" || n == "SET_VEHICLE_TYRES_CAN_BURST") {
+        if (n == "GET_VEHICLE_TYRES_CAN_BURST") g_ret[0] = !protectedTires[c[0]];
+        else if (c.size() == 3) protectedTires[c[0]] = !c[2];
+    } else if (n == "ATTACH_ENTITY_TO_ENTITY") {
         if (!reject) parent[c[0]] = c[2];
     } else if (n == "IS_ENTITY_ATTACHED_TO_ENTITY") {
         g_ret[0] = c[0] == attached ? direct && c[2] == g_playerVeh : parent[c[0]] == c[2];
@@ -51,7 +79,7 @@ static int run() {
     player.model = PLAYER_KEY;
     W[PLAYER] = player;
     g_pedOk.insert(PLAYER_KEY);
-    for (const char* model : {"hauler", "baletrailer", "trailerbox"}) g_vehKeys.insert(mkey(model));
+    for (const char* model : {"hauler", "baletrailer", "trailerbox", "dorado", "quadtrailer"}) g_vehKeys.insert(mkey(model));
     for (const char* model : {"prop_am_haybale_01a", "prop_am_rub_rubble_01a", "prop_am_sandbag_01b"})
         g_objKeys.insert(mkey(model));
     simGetPadState() = reinterpret_cast<FARPROC>(&simGetPadStateFn);
@@ -62,15 +90,38 @@ static int run() {
     vmods::simSlot(rims, {rim});
     vmods::simSlot(brakes, {brake});
     vmods::simSlot(cargo, {load});
-    g_simItemSlot = {{rim, rims}, {brake, brakes}, {load, cargo}};
-    vmods::simHooks([](uint64_t, uint32_t) { ++retries; }, nullptr);
+    vmods::simSlot(0x8C570222, {});  // Police & Emergency
+    vmods::simSlot(0x18824E6B, {});  // Advanced
+    // The model has no Wheel Size slot. Only the game's wider catalog has this option.
+    static constexpr uint32_t sizeSlot = 0x70CC453C, oversized = 0x069513B4;
+    static constexpr uint32_t originalRim = 0x7AA9E314, originalTire = 0x3597EFBE, tires = 0x90C4FF07;
+    // The Quad Trailer's real kit has these two items. Simulate the game
+    // assigning them slots outside the user-facing Wheels & Tires group.
+    static constexpr uint32_t wheelCmd = 0x94B4B4BC, tireCmd = 0x94DD81F3;
+    static constexpr uint32_t stockRimSlot = 0xDEAD0101, stockTireSlot = 0xDEAD0102;
+    static uint64_t stockVehicle = 0;
+    static int oversizedAdds = 0;
+    vmods::simCatalogItem(oversized, sizeSlot);
+    g_simItemSlot = {{rim, rims}, {brake, brakes}, {load, cargo}, {oversized, sizeSlot},
+                     {originalRim, rims}, {originalTire, tires}, {wheelCmd, stockRimSlot}, {tireCmd, stockTireSlot}};
+    vmods::simHooks([](uint64_t vehicle, uint32_t item) {
+        if (item == wheelCmd || item == tireCmd) {
+            if (refuseStock) return;
+        } else if (item == oversized) ++oversizedAdds;
+        else if (item != originalRim && item != originalTire && item != 0x8E878567) { ++retries; return; }
+        g_simFitted[vehicle][g_simItemSlot.at(item)] = item;
+    }, [](uint64_t vehicle) {
+        // The tire is present only in the full fitted list, not in the mod slot.
+        if (stockVehicle && vehicle == stockVehicle) return std::vector<uint32_t>{originalTire};
+        return std::vector<uint32_t>{};
+    });
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
     frames(60);
     const char* layer = getenv("KEROSENE_SIM_LAYER");
     const int menuKey = layer && !strcmp(layer, "larp") ? VK_F4 : VK_F7;
     tap(menuKey); frames(8);
     auto press = [](const char* label) {
-        if (!selectRow(label, 35)) return false;
+        if (!selectRow(label, 64)) return false; // 43 wheel slots plus the controls, including wraparound
         tap(VK_RETURN); frames(4); return true;
     };
     auto back = [] { tap(VK_BACK); frames(3); };
@@ -94,35 +145,220 @@ static int run() {
     CHECK(empty(), "trailer: reject a passenger");
     g_simRiderSeat = -1;
     attached = 0;
+    // Reproduce the road coupling used in the player report, then return to the cargo fixture.
+    W[cab].model = mkey("dorado");
+    W[bed].model = mkey("quadtrailer");
     W[bed].pop = 7;
     W[box].y = 210;
-    CHECK(press("Trailer Management") && !selectRow("Attach Trailer", 5), "trailer: skip mission trailer and the one ahead");
+    CHECK(press("Trailer Management") && press("Attach Trailer") && !hooks && !attached,
+          "trailer: attach is visible but skips a mission trailer and the one ahead");
     W[bed].pop = 5;
-    CHECK(press("Find Trailer") && selectRow("Attach Trailer", 5), "trailer: find the parked, aligned road trailer");
     g_simCarSpeed = 3.f;
     CHECK(press("Attach Trailer") && !hooks && !attached, "trailer: recheck speed at activation");
     g_simCarSpeed = 0.f;
-    CHECK(press("Attach Trailer") && hooks == 1 && attached == bed, "trailer: hitch to the selected model");
-    frames(45);
-    CHECK(press("Detach Trailer") && !unhooks && attached == bed, "trailer: no generic detach on an unconfirmed parent");
+    CHECK(press("Attach Trailer") && hooks == 1 && attached == bed, "trailer: rescan and hitch to the aligned model");
+    frames(55);
+    g_simInCar = true;
+    // Observe the guard output that reaches the game, including the entire hold and release.
+    auto rightFrames = [](int n) {
+        int passed = 0;
+        while (n-- > 0) {
+            frames(1);
+            if (pads::g_simGuardPass & 8) ++passed;
+        }
+        return passed;
+    };
+    auto protectedHitch = [&] {
+        return ui::testRowToggle(ui::currentMenu(), "Undetachable Trailer") == 1 &&
+               protectedBody[bed] && protectedTires[bed] && !protectedBody[cab] && !protectedTires[cab];
+    };
+    protectedTires[bed] = true;  // Already protected by the game before the toggle.
+    CHECK(press("Undetachable Trailer") && protectedHitch() && press("Undetachable Trailer") &&
+          !protectedBody[bed] && protectedTires[bed], "trailer: switching off preserves previous puncture protection");
+    protectedTires[bed] = false;
+    CHECK(press("Undetachable Trailer") && protectedHitch(), "trailer: protect only the trailer body and tires");
+    CHECK(press("Detach Trailer") && ui::isOpen() && !unhooks && attached == bed,
+          "trailer: protected road hitch still permits a menu release without generic detach");
+    g_simCarSpeed = 2.f;
+    const int moving = rightFrames(12);
+    g_simCarSpeed = 0.f;
+    CHECK(!moving && !rightFrames(60) && ui::isOpen() && ui::testSelectedLabel() == "Detach Trailer",
+          "trailer: moving cancels the request and leaves the menu on detach");
+    CHECK(press("Detach Trailer") && ui::isOpen() && !rightFrames(15), "trailer: wait for menu input to clear");
+    const int releaseFrames = rightFrames(36);
+    CHECK(releaseFrames >= 5 && releaseFrames <= 7 && !unhooks && !rightFrames(50) &&
+          ui::isOpen() && ui::testSelectedLabel() == "Detach Trailer",
+          "trailer: a single brief release pulse leaves navigation unchanged (%d frames)", releaseFrames);
+    CHECK(press("Detach Trailer") && ui::isOpen(), "trailer: a declined release allows another attempt");
+    emptyNearby = true;
+    for (int i = 0; i < 45 && attached; ++i)
+        if (rightFrames(1)) attached = 0;  // the game accepted the native control
+    CHECK(!attached && !rightFrames(50) && ui::isOpen() && selectRow("Attach Trailer", 5) &&
+          !protectedBody[bed] && !protectedTires[bed], "trailer: release restores damage settings and offers attach");
+    rolling = bed;
+    CHECK(press("Attach Trailer") && hooks == 1 && !attached, "trailer: refuse a rolling former trailer");
+    rolling = 0;
+    W[bed].x = 104;
+    CHECK(press("Attach Trailer") && hooks == 1 && !attached, "trailer: refuse a misaligned former trailer");
+    W[bed].x = 100;
+    W[bed].model = mkey("trailerbox");
+    CHECK(press("Attach Trailer") && hooks == 1 && !attached, "trailer: reject a reused handle with a different model");
+    W[bed].model = mkey("quadtrailer");
+    emptyNearby = false;
+    otherTow = box;
+    takenTrailer = bed;
+    CHECK(press("Attach Trailer") && hooks == 1 && !attached, "trailer: refuse a previous trailer taken by another tow vehicle");
+    otherTow = takenTrailer = 0;
+    emptyNearby = true;
+    frames(18);
+    CHECK(press("Attach Trailer") && hooks == 2 && attached == bed,
+          "trailer: reconnect the same parked trailer even if the nearby list is empty");
+    frames(50);
+    CHECK(ui::isOpen() && selectRow("Detach Trailer", 8), "trailer: show attached controls after confirmation");
+    attached = 0; frames(18);
+    CHECK(ui::isOpen() && selectRow("Attach Trailer", 5), "trailer: detect a manual unhitch on the open page");
+    g_simCarSpeed = 1.f;
+    attached = bed; frames(18);  // game coupled it while reversing
+    g_simCarSpeed = 0.f;
+    CHECK(ui::isOpen() && selectRow("Detach Trailer", 8) && hooks == 2,
+          "trailer: show an automatic pickup without requesting a second attachment");
+    emptyNearby = false;
+    CHECK(press("Undetachable Trailer") && protectedHitch(), "trailer: protect the new hitch");
+    attached = 0; frames(10);
+    attached = bed; frames(20);
+    CHECK(hooks == 2 && protectedHitch(), "trailer: ignore a brief hitch query failure");
+    g_simCarSpeed = 3.f;
+    attached = 0; frames(60);
+    CHECK(hooks == 2, "trailer: wait for the cab to stop before attempting an automatic reconnect");
+    g_simCarSpeed = 0.f;
+    frames(85);
+    CHECK(hooks == 3 && attached == bed && protectedHitch(), "trailer: recover one accidental separation and keep protection");
+    tap(menuKey); frames(35);
+    g_simPadButtons = 8;
+    const int earlyRight = rightFrames(20);
+    for (int i = 0; i < 35 && attached; ++i)
+        if (rightFrames(1)) attached = 0;  // The game accepted a deliberate hold.
+    g_simPadButtons = 0;
+    frames(240);
+    CHECK(!earlyRight && !attached && hooks == 3 && !protectedBody[bed] && !protectedTires[bed],
+          "trailer: hold right intentionally releases the protected hitch without reconnecting");
+    attached = bed;
+    tap(menuKey); frames(18);
+    CHECK(press("Undetachable Trailer") && protectedHitch(), "trailer: protect again after manual pickup");
+    refuseHook = true;
+    attached = 0; frames(240);
+    refuseHook = false;
+    CHECK(!attached && hooks == 4 && !protectedBody[bed] && !protectedTires[bed],
+          "trailer: one declined reconnect releases the guard without spamming the game");
+    attached = bed; frames(18);
+    CHECK(press("Undetachable Trailer") && protectedHitch(), "trailer: guard a specific trailer only");
+    W[bed].x = 107;
+    const auto previousPop = W[box].pop;
+    W[box].pop = 5;
+    W[box].y = 195;
+    attached = 0; frames(13 * 60);  // Let the 12-second recovery window expire.
+    CHECK(!attached && hooks == 4 && !protectedBody[bed] && !protectedTires[bed] && !protectedBody[box],
+          "trailer: expire protection rather than substitute a different aligned trailer");
+    W[box].y = 210;
+    W[box].pop = previousPop;
+    W[bed].x = 100;
+    back();
+    // Reproduce the playtest with all four ordinary wheel slots empty at spawn.
+    attached = bed;
+    trailers::rememberSpawn(Vehicle{bed, 0xBEEF}, W[bed].model);
+    CHECK(press("Trailer Management") && press("Design") && press("Wheels & Tires") &&
+          press("Rims") && press("Rim Truck 5") && press("Remove") && !g_simFitted[bed][rims],
+          "trailer: remove a custom rim on the zero-stock Quad Trailer");
+    back();
+    const auto repairNote = g_notes.size();
+    CHECK(press("Fix Tires") && g_simFitted[bed][rims] == rim && g_simFitted[bed][stockTireSlot] == tireCmd &&
+          !g_simFitted[bed][stockRimSlot], "trailer: recover the last rim and request the missing stock tire separately");
+    frames(40);
+    CHECK(notedSince("Fix Tires: 2 of 2 part changes verified", repairNote), "trailer: report verified refits");
+    puncture = true;
+    const auto burstNote = g_notes.size();
+    CHECK(press("Fix Tires") && !puncture && notedSince("Trailer punctures repaired", burstNote) &&
+          g_simFitted[bed][rims] == rim, "trailer: puncture repair succeeds without changing the fitted rim");
+    const auto repeatNote = g_notes.size();
+    CHECK(press("Fix Tires") && notedSince("No punctures detected", repeatNote),
+          "trailer: repeating Fix Tires reports the healthy state");
+    back();
+    CHECK(press("Reset Trailer Configuration") && !g_simFitted[bed][rims] &&
+          g_simFitted[bed][stockRimSlot] == wheelCmd && g_simFitted[bed][stockTireSlot] == tireCmd,
+          "trailer: reset clears a custom rim and restores both ungrouped stock parts");
+    frames(40);
+    CHECK(press("Wheels & Tires") && press("Fix Tires") && !g_simFitted[bed][rims],
+          "trailer: a repair after reset cannot resurrect the discarded custom rim");
+    CHECK(press("Rims") && press("Rim Truck 5") && press("Remove"), "trailer: remove the rim before a stock reset");
+    back(); back();
+    g_simFitted[bed].clear();
+    refuseStock = true;
+    const auto failedNote = g_notes.size();
+    CHECK(press("Reset Trailer Configuration"), "trailer: attempt a stock reset that the game rejects");
+    frames(40);
+    CHECK(notedSince("0 of 2 part changes verified", failedNote), "trailer: report rejected recovery commands");
+    refuseStock = false;
+    CHECK(press("Reset Trailer Configuration") && g_simFitted[bed][stockRimSlot] == wheelCmd &&
+          g_simFitted[bed][stockTireSlot] == tireCmd && g_simFitted[cab].empty(),
+          "trailer: restore both stock parts when the custom rim was already removed");
+    frames(40);
+    back(); back();
+    g_simFitted[bed].clear();
+    W[cab].model = mkey("hauler");
+    W[bed].model = mkey("baletrailer");
+    g_simFitted[bed][rims] = originalRim;
+    stockVehicle = bed;
+    trailers::rememberSpawn(Vehicle{bed, 0xBEEF}, W[bed].model);
+    stockVehicle = 0;
+    g_simFitted[bed][rims] = 0;
+    attached = bed;
+    CHECK(press("Trailer Management") && ui::testRowToggle(ui::currentMenu(), "Undetachable Trailer") == 0,
+          "trailer: another hitch starts unprotected");
     direct = true;
+    CHECK(press("Undetachable Trailer") && protectedHitch(), "trailer: direct hitch protection");
     g_simCarSpeed = 4.f;
     CHECK(press("Detach Trailer") && !unhooks && attached == bed, "trailer: cannot unhitch in motion");
     g_simCarSpeed = 0.f;
     CHECK(press("Detach Trailer") && unhooks == 1 && !attached, "trailer: release a confirmed direct attachment");
     frames(45);
-    CHECK(selectRow("No trailer selected", 5), "trailer: clear selection after detaching");
+    CHECK(selectRow("No trailer selected", 5) && !protectedBody[bed] && !protectedTires[bed],
+          "trailer: clear selection and protection after detaching a direct hitch");
     back();
     attached = bed;
-    CHECK(press("Trailer Management") && selectRow("Wheels & Tires", 10), "trailer: hitched vehicle");
+    auto hasRow = [](const char* label) {
+        const auto rows = ui::testRowLabels();
+        return std::find(rows.begin(), rows.end(), label) != rows.end();
+    };
+    auto designOnly = [&] { return !hasRow("Performance") && !hasRow("Advanced") && !hasRow("Police & Emergency"); };
+    CHECK(press("Trailer Management") && hasRow("Design") && hasRow("Doors") && hasRow("Cargo") &&
+          !hasRow("Wheels & Tires") && !hasRow("Save Trailer Configuration") && designOnly(),
+          "trailer: hitched vehicle keeps doors and cargo at the top level");
     shot("trailers");
     CHECK(press("Repair Trailer") && repaired == bed, "trailer: repair only the trailer");
-    CHECK(press("Wheels & Tires") && press("Fix Trailer Tires") && fixedTire == bed, "trailer: repair tires");
-    CHECK(press("Rims") && press("Rim Truck 5") && g_simFitted[bed][rims] == rim, "trailer: fit a listed rim");
-    back(); back();
-    CHECK(press("Performance") && press("Brakes") && press("Brake Preset 12") && g_simFitted[bed][brakes] == brake,
-          "trailer: performance uses the trailer's parts");
-    back(); back();
+    CHECK(press("Design") && hasRow("Wheels & Tires") && hasRow("Paint & Appearance") && hasRow("Body") &&
+          hasRow("Plates") && hasRow("Save Trailer Configuration") && designOnly(),
+          "trailer: design groups only the trailer customization options");
+    CHECK(press("Wheels & Tires") && !hasRow("Wheel Size") && press("Fix Tires") && fixedTire == bed &&
+          g_simFitted[bed][rims] == originalRim && g_simFitted[bed][tires] == originalTire,
+          "trailer: Fix Tires refits missing original wheels and tires before repairing the trailer only");
+    auto tireProtection = [&](bool on) {
+        const char* setBurst = "SET_VEHICLE_TYRES_CAN_BURST";
+        const int start = countCalls(setBurst);
+        if (!press("Bulletproof Tires")) return false;
+        frames(35);
+        const auto* call = lastCall(setBurst);
+        return countCalls(setBurst) > start && call && call->cells.size() == 3 && call->cells[0] == bed &&
+               bool(call->cells[2]) == !on && ui::testRowToggle(ui::currentMenu(), "Bulletproof Tires") == int(on);
+    };
+    CHECK(tireProtection(true) && tireProtection(false), "trailer: bulletproof tires switch on and off on the bed");
+    CHECK(press("Rims") && !hasRow("Every Part in the Game") && press("Rim Truck 5") && g_simFitted[bed][rims] == rim,
+          "trailer: fit a listed rim without enabling the wider catalog");
+    back();
+    CHECK(press("Show Every Slot") && hasRow("Wheel Size") && hasRow("Caliper Angle (Rear)") &&
+          open("Wheel Size") && press("Every Part in the Game") && press("Wheel Size +13 in") &&
+          oversizedAdds == 1 && g_simFitted[bed][sizeSlot] == oversized && g_simFitted[cab].empty(),
+          "trailer: explicitly opt in to oversized wheels on an unlisted slot");
+    back(); back(); back(); back();
     CHECK(press("Doors") && selectRow("Slot 1", 6) && !selectRow("Slot 3", 4) && !selectRow("Slot 5", 4),
           "trailer: omit absent, damaged and invalid-angle panels");
     selectRow("Slot 1", 6); tap(VK_RIGHT); frames(15);
@@ -171,31 +407,52 @@ static int run() {
     selectRow("Visual Load", 12); tap(VK_RIGHT); frames(4);
     CHECK(apply() && objects(mkey("prop_am_sandbag_01b")) == 2, "trailer: sandbag props");
     back();
-    CHECK(press("Save Trailer Configuration"), "trailer: save the current model's listed parts and load");
-    CHECK(press("Cargo") && press("Empty Bed") && objects(0) == 0, "trailer: empty the saved load");
+    CHECK(press("Design") && press("Save Trailer Configuration"), "trailer: save listed and custom wheel parts and the load");
+    CHECK(press("Wheels & Tires") && press("Rims") && press("Remove") && !g_simFitted[bed][rims],
+          "trailer: remove the rim on a trailer with a known original wheel");
     back();
-    g_simFitted[bed][rims] = 0;
-    CHECK(press("Load Trailer Configuration"), "trailer: restore configuration through the same hitch");
+    CHECK(press("Fix Tires") && g_simFitted[bed][rims] == rim && g_simFitted[bed][sizeSlot] == oversized,
+          "trailer: Fix Tires undoes Remove using the last fitted custom rim without changing its size");
+    frames(32); // Let the shop verify the repair before removing the rim again.
+    CHECK(press("Fix Tires") && g_simFitted[bed][rims] == rim && g_simFitted[cab].empty(),
+          "trailer: Fix Tires preserves an existing custom rim and the tow vehicle");
+    CHECK(press("Rims") && press("Remove") && !g_simFitted[bed][rims], "trailer: remove again before a full reset");
+    back(); back();
+    CHECK(press("Reset Trailer Configuration") && objects(0) == 0 && !g_simFitted[bed][sizeSlot] &&
+          g_simFitted[bed][rims] == originalRim && g_simFitted[bed][tires] == originalTire && !g_simFitted[bed][cargo] &&
+          g_simFitted[cab].empty(), "trailer: reset reinstates original spawn rim and fitted tire after a re-hitch");
+    frames(35);
+    CHECK(press("Load Trailer Configuration"), "trailer: reset leaves the saved design intact");
     frames(55);
-    CHECK(objects(mkey("prop_am_sandbag_01b")) == 2 && g_simFitted[bed][rims] == rim,
-          "trailer: matching parts and visual layout restored");
+    CHECK(objects(mkey("prop_am_sandbag_01b")) == 2 && g_simFitted[bed][rims] == rim &&
+          g_simFitted[bed][sizeSlot] == oversized && oversizedAdds == 2,
+          "trailer: matching parts, opted-in oversized wheels and visual layout restored");
+    back();
     CHECK(press("Cargo"), "trailer: revisit cargo");
     attached = box; frames(18);
     CHECK(objects(0) == 0 && alive(other) && selectRow("No trailer selected", 5), "trailer: changing hitches clears the old page and load");
     back(); back();
     CHECK(press("Trailer Management") && press("Cargo") && !selectRow("Visual Load", 5), "trailer: no visual loads on a closed model");
     back();
-    CHECK(!selectRow("Load Trailer Configuration", 14), "trailer: saved configuration is scoped to the exact model");
+    CHECK(press("Design") && !hasRow("Load Trailer Configuration"), "trailer: saved configuration is scoped to the exact model");
+    CHECK(press("Wheels & Tires") && ui::testRowToggle(ui::currentMenu(), "Show Every Slot") == 0 &&
+          ui::testRowToggle(ui::currentMenu(), "Bulletproof Tires") == 0 && !hasRow("Wheel Size"),
+          "trailer: a different hitch starts with its own tire controls and listed slots only");
     refuseFit = true;
-    CHECK(press("Wheels & Tires") && press("Rims") && press("Rim Truck 5"), "trailer: refused part");
+    CHECK(press("Rims") && press("Rim Truck 5"), "trailer: refused part");
     attached = 0; frames(60);
-    CHECK(retries == 0 && !g_simFitted[box][rims], "trailer: no deferred fit after detach");
-    back(); back(); back();
+    CHECK(retries == 0 && oversizedAdds == 2 && !g_simFitted[box][rims], "trailer: no deferred fit after detach");
+    back(); back(); back(); back();
     attached = bed;
     CHECK(press("Trailer Management") && press("Cargo"), "trailer: return to the first trailer");
     detachOnSpawn = true;
     CHECK(apply() && !attached && objects(0) == 0 && alive(other), "trailer: detach during a worker yield leaves no orphan");
-    CHECK(g_simFitted[cab].empty() && alive(cab) && alive(bed) && alive(box), "trailer: no cab fits or deleted vehicles");
+    bool tiresOnBed = true;
+    for (const auto& call : g_calls)
+        if (call.name == "SET_VEHICLE_TYRE_FIXED" || call.name == "SET_VEHICLE_TYRES_CAN_BURST")
+            tiresOnBed &= call.cells.size() == 3 && call.cells[0] == bed;
+    CHECK(tiresOnBed && g_simFitted[cab].empty() && alive(cab) && alive(bed) && alive(box),
+          "trailer: no cab tire changes, cab fits or deleted vehicles");
     // Exercise the driver's actual hitch detection and input routing, including a
     // solo tap replayed by the menu's combo guard on release.
     tap(menuKey); frames(8);
@@ -260,13 +517,17 @@ static int run() {
     CHECK(!(pad(left, left).first & (left | right)) && !pad(0, 0).second && countCalls(indicator) == beforeRight,
           "trailer: ordinary driving returns to the game after detach");
     // As in the Spawn by Hash scenario, the existing Mod Shop deliberately adds a trailing false.
-    int fits = 0;
+    int rimFits = 0, cargoFits = 0;
     bool fitArgs = true;
     for (const auto& call : g_calls) if (call.name == "_0xF8D9720AB9633C40") {
-        ++fits;
         fitArgs &= call.cells.size() == 4 && call.cells[3] == 0 && (call.cells[0] == bed || call.cells[0] == box);
+        if (call.cells.size() == 4 && call.cells[2] == rim) ++rimFits;
+        else if (call.cells.size() == 4 && call.cells[2] == load) ++cargoFits;
+        else fitArgs = false;
     }
-    CHECK(fits == 5 && fitArgs, "trailer: Mod Shop fit uses the existing vehicle, item, false convention");
+    // Two Quad rim fits, two bale trailer fits, one declined rim and one cargo part.
+    CHECK(rimFits == 5 && cargoFits == 1 && fitArgs,
+          "trailer: Mod Shop fit uses the existing vehicle, item, false convention (%d rims, %d cargo)", rimFits, cargoFits);
     for (auto& [name, pe] : g_argMismatch) {
         if (name == "_0xF8D9720AB9633C40" && pe.first == 4 && pe.second == 3) continue;
         CHECK(false, "trailer: %s pushed %d cells, expected %d", name.c_str(), pe.first, pe.second);

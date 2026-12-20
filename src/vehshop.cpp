@@ -141,7 +141,13 @@ void rememberStock(const Vehicle& v, uint32_t slot, int64_t cur) {
 
 // Fits waiting for their check, and batches (Full Upgrade, a saved vehicle) that say how many took when all are checked.
 struct Pending { Vehicle v; uint32_t slot = 0, item = 0; double at = 0; bool mayRetry = false; int batch = 0; };
-struct Batch { int id = 0; std::string what; int total = 0, done = 0, took = 0; };
+struct Batch {
+    int id = 0;
+    std::string what;
+    int total = 0, done = 0, took = 0;
+    bool repair = false;
+    int unavailable = 0;
+};
 std::vector<Pending> g_pending;
 std::vector<Batch> g_batches;
 int g_nextBatch = 1, g_openBatch = 0;
@@ -156,7 +162,10 @@ void finish(int batch, bool took) {
         b.took += took ? 1 : 0;
         if (b.done >= b.total) {
             util::log("mod shop: %s: %d of %d parts in their slots", b.what.c_str(), b.took, b.total);
-            util::notify(i18n::tr("%s: %d of %d parts on").c_str(), b.what.c_str(), b.took, b.total);
+            if (b.repair)
+                util::notify(i18n::tr("%s: %d of %d part changes verified.").c_str(), b.what.c_str(), b.took, b.total + b.unavailable);
+            else
+                util::notify(i18n::tr("%s: %d of %d parts on").c_str(), b.what.c_str(), b.took, b.total);
             g_batches.erase(g_batches.begin() + long(i));
         }
         return;
@@ -209,15 +218,17 @@ const std::vector<uint32_t>& listed(uint32_t slot) {
 bool hasSlot(uint32_t slot) { return std::find(g_car.slots.begin(), g_car.slots.end(), slot) != g_car.slots.end(); }
 
 // Parts for This Vehicle: its model's parts across all its kits (data\vehicle_model_parts.txt), by the slot the game
-// says each goes in. Read for one model at a time.
-uint64_t g_mpModel = 0;
-std::map<uint32_t, std::vector<uint32_t>> g_modelParts;
-const std::vector<uint32_t>& modelParts(uint32_t slot) {
+// says each goes in. Keep separate caches for the driven vehicle and its trailer.
+struct KitParts {
+    uint64_t model = 0;
+    std::map<uint32_t, std::vector<uint32_t>> slots;
+};
+const std::vector<uint32_t>& kitParts(KitParts& cache, uint64_t model, uint32_t slot) {
     static const std::vector<uint32_t> none;
-    if (g_mpModel != g_car.model) {
-        g_mpModel = g_car.model;
-        g_modelParts.clear();
-        const models::Model* m = models::find(models::VEHICLES, g_car.model);
+    if (cache.model != model) {
+        cache.model = model;
+        cache.slots.clear();
+        const models::Model* m = models::find(models::VEHICLES, model);
         if (m && game::nativeOk(kItemSlot)) {
             const std::string prefix = util::lower(m->name) + "|";
             for (const std::string& l : util::readLines(util::dataDir() + L"vehicle_model_parts.txt")) {
@@ -227,15 +238,19 @@ const std::vector<uint32_t>& modelParts(uint32_t slot) {
                     const uint32_t item = uint32_t(strtoul(h.c_str(), nullptr, 16));
                     if (!item) continue;
                     const uint32_t s = vh::invoke<uint32_t>(kItemSlot, uint64_t(item));
-                    if (s && s != item) g_modelParts[s].push_back(item), ++n;
+                    if (s && s != item) cache.slots[s].push_back(item), ++n;
                 }
-                util::log("mod shop: %s: %d parts of its kits in %zu slots", m->name.c_str(), n, g_modelParts.size());
+                util::log("mod shop: %s: %d parts of its kits in %zu slots", m->name.c_str(), n, cache.slots.size());
                 break;
             }
         }
     }
-    const auto it = g_modelParts.find(slot);
-    return it == g_modelParts.end() ? none : it->second;
+    const auto it = cache.slots.find(slot);
+    return it == cache.slots.end() ? none : it->second;
+}
+const std::vector<uint32_t>& modelParts(uint32_t slot) {
+    static KitParts carKits;
+    return kitParts(carKits, g_car.model, slot);
 }
 
 // Every Part in the Game: the catalog by slot. The slot each item's meta names is used when the game's own slot native
@@ -244,6 +259,7 @@ std::vector<vmods::CatalogItem> g_catalog;
 std::unordered_map<uint32_t, std::vector<uint32_t>> g_bySlot;
 int g_catalogState = 0;  // 0 not read, 1 reading by native, 2 ready, -1 unreadable
 size_t g_classifyAt = 0;
+int g_waitingWheelPage = -1;
 void readCatalog() {
     if (g_catalogState) return;
     if (!vmods::catalog(&g_catalog) || g_catalog.empty()) {
@@ -725,6 +741,40 @@ std::vector<uint32_t> knownSlots() {
     return out;
 }
 
+// Trailer pages can browse the same wheels without selecting the cab or changing its shop filters.
+std::vector<uint32_t> wheelSlots() {
+    load();
+    std::vector<uint32_t> out;
+    for (const SlotInfo& s : g_slots)
+        if (s.group == kGroups[kWheels]) out.push_back(s.hash);
+    return out;
+}
+
+static KitParts trailerKits;
+bool trailerKitHas(uint64_t model, uint32_t slot, uint32_t item) {
+    if (!model || !slot || !item || slot == item) return false;
+    const auto& parts = kitParts(trailerKits, model, slot);
+    return std::find(parts.begin(), parts.end(), item) != parts.end();
+}
+
+const std::vector<uint32_t>& modelWheelParts(uint64_t model, uint32_t slot) {
+    static const std::vector<uint32_t> none;
+    if (!model || groupOf(slot) != kWheels) return none;
+    return kitParts(trailerKits, model, slot);
+}
+
+bool wheelCatalogLoading() { return g_catalogState == 1; }
+
+const std::vector<uint32_t>& wheelParts(uint32_t slot, int page) {
+    static const std::vector<uint32_t> none;
+    if (groupOf(slot) != kWheels) return none;
+    readCatalog();
+    if (wheelCatalogLoading() && page >= 0) g_waitingWheelPage = page;
+    if (g_catalogState != 2) return none;
+    const auto it = g_bySlot.find(slot);
+    return it == g_bySlot.end() ? none : it->second;
+}
+
 int64_t readSlot(const Vehicle& v, uint32_t slot) {
     uint32_t item = 0;
     if (const vmods::Info* in = infoOf(v))
@@ -741,6 +791,14 @@ void endBatch() {
     for (size_t i = 0; i < g_batches.size(); ++i)
         if (g_batches[i].id == g_openBatch && g_batches[i].total == 0) g_batches.erase(g_batches.begin() + long(i));
     g_openBatch = 0;
+}
+
+void endRepairBatch(int unavailable) {
+    for (auto& b : g_batches) if (b.id == g_openBatch) {
+        b.repair = true;
+        b.unavailable = unavailable;
+    }
+    endBatch();
 }
 
 void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, bool allowRetry) {
@@ -795,7 +853,8 @@ void tick(double now) {
         if (g_classifyAt >= g_catalog.size()) {
             g_catalogState = 2;
             util::log("mod shop: catalog read by the slot native: %zu slots", g_bySlot.size());
-            if (ui::isOpen() && ui::currentMenu() == g_everyPart) ui::refresh();
+            if (ui::isOpen() && (ui::currentMenu() == g_everyPart || ui::currentMenu() == g_waitingWheelPage)) ui::refresh();
+            g_waitingWheelPage = -1;
         }
     }
     for (size_t i = 0; i < g_pending.size();) {
@@ -807,7 +866,7 @@ void tick(double now) {
             continue;
         }
         const int64_t got = readSlot(p.v, p.slot);
-        const bool took = p.item ? got == int64_t(p.item) : got <= 0;
+        const bool took = got == int64_t(p.item);  // -1 means unreadable, even when checking a removal
         if (!took && p.mayRetry && gameAdd(p.v, p.item)) {  // the native refused it: the game's add, once
             util::log("mod shop: %s: %08X wasn't taken by the fit native (the slot holds %08llX): the game's add instead",
                       slotName(p.slot).c_str(), p.item, (unsigned long long)got);

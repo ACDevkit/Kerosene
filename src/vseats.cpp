@@ -1620,6 +1620,7 @@ WORD roadPad(WORD down, WORD fresh, WORD blocked, double now, bool enabled, bool
     const auto input = road.update(scope, down, fresh, blocked, now, ui::settings.padWindow);
     hide |= input.hide;
     pass = WORD((pass & ~input.hide) | input.pass);
+    if (input.pass & right) trailers::manualRelease(v, t, now);
     if (doorInput || railPress || suppressY) { hide |= y; pass &= WORD(~y); }
     if (input.releaseSeat) {
         trace(input.pass == left ? "SEAT hold Y: takeover requested" : "SEAT tap Y: exit requested");

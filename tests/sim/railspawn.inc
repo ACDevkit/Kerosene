@@ -31,7 +31,7 @@ static int run() {
     player.model = PLAYER_KEY;
     W[PLAYER] = player;
     g_pedOk.insert(PLAYER_KEY);
-    for (const char* model : {"banshee", "train", "metrotrain2", "test_rail", "freighttrailer"})
+    for (const char* model : {"banshee", "train", "traincar2", "metrotrain2", "test_rail", "freighttrailer", "quadtrailer"})
         g_vehKeys.insert(mkey(model));
     simGetPadState() = reinterpret_cast<FARPROC>(&simGetPadStateFn);
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
@@ -50,6 +50,19 @@ static int run() {
         CHECK(railspawn::isRail(mkey(name)), "rail catalog guard: %s", name);
     CHECK(railspawn::isRail(mkey("test_rail")) && !railspawn::isRail(mkey("freighttrailer")),
           "64-bit game classification catches additional models and permits road trailers");
+    CHECK(open("Spawner") && open("Vehicle Spawner") && open("Trailers & Trains"), "open the mixed trailer and rail list");
+    const int category = ui::testPageByTitle("Trailers & Trains");
+    CHECK(ui::testRowValue(category, "Metrotrain") == ">" && ui::testRowValue(category, "AML 205") == ">" &&
+          ui::testRowValue(category, "AML C2") == ">", "metro, locomotive and carriage show the versions arrow");
+    const auto rows = ui::testRowLabels();
+    CHECK(std::find(rows.begin(), rows.end(), "Quad Trailer") != rows.end() && ui::testRowValue(category, "Quad Trailer").empty(),
+          "ordinary trailers keep their existing row");
+    CHECK(press("Metrotrain", VK_RIGHT) && ui::testCurrentTitle() == "Metrotrain" &&
+          ui::testSelectedLabel() == "Metrotrain (as the game makes it)", "Right still opens the plain vehicle and presets");
+    if (ui::testCurrentTitle() == "Metrotrain") ui::pop();
+    CHECK(press("Metrotrain") && ui::testCurrentTitle() == "Train Spawner" && !countCalls("<spawnVehicle>"),
+          "Select still routes the metro to Train Spawner");
+    for (int i = 0; i < 4 && ui::testCurrentTitle() != "Main Menu"; ++i) ui::pop();
     Vehicle result = {0x999, 0xbeef};
     bool rejected = false;
     jobs::post("test rail refusal", [&] { rejected = !game::createVehicle(mkey("test_rail"), {}, 0.f, &result); });
