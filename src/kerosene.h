@@ -516,6 +516,7 @@ int lookLeft(const Ped& p);                           // 1: a look (or a piece o
 void standDown();                                     // both leads' looks off and the guard's pause and counts cleared (a restore runs)
 int onMask();                                         // 0.13.1: the leads with a look saved on: bit 0 Lucia, bit 1 Jason
 void resume(int mask);                                // 0.13.1: those looks on again after a repair (the watcher puts them back)
+void adopt(const Ped& p);                                    // worker: p's face / skin changed on purpose: the watcher keeps it now
 void adopt(int w, const std::vector<metaped::Worn>& pieces);  // lead w (1 Jason, 0 Lucia) is this now: their clean state (_before, _self)
 // 0.13.1: the Wardrobe changes a look (worker fiber): kept with it and put back on whenever it goes on again.
 void pieceOn(const Ped& p, const metaped::Worn& piece);       // a piece put on p over their look (item: the one picked; key: as it went on)
@@ -541,6 +542,7 @@ void becameAnimal(const Ped& me); // worker fiber, after a model change: its ani
 void rows(ui::Menu& m);           // the Animal Controls rows
 }  // namespace animals
 namespace npc       { int buildMenu(); void tick(double now); void drawHud(); void reset(); void select(const Ped& p); Ped selected(); void reloadScenarios(); }  // select / selected: the inspector's ped; reloadScenarios: addons came or went
+namespace wetness { int build(); void tick(double now); void reset(); void off(); }  // Wardrobe > Hair & Body > Wet & Sweat (wetness.cpp)
 // Weather (weather.cpp, 0.9.2): forced now and persistent; Keep also stops the game's weather update.
 namespace weather   { void addItems(int menu); void apply(int i); bool applyName(const std::string& name); void logState(const char* tag); void snowLab(float v); void snowLevelLab(float v); void dumpTypes();
                       void backToNormal(); void reset(); void tick(double now);

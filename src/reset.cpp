@@ -70,6 +70,7 @@ void effectsOff() {
     sandbox::reset();
     visuals::reset();
     npc::reset();
+    wetness::reset();
     drive::off();
     vautodrive::reset();
     vehicles::reset();  // 0.14.1: Indestructible, Auto Repair (#266, #275), Engine Power and Top Speed Boost (#320)
