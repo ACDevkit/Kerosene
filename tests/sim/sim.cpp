@@ -4979,7 +4979,7 @@ static int padKeysRun(int phase) {
     // Picked with the pad: A on the row, then hold LB and press Down. The Down doesn't move the menu.
     size_t n0 = g_notes.size();
     hold(kA); hold(0);
-    { auto t = simTexts(); CHECK(simCount(t, "Key or 2 pad buttons...") == 1, "the row waits for a key or two pad buttons"); }
+    { auto t = simTexts(); CHECK(simCount(t, "Key or 1-2 pad buttons...") == 1, "the row waits for a key or one or two pad buttons"); }
     combo(kLB, kDown); frames(3);
     CHECK(notedSince("Noclip: LB + Down on a pad (with the menu closed)", n0), "LB + Down picked, and it says it runs with the menu closed");
     CHECK(selectedRow() == "Noclip", "the Down of the combo didn't move the menu (still on %s)", selectedRow().c_str());
@@ -5019,7 +5019,8 @@ static int padKeysRun(int phase) {
         CHECK(selectedRow() != c, "Num 2 let go: it's the menu's again (on %s)", selectedRow().c_str());
         selectRow("Noclip", 400);
     }
-    // Refused: a pair another hotkey has, the menu's, ViceMenu's; a single button; B alone cancels.
+    // Refused: a pair another hotkey has, the menu's, ViceMenu's (and its buttons alone). Y alone is a hotkey (0.13.1); A
+    // let go alone waits for a second button; B alone cancels.
     CHECK(selectRow("Ghost Observer", 40), "Ghost Observer");
     n0 = g_notes.size(); tap(VK_RETURN); combo(kLB, kDown);
     CHECK(notedSince("LB + Down is already Noclip: change that one first", n0), "a pair Noclip has: refused");
@@ -5027,10 +5028,19 @@ static int padKeysRun(int phase) {
     CHECK(notedSince("RB + Left is already Open / Close Menu", n0), "the menu's RB + Left: refused");
     n0 = g_notes.size(); tap(VK_RETURN); combo(kRB, kRight);
     CHECK(notedSince("RB + Right is ViceMenu's menu", n0), "RB + Right: ViceMenu's, refused");
+    n0 = g_notes.size(); tap(VK_RETURN); hold(kRight); hold(0);
+    CHECK(notedSince("Right is ViceMenu's menu", n0), "Right alone, part of ViceMenu's RB + Right: refused");
     n0 = g_notes.size(); tap(VK_RETURN); hold(kY); hold(0);
-    { auto t = simTexts(); CHECK(simCount(t, "Hold one, press another") == 1, "one button let go: hold one, press another"); }
+    CHECK(notedSince("Ghost Observer: Y on a pad", n0), "Y alone: Ghost Observer's hotkey");
+    CHECK(rowValue("Ghost Observer").find("/ Y") != std::string::npos, "the row: %s", rowValue("Ghost Observer").c_str());
+    CHECK(selectRow("Ghost Observer", 40), "Ghost Observer again");
+    n0 = g_notes.size(); tap(VK_RETURN); hold(kA); hold(0);
+    { auto t = simTexts(); CHECK(simCount(t, "Hold one, press another") == 1, "A let go alone: hold one, press another"); }
     hold(kB); hold(0);
     CHECK(notedSince("Ghost Observer unchanged", n0) && selectedRow() == "Ghost Observer", "B alone cancels, and doesn't go back a page");
+    CHECK(rowValue("Ghost Observer").find("/ Y") != std::string::npos, "still Y: %s", rowValue("Ghost Observer").c_str());
+    n0 = g_notes.size(); tap(VK_RIGHT); frames(3);  // Y free again (Vehicle Jump takes RB + Y below)
+    CHECK(notedSince("Ghost Observer cleared", n0), "Right clears Ghost Observer's Y");
     // The triggers: LT + RT for First Person.
     CHECK(selectRow("First Person", 40), "First Person");
     n0 = g_notes.size(); tap(VK_RETURN);

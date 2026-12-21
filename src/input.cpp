@@ -162,8 +162,8 @@ bool padTaken(int combo, const Hotkey* self, std::string* why) {
         return true;
     }
     for (const auto& o : g_keys)
-        if (!o->removed && o.get() != self && o->now.pad == combo) {
-            *why = util::fmt(i18n::tr("%s is %s's %s").c_str(), ui::padComboName(combo).c_str(), o->ownerName.c_str(), o->d.name.c_str());
+        if (!o->removed && o.get() != self && ui::padCombosClash(o->now.pad, combo)) {
+            *why = util::fmt(i18n::tr("%s is %s's %s").c_str(), ui::padComboName(o->now.pad).c_str(), o->ownerName.c_str(), o->d.name.c_str());
             return true;
         }
     return false;
@@ -398,7 +398,7 @@ std::string valueText(uint32_t h) {
     const Hotkey* k = get(h);
     if (!k) return "-";
     if (g_waiting == h && ui::capturingKey())
-        return i18n::tr(ui::captureLonePad() ? "Hold one, press another" : "Key or 2 pad buttons...");
+        return i18n::tr(ui::captureLonePad() ? "Hold one, press another" : "Key or 1-2 pad buttons...");
     std::string out = k->now.key ? keyText(k->now.key, k->now.mods) : std::string();
     if (k->now.pad) out += (out.empty() ? "" : " / ") + padText(k->now.pad, true);
     if (out.empty()) out = "-";
@@ -478,8 +478,8 @@ bool keyUsed(int vk, int mods, std::string* who) {
 bool padUsed(int combo, std::string* who) {
     if (combo <= 0) return false;
     for (const auto& k : g_keys)
-        if (!k->removed && k->now.pad == combo) {
-            if (who) *who = util::fmt(i18n::tr("%s is %s's %s").c_str(), ui::padComboName(combo).c_str(), k->ownerName.c_str(), k->d.name.c_str());
+        if (!k->removed && ui::padCombosClash(k->now.pad, combo)) {  // the same, or one button of the other alone
+            if (who) *who = util::fmt(i18n::tr("%s is %s's %s").c_str(), ui::padComboName(k->now.pad).c_str(), k->ownerName.c_str(), k->d.name.c_str());
             return true;
         }
     return false;

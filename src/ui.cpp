@@ -2475,7 +2475,7 @@ int padComboFromName(const std::string& s) {
     return validCombo(c) ? c : 0;
 }
 bool reservedPad(int combo, std::string* who) {
-    if (combo == (0x0200 | 0x0008)) {  // RB + d-pad right
+    if (padCombosClash(combo, 0x0200 | 0x0008)) {  // RB + d-pad right, or RB or Right alone (they'd fire on it too)
         if (who) *who = "ViceMenu's menu";
         return true;
     }

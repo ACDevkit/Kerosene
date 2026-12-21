@@ -262,7 +262,7 @@ bool hotkeyUsesPad(int combo, std::string* who) {
     }
     for (int j = 0; j < int(ui::Hotkey::Count); ++j)
         if (ui::padCombosClash(ui::padCombo(ui::Hotkey(j)), combo)) {
-            if (who) *who = util::fmt("%s is the %s hotkey", ui::padComboName(combo).c_str(), i18n::tr(ui::hotkeyLabel(ui::Hotkey(j))).c_str());
+            if (who) *who = util::fmt("%s is the %s hotkey", ui::padComboName(ui::padCombo(ui::Hotkey(j))).c_str(), i18n::tr(ui::hotkeyLabel(ui::Hotkey(j))).c_str());
             return true;
         }
     return false;
