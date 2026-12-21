@@ -2472,6 +2472,7 @@ static void noteTyped(int vk, BOOL alt) {
 }
 void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL alt, BOOL wasDown, BOOL isUp) {
     if (key >= 256) return;
+    if (isPadKey(int(key)) && !pads::enabled()) return;  // settings.ini pad_input=0: the pad buttons ViceHook passes here too
     if (!isUp) {
         const uint32_t t = uint32_t(GetTickCount());
         g_rescue.seen(int(key), t);  // 0.14.2 (#335): ViceHook gave this press
@@ -2874,7 +2875,7 @@ static void rescueTaps() {
         for (int vk : kMenuNavKeys) g_rescueKey[vk].store(true, std::memory_order_relaxed);
     if (open) g_rescueKey[VK_PRIOR] = true, g_rescueKey[VK_NEXT] = true;
     if (menuKey > 0 && menuKey < 256 && !isPadKey(menuKey)) g_rescueKey[menuKey] = true;
-    padTapStart();
+    if (pads::enabled()) padTapStart();  // settings.ini pad_input=0: no XInput thread either
     static bool s_keyLooked = false;  // ViceHook's console key (ViceHook.ini [keys] console_key), once
     if (!s_keyLooked) {
         s_keyLooked = true;
