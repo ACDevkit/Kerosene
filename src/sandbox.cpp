@@ -29,6 +29,7 @@
 // scaled by the entity's mass, so the same number moves a ped and a truck alike. The SDK has no GET_ENTITY_VELOCITY:
 // the inverter tells "still on the ground" from the height it was taken at.
 #include "kerosene.h"
+#include "punch_rules.h"
 
 #include <algorithm>
 #include <cmath>
@@ -47,11 +48,18 @@ struct Near {
     float d;
 };
 
+// 0.14.1 (issue #272 by GuitarFreak027): the scans already leave out the vehicle you're in (game::nearbyVehicles), but
+// the moment you got out it was just another car, so Force Field left on threw your own car across the map. The one you
+// were in last is yours too: never a target, as the Affects rows say ("your vehicle is never ..."). As Clear Area keeps
+// it (world.cpp).
+Vehicle lastMine() { return PLAYER::GET_PLAYERS_LAST_VEHICLE(); }
+
 std::vector<Near> around(float radius, int affect) {
     std::vector<Near> out;
     const Vector3 c = game::coords(game::me());
+    const Vehicle last = affect != 1 ? lastMine() : Vehicle{};
     auto add = [&](const Entity& e) {
-        if (!game::exists(e) || bodyguards::isBodyguard(e)) return;
+        if (!game::exists(e) || bodyguards::isBodyguard(e) || (last.valid() && e == last)) return;
         const Vector3 p = game::coords(e);
         const float d = game::dist(p, c);
         if (d <= radius) out.push_back({e, p, d});
@@ -672,8 +680,9 @@ std::vector<Near> aroundPoint(Vector3 c, float radius, float below, float above,
     std::vector<Near> out;
     const Vector3 me = game::coords(game::me());
     const float reach = std::min(250.f, game::dist(me, c) + radius + above);
+    const Vehicle last = affect != 1 ? lastMine() : Vehicle{};  // #272: your last vehicle, as in around()
     auto add = [&](const Entity& e) {
-        if (!game::exists(e) || bodyguards::isBodyguard(e) || inMag(e)) return;
+        if (!game::exists(e) || bodyguards::isBodyguard(e) || inMag(e) || (last.valid() && e == last)) return;
         const Vector3 p = game::coords(e);
         const float dx = p.x - c.x, dy = p.y - c.y;
         const float d = std::sqrt(dx * dx + dy * dy);
@@ -1569,12 +1578,17 @@ void zombieTick(double now) {
 }
 
 // ---- Super Punch ----
-// A punch (or a melee weapon's hit) that lands throws what it hit. Found in game (lab `melee`, 2026-12-13): on the frame
-// a punch lands, the victim's health drops and HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(victim, attacker) turns on; the
-// attacker is IS_PED_IN_MELEE_COMBAT and GET_MELEE_TARGET_FOR_PED is the victim. A hit here is: health down since the
-// last frame, damaged by you, and you in melee (or it's your melee target, or it's within arm's reach and you haven't
-// fired for a moment): a shot from afar never counts. The flag is cleared once handled, so the next punch sets it again.
-// A standing ped is knocked off its feet first (a small force), then thrown at Throw Speed once it's a ragdoll.
+// A punch (or a melee weapon's hit) that lands throws what it hit. Found in game (lab `melee`, 2026-12-13): on the frame a
+// punch lands, the victim's health drops and HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(victim, you) turns on; you're
+// IS_PED_IN_MELEE_COMBAT and GET_MELEE_TARGET_FOR_PED is the victim. 0.14.0, from codeApe-7's pull request #227: the
+// throw starts on the hit frame (it waited for the ragdoll before: a median 512 ms in their instrumented run, Xbox Series,
+// 1.0.2.1). The hit rules are in punch_rules.h (tests/sim/punch_rules_test.cpp): a slap can set the flag without moving
+// health; a grab, tackle, takedown or strike during a hold is the game's (no throw, no shockwave); a vehicle's reach is
+// measured to its model's box, so its ends count like its doors, and a drop in its body, engine or tank condition is a
+// hit; brushing or running into one isn't; in a car it's off (a crash marks the driver and the car alike), on a bike a
+// kick still counts. A standing ped's hit reaction overrides a velocity, so a street ped is knocked down at once
+// (TASK_KNOCKED_OUT, its health given back from the knockout's 10, its tasks cleared after 0.45 s); a mission's or a
+// scene's ped gets no task: it's knocked off its feet by force first, as before 0.14.0.
 bool g_punch = false, g_punchWave = false;
 float g_punchSpeed = 30.f, g_punchUp = 0.4f;
 struct Punched {
@@ -1583,86 +1597,246 @@ struct Punched {
     double at, kicked, thrown;  // thrown: when the throw started (0: not yet)
     bool ped;
     float speed, up;
+    bool immediate = false;
 };
 std::vector<Punched> g_punched;
-std::vector<std::pair<Entity, int>> g_punchHp;  // health last frame, of what's within reach
+std::vector<punch::Sample> g_punchHistory;
+std::vector<Vehicle> g_punchCars;  // vehicles whose body could be within reach, from a wide scan 5 times a second
+double g_punchCarsAt = -1;
+Ped g_punchOwner;
+punch::Travel g_punchTravel = punch::Travel::Foot;
 double g_lastShot = 0;
 
-void throwFrom(const Entity& e, Vector3 from, double now, float speed, float up) {
+// The melee flag and target are also set during a grapple. Check both roles and both attachment directions.
+// Only use natives present in this build. Don't try to detach actors or replace the game's paired animation.
+bool grappling(const Ped& p) {
+    return (game::nativeOk(0xEE449C98F1661C40ull) && (PED::GET_PED_IS_GRAPPLING(p) & 0xff)) ||
+           (game::nativeOk(0x4A74FBEAC42030DAull) && (PED::GET_PED_IS_BEING_GRAPPLED(p) & 0xff)) ||
+           (game::nativeOk(0x68E5597FDCEE0EA2ull) && PED::GET_PED_GRAPPLE_STATE(p) > 0);
+}
+
+bool pairedWith(const Ped& by, const Ped& other, bool busy) {
+    return busy || grappling(other) || (game::nativeOk(0x6B68FAC1EAB5C3ADull) &&
+           (ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY(other, by) || ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY(by, other)));
+}
+
+// Only check a fall on entry. Once a throw is underway our own knockdown will also register as a fall.
+bool inTakedown(const Ped& by, const Ped& other, int hp) {
+    return (game::nativeOk(0x79213F09C1A6D2FBull) && (PED::IS_PED_FALLING_OVER(by) || PED::IS_PED_FALLING_OVER(other))) ||
+           (game::nativeOk(0x2163A20D79C4DC10ull) && PED::IS_PED_BEING_STEALTH_KILLED(other)) ||
+           (hp <= 0 && game::nativeOk(0xC638CB8380F71D9Full) && PED::WAS_PED_KILLED_BY_TAKEDOWN(other));
+}
+
+// The same short physics transition as the sandbox's knockdown, with the post-hit HP preserved.
+// No tasks on another player, a seated ped, or a mission character. Already falling peds need only velocity.
+struct PunchFall {
+    Ped e;
+    int hp;
+    double until;
+    bool watch = true;  // until the knockout's health drop has been seen
+};
+std::vector<PunchFall> g_punchFalls;
+
+void restorePunchHealth(PunchFall& f) {
+    if (!f.watch) return;
+    const int hp = ENTITY::GET_ENTITY_HEALTH(f.e);
+    if (hp == f.hp) return;  // the knockout's drop comes on a later frame
+    f.watch = false;         // only the first change can be the knockout's: a landing or another punch is never healed
+    if (hp != 10 || f.hp <= 10 || PED::IS_PED_DEAD_OR_DYING(f.e, TRUE)) return;
+    ENTITY::SET_ENTITY_HEALTH(f.e, f.hp, Entity{}, FALSE, FALSE);
+}
+
+void finishPunchFalls(double now, const Ped& by, bool busy, bool reset = false) {
+    for (size_t i = 0; i < g_punchFalls.size();) {
+        PunchFall& f = g_punchFalls[i];
+        const bool alive = game::exists(f.e) && !PED::IS_PED_DEAD_OR_DYING(f.e, TRUE);
+        if (alive) {
+            restorePunchHealth(f);
+            // Surrender task ownership as soon as a new paired animation starts, even if it ends before cleanup.
+            const bool paired = !by.valid() || pairedWith(by, f.e, busy);
+            if (!paired && !reset && now < f.until) { ++i; continue; }
+            if (!paired && PED::IS_PED_RAGDOLL(f.e)) TASK::CLEAR_PED_TASKS(f.e, FALSE, FALSE);  // only street peds get here
+        }
+        g_punchFalls[i] = g_punchFalls.back();
+        g_punchFalls.pop_back();
+    }
+}
+
+// False: no knockdown (another player, a dead or seated ped, one at 10 health or less, a mission's or a scene's ped: in
+// GTA VI IS_ENTITY_A_MISSION_ENTITY is true for every ambient ped, so the population type tells, see game::streetEntity).
+bool startPunchFall(const Ped& e, double now) {
+    if (PED::IS_PED_A_PLAYER(e) || PED::IS_PED_DEAD_OR_DYING(e, TRUE) || PED::IS_PED_IN_ANY_VEHICLE(e, FALSE, FALSE, FALSE) ||
+        !game::streetEntity(e)) return false;
+    for (const PunchFall& f : g_punchFalls)
+        if (e == f.e) return true;
+    const int hp = ENTITY::GET_ENTITY_HEALTH(e);
+    if (hp <= 10) return false;
+    TASK::TASK_KNOCKED_OUT(e, 0, FALSE);
+    g_punchFalls.push_back({e, hp, now + 0.45});
+    restorePunchHealth(g_punchFalls.back());
+    return true;
+}
+
+void applyThrow(const Punched& p) {
+    ENTITY::SET_ENTITY_VELOCITY(p.e, game::vec(p.dir.x * p.speed, p.dir.y * p.speed, p.speed * p.up));
+}
+
+bool throwFrom(const Entity& e, Vector3 from, double now, float speed, float up, bool immediate = false) {
     for (const Punched& p : g_punched)
-        if (p.e == e) return;
+        if (p.e == e) return false;
     const Vector3 at = game::coords(e);
     float dx = at.x - from.x, dy = at.y - from.y;
     const float l = std::sqrt(dx * dx + dy * dy);
     if (l < 0.05f) { dx = 0.f; dy = 1.f; } else { dx /= l; dy /= l; }
     const bool ped = ENTITY::IS_ENTITY_A_PED(e) != FALSE;
     if (ped) PED::SET_PED_CAN_RAGDOLL(e, TRUE);
-    g_punched.push_back({e, game::vec(dx, dy, 0.f), now, 0.0, ped ? 0.0 : now, ped, speed, up});
+    g_punched.push_back({e, game::vec(dx, dy, 0.f), now, 0.0, ped && !immediate ? 0.0 : now, ped, speed, up});
+    Punched& p = g_punched.back();
+    p.immediate = immediate;
+    if (immediate) {
+        if (!ped) PHYSICS::ACTIVATE_PHYSICS(e);
+        else if (!PED::IS_PED_RAGDOLL(e) && !startPunchFall(e, now) && !PED::IS_PED_IN_ANY_VEHICLE(e, FALSE, FALSE, FALSE))
+            p.thrown = 0;  // no knockdown: kicked off its feet by force until it's a ragdoll, then thrown (as before 0.14.0)
+        applyThrow(p);
+    }
+    return true;
 }
 
 void punchTick(double now) {
     const Ped by = game::me();
-    if (by == game::me() && PED::IS_PED_SHOOTING(by)) g_lastShot = now;
-    // Throws under way. A ped hit while standing plays its hit reaction first, which overrides a velocity (lab melee:
-    // 30 m/s for one frame, then 5): it's kicked off its feet until it's a ragdoll (about half a second, up to 1.2 s),
-    // then the throw's velocity is held for 0.2 s so it isn't lost.
+    if (PED::IS_PED_SHOOTING(by)) g_lastShot = now;
+    if (by != g_punchOwner) {
+        g_punchOwner = by;
+        g_punchHistory.clear();
+    }
+    const bool busy = (g_punch || !g_punchFalls.empty() || !g_punched.empty()) && grappling(by);
+    finishPunchFalls(now, by, busy);
+    const Vehicle mine = g_punch || !g_punched.empty() ? game::vehicle() : Vehicle{};
+    const bool validRide = mine.valid() && game::exists(mine);
+    const bool mounted = validRide || (g_punch && PED::IS_PED_IN_ANY_VEHICLE(by, FALSE, FALSE, FALSE));
+    const bool riding = validRide && player::isRidingBike(by);
+    const auto travel = !mounted ? punch::Travel::Foot : riding ? punch::Travel::Bike : punch::Travel::Vehicle;
+    // An impact can report damage again while the player is getting out. Start a new baseline on exit.
+    if (g_punchTravel != punch::Travel::Foot && travel != g_punchTravel) g_punchHistory.clear();
+    g_punchTravel = travel;
+    // Super Punch already applied velocity on contact. Reinforce it through the transition to physics.
+    // The other caller (ragdollShot) retains its original wait for ragdoll.
     for (size_t i = 0; i < g_punched.size();) {
         Punched& p = g_punched[i];
         bool done = !game::exists(p.e) || now - p.at > 1.6;
+        if (p.immediate && (travel == punch::Travel::Vehicle || p.e == mine)) done = true;
+        if (!done && p.immediate && p.ped && pairedWith(by, p.e, busy)) done = true;
         if (!done && p.thrown == 0) {
-            if (PED::IS_PED_RAGDOLL(p.e) || now - p.at > 1.2) p.thrown = now;
-            else if (now - p.kicked > 0.25) {
+            const bool rag = PED::IS_PED_RAGDOLL(p.e) != FALSE;
+            if (rag || now - p.at > 1.2) {
+                p.thrown = now;
+            } else if (now - p.kicked > 0.25) {
                 push(p.e, p.dir.x * 4.f, p.dir.y * 4.f, 6.f);
                 p.kicked = now;
             }
         }
         if (!done && p.thrown > 0) {
-            const float v = p.speed;
-            ENTITY::SET_ENTITY_VELOCITY(p.e, game::vec(p.dir.x * v, p.dir.y * v, v * p.up));
             done = now - p.thrown > 0.2;
+            if (!done || !p.immediate) applyThrow(p);
         }
         if (done) {
             g_punched[i] = g_punched.back();
             g_punched.pop_back();
         } else ++i;
     }
-    if (!g_punch) {
-        g_punchHp.clear();
+    if (!g_punch || travel == punch::Travel::Vehicle) {
+        g_punchHistory.clear();
+        g_punchCars.clear();
+        g_punchCarsAt = -1;
         return;
     }
     const Vector3 c = game::coords(by);
     const bool melee = PED::IS_PED_IN_MELEE_COMBAT(by) != FALSE;
     const Entity target = PED::GET_MELEE_TARGET_FOR_PED(by);
-    std::vector<std::pair<Entity, int>> seen;
-    auto look = [&](const Entity& e) {
-        if (e == by || !game::exists(e) || bodyguards::isBodyguard(e)) return;
+    const bool onFoot = !mounted && !busy && !PED::IS_PED_RAGDOLL(by) &&
+                        !(game::nativeOk(0xA8DDB87144F9D4D4ull) && PED::IS_PED_GETTING_INTO_A_VEHICLE(by));
+    std::vector<punch::Sample> seen;
+    seen.reserve(g_punchHistory.size());
+    auto look = [&](const Entity& e, bool vehicle) {
+        if (e == by || e == mine || !game::exists(e) || bodyguards::isBodyguard(e)) return;
         const Vector3 at = game::coords(e);
         const float d = game::dist(at, c);
-        if (d > 6.f) return;
+        Vector3 local{}, lo{}, hi{};
+        float surface = -1;
+        if (vehicle) {
+            vehicles::bodyBounds(e, lo, hi);
+            // A broad check lets the ends of long vehicles through without testing every distant car for damage.
+            if (d > 6.f) {
+                const float dx = std::max(std::fabs(lo.x), std::fabs(hi.x));
+                const float dy = std::max(std::fabs(lo.y), std::fabs(hi.y));
+                const float dz = std::max(std::fabs(lo.z), std::fabs(hi.z));
+                if (d > punch::reach + std::sqrt(dx * dx + dy * dy + dz * dz)) return;
+            }
+            local = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(e, c);
+            surface = punch::gap(local, lo, hi);
+        }
+        const bool nearBody = vehicle ? surface <= punch::reach : d < 3.f;
+        if (d > 6.f && (!vehicle || !nearBody)) return;
         const int hp = ENTITY::GET_ENTITY_HEALTH(e);
-        int was = hp;
-        for (const auto& s : g_punchHp)
-            if (s.first == e) was = s.second;
-        seen.push_back({e, hp});
-        if (hp >= was) return;
-        const bool dmg = ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(e, by, TRUE, FALSE) != FALSE;
-        const bool close = d < 3.f && now - g_lastShot > 0.5;
-        if (!dmg) return;
-        if (!melee && !(target == e) && !close) return;
-        ENTITY::CLEAR_ENTITY_LAST_DAMAGE_ENTITY(e);
-        throwFrom(e, c, now, g_punchSpeed, g_punchUp);
+        const punch::Sample* previous = nullptr;
+        for (const auto& s : g_punchHistory)
+            if (s.entity == e) { previous = &s; break; }
+        punch::Vitals v;
+        v.player = ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(e, by, TRUE, FALSE) != FALSE;
+        if (riding) v.mount = ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(e, mine, TRUE, FALSE) != FALSE;
+        if (!vehicle && v.player) {
+            v.downed = PED::IS_PED_RAGDOLL(e) ||
+                       (game::nativeOk(0x0D0FF113D58B1E2Aull) && TASK::IS_PED_GETTING_UP(e));
+        }
+        if (vehicle) {
+            v.body = VEHICLE::GET_VEHICLE_BODY_HEALTH(e);
+            v.engine = VEHICLE::GET_VEHICLE_ENGINE_HEALTH(e);
+            v.tank = VEHICLE::GET_VEHICLE_PETROL_TANK_HEALTH(e);
+            v.touch = ENTITY::IS_ENTITY_TOUCHING_ENTITY(by, e) != FALSE;
+        }
+        seen.push_back({e, hp, v, previous ? previous->fired : -1.0});
+        punch::Sample& current = seen.back();
+        const bool locked = melee && target == e;
+        const bool impact = previous && v.player && (hp < previous->hp || !previous->v.player);
+        if (!vehicle && !mounted) {
+            const float speed = locked && d <= 1.65f ? ENTITY::GET_ENTITY_SPEED(e) : 0.f;
+            if (previous) current.pair = previous->pair;
+            const bool paired = (target == e || impact || d < 1.5f) && pairedWith(by, e, busy);
+            const bool takingDown = !paired && (impact || locked) && inTakedown(by, e, hp);
+            current.lightStrike = onFoot && locked && d <= 1.65f && speed < 3.f;
+            current.pair.observe(now, d, speed, locked, impact, paired || takingDown);
+        }
+        if (!punch::landed(previous, current, vehicle, melee, target == e, nearBody, now - g_lastShot <= 0.5, now, travel)) return;
+        current.fired = now;
+        if (v.player) ENTITY::CLEAR_ENTITY_LAST_DAMAGE_ENTITY(e);
+        if (!throwFrom(e, c, now, g_punchSpeed, g_punchUp, true)) return;
         util::log("sandbox: super punch %s at %.1f m (melee %d, target %d)", ENTITY::IS_ENTITY_A_PED(e) ? "ped" : "vehicle", d,
                   melee ? 1 : 0, target == e ? 1 : 0);
-        if (g_punchWave)  // everyone else around the one hit goes too, half as hard
+        if (g_punchWave && !busy)
             for (const Near& n : around(8.f, 0)) {
                 if (n.e == e || n.e == by || game::dist(n.at, at) > 6.f) continue;
+                if (ENTITY::IS_ENTITY_A_PED(n.e) && pairedWith(by, n.e, busy)) continue;
                 pushAway(n, at, 6.f, g_punchSpeed * 1.2f, 0.4f);
             }
     };
-    for (const Ped& p : game::nearbyPeds(8.f, 24)) look(p);
-    for (const Vehicle& v : game::nearbyVehicles(8.f, 12)) look(v);
-    if (by != game::me()) look(game::me());
-    g_punchHp.swap(seen);
+    for (const Ped& p : game::nearbyPeds(8.f, 24)) look(p, false);
+    // A bus's or a truck's ends are more than 6 m from its middle, so vehicles come from a 24 m scan, but only 5 times a
+    // second: kept are the ones whose box could reach you soon (3 m to spare); every frame looks at those alone.
+    if (g_punchCarsAt < 0 || now - g_punchCarsAt >= 0.2 || now < g_punchCarsAt) {
+        g_punchCarsAt = now;
+        g_punchCars.clear();
+        for (const Vehicle& v : game::nearbyVehicles(24.f, 32)) {
+            Vector3 lo{}, hi{};
+            vehicles::bodyBounds(v, lo, hi);
+            const float dx = std::max(std::fabs(lo.x), std::fabs(hi.x)), dy = std::max(std::fabs(lo.y), std::fabs(hi.y));
+            const float dz = std::max(std::fabs(lo.z), std::fabs(hi.z));
+            if (game::dist(game::coords(v), c) <= std::max(6.f, punch::reach + std::sqrt(dx * dx + dy * dy + dz * dz)) + 3.f)
+                g_punchCars.push_back(v);
+        }
+    }
+    for (const Vehicle& v : g_punchCars) look(v, true);
+    if (by != game::me()) look(game::me(), false);
+    g_punchHistory.swap(seen);
 }
 
 // ---- Dash ----
@@ -2188,6 +2362,13 @@ void reset() {
     g_ignite = false;
     dimAll();
     g_punched.clear();
+    g_punchHistory.clear();
+    g_punchCars.clear();
+    g_punchCarsAt = -1;
+    if (!g_punchFalls.empty()) {
+        const Ped by = game::me();
+        finishPunchFalls(0, by, by.valid() && grappling(by), true);
+    }
     g_zombies = false;
     stopZombies();
     g_freezeGun = g_gravGun = false;
@@ -2283,13 +2464,13 @@ int buildMenu() {
     g_pedRain.rate = 3.f;
 
     ui::get(id)
-        .action("Shockwave", "Throws every ped and vehicle around you away from you, now. Bind it to a key under Settings > "
-                "Key Bindings.", [] { shockwave(); })
+        .action("Shockwave", "Throws every ped and vehicle around you away from you. Bind it in Settings > Key "
+                "Bindings.", [] { shockwave(); })
         .link("Shockwave Settings", waveM, "Its radius, strength, what it throws, and a blast to see it.")
         .toggle("Force Field", &g_field, "Anything that comes near you is pushed away, several times a second.").noSave()
         .link("Force Field Settings", fieldM, "Its radius, strength and what it pushes.")
-        .toggle("Gravity Inverter", &g_invert, "What's around you loses its gravity and floats up to the ceiling, where it "
-                "stays. Off: everything falls back down.", [] { if (!g_invert) dropAll(); }).noSave()
+        .toggle("Gravity Inverter", &g_invert, "Everything around you loses gravity and floats up, and stays there. "
+                "Off: it all falls back down.", [] { if (!g_invert) dropAll(); }).noSave()
         .link("Gravity Inverter Settings", invM, "Its radius, ceiling, lift and what floats.")
         .toggle("Vehicle Gun", &g_vehGun, "Every shot you fire also fires a vehicle of the chosen class the way you aim.")
         .link("Vehicle Gun Settings", launchM, "Which vehicles, how fast, how many stay in the world, and a launch "
@@ -2303,34 +2484,33 @@ int buildMenu() {
         .action("Ejector Seat", "Out of your vehicle and straight up. Bind it to a key under Settings > Key Bindings.",
                 [] { eject(); })
         .link("Ejector Seat Settings", ejectM, "How high, a safe landing, and the vehicle blowing up.")
-        .toggle("Tornado", &g_tornado, "A tornado forms 40 m ahead of you: what it reaches spins around it, rises and is "
-                "thrown out at the top.").noSave()
+        .toggle("Tornado", &g_tornado, "A tornado forms 40 m ahead: whatever it reaches spins up and gets thrown out "
+                "the top.").noSave()
         .link("Tornado Settings", tornadoM, "Its size, spin, how it moves, and putting it where you look.")
-        .toggle("Black Hole", &g_hole, "A black hole opens where you look: everything around it is pulled in, and what "
+        .toggle("Black Hole", &g_hole, "A black hole opens where you look: everything nearby is pulled in, and what "
                 "reaches the core is gone.").noSave()
         .link("Black Hole Settings", holeM, "Its reach, pull, swallowing, and the collapse.")
-        .action("Telekinesis: Grab / Throw", "Grabs the ped, vehicle or prop you look at (it floats in front of you and "
-                "follows your aim); again: throws it the way you look. Bind it to a key under Settings > Key Bindings.",
+        .action("Telekinesis: Grab / Throw", "Grabs the ped, vehicle or prop you look at so it floats in front of "
+                "you; press again to throw it. Bind it in Settings > Key Bindings.",
                 [] { grabOrThrow(); })
         .link("Telekinesis Settings", tkM, "How far it's held, how hard it's thrown, how far you can grab.")
         .toggle("Fire Trail", &g_fireTrail, "Fires start behind you as you run or drive.").noSave()
         .link("Fire Trail Settings", fireM, "How far apart, how long they burn, how many at once.")
-        .toggle("Freeze Gun", &g_freezeGun, "What you shoot (a ped, vehicle or prop) stops where it is, in the air too. "
-                "Shoot it again to let it go.", [] { if (g_freezeGun) g_gravGun = false; })
+        .toggle("Freeze Gun", &g_freezeGun, "Whatever you shoot freezes where it is, even in the air. Shoot it again "
+                "to let it go.", [] { if (g_freezeGun) g_gravGun = false; })
         .toggle("Gravity Gun", &g_gravGun, "What you shoot loses its gravity and floats up for a while, then falls.",
                 [] { if (g_gravGun) g_freezeGun = false; })
         .link("Freeze & Gravity Gun Settings", gunsM, "Unfreeze everything, the float's lift and time.")
-        .toggle("Super Punch", &g_punch, "A punch that lands, or a hit with a melee weapon, throws the ped or vehicle "
-                "far. Shots don't count.")
+        .toggle("Super Punch", &g_punch, "Punches and melee hits send peds and vehicles flying. Shots don't count.")
         .link("Super Punch Settings", punchM, "How far they fly, and a shockwave around each hit.")
-        .toggle("Chain Explosions", &g_chain, "When a vehicle near you is wrecked, the ones next to it blow up too, and "
-                "theirs after them. Never your own vehicle.").noSave()
+        .toggle("Chain Explosions", &g_chain, "A wrecked vehicle near you sets off the ones next to it, and so on. "
+                "Never your own.").noSave()
         .link("Chain Explosions Settings", chainM, "How close a vehicle must be to catch, and how quickly.")
-        .toggle("Zombie Mode", &g_zombies, "Some of the peds around you turn and attack the others with their fists, and "
-                "you too if Includes You is on.", [] { if (!g_zombies) stopZombies(); }).noSave()
+        .toggle("Zombie Mode", &g_zombies, "Some peds around you start fist-fighting the others (and you, if "
+                "Includes You is on).", [] { if (!g_zombies) stopZombies(); }).noSave()
         .link("Zombie Mode Settings", zombieM, "How many turn, how far, and whether they come for you.")
-        .action("Dash", "A short jump forward: the way you look, or the way your vehicle faces (its speed kept). Stops "
-                "before walls. Bind it to a key under Settings > Key Bindings.", [] { dash(); })
+        .action("Dash", "A short dash forward where you look or your vehicle faces, stopping before walls. Bind it "
+                "in Settings > Key Bindings.", [] { dash(); })
         .link("Dash Settings", dashM, "How far.")
         .toggle("Ignition Touch", &g_ignite, "Peds you touch, or hit with your vehicle, catch fire.")
         .link("Ignition Touch Settings", igniteM, "How close is a touch, how long the flames show, and keeping you "
@@ -2340,14 +2520,14 @@ int buildMenu() {
         .link("Ragdoll Gun Settings", ragM, "How hard they're knocked, and keeping them alive.")
         .toggle("Money Gun", &g_moneyGun, "Every shot you fire drops cash where it lands, to pick up.")
         .link("Money Gun Settings", moneyM, "Which cash, how much a shot, how much stays.")
-        .toggle("Earthquake", &g_quake, "The ground shakes around you: the camera jolts, vehicles hop and slide, people "
-                "stumble and fall.").noSave()
+        .toggle("Earthquake", &g_quake, "The ground shakes: the camera jolts, vehicles hop and slide, people stumble "
+                "and fall.").noSave()
         .link("Earthquake Settings", quakeM, "How strong, how far, and your own vehicle.")
         .toggle("Low-Gravity Cars", &g_lowGrav, "Vehicles fall slowly, jump far and float over bumps. People don't.",
                 [] { if (!g_lowGrav) heavyAll(); }).noSave()
         .link("Low-Gravity Cars Settings", lgM, "How much gravity is left, and which vehicles.")
-        .action("Ground Slam", "In the air on foot: straight down, and everything around where you land is thrown away. "
-                "Bind it to a key under Settings > Key Bindings.", [] { slam(); })
+        .action("Ground Slam", "While in the air on foot: slam straight down and blast everything around where you "
+                "land. Bind it in Settings > Key Bindings.", [] { slam(); })
         .link("Ground Slam Settings", slamM, "How fast you fall, how far and hard the slam throws, a blast.");
 
     ui::get(waveM)
@@ -2375,18 +2555,17 @@ int buildMenu() {
                 [] { dropAll(); });
     ui::get(launchM)
         .toggle("Vehicle Gun", &g_vehGun, "Every shot you fire also fires a vehicle of the chosen class the way you aim.")
-        .action("Launch Vehicle", "Fires one vehicle the way the camera looks, no gun needed. Bind it to a key under "
-                "Settings > Key Bindings.", [] { launch(); })
-        .list("Vehicle Class", &g_launchClass, names(kLaunchClasses), "A random vehicle of this class each launch (8 of them stay loaded while the "
-              "gun is on). Any: every class but boats, trailers and trains.")
+        .action("Launch Vehicle", "Fires a vehicle where the camera looks, no gun needed. Bind it in Settings > Key "
+                "Bindings.", [] { launch(); })
+        .list("Vehicle Class", &g_launchClass, names(kLaunchClasses), "A random vehicle of this class each shot. "
+              "Any: every class except boats, trailers and trains.")
         .real("Launch Speed", &g_launchSpeed, 10.f, 300.f, 10.f, "%.0f m/s", "How fast it leaves (100 m/s is 360 km/h).")
-        .integer("Magazine", &g_magSize, 1, 40, 1, "%d", "How many vehicles the gun keeps made in advance (hidden under "
-                 "you), so a shot fires one at once. More: longer bursts before it waits on the game, more vehicles in "
-                 "the world.")
-        .integer("Keep Launched", &g_keepLaunched, 1, 60, 1, "%d", "How many launched vehicles stay in the world: the "
-                 "oldest goes when there are more (never the one you're in).")
-        .toggle("Keep All Launched", &g_keepAll, "Every launched vehicle stays in the world (Keep Launched is ignored) "
-                "until Remove Launched Vehicles. A long burst can slow the game down.")
+        .integer("Magazine", &g_magSize, 1, 40, 1, "%d", "How many vehicles the gun keeps ready so each shot fires "
+                 "at once. More: longer bursts, more vehicles in the world.")
+        .integer("Keep Launched", &g_keepLaunched, 1, 60, 1, "%d", "How many launched vehicles stay in the world; "
+                 "the oldest goes first (never the one you're in).")
+        .toggle("Keep All Launched", &g_keepAll, "Every launched vehicle stays until Remove Launched Vehicles. Long "
+                "bursts can slow the game.")
         .action("Remove Launched Vehicles", "Deletes every vehicle you launched.", [] { clearLaunched(); });
     auto rainRows = [](ui::Menu& m, Rain& r, const char* what) {
         m.real("Radius", &r.radius, 5.f, 150.f, 5.f, "%.0f m", "How far around you things fall.")
@@ -2406,7 +2585,7 @@ int buildMenu() {
     ui::Menu& pr = ui::get(pedRainM);
     pr.toggle("Ped Rain", &g_pedRain.on, "People (or animals) fall from the sky around you.").noSave()
         .list("Who Falls", &g_pedRain.kind, names(kPedRainKinds), "People: street peds, gangs, police and workers. "
-              "Animals: every animal in the list, fish included.");
+              "Animals: every animal, fish included.");
     rainRows(pr, g_pedRain, "peds");
     pr.action("Remove Rained Peds", "Deletes every ped that fell.", [] { clearRain(g_pedRain); });
     ui::get(meteorM)
@@ -2426,8 +2605,8 @@ int buildMenu() {
         .toggle("Tornado", &g_tornado, "A tornado forms 40 m ahead of you (where the camera looks).").noSave()
         .action("Put It Where I Look", "Moves the tornado to the spot you look at (starts one if it's off).",
                 [] { tornadoHere(); })
-        .list("Movement", &g_tMove, names(kTornadoMoves), "Wanders Around You: heads for random spots within Wander "
-              "Range of you. Follows You: comes after you (you're never caught). Stays Put: doesn't move.")
+        .list("Movement", &g_tMove, names(kTornadoMoves), "Wanders: roams near you. Follows You: chases you (never "
+              "catches you). Stays Put: doesn't move.")
         .real("Radius", &g_tRadius, 5.f, 60.f, 1.f, "%.0f m", "How wide the funnel is at the bottom of its reach.")
         .real("Height", &g_tHeight, 10.f, 150.f, 5.f, "%.0f m", "How high things are carried before they're thrown out.")
         .real("Spin", &g_tSpin, 5.f, 80.f, 1.f, "%.0f m/s", "How fast things go around it.")
@@ -2435,8 +2614,8 @@ int buildMenu() {
         .real("Speed", &g_tSpeed, 0.f, 30.f, 1.f, "%.0f m/s", "How fast the tornado itself moves.")
         .real("Wander Range", &g_tRange, 10.f, 200.f, 5.f, "%.0f m", "How far from you it wanders.")
         .list("Affects", &g_tAffect, names(kAffectNames), "What it catches. You, your vehicle and your bodyguards never.")
-        .list("Look", &g_tLook, names(kLooks), "Game Effects: the game's own dust and smoke in the world. Screen "
-              "Drawing: shapes drawn over the screen. Nothing: invisible.");
+        .list("Look", &g_tLook, names(kLooks), "Game Effects: the game's own dust and smoke. Screen Drawing: shapes "
+              "drawn on screen. Nothing: invisible.");
     ui::get(holeM)
         .toggle("Black Hole", &g_hole, "A black hole opens where you look.").noSave()
         .action("Put It Where I Look", "Moves the black hole to the spot you look at (opens one if it's closed).",
@@ -2449,11 +2628,11 @@ int buildMenu() {
         .real("Swirl", &g_hSwirl, 0.f, 1.5f, 0.05f, "%.2f", "How much things circle the core on their way in.")
         .real("Height", &g_hLift, 0.f, 40.f, 1.f, "%.0f m", "How far above the ground it opens.")
         .real("Core", &g_hCore, 1.f, 10.f, 0.5f, "%.1f m", "What comes this close is swallowed.")
-        .toggle("Swallow", &g_holeSwallow, "What reaches the core is deleted. Off: it piles up at the core. A story "
-                "mission's peds and vehicles are never deleted.")
+        .toggle("Swallow", &g_holeSwallow, "Whatever reaches the core is deleted. Off: it piles up there. Mission "
+                "peds and vehicles are never deleted.")
         .list("Affects", &g_hAffect, names(kAffectNames), "What it pulls. You, your vehicle and your bodyguards never.")
-        .list("Look", &g_hLook, names(kLooks), "Game Effects: the game's own smoke and electric sparks in the "
-              "world, with a purple light at the core. Screen Drawing: shapes drawn over the screen. Nothing: invisible.");
+        .list("Look", &g_hLook, names(kLooks), "Game Effects: the game's smoke and sparks with a purple light at the "
+              "core. Screen Drawing: shapes drawn on screen. Nothing: invisible.");
     ui::get(tkM)
         .action("Grab / Throw", "Grabs what you look at; again: throws it the way you look.", [] { grabOrThrow(); })
         .action("Drop", "Lets go of what you hold: it falls.", [] { letGo(); })
@@ -2488,12 +2667,12 @@ int buildMenu() {
         .real("Knock Speed", &g_ragSpeed, 0.f, 40.f, 1.f, "%.0f m/s", "How hard they're knocked away once they fall (0: "
               "they just drop).")
         .real("Down Time", &g_ragDown, 0.5f, 30.f, 0.5f, "%.1f s", "How long they lie there before getting up.")
-        .toggle("Keep Them Alive", &g_ragAlive, "The ped you aim at can't be hurt for a moment, so the bullet doesn't "
-                "kill it. Off: they fall and the bullet does its damage.");
+        .toggle("Keep Them Alive", &g_ragAlive, "The ped you aim at can't be hurt for a moment, so the bullet "
+                "doesn't kill them.");
     ui::get(moneyM)
         .toggle("Money Gun", &g_moneyGun, "Every shot you fire drops cash where it lands, to pick up.")
-        .list("Cash", &g_moneyKind, names(kMoneyKinds), "Cash Roll, Cash Clip, Cash Envelope: into your wallet, a random "
-              "amount each (about $60-$190). Marked Bills: +$400 each to the loot you carry (in a duffel bag).")
+        .list("Cash", &g_moneyKind, names(kMoneyKinds), "Cash Roll, Clip or Envelope: about $60-$190 each into your "
+              "wallet. Marked Bills: +$400 each to the loot you carry.")
         .integer("Per Shot", &g_moneyPer, 1, 5, 1, "%d", "How many drop each shot, scattered a little.")
         .integer("Keep", &g_moneyKeep, 5, 100, 5, "%d", "How many lying around stay in the world: the oldest goes when "
                  "there are more.")
@@ -2508,10 +2687,10 @@ int buildMenu() {
     ui::get(lgM)
         .toggle("Low-Gravity Cars", &g_lowGrav, "Vehicles fall slowly, jump far and float over bumps.",
                 [] { if (!g_lowGrav) heavyAll(); }).noSave()
-        .integer("Gravity", &g_lgShare, 0, 90, 5, "%d%%", "How much of the normal gravity they keep. 0: they float "
-                 "off at the first bump. Less gravity: less grip too.")
-        .list("Which Vehicles", &g_lgWhich, names(kLowGravWhich), "Your Vehicle: only the one you're in. All Around You: "
-              "yours and every vehicle within the radius. Others Only: theirs, not yours.")
+        .integer("Gravity", &g_lgShare, 0, 90, 5, "%d%%", "How much normal gravity they keep. 0: they float off at "
+                 "the first bump. Less gravity also means less grip.")
+        .list("Which Vehicles", &g_lgWhich, names(kLowGravWhich), "Your Vehicle: just yours. All Around You: yours "
+              "and every vehicle in range. Others Only: everyone's but yours.")
         .real("Radius", &g_lgRadius, 20.f, 250.f, 10.f, "%.0f m", "How far around you other vehicles lose their gravity.");
     ui::get(slamM)
         .action("Ground Slam", "In the air on foot: straight down, and a slam where you land.", [] { slam(); })
@@ -2527,8 +2706,8 @@ int buildMenu() {
     ui::get(zombieM)
         .toggle("Zombie Mode", &g_zombies, "Some of the peds around you turn and attack the others with their fists.",
                 [] { if (!g_zombies) stopZombies(); }).noSave()
-        .integer("Infected Share", &g_zShare, 10, 100, 10, "%d%%", "How many of the peds around you turn. The others are "
-                 "who they go after. At 100% they only come for you (with Includes You).")
+        .integer("Infected Share", &g_zShare, 10, 100, 10, "%d%%", "How many peds around you turn violent; the rest "
+                 "are their targets. At 100% they all come for you (with Includes You).")
         .toggle("Includes You", &g_zYou, "They come for you too, when you're the closest.")
         .real("Range", &g_zRadius, 20.f, 150.f, 10.f, "%.0f m", "How far from you peds are turned.")
         .action("Start Over", "Lets everyone go, then turns peds again (a new split).", [] { stopZombies(); });

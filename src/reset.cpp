@@ -7,7 +7,7 @@
 //                               language, NEW tags, Experimental Options, the Training Levels locks and Body Shape.
 //                               Effects are switched off first (as Turn Everything Off, Body Shape's own body back),
 //                               ViceHook's Reload Plugins key goes back to Insert, then the files that hold them
-//                               (settings.ini, training.ini, bodyshape.ini) are moved into Kerosene\backup\reset-<time>\
+//                               (settings, training, body shape, body layers and drivetrain files) are moved into Kerosene\backup\reset-<time>\
 //                               and Kerosene reloads (ViceHook's plugin reload), so every module starts from the defaults
 //                               it has built in: nothing is left over from a value missed by a list of resets here.
 //                               Until the reload, writes to those files are dropped (util::holdFiles), so a module saving
@@ -23,13 +23,15 @@
 // Each action asks for a second press within 5 s. With a ViceHook that can't reload plugins, the reset finishes at the next
 // game start (the old files stay moved aside, writes to them stay dropped meanwhile, and you're told).
 #include "kerosene.h"
+#include "drivetrain.h"
 
 #include <ctime>
 
 namespace resetkero {
 namespace {
 constexpr double kConfirm = 5.0;  // seconds to press a reset again
-const wchar_t* const kSettingsFiles[] = {L"settings.ini", L"training.ini", L"bodyshape.ini"};
+const wchar_t* const kSettingsFiles[] = {L"settings.ini", L"training.ini", L"bodyshape.ini", L"body_layers.ini",
+                                        L"drivetrain.ini", L"drivetrain_vehicles.ini"};
 
 int g_armed = -1;           // which action was pressed once (0 everything, 1 settings, 2 characters)
 double g_armedAt = 0;
@@ -68,7 +70,10 @@ void effectsOff() {
     sandbox::reset();
     visuals::reset();
     npc::reset();
+    drive::off();
     vautodrive::reset();
+    vehicles::reset();  // 0.14.1: Indestructible, Auto Repair (#266, #275), Engine Power and Top Speed Boost (#320)
+    aimassist::off();
     addons::event(KEROSENE_EVENT_EFFECTS_OFF);
 }
 
@@ -148,28 +153,24 @@ int buildMenu() {
     id = ui::create("Reset Kerosene", "reset_kerosene");
     ui::get(id).remember = false;
     ui::get(id).rebuild = [](ui::Menu& m) {
-        m.action("Reset Everything", "Every Kerosene setting back to its default and Jason and Lucia back as they were before "
-                 "Kerosene (their first good restore point). Your old settings go to Kerosene\\backup first; saved outfits, "
-                 "NPCs, vehicles and places stay. Press twice.", [] {
+        m.action("Reset Everything", "Every setting back to default, and Jason and Lucia back as they were before "
+                 "Kerosene. Settings are backed up first; your saves stay. Press twice.", [] {
             if (confirmed(0, "Press Reset Everything again within 5 s: every setting back to its default and your characters back as they were"))
                 characters(true);
         });
-        m.action("Reset Settings to Defaults", "Every option, Remembered Options, hotkeys, Key Bindings, the menu's look and "
-                 "language, the Training Levels locks and Body Shape back to how Kerosene comes. Effects are switched off, your "
-                 "old settings are moved to Kerosene\\backup, and Kerosene reloads. Press twice.", [] {
+        m.action("Reset Settings to Defaults", "Every option, hotkey, key binding, the menu's look and Body Shape "
+                 "back to how Kerosene comes. Old settings are backed up and Kerosene reloads. Press twice.", [] {
             if (!confirmed(1, "Press Reset Settings to Defaults again within 5 s: your current settings are backed up first")) return;
             if (g_busy) return util::toast("%s", i18n::tr("Reset Kerosene is already running").c_str());
             settingsNow();
         });
-        m.action("Reset Characters to Original", "Jason and Lucia back as they were before Kerosene: out of any model or look, "
-                 "Stay Undressed, Body Shape and the training locks off, and each put back from their first good restore point "
-                 "(Restore Character (Failsafe)). Your settings stay. Press twice.", [] {
+        m.action("Reset Characters to Original", "Jason and Lucia back as they were before Kerosene: no model or "
+                 "look, Body Shape off, restored from their first good point. Settings stay. Press twice.", [] {
             if (confirmed(2, "Press Reset Characters to Original again within 5 s: Jason and Lucia go back to their first good look"))
                 characters(false);
         });
-        m.info("What Stays", "Saved outfits, Saved NPCs, saved vehicles, places, loadouts, Saved Character Looks, Spawn by Hash's "
-               "Recent and the restore points are yours and stay. The game's own progress (cash, training levels, the story) is "
-               "never set back. Asked for in issue #101.",
+        m.info("What Stays", "Your saved outfits, NPCs, vehicles, places, loadouts and looks always stay. Game "
+               "progress (cash, training, story) is never set back.",
                [] { return g_lastBackup.empty() ? std::string() : g_lastBackup; });
     };
     return id;
