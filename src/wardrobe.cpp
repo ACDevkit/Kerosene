@@ -229,6 +229,7 @@ void saveChangesTick(double now) {
         // them from the look as it first went on: a face washed brought the look's own hair and beard back.
         const char* wait = jobs::busy()                                         ? "a Kerosene job is running"
                          : wearlook::active() && !wearlook::recordHolds(me)     ? "a look from Wear Their Look is on"
+                         : preview::active                                      ? "a piece is previewed"
                          : game::lead() != w                                    ? "another character is played"
                          : !game::exists(me) || game::basePed() != me           ? "you aren't them now (another model)"
                          : STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS()            ? "a character switch"
