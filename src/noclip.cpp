@@ -37,10 +37,11 @@ double g_stepNext = 0;      // held: the next repeat
 int g_stepKey = 0;          // the key held for it
 
 void stepSpeed(int dir, double now) {
+    const float was = g_speed;
     if (dir > 0) g_speed += g_speed < 0.999f ? 0.1f : 0.5f;
     else g_speed -= g_speed > 1.001f ? 0.5f : 0.1f;
     g_speed = std::max(0.1f, std::min(10.f, std::round(g_speed * 20.f) / 20.f));
-    g_saveAt = now + 1.0;
+    if (g_speed != was) g_saveAt = now + 1.0;  // held at a limit it isn't a change: the save doesn't wait for the key
 }
 
 void speedKeys(double now) {
@@ -227,7 +228,9 @@ void fly(double now, float dt) {
 
 bool active() { return g_on; }
 bool ownsKey(int vk) {
-    return g_on && !ui::isOpen() && (vk == VK_ADD || vk == VK_SUBTRACT) && vk != ui::hotkey(ui::Hotkey::Noclip);
+    // Not the keys that end Noclip or open the menu, if you put those there: they must work while flying.
+    return g_on && !ui::isOpen() && (vk == VK_ADD || vk == VK_SUBTRACT) && vk != ui::hotkey(ui::Hotkey::Noclip) &&
+           vk != ui::hotkey(ui::Hotkey::Menu);
 }
 
 void setActive(bool on) {

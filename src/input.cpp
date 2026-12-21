@@ -638,7 +638,8 @@ void tick(double now) {
                 events.push_back({k.h, uint32_t(KEROSENE_HOTKEY_DOWN)});
             }
         } else {
-            const bool still = k.byPad ? ui::padComboHeld(k.now.pad) : (k.now.key && g_cur[k.now.key]);
+            // (a key held as Noclip starts, on Num + / Num -, is let go: Noclip's from then on)
+            const bool still = k.byPad ? ui::padComboHeld(k.now.pad) : (k.now.key && g_cur[k.now.key] && !noclip::ownsKey(k.now.key));
             if (!still) {
                 letGo(k, events);
             } else {

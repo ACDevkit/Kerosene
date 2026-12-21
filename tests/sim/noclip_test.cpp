@@ -34,6 +34,10 @@ void noclipTest(WsHarness& h) {
     CHK(near(saved(), 1.f), "written about a second later (%.2f)", saved());
     hold(VK_ADD, 5.0); frames(80);
     CHK(near(saved(), 10.f), "held, it repeats and stops at 10x (%.2f)", saved());
+    tap(VK_SUBTRACT); frames(80);
+    h.key(VK_ADD, true); frames(150);
+    CHK(near(saved(), 10.f), "still held at 10x: saved without waiting for the key (%.2f)", saved());
+    h.key(VK_ADD, false); frames(1);
     hold(VK_SUBTRACT, 6.0); frames(80);
     CHK(near(saved(), 0.1f), "and down to 0.1x (%.2f)", saved());
     for (int b : {0x0100, 0x8100, 0x0100, 0}) { h.pad(b, 0, 0, 0, 0); frames(3); }
@@ -48,5 +52,16 @@ void noclipTest(WsHarness& h) {
     tap(VK_SUBTRACT); frames(3);
     CHK(freecam::ghostOn() && near(saved(), 0.2f), "Noclip off: Num - is Ghost Observer's again");
     freecam::ghost(false); frames(5);
+    // The menu's own key on Num +: it opens and closes the menu while flying, and the speed stays.
+    const int menuKey = ui::settings.keys[int(ui::Hotkey::Menu)];
+    ui::settings.keys[int(ui::Hotkey::CleanMode)] = 0;
+    ui::settings.keys[int(ui::Hotkey::Menu)] = VK_ADD;
+    noclip::setActive(true); frames(5);
+    tap(VK_ADD); frames(3);
+    const bool opened = ui::isOpen();
+    tap(VK_ADD); frames(80);
+    CHK(opened && !ui::isOpen() && near(saved(), 0.2f), "the menu's key on Num + opens and closes it while flying, the speed stays (%.2f)", saved());
+    ui::settings.keys[int(ui::Hotkey::Menu)] = menuKey;
+    noclip::setActive(false); frames(5);
 #undef CHK
 }
