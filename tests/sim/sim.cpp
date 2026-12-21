@@ -511,6 +511,39 @@ BOOL spawnPed(uint64_t key, Vector3 p, float h, Ped* out) {
     return TRUE;
 }
 uint32_t getGameVersion() { return 1794606036u; }
+// ViceHook 0.29.0's police heat fields (heatRun's field section). g_simFieldMode: -1 an older ViceHook (no such field), 0 this
+// build's code differs (unavailable), 1 working, 2 the read fails, 3 the clear fails. A look set to 0 is hidden, 1 given back; the
+// tier takes 0 only, and the records (looks too) are gone then, as ViceHook says.
+static int g_simFieldMode = -1, g_simLook[3] = {1, 1, 1};
+static double g_simFieldTier = 0;
+static int simLookIndex(const char* n) { return !strcmp(n, "police.known_look.appearance") ? 0 : !strcmp(n, "police.known_look.clothing") ? 1 : !strcmp(n, "police.known_look.vehicle") ? 2 : -1; }
+int gameFieldInfo(const char* name, char* out, int cap) {
+    if (strcmp(name, "police.heat_tier")) return snprintf(out, cap, "no game field of that name"), -1;
+    if (g_simFieldMode < 0) return snprintf(out, cap, "no game field of that name"), -1;
+    if (g_simFieldMode == 0) return snprintf(out, cap, "unavailable: the heat clear function is not in this build"), 0;
+    return snprintf(out, cap, "an int of the player's police heat records (no entity)"), 1;
+}
+BOOL gameFieldGet(Entity, const char* name, double* v) {
+    if (g_simFieldMode < 1 || g_simFieldMode == 2) return FALSE;
+    if (!strcmp(name, "police.heat_tier")) { *v = g_simFieldTier; return TRUE; }
+    const int i = simLookIndex(name);
+    if (i < 0) return FALSE;
+    *v = g_simFieldTier > 0 && g_simLook[i] ? 1 : 0;
+    return TRUE;
+}
+BOOL gameFieldSet(Entity, const char* name, double v) {
+    if (g_simFieldMode < 1) return FALSE;
+    if (!strcmp(name, "police.heat_tier")) {
+        if (v != 0 || g_simFieldMode == 3) return FALSE;
+        if (g_simFieldMode == 4) return TRUE;  // says yes and clears nothing (the highest tier is not the player's record)
+        g_simFieldTier = 0; g_simLook[0] = g_simLook[1] = g_simLook[2] = 0;
+        return TRUE;
+    }
+    const int i = simLookIndex(name);
+    if (i < 0 || (v != 0 && v != 1)) return FALSE;
+    g_simLook[i] = int(v);
+    return TRUE;
+}
 static uint32_t g_simHookVersion = 0x000300;
 uint32_t getHookVersion() { return g_simHookVersion; }
 void simSetHookVersion(uint32_t v) { g_simHookVersion = v; }  // events_test.cpp, apitest_test.cpp (0.13.5)
@@ -1691,6 +1724,10 @@ static void simRecord(uint8_t* r, bool car) {
     simAt(r, 0xD0) = 0x79899614; simAt(r, 0xD4) = 0x6B1418B5;      // heat tier 3, and its tag
 }
 static int heatRun() {
+    // heat.cpp looks the field calls up in ViceHook.dll (GetProcAddress): hand it the stand-ins before its first request.
+    simVhExports()["gameFieldInfo"] = reinterpret_cast<FARPROC>(&gameFieldInfo);
+    simVhExports()["gameFieldGet"] = reinterpret_cast<FARPROC>(&gameFieldGet);
+    simVhExports()["gameFieldSet"] = reinterpret_cast<FARPROC>(&gameFieldSet);
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.5f; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
     printf("== 0.11.0 Heat: the police records in memory\n");
@@ -1865,6 +1902,65 @@ static int heatRun() {
     CHECK(g_wLevel == 0 && !g_wEvasionOff && g_wMax == 0, "the lock holds 0 stars, no chase (level %d, cap %d)", g_wLevel, g_wMax);
     toggleLock();
     CHECK(g_wMax == 5, "unlocked: the 5-star cap back (cap %d)", g_wMax);
+    g_simWanted = false;
+    // ViceHook 0.29.0's game fields stand in for the memory search (heat.cpp fieldPass); the search is the fallback.
+    printf("== Heat through ViceHook's game fields (police.heat_tier, police.known_look.*), the search as the fallback\n");
+    auto loggedSince = [](size_t from, const char* what) { for (size_t i = from; i < g_logs.size(); ++i) if (g_logs[i].find(what) != std::string::npos) return true; return false; };
+    CHECK(selectRow("Heat", 40), "Player > Wanted Level > Heat again");
+    tap(VK_RETURN); frames(3);
+    // 1. fields working, a heat of tier 3 with its looks: Clear Identification writes the looks, not the memory
+    g_simFieldMode = 1; g_simFieldTier = 3; g_simLook[0] = g_simLook[1] = g_simLook[2] = 1;
+    simRecord(a, true);                                              // a live record in memory: the search would find and clear it
+    size_t l0 = g_logs.size(); n0 = g_notes.size();
+    CHECK(heat::levelText() == "3", "Heat Level reads the field: 3");
+    CHECK(flip("Clear Identification"), "Clear Identification (fields)");
+    frames(5);
+    CHECK(g_simLook[0] == 0 && g_simLook[1] == 0 && g_simLook[2] == 0 && g_simFieldTier == 3, "the three looks hidden through the fields, the tier untouched");
+    CHECK(notedSince("Clothing icon off, appearance icon off, vehicle icon off (1 police record)", n0), "said in the existing words");
+    CHECK(loggedSince(l0, "path = ViceHook game fields: heat tier 3") && !loggedSince(l0, "searched"), "the log says the fields ran, and no search ran");
+    CHECK(simAt(a, 0x10) == 0xAE3D0233 && simAt(a, 0xD0) == 0x79899614, "the memory record is not touched");
+    n0 = g_notes.size();
+    CHECK(flip("Clothing Icon"), "Clothing Icon back on (fields)");
+    frames(5);
+    CHECK(g_simLook[1] == 1 && g_simLook[0] == 0 && g_simLook[2] == 0 && notedSince("Clothing icon on, appearance icon off, vehicle icon off", n0), "only the clothing given back");
+    // 2. the heat ends by itself: the switches are the game's again, Heat Level -
+    g_simFieldTier = 0; frames(120);
+    CHECK(*heat::outfitIcon() && *heat::faceIcon() && *heat::carIcon() && heat::levelText() == "-", "the heat ended: every switch back on, Heat Level -");
+    // 3. Clear Heat through the field: tier 0, said in the existing words, the memory record never read
+    g_simFieldTier = 4; g_simLook[0] = g_simLook[1] = g_simLook[2] = 1;
+    l0 = g_logs.size(); n0 = g_notes.size();
+    CHECK(flip("Clear Heat"), "Clear Heat (fields)");
+    frames(5);
+    CHECK(g_simFieldTier == 0 && notedSince("Heat cleared (1 police record, heat level 4)", n0) && simAt(a, 0xD0) == 0x79899614, "tier 0 through the game's own clear; the memory record untouched");
+    CHECK(loggedSince(l0, "path = ViceHook game fields: heat tier 4 -> 0") && !loggedSince(l0, "searched"), "the log says so");
+    n0 = g_notes.size();
+    CHECK(flip("Clear Heat"), "Clear Heat again (fields)");
+    frames(5);
+    CHECK(notedSince("No heat to clear", n0), "no heat left: says so, no search");
+    // 4. Clear Wanted Level: the stars, then the heat through the field
+    tap(VK_BACK); frames(3);
+    g_simWanted = true; g_simFieldTier = 5; g_wLevel = g_wCrime = 3; g_wMax = 5;
+    n0 = g_notes.size();
+    press(); frames(420);
+    CHECK(g_wLevel == 0 && g_simFieldTier == 0 && notedSince("Wanted level and heat cleared (1 police record, heat level 5)", n0), "Clear Wanted Level clears the heat through the field too");
+    // 5. the fallbacks: each leaves the field alone and the search finds and clears the memory record
+    struct Case { int mode; const char* log; } cases[] = {{-1, "path = memory search (ViceHook game fields not usable: no game field of that name)"},
+                                                          {0, "path = memory search (ViceHook game fields not usable: unavailable:"},
+                                                          {2, "path = memory search (gameFieldGet police.heat_tier failed)"},
+                                                          {3, "path = memory search (gameFieldSet police.heat_tier = 0 failed)"},
+                                                          {4, "path = memory search (game fields: tier 3 after the game's own clear, was 3)"}};
+    for (const Case& c : cases) {
+        g_simFieldMode = c.mode; g_simFieldTier = 3;
+        simRecord(a, false);
+        l0 = g_logs.size(); n0 = g_notes.size();
+        selectRow("Heat", 40); tap(VK_RETURN); frames(3);
+        CHECK(flip("Clear Heat"), "Clear Heat, fields mode %d", c.mode);
+        frames(30);
+        CHECK(loggedSince(l0, c.log) && loggedSince(l0, "path = memory search: searched"), "mode %d: the log names the path and why (%s)", c.mode, c.log);
+        CHECK(simAt(a, 0xD0) == 0 && notedSince("Heat cleared (1 police record, heat level 3)", n0), "mode %d: the search cleared the memory record", c.mode);
+        tap(VK_BACK); frames(3);
+    }
+    g_simFieldMode = -1;
     g_simWanted = false;
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
