@@ -31,7 +31,8 @@ const wchar_t* kStateFile = L"state.ini";
 // Num + / Num - change the speed while flying: 0.1x steps up to 1x, then 0.5x steps up to 10x; held, it repeats.
 // (The mouse wheel can't be used: under larp the layer reads the mouse itself and hands the game a pad, so neither a
 // mouse hook, WM_INPUT nor the layer's GameInput mouse reading sees the wheel, tested 2026-12-13.) Noclip keeps the
-// keyboard from the game, and while it's on these two keys aren't hotkeys (ui::hotkeyPressed).
+// keyboard from the game, and while it's on these two keys aren't shortcuts (ownsKey: Kerosene's hotkeys, Key Bindings
+// and addon hotkeys all ask it). With the menu open they're the menu's (Num + is Add / Remove Favorite there).
 double g_stepNext = 0;      // held: the next repeat
 int g_stepKey = 0;          // the key held for it
 
@@ -43,10 +44,11 @@ void stepSpeed(int dir, double now) {
 }
 
 void speedKeys(double now) {
-    if (ui::textInputActive()) return;
+    if (ui::textInputActive() || ui::capturingKey()) return;
     const int keys[2] = {VK_ADD, VK_SUBTRACT};
     for (int i = 0; i < 2; ++i) {
         const int vk = keys[i], dir = i == 0 ? 1 : -1;
+        if (!ownsKey(vk)) continue;
         if (ui::keyPressed(vk)) {
             stepSpeed(dir, now);
             g_stepKey = vk;
@@ -56,7 +58,7 @@ void speedKeys(double now) {
             g_stepNext = now + 0.1;
         }
     }
-    if (g_stepKey && !ui::keyDown(g_stepKey)) g_stepKey = 0;
+    if (g_stepKey && (!ui::keyDown(g_stepKey) || !ownsKey(g_stepKey))) g_stepKey = 0;
 }
 
 float stick(SHORT v) {
@@ -78,6 +80,12 @@ void savePrefs() {
     ini.setf("noclip_speed", g_speed);
     ini.seti("noclip_transparency", g_transp);
     ini.save(util::dataDir() + L"settings.ini", nullptr);
+}
+// The speed the keys set is written once it settles, or at once when the flight ends before that.
+void saveSpeed() {
+    if (!g_saveAt) return;
+    g_saveAt = 0;
+    savePrefs();
 }
 void saveState(bool on) {
     util::Ini ini;
@@ -145,6 +153,8 @@ void stop() {
     if (!g_on) return;
     letGo();
     g_on = false;
+    g_stepKey = 0;
+    saveSpeed();
     saveState(false);
 }
 
@@ -216,6 +226,9 @@ void fly(double now, float dt) {
 }  // namespace
 
 bool active() { return g_on; }
+bool ownsKey(int vk) {
+    return g_on && !ui::isOpen() && (vk == VK_ADD || vk == VK_SUBTRACT) && vk != ui::hotkey(ui::Hotkey::Noclip);
+}
 
 void setActive(bool on) {
     if (on && freecam::active()) {
@@ -233,10 +246,8 @@ void off() {
 void toggleRow(ui::Menu& m) {
     loadPrefs();
     m.toggle("Noclip", &g_want,
-             "Fly through anything, on foot or in a vehicle (the vehicle comes with you). You and your vehicle turn "
-             "see-through; switch it off and you're released right where you are. WASD move (where the camera looks), "
-             "Space/E up, Ctrl/Q down, Shift fast, Alt slow, Num +/- speed. Pad: left stick, triggers. Hotkey: "
-             "Settings > Hotkeys.",
+             "Fly through anything, on foot or in a vehicle. WASD moves where you look, Space / Ctrl up and down, "
+             "Shift fast. Turn it off to drop where you are.",
              [] { setActive(g_want); })
         .noSave()  // never switched on by itself at a game start (Remember Options)
         .real("Noclip Speed", &g_speed, 0.1f, 10.0f, 0.1f, "%.1fx", "Base speed 10 m/s times this. Shift x4, Alt x0.25. Num + / Num - change it while flying.", [] { savePrefs(); })
@@ -244,6 +255,7 @@ void toggleRow(ui::Menu& m) {
             savePrefs();
             if (g_on) g_nextAlpha = 0;
         });
+    settingsm::hotkeyRow(m, ui::Hotkey::Noclip, "Noclip Hotkey");
 }
 
 void tick(double now, float dt) {
@@ -256,10 +268,7 @@ void tick(double now, float dt) {
         util::notify("Noclip off: the freecam is on");
     }
     endLanding(now);
-    if (g_saveAt && now >= g_saveAt) {
-        g_saveAt = 0;
-        savePrefs();
-    }
+    if (now >= g_saveAt) saveSpeed();
     if (g_want && !g_on) start();
     if (!g_want && g_on) stop();
     if (!g_on) return;
@@ -277,6 +286,7 @@ void tick(double now, float dt) {
     }
     speedKeys(now);
     pads::block(VH_BLOCK_KEYBOARD | (ui::isOpen() ? VH_BLOCK_PAD_NAV : 0));  // WASD must not walk or drive
+    pads::keepCameraPad(false);  // 0.12.0: nor the left stick and triggers; the right stick still turns the game's camera
     fly(now, dt);
 }
 
