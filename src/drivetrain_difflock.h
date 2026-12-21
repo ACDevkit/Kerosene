@@ -77,8 +77,9 @@ struct Mailbox {
     void submit(Request r) {
         if (!r.valid(r.stamp) || failed.load()) return cancel();
         lock();
-        // A different car or lock choice needs a fresh acknowledgement.
-        if (pending.entity != r.entity || pending.box != r.box || pending.motor != r.motor || pending.bits != r.bits) {
+        // A different car, lock choice or strength needs a fresh acknowledgement.
+        if (pending.entity != r.entity || pending.box != r.box || pending.motor != r.motor || pending.bits != r.bits ||
+            pending.strength != r.strength) {
             seen.store(0);
             last.store(0);
         }

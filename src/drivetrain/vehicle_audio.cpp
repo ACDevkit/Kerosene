@@ -371,11 +371,19 @@ void lifetime() {
         const auto now = GetTickCount64(), last = heartbeat.load();
         if (stopping || instance::otherCopyOwns() || !last || (now > last && now - last > 5000)) break;
         // Don't install an extra physics listener until ESC or the diff lock needs the wheels.
-        if (!attemptedBrake && wheelReady && ((wheelbrake::channel.enabled && !wheelbrake::channel.failed) ||
-                                              (difflock::channel.enabled && !difflock::channel.failed))) {
-            attemptedBrake = true;
-            if (brakeLayout()) brake = safetyhook::create_mid(base + brakeSite, brakeFrame);
-            if (!brake) wheelbrake::channel.failed = difflock::channel.failed = true;
+        // If installing fails, each feature learns it only once it asks for the hook itself,
+        // so a failed attempt made for the diff lock doesn't switch off an ESC that was off.
+        const bool escWants = wheelbrake::channel.enabled && !wheelbrake::channel.failed;
+        const bool lockWants = difflock::channel.enabled && !difflock::channel.failed;
+        if (wheelReady && !brake && (escWants || lockWants)) {
+            if (!attemptedBrake) {
+                attemptedBrake = true;
+                if (brakeLayout()) brake = safetyhook::create_mid(base + brakeSite, brakeFrame);
+            }
+            if (!brake) {
+                if (escWants) wheelbrake::channel.failed = true;
+                if (lockWants) difflock::channel.failed = true;
+            }
         }
     }
     ready = false;

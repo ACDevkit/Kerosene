@@ -89,7 +89,8 @@ int main() {
       assert(box.active(rear,150) && !box.active(rear|front,150) && !box.active(rear,400) && !box.active(0,150));
       f.req.stamp=120; box.submit(f.req); assert(box.active(rear,150));
       f.req.bits=front|rear; box.submit(f.req); assert(!box.active(rear,150) && box.seen==0);
-      box.seen=front|rear; box.last=130; f.req.entity++; box.submit(f.req); assert(box.seen==0 && box.last==0); }
+      box.seen=front|rear; box.last=130; f.req.entity++; box.submit(f.req); assert(box.seen==0 && box.last==0);
+      box.seen=front|rear; box.last=140; f.req.strength=60; box.submit(f.req); assert(box.seen==0 && !box.active(front|rear,150)); }
     // Another vehicle's context is not the requested car.
     { Fixture f, g; g.body.put(0x2a8,uintptr_t(0x30000)); assert(matches(f.context.addr(),f.req) && !matches(g.context.addr(),f.req));
       assert(!apply(g.context.addr(),f.req,110) && !matches(0,f.req)); }

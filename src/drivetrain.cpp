@@ -124,8 +124,9 @@ void controls(Live& l, Input& in, bool blocked) {
             if (lock.mode == difflock::Off) lock.mode = lock.last;
             else { lock.last = lock.mode; lock.mode = difflock::Off; }
             difflock::change();
-            const char* names[] = {"Unlocked", "Rear locked", "Front locked", "Front + rear locked", "Centre locked", "All locked"};
-            util::toast("Diff lock: %s", i18n::tr(names[std::clamp(lock.mode, 0, 5)]).c_str());
+            // The selected mode only: whether it locks shows in Diff Lock Status once physics applies it.
+            const char* names[] = {"Off", "Rear", "Front", "Front + Rear", "Centre", "All"};
+            util::toast("Diff Lock: %s", i18n::tr(names[std::clamp(lock.mode, 0, 5)]).c_str());
         }
         // The truck keys only once Range & Splitter is set (it starts Off): before, a stray Y changed that saved
         // setting, and L or K said "Fit the equipment first", in every car.
