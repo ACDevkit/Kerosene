@@ -116,12 +116,29 @@ void transformTick(double now);               // UI fiber, every frame: visibili
 
 bool deleteEntity(Entity& e);                 // mission entity + DELETE_*; true if it is gone
 bool spawnedByKerosene(const Entity& e);      // made by createPed / createVehicle this session (World's Clear Area clears these)
+bool streetEntity(const Entity& e);           // the street's own (population types 1-5) or Kerosene's: not a mission's or a scene's
 bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // worker fiber only (waits)
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out);          // worker fiber only (waits)
 bool createHelperPed(uint64_t key, Vector3 pos, float heading, Ped* out);    // the same, addons not told (a ped Kerosene uses and deletes)
-bool createObject(uint64_t key, Vector3 pos, Object* out);                    // worker fiber only (waits); 0.12.0, Spawn by Hash
+bool createObject(uint64_t key, Vector3 pos, Object* out, bool dynamic = false);  // worker fiber only (waits); 0.12.0, Spawn by Hash; dynamic: 0.14.1, vspawn::object
 bool groundZ(Vector3 at, float* z);
-Entity aimedEntity();                          // what the player is free-aiming at
+// What the last aimedPed() probe saw. `how` is the winner: 0 none, 1 free-aim, 2 lock-on, 3 cone.
+struct AimInfo {
+    BOOL free = FALSE;
+    Entity freePed;
+    BOOL lock = FALSE;
+    Entity lockPed;
+    BOOL cone = FALSE;
+    Entity conePed;
+    Entity nearestPed;
+    float nearestDist = 60.f;                  // metres from the camera; cone range until a nearest ped is seen
+    float nearestAngle = 0.f;                  // degrees from the camera's forward direction
+    Entity ped;                                // the first valid ped in the chain
+    int how = 0;
+};
+Entity aimedEntity();                          // what the player is free-aiming at (any entity)
+Entity aimedPed(int* how, bool cone);          // a ped: free aim, then lock-on, then (cone) a narrow cone; #90
+const AimInfo& lastAim();                      // diagnostics from the last aimedPed() probe
 void trackAim(double now);                     // every frame: remembers the last live ped you aimed at
 Ped recentAimedPed(double maxAge);             // the ped you're aiming at, or aimed at within maxAge seconds
 std::vector<Ped> nearbyPeds(float radius, int max);
@@ -173,14 +190,18 @@ struct State {
     bool neverWanted = false, noRagdoll = false, stamina = false, focus = false;  // focus: Unlimited Focus (0.10.1)
     bool noVehicleEjection = false;  // never knocked off a motorcycle or bicycle (0.12.1, #161)
     bool regen = false;  // Fast Health Regeneration (0.11.0)
+    bool infiniteConsumables = false;  // Zombix, Adrenaline, cigarettes, cigars and vapes put back after each use (0.14.2, #236)
     bool superJump = false, jumpForward = false;  // Super Jump, and at 45 degrees the way you're heading (0.11.0)
     float jumpHeight = 5.0f;                      // metres a super jump reaches
     bool explosiveLanding = false;                // a super jump lands with a blast, bigger the higher it's set (0.12.1, #138)
     float runSpeed = 1.0f;
+    bool indoorSprint = false;
     int wanted = 0;
 };
+void initIndoorSprint(HMODULE module);
 void runBoost(const Ped& p, float mult, float dt);  // Run Speed, every frame (dt: seconds since the last call)
 State& state();
+bool isRidingBike(const Ped& p);  // includes bikes recognized by model when the native misses a seat
 void applyOffs(const State& before);  // switch off, once, what was on in `before` but is off now
 bool walletRecord(uint64_t guid[2], uint32_t* qty);  // story wallet (read only): its GUID and the cash it holds
 int buildMenu(int wardrobeM, int modelChangerM, int animsM);  // the Player page; the other three are built first and linked from it
@@ -344,7 +365,9 @@ void topUp(const Ped& p, uint32_t weapon);  // that one, if Remove All Ammo empt
 // heat, so the icon switches after it act at once. Game build 1.0.2.1 only. UI fiber.
 namespace heat {
 void clearHeat();            // the red stars: every record's heat level to 0 ("Heat cleared")
-int clearNow(int* top);      // worker fiber: the same, at once; records cleared (*top: highest heat level), -1 not 1.0.2.1
+// UI fiber (0.14.2, #368): the same without waiting: done(cleared, top, final) when the search (a thread) ends. Not final:
+// none found yet, and another search follows (retries of them, kRetry apart). cleared -1: not 1.0.2.1 (done at once).
+void clearAsync(std::function<void(int cleared, int top, bool final)> done, int retries);
 void clearIdentification();  // the clothing, appearance and vehicle icons off
 std::string levelText();     // the highest heat level in the records found ("-" none, "..." while looking)
 bool* outfitIcon();          // the icon switches: off erases that part of the description (saved), on writes it back
@@ -406,6 +429,7 @@ namespace vehicles {
 int buildSpawner();
 int buildOptions();
 void tick(double now);
+void reset();  // Turn Everything Off, Reset Kerosene, Unload Kerosene (0.14.1): Indestructible, Auto Repair, Engine Power and Top Speed Boost off, the car given back
 std::string placementProbe(const std::string& model);  // lab vplace: model dimensions, the nearest road node, the spot a spawn would take
 // Spawns a model as the Spawner does (its rules: Despawn Previous, Spawn Inside, No Trackers...), its version (setup:
 // vehicles.txt's 4th column) on, then `then` on the new vehicle, on the worker fiber (Saved Vehicles, 0.11.1).
@@ -413,6 +437,7 @@ void spawnWith(uint64_t key, const std::string& label, const std::string& setup,
 uint32_t presetOf(const Vehicle& v);  // the preset Kerosene put on a vehicle (0: none it knows of)
 void spawnKey(uint64_t key, const std::string& label);  // Spawn by Hash (0.12.0): as the Spawner spawns (its rules)
 float baseHeight(const Entity& v);  // its origin's height above its wheels' base (the model's own size; 1 m when unknown)
+void bodyBounds(const Vehicle& v, Vector3& lo, Vector3& hi);  // cached model-space box, typical car on failure
 }  // namespace vehicles
 namespace peds {
 int buildMenu();      // Player > Model Changer (0.11.0; the Peds page before)
@@ -486,6 +511,8 @@ void pieceOn(const Ped& p, const metaped::Worn& piece);       // a piece put on 
 void pieceOff(const Ped& p, uint32_t item);                   // a piece taken off p (one put on over the look, or the look's own)
 bool customized();                                            // the lead you are wears a look you changed
 bool lookOn(const Ped& p);                                    // lead p wears a look (0.13.1)
+void recordBack(int w);                                       // 0.14.0: lead w's own head and body written back into what the game keeps for them (worker fiber)
+bool recordHolds(const Ped& p);                               // 0.14.0: what the game keeps for lead p still holds a look
 bool bake(const Ped& p);                    // worker fiber: a change to the look's clothes was made: the look built again as a whole (false: it didn't hold, the look is back as it was)
 bool applying();                                              // the look is being put on now
 void resetLook();                                             // your changes dropped, the look on again as the game makes it (a job)
@@ -515,6 +542,8 @@ namespace weather   { void addItems(int menu); void apply(int i); bool applyName
 namespace weatherfix { void addItems(int timeMenu); void tick(double now); bool on(); void logState(); void letGoNow(); void shutdown();
                        void testUseImage(void* base); void holdSeason(int rank);
                        int missionNow(); }  // 0.13.1: 1 a mission or activity runs, 0 none, -1 can't tell (not 1.0.2.1)
+// No Restricted Areas (World > Restricted Areas, EXP): the neighbourhood's limits on you lifted (src/restricted.cpp)
+namespace restricted { void addItems(int worldMenu); void tick(double now); void off(); void shutdown(bool processExit); }
 namespace world     { int buildWorld(int timeM); int buildTime(); int buildMission(); void tick(double now); void reset(); void labArea(float r, uint32_t flags); }
 namespace freecam {
 int buildMenu();
@@ -538,6 +567,7 @@ void off();                       // leave Spooner Mode now
 void recoverAfterReload();
 void shutdown();                  // DllMain detach: the game window's messages stop coming to us (no natives)
 bool browserShown();              // 0.12.0: the object browser is open (Spooner Mode on, the menu closed)
+bool hudHidden();                 // 0.14.1: Hide HUD is on (nothing Spooner Mode draws)
 }  // namespace spooner
 // Noclip: fly you (or the vehicle you're in) through everything; really moves you (noclip.cpp).
 namespace noclip {
@@ -601,11 +631,14 @@ struct Request {
     float headingRad = 0.f;
     bool remember = true;       // Undo Last Teleport comes back to where you were
     bool quiet = false;         // no "Teleported to" notification (the log line is still written)
+    bool onSurface = false;     // Exact: to.z is a floor (a hotel's door, #84): the mover's own height above it is added
+    bool street = false;        // Ground: a roof gives way to the street beside the building (a Locations place's pin, #84)
+    bool streetBelow = false;   // street: a walkable roof (the safe spot is on it) is asked again from below; not on hills
 };
 struct Result {
     bool ok = false;     // landed (false: nothing solid there, you were put back where you started)
     bool water = false;  // on a water surface
-    float ground = 0.f;  // the ground found (Exact: the spot's height)
+    float ground = 0.f;  // the ground stood on (Exact: the spot's height; a roof that gave way: the street)
     float z = 0.f;       // where the entity was put
     int ms = 0;          // how long finding the ground took
 };
@@ -692,6 +725,9 @@ namespace weapons  {
 int buildMenu();
 std::vector<uint32_t> carriedList(const Ped& p);  // the weapons on p's body (what its wheel shows)
 bool giveTo(const Ped& p, uint32_t weapon);        // worker fiber: one weapon onto p's body (no swap, nothing thrown)
+bool longGun(uint32_t weapon);                     // carried as a long gun (rifle, shotgun, SMG...), not a handgun
+bool equip(const Ped& p, uint32_t weapon);         // worker fiber: into p's hands, waiting until it's there (false: it isn't)
+bool clearGuns(const Ped& p);                      // worker fiber: every gun on p's body taken off (no drops); false: some stayed
 void tick(double now);
 std::string inventory(const Ped& p);
 void testImpact(int mode);
@@ -702,6 +738,7 @@ std::string variantLab(uint32_t mod);               // lab wvar MOD: one unique 
 std::string carryState(const std::string& arg);     // lab carry [on|off]
 // Spawn by Hash (0.12.0): any weapon by its hash.
 bool valid(uint32_t weapon);                        // IS_WEAPON_VALID (never Unarmed)
+uint32_t variantPictureBase(uint32_t mod);          // a unique variant's gun (its picture; 0 unknown; 0.14.2, #151)
 std::string label(uint32_t weapon);                 // its name, "" when Kerosene's list doesn't have it
 void giveMe(uint32_t weapon);                       // into your hands, as the Weapons page gives (posts the job)
 std::vector<std::pair<uint32_t, std::string>> findWeapons(const std::string& text, size_t most);  // by name: every word
@@ -716,6 +753,7 @@ bool known(uint32_t item);                          // in the Item Spawner's lis
 std::string label(uint32_t item);                   // its name, "" when the list doesn't have it
 std::string detail(uint32_t item);                  // its category (and card subject or animal)
 void giveMe(uint32_t item);                         // into your inventory, as the Item Spawner gives (posts the job)
+int heldCount(const Ped& p, uint32_t item);         // how many p holds (-1: not Jason or Lucia, or can't be read; 0.14.2)
 std::vector<std::pair<uint32_t, std::string>> findItems(const std::string& text, size_t most);  // by name: every word
 std::string scanLab();                              // lab items: the collection's answer for every item, your records
 std::string giveLab(uint32_t item, bool mark);      // lab igive HASH [mark]: worker fiber
@@ -744,9 +782,10 @@ bool counts(const Ped& p, std::unordered_map<uint32_t, int>* out, int* nodes = n
 }  // namespace inv
 // Vehicle pictures (vpreview.cpp, 0.13.0): the game's own picture of the selected vehicle, in a card beside the menu.
 namespace vpreview {
-void init();        // registers the card for vehicle rows
+void init();        // registers the picture cards: vehicles, and (0.14.2, #151) animals, weapons, items, props
 bool* enabled();    // Vehicle Spawner > Vehicle Pictures
 void shutdown();    // DllMain detach: its thread stops (no natives)
+void drawPhone(double now);  // 0.14.2 (#257): the ScooterBros card, every frame on the UI fiber (game build 1.0.2.1)
 }
 // Weapon customization (weaponmods.cpp, 0.13.0): the parts on a gun Jason or Lucia owns, and parts fitted the game's way.
 namespace wmods {
@@ -803,6 +842,9 @@ void clearHeldOutfit();             // the outfit the game holds for the lead yo
 // 0.13.1: what p shows now kept as the outfits the game holds for story character `character` (Jason 0x072B3FF4, Lucia
 // 0xD058819F), which it dresses them from after a load (#159's Keep In Save). Worker fiber; false: not kept (said in why).
 bool keepInSave(const Ped& p, uint32_t character, std::string* why = nullptr);
+bool saveWritePending(int w);  // 0.14.2 (#364): a change to lead w (1 Jason, 0 Lucia) waits to be written for the save
+void writeForSave();           // 0.14.2 (#364): the failsafe, a save waiting: the noted change written first (a job)
+void keepLog(const char* fmt, ...);  // 0.14.2 (#364): ViceHook.log and Kerosene\\keep_changes.log (kept across restarts)
 int dressOverLook(const Ped& p, const std::vector<metaped::Worn>& add, const std::vector<uint32_t>& off);  // worker: 0.13.1, changes to a look on again
 uint32_t heldOutfitOf(uint32_t character);                   // _GET_PERSCHAR_OUTFIT: the outfit the game holds for them (0 none)
 void setHeldOutfitOf(uint32_t character, uint32_t outfit);   // _SET_PERSCHAR_OUTFIT
@@ -1059,7 +1101,8 @@ size_t testObjects();
 namespace vspawn {
 bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, std::string* why);
 bool ped(uint64_t key, Vector3 pos, float heading, Ped* out, std::string* why);
-bool object(uint64_t key, Vector3 pos, Object* out, std::string* why);  // 0.12.0: a prop (Spawn by Hash)
+// dynamic (0.14.1): the create's cell 6, GTA V's CREATE_OBJECT "dynamic": off, the game makes a fixed prop with no physics
+bool object(uint64_t key, Vector3 pos, Object* out, std::string* why, bool dynamic = false);  // 0.12.0: a prop (Spawn by Hash)
 bool giveItem(const Ped& p, uint32_t item, int count, std::string* why);
 bool giveItemRaw(const Ped& p, uint32_t item, uint64_t c3, uint64_t c4, uint64_t c5, std::string* why);              // waits: worker fiber only
 bool giveItemRawTo(const Ped& p, const uint64_t parent[2], uint32_t item, uint64_t c3, uint64_t c4, uint64_t c5, std::string* why);  // the same, the block's GUID set

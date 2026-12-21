@@ -143,6 +143,12 @@ int deckPresetTest() {
     auto press = [&] { return request("run\t" + row) == "OK"; };
     auto off = [&] { return request("preset\t" + row + "\ttoggle\toff") == "OK"; };
     ui::close();
+    // The same action appears before its selector on Bodyguards and after it on Hire.
+    for (const char* key : {"bodyguards\tBodyguards", "Hire\tHire"}) {
+        const std::string query = std::string("spec\t") + key + "\t";
+        const auto size = request(query + "Squad Size");
+        check(size.find("OK\tint\t") == 0 && request(query + "Spawn Squad") == size, key);
+    }
     check(press() && power && !ui::isOpen(), "direct dispatch with no active window");
     ui::open();
     ui::push(home);
