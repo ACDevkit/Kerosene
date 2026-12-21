@@ -339,7 +339,10 @@ bool readWeight(int who, int &tier) {
     return true;
 }
 // Weight tier: the body type and the tier are one compare-and-replace over the record's two neighbouring fields, so
-// the game never sees one without the other. Weight points and the pending change are the game's own and stay.
+// the game never sees one without the other. Weight points and the pending change are the game's own and stay. The
+// weight attribute goes with them: nothing is written unless the character's attribute can be read (a weight, 0..100),
+// and it's true only when the tier and the attribute both read back. Run again with the tier already there, it puts
+// just the attribute right.
 bool writeWeight(int who, int tier) {
     Record r;
     uintptr_t base;
@@ -347,19 +350,22 @@ bool writeWeight(int who, int tier) {
     if (!arena.base || live.base != arena.base || live.size != arena.size || live.mapType != arena.mapType || who < 0 || who > 1 ||
         tier < 0 || tier > kTopWeight || !resolve(bound[who], who, r, base))
         return false;
+    const int id = characterId(who);
+    const int old = id >= 0 ? attribute(id, kAttrWeight) : -1;
+    if (old < 0 || old > 100) {
+        util::log("training: %s's weight attribute can't be read (%d): weight tier left at %d", who ? "Lucia" : "Jason", old,
+                  r.weight + 1);
+        return false;
+    }
     static_assert(offsetof(Record, weight) == offsetof(Record, body) + sizeof(int));
     const int before[2] = {r.body, r.weight};
     const int after[2] = {std::min(16, 4 * r.strength.level + tier), tier};
     if ((before[0] != after[0] || before[1] != after[1]) &&
         !replaceBytes(base + offsetof(Record, body), before, after, sizeof(before)))
         return false;
-    if (const int id = characterId(who); id >= 0) {
-        const int old = attribute(id, kAttrWeight);
-        if (old >= 0 && old <= 100)
-            setAttribute(who, id, kAttrWeight, 40 + 20 * tier);
-    }
+    setAttribute(who, id, kAttrWeight, 40 + 20 * tier);
     int verify = -1;
-    return readWeight(who, verify) && verify == tier;
+    return readWeight(who, verify) && verify == tier && attribute(id, kAttrWeight) == 40 + 20 * tier;
 }
 bool fitness(int who, Fitness &out) {
     out = {};

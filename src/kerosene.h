@@ -166,7 +166,7 @@ extern const int kWeaponSetCount;
 namespace trainingMenu {
 int buildMenu();
 void tick(double now);
-void reset();
+void reset(bool saveFile = true);  // false: the locks off here only (Reset Kerosene backs up training.ini as it was)
 }
 // Criminal Profile (criminal.cpp, 0.10.1, lixiangwuxian #35 and Gamen0ut #55): Jason's and Lucia's profile and score, with
 // a lock. UI fiber (criminal::tick from the main loop).

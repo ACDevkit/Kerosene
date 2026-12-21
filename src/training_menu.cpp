@@ -400,8 +400,8 @@ void tick(double now) {
             }
         }
 }
-void reset() {
-    const bool hadLocks = anyLocked();
+void reset(bool saveFile) {
+    const bool hadLocks = saveFile && anyLocked();
     for (auto &character : settings)
         for (auto &setting : character)
             setting.locked = false;

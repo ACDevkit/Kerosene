@@ -81,7 +81,7 @@ void effectsOff() {
 bool settingsNow() {
     effectsOff();
     bodyshape::off();       // the character's own body back while the module still knows what it wrote
-    trainingMenu::reset();  // the locks off (it saves training.ini, held below)
+    trainingMenu::reset(false);  // the locks off; training.ini goes into the backup as it was
     if (ui::vhKeysChangeable() && ui::vhKey(1) != VK_INSERT) ui::vhSetKey(1, VK_INSERT);  // ViceHook's reload key, as shipped
     const std::wstring dir = util::dataDir();
     std::vector<std::wstring> files;
@@ -129,7 +129,7 @@ void characters(bool thenSettings) {
     if (g_busy) return util::toast("%s", i18n::tr("Reset Kerosene is already running").c_str());
     g_busy = true;
     bodyshape::resetAll();  // their own body back, and nothing held any more
-    trainingMenu::reset();
+    trainingMenu::reset(!thenSettings);  // with the settings too: training.ini is backed up with its locks
     const bool posted = jobs::post(i18n::tr("Resetting your characters").c_str(), [thenSettings] {
         const int n = charactersNow();
         if (n) util::notify(i18n::tr("Reset Kerosene: %s back as they were. Save the game so it sticks").c_str(),
