@@ -98,6 +98,8 @@ std::string vicehookChanged(const std::wstring& unpacked, const std::wstring& mo
     return changed;
 }
 
+HANDLE g_window = nullptr;  // that window's process: set before AfterExit is stored, the UI fiber's after
+
 // The release's own update.bat for this copy, in its own minimized window, once this game process has ended.
 bool runAfterExit(const std::wstring& bat, const std::wstring& mods, std::string* why) {
     const std::wstring dir = localDir();
@@ -113,14 +115,14 @@ bool runAfterExit(const std::wstring& bat, const std::wstring& mods, std::string
         "echo  Kerosene %KEROSENE_AFTER_TAG% has files that can't be replaced while the game runs.\r\n"
         "echo  It will be installed as soon as you close the game. Close this window to cancel.\r\n"
         ":wait\r\n"
-        "tasklist /nh /fi \"PID eq %KEROSENE_AFTER_PID%\" 2>nul | find \" %KEROSENE_AFTER_PID% \" >nul || goto run\r\n"
-        "timeout /t 2 /nobreak >nul\r\n"
+        "%KEROSENE_AFTER_SYS%\\tasklist.exe /nh /fi \"PID eq %KEROSENE_AFTER_PID%\" 2>nul | %KEROSENE_AFTER_SYS%\\find.exe \" %KEROSENE_AFTER_PID% \" >nul || goto run\r\n"
+        "%KEROSENE_AFTER_SYS%\\timeout.exe /t 2 /nobreak >nul\r\n"
         "goto wait\r\n"
         ":run\r\n"
         "echo  The game has closed: starting update.bat...\r\n"
-        "call \"%KEROSENE_AFTER_BAT%\" \"%KEROSENE_AFTER_MODS%\"\r\n";
+        "call \"%KEROSENE_AFTER_BAT%\" /y \"%KEROSENE_AFTER_MODS%\"\r\n";  // /y: you said yes in the menu
     if (!writeBytes(script, text)) { *why = "couldn't write its script in AppData\\Local\\Kerosene"; return false; }
-    std::wstring env;  // ours, plus the four values (Unicode, so any folder name survives)
+    std::wstring env;  // ours, plus the five values (Unicode, so any folder name survives)
     if (wchar_t* block = GetEnvironmentStringsW()) {
         for (const wchar_t* e = block; *e; e += wcslen(e) + 1)
             if (_wcsnicmp(e, L"KEROSENE_AFTER_", 15) != 0) env.append(e).push_back(L'\0');
@@ -131,9 +133,12 @@ bool runAfterExit(const std::wstring& bat, const std::wstring& mods, std::string
     add(L"KEROSENE_AFTER_BAT", bat);
     add(L"KEROSENE_AFTER_MODS", mods);
     add(L"KEROSENE_AFTER_TAG", util::toWide(g_tag));
-    env.push_back(L'\0');
     wchar_t sys[MAX_PATH] = {};
     const UINT sn = GetSystemDirectoryW(sys, MAX_PATH);
+    // Windows' own tools by path: with Git's or MSYS2's folder first on PATH, "find" is another program and the wait
+    // would end at once, with the game still running.
+    add(L"KEROSENE_AFTER_SYS", sn && sn < MAX_PATH ? std::wstring(sys) : std::wstring(L"C:\\Windows\\System32"));
+    env.push_back(L'\0');
     const std::wstring cmd = sn && sn < MAX_PATH ? std::wstring(sys) + L"\\cmd.exe" : std::wstring(L"cmd.exe");
     std::wstring line = L"\"" + cmd + L"\" /d /c \"\"" + script + L"\"\"";
     STARTUPINFOW si = {};
@@ -147,7 +152,7 @@ bool runAfterExit(const std::wstring& bat, const std::wstring& mods, std::string
         return false;
     }
     CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
+    g_window = pi.hProcess;
     return true;
 }
 
@@ -352,6 +357,16 @@ void installTick(double now) {
                          g_tag.c_str(), g_files);
         }
     }
+#if defined(_WIN32) && defined(_MSC_VER)
+    // The update window closed while the game still runs: cancelled, so the row can start it again.
+    if (g_queued && g_window && WaitForSingleObject(g_window, 0) == WAIT_OBJECT_0) {
+        CloseHandle(g_window);
+        g_window = nullptr;
+        g_queued = false;
+        g_step.store(int(Step::Idle));
+        util::log("updates: Install Update: the update window was closed, nothing will be installed");
+    }
+#endif
     if (g_reloadAt > 0 && now >= g_reloadAt) {
         g_reloadAt = -1.0;
         util::log("updates: Install Update: reloading the plugins for %s", g_tag.c_str());
