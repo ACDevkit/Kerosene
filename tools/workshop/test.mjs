@@ -166,6 +166,17 @@ try {
     'Bad2.asi': dll({ manifest: { id: 'test.bad-meta2', name: 'Bad2', version: '1.0.0', api: 4 } }),
     'Kerosene/addons/bad2/addon.json': JSON.stringify({ schema: 1, game_patches: [{ id: 'p1', kind: 'ttpf_texture', target: 'data/ttdb/ui/ttdb_ui.ttpf', slot: 'SLOT_A', source: 'missing.bc1' }] }),
   }, 'addon.json naming a patch source not in the upload');
+  bad('a12', {
+    'workshop.json': JSON.stringify({ ...addonMeta, id: 'test.bad-meta3', version: '1.0.0' }),
+    'Bad3.asi': dll({ manifest: { id: 'test.bad-meta3', name: 'Bad3', version: '1.0.0', api: 4 } }),
+    'Kerosene/addons/bad3/addon.json': '{"schema":1,"game_patches":[{"id":"p1","kind":"game_file","target":"data/a.bin","source":"a.dat"}],"game_patches":[]}',
+    'Kerosene/addons/bad3/a.dat': 'x',
+  }, 'addon.json with duplicate JSON keys');
+  bad('a13', {
+    'workshop.json': JSON.stringify({ ...addonMeta, id: 'test.bad-meta4', version: '1.0.0' }),
+    'Bad4.asi': dll({ manifest: { id: 'test.bad-meta4', name: 'Bad4', version: '1.0.0', api: 4 } }),
+    'Kerosene/addons/bad4/addon.json': '{"schema":1}' + ' '.repeat(256 * 1024),
+  }, 'addon.json exceeding the 256 KB runtime limit');
   check(!kws('review', store, 'test.hello-addon', '1.0.0', '--approve').ok, 'an addon can\'t be approved before it\'s scanned');
   check(kws('review', store, 'test.hello-addon', '1.0.0', '--approve', '--without-scan', '--by', 'tester').ok, '... unless the reviewer says so');
 

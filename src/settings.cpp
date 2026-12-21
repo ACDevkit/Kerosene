@@ -72,7 +72,8 @@ std::string readLogTail(const std::wstring& filePath, size_t maxBytes, bool* fou
 #endif
 }
 
-// Pick local Desktop (%USERPROFILE%\Desktop, then %OneDrive%\Desktop) when available, else mods\Kerosene\.
+// Resolve the active Windows Desktop (via dynamic SHGetKnownFolderPath so we need no static shell32/ole32 link),
+// falling back to %USERPROFILE%\Desktop, %OneDrive%\Desktop, or mods\Kerosene\.
 std::wstring diagnosticExportDir(bool* isDesktop) {
     if (isDesktop) *isDesktop = false;
 #if defined(_WIN32) && defined(_MSC_VER)
@@ -80,6 +81,34 @@ std::wstring diagnosticExportDir(bool* isDesktop) {
         const DWORD a = GetFileAttributesW(d.c_str());
         return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) != 0;
     };
+    struct RawGuid { uint32_t d1; uint16_t d2, d3; uint8_t d4[8]; };
+    static const RawGuid kFolderDesktop = {0xB4BFCC3Au, 0xDB2Cu, 0x424Cu, {0xB0, 0x29, 0x7F, 0xE9, 0x9A, 0x87, 0xC6, 0x41}};
+    using GetKnownFn = long(WINAPI*)(const RawGuid*, DWORD, HANDLE, wchar_t**);
+    using FreeFn = void(WINAPI*)(void*);
+    HMODULE sh = LoadLibraryW(L"shell32.dll");
+    HMODULE ole = LoadLibraryW(L"ole32.dll");
+    if (sh && ole) {
+        auto getKnown = reinterpret_cast<GetKnownFn>(reinterpret_cast<void*>(GetProcAddress(sh, "SHGetKnownFolderPath")));
+        auto freeMem = reinterpret_cast<FreeFn>(reinterpret_cast<void*>(GetProcAddress(ole, "CoTaskMemFree")));
+        if (getKnown && freeMem) {
+            wchar_t* raw = nullptr;
+            if (getKnown(&kFolderDesktop, 0, nullptr, &raw) >= 0 && raw && *raw) {
+                std::wstring d(raw);
+                freeMem(raw);
+                while (!d.empty() && (d.back() == L'\\' || d.back() == L'/')) d.pop_back();
+                if (dirExists(d)) {
+                    FreeLibrary(ole);
+                    FreeLibrary(sh);
+                    if (isDesktop) *isDesktop = true;
+                    return d + L"\\";
+                }
+            } else if (raw) {
+                freeMem(raw);
+            }
+        }
+    }
+    if (ole) FreeLibrary(ole);
+    if (sh) FreeLibrary(sh);
     wchar_t buf[2048] = {};
     for (const wchar_t* env : {L"USERPROFILE", L"OneDrive"}) {
         const DWORD n = GetEnvironmentVariableW(env, buf, 2047);

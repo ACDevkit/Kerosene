@@ -779,6 +779,30 @@ void recomputePatchConflicts(json::Value& actions) {
     }
 }
 
+constexpr size_t kPendingActionsMaxBytes = 1u << 20;
+constexpr size_t kAddonMetaMaxBytes = 256u << 10;
+
+bool hasDuplicateKeys(const json::Value& v) {
+    if (v.type == json::Value::Object) {
+        for (size_t i = 0; i < v.obj.size(); ++i) {
+            for (size_t j = i + 1; j < v.obj.size(); ++j)
+                if (v.obj[i].first == v.obj[j].first) return true;
+            if (hasDuplicateKeys(v.obj[i].second)) return true;
+        }
+    } else if (v.type == json::Value::Array) {
+        for (const json::Value& el : v.arr)
+            if (hasDuplicateKeys(el)) return true;
+    }
+    return false;
+}
+
+std::string clipMetaStr(std::string s, size_t maxBytes) {
+    if (s.size() <= maxBytes) return s;
+    s.resize(maxBytes);
+    while (!s.empty() && (static_cast<unsigned char>(s.back()) & 0xC0) == 0x80) s.pop_back();
+    return s;
+}
+
 // Loads pending-actions.json. Returns false if the file exists on disk but couldn't be read or parsed
 // (so callers never overwrite or wipe other addons' queued work).
 bool loadPendingActions(json::Value* out) {
@@ -788,7 +812,7 @@ bool loadPendingActions(json::Value* out) {
     const std::wstring path = wsDir() + L"pending-actions.json";
     if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return true;
     std::string text;
-    if (!readFile(path, &text, 1u << 20)) {
+    if (!readFile(path, &text, kPendingActionsMaxBytes)) {
         util::log("workshop: pending-actions.json exists but couldn't be read; leaving it untouched");
         return false;
     }
@@ -817,7 +841,12 @@ bool savePendingActions(json::Value& root) {
         return true;
     }
     recomputePatchConflicts(*acts);
-    if (!writeAtomic(path, json::write(root))) {
+    const std::string out = json::write(root);
+    if (out.size() > kPendingActionsMaxBytes) {
+        util::log("workshop: pending-actions.json would exceed %zu bytes (%zu); refusing to save", kPendingActionsMaxBytes, out.size());
+        return false;
+    }
+    if (!writeAtomic(path, out)) {
         util::log("workshop: couldn't write pending-actions.json");
         return false;
     }
@@ -840,6 +869,74 @@ enum class PendingStageResult { None, Staged, Failed };
 
 PendingStageResult stagePendingActionsForInstall(const Record& r) {
     const std::string metaRel = findAddonMetaPath(r);
+    json::Value patches = json::Value::array();
+    json::Value tools = json::Value::array();
+    json::Value prompts = json::Value::array();
+    std::string metaNorm;
+
+    // Validate and parse addon.json BEFORE touching pending-actions.json so an unreadable or invalid
+    // metadata file never converts prior declarations into restore actions or overwrites the queue.
+    if (!metaRel.empty()) {
+        metaNorm = normalizeSlash(metaRel);
+        std::string text;
+        if (!readFile(modsDir() + util::toWide(metaRel), &text, kAddonMetaMaxBytes)) {
+            util::log("workshop: %s: couldn't read %s; leaving pending-actions.json unchanged", r.id.c_str(), metaNorm.c_str());
+            return PendingStageResult::Failed;
+        }
+        json::Value meta;
+        std::string err;
+        if (!json::parse(text, &meta, &err) || meta.type != json::Value::Object || int(meta.n("schema", 0)) != 1 ||
+            hasDuplicateKeys(meta)) {
+            util::log("workshop: %s: %s invalid (schema/JSON/duplicate keys: %s); leaving pending-actions.json unchanged",
+                      r.id.c_str(), metaNorm.c_str(), err.c_str());
+            return PendingStageResult::Failed;
+        }
+        for (const json::Value& p : meta.list("game_patches")) {
+            if (patches.arr.size() >= 32 || p.type != json::Value::Object) continue;
+            const std::string pid = p.s("id"), kind = p.s("kind"), target = p.s("target"), source = p.s("source");
+            if (!validMetaId(pid) || (kind != "ttpf_texture" && kind != "game_file") || !safeRelPath(target) || !safeRelPath(source)) continue;
+            if (kind == "ttpf_texture" && (p.s("slot").empty() || p.s("slot").size() > 128)) continue;
+            if (!patchSourceInRelease(r, metaNorm, source)) {
+                util::log("workshop: %s: skipped game_patch \"%s\" (source \"%s\" not in release)", r.id.c_str(), pid.c_str(), source.c_str());
+                continue;
+            }
+            json::Value po = json::Value::object();
+            po.set("id", json::Value::string(pid));
+            po.set("kind", json::Value::string(kind));
+            po.set("target", json::Value::string(target));
+            po.set("source", json::Value::string(source));
+            if (kind == "ttpf_texture") po.set("slot", json::Value::string(p.s("slot")));
+            if (!p.s("description").empty()) po.set("description", json::Value::string(clipMetaStr(p.s("description"), 256)));
+            patches.arr.push_back(std::move(po));
+        }
+        for (const json::Value& t : meta.list("external_tools")) {
+            if (tools.arr.size() >= 8 || t.type != json::Value::Object) continue;
+            const std::string tid = util::lower(t.s("id"));
+            if (!validMetaId(tid)) continue;
+            json::Value to = json::Value::object();
+            to.set("id", json::Value::string(tid));
+            to.set("optional", json::Value::boolean(t.flag("optional", true)));
+            if (!t.s("reason").empty()) to.set("reason", json::Value::string(clipMetaStr(t.s("reason"), 256)));
+            tools.arr.push_back(std::move(to));
+        }
+        for (const json::Value& pr : meta.list("setup_prompts")) {
+            if (prompts.arr.size() >= 16 || pr.type != json::Value::Object) continue;
+            const std::string prid = pr.s("id"), kind = pr.s("kind"), label = pr.s("label");
+            if (!validMetaId(prid) || label.empty()) continue;
+            if (kind != "text" && kind != "image" && kind != "folder" && kind != "toggle" && kind != "choice") continue;
+            const std::string tf = pr.s("target_file");
+            if (!tf.empty() && !safeRelPath(tf)) continue;
+            json::Value pro = json::Value::object();
+            pro.set("id", json::Value::string(prid));
+            pro.set("kind", json::Value::string(kind));
+            pro.set("label", json::Value::string(clipMetaStr(label, 96)));
+            if (!pr.s("default").empty()) pro.set("default", json::Value::string(clipMetaStr(pr.s("default"), 128)));
+            if (!tf.empty()) pro.set("target_file", json::Value::string(tf));
+            if (!pr.s("target_key").empty()) pro.set("target_key", json::Value::string(clipMetaStr(pr.s("target_key"), 128)));
+            prompts.arr.push_back(std::move(pro));
+        }
+    }
+
     json::Value root;
     if (!loadPendingActions(&root)) return PendingStageResult::Failed;
     json::Value* acts = nullptr;
@@ -865,68 +962,6 @@ PendingStageResult stagePendingActionsForInstall(const Record& r) {
     acts->arr.erase(std::remove_if(acts->arr.begin(), acts->arr.end(), [&](const json::Value& e) {
         return e.s("item_id") == r.id;
     }), acts->arr.end());
-
-    json::Value patches = json::Value::array();
-    json::Value tools = json::Value::array();
-    json::Value prompts = json::Value::array();
-    std::string metaNorm;
-
-    if (!metaRel.empty()) {
-        metaNorm = normalizeSlash(metaRel);
-        std::string text;
-        if (readFile(modsDir() + util::toWide(metaRel), &text, 256u << 10)) {
-            json::Value meta;
-            std::string err;
-            if (json::parse(text, &meta, &err) && meta.type == json::Value::Object && int(meta.n("schema", 0)) == 1) {
-                for (const json::Value& p : meta.list("game_patches")) {
-                    if (patches.arr.size() >= 32 || p.type != json::Value::Object) continue;
-                    const std::string pid = p.s("id"), kind = p.s("kind"), target = p.s("target"), source = p.s("source");
-                    if (!validMetaId(pid) || (kind != "ttpf_texture" && kind != "game_file") || !safeRelPath(target) || !safeRelPath(source)) continue;
-                    if (kind == "ttpf_texture" && p.s("slot").empty()) continue;
-                    if (!patchSourceInRelease(r, metaNorm, source)) {
-                        util::log("workshop: %s: skipped game_patch \"%s\" (source \"%s\" not in release)", r.id.c_str(), pid.c_str(), source.c_str());
-                        continue;
-                    }
-                    json::Value po = json::Value::object();
-                    po.set("id", json::Value::string(pid));
-                    po.set("kind", json::Value::string(kind));
-                    po.set("target", json::Value::string(target));
-                    po.set("source", json::Value::string(source));
-                    if (kind == "ttpf_texture") po.set("slot", json::Value::string(p.s("slot")));
-                    if (!p.s("description").empty()) po.set("description", json::Value::string(p.s("description")));
-                    patches.arr.push_back(std::move(po));
-                }
-                for (const json::Value& t : meta.list("external_tools")) {
-                    if (tools.arr.size() >= 8 || t.type != json::Value::Object) continue;
-                    const std::string tid = util::lower(t.s("id"));
-                    if (!validMetaId(tid)) continue;
-                    json::Value to = json::Value::object();
-                    to.set("id", json::Value::string(tid));
-                    to.set("optional", json::Value::boolean(t.flag("optional", true)));
-                    if (!t.s("reason").empty()) to.set("reason", json::Value::string(t.s("reason")));
-                    tools.arr.push_back(std::move(to));
-                }
-                for (const json::Value& pr : meta.list("setup_prompts")) {
-                    if (prompts.arr.size() >= 16 || pr.type != json::Value::Object) continue;
-                    const std::string prid = pr.s("id"), kind = pr.s("kind"), label = pr.s("label");
-                    if (!validMetaId(prid) || label.empty()) continue;
-                    if (kind != "text" && kind != "image" && kind != "folder" && kind != "toggle" && kind != "choice") continue;
-                    const std::string tf = pr.s("target_file");
-                    if (!tf.empty() && !safeRelPath(tf)) continue;
-                    json::Value pro = json::Value::object();
-                    pro.set("id", json::Value::string(prid));
-                    pro.set("kind", json::Value::string(kind));
-                    pro.set("label", json::Value::string(label));
-                    if (!pr.s("default").empty()) pro.set("default", json::Value::string(pr.s("default")));
-                    if (!tf.empty()) pro.set("target_file", json::Value::string(tf));
-                    if (!pr.s("target_key").empty()) pro.set("target_key", json::Value::string(pr.s("target_key")));
-                    prompts.arr.push_back(std::move(pro));
-                }
-            } else {
-                util::log("workshop: %s: %s ignored (invalid schema or JSON: %s)", r.id.c_str(), metaNorm.c_str(), err.c_str());
-            }
-        }
-    }
 
     // Preserve any dropped prior game_patches in a dedicated restore entry so Setup restores their stock backups.
     std::vector<std::string> newKeys;

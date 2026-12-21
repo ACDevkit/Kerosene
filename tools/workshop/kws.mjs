@@ -149,9 +149,72 @@ function addonPathWhy(p) {
 function validMetaId(id) {
   return typeof id === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(id);
 }
+// Reject duplicate object keys in JSON so JS validation and Kerosene's C++ json.cpp always interpret the same fields.
+function findDuplicateJsonKey(text) {
+  let i = 0;
+  const n = text.length;
+  const ws = () => { while (i < n && /[ \t\r\n]/.test(text[i])) i++; };
+  const readStr = () => {
+    const start = i++;
+    while (i < n) {
+      if (text[i] === '\\') { i += 2; continue; }
+      if (text[i] === '"') { i++; return JSON.parse(text.slice(start, i)); }
+      i++;
+    }
+    return '';
+  };
+  const scanValue = () => {
+    ws();
+    if (i >= n) return null;
+    const c = text[i];
+    if (c === '{') {
+      i++;
+      const keys = new Set();
+      ws();
+      if (text[i] === '}') { i++; return null; }
+      while (i < n) {
+        ws();
+        if (text[i] !== '"') break;
+        const k = readStr();
+        if (keys.has(k)) return k;
+        keys.add(k);
+        ws();
+        if (text[i] === ':') i++;
+        const dup = scanValue();
+        if (dup !== null) return dup;
+        ws();
+        if (text[i] === ',') { i++; continue; }
+        if (text[i] === '}') { i++; break; }
+        break;
+      }
+      return null;
+    }
+    if (c === '[') {
+      i++;
+      ws();
+      if (text[i] === ']') { i++; return null; }
+      while (i < n) {
+        const dup = scanValue();
+        if (dup !== null) return dup;
+        ws();
+        if (text[i] === ',') { i++; continue; }
+        if (text[i] === ']') { i++; break; }
+        break;
+      }
+      return null;
+    }
+    if (c === '"') { readStr(); return null; }
+    while (i < n && !/[ \t\r\n,}\]]/.test(text[i])) i++;
+    return null;
+  };
+  return scanValue();
+}
 function checkAddonMeta(text, file, have, review) {
+  const clean = text.replace(/^\uFEFF/, '');
   let meta;
-  try { meta = JSON.parse(text.replace(/^\uFEFF/, '')); } catch (e) { fail(`${file} isn't valid JSON: ${e.message}`); }
+  try { meta = JSON.parse(clean); } catch (e) { fail(`${file} isn't valid JSON: ${e.message}`); }
+  const dup = findDuplicateJsonKey(clean);
+  if (dup !== null) fail(`${file}: duplicate JSON key "${dup}"`);
   if (!meta || typeof meta !== 'object' || Array.isArray(meta)) fail(`${file} must be a JSON object`);
   if (meta.schema !== 1) fail(`${file}: schema must be 1`);
   const baseDir = file.slice(0, file.lastIndexOf('/') + 1).toLowerCase();
@@ -588,8 +651,10 @@ async function cmdAdd(storeDir, folder, opt) {
         const text = f.buf.toString('utf8');
         try { JSON.parse(text.replace(/^\uFEFF/, '')); } catch { fail(`${f.path} isn't valid JSON`); }
         const lowerPath = f.path.toLowerCase();
-        if (type === 'addon' && lowerPath.startsWith('kerosene/addons/') && lowerPath.endsWith('/addon.json') && lowerPath.split('/').length === 4)
+        if (type === 'addon' && lowerPath.startsWith('kerosene/addons/') && lowerPath.endsWith('/addon.json') && lowerPath.split('/').length === 4) {
+          if (f.buf.length > (256 << 10)) fail(`${f.path} is ${(f.buf.length / 1024).toFixed(0)} KB: addon.json is at most 256 KB`);
           checkAddonMeta(text, f.path, have, review);
+        }
       }
     }
   }
