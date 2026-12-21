@@ -131,7 +131,7 @@ function validPath(p) {
 
 // Where an addon's file may go in the mods folder (Kerosene's addonPathOk, src/workshop.cpp, and the website's game.ts):
 // "" when it may, else why not.
-const ADDON_EXT = ['.asi', '.dll', '.ini', '.txt', '.json', '.png', '.bin', '.cfg', '.toml', '.lua', '.dat', '.xml', '.csv'];
+const ADDON_EXT = ['.asi', '.dll', '.ini', '.txt', '.json', '.png', '.bin', '.cfg', '.toml', '.lua', '.dat', '.xml', '.csv', '.lsix', '.bc1'];
 const SYSTEM_DLLS = new Set(['version', 'winmm', 'winhttp', 'wininet', 'dinput8', 'dinput', 'dsound', 'dxgi', 'd3d9', 'd3d10', 'd3d11', 'd3d12',
   'd3dcompiler_47', 'opengl32', 'xinput1_3', 'xinput1_4', 'xinput9_1_0', 'kernel32', 'user32', 'gdi32', 'advapi32', 'ws2_32', 'bcrypt', 'crypt32',
   'ntdll', 'shell32', 'ole32', 'comctl32', 'dbghelp', 'msvcp140', 'vcruntime140', 'vcruntime140_1', 'ucrtbase', 'amd_ags_x64', 'nvapi64',
@@ -144,6 +144,52 @@ function addonPathWhy(p) {
   if (l.startsWith('kerosene/') && (!l.startsWith('kerosene/addons/') || l.split('/').length < 4)) return 'an addon\'s files in Kerosene\'s folder go in Kerosene/addons/<its folder>/';
   if (ext === '.dll' && SYSTEM_DLLS.has(l.slice(0, -4))) return 'a DLL named like one of Windows\' or the game\'s';
   return '';
+}
+
+function validMetaId(id) {
+  return typeof id === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(id);
+}
+function checkAddonMeta(text, file, have, review) {
+  let meta;
+  try { meta = JSON.parse(text.replace(/^\uFEFF/, '')); } catch (e) { fail(`${file} isn't valid JSON: ${e.message}`); }
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) fail(`${file} must be a JSON object`);
+  if (meta.schema !== 1) fail(`${file}: schema must be 1`);
+  const baseDir = file.slice(0, file.lastIndexOf('/') + 1).toLowerCase();
+  if (meta.game_patches !== undefined) {
+    if (!Array.isArray(meta.game_patches) || meta.game_patches.length > 32) fail(`${file}: game_patches must be an array of at most 32 items`);
+    for (const p of meta.game_patches) {
+      if (!p || typeof p !== 'object') fail(`${file}: each game_patches entry must be an object`);
+      if (!validMetaId(p.id)) fail(`${file}: game_patches entry has invalid id "${p.id}"`);
+      if (p.kind !== 'ttpf_texture' && p.kind !== 'game_file') fail(`${file}: game_patches "${p.id}" kind must be "ttpf_texture" or "game_file"`);
+      if (!validPath(p.target) || p.target.includes('\\') || p.target.includes(':')) fail(`${file}: game_patches "${p.id}" has invalid target "${p.target}"`);
+      if (!validPath(p.source) || p.source.includes('\\') || p.source.includes(':')) fail(`${file}: game_patches "${p.id}" has invalid source "${p.source}"`);
+      if (p.kind === 'ttpf_texture' && (typeof p.slot !== 'string' || !p.slot.trim() || p.slot.length > 128))
+        fail(`${file}: game_patches "${p.id}" (ttpf_texture) needs a non-empty slot name`);
+      const srcLower = p.source.toLowerCase();
+      if (!have.has(srcLower) && !have.has(baseDir + srcLower))
+        fail(`${file}: game_patches "${p.id}" source "${p.source}" isn't in the upload`);
+      review.push(`requests game patch (${p.kind}): ${p.target}${p.slot ? ` [${p.slot}]` : ''} from ${p.source}`);
+    }
+  }
+  if (meta.external_tools !== undefined) {
+    if (!Array.isArray(meta.external_tools) || meta.external_tools.length > 8) fail(`${file}: external_tools must be an array of at most 8 items`);
+    for (const t of meta.external_tools) {
+      if (!t || typeof t !== 'object' || !validMetaId(t.id)) fail(`${file}: each external_tools entry needs a valid id`);
+      review.push(`declares ${t.optional === false ? 'required' : 'optional'} external tool: ${t.id}${t.reason ? ` (${t.reason})` : ''}`);
+    }
+  }
+  if (meta.setup_prompts !== undefined) {
+    if (!Array.isArray(meta.setup_prompts) || meta.setup_prompts.length > 16) fail(`${file}: setup_prompts must be an array of at most 16 items`);
+    for (const pr of meta.setup_prompts) {
+      if (!pr || typeof pr !== 'object' || !validMetaId(pr.id)) fail(`${file}: each setup_prompts entry needs a valid id`);
+      if (!['text', 'image', 'folder', 'toggle', 'choice'].includes(pr.kind))
+        fail(`${file}: setup_prompts "${pr.id}" kind must be text, image, folder, toggle or choice`);
+      if (typeof pr.label !== 'string' || !pr.label.trim() || pr.label.length > 96)
+        fail(`${file}: setup_prompts "${pr.id}" needs a label (1..96 chars)`);
+      if (pr.target_file !== undefined && (!validPath(pr.target_file) || pr.target_file.includes('\\') || pr.target_file.includes(':')))
+        fail(`${file}: setup_prompts "${pr.id}" has invalid target_file "${pr.target_file}"`);
+    }
+  }
 }
 
 // ---- PNG: dimensions, and a full read (every chunk's CRC; the image data inflates) -------------------------------------
@@ -537,7 +583,13 @@ async function cmdAdd(storeDir, folder, opt) {
       review.push(...reviewNotes(pe));
     } else if (ext === '.txt' || ext === '.ini' || ext === '.json') {
       if (f.buf.includes(0)) fail(`${f.path} isn't a text file`);
-      if (ext === '.json') { try { JSON.parse(f.buf.toString('utf8')); } catch { fail(`${f.path} isn't valid JSON`); } }
+      if (ext === '.json') {
+        const text = f.buf.toString('utf8');
+        try { JSON.parse(text.replace(/^\uFEFF/, '')); } catch { fail(`${f.path} isn't valid JSON`); }
+        const lowerPath = f.path.toLowerCase();
+        if (type === 'addon' && lowerPath.startsWith('kerosene/addons/') && lowerPath.endsWith('/addon.json') && lowerPath.split('/').length === 4)
+          checkAddonMeta(text, f.path, have, review);
+      }
     }
   }
   if (total > (type === 'theme' ? LIMITS.themeBytes : LIMITS.addonBytes)) fail(`the upload is ${(total / 1048576).toFixed(1)} MB: a ${type} is at most ${(type === 'theme' ? LIMITS.themeBytes : LIMITS.addonBytes) >> 20} MB`);
