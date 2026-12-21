@@ -22,7 +22,45 @@ constexpr int kClearAreaFlags = 0x0B5C0583;
 std::vector<Entity> g_frozen;
 std::vector<Ped> g_rioters;
 double g_nextFreeze = 0, g_nextRiot = 0, g_nextKeepClear = 0;
-bool g_noTrains = false;  // Traffic Density None switched the game's random trains and boats off (#52)
+
+// Traffic Density None and after (#52; 0.14.1, Daniel210191's pull request #321). None keeps the game's random trains
+// and boats off and the ambient vehicle range at 0 every frame. Despite its name, the game's per-frame reset doesn't put
+// that range back on 1.0.2.1, and traffic comes from the smaller of the density and the range: leaving None left the
+// roads empty at any density until the game restarted. Leaving None (or Turn Everything Off, Reset or Unload Kerosene)
+// now sets the range back to 1 once, with the trains and boats. A hot reload (Insert) forgets that None was on while the
+// game still holds the 0, so state.ini keeps the game session None was set in (traffic_none_session), cleared again
+// when None ends: a marker from an earlier run of the game is ignored.
+// Insert can unload the trainer while None is active. Only reclaim a restriction
+// set by Kerosene in this same game process, even with Remember Options disabled.
+bool trafficSuppressedBeforeReload() {
+    const auto& session = util::gameSessionId();
+    util::Ini ini;
+    return !session.empty() && ini.load(util::dataDir() + L"state.ini") &&
+           ini.get("traffic_none_session") == session;
+}
+
+void saveTrafficSuppression(bool off) {
+    const auto& session = util::gameSessionId();
+    if (session.empty()) return;
+    const auto path = util::dataDir() + L"state.ini";
+    util::Ini ini;
+    ini.load(path);
+    ini.set("traffic_none_session", off ? session : "");
+    ini.save(path, "# Kerosene runtime state (used to recover after a hot reload)\n");
+}
+
+void suppressTraffic(bool off) {
+    static bool suppressed = trafficSuppressedBeforeReload();
+    // On 1.0.2.1 the per-frame density reset skips the ambient vehicle cap.
+    // Leaving it at zero can prevent new traffic even at a positive density.
+    if (off || suppressed)
+        VEHICLE::SET_AMBIENT_VEHICLE_RANGE_MULTIPLIER_THIS_FRAME(off ? 0.f : 1.f);
+    if (off == suppressed) return;
+    VEHICLE::SET_RANDOM_TRAINS(off ? FALSE : TRUE);
+    VEHICLE::SET_RANDOM_BOATS(off ? FALSE : TRUE);
+    suppressed = off;
+    saveTrafficSuppression(off);
+}
 
 // ---- what is around you ----
 // GTA VI's nearby lists are short (yours holds about 16 entries), so a wide area is found the way Visuals finds it:
@@ -89,8 +127,20 @@ bool yours(const Ped& p, const Vehicle& mine) {
 // game's CLEAR_AREA spared them all too. The population type tells: GTA V's ePopulationType has 7 = mission and
 // 1-5 = the random kinds (permanent, parked, patrol, scenario, ambient). What Kerosene spawned is never one.
 constexpr uint32_t kPopMission = 7;
-bool storyMission(const Entity& e) {
-    return g_spareMission && !game::spawnedByKerosene(e) && ENTITY::GET_ENTITY_POPULATION_TYPE(e) == kPopMission;
+// 0.14.1 (Daniel210191's pull request #292): with Traffic Density None, a car ordered from ScooterBros vanished as you
+// walked up to it: it's neither your current nor your last vehicle, so the sweep took it. A delivery reads population
+// type 8 on 1.0.2.1 (an Elegy, a Cypher and a Neon, checked in game). The sweep spares a vehicle of that type, and so
+// whoever rides in it; Clear Area and Keep Area Clear still take it (you asked for that). Type 8 is a population
+// category, not ownership: another vehicle of that type stays too while it has it.
+constexpr uint32_t kPopDelivery = 8;
+// Left alone by a clear (with yours, above): a story mission's own (Spare Story Missions on), and in the sweep what
+// Kerosene spawned and a delivery. Read the population type only when it can matter.
+bool keepForClear(const Entity& e, bool sweep, bool vehicle) {
+    if (!sweep && !g_spareMission) return false;
+    if (game::spawnedByKerosene(e)) return sweep;
+    if (!g_spareMission && !vehicle) return false;
+    const uint32_t pop = ENTITY::GET_ENTITY_POPULATION_TYPE(e);
+    return (g_spareMission && pop == kPopMission) || (sweep && vehicle && pop == kPopDelivery);
 }
 
 // For the log: how many of each population type, and how many say "mission entity" (one line per Clear Area).
@@ -112,7 +162,7 @@ std::string census(const std::vector<Entity>& all) {
 
 // ---- Clear Area ----
 // Kept: you and yours (above), your current and last vehicle and, with Spare Story Missions on, a story mission's
-// own peds and vehicles (storyMission). What you spawned with Kerosene goes too. A vehicle carrying a kept ped is
+// own peds and vehicles (keepForClear). What you spawned with Kerosene goes too. A vehicle carrying a kept ped is
 // kept with it.
 struct Cleared {
     int peds = 0, vehs = 0, kept = 0;
@@ -143,11 +193,11 @@ Cleared clearArea(float r, int what, int hops, bool log = false, bool sweep = fa
         GRAPHICS::REMOVE_DECALS_IN_RANGE(c, r);
     }
 
-    auto keptPed = [&](const Ped& p) { return yours(p, mine) || storyMission(p) || (sweep && game::spawnedByKerosene(p)); };
+    auto keptPed = [&](const Ped& p) { return yours(p, mine) || keepForClear(p, sweep, false); };
     std::vector<Vehicle> keptVehs;
     for (Vehicle v : a.vehs) {
         if (!game::exists(v)) continue;
-        bool keep = v == mine || v == last || storyMission(v) || (sweep && (game::spawnedByKerosene(v) || !vehs));
+        bool keep = v == mine || v == last || (sweep && !vehs) || keepForClear(v, sweep, true);
         for (int seat = -1; seat < 3 && !keep; ++seat) {
             const Ped occ = VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, seat);
             keep = occ.valid() && game::exists(occ) && keptPed(occ);
@@ -249,6 +299,13 @@ float g_speed = 1.0f;
 int g_speedPreset = 0;
 const float kSpeeds[] = {1.0f, 0.5f, 0.25f, 0.1f};
 const char* const kSpeedNames[] = {"1.0x (normal)", "0.5x", "0.25x", "0.1x"};
+// Freeze Time In Menu (0.14.1, Holacarlely's pull request #336): the game speed held while the menu is open. Off leaves Game Speed alone, 0.01x is the slowest
+// the game allows (SET_TIME_SCALE bottoms out there), the rest are the slow motion presets. Remembered between
+// sessions (Remember Options).
+int g_menuSpeed = 0;
+const float kMenuSpeeds[] = {1.0f, 0.01f, 0.1f, 0.25f, 0.5f, 1.0f};
+const char* const kMenuSpeedNames[] = {"Off", "0.01x", "0.1x", "0.25x", "0.5x", "1.0x (normal)"};
+bool g_slowed = false;  // SET_TIME_SCALE is being held away from 1.0 (slow motion or the menu freeze)
 int g_hour = 12, g_minute = 0;
 bool g_clockFrozen = false;
 // Weather: weather.cpp (0.9.2).
@@ -280,11 +337,12 @@ void reset() {
     stopRiot();
     g_freeze = g_riot = g_flee = g_keepClear = false;
     g_traffic = g_peds = 4;  // the density natives are per frame: not calling them hands density back to the game
-    if (g_noTrains) { VEHICLE::SET_RANDOM_TRAINS(TRUE); VEHICLE::SET_RANDOM_BOATS(TRUE); g_noTrains = false; }  // Unload too
+    suppressTraffic(false);  // Turn Everything Off, Reset and Unload
     if (g_noCops) { g_noCops = false; PED::SET_CREATE_RANDOM_COPS(TRUE); }
     if (g_gravity != 0) { g_gravity = 0; MISC::SET_GRAVITY_LEVEL(0); }
-    if (std::fabs(g_speed - 1.f) > 0.001f) { g_speed = 1.f; MISC::SET_TIME_SCALE(1.0f); }
+    if (g_slowed || std::fabs(g_speed - 1.f) > 0.001f) { g_speed = 1.f; MISC::SET_TIME_SCALE(1.0f); g_slowed = false; }
     weather::reset();
+    restricted::off();
 }
 
 // 0.11.0: World holds Time & Weather (on the main menu before), and its own rows are grouped: Clear Area with its
@@ -297,31 +355,27 @@ int buildWorld(int timeM) {
     ui::get(popM).rememberAs = "world";
     ui::get(clearM)
         .action("Clear Area",
-                "Removes the peds and vehicles around you, also the ones you spawned with Kerosene. Keeps you, your "
-                "bodyguards, anyone riding with you and your current and last vehicle. The notification says how many "
-                "went. New ones keep arriving: set the densities to None to keep it empty.",
+                "Removes nearby peds and vehicles, including ones you spawned. Keeps you, your guards, passengers "
+                "and your vehicles. Set densities to None to keep it empty.",
                 [] { clearNow(); })
         .list("Clear Radius", &g_clearR, names(kClearNames), "How far around you Clear Area and Keep Area Clear reach.")
         .list("Clear What", &g_clearWhat, names(kClearWhatNames),
-              "Everything: peds, vehicles, and (with Experimental Options on) the game's own area clear for fires, "
-              "projectiles and debris. Peds: people only. Vehicles: vehicles and the people in them.")
+              "Everything: peds and vehicles (with Experimental Options, fires and debris too). Peds: people only. "
+              "Vehicles: vehicles and the people in them.")
         .toggle("Keep Area Clear", &g_keepClear,
                 "Clears the area again every 1.5 s while you move (same radius and keeps as Clear Area), silently.")
         .noSave()  // it keeps deleting the people and cars around you: never on by itself at a start (Remember Options)
         .toggle("Spare Story Missions", &g_spareMission,
-                "Leaves a story mission's own characters and vehicles alone, so Clear Area can't break a mission. If "
-                "Clear Area keeps everything, switch this off (and tell us: ViceHook.log has a 'world: clear' line).")
+                "Leaves a story mission's own characters and vehicles alone, so Clear Area can't break the mission.")
         .exp();
     ui::get(popM)
         .list("Traffic Density", &g_traffic, names(kDensityNames),
-              "How many new cars the game creates (moving and parked), held every frame. Cars already there stay: use "
-              "Clear Area. None goes further: no trains or boats, and every second the traffic within 100 m is removed "
-              "(never your cars or anything Kerosene spawned). Above Normal the game may cap it.")
+              "How many new cars the game makes. Cars already there stay (use Clear Area). None also removes traffic "
+              "within 100 m every second, never your own.")
         .exp()
         .list("Pedestrian Density", &g_peds, names(kDensityNames),
-              "How many new people the game creates (walking, ambient and scenario), held every frame. People already "
-              "there stay: use Clear Area. None goes further: every second the people within 100 m are removed (never "
-              "people in cars, your bodyguards, story characters or anyone Kerosene spawned). Above Normal the game may cap it.")
+              "How many new people the game makes. People already there stay (use Clear Area). None also removes "
+              "people within 100 m every second, never your own.")
         .exp()
         .toggle("Peds Flee From You", &g_flee, "Every ambient ped runs from you (held every frame).")
         .exp()
@@ -333,12 +387,12 @@ int buildWorld(int timeM) {
         .link("Time & Weather", timeM, "Slow motion, the time of day, every weather type of the game, rain, wind and snow.")
         .link("Clear Area", clearM, "Remove the peds and vehicles around you, how far and which, or keep the area clear.")
         .toggle("Freeze Traffic & Peds", &g_freeze,
-                "Freezes every ped and vehicle around you (rescanned every second, 80 m). Switching it off unfreezes them all. "
-                "Not your bodyguards or anyone in your vehicle.",
+                "Freezes every ped and vehicle within 80 m (rechecked every second). Off unfreezes them. Never your "
+                "guards or passengers.",
                 [] { if (!g_freeze) unfreezeAll(); })
         .noSave()  // Freeze Traffic and Riot Mode never start by themselves (Remember Options)
         .toggle("Riot Mode", &g_riot,
-                "Arms the peds around you and sets them on each other (not your bodyguards). Off: they calm down (tasks cleared).",
+                "Arms the peds around you and sets them on each other (not your guards). Off: they calm down.",
                 [] { if (!g_riot) stopRiot(); })
         .noSave()
         .toggle("Riot Includes You", &g_riotPlayer, "Rioters may target you too.")
@@ -347,10 +401,10 @@ int buildWorld(int timeM) {
               [] { MISC::SET_GRAVITY_LEVEL(g_gravity); })
         .exp()
         .action("Reveal Map",
-                "Clears the fog from the whole pause map, in a few seconds. Press it twice: this can't be undone. It's saved with "
-                "your game, and the game can only bring the fog back for the entire map at once, places you explored yourself "
-                "included.",
+                "Clears the fog from the whole pause map. Press twice: it's saved with your game and can't be "
+                "undone.",
                 [] { revealMap(); });
+    restricted::addItems(id);
     return id;
 }
 
@@ -371,13 +425,25 @@ void labArea(float r, uint32_t flags) {
               int(a.vehs.size()));
 }
 
+// ViceHook's unload handler: a reload or unload while the menu is open must not leave the game frozen.
+void unloadNow() {
+    MISC::SET_TIME_SCALE(1.0f);
+    g_slowed = false;
+}
+
 int buildTime() {
     int id = ui::create("Time & Weather", "time_weather");
+    static const bool s_unloadHandler = util::onPluginUnload(&unloadNow);
+    (void)s_unloadHandler;
     ui::get(id)
         .list("Slow Motion Preset", &g_speedPreset, names(kSpeedNames), "Game speed presets.", [] { g_speed = kSpeeds[g_speedPreset]; })
         .noSave()  // the game speed and the clock always start as the game has them (Remember Options)
         .real("Game Speed", &g_speed, 0.1f, 1.0f, 0.05f, "%.2fx", "Fine control of game speed (MISC::SET_TIME_SCALE, held every frame).")
         .noSave()
+        .list("Freeze Time In Menu", &g_menuSpeed, names(kMenuSpeedNames),
+              "Game speed while the menu is open: Off leaves Game Speed alone, 0.01x is the slowest the game allows. "
+              "Your Game Speed comes back when the menu closes.")
+        .markNew("0.14.1")
         .integer("Time of Day", &g_hour, 0, 23, 1, "%02d:00", "Scrub the clock: the game follows as you scroll.",
                  [] { CLOCK::SET_CLOCK_TIME(g_hour, g_minute, 0, FALSE); })
         .noSave()
@@ -390,6 +456,7 @@ int buildTime() {
         .toggle("Freeze Clock", &g_clockFrozen, "Stops time from passing.", [] { CLOCK::PAUSE_CLOCK(g_clockFrozen ? TRUE : FALSE, FALSE); })
         .noSave();
     weather::addItems(id);
+    weatherfix::addItems(id);  // 0.13.0: the game's own weather, unstuck on 1.0.2.1
     return id;
 }
 
@@ -397,9 +464,8 @@ int buildMission() {
     int id = ui::create("Mission", "mission");
     ui::get(id)
         .action("Force Mission Fail (Wasted)",
-                "GTA VI has no mission-abort native, so this fails the active mission the way the game does: you get "
-                "wasted (God Mode is switched off first) and the game's fail screen offers its retry / skip options. "
-                "Press twice to confirm.",
+                "Fails the active mission the game's way: you get wasted (God Mode turns off first) and get the "
+                "retry / skip screen. Press twice.",
                 [] {
                     double t = util::now();
                     if (t > g_failArmed) {
@@ -413,8 +479,7 @@ int buildMission() {
                     ENTITY::SET_ENTITY_HEALTH(game::me(), 0, Entity{}, FALSE, FALSE);
                 }).exp()
         .action("Abort Mission Directly",
-                "Not possible yet: no mission, checkpoint or script-flow native has been identified in GTA VI 1.0.2.1. "
-                "Force Mission Fail is the working route.", {}).na()
+                "Not possible yet: no native to end a mission has been found. Force Mission Fail works instead.", {}).na()
         .action("Skip to Next Checkpoint", "Not possible yet: no checkpoint native in this build.", {}).na();
     return id;
 }
@@ -422,10 +487,11 @@ int buildMission() {
 void tick(double now) {
     Ped me = game::me();
     if (!me.valid()) return;
-    // Every frame. SET_TIME_SCALE is held while slowed (as ViceMenu does) and set back to 1.0 once.
-    static bool s_slowed = false;
-    if (std::fabs(g_speed - 1.f) > 0.001f) { MISC::SET_TIME_SCALE(g_speed); s_slowed = true; }
-    else if (s_slowed) { MISC::SET_TIME_SCALE(1.0f); s_slowed = false; }
+    // Every frame. SET_TIME_SCALE is held while slowed (as ViceMenu does) and set back to 1.0 once. While the menu is
+    // open, Freeze Time In Menu takes over the game speed.
+    const float scale = ui::isOpen() && g_menuSpeed > 0 ? kMenuSpeeds[g_menuSpeed] : g_speed;
+    if (std::fabs(scale - 1.f) > 0.001f) { MISC::SET_TIME_SCALE(scale); g_slowed = true; }
+    else if (g_slowed) { MISC::SET_TIME_SCALE(1.0f); g_slowed = false; }
 
     if (g_traffic != 4) {
         VEHICLE::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(kDensity[g_traffic]);
@@ -451,13 +517,7 @@ void tick(double now) {
     // the range ambient cars are made in, and every second removes the traffic or people that still appeared within 100 m
     // (never you, your cars, bodyguards, story-mission characters or anything Kerosene spawned). One sweep for both, and
     // none while Keep Area Clear does the same.
-    const bool noTraffic = g_traffic == 0;
-    if (noTraffic != g_noTrains) {
-        VEHICLE::SET_RANDOM_TRAINS(noTraffic ? FALSE : TRUE);
-        VEHICLE::SET_RANDOM_BOATS(noTraffic ? FALSE : TRUE);
-        g_noTrains = noTraffic;
-    }
-    if (noTraffic) VEHICLE::SET_AMBIENT_VEHICLE_RANGE_MULTIPLIER_THIS_FRAME(0.f);
+    suppressTraffic(g_traffic == 0);
     static double s_nextSweep = 0;
     if ((g_traffic == 0 || g_peds == 0) && !g_keepClear && now >= s_nextSweep) {
         s_nextSweep = now + 1.0;
@@ -465,6 +525,7 @@ void tick(double now) {
     }
 
     weather::tick(now);
+    weatherfix::tick(now);
 
     // Freeze traffic & peds: once a second, freeze whatever is new around you.
     if (g_freeze && now >= g_nextFreeze) {

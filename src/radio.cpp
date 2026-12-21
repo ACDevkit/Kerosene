@@ -12,13 +12,16 @@
 //     the song pauses and goes on from there;
 //   - the car's radio: _SET_ENTITY_RADIO_VOLUME (0x3ABE57D595F9AD3F) on the vehicle you're in, 0 while your music plays
 //     in it and back to 1 after (that vehicle, also once you've left it);
-//   - the thread holds its own reference to Kerosene.asi (as pads.cpp's HID reader does) and stops once the UI fiber
-//     hasn't asked for it for a while or another copy runs the game (a hot reload), so it never outlives the module.
+//   - the thread holds its own reference to Kerosene.asi (as pads.cpp's HID reader does) and stops with the Radio, when
+//     the UI fiber hasn't asked for it for 5 seconds (a hot reload, a long loading screen: the song goes on from there
+//     afterwards) or when another copy runs the game. It sleeps until something is wanted or half a second passed.
+// With the Radio off there's no thread, no lock and no native call.
 // Settings are rows of the page: Remember Options keeps them between sessions.
 #include "kerosene.h"
 
 #include <atomic>
 #include <mutex>
+#include <random>
 
 #if defined(_WIN32) && defined(_MSC_VER)
 #include <mfapi.h>
@@ -34,7 +37,6 @@
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Media.Control.h>
 #pragma comment(lib, "windowsapp.lib")
-#pragma comment(lib, "mfplat.lib")
 #pragma comment(lib, "mfuuid.lib")
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "oleaut32.lib")
@@ -65,6 +67,7 @@ int g_page = -1;
 struct Shared {
     std::mutex mu;
     // wanted (UI fiber)
+    bool on = false;         // the Radio is on; off: everything is put back and the thread ends
     bool play = false;
     float volume = 0.6f;
     float gain = 1.0f;       // outside the car: by distance (0..1)
@@ -82,10 +85,12 @@ struct Shared {
     unsigned seq = 0;        // changes with every new song
     bool playing = false;
     std::string error;       // the last song that wouldn't play
+    std::wstring resume;     // the song and place the thread left off at, for the next one
+    double resumeAt = 0;
     std::vector<std::string> logs;  // the player thread's log lines, written by the UI fiber (util::log is the fiber's)
 };
 Shared g_sh;
-std::atomic<bool> g_running{false}, g_failedStart{false};
+std::atomic<bool> g_running{false}, g_failedStart{false};  // failedStart: no player on this Windows, until the Radio is switched on again
 std::atomic<unsigned long long> g_wanted{0};  // GetTickCount64 of the UI fiber's last tick that wanted the thread
 
 void logLater(const std::string& line) {
@@ -103,6 +108,7 @@ std::string narrow(const std::wstring& w) {
 
 #if KEROSENE_RADIO_MF
 // ---- the player thread ----------------------------------------------------------------------------------------------
+HANDLE g_wake = nullptr;  // a change of what's wanted: the thread looks at once
 std::atomic<int> g_event{0};  // the media engine's last event the thread cares about (1 ended, 2 error, 3 can play)
 
 class Notify : public IMFMediaEngineNotify {
@@ -127,6 +133,8 @@ public:
         if (event == MF_MEDIA_ENGINE_EVENT_ENDED) g_event = 1;
         else if (event == MF_MEDIA_ENGINE_EVENT_ERROR) g_event = 2;
         else if (event == MF_MEDIA_ENGINE_EVENT_CANPLAY) g_event = 3;
+        else return S_OK;
+        if (g_wake) SetEvent(g_wake);
         return S_OK;
     }
 
@@ -196,12 +204,19 @@ struct Player {
     int failsInRow = 0;
     unsigned seq = 0;
     std::wstring folder;
+    std::mt19937 rng{std::random_device{}()};  // a new order each time (rand() starts the same in every new thread)
+    std::wstring resume;      // to go on with: this song, from this place
+    double resumeAt = 0;
+
+    std::wstring current() const {
+        return at >= 0 && at < int(order.size()) ? files[size_t(order[size_t(at)])] : std::wstring();
+    }
 
     void makeOrder() {
         order.resize(files.size());
         for (size_t i = 0; i < order.size(); ++i) order[i] = int(i);
         if (shuffle)
-            for (size_t i = order.size(); i > 1; --i) std::swap(order[i - 1], order[size_t(rand()) % i]);
+            std::shuffle(order.begin(), order.end(), rng);
     }
 
     // A new list from the folder: the song playing keeps going (its place moves with it).
@@ -210,7 +225,7 @@ struct Player {
         scan(folder, now, 0);
         std::sort(now.begin(), now.end());
         if (now == files) return;
-        const std::wstring cur = (at >= 0 && at < int(order.size())) ? files[size_t(order[size_t(at)])] : std::wstring();
+        const std::wstring cur = current();
         files = std::move(now);
         makeOrder();
         at = -1;
@@ -224,6 +239,7 @@ struct Player {
         if (order.empty()) return false;
         at = (place % int(order.size()) + int(order.size())) % int(order.size());
         const std::wstring& path = files[size_t(order[size_t(at)])];
+        g_event = 0;  // an event of the song before isn't this one's
         BSTR url = SysAllocString(path.c_str());
         const HRESULT hr = engine->SetSource(url);
         SysFreeString(url);
@@ -257,7 +273,11 @@ struct MediaApp {
     std::string seen;           // title|artist last told
     unsigned seq = 1000000;
     float lastVol = -1.0f;
-    std::vector<std::pair<DWORD, float>> before;  // processes whose volume we changed: their volume before
+    struct Before { std::wstring session, exe; float volume; };
+    std::vector<Before> before;  // the audio sessions whose volume we changed, as they were
+    std::wstring volumeOf;       // the app they belong to
+    unsigned long long nextLook = 0;
+    bool playing = false;
 
     wmc::GlobalSystemMediaTransportControlsSession session() {
         if (failed) return nullptr;
@@ -271,10 +291,8 @@ struct MediaApp {
         }
     }
 
-    // Every audio session of the processes whose name the app's id holds ("Spotify.exe", "Chrome", "MSEdge").
-    template <class Fn> static void eachSession(const std::wstring& appId, Fn fn) {
-        std::wstring id = appId;
-        for (auto& c : id) c = wchar_t(towlower(c));
+    // Every audio session on the default output: fn(its id, its program's name in lower case without .exe, its volume).
+    template <class Fn> static void eachSession(Fn fn) {
         IMMDeviceEnumerator* en = nullptr;
         IMMDevice* dev = nullptr;
         IAudioSessionManager2* sm = nullptr;
@@ -289,9 +307,11 @@ struct MediaApp {
                 IAudioSessionControl* c = nullptr;
                 IAudioSessionControl2* c2 = nullptr;
                 ISimpleAudioVolume* v = nullptr;
+                LPWSTR id = nullptr;
                 DWORD pid = 0;
                 if (SUCCEEDED(list->GetSession(i, &c)) && SUCCEEDED(c->QueryInterface(IID_PPV_ARGS(&c2))) &&
-                    SUCCEEDED(c2->GetProcessId(&pid)) && pid && SUCCEEDED(c->QueryInterface(IID_PPV_ARGS(&v)))) {
+                    SUCCEEDED(c2->GetProcessId(&pid)) && pid && SUCCEEDED(c2->GetSessionInstanceIdentifier(&id)) && id &&
+                    SUCCEEDED(c->QueryInterface(IID_PPV_ARGS(&v)))) {
                     wchar_t path[MAX_PATH];
                     DWORD len = MAX_PATH;
                     HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
@@ -300,10 +320,11 @@ struct MediaApp {
                         exe = exe.substr(exe.find_last_of(L'\\') + 1);
                         for (auto& ch : exe) ch = wchar_t(towlower(ch));
                         if (exe.size() > 4) exe.resize(exe.size() - 4);  // .exe
-                        if (!exe.empty() && id.find(exe) != std::wstring::npos) fn(pid, v);
+                        if (!exe.empty()) fn(std::wstring(id), exe, v);
                     }
                     if (h) CloseHandle(h);
                 }
+                if (id) CoTaskMemFree(id);
                 if (v) v->Release();
                 if (c2) c2->Release();
                 if (c) c->Release();
@@ -315,58 +336,73 @@ struct MediaApp {
         if (en) en->Release();
     }
 
+    // The app's sessions are those of the programs whose name its id holds ("Spotify.exe", "Chrome", "MSEdge").
     void setVolume(const std::wstring& appId, float vol) {
-        eachSession(appId, [&](DWORD pid, ISimpleAudioVolume* v) {
+        if (appId != volumeOf) restoreVolume();  // another app plays now: the one before gets its own back
+        volumeOf = appId;
+        std::wstring low = appId;
+        for (auto& c : low) c = wchar_t(towlower(c));
+        eachSession([&](const std::wstring& id, const std::wstring& exe, ISimpleAudioVolume* v) {
+            if (low.find(exe) == std::wstring::npos) return;
             bool known = false;
-            for (const auto& b : before) known = known || b.first == pid;
+            for (const Before& b : before) known = known || b.session == id;
             if (!known) {
                 float was = 1.0f;
-                v->GetMasterVolume(&was);
-                before.push_back({pid, was});
+                if (FAILED(v->GetMasterVolume(&was))) return;
+                // a session the app opened meanwhile starts at the volume we set: its own is the one before
+                for (const Before& b : before) if (b.exe == exe) { was = b.volume; break; }
+                before.push_back({id, exe, was});
             }
             v->SetMasterVolume(std::clamp(vol, 0.0f, 1.0f), nullptr);
         });
+        lastVol = vol;
     }
 
-    // The app's volume back as it was (leaving this source, the thread ending).
+    // The app's volume back as it was: whenever it isn't playing for us. It needs no media session (the app may have
+    // closed its tab), only the audio sessions themselves.
     void restoreVolume() {
-        if (before.empty()) return;
-        auto s = session();
-        std::wstring id;
-        try { if (s) id = s.SourceAppUserModelId().c_str(); } catch (...) {}
-        if (!id.empty())
-            eachSession(id, [&](DWORD pid, ISimpleAudioVolume* v) {
-                for (const auto& b : before) if (b.first == pid) v->SetMasterVolume(b.second, nullptr);
-            });
-        before.clear();
         lastVol = -1.0f;
+        volumeOf.clear();
+        if (before.empty()) return;
+        eachSession([&](const std::wstring& id, const std::wstring& exe, ISimpleAudioVolume* v) {
+            const Before* mine = nullptr;
+            for (const Before& b : before)
+                if (b.session == id || (!mine && b.exe == exe)) mine = &b;
+            if (mine) v->SetMasterVolume(mine->volume, nullptr);
+        });
+        before.clear();
     }
 
     void step(bool want, int skip, float vol) {
+        const unsigned long long t = GetTickCount64();
+        const bool change = int(want) != lastWant;
+        // Asking Windows is a call into another process: at once on a change, else 4 times a second.
+        if (!change && !skip && t < nextLook && !(want && std::fabs(vol - lastVol) > 0.01f && t >= nextVol)) return;
+        nextLook = t + 250;
         auto s = session();
         if (!s) {
+            restoreVolume();
             std::lock_guard<std::mutex> lk(g_sh.mu);
             g_sh.app.clear();
             g_sh.playing = false;
             return;
         }
-        const unsigned long long t = GetTickCount64();
         try {
-            const bool playing = s.GetPlaybackInfo().PlaybackStatus() ==
-                                 wmc::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
-            if (int(want) != lastWant) {
+            playing = s.GetPlaybackInfo().PlaybackStatus() ==
+                      wmc::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
+            const std::wstring id = s.SourceAppUserModelId().c_str();
+            if (want && t >= nextVol && std::fabs(vol - lastVol) > 0.01f) {
+                setVolume(id, vol);
+                nextVol = t + 250;
+            }
+            if (change) {
                 lastWant = int(want);
                 if (want && !playing) s.TryPlayAsync();
                 if (!want && playing) s.TryPauseAsync();
             }
+            if (!want) restoreVolume();
             if (skip > 0) s.TrySkipNextAsync();
             if (skip < 0) s.TrySkipPreviousAsync();
-            const std::wstring id = s.SourceAppUserModelId().c_str();
-            if (want && t >= nextVol && std::fabs(vol - lastVol) > 0.01f) {
-                setVolume(id, vol);
-                lastVol = vol;
-                nextVol = t + 250;
-            }
             std::string title, artist;
             if (t >= nextInfo) {
                 nextInfo = t + 1000;
@@ -391,20 +427,38 @@ struct MediaApp {
             }
         } catch (...) {
             // the app closed meanwhile: the next look finds what's there
+            restoreVolume();
         }
     }
 };
 
+// mfplat.dll by name: Windows' N editions don't have it, and linked in it would keep all of Kerosene from loading there.
+struct MediaFoundation {
+    HRESULT(WINAPI* startup)(ULONG, DWORD) = nullptr;
+    HRESULT(WINAPI* shutdown)() = nullptr;
+    HRESULT(WINAPI* attributes)(IMFAttributes**, UINT32) = nullptr;
+    bool start() {
+        HMODULE m = LoadLibraryExW(L"mfplat.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (!m) return false;
+        startup = reinterpret_cast<decltype(startup)>(reinterpret_cast<void*>(GetProcAddress(m, "MFStartup")));
+        shutdown = reinterpret_cast<decltype(shutdown)>(reinterpret_cast<void*>(GetProcAddress(m, "MFShutdown")));
+        attributes = reinterpret_cast<decltype(attributes)>(reinterpret_cast<void*>(GetProcAddress(m, "MFCreateAttributes")));
+        return startup && shutdown && attributes && SUCCEEDED(startup(MF_VERSION, MFSTARTUP_LITE));
+    }
+};
+
 void run(Player& p) {
-    if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) {
-        logLater("radio: Media Foundation didn't start");
+    MediaFoundation mf;
+    if (!mf.start()) {
+        logLater("radio: Windows' Media Foundation isn't there or didn't start (an N edition needs the Media Feature Pack)");
+        g_failedStart = true;
         return;
     }
     IMFMediaEngineClassFactory* factory = nullptr;
     IMFAttributes* attrs = nullptr;
     Notify* notify = new Notify();
     if (SUCCEEDED(CoCreateInstance(CLSID_MFMediaEngineClassFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))) &&
-        SUCCEEDED(MFCreateAttributes(&attrs, 2))) {
+        SUCCEEDED(mf.attributes(&attrs, 2))) {
         attrs->SetUnknown(MF_MEDIA_ENGINE_CALLBACK, notify);
         attrs->SetUINT32(MF_MEDIA_ENGINE_AUDIO_CATEGORY, AudioCategory_GameMedia);
         factory->CreateInstance(MF_MEDIA_ENGINE_AUDIOONLY, attrs, &p.engine);
@@ -414,7 +468,8 @@ void run(Player& p) {
     if (!p.engine) {
         logLater("radio: Windows' media engine couldn't be made");
         notify->Release();
-        MFShutdown();
+        mf.shutdown();
+        g_failedStart = true;
         return;
     }
     p.engine->QueryInterface(IID_PPV_ARGS(&p.engineEx));
@@ -422,20 +477,26 @@ void run(Player& p) {
         std::lock_guard<std::mutex> lk(g_sh.mu);
         p.folder = g_sh.folder;
         p.shuffle = g_sh.shuffle;
+        p.resume = g_sh.resume;
+        p.resumeAt = g_sh.resumeAt;
     }
     CreateDirectoryW(p.folder.c_str(), nullptr);
     p.rescan();
+    for (size_t i = 0; i < p.order.size() && !p.resume.empty(); ++i)
+        if (p.files[size_t(p.order[i])] == p.resume) p.at = int(i);
+    if (p.at < 0) p.resume.clear();
     unsigned long long nextScan = GetTickCount64() + 10000;
-    bool engineMuted = false;
+    float lastVolume = -1.0f, lastBalance = 0.0f;
+    bool active = true;
     MediaApp app;
     int lastSource = 0;
 
     for (;;) {
-        Sleep(50);
+        WaitForSingleObject(g_wake, active ? 100 : 500);
         const unsigned long long t = GetTickCount64();
         // The UI fiber stopped asking (a loading screen, the game gone): silent; for long, or another copy now: end.
         const unsigned long long quiet = t - g_wanted.load();
-        if (instance::otherCopyOwns() || quiet > 60000) break;
+        if (instance::otherCopyOwns() || quiet > 5000) break;
         bool play, rescan;
         float volume, balance;
         int skip;
@@ -443,6 +504,7 @@ void run(Player& p) {
         int source;
         {
             std::lock_guard<std::mutex> lk(g_sh.mu);
+            if (!g_sh.on) break;
             source = g_sh.source;
             play = g_sh.play && quiet < 700;
             volume = g_sh.volume * g_sh.gain;
@@ -453,6 +515,7 @@ void run(Player& p) {
             g_sh.rescan = false;
             shuffle = g_sh.shuffle;
         }
+        active = play;
         // Spotify / the browser: the folder's player stays quiet meanwhile.
         if (source != lastSource) {
             if (lastSource == 1) {
@@ -474,7 +537,7 @@ void run(Player& p) {
         }
         if (shuffle != p.shuffle) {
             p.shuffle = shuffle;
-            const std::wstring cur = (p.at >= 0 && p.at < int(p.order.size())) ? p.files[size_t(p.order[size_t(p.at)])] : std::wstring();
+            const std::wstring cur = p.current();
             p.makeOrder();
             for (size_t i = 0; i < p.order.size(); ++i)
                 if (p.files[size_t(p.order[i])] == cur) p.at = int(i);
@@ -483,12 +546,16 @@ void run(Player& p) {
             p.rescan();
             nextScan = t + 10000;
         }
-        p.engine->SetVolume(volume);
-        if (p.engineEx) p.engineEx->SetBalance(balance);
+        if (volume != lastVolume) p.engine->SetVolume(lastVolume = volume);
+        if (p.engineEx && balance != lastBalance) p.engineEx->SetBalance(lastBalance = balance);
 
         // Song ended, failed, or a skip asked for.
         const int ev = g_event.exchange(0);
-        if (ev == 3) p.failsInRow = 0;
+        if (ev == 3) {
+            p.failsInRow = 0;
+            if (!p.resume.empty() && p.current() == p.resume && p.resumeAt > 1.0) p.engine->SetCurrentTime(p.resumeAt);
+            p.resume.clear();
+        }
         if (ev == 2) {
             std::lock_guard<std::mutex> lk(g_sh.mu);
             g_sh.error = g_sh.title;
@@ -510,7 +577,6 @@ void run(Player& p) {
         const bool paused = p.engine->IsPaused() != FALSE;
         if (play && p.loaded && paused) p.engine->Play();
         if ((!play || !p.loaded) && !paused) p.engine->Pause();
-        (void)engineMuted;
 
         {
             std::lock_guard<std::mutex> lk(g_sh.mu);
@@ -531,13 +597,18 @@ void run(Player& p) {
         app.step(false, 0, 0.0f);
         app.restoreVolume();
     }
+    {
+        const double pos = p.loaded && lastSource == 0 ? p.engine->GetCurrentTime() : 0;
+        std::lock_guard<std::mutex> lk(g_sh.mu);
+        if (lastSource == 0) g_sh.resume = p.current(), g_sh.resumeAt = pos == pos ? pos : 0;
+    }
     p.engine->Pause();
     p.engine->Shutdown();
     if (p.engineEx) p.engineEx->Release();
     p.engine->Release();
     p.engine = nullptr;
     notify->Release();
-    MFShutdown();
+    mf.shutdown();
 }
 
 DWORD guardedRun(Player& p) {
@@ -570,6 +641,7 @@ DWORD WINAPI threadMain(void* self) {
 void ensureThread() {
     g_wanted.store(GetTickCount64());
     if (g_running.load() || g_failedStart.load() || instance::otherCopyOwns()) return;
+    if (!g_wake) g_wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);  // kept: one for this copy's life
     HMODULE self = nullptr;  // the thread's own reference to Kerosene.asi
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&threadMain), &self)) {
         g_failedStart = true;
@@ -586,6 +658,7 @@ void ensureThread() {
     }
     CloseHandle(t);
 }
+void wakeThread() { if (g_wake) SetEvent(g_wake); }
 
 void openFolder() {
     std::wstring dir;
@@ -599,6 +672,7 @@ void openFolder() {
 }
 #else  // tests/sim: no sound
 void ensureThread() {}
+void wakeThread() {}
 void openFolder() {}
 #endif
 
@@ -639,6 +713,7 @@ std::string mmss(double s) {
 std::string stateText() {
     std::lock_guard<std::mutex> lk(g_sh.mu);
     if (!g_on) return i18n::tr("Off");
+    if (g_failedStart.load()) return i18n::tr("Windows' media player isn't available");
     if (g_source == 1 && g_sh.app.empty()) return i18n::tr("Open Spotify or YouTube first");
     if (g_source == 0 && !g_sh.songs) return i18n::tr("No songs");
     if (g_userPaused) return i18n::tr("Paused");
@@ -649,8 +724,11 @@ std::string stateText() {
 
 void skip(int dir) {
     if (!g_on) return (void)util::notify("Radio: turn the Radio on first");
-    std::lock_guard<std::mutex> lk(g_sh.mu);
-    g_sh.skip += dir;
+    {
+        std::lock_guard<std::mutex> lk(g_sh.mu);
+        g_sh.skip += dir;
+    }
+    wakeThread();
 }
 
 void copySettingsLocked() {
@@ -722,14 +800,16 @@ void tick(double now) {
         wasOn = false;
         {
             std::lock_guard<std::mutex> lk(g_sh.mu);
-            g_sh.play = false;
+            g_sh.on = g_sh.play = false;
             g_sh.skip = 0;
         }
+        wakeThread();
         if (g_quietVeh.valid()) setCarRadio(g_quietVeh, 1.0f);
         g_quietVeh = g_lastCar = Vehicle{};
         g_stillFrames = 0;
         return;
     }
+    if (!wasOn) g_failedStart = false;  // switched on: try again
     wasOn = true;
     // The pause menu: the game's clock stands.
     const int timer = MISC::GET_GAME_TIMER();
@@ -760,12 +840,14 @@ void tick(double now) {
     }
     const bool want = !g_userPaused && !paused && (g_where == 1 || inVeh || fromCar) && gameFront();
     std::vector<std::string> lines;
-    bool playing;
+    bool playing, change;
     unsigned seq;
     {
         std::lock_guard<std::mutex> lk(g_sh.mu);
         lines.swap(g_sh.logs);
         copySettingsLocked();
+        change = g_sh.play != want;
+        g_sh.on = true;
         g_sh.gain = gain;
         g_sh.balance = balance;
         g_sh.play = want;
@@ -773,6 +855,7 @@ void tick(double now) {
         seq = g_sh.seq;
     }
     ensureThread();
+    if (change) wakeThread();
     for (const auto& l : lines) util::log("%s", l.c_str());
     // The car's own radio.
     const Vehicle car = inVeh ? v : g_lastCar;

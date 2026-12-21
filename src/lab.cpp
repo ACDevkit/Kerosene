@@ -40,7 +40,15 @@
 //   wfit HASH MODE       give a weapon with an explicit landing mode: 0 keep (no swap), 1 swap (the game's pickup way, drops
 //                        the replaced one), 2 store, 3 swap removing the replaced one (what the menu uses)
 //   loadout              log every weapon on your body with its loadout kind and the game's carry class
-//   mped [strip]         the ped you control: its MetaPed component categories by name (metaped.cpp); strip does what
+//   wcat                 every weapon of the catalog (0.13.0): accepted by IS_WEAPON_VALID, group, carry class, and the unique variants
+//   wvar MOD             one unique variant (0.13.0), as Give Weapons > Unique Variants gives it: the gun, then its part, each step logged
+//   items                the Item Spawner's list against the game (0.13.0): what the collection tracks and has found, what you have
+//   wtree                the parts of the gun in your hands (item, slot, fitted), from its inventory record (0.13.0)
+//   wpart PART [SLOT]    one part fitted on the gun in your hands, the game's way (transaction into its slot, then fitted)
+//   igive HASH [mark]    one item into your inventory, as the Item Spawner gives it (mark: also counted found in the collection)
+//   mped [strip|items|raw|keys]  the ped you control: its MetaPed component categories by name (metaped.cpp); items: each piece
+//                        with its item, definition and the key read from its record; raw (0.12.1): the entry, record and definition
+//                        bytes of every piece; keys (0.12.1): the key the game builds for each piece next to the record's; strip does what
 //                        Wardrobe > Take Off Everything does and logs what came off, what came back and the body layers
 //   looks [$ped]         Character Looks (looks.cpp): how many looks your model (or $ped's) has, and each look's id
 //   wearlook N [$ped]    look N of your model (or $ped's) on you (or $ped) through looks::wear, then the look read back
@@ -295,6 +303,11 @@ void run(const std::vector<std::string>& lines) {
         else if (cmd == "wstate") weather::logState(arg(1).empty() ? "state" : arg(1).c_str());
         else if (cmd == "wnormal") weather::backToNormal();
         else if (cmd == "wdump") weather::dumpTypes();
+        else if (cmd == "wfix") weatherfix::logState();       // Fix Game Weather: season, story, locks, holds (0.13.0)
+        else if (cmd == "wfixgo") weatherfix::letGoNow();     // Fix Game Weather: let go of a forced weather now
+        else if (cmd == "wfallen") weather::fallenLab();       // the game's fallen snow settings (found once; 0.13.0)
+        else if (cmd == "wfset") weather::fallenSetLab(arg(1), arg(2), float(atof(arg(3).c_str())));  // wfset ITEM|all FIELD VALUE
+        else if (cmd == "wground") weather::groundLab(atoi(arg(1).c_str()));  // wground 0..4: None, Light, Covered, Deep, Extreme
         else if (cmd == "wlevel") weather::snowLevelLab(float(atof(arg(1).c_str())));  // wlevel X: only the snow level
         else if (cmd == "date") {  // date DAY MONTH YEAR (month as the game counts it); logs the date before and after
             util::log("lab: date was %d/%d/%d", CLOCK::GET_CLOCK_DAY_OF_MONTH(), CLOCK::GET_CLOCK_MONTH(), CLOCK::GET_CLOCK_YEAR());
@@ -370,6 +383,18 @@ void run(const std::vector<std::string>& lines) {
                       weapons::giveWithFit(uint32_t(parseU64(arg(1))), int(parseU64(arg(2)))).c_str());
         } else if (cmd == "loadout") {
             util::log("lab: %s", weapons::loadoutState().c_str());
+        } else if (cmd == "wcat") {
+            util::log("lab: %s", weapons::catalogLab().c_str());
+        } else if (cmd == "wvar") {
+            util::log("lab: %s", weapons::variantLab(uint32_t(parseU64(arg(1)))).c_str());
+        } else if (cmd == "items") {
+            util::log("lab: %s", items::scanLab().c_str());
+        } else if (cmd == "wtree") {
+            util::log("lab: %s", wmods::treeLab().c_str());
+        } else if (cmd == "wpart") {
+            util::log("lab: %s", wmods::fitLab(uint32_t(parseU64(arg(1))), uint32_t(parseU64(arg(2)))).c_str());
+        } else if (cmd == "igive") {
+            util::log("lab: igive %s: %s", arg(1).c_str(), items::giveLab(uint32_t(parseU64(arg(1))), arg(2) == "mark").c_str());
         } else if (cmd == "carry") {
             util::log("lab: %s", weapons::carryState(arg(1)).c_str());
         } else if (cmd == "inv") {
@@ -597,6 +622,40 @@ void run(const std::vector<std::string>& lines) {
                               (unsigned long long)x.def, x.keyAt >= 0 ? "" : "NONE ", (unsigned long long)x.key.lo, x.key.hi, x.keyAt);
                 }
                 util::log("lab: mped items: %zu pieces, %d with a key from the game's record", w.size(), keyed);
+            }
+            if (arg(1) == "raw" || arg(1) == "keys") {
+                // mped raw: the bytes behind every piece (0.12.1): its entry (0x28), the record it points to (0x60) and the definition
+                // (0x60), in memory order, for pieces whose record holds no key that `mped items` can read.
+                // mped keys: for every piece, the key the game's own builder makes for this body from the item (default pack 0 and
+                // the pack-less form), next to the key `mped items` reads from the record; bytes in memory order, as the game stores them.
+                auto hex = [](const uint8_t* b, size_t n) { std::string o; for (size_t i = 0; i < n; ++i) o += util::fmt("%02X%s", b[i], i + 1 < n ? " " : ""); return o; };
+                if (arg(1) == "raw") {
+                    std::vector<metaped::RawPiece> raw;
+                    if (!metaped::rawPieces(game::me(), &raw, &why)) { util::log("lab: mped raw: %s", why.c_str()); continue; }
+                    util::log("lab: mped raw: %zu pieces, body gender %d", raw.size(), metaped::bodyGender(game::me()));
+                    for (size_t i = 0; i < raw.size(); ++i) {
+                        const metaped::RawPiece& r = raw[i];
+                        util::log("lab: mped raw %zu item %08X %s def %llX record %llX", i, r.item, metaped::name(r.cat).c_str(), (unsigned long long)r.def, (unsigned long long)r.rec);
+                        util::log("lab: mped raw %zu entry  %s", i, hex(r.entry, sizeof r.entry).c_str());
+                        util::log("lab: mped raw %zu record %s", i, r.haveRecord ? hex(r.record, sizeof r.record).c_str() : "unreadable");
+                        util::log("lab: mped raw %zu def    %s", i, r.haveDef ? hex(r.definition, sizeof r.definition).c_str() : "unreadable");
+                    }
+                } else {
+                    std::vector<metaped::Worn> w;
+                    if (!metaped::worn(game::me(), &w, &why)) { util::log("lab: mped keys: %s", why.c_str()); continue; }
+                    util::log("lab: mped keys: %zu pieces, body gender %d", w.size(), metaped::bodyGender(game::me()));
+                    for (const metaped::Worn& x : w) {
+                        uint8_t rec[12] = {}, bld[12] = {};
+                        memcpy(rec, &x.key.lo, 8); memcpy(rec + 8, &x.key.hi, 4);
+                        metaped::PieceKey k;
+                        std::string kwhy;
+                        const bool built = x.item && metaped::pieceKey(game::me(), x.item, &k, &kwhy, 0);
+                        if (built) { memcpy(bld, &k.lo, 8); memcpy(bld + 8, &k.hi, 4); }
+                        util::log("lab: mped key item %08X %-18s record %s | built %s (fits male %d female %d)", x.item, metaped::name(x.cat).c_str(),
+                                  x.keyAt >= 0 ? hex(rec, 12).c_str() : "NONE", built ? hex(bld, 12).c_str() : (x.item ? kwhy.c_str() : "no item (body part)"),
+                                  x.item ? metaped::itemFits(x.item, 0) : -1, x.item ? metaped::itemFits(x.item, 1) : -1);
+                    }
+                }
             }
             if (arg(1) == "strip") {
                 const metaped::StripResult r = metaped::strip(game::me(), arg(2) == "body");  // mped strip body: as for a story character
@@ -1134,10 +1193,41 @@ void run(const std::vector<std::string>& lines) {
             const Vector3 p = game::coords(game::mover());
             util::log("lab: at %.1f %.1f %.1f heading %.1f", p.x, p.y, p.z, game::heading(game::mover()));
         } else if (cmd == "bg") {
-            // bg spawn N | bg state | bg dismiss | bg enemy (an unarmed ped 12 m ahead attacks you) | bg jump M (you move M m ahead)
+            // bg spawn N | bg state | bg aim | bg esp | bg inside | bg station [wait|patrol|off] [N] | bg dismiss | bg enemy (an unarmed ped 12 m ahead attacks you) | bg jump M (you move M m ahead)
             const std::string sub = arg(1);
             if (sub == "spawn") bodyguards::spawnSquad(std::max(1, int(parseU64(arg(2)))));
             else if (sub == "state") bodyguards::logState();
+            else if (sub == "esp") bodyguards::logEsp();
+            else if (sub == "inside") bodyguards::labInside();
+            else if (sub == "station") {
+                const std::string mode = arg(2);
+                const int m = mode == "wait" ? 1 : mode == "patrol" ? 2 : mode == "off" ? 0 : -1;
+                const int n = mode.empty() || arg(3).empty() ? -1 : int(parseU64(arg(3)));
+                bodyguards::labStation(m, n);
+            }
+            else if (sub == "arm") bodyguards::labArm();
+            else if (sub == "rearm") bodyguards::labRearm();
+            else if (sub == "path") bodyguards::labPath();
+            else if (sub == "climb") {
+                // bg climb on|off|drop N; no args dumps the settings.
+                const std::string mode = arg(2);
+                const int drop = arg(3).empty() ? -1 : int(parseU64(arg(3)));
+                if (mode.empty() || mode == "on" || mode == "off" || mode == "drop")
+                    bodyguards::labClimb(mode, drop);
+                else util::log("lab: bg climb: use on|off|drop N");
+            }
+            else if (sub == "aim") {
+                int how = 0;
+                game::aimedPed(&how, true);
+                const game::AimInfo& a = game::lastAim();
+                const auto hx = [](const Entity& e) {
+                    return util::fmt("%llX:%llX", (unsigned long long)e.a, (unsigned long long)e.b);
+                };
+                util::log("lab: bg aim: player %d free %d %s lock %d %s cone %d %s nearest %s %.1f m %.1f deg winner %d %s",
+                          game::player(), a.free ? 1 : 0, hx(a.freePed).c_str(), a.lock ? 1 : 0, hx(a.lockPed).c_str(),
+                          a.cone ? 1 : 0, hx(a.conePed).c_str(), hx(a.nearestPed).c_str(), a.nearestDist, a.nearestAngle,
+                          how, hx(a.ped).c_str());
+            }
             else if (sub == "dismiss") bodyguards::dismissAll();
             else if (sub == "trace") bodyguards::labTrace(arg(2) != "off");  // bg trace [on|off]
             else if (sub == "enemy") {
