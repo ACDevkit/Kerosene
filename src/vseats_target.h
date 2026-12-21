@@ -13,7 +13,8 @@ constexpr Band bands[] = {{0, 100}, {100, 500}, {500, 3000}};
 constexpr const char* bandNames[] = {"Close 0.062 mi", "Medium 0.311 mi", "Far 1.864 mi"};
 
 inline bool liveVehicle(Entity e) {
-    return e.valid() && ENTITY::DOES_ENTITY_EXIST(e) && ENTITY::IS_ENTITY_A_VEHICLE(e) && !ENTITY::IS_ENTITY_DEAD(e);
+    return e.valid() && ENTITY::DOES_ENTITY_EXIST(e) && ENTITY::IS_ENTITY_A_VEHICLE(e) && !ENTITY::IS_ENTITY_DEAD(e) &&
+           !vehicles::parkedRail(e);
 }
 
 inline float distance(Vector3 a, Vector3 b) { return game::dist(a, b); }

@@ -571,8 +571,17 @@ void request(Vehicle selected, int side, bool open, bool toggle = false) {
 void buildRail(ui::Menu& m) {
     checkRide();
     const Vehicle car = viewed = railway::selected();
-    if (!supported() || !railway::train(car)) {
-        m.info("Select a carriage", "Use Trains & Railway > Carriage Management.");
+    if (!supported()) {
+        m.info("Door controls unavailable", "This game build does not support carriage doors.");
+        return;
+    }
+    if (!railway::train(anchor)) {
+        m.info("Board a train first", "Choose a carriage while aboard your train.");
+        return;
+    }
+    railway::doorScopeRow(m);
+    if (!railway::train(car)) {
+        m.info("Select again", "The selected carriage is no longer available. Use Choose Carriage above.");
         return;
     }
     const auto targets = railway::doorTargets();
@@ -580,7 +589,6 @@ void buildRail(ui::Menu& m) {
         if (targets != railway::doorTargets()) return util::notify("Carriages changed. Check the selected scope.");
         request(car, railSide == 1 ? -1 : railSide == 2 ? 1 : 0, open);
     };
-    railway::doorScopeRow(m);
     m.info("Target carriages", "Applies to the menu and D-pad taps. Stop in the cab and turn off cruise and automatic driving.", [n = targets.size()] {
         return std::to_string(n);
     })

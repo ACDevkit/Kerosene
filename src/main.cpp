@@ -114,7 +114,7 @@ void buildMenus() {
     ui::get(spawnerM)
         .link("Vehicle Spawner", vspawner, "Every vehicle by category, with police, coast guard, military and taxi "
               "versions. Spawn inside, no trackers, despawn the previous one.")
-        .link("Train Spawner", trainSpawner, "Spawn a metro, passenger train or freight train and manage your trains.")
+        .link("Train Spawner", trainSpawner, "Stand near a clear railway or metro track to spawn a complete, drivable train.")
         .link("Ped Spawner", peds::spawnerMenu(), "Any ped in front of you: story characters, police, gangs, animals, by "
               "category or by name, and dressed as you like.")
         .link("Bodyguards", guardsM, "Armed guards that follow you, ride with you and fight anyone who comes for you.")

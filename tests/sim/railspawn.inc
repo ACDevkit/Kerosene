@@ -1,4 +1,4 @@
-// Native counts, ordinary spawner rejection, formation persistence, and automatic station recognition.
+// Native counts, guarded display placement, formation persistence, and station recognition.
 namespace railspawn {
 bool isRail(uint64_t);
 int stationsMenu();
@@ -6,8 +6,14 @@ bool station(Vehicle, int&);
 void despawn(); void reset();
 }
 namespace ui { void push(int); }
-namespace game { bool createVehicle(uint64_t, Vector3, float, Vehicle*); }
+namespace game {
+bool createVehicle(uint64_t, Vector3, float, Vehicle*);
+bool createParkedRail(uint64_t, Vector3, float, Vehicle*);
+}
+namespace railway { bool train(Vehicle); }
 namespace vehicles {
+bool parkedRail(Entity);
+bool parkedRailInWay(Vector3, float, float);
 void spawnKey(uint64_t, const std::string&);
 void spawnWith(uint64_t, const std::string&, const std::string&, std::function<void(const Vehicle&)>);
 }
@@ -17,7 +23,8 @@ static bool track = true;
 static uint64_t car = 0;
 bool native(const std::string& n) {
     if (n == "IS_THIS_MODEL_A_TRAIN")
-        g_ret[0] = g_cells[0] == mkey("metrotrain2") || g_cells[0] == mkey("test_rail");
+        g_ret[0] = g_cells[0] == mkey("metrotrain2") || g_cells[0] == mkey("test_rail") ||
+                   g_cells[0] == mkey("freight") || g_cells[0] == mkey("freightgrain");
     else if (n == "_IS_ENTITY_ON_TRAIN_TRACK") g_ret[0] = track;
     else if (n == "_GET_TRAIN_CAR") retEnt(g_playerVeh);
     else if (n == "GET_TRAIN_CARRIAGE") retEnt(g_cells[2] == 0 ? car : 0);
@@ -31,7 +38,8 @@ static int run() {
     player.model = PLAYER_KEY;
     W[PLAYER] = player;
     g_pedOk.insert(PLAYER_KEY);
-    for (const char* model : {"banshee", "train", "traincar2", "metrotrain2", "test_rail", "freighttrailer", "quadtrailer"})
+    for (const char* model : {"banshee", "train", "traincar2", "metrotrain2", "test_rail", "freighttrailer", "quadtrailer",
+                              "freight", "freightgrain"})
         g_vehKeys.insert(mkey(model));
     simGetPadState() = reinterpret_cast<FARPROC>(&simGetPadStateFn);
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
@@ -41,7 +49,7 @@ static int run() {
     railspawn::reset();
     tap(getenv("KEROSENE_SIM_LAYER") ? VK_F4 : VK_F7); frames(8);
     auto press = [](const char* row, int button = VK_RETURN) {
-        if (!selectRow(row, 32)) return false;
+        if (!selectRow(row, 48)) return false; // the mixed trailer list has more than 32 entries
         tap(button);
         frames(4);
         return true;
@@ -58,10 +66,14 @@ static int run() {
     CHECK(std::find(rows.begin(), rows.end(), "Quad Trailer") != rows.end() && ui::testRowValue(category, "Quad Trailer").empty(),
           "ordinary trailers keep their existing row");
     CHECK(press("Metrotrain", VK_RIGHT) && ui::testCurrentTitle() == "Metrotrain" &&
-          ui::testSelectedLabel() == "Metrotrain (as the game makes it)", "Right still opens the plain vehicle and presets");
+          ui::testSelectedLabel() == "Free Placement", "Right opens placement choices for a rail model");
     if (ui::testCurrentTitle() == "Metrotrain") ui::pop();
-    CHECK(press("Metrotrain") && ui::testCurrentTitle() == "Train Spawner" && !countCalls("<spawnVehicle>"),
-          "Select still routes the metro to Train Spawner");
+    const auto noLine = g_notes.size();
+    CHECK(press("Metrotrain") && ui::testCurrentTitle() == "Metrotrain" && press("Spawn on Tracks") &&
+          ui::testCurrentTitle() == "Metrotrain", "on-track action stays on the model page");
+    frames(35);
+    CHECK(!countCalls("<spawnVehicle>") && notedSince("Face a metro line", noLine),
+          "without an observed line, explain how to get one and do not create a vehicle");
     for (int i = 0; i < 4 && ui::testCurrentTitle() != "Main Menu"; ++i) ui::pop();
     Vehicle result = {0x999, 0xbeef};
     bool rejected = false;
@@ -124,6 +136,101 @@ static int run() {
     frames(10);
     CHECK(result.valid() && alive(result.a) && countCalls("<spawnVehicle>") == 1,
           "ordinary vehicle can still be created through the same worker");
+    const auto road = result.a;
+    CHECK(!game::createParkedRail(mkey("test_rail"), {}, 0.f, &result) && !result.valid() &&
+          !game::createParkedRail(mkey("banshee"), {}, 0.f, &result) && !result.valid(),
+          "display creation is limited to catalogued rail models");
+    g_playerVeh = 0;
+    g_simSeat = false;
+    W[PLAYER].x = 300; W[PLAYER].y = 310; W[PLAYER].z = 30; W[PLAYER].h = 0;
+    g_simGround = 29;
+    g_simDims[mkey("metrotrain2")] = {{-1.5f, -11.f, -1.25f}, {1.5f, 11.f, 3.f}};
+    for (int i = 0; i < 6 && ui::testCurrentTitle() != "Main Menu"; ++i) ui::pop();
+    CHECK(open("Spawner") && open("Vehicle Spawner") && open("Trailers & Trains") && press("Metrotrain"),
+          "reach the metro placement page");
+    const auto person = newEnt(0, PLAYER_KEY, 310, 316, 30, 0);
+    const auto obstruction = g_notes.size();
+    CHECK(press("Free Placement"), "check the far end for pedestrians");
+    frames(30);
+    CHECK(countCalls("<spawnVehicle>") == 1 && notedSince("Someone is in the way", obstruction),
+          "report the pedestrian near the end of the coach");
+    W[person].x = 390;
+    g_simGround = 45;
+    press("Free Placement"); frames(30);
+    CHECK(countCalls("<spawnVehicle>") == 1 && notedSince("No level ground", obstruction), "explain overhead ground");
+    g_simGround = 29;
+    g_sinkNext = true;
+    press("Free Placement"); frames(40);
+    uint64_t placed = 0;
+    for (const auto& [id, ent] : W)
+        if (ent.model == mkey("metrotrain2") && id != lead.a && id != car && !ent.deleted) placed = id;
+    const Vehicle display{placed, 0xbeef};
+    CHECK(placed && countCalls("<spawnVehicle>") == 2 && W[placed].frozen &&
+          std::fabs(W[placed].z - 30.29f) < .02f && std::fabs(W[placed].y - 316.f) < .02f &&
+          std::fabs(std::cos(W[placed].h)) < .01f,
+          "single metro placed broadside on its base and frozen even after a low initial spawn");
+    CHECK(placed && vehicles::parkedRail(display) && !railway::train(display) &&
+          !g_playerVeh && alive(road) && alive(lead.a) && alive(car),
+          "no automatic seat, road replacement or ambient train takeover");
+    CHECK(vehicles::parkedRailInWay({309.f, 316.f, 30.f}, 0.f, 145.f) &&
+          !vehicles::parkedRailInWay({330.f, 316.f, 30.f}, 0.f, 145.f),
+          "a native train must clear the coach ends even when its centre is off the track");
+    press("Free Placement"); frames(30);
+    CHECK(countCalls("<spawnVehicle>") == 2, "another placement cannot overlap this car");
+    ui::pop(); ui::pop();
+    W[person].x = 300;
+    CHECK(press("Delete Last Spawned"), "try to remove the occupied display");
+    frames(25);
+    CHECK(placed && alive(placed), "a passenger standing inside blocks deletion");
+    W[person].x = 390;
+    press("Delete Last Spawned"); frames(30);
+    CHECK(placed && !alive(placed) && !vehicles::parkedRail(display) && alive(road) && alive(lead.a) && alive(car),
+          "delete only the parked metro when empty");
+    CHECK(open("Trailers & Trains"), "return to trailer list");
+    CHECK(press("AML C2") && ui::testCurrentTitle() == "AML C2", "select a standalone coach");
+    CHECK(press("Free Placement"), "place a standalone coach");
+    frames(35);
+    CHECK(countCalls("<spawnVehicle>") == 3 && lastCall("<spawnVehicle>")->cells[0] == mkey("traincar2") &&
+          !countCalls("DELETE_MISSION_TRAIN"), "a coach uses its own model without calling train services");
+    uint64_t coach = 0;
+    for (const auto& [id, ent] : W) if (ent.model == mkey("traincar2") && !ent.deleted) coach = id;
+    ui::pop();
+    CHECK(press("Freight Container"), "open Freight Container placement");
+    W[PLAYER].x = 450;
+    const auto loco = newEnt(1, mkey("freight"), 430, 316, 30, 1.5708f);
+    car = newEnt(1, mkey("freightgrain"), 450, 316, 30, 1.5708f);
+    g_simDims[mkey("freightgrain")] = {{-1.65f, -8.7f, -.04f}, {1.65f, 8.7f, 3.f}};
+    frames(50);
+    const auto occupied = g_notes.size();
+    press("Spawn on Tracks"); frames(30);
+    CHECK(countCalls("<spawnVehicle>") == 3 && notedSince("vehicle is in the way", occupied),
+          "the observed freight train still occupies the line");
+    W[loco].x -= 120; W[car].x -= 120;
+    ui::pop();
+    CHECK(press("Metrotrain") && press("Spawn on Tracks"), "try a metro near the freight line");
+    frames(30);
+    CHECK(countCalls("<spawnVehicle>") == 3, "a freight observation cannot place a metro");
+    ui::pop();
+    CHECK(press("Freight Container") && press("Spawn on Tracks"), "place the exact observed container");
+    frames(35);
+    uint64_t placedContainer = 0;
+    for (const auto& [id, ent] : W)
+        if (ent.model == mkey("freightgrain") && id != car && !ent.deleted) placedContainer = id;
+    CHECK(placedContainer && W[placedContainer].frozen && std::abs(W[placedContainer].z - 30.f) < .01f &&
+          std::abs(W[placedContainer].y - 316.f) < .01f && std::abs(W[placedContainer].h - 1.5708f) < .01f &&
+          countCalls("<spawnVehicle>") == 4 && !countCalls("_0xD726B338CE1546BF") && !g_playerVeh,
+          "one parked container at the observed rail pose, no locomotive or seat transfer");
+    W[person].x = 450;
+    CHECK(press("Remove Placed Vehicle") && placedContainer && alive(placedContainer), "standing inside blocks removal");
+    W[person].x = 390;
+    CHECK(press("Remove Placed Vehicle") && placedContainer && !alive(placedContainer) &&
+          alive(loco) && alive(car) && coach && alive(coach) && alive(road),
+          "remove only the selected container, preserving the coach, ambient train and car");
+    press("Remove Placed Vehicle");
+    CHECK(alive(coach) && alive(car), "repeat removal never falls through to another model");
+    g_simTime += 301.;
+    press("Spawn on Tracks"); frames(35);
+    CHECK(countCalls("<spawnVehicle>") == 4, "stale observations do not place vehicles");
     CHECK(g_argMismatch.empty(), "rail planning native widths agree with NativeDB");
     printf("Rail spawn guard and plans: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

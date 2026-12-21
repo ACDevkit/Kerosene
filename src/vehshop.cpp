@@ -163,7 +163,8 @@ void finish(int batch, bool took) {
         if (b.done >= b.total) {
             util::log("mod shop: %s: %d of %d parts in their slots", b.what.c_str(), b.took, b.total);
             if (b.repair)
-                util::notify(i18n::tr("%s: %d of %d part changes verified.").c_str(), b.what.c_str(), b.took, b.total + b.unavailable);
+                util::notify(i18n::tr("%s: %d of %d part slots verified. Check wheels visually.").c_str(),
+                             b.what.c_str(), b.took, b.total + b.unavailable);
             else
                 util::notify(i18n::tr("%s: %d of %d parts on").c_str(), b.what.c_str(), b.took, b.total);
             g_batches.erase(g_batches.begin() + long(i));
@@ -801,6 +802,24 @@ void endRepairBatch(int unavailable) {
     endBatch();
 }
 
+static void checkFit(const Vehicle& v, uint32_t slot, uint32_t item, bool retry) {
+    g_pending.push_back({v, slot, item, util::now() + 0.4, retry, g_openBatch});
+    for (Batch& b : g_batches) if (b.id == g_openBatch) ++b.total;
+    if (g_cur.v == v && g_cur.slot == slot) g_cur.at = 0;
+}
+
+bool restoreOverStyle(const Vehicle& v, uint32_t slot, uint32_t style, uint32_t item) {
+    if (!game::exists(v) || !style || !item || readSlot(v, slot) != style) return false;
+    // A refused command must leave the original style in place.
+    if (!gameAdd(v, item)) {
+        if (!game::nativeOk(kFit)) return false;
+        nativeFit(v, item);
+    }
+    util::log("trailer: restore request slot=%08X style=%08X item=%08X", slot, style, item);
+    checkFit(v, slot, item, false);
+    return true;
+}
+
 void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, bool allowRetry) {
     if (!game::exists(v)) return;
     const int64_t cur = readSlot(v, slot);
@@ -814,9 +833,7 @@ void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, bool allo
     }
     util::log("mod shop: %s %s: %08llX -> %08X (%s)", slotName(slot).c_str(), item ? partName(item).c_str() : "off",
               (unsigned long long)(cur < 0 ? 0 : cur), item, added ? "the game's add" : item ? "fit native" : "removed");
-    g_pending.push_back({v, slot, item, util::now() + 0.4, allowRetry && !added && item != 0, g_openBatch});
-    for (Batch& b : g_batches) if (b.id == g_openBatch) ++b.total;
-    if (g_cur.v == v && g_cur.slot == slot) g_cur.at = 0;  // the page reads it again
+    checkFit(v, slot, item, allowRetry && !added && item != 0);
 }
 
 int buildMenu() {

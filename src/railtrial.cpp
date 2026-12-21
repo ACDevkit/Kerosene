@@ -123,7 +123,10 @@ void observe(Vehicle v, double now) {
     const auto key = game::modelOf(v);
     const bool metro = key == util::modelKey("metrotrain2");
     if (!metro && key != util::modelKey("train") && key != util::modelKey("freight")) return;
-    if (!hint(railNative::onTrack, v) || railway::formation(v).size() < 2) return;
+    if (!hint(railNative::onTrack, v)) return;
+    const auto formation = railway::formation(v);
+    if (formation.size() < 2) return;
+    for (Vehicle car : formation) vehicles::rememberTrack(car, now);
     const auto p = game::coords(v);
     const float angle = game::heading(v);
     if (!railNative::valid(p.x, p.y, p.z, angle)) return;
@@ -165,6 +168,8 @@ bool inWay(const Vector3& p, const Spot& target, bool rail, bool freight) {
 bool clear(Ped p, const Spot& spot, std::vector<Vehicle>& before, bool freight) {
     if (!onFoot(p) || !railNative::valid(spot.p.x, spot.p.y, spot.p.z, spot.yaw) ||
         inWay(game::coords(p), spot, false, freight)) return false;
+    // A broadside display can extend over the line even with its centre well clear.
+    if (vehicles::parkedRailInWay(spot.p, spot.yaw, railNative::clearanceLength(true, freight))) return false;
     bool ok = false;
     before = game::vehiclesNear(p, 96, &ok);
     if (!ok || before.size() >= 96) return false;
@@ -445,7 +450,10 @@ void run(Service service, Ped p, Spot requested, bool board, unsigned session) {
             util::log("RAIL CREATE sample=%d cars=%d stable=%d", frame + 1, int(cars.size()), stable);
         if (stable < 10) continue;
         owned.checked = true;
-        for (Vehicle v : cars) ENTITY::SET_ENTITY_VISIBLE(v, TRUE);
+        for (Vehicle v : cars) {
+            ENTITY::SET_ENTITY_VISIBLE(v, TRUE);
+            vehicles::rememberTrack(v, util::now());
+        }
         util::log("RAIL CREATE train=%u stable cars=%d", owned.id, int(cars.size()));
         if (board && inside && session == generation && onFoot(p) &&
             !VEHICLE::GET_PED_IN_VEHICLE_SEAT(result, -1).valid()) {
@@ -524,6 +532,7 @@ void despawn() {
         if (session != generation || selected != id || !rec || !received(*rec, rec->lead) || chain(*rec) != cars)
             return util::notify("Train changed. Removal cancelled.");
         if (!removable(*rec, cars)) return;
+        if (rec->checked) for (Vehicle car : cars) vehicles::rememberTrack(car, util::now());
         Vehicle lead = rec->lead;
         VEHICLE::DELETE_MISSION_TRAIN(reinterpret_cast<Any>(&lead));
         for (int i = 0; i < 15; ++i) {
@@ -549,7 +558,7 @@ void tick() {
     if (getGameVersion() != 1794606036u) return;
     for (auto& rec : fleet)
         if (rec.cars.empty() && received(rec, rec.lead)) reconcile(rec, chain(rec), false);
-    if (!ui::isOpen() || ui::currentMenu() != page) return;
+    if (!ui::isOpen() || (ui::currentMenu() != page && !vehicles::choosingRail())) return;
     const auto p = game::me();
     if (!onFoot(p)) return;
     for (Vehicle v : game::vehiclesNear(p, 96)) observe(v, now);

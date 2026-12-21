@@ -69,14 +69,34 @@ static int run() {
     CHECK(press("Choose Carriage") && press("2.") && railway::selected().a == coach &&
           railway::targets().size() == 1, "rail: direct picker separates same-model cars");
     shot("railway_carriages");
-    CHECK(railway::doorTargets().size() == 2 && press("Apply Changes To", VK_LEFT) &&
+    CHECK(railway::doorTargets().size() == 2 && press("Apply Doors To", VK_LEFT) &&
           railway::doorTargets().size() == 1 && railway::doorTargets().front().a == coach,
           "rail: compatible door scope skips the locomotive");
-    CHECK(press("Apply Changes To", VK_RIGHT) && railway::doorTargets().size() == 2 &&
+    CHECK(press("Doors") && !simHasPrefix(simTexts(), "Choose Carriage"),
+          "rail: compatible door scope keeps the single-car picker hidden");
+    CHECK(press("Apply Doors To", VK_LEFT) && simHasPrefix(simTexts(), "2. ") &&
+          press("Choose Carriage") && press("1.") && simHasPrefix(simTexts(), "1. ") &&
+          railway::doorTargets().size() == 1 && railway::doorTargets().front().a == lead,
+          "rail: single-car doors offer a numbered picker and refresh after returning");
+    CHECK(press("Choose Carriage") && press("2.") && railway::selected().a == coach,
+          "rail: change door target without leaving Carriage Doors");
+    W[coach].deleted = true;
+    frames(12);
+    CHECK(simHasPrefix(simTexts(), "Choose Carriage") && !simHasPrefix(simTexts(), "Open Doors") &&
+          railway::doorTargets().empty(), "rail: a missing car leaves only selection available");
+    W[coach].deleted = false;
+    frames(12);
+    CHECK(press("Apply Doors To", VK_RIGHT) && !simHasPrefix(simTexts(), "Choose Carriage"),
+          "rail: changing back to grouped doors hides the picker");
+    back();
+    CHECK(press("Apply Doors To", VK_RIGHT) && railway::doorTargets().size() == 2 &&
           railway::targets().size() == 1, "rail: whole train doors do not expand the parts scope");
     CHECK(press("Apply Parts To", VK_RIGHT) && railway::targets().size() == 1 && railway::targets()[0].a == coach &&
           railway::doorTargets().size() == 2, "rail: compatible parts scope leaves door scope unchanged");
     CHECK(press("Apply Parts To", VK_RIGHT) && railway::targets().size() == 2, "rail: entire train parts include lead");
+    const int repairs = countCalls("SET_VEHICLE_FIXED");
+    CHECK(press("Repair Selected Carriage") && countCalls("SET_VEHICLE_FIXED") == repairs + 1,
+          "rail: repair stays single-car with whole train part and door scopes");
     W[coach].deleted = true;
     CHECK(railway::targets().empty() && railway::doorTargets().empty(), "rail: no stale selection retargeting");
     W[coach].deleted = false;
@@ -122,7 +142,11 @@ static int run() {
     g_playerVeh = lead;
     g_simRiderSeat = 0;
     const int exits = countCalls("TASK_LEAVE_ANY_VEHICLE");
-    CHECK(press("Passenger Management") && press("Exit at Next Station") &&
+    CHECK(press("Passenger Management") && selectRow("Choose Carriage", 1) &&
+          press("Choose Carriage") && press("2.") && simHasPrefix(simTexts(), "2. ") &&
+          selectRow("Board Train", 2) && railway::selected().a == coach,
+          "rail: Passenger Management shows the chosen car just above boarding");
+    CHECK(press("Exit at Next Station") &&
           countCalls("TASK_LEAVE_ANY_VEHICLE") == exits, "rail: no immediate exit at the departure station");
     W[lead].y += 30;
     frames(10);

@@ -175,9 +175,11 @@ bool isLead(uint64_t key) {
     return index >= 0 && index < int(kLeads.size());
 }
 
+bool catalogRail(uint64_t model) { return model && modelIndex(model) >= 0; }
+
 bool isRail(uint64_t model) {
     // IS_THIS_MODEL_A_TRAIN takes the full model cell in VI (the SDK Hash is 32-bit).
-    return model && (modelIndex(model) >= 0 || (game::nativeOk(kIsTrain) && (vh::invoke<uint64_t>(kIsTrain, model) & 0xff)));
+    return model && (catalogRail(model) || (game::nativeOk(kIsTrain) && (vh::invoke<uint64_t>(kIsTrain, model) & 0xff)));
 }
 
 bool station(Vehicle v, int& side) {

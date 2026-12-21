@@ -8,6 +8,7 @@
 // pull request #15).
 #include "kerosene.h"
 #include "drivetrain.h"
+#include "rail_native.h"
 
 #include <map>
 
@@ -19,6 +20,9 @@ int g_place = 0;        // 0 Beside You (Kerosene's own clearance search), 1 On 
 int g_limit = 20;       // Despawn Previous off: the most spawned vehicles kept (the oldest goes first)
 Vehicle g_last;
 std::vector<Vehicle> g_spawned;  // what this spawner made that may still exist, oldest first
+std::vector<Vehicle> g_parkedRail;  // uncoupled display models, never a native train
+bool g_placingRail = false;
+bool g_placingTrailer = false;
 int g_catMenu = -1, g_searchMenu = -1, g_versionsMenu = -1;
 uint64_t g_versionsKey = 0;  // the model the Versions page lists
 int g_cat = 0;
@@ -313,6 +317,7 @@ constexpr float kGap = 1.2f;  // clear space kept between two vehicles' boxes
 struct Footprint {
     float halfLen = 2.6f, halfWid = 1.15f, bottom = 1.0f;
     Vector3 lo{-1.15f, -2.6f, -1.f}, hi{1.15f, 2.6f, 1.5f};
+    bool measured = false;
 };
 struct Box { float x, y, z, heading, halfLen, halfWid; };
 struct Spot { Vector3 pos; float heading = 0.f; float ground = 0.f; bool level = false; };
@@ -333,6 +338,7 @@ Footprint footprint(uint64_t key) {
     const bool ok = std::isfinite(w) && std::isfinite(l) && std::isfinite(h) && w > 0.3f && w < 15.f && l > 0.5f && l < 40.f &&
                     h > 0.3f && h < 25.f && mn[2] < 0.f && mn[2] > -6.f;
     if (ok) {
+        f.measured = true;
         f.halfWid = std::max(std::fabs(mn[0]), std::fabs(mx[0]));
         f.halfLen = std::max(std::fabs(mn[1]), std::fabs(mx[1]));
         f.bottom = -mn[2];
@@ -344,7 +350,11 @@ Footprint footprint(uint64_t key) {
         util::log("spawn: model 0x%016llX is %.1f x %.1f m, origin %.2f m above its base (%s)", (unsigned long long)key,
                   f.halfLen * 2, f.halfWid * 2, f.bottom, ok ? "the game's dimensions" : "no dimensions from the game: a typical car's");
     }
-    if (cache.size() < 256) cache.emplace_back(key, f);
+    // A streamed-out rail model can lack dimensions. Leave room for a full
+    // passenger coach and allow a fresh measurement once the model loads.
+    if (!ok && railspawn::catalogRail(key))
+        return Footprint{15.f, 2.f, 1.5f, game::vec(-2.f, -15.f, -1.5f), game::vec(2.f, 15.f, 3.5f)};
+    if (ok && cache.size() < 256) cache.emplace_back(key, f);
     return f;
 }
 
@@ -379,6 +389,8 @@ bool ours(const Vehicle& v) {
 }
 
 void prune() {
+    g_parkedRail.erase(std::remove_if(g_parkedRail.begin(), g_parkedRail.end(),
+                                      [](Vehicle v) { return !game::exists(v); }), g_parkedRail.end());
     g_spawned.erase(std::remove_if(g_spawned.begin(), g_spawned.end(), [](const Vehicle& v) { return !game::exists(v); }),
                     g_spawned.end());
     if (!game::exists(g_last)) g_last = Vehicle{};
@@ -517,13 +529,32 @@ bool findSpot(const Footprint& fp, bool sideFirst, Spot* out) {
     return bestRank < 3;
 }
 
+// A passenger can walk into a metro without occupying a numbered seat.
+bool occupiedDisplay(Vehicle v) {
+    if (!parkedRail(v)) return false;
+    if (game::vehicle() == v || VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, -1).valid() ||
+        VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(v) != 0) return true;
+    const auto box = boxOf(v);
+    auto inside = [&](Ped p) {
+        const auto at = game::coords(p);
+        return overlap(box, Box{at.x, at.y, at.z, 0, .25f, .25f}, .1f);
+    };
+    const Ped me = game::me();
+    if (!game::exists(me) || inside(me)) return true;
+    bool scanned = false;
+    const auto peds = game::pedsNear(me, 64, &scanned);
+    if (!scanned || peds.size() >= 64) return true;
+    for (Ped p : peds) if (game::exists(p) && inside(p)) return true;
+    return false;
+}
+
 // Deletes vehicles this spawner made, never one you sit in (that one is returned, with any that wouldn't go).
 std::vector<Vehicle> removeNow(const std::vector<Vehicle>& which) {
     std::vector<Vehicle> left, tried;
     const Vehicle cur = game::vehicle();
     for (Vehicle v : which) {
         if (!game::exists(v)) continue;
-        if (v == cur) { left.push_back(v); continue; }
+        if (v == cur || occupiedDisplay(v)) { left.push_back(v); continue; }
         Vehicle d = v;
         game::deleteEntity(d);
         tried.push_back(v);
@@ -532,6 +563,7 @@ std::vector<Vehicle> removeNow(const std::vector<Vehicle>& which) {
     WAIT(0);  // the physics world lets go of the deleted bodies before anything takes their place
     for (Vehicle v : tried) {
         if (!game::exists(v)) continue;
+        if (occupiedDisplay(v)) { left.push_back(v); continue; }
         Vehicle d = v;  // once more, then it stays (and counts as an obstacle)
         if (!game::deleteEntity(d)) left.push_back(v);
     }
@@ -692,7 +724,163 @@ void spawnNow(uint64_t key, const std::string& label0, const std::string& setup,
     g_watch.push_back({v, spot, label, util::now() + 1.0});
 }
 
-// label: what to show (the typed text for typed spawns, the pretty name for list entries).
+// Check the entire footprint, including the ends of a long car. A saturated
+// scan is inconclusive. Never assume that a missing result means free space.
+const char* placementBlock(Ped me, const Box& area) {
+    bool scanned = false;
+    const auto nearby = game::vehiclesNear(me, 64, &scanned);
+    if (!scanned || nearby.size() >= 64) return "Too busy to check clearance. Try a quieter spot.";
+    for (Vehicle v : nearby) if (game::exists(v) && overlap(area, boxOf(v), kGap))
+        return "A vehicle is in the way. Leave space at both ends.";
+    for (Vehicle v : g_spawned) if (game::exists(v) && overlap(area, boxOf(v), kGap))
+        return "A spawned vehicle is in the way. Move or remove it first.";
+    const auto here = game::coords(me);
+    if (overlap(area, Box{here.x, here.y, here.z, 0, .6f, .6f}, kGap))
+        return "Too close. Step back to give the vehicle more room.";
+    const auto people = game::pedsNear(me, 64, &scanned);
+    if (!scanned || people.size() >= 64) return "Too busy to check clearance. Try a quieter spot.";
+    for (Ped p : people) if (game::exists(p)) {
+        const auto at = game::coords(p);
+        if (overlap(area, Box{at.x, at.y, at.z, 0, .4f, .4f}, 1.f))
+            return "Someone is in the way. Wait for them to move.";
+    }
+    return nullptr;
+}
+
+// Capture poses from real multi-car trains. A parked prop can report itself
+// on track, so its own on-track hint is never used as a source of geometry.
+struct RailPose {
+    uint64_t model;
+    Vector3 pos;
+    float yaw, bottom;
+    double seen;
+};
+std::vector<RailPose> railPoses;
+bool metroLine(uint64_t key) {
+    return key == util::modelKey("metrotrain2") || key == util::modelKey("metromule");
+}
+
+const char* trackSpot(Ped me, uint64_t key, const Footprint& fp, Spot& out) {
+    const auto here = game::coords(me);
+    const auto aim = game::offset(me, 0.f, 6.f, 0.f);
+    const double now = util::now();
+    const RailPose* best = nullptr;
+    float nearest = 12.f;
+    for (const auto& pose : railPoses) {
+        if (now < pose.seen || now - pose.seen > 300. || metroLine(key) != metroLine(pose.model) ||
+            std::abs(here.z - pose.pos.z) > 3.5f) continue;
+        // Reusing another model's height requires both measured underbodies.
+        if (pose.model != key && !(fp.measured && pose.bottom > 0.f)) continue;
+        const float d = game::dist(aim, pose.pos);
+        if (!(d < nearest)) continue;
+        nearest = d;
+        best = &pose;
+    }
+    if (!best) return metroLine(key) ?
+        "Face a metro line about 6 m away. Keep this menu open as a metro passes, then try again." :
+        "Face the rails about 6 m away. Keep this menu open as a train passes, then try again.";
+    Vector3 pos = best->pos;
+    if (best->model != key) pos.z += fp.bottom - best->bottom;
+    out = Spot{pos, best->yaw, pos.z - fp.bottom, true};
+    return placementBlock(me, Box{pos.x, pos.y, pos.z, best->yaw, fp.halfLen, fp.halfWid});
+}
+
+// Free Placement starts broadside to the player, well clear of both ends.
+const char* railSpot(Ped me, const Footprint& fp, Spot& out) {
+    const auto here = game::coords(me);
+    const float yaw = game::heading(me);
+    if (!std::isfinite(yaw) || !std::isfinite(here.z)) return "Could not read your position.";
+    const float forward = std::max(6.f, fp.halfWid + 4.f);
+    const auto mid = game::offset(me, 0.f, forward, 0.f);
+    float ground;
+    if (!std::isfinite(mid.x) || !std::isfinite(mid.y) || !game::groundZ(mid, &ground) ||
+        !(std::fabs(here.z - ground) <= 3.f)) return "No level ground ahead. Move away from ledges and overhead roads.";
+    // Sample the ends and both sides. Reject steep slopes, roofs and drop-offs.
+    float top = ground, low = ground;
+    for (float along : {-0.9f, 0.f, 0.9f}) for (float side : {-0.8f, 0.8f}) {
+        const auto at = game::offset(me, fp.halfLen * along, forward + fp.halfWid * side, 0.f);
+        float height;
+        if (!game::groundZ(at, &height) || !std::isfinite(height))
+            return "Not enough clear ground for the whole rail car.";
+        low = std::min(low, height);
+        top = std::max(top, height);
+    }
+    if (top - low > .6f) return "Uneven ground. Find a flatter spot for both ends.";
+    const float angle = std::atan2(std::cos(yaw), -std::sin(yaw));
+    const Box area{mid.x, mid.y, top + fp.bottom, angle, fp.halfLen, fp.halfWid};
+    out = Spot{game::vec(mid.x, mid.y, top + fp.bottom + .04f), angle, top, true};
+    return placementBlock(me, area);
+}
+
+void placeRail(uint64_t key, const std::string& label, bool tracks) {
+    if (g_placingRail || !railspawn::catalogRail(key)) return;
+    g_placingRail = jobs::post(tracks ? "Spawn on Tracks" : "Free Placement", [key, label, tracks] {
+        struct Finish {
+            uint64_t key;
+            ~Finish() { game::releaseModel(key); g_placingRail = false; }
+        } finish{key};
+        const auto me = game::me();
+        if (!game::loadModel(key, 5000) || !(game::modelIsVehicle(key) || game::modelValid(key)))
+            return util::notify("Could not load this rail model.");
+        if (!game::exists(me) || game::me() != me || ENTITY::IS_ENTITY_DEAD(me) || game::vehicle().valid() ||
+            vseats::currentRail().valid() || vseats::metroInterior().valid())
+            return util::notify("Step outside onto open ground first.");
+        prune();
+        if (int(g_spawned.size()) >= g_limit) return util::notify("Spawn limit reached. Delete a spawned vehicle first.");
+        const auto fp = footprint(key);
+        Spot spot;
+        const char* issue = tracks ? trackSpot(me, key, fp, spot) : railSpot(me, fp, spot);
+        if (issue) {
+            util::log("RAIL PLACE: model=%016llX tracks=%d blocked=%s", (unsigned long long)key, int(tracks), issue);
+            return util::notify("%s", i18n::tr(issue).c_str());
+        }
+        Vehicle car{};
+        const bool ok = game::createParkedRail(key, spot.pos, spot.heading, &car);
+        util::log("RAIL PLACE: model=%016llX created=%d tracks=%d length=%.2f width=%.2f base=%.2f",
+                  (unsigned long long)key, int(ok), int(tracks), fp.halfLen * 2, fp.halfWid * 2, fp.bottom);
+        if (!ok || !game::exists(car)) return util::notify("Could not place this rail car.");
+        g_parkedRail.push_back(car);
+        g_spawned.push_back(car);
+        g_last = car;
+        g_lastName = label;
+        // Correct initial settling once. Never run the road spawner's seat,
+        // tracker, speed transfer or Despawn Previous logic for a display.
+        for (int frame = 0; frame < 8; ++frame) WAIT(0);
+        if (!game::exists(car) || game::modelOf(car) != key) return;
+        const float drift = game::dist(game::coords(car), spot.pos);
+        ENTITY::FREEZE_ENTITY_POSITION(car, TRUE);
+        if (drift > .15f && !occupiedDisplay(car)) game::teleport(car, spot.pos);
+        WAIT(0);
+        if (!game::exists(car) || game::modelOf(car) != key) return;
+        const auto at = game::coords(car);
+        const float error = game::dist(at, spot.pos);
+        const float turn = std::cos(game::heading(car) - spot.heading);
+        util::log("RAIL PLACE: drift=%.2f final=%.2f alignment=%.3f groundOffset=%.2f",
+                  drift, error, turn, at.z - spot.ground);
+        if (!(error < .3f && turn > .98f))
+            return util::notify("Placement shifted. Check the model or use Remove Placed Vehicle.");
+        util::notify(i18n::tr(tracks ? "Parked %s on the observed track. Check the wheels." :
+                                      "Placed %s as a parked rail car.").c_str(), label.c_str());
+        ui::refresh();
+    });
+}
+
+void removePlaced(uint64_t key) {
+    if (g_placingRail) return util::notify("Wait for placement to finish.");
+    prune();
+    for (auto it = g_parkedRail.rbegin(); it != g_parkedRail.rend(); ++it) {
+        Vehicle v = *it;
+        if (game::modelOf(v) != key) continue;
+        if (!ours(v) || !game::spawnedByKerosene(v)) return util::notify("Could not verify the placed vehicle.");
+        if (occupiedDisplay(v)) return util::notify("Clear the parked rail car before removing it.");
+        const bool gone = game::deleteEntity(v);
+        prune();
+        ui::refresh();
+        return util::notify(gone ? "Placed vehicle removed." : "Could not remove the placed vehicle.");
+    }
+    util::notify("No placed vehicle of this model to remove.");
+}
+
 void spawn(uint64_t key, const std::string& label, const std::string& setup = std::string(),
            std::function<void(const Vehicle&)> then = {}) {
     // Refuse before touching pending requests or Despawn Previous. This covers
@@ -725,6 +913,7 @@ void deleteVehicleJob(Vehicle v, std::string name) {
     if (!game::exists(v)) return util::notify("Nothing to delete");
     jobs::post(i18n::tr("Deleting a vehicle").c_str(), [v, name]() mutable {
         if (!game::exists(v)) return prune();  // gone already (deleted, or the game took it) while the job waited
+        if (occupiedDisplay(v)) return util::notify("Clear the parked rail car before removing it.");
         const Ped me = game::me();
         bool wasIn = false;
         for (int seat = -1; seat < 8; ++seat) {
@@ -762,6 +951,7 @@ void deleteAllSpawned() {
     prune();
     int n = 0;
     for (Vehicle v : g_spawned) {
+        if (occupiedDisplay(v)) continue;
         if (game::vehicle() == v) TASK::CLEAR_PED_TASKS_IMMEDIATELY(game::me(), FALSE, FALSE);
         if (game::deleteEntity(v)) ++n;
     }
@@ -826,14 +1016,19 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
             const vpresets::Setup s = vpresets::decode(setup);
             pretty = !s.name.empty() && m.category != "Captured" ? variantName(m.name, s, s.name) : s.name.empty() ? util::fmt("%s (captured version)", pretty.c_str()) : s.name;
         }
-        menu.action(pretty, modelDesc(m) + "  " + i18n::tr("Right: every version of it."), [key, pretty, setup] { spawn(key, pretty, setup); })
+        const bool rail = m.category == "Trailers & Trains" && railspawn::catalogRail(key);
+        menu.action(pretty, rail ? i18n::tr("Choose Free Placement or Spawn on Tracks.") :
+                    modelDesc(m) + "  " + i18n::tr("Right: every version of it."), [key, pretty, setup, rail] {
+                if (!rail) return spawn(key, pretty, setup);
+                g_versionsKey = key;
+                ui::push(g_versionsMenu);
+            })
             .right([key] {
                 g_versionsKey = key;
                 ui::push(g_versionsMenu);
             }, "Versions")
             .thing("vehicle", id);
-        // Right shows versions. Keep Select on the guarded Train Spawner route.
-        if (m.category == "Trailers & Trains" && railspawn::isRail(key)) menu.val([] { return ">"; });
+        if (rail) menu.val([] { return ">"; });
         if (m.state < 0) menu.na();
     }
 }
@@ -887,6 +1082,8 @@ void unguard() {
 void unloadNow() {
     unguard();
     performance.clear();
+    for (auto v : g_parkedRail)
+        if (game::exists(v) && !occupiedDisplay(v)) game::deleteEntity(v);
 }
 
 Vehicle needVehicle() {
@@ -923,6 +1120,102 @@ void cycleVersion(int dir) {
     util::notify(i18n::tr("%s: preset %s").c_str(), name.c_str(), g_versionText.c_str());
 }
 }  // namespace
+
+// The caller has already checked that this vehicle belongs to a real formation.
+// Keep observations in memory only. Forget a position after five minutes.
+void rememberTrack(Vehicle car, double now) {
+    if (!railway::train(car) || !game::nativeOk(railNative::onTrack) ||
+        !(vh::invoke<uint64_t>(railNative::onTrack, car) & 0xff)) return;
+    const auto key = game::modelOf(car);
+    if (!railspawn::catalogRail(key)) return;
+    const auto pos = game::coords(car);
+    const auto yaw = game::heading(car);
+    if (!railNative::valid(pos.x, pos.y, pos.z, yaw)) return;
+    const auto fp = footprint(key);
+    const RailPose pose{key, pos, yaw, fp.measured ? fp.bottom : 0.f, now};
+    for (auto& old : railPoses) {
+        if (old.model != key || game::dist(old.pos, pos) >= 1.5f) continue;
+        // Don't move the sample along the line on every frame.
+        if (now < old.seen || now - old.seen > 300.) old = pose;
+        else old.seen = now;
+        return;
+    }
+    if (railPoses.size() >= 512) railPoses.erase(railPoses.begin());
+    railPoses.push_back(pose);
+}
+
+bool choosingRail() {
+    if (!ui::isOpen()) return false;
+    const auto menu = ui::currentMenu();
+    if (menu == g_versionsMenu) return railspawn::catalogRail(g_versionsKey);
+    if (menu != g_catMenu) return false;
+    const auto& cats = models::categories(models::VEHICLES);
+    return g_cat >= 0 && g_cat < int(cats.size()) && cats[size_t(g_cat)].name == "Trailers & Trains";
+}
+
+// A tow vehicle is never replaced or vacated by this action. Leave the
+// trailer parked for the normal, separately verified hitch operation.
+void spawnTrailer(uint64_t key, const std::string& label) {
+    const Vehicle tow = game::vehicle();
+    if (g_placingTrailer || g_spawnJob) return util::notify("Wait for the current spawn to finish.");
+    if (!trailers::canSpawn(tow) || railspawn::isRail(key)) return;
+    g_placingTrailer = jobs::post("Spawn Trailer", [=] {
+        struct Finish {
+            uint64_t key;
+            ~Finish() { game::releaseModel(key); g_placingTrailer = false; }
+        } finish{key};
+        if (!game::loadModel(key, 5000) || !(game::modelIsVehicle(key) || game::modelValid(key)))
+            return util::notify("Could not load this trailer.");
+        if (!trailers::canSpawn(tow)) return util::notify("Tow vehicle changed. Stop with a free hitch first.");
+        prune();
+        if (int(g_spawned.size()) >= g_limit) return util::notify("Spawn limit reached. Delete a spawned vehicle first.");
+        const auto fp = footprint(key);
+        const auto cab = boxOf(tow);
+        if (!fp.measured || !footprint(game::modelOf(tow)).measured || !std::isfinite(cab.heading))
+            return util::notify("Could not measure the trailer and tow vehicle.");
+        const float gap = cab.halfLen + fp.halfLen + kGap + .15f;
+        auto mid = game::offset(tow, 0.f, -gap, 0.f);
+        float ground = 0;
+        if (!game::groundZ(mid, &ground) || !(std::fabs(ground - cab.z) < 3.f))
+            return util::notify("No clear ground behind you. Try a level road.");
+        for (float end : {-0.9f, .9f}) {
+            float height;
+            if (!game::groundZ(game::offset(tow, 0.f, -gap + fp.halfLen * end, 0.f), &height) ||
+                !(std::abs(height - ground) < .6f)) return util::notify("The trailer needs flatter ground behind you.");
+        }
+        mid.z = ground + fp.bottom + .12f;
+        const Box area{mid.x, mid.y, mid.z, cab.heading, fp.halfLen, fp.halfWid};
+        if (!railNative::valid(mid.x, mid.y, mid.z, cab.heading) || overlap(area, cab, kGap))
+            return util::notify("Not enough room behind the tow vehicle.");
+        if (const auto* reason = placementBlock(game::me(), area))
+            return util::notify("%s", i18n::tr(reason).c_str());
+        Vehicle trailer{};
+        if (!game::createVehicle(key, mid, cab.heading, &trailer) || !game::exists(trailer) ||
+            game::modelOf(trailer) != key) return util::notify("Trailer placement unconfirmed. Check behind you.");
+        g_spawned.push_back(trailer);
+        g_last = trailer;
+        g_lastName = label;
+        trailers::rememberSpawn(trailer, key);
+        util::log("trailer: parked model=%016llX behind tow vehicle", (unsigned long long)key);
+        util::notify("Parked %s. Back up if needed, then use Attach Trailer.", label.c_str());
+        ui::refresh();
+    });
+}
+
+bool parkedRail(Entity entity) {
+    return std::find(g_parkedRail.begin(), g_parkedRail.end(), entity) != g_parkedRail.end();
+}
+
+bool parkedRailInWay(Vector3 center, float heading, float halfLength) {
+    const Box corridor{center.x, center.y, center.z, heading, halfLength, 6.f};
+    for (auto v : g_parkedRail) if (game::exists(v)) {
+        auto box = boxOf(v);
+        if (std::fabs(box.z - center.z) >= 6.f) continue;
+        box.z = center.z;
+        if (overlap(corridor, box, 0.f)) return true;
+    }
+    return false;
+}
 
 // Spawn by Hash (0.12.0): the Spawner's spawn (its rules: Despawn Previous, Spawn Inside, No Trackers...) by key.
 void spawnKey(uint64_t key, const std::string& label) { spawn(key, label); }
@@ -973,7 +1266,7 @@ int buildSpawner() {
     vpreview::init();  // the selected vehicle's picture beside the menu (0.13.0)
     // Favorites (0.13.0): = on a vehicle or a version of it anywhere (a category, a search, Search All) puts it on
     // Favorites > Vehicles: Enter spawns it as from its category, Right lists every version of it.
-    favorites::addKind("vehicle", "Vehicles", "Your favorite vehicles and versions: Enter spawns one, Right lists its versions.",
+    favorites::addKind("vehicle", "Vehicles", "Select to spawn a vehicle or choose rail placement. Right shows available versions.",
                        [](ui::Menu& m, const std::string& id) {
         const size_t bar = id.find('|');
         if (bar == std::string::npos) return false;
@@ -1030,6 +1323,15 @@ int buildSpawner() {
         m.title = title;
         const uint64_t key = g_versionsKey;
         const std::string modelName = mm->name;
+        if (railspawn::catalogRail(key)) {
+            m.action("Free Placement", "Park one model on clear, level ground in front of you. No tracks needed.",
+                     [key, title] { placeRail(key, title, false); })
+             .action("Spawn on Tracks", "Park this model on a nearby track after a train passes. Use Train Spawner for drivable trains.",
+                     [key, title] { placeRail(key, title, true); })
+             .action("Remove Placed Vehicle", "Remove your latest parked vehicle of this model. It must be empty.",
+                     [key] { removePlaced(key); });
+            return;
+        }
         m.action(util::fmt(i18n::tr("%s (as the game makes it)").c_str(), title.c_str()), "The plain vehicle: the game picks its "
                  "paint and trim.", [key, title] { spawn(key, title); });
         const std::vector<vshop::Kit>& kits = vshop::kitsOf(modelName);
@@ -1089,7 +1391,10 @@ int buildSpawner() {
             int n = visibleCount(cats[c]);
             if (n == 0) continue;
             int ci = int(c);
-            m.link(i18n::name("category", cats[c].name, cats[c].name), g_catMenu, util::fmt("%d vehicles. Select one to spawn it.", n), [ci] {
+            const auto desc = cats[c].name == "Trailers & Trains" ?
+                i18n::tr("Spawn a trailer or park a single rail vehicle on open ground or a recently observed track.") :
+                util::fmt("%d vehicles. Select one to spawn it.", n);
+            m.link(i18n::name("category", cats[c].name, cats[c].name), g_catMenu, desc, [ci] {
                  g_cat = ci;
                  ui::get(g_catMenu).filter.clear();
              })
@@ -1114,6 +1419,7 @@ bool drivetrainSupported(uint64_t model) { return roadVehicle(model); }
 // Indestructible protected given back (#266, #275); Engine Power and Top Speed Boost back to stock and taken off the
 // car they were on (Daniel210191's pull request #320).
 void reset() {
+    railPoses.clear();
     g_god = false;
     g_autoRepair = false;
     unguard();

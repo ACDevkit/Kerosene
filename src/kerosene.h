@@ -118,6 +118,7 @@ bool deleteEntity(Entity& e);                 // mission entity + DELETE_*; true
 bool spawnedByKerosene(const Entity& e);      // made by createPed / createVehicle this session (World's Clear Area clears these)
 bool streetEntity(const Entity& e);           // the street's own (population types 1-5) or Kerosene's: not a mission's or a scene's
 bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // worker fiber only (waits)
+bool createParkedRail(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // single display model only
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out);          // worker fiber only (waits)
 bool createHelperPed(uint64_t key, Vector3 pos, float heading, Ped* out);    // the same, addons not told (a ped Kerosene uses and deletes)
 bool createObject(uint64_t key, Vector3 pos, Object* out, bool dynamic = false);  // worker fiber only (waits); 0.12.0, Spawn by Hash; dynamic: 0.14.1, vspawn::object
@@ -368,6 +369,7 @@ void despawn();
 void reset();
 void tick();
 bool isRail(uint64_t model);
+bool catalogRail(uint64_t model);
 bool isLead(uint64_t model);
 bool station(Vehicle v, int& side);
 }
@@ -395,6 +397,7 @@ void reset();
 
 namespace trailers {
 Vehicle attachedTrailer();
+bool canSpawn(Vehicle cab);
 void rememberSpawn(const Vehicle& trailer, uint64_t model);
 void manualRelease(Vehicle cab, Vehicle trailer, double now);
 bool menuRelease(bool enabled, WORD down, WORD blocked, bool pedals, double now);
@@ -429,6 +432,8 @@ int64_t readSlot(const Vehicle& v, uint32_t slot);         // the item in a slot
 // counted together ("Full Upgrade: 9 of 9 parts on").
 // A trailer can detach before the delayed check. Keep the readback, skip the second write.
 void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, bool allowRetry = true);
+// Request a kit restore without first stripping an occupied slot. Verify once, never retry.
+bool restoreOverStyle(const Vehicle& v, uint32_t slot, uint32_t style, uint32_t item);
 void beginBatch(const std::string& what);
 void endBatch();
 void endRepairBatch(int unavailable);  // report verified changes, including removals and unavailable originals
@@ -545,6 +550,11 @@ void tick(double now);  // UI fiber, every frame: the hotkey, and stops it on ar
 }  // namespace vautodrive
 namespace vehicles {
 int buildSpawner();
+void spawnTrailer(uint64_t key, const std::string& label);
+bool choosingRail();
+void rememberTrack(Vehicle car, double now);
+bool parkedRail(Entity entity);
+bool parkedRailInWay(Vector3 center, float heading, float halfLength);
 int buildOptions();
 void tick(double now);
 void reset();  // Turn Everything Off, Reset Kerosene, Unload Kerosene (0.14.1): Indestructible, Auto Repair, Engine Power and Top Speed Boost off, the car given back

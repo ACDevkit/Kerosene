@@ -301,9 +301,13 @@ int run(const std::string& mode) {
         CHECK(!overlay("101015ef"), "no dot on the seat list");
         back();
         back();
-        CHECK(open("Trains & Railway") && open("Passenger Management") && selectRow("Board Train") &&
+        CHECK(open("Trains & Railway") && open("Passenger Management") && selectRow("Choose Carriage") &&
+              !overlay("101015ef"), "carriage picker has no aiming dot on foot");
+        CHECK(selectRow("Board Train") &&
               overlay("101015ef"), "boarding a train shares the on-foot free aim dot");
+        CHECK(selectRow("Sit on Available Bench") && overlay("101015ef"), "bench targeting follows the new row order");
         CHECK(selectRow("Stand Up") && !overlay("101015ef"), "no boarding dot over untargeted controls");
+        CHECK(selectRow("Take Driver Seat") && overlay("101015ef"), "passenger page cab targeting follows the new row order");
         back();
         CHECK(open("Driver Controls") && selectRow("Take Driver Seat") && overlay("101015ef"),
               "taking a targeted cab shares the aiming dot");

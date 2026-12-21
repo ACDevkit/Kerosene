@@ -36,11 +36,13 @@ inline bool valid(float x, float y, float z, float angle) {
 
 // Nearby lists are bounded. Use a conservative envelope extending in
 // either direction since the engine resolves the track's orientation.
+inline float clearanceLength(bool rail, bool freight) {
+    // Freight spans ~152 m between first and last centres in the captured formation.
+    return freight ? (rail ? 210.f : 185.f) : (rail ? 145.f : 110.f);
+}
 inline bool obstructed(float along, float across, float height, bool rail, bool freight = false) {
     if (!(std::isfinite(along) && std::isfinite(across) && std::isfinite(height))) return true;
-    // Freight spans ~152 m between first and last centres in the captured formation.
-    const float corridor = freight ? (rail ? 210.f : 185.f) : (rail ? 145.f : 110.f);
-    return std::abs(height) < 6.f && std::abs(along) < corridor &&
+    return std::abs(height) < 6.f && std::abs(along) < clearanceLength(rail, freight) &&
            std::abs(across) < (rail ? 6.f : 3.5f);
 }
 inline bool spacing(float distance, float height, float yaw) {

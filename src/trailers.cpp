@@ -14,7 +14,7 @@ namespace trailers {
 namespace {
 constexpr uint64_t kHitch = 0x613CF8BE307985DCull;
 constexpr uint32_t kCargo = 0xD450D996;  // data/vehicle_parts.txt
-int root, design, groups, parts, everyPart, doors, cargo;
+int root, selector, spawnPage, nearbyPage, design, overwrite, groups, parts, everyPart, doors, cargo;
 std::string group;
 uint32_t slot;
 
@@ -30,7 +30,7 @@ struct Recent {
     uint64_t model = 0;
     double seen = 0;
 };
-Recent lastTow;
+Recent lastTow, lastSpawn;
 Vehicle shownCab{}, shownCandidate{};
 double nextScan = 0;
 unsigned session = 0;
@@ -114,32 +114,47 @@ bool parked(Vehicle v) {
     return speed >= 0.f && speed < 0.2f && !ENTITY::IS_ENTITY_IN_AIR(v);
 }
 
-bool roadTrailer(uint64_t key) {
-    const auto* m = models::find(models::VEHICLES, key);
-    return m && (m->name.compare(0, 7, "trailer") == 0 || m->name == "quadtrailer" ||
-                 m->name == "baletrailer" || m->name == "graintrailer" || m->name == "freighttrailer");
+bool roadTrailerName(const std::string& name) {
+    return name.compare(0, 7, "trailer") == 0 || name == "quadtrailer" ||
+           name == "baletrailer" || name == "graintrailer" || name == "freighttrailer";
 }
 
-Vehicle candidate(Vehicle v, bool report = false, Vehicle only = {}) {
-    Vehicle hitched{};
-    if (!parked(v) || !game::nativeOk(0x7423906E9A963923ull) || !game::nativeOk(0x40A63F48119529C5ull) ||
-        !game::nativeOk(0x8832864DA60C0E9Aull) ||
-        VEHICLE::GET_VEHICLE_TRAILER_VEHICLE(v, reinterpret_cast<Any>(&hitched))) return {};
+bool roadTrailer(uint64_t key) {
+    const auto* m = models::find(models::VEHICLES, key);
+    return m && roadTrailerName(m->name);
+}
+
+bool freeHitch(Vehicle v) {
+    if (!parked(v)) return false;
     const auto* tow = models::find(models::VEHICLES, game::modelOf(v));
     if (!tow || (tow->category != "Industrial & Utility" && tow->category != "SUVs & Pickups" &&
-                 tow->category != "Off-Road" && tow->category != "Vans & Buses")) return {};
+                 tow->category != "Off-Road" && tow->category != "Vans & Buses")) return false;
+    Vehicle hitched{};
+    return !VEHICLE::GET_VEHICLE_TRAILER_VEHICLE(v, reinterpret_cast<Any>(&hitched));
+}
+
+struct Choice {
+    Vehicle trailer;
+    float distance;
+    bool aligned;
+};
+
+Vehicle candidate(Vehicle v, bool report = false, Vehicle only = {}, std::vector<Choice>* choices = nullptr) {
+    if (!freeHitch(v) || !game::nativeOk(0x7423906E9A963923ull) || !game::nativeOk(0x40A63F48119529C5ull) ||
+        !game::nativeOk(0x8832864DA60C0E9Aull)) return {};
     bool scanned = false;
-    auto nearby = game::vehiclesNear(game::me(), only.valid() ? 512 : 64, &scanned);
-    if (only.valid() && !scanned) return {};  // Never auto-couple without checking other owners.
-    const Vehicle last = lastTow.hitch.trailer;
-    const double age = util::now() - lastTow.seen;
-    const bool remembered = v == lastTow.hitch.cab && game::me() == lastTow.hitch.driver &&
-                            age >= 0 && age < 90 && game::exists(last) && ENTITY::IS_ENTITY_A_VEHICLE(last) &&
-                            game::modelOf(last) == lastTow.model;
-    const bool absent = remembered && std::find(nearby.begin(), nearby.end(), last) == nearby.end();
-    if (absent) nearby.push_back(last);
-    if (report) util::log("trailer: scan nearby=%zu previous=%d added=%d", nearby.size() - size_t(absent),
-                          int(remembered), int(absent));
+    const int limit = only.valid() || choices || report ? 512 : 64;
+    auto nearby = game::vehiclesNear(game::me(), limit, &scanned);
+    if (!scanned || int(nearby.size()) >= limit) return {};  // Cannot rule out another owner.
+    const auto count = nearby.size();
+    for (const auto& recent : {lastTow, lastSpawn}) {
+        const Vehicle last = recent.hitch.trailer;
+        const double age = util::now() - recent.seen;
+        if (v == recent.hitch.cab && game::me() == recent.hitch.driver && age >= 0 && age < 90 &&
+            game::exists(last) && ENTITY::IS_ENTITY_A_VEHICLE(last) && game::modelOf(last) == recent.model &&
+            std::find(nearby.begin(), nearby.end(), last) == nearby.end()) nearby.push_back(last);
+    }
+    if (report) util::log("trailer: scan nearby=%zu added=%zu", count, nearby.size() - count);
     const Vector3 origin = game::coords(v);
     const float angle = game::heading(v);
     Vehicle best{};
@@ -155,7 +170,7 @@ Vehicle candidate(Vehicle v, bool report = false, Vehicle only = {}) {
         const float alignment = std::cos(angle - game::heading(t));
         const bool aligned = d < 15.f && std::abs(pos.z - origin.z) < 3.f && behind > 1.f &&
                              across < 2.f && alignment > .85f;
-        if (!aligned || d >= nearest) {
+        if (!std::isfinite(d) || (choices ? d > 50.f : !aligned || d >= nearest)) {
             if (report && !aligned) util::log("trailer: outside hitch area behind=%.1f across=%.1f alignment=%.2f", behind, across, alignment);
             continue;
         }
@@ -177,12 +192,36 @@ Vehicle candidate(Vehicle v, bool report = false, Vehicle only = {}) {
         }
         if (taken) {
             if (report) util::log("trailer: already hitched to another vehicle");
+        } else if (choices) {
+            choices->push_back({t, d, aligned});
         } else {
             best = t;
             nearest = d;
         }
     }
     return best;
+}
+
+// The list is a snapshot. Recheck the exact choice against the current driver,
+// model, hitch, alignment, ownership and passengers before requesting a link.
+void attach(unsigned id, Vehicle v, Vehicle shown, uint64_t model, bool exact) {
+    if (id != session || !canSpawn(v)) return util::notify("Stop with a free hitch first.");
+    const Vehicle t = candidate(v, true, exact ? shown : Vehicle{});
+    if (!t.valid() || (shown.valid() && (t != shown || game::modelOf(t) != model))) {
+        util::log("trailer: attach scan %s", t.valid() ? "target changed" : "no eligible trailer");
+        if (exact) util::notify("Check that this trailer is free, stopped and aligned behind you.");
+        else util::notify(t.valid() ? "Trailer changed. Check the new target." : "No free trailer aligned behind you");
+        ui::refresh();
+        return;
+    }
+    util::log("trailer: attach requested cab=%016llX trailer=%016llX",
+              (unsigned long long)game::modelOf(v), (unsigned long long)game::modelOf(t));
+    VEHICLE::ATTACH_VEHICLE_TO_TRAILER(v, t, 1.5f);
+    change = {v, t, true, util::now() + 0.75};
+    if (exact && ui::currentMenu() == nearbyPage) {
+        ui::pop();
+        if (ui::currentMenu() == selector) ui::pop();
+    }
 }
 
 void attachRow(ui::Menu& m) {
@@ -192,23 +231,49 @@ void attachRow(ui::Menu& m) {
     const unsigned id = session;
     const Vehicle shown = shownCandidate = candidate(v);
     nextScan = util::now() + .25;
-    const auto label = shown.valid() ? models::vehicleName(game::modelOf(shown)) : std::string();
-    m.action("Attach Trailer", "Stop with a free road trailer aligned behind the hitch. Select to scan and couple it.", [=] {
-        if (change.cab.valid() || id != session || cab() != v || !parked(v))
-            return util::notify("Stop the tow vehicle and trailer first");
-        const Vehicle t = candidate(v, true);
-        if (!t.valid() || (shown.valid() && t != shown)) {
-            util::log("trailer: attach scan %s", t.valid() ? "target changed" : "no eligible trailer");
-            util::notify(t.valid() ? "Trailer changed. Check the new target." : "No free trailer aligned behind you");
-            ui::refresh();
-            return;
-        }
-        util::log("trailer: attach requested cab=%016llX trailer=%016llX",
-                  (unsigned long long)game::modelOf(v), (unsigned long long)game::modelOf(t));
-        VEHICLE::ATTACH_VEHICLE_TO_TRAILER(v, t, 1.5f);
-        change = {v, t, true, util::now() + 0.75};
-    }).val([label] { return label.empty() ? i18n::tr("Scan") : label; });
+    const auto model = shown.valid() ? game::modelOf(shown) : 0;
+    const auto label = model ? models::vehicleName(model) : std::string();
+    m.action("Attach Trailer", "Stop with a free road trailer aligned behind the hitch. Select to scan and couple it.",
+             [=] { attach(id, v, shown, model, false); })
+     .val([label] { return label.empty() ? i18n::tr("Scan") : label; });
     if (!game::nativeOk(0x7423906E9A963923ull)) m.na();
+}
+
+void buildSpawn(ui::Menu& m) {
+    const Vehicle v = cab();
+    const unsigned id = session;
+    std::set<uint64_t> listed;
+    for (const auto& model : models::list(models::VEHICLES)) {
+        if (model.state < 0 || !model.setup.empty() || !roadTrailerName(model.name) || !listed.insert(model.key).second) continue;
+        const auto key = model.key;
+        const auto name = models::vehicleName(model);
+        m.action(name, "Place one trailer behind your stopped vehicle. Use Attach Trailer to couple it.", [=] {
+            if (id != session || !canSpawn(v))
+                return util::notify("Stop a tow vehicle with a free hitch first.");
+            vehicles::spawnTrailer(key, name);
+        }).val([code = model.name] { return code; }).saveAs("spawn_" + model.name);
+    }
+    if (m.items.empty()) m.info("No trailers available", "No supported road trailers were found.");
+}
+
+void buildNearby(ui::Menu& m) {
+    const Vehicle v = cab();
+    const unsigned id = session;
+    m.action("Rescan", "Check again after moving into position.", [] { ui::refresh(); });
+    if (!canSpawn(v)) {
+        m.info("Hitch unavailable", "Stop a tow vehicle with a free hitch first.");
+        return;
+    }
+    std::vector<Choice> choices;
+    candidate(v, false, {}, &choices);
+    std::sort(choices.begin(), choices.end(), [](const Choice& a, const Choice& b) { return a.distance < b.distance; });
+    if (choices.empty()) m.info("No free trailers nearby", "Look for a parked road trailer within 50 m.");
+    for (const auto& row : choices) {
+        const auto key = game::modelOf(row.trailer);
+        m.action(models::vehicleName(key), "Attach this trailer. It must be free, stopped and lined up behind you.",
+                 [=] { attach(id, v, row.trailer, key, true); })
+         .val([row] { return util::fmt("%.1f m  %s", row.distance, i18n::tr(row.aligned ? "Ready" : "Align").c_str()); });
+    }
 }
 
 void detach(unsigned id) {
@@ -259,6 +324,7 @@ struct Original {
     std::map<uint32_t, uint32_t> parts;
     std::map<uint32_t, uint32_t> previousWheels;
     std::set<uint32_t> changed;
+    bool requestedBase = false;
 };
 std::vector<Original> originals;
 
@@ -346,7 +412,7 @@ struct Catalog {
         auto& o = *original;
         o.parts.emplace(s, uint32_t(before));
         // An empty factory slot is common on the Quad Trailer. Keep the last
-        // actual wheel too, so Fix Tires can undo Remove without guessing a rim.
+        // actual wheel too, so Recover Wheels can undo Remove without guessing a rim.
         // Removing a rim can also displace the tire. Remember the whole set
         // before touching any one of them, including changes made since spawn.
         if (primaryWheel(s) || s == kRemoval) {
@@ -487,6 +553,20 @@ struct Repair {
     Vehicle trailer;
     int requests = 0, unavailable = 0;
 
+    // On the Quad Trailer both ordinary wheel slots can be empty while
+    // two separate kit slots hold Style 7 and Style 14. Only accept the
+    // observed pairings after a wheel edit on this particular trailer.
+    bool quadStyle(uint32_t s, int64_t current, uint32_t item) const {
+        if (!((s == 0x369585AA && current == 0xE04DB9F2 && item == kRestoreWheels) ||
+              (s == 0x2C29EA96 && current == 0x312FCC96 && item == kRestoreTires))) return false;
+        const auto* o = findOriginal(trailer);
+        if (!o || o->model != util::modelKey("quadtrailer")) return false;
+        const bool rims = o->changed.count(kRims) || o->changed.count(kFactoryRims) || o->changed.count(kRemoval);
+        const bool tires = o->changed.count(kTires) || o->changed.count(kRearTires);
+        return (rims || (tires && item == kRestoreTires)) &&
+               vshop::trailerKitHas(o->model, s, uint32_t(current)) && vshop::trailerKitHas(o->model, s, item);
+    }
+
     bool set(uint32_t s, uint32_t item) {
         const auto current = s && live(id) ? vshop::readSlot(trailer, s) : -1;
         if (current < 0) {
@@ -495,7 +575,12 @@ struct Repair {
             return false;
         }
         if (current != item) {
-            vshop::fit(trailer, s, item, true, false);
+            if ((item == kRestoreWheels || item == kRestoreTires) && current && s != kRemoval && !primaryWheel(s)) {
+                if (!quadStyle(s, current, item) || !vshop::restoreOverStyle(trailer, s, uint32_t(current), item)) {
+                    ++unavailable;
+                    return false;
+                }
+            } else vshop::fit(trailer, s, item, true, false);
             ++requests;
         }
         return true;
@@ -507,7 +592,8 @@ struct Repair {
         const auto s = recoverySlot(model, item);
         const auto current = s && live(id) ? vshop::readSlot(trailer, s) : -1;
         util::log("trailer: stock item=%08X current=%08X reset=%d", item, uint32_t(current), int(reset));
-        if (current < 0 || (current && current != item && s != kRemoval && !(reset && primaryWheel(s)))) {
+        if (current < 0 || (current && current != item && s != kRemoval && !(reset && primaryWheel(s)) &&
+                            !quadStyle(s, current, item))) {
             ++unavailable;
             return 0;
         }
@@ -515,7 +601,7 @@ struct Repair {
     }
 };
 
-void fixTires(unsigned id) {
+void recoverWheels(unsigned id) {
     if (!live(id)) return;
     const auto t = target.trailer;
     auto* o = findOriginal(t);
@@ -524,7 +610,7 @@ void fixTires(unsigned id) {
     const auto tire = vshop::readSlot(t, kTires), rear = vshop::readSlot(t, kRearTires);
     const auto removal = vshop::readSlot(t, kRemoval);
     Repair repair{id, t};
-    vshop::beginBatch(i18n::tr("Fix Tires"));
+    vshop::beginBatch(i18n::tr("Recover Wheels"));
     auto missing = [&](uint32_t s) {
         const auto prev = o->previousWheels.find(s);
         const auto orig = o->parts.find(s);
@@ -538,8 +624,17 @@ void fixTires(unsigned id) {
         if (const auto s = repair.stock(o->model, item, false)) repair.set(s, item);
     };
     if (rim < 0 || factory < 0 || tire < 0 || rear < 0 || removal < 0) ++repair.unavailable;
-    if (rim == 0 && factory == 0 && !missing(kRims) && !missing(kFactoryRims))
-        stock(kRestoreWheels);
+    // The game can accept a custom rim while declining its underlying assembly.
+    // Allow a manual retry on that same rim. Never retry from the delayed check.
+    const bool bare = rim == 0 && factory == 0;
+    const auto prev = o->previousWheels.find(kRims);
+    const bool retry = o->requestedBase && factory == 0 && prev != o->previousWheels.end() && rim == prev->second;
+    if (bare || retry) {
+        const auto s = vshop::slotOf(kRestoreWheels);
+        o->requestedBase = s && repair.quadStyle(s, vshop::readSlot(t, s), kRestoreWheels);
+        if (o->requestedBase) repair.set(s, kRestoreWheels);
+        if (bare && !missing(kRims) && !missing(kFactoryRims) && !o->requestedBase) stock(kRestoreWheels);
+    }
     // A rim fit can also change the tire slots. Recheck before applying defaults.
     const auto frontNow = vshop::readSlot(t, kTires), rearNow = vshop::readSlot(t, kRearTires);
     const bool restoredTire = frontNow == 0 && missing(kTires);
@@ -547,7 +642,19 @@ void fixTires(unsigned id) {
     if ((frontNow == 0 && rearNow == 0 && !restoredTire && !restoredRear) || (removal > 0 && removal != kRestoreTires))
         stock(kRestoreTires);
     vshop::endRepairBatch(repair.unavailable);
+    util::log("trailer: wheel recovery rim=%08X factory=%08X tires=%08X rear=%08X removal=%08X refits=%d unavailable=%d",
+              uint32_t(rim), uint32_t(factory), uint32_t(tire), uint32_t(rear), uint32_t(removal),
+              repair.requests, repair.unavailable);
+    if (!repair.requests) {
+        if (repair.unavailable) util::notify("Some wheel parts could not be restored. Check the trailer.");
+        else util::notify("Wheel slots unchanged. Check wheels visually.");
+    }
+    ui::refresh();
+}
+
+void fixTires(unsigned id) {
     if (!live(id)) return;
+    const Vehicle t = target.trailer;
     const bool inspect = game::nativeOk(0x0522993D57192214ull);
     const bool fix = game::nativeOk(0xE96DF8FD94B93678ull);
     int before = 0, after = 0;
@@ -556,15 +663,11 @@ void fixTires(unsigned id) {
         if (fix) VEHICLE::SET_VEHICLE_TYRE_FIXED(t, i);
         if (inspect && VEHICLE::IS_VEHICLE_TYRE_BURST(t, i, FALSE)) ++after;
     }
-    util::log("trailer: tire repair rim=%08X factory=%08X tires=%08X rear=%08X removal=%08X refits=%d unavailable=%d burst=%d->%d",
-              uint32_t(rim), uint32_t(factory), uint32_t(tire), uint32_t(rear), uint32_t(removal),
-              repair.requests, repair.unavailable, inspect ? before : -1, inspect ? after : -1);
+    util::log("trailer: puncture repair burst=%d->%d", inspect ? before : -1, inspect ? after : -1);
     if (!fix) util::notify("Trailer puncture repair unavailable.");
     else if (after) util::notify("The trailer still reports a puncture.");
     else if (before) util::notify("Trailer punctures repaired.");
-    else if (!repair.requests && !repair.unavailable)
-        util::notify(inspect ? "No punctures detected. Wheel parts unchanged." : "Trailer tire repair requested.");
-    if (!repair.requests && repair.unavailable) util::notify("Could not verify the trailer's wheel parts.");
+    else util::notify(inspect ? "No punctures detected. Wheel parts unchanged." : "Trailer tire repair requested.");
     ui::refresh();
 }
 
@@ -585,8 +688,10 @@ void buildGroup(ui::Menu& m) {
             }).noSave();
         }
         if (game::nativeOk(0xE96DF8FD94B93678ull)) {
-            m.action("Fix Tires", "Refit missing wheels and tires where possible, then repair the trailer tires.", [id] { fixTires(id); });
+            m.action("Fix Tires", "Repair trailer punctures. For missing rims or tires, try Recover Wheels.", [id] { fixTires(id); });
         }
+        m.action("Recover Wheels", "Try to refit missing rims and tires. Some trailers still hide the wheels after a part fits.",
+                 [id] { recoverWheels(id); }).exp();
     }
     const auto slots = wheels && showEvery ? vshop::wheelSlots() : catalog.slots;
     for (uint32_t s : slots) {
@@ -780,8 +885,12 @@ std::wstring presetPath() {
     return util::dataDir() + L"trailer_" + util::toWide(util::fmt("%016llX.ini", (unsigned long long)game::modelOf(target.trailer)));
 }
 
-void savePreset(unsigned id) {
+void savePreset(unsigned id, bool replace = false) {
     if (!live(id)) return;
+    if (!replace && util::fileExists(presetPath())) {
+        ui::push(overwrite);
+        return;
+    }
     util::Ini ini;
     const Catalog catalog;
     for (const uint32_t s : presetSlots(catalog, true)) {
@@ -803,6 +912,19 @@ void savePreset(unsigned id) {
         return util::notify("Could not save trailer configuration");
     util::notify("Trailer configuration saved");
     ui::refresh();
+}
+
+void buildOverwrite(ui::Menu& m) {
+    if (!ready(m)) return;
+    const unsigned id = session;
+    const auto model = game::modelOf(target.trailer);
+    m.action("Cancel", "Keep the existing trailer configuration.", [] {
+        if (ui::currentMenu() == overwrite) ui::pop();
+    }).action("Replace Configuration", "Overwrite the saved design and load for this trailer model.", [=] {
+        if (ui::currentMenu() != overwrite || !live(id) || game::modelOf(target.trailer) != model) return;
+        ui::pop();
+        savePreset(id, true);
+    }).val([model] { return models::vehicleName(model); });
 }
 
 void restorePreset(unsigned id) {
@@ -842,7 +964,7 @@ void restorePreset(unsigned id) {
 
 void protectionRow(ui::Menu& m) {
     const unsigned id = session;
-    m.toggle("Undetachable Trailer", &locked, "Protect against damage and punctures. Stop in line within 12 seconds to reconnect. Manual detach stays available.", [id] {
+    m.toggle("Unhookable Trailer", &locked, "Reduces damage and tries to reconnect a lost hitch. Stop in line within 12 seconds. Manual unhitch still works.", [id] {
         if (id != session) return;
         const bool connected = live(id);
         if (!connected) locked = false;
@@ -854,10 +976,11 @@ void protectionRow(ui::Menu& m) {
         util::log("trailer: protection=%d damageChanged=%d burstChanged=%d", int(locked),
                   int(protection.changedDamage), int(protection.changedBurst));
         ui::refresh();
-    }).noSave();
+    }).noSave().exp();
 }
 
 void buildRoot(ui::Menu& m) {
+    m.link("Select Trailer", selector, "Spawn a road trailer or attach a nearby one. Unhitch your current trailer first.");
     if (reconnect.expires) {
         m.remember = false;
         m.info("Hitch separated", "Stop with this trailer aligned behind you within 12 seconds. Switch off to cancel.");
@@ -875,7 +998,9 @@ void buildRoot(ui::Menu& m) {
     protectionRow(m);
     if (game::nativeOk(0x562E51A9867EED7Dull))
         m.action("Repair Trailer", "Repair the trailer without repairing the tow vehicle.", [id] {
-            if (live(id)) VEHICLE::SET_VEHICLE_FIXED(target.trailer);
+            if (!live(id)) return;
+            util::log("trailer: body repair requested model=%016llX", (unsigned long long)game::modelOf(target.trailer));
+            VEHICLE::SET_VEHICLE_FIXED(target.trailer);
         });
     m.link("Doors", doors, "Control individual trailer doors by slot.");
     m.link("Cargo", cargo, "Manage supported cargo parts or add a visual load.").exp();
@@ -928,11 +1053,16 @@ void resetConfiguration(unsigned id) {
     if (tireSlot) repair.set(tireSlot, kRestoreTires);
     for (auto s : slots) if (saved(s)) repair.set(s, saved(s));
     vshop::endRepairBatch(repair.unavailable);
-    // A later Fix Tires must not bring back the discarded custom rim.
-    if (!repair.unavailable) o->previousWheels.clear();
+    // A later Recover Wheels must not bring back the discarded custom rim.
+    if (!repair.unavailable) {
+        o->previousWheels.clear();
+        o->requestedBase = false;
+    }
     util::log("trailer: reset model=%016llX requests=%d unavailable=%d",
               (unsigned long long)o->model, repair.requests, repair.unavailable);
-    if (!repair.requests && repair.unavailable) util::notify("Some original trailer parts could not be verified.");
+    if (!repair.requests && repair.unavailable && tires) util::notify("Wheel recovery incomplete. Check the trailer.");
+    else if (!repair.requests && repair.unavailable) util::notify("Some original trailer parts could not be verified.");
+    else if (!repair.requests && tires) util::notify("Wheel slots unchanged. Check wheels visually.");
     else if (!repair.requests) util::notify("Original trailer parts already fitted.");
     ui::refresh();
 }
@@ -943,20 +1073,27 @@ void buildDesign(ui::Menu& m) {
     for (const std::string label : designGroups)
         m.link(label == "Paint & Wraps" ? "Paint & Appearance" : label, groups,
                "Browse parts for the attached trailer.", [label] { group = label; });
-    m.action("Save Trailer Configuration", "Replace the preset for this trailer model with its fitted parts and load.",
+    m.action("Save Trailer Configuration", "Save this model's fitted parts and load. Confirm before replacing an existing design.",
              [id] { savePreset(id); });
     if (util::fileExists(presetPath()))
         m.action("Load Trailer Configuration", "Apply compatible saved parts and the visual load to this trailer.",
                  [id] { restorePreset(id); });
-    m.action("Reset Trailer Configuration", "Undo trailer edits and clear visual cargo. Your saved design stays available.",
+    m.action("Reset Trailer Configuration", "Undo supported edits and clear visual cargo. Missing wheels may need Recover Wheels. Your saved design stays available.",
              [id] { resetConfiguration(id); });
 }
 }  // namespace
 
 Vehicle attachedTrailer() { return current().trailer; }
 
+bool canSpawn(Vehicle v) {
+    return v.valid() && !change.cab.valid() && !release.pending && !reconnect.expires && v == cab() && freeHitch(v);
+}
+
 void rememberSpawn(const Vehicle& t, uint64_t model) {
-    if (roadTrailer(model) && game::exists(t) && game::modelOf(t) == model) capture(t, true);
+    if (!roadTrailer(model) || !game::exists(t) || game::modelOf(t) != model) return;
+    capture(t, true);
+    const Vehicle v = cab();
+    if (v.valid() && game::spawnedByKerosene(t)) lastSpawn = {{game::me(), v, t}, model, util::now()};
 }
 
 int doorMenu() { return doors; }
@@ -1025,7 +1162,7 @@ static void clearHitch() {
 
 void reset() {
     clearHitch();
-    lastTow = {};
+    lastTow = lastSpawn = {};
     originals.clear();
     shownCab = shownCandidate = {};
     nextScan = 0;
@@ -1042,13 +1179,26 @@ int buildMenu() {
     static const bool s_unloadHandler = util::onPluginUnload([] { syncProtection(false); });
     (void)s_unloadHandler;
     root = ui::create("Trailer Management", "vehicle_trailer");
+    selector = ui::create("Select Trailer", "trailer_select");
+    spawnPage = ui::create("Spawn Trailer", "trailer_spawn");
+    nearbyPage = ui::create("Nearby Trailers", "trailer_nearby");
     design = ui::create("Design", "trailer_design");
+    overwrite = ui::create("Replace Configuration?", "trailer_replace");
     everyPart = ui::create("Every Part in the Game", "trailer_every_part");
     groups = ui::create("Trailer Parts", "trailer_groups");
     parts = ui::create("Compatible Parts", "trailer_parts");
     doors = ui::create("Doors", "trailer_doors");
     cargo = ui::create("Cargo", "trailer_cargo");
     ui::get(root).rebuild = buildRoot;
+    ui::get(selector).link("Spawn Trailer", spawnPage, "Place a trailer behind you without changing your tow vehicle.")
+                     .link("Nearby Trailers", nearbyPage, "Choose a parked trailer by name and distance to attach it.");
+    for (const int page : {spawnPage, nearbyPage, overwrite}) {
+        ui::get(page).noSearch = true;
+        ui::get(page).remember = false;
+    }
+    ui::get(spawnPage).rebuild = buildSpawn;
+    ui::get(nearbyPage).rebuild = buildNearby;
+    ui::get(overwrite).rebuild = buildOverwrite;
     ui::get(design).rebuild = buildDesign;
     ui::get(everyPart).rebuild = buildEveryPart;
     ui::get(groups).rebuild = buildGroup;
@@ -1120,7 +1270,12 @@ void tick(double now) {
     nextPoll = now + .1;
     const auto h = current();
     const bool onTrailerPage = ui::isOpen() && (onRoot || page == design || page == everyPart || page == doors ||
-                                               page == groups || page == parts || page == cargo);
+                                               page == groups || page == parts || page == cargo || page == overwrite);
+    if (locked && !ui::settings.experimental) {
+        locked = false;
+        reconnect = {};
+        syncProtection(matches(h));
+    }
     if (locked && matches(h)) {
         if (game::modelOf(h.cab) != protection.cabModel || game::modelOf(h.trailer) != protection.trailerModel) {
             clearHitch();

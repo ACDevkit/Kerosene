@@ -31,7 +31,7 @@ bool atStation, exitAtOrigin;
 } // namespace
 
 bool train(Vehicle v) {
-    return game::exists(v) && ENTITY::IS_ENTITY_A_VEHICLE(v) && !ENTITY::IS_ENTITY_DEAD(v) &&
+    return game::exists(v) && !vehicles::parkedRail(v) && ENTITY::IS_ENTITY_A_VEHICLE(v) && !ENTITY::IS_ENTITY_DEAD(v) &&
            game::nativeOk(0x3E120E8B03F73707ull) && vh::invoke<bool>(0x3E120E8B03F73707ull, game::modelOf(v));
 }
 
@@ -85,11 +85,11 @@ void bind(Vehicle aboard) {
     rows.clear();
 }
 
-std::string carName(Vehicle v, int index) {
+std::string carName(Vehicle v, int index, bool markRide = true) {
     const auto key = game::modelOf(v);
     std::string name = models::vehicleName(key);
     if (name.empty()) name = util::fmt("%016llX", (unsigned long long)key);
-    return util::fmt("%d. %s", index + 1, name.c_str()) + (v == ride ? " " + i18n::tr("(Yours)") : "");
+    return util::fmt("%d. %s", index + 1, name.c_str()) + (markRide && v == ride ? " " + i18n::tr("(Yours)") : "");
 }
 
 // Interior proximity is useful for car selection, never for cab authority.
@@ -125,6 +125,33 @@ void carPicker(ui::Menu& m) {
     }
 }
 
+// The rider and doors pages share the numbered picker. Avoid scanning the
+// whole train every draw. Each action still validates the actual car handle.
+void carriageLink(ui::Menu& m) {
+    m.link("Choose Carriage", picker, "Pick a numbered car by model without changing seats.").val([] {
+        static double nextPoll;
+        static Vehicle displayed;
+        static std::string label;
+        const double now = util::now();
+        if (now >= nextPoll || displayed != chosen) {
+            nextPoll = now + .5;
+            bind(passengerRail());
+            displayed = chosen;
+            const auto cars = collect(ride);
+            const auto it = std::find(cars.begin(), cars.end(), chosen);
+            label = !ride.valid() ? i18n::tr("On foot") : it == cars.end() ? i18n::tr("Select again")
+                    : carName(chosen, int(it - cars.begin()), false);
+        }
+        return label;
+    });
+}
+
+void addDoorScope(ui::Menu& m) {
+    m.list("Apply Doors To", &doorScope, {"Selected", "All Compatible Carriages", "Entire Train"},
+           "Doors default to the entire train. All Compatible skips the locomotive.",
+           [] { ui::refresh(); }).noSave();
+}
+
 void rebuildCarriages(ui::Menu& m) {
     bind(passengerRail());
     rows = collect(ride);
@@ -149,7 +176,7 @@ void rebuildCarriages(ui::Menu& m) {
         else ui::refresh();
     }).noSave()
      .link("Choose Carriage", picker, "Pick a numbered car by model without changing seats.");
-    doorScopeRow(m);
+    addDoorScope(m);
 }
 
 Vehicle cab(bool warn = true) {
@@ -451,6 +478,7 @@ int driverMenu() {
 
 int passengerMenu() {
     const int id = ui::create("Passenger Management", "rail_riders");
+    carriageLink(ui::get(id));
     ui::get(id)
         .action("Board Train", "On foot, aim at a moving or stopped train. Aboard, use Choose Carriage first.", [] {
             const Vehicle aboard = vseats::currentRail();
@@ -480,8 +508,7 @@ int passengerMenu() {
                 exitRequested = false;
                 util::notify("Board as a passenger first");
             }
-        }).noSave()
-        .link("Choose Carriage", picker, "Pick a car aboard your train, then use Board Train.");
+        }).noSave();
     return id;
 }
 
@@ -547,9 +574,8 @@ std::vector<Vehicle> targets() { return collectTargets(false); }
 std::vector<Vehicle> doorTargets() { return collectTargets(true); }
 
 void doorScopeRow(ui::Menu& m) {
-    m.list("Apply Changes To", &doorScope, {"Selected", "All Compatible Carriages", "Entire Train"},
-           "Doors default to the entire train. All Compatible skips the locomotive.",
-           [] { ui::refresh(); }).noSave();
+    addDoorScope(m);
+    if (doorScope == 0 || !selected().valid()) carriageLink(m);
 }
 
 int build() {
@@ -579,7 +605,7 @@ int build() {
                "Paint and wheels default to the selected car. All Compatible skips the lead.").noSave()
          .link("Paint & Appearance", paint, "Choose listed paint, livery or interior parts.")
          .link("Wheels & Tires", wheels, "Change supported wheel and tire parts.")
-         .action("Repair Carriage", "Request repairs for the selected carriage only, while stopped.", repairCar)
+         .action("Repair Selected Carriage", "Request repairs for the selected carriage only, while stopped.", repairCar)
          .info("Carriage Information", "Model of the selected carriage.", [] {
             const Vehicle v = selected();
             if (!v.valid()) return i18n::tr("Unavailable");
@@ -600,10 +626,11 @@ int build() {
 
 bool targeting() {
     const int menu = ui::currentMenu(), row = ui::selected();
-    if (menu == passengerPage && (row == 0 || row == 1)) return !passengerRail().valid();
-    if ((menu == driverPage && row == 0) || (menu == passengerPage && row == 5))
-        return !vseats::currentRail().valid();  // Board, bench or cab. On board, keep the selected car.
-    return false;
+    if (menu == driverPage && row == 0) return !vseats::currentRail().valid();
+    if (menu != passengerPage || menu < 0 || row < 0 || size_t(row) >= ui::get(menu).items.size()) return false;
+    const auto& key = ui::get(menu).items[row].key;
+    if (key == "Board Train" || key == "Sit on Available Bench") return !passengerRail().valid();
+    return key == "Take Driver Seat" && !vseats::currentRail().valid();
 }
 
 bool manualDoorControl() { return !automatic && !cruise; }
