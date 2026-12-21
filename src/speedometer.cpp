@@ -13,7 +13,7 @@
 // Peak: the highest smoothed speed in the current vehicle (for testing top speed changes); Reset Peak clears it.
 #include "core.h"
 #include "engine.h"
-#include "speedometer_surface.h"
+#include "speedometer_dial.h"
 
 namespace speedometer {
 namespace {
@@ -183,9 +183,8 @@ int buildMenu() {
             util::notify("Peak speed reset");
         })
         .info("Speed Check",
-              "The game's speed next to the speed measured from how far the vehicle actually moved in the last half "
-              "second. On a straight road they match within a few percent; corners and bumps read a little low. "
-              "Slow motion makes 'moved' read low too (the game's speed is per game second).",
+              "The game's speed beside the speed measured from how far you actually moved. They match within a few "
+              "percent on a straight road.",
               [] { return i18n::tr(checkText()); });
     return id;
 }
@@ -289,33 +288,39 @@ struct ClassicPanel {
 };
 }  // namespace
 
-void draw() {
+void draw(bool show) {
     static ClassicPanel classic;
-    static double at = -1;
-    static engine::Handle vehicle;
     static dial::Frame frame;
-    const bool visible = g_on && g_have && !ui::hidden();
-    // The original panel also works without dial assets or window composition.
-    if (!visible || g_style == CLASSIC_DIGITAL || dial::failed()) {
-        if (at >= 0) dial::hide();
-        at = -1;
-        if (visible) classic.draw();
+    static engine::Handle vehicle;
+    static double textAt = -1;
+    static bool wasDial = false;
+    const bool visible = show && g_on && g_have;
+    // The digital panel also stands in when the dial can't be drawn (its pictures missing, an older ViceHook).
+    const bool analog = visible && g_style == ANALOG_DIAL && !dial::failed();
+    if (!analog) {
+        if (wasDial) dial::hide();
+        wasDial = false;
+        if (visible && !ui::hidden()) classic.draw();
         else classic.at = -1;
         return;
     }
     classic.at = -1;
-    const bool tr = i18n::language() == "tr-TR";
-    const bool protect = ui::captureRequested();
-    const bool resetMotion = at < 0 || g_last < at || vehicle != g_veh || frame.units != g_units;
-    if (resetMotion || g_last != at || frame.turkish != tr || frame.size != g_size ||
-        frame.place != g_place || frame.best.empty() == g_peakVisible || frame.protect != protect) {
-        at = g_last;
-        vehicle = g_veh;
-        static const float ranges[] = {200.f, 320.f, 80.f};
-        const float level = std::clamp(g_shown * kPerMps[g_units] * 80.f / ranges[g_units], 0.f, 80.f);
-        frame = {inUnits(g_shown), g_peakVisible ? inUnits(g_peak) : std::string(),
-                 g_units, level, g_size, g_place, tr, protect, frame.session + unsigned(resetMotion)};
-        dial::submit(frame);
+    // Clean recording mode is the widget's own (Settings > HUD Widgets can keep it in recordings).
+    const bool fresh = !wasDial || vehicle != g_veh || frame.units != g_units || g_last < textAt;
+    if (fresh || g_last - textAt >= .1 - 1e-6 || frame.best.empty() == g_peakVisible) {  // the numbers: 10 a second
+        textAt = g_last;
+        frame.speed = inUnits(g_shown);
+        frame.best = g_peakVisible ? inUnits(g_peak) : std::string();
     }
+    static const float ranges[] = {200.f, 320.f, 80.f};
+    frame.level = std::clamp(g_shown * kPerMps[g_units] * 80.f / ranges[g_units], 0.f, 80.f);
+    frame.units = g_units;
+    frame.place = g_place;
+    frame.size = g_size;
+    frame.turkish = i18n::language() == "tr-TR";
+    frame.session += unsigned(fresh);
+    vehicle = g_veh;
+    wasDial = true;
+    dial::show(frame, util::now());
 }
 }  // namespace speedometer
