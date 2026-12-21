@@ -7849,7 +7849,8 @@ int main() {
                 }
                 printf("  PERF  Extra Pieces, Both Genders, average of %d opens: top page %.2f ms (%zu rows), Footwear %.2f ms (%zu rows), Tactical & Military Gear %.2f ms (%zu rows); a name search finding nothing %.2f ms\n",
                        kRuns, top / kRuns, topN, shoes / kRuns, shoesN, tacg / kRuns, tacN, find / kRuns);
-                CHECK(wardrobe::testExtraScans() - scans0 <= 1 && shoesN > 200 && shoes / kRuns < 50,  // one row per piece (Styles): 2,000+ styles in ~240 rows
+                // one row per piece (Styles): 2,000+ styles in ~240 rows; under 1,000, so the old one-row-per-style list fails
+                CHECK(wardrobe::testExtraScans() - scans0 <= 1 && shoesN > 200 && shoesN < 1000 && shoes / kRuns < 50,
                       "extras: Footwear (%zu rows) opened %d times, the lists worked out %d time(s) (at most once per body and setting)",
                       shoesN, kRuns, wardrobe::testExtraScans() - scans0);
                 CHECK(!r.empty() && r[0] == "Search in Tactical & Military Gear", "extras: a long Extra Pieces page starts with a search (%s)", r.empty() ? "" : r[0].c_str());

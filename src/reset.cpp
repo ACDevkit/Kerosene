@@ -71,6 +71,7 @@ void effectsOff() {
     visuals::reset();
     npc::reset();
     wetness::reset();
+    wardrobe::resetUncKeep();  // its option lives in uncensored.ini, not one of the settings files above (CodeRabbit, #378)
     drive::off();
     vautodrive::reset();
     vehicles::reset();  // 0.14.1: Indestructible, Auto Repair (#266, #275), Engine Power and Top Speed Boost (#320)

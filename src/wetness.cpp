@@ -68,7 +68,16 @@ int build() {
         m.action("Soak", "Wet from head to toe, as after a swim.", [] { start(100, g_on ? g_sweat : 0, "Soaked"); });
         m.action("Sweaty", "A workout sheen, dry otherwise.", [] { start(0, 100, "Sweaty"); });
         m.action("Wet & sweaty", "Both at full.", [] { start(100, 100, "Wet & sweaty"); });
-        m.action("Dry off", "Clear wetness and sweat and stop keeping them.", [] { off(); util::notify("Dry"); ui::refresh(); });
+        // the one Who picks now, wet from a preset or from the game (swimming, rain): a running preset stops and its ped
+        // dries too (CodeRabbit, #378: with no preset on, it said Dry and left them wet)
+        m.action("Dry off", "Clear wetness and sweat and stop keeping them.", [] {
+            const Ped p = target();
+            off();
+            if (!game::exists(p)) return util::notify(g_target ? "Select an NPC in NPC Inspector first" : "No character to change");
+            dry(p);
+            util::notify("Dry");
+            ui::refresh();
+        });
         m.toggle("Stay wet", &g_keep, "Keep putting the levels back so the game can't dry them. Off: they fade the game's own way.");
         m.integer("Wetness", &g_wet, 0, 100, 10, "%d%%", "How far up the body. Applies straight away while active.", [] { if (g_on) put(g_ped); });
         m.integer("Sweat", &g_sweat, 0, 100, 10, "%d%%", "How much sweat sheen. Applies straight away while active.", [] { if (g_on) put(g_ped); });

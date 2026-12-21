@@ -524,6 +524,7 @@ int buildMenu() {
             sandbox::reset();
             visuals::reset();
             npc::reset();
+            wetness::off();  // Wet & Sweat stops and dries off too (CodeRabbit, #378)
             drive::off();
             vautodrive::reset();
             vehicles::reset();  // 0.14.1: nothing left indestructible or boosted (#275, #320)
@@ -583,6 +584,7 @@ int buildMenu() {
             sandbox::reset();
             visuals::reset();
             npc::reset();
+            wetness::off();  // Wet & Sweat stops and dries off too (CodeRabbit, #378)
             drive::off();
             vautodrive::reset();
             vehicles::reset();  // 0.14.1: Indestructible, Auto Repair (#266, #275), Engine Power and Top Speed Boost (#320)
