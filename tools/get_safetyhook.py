@@ -1,4 +1,4 @@
-"""Prepare the same pinned SafetyHook sources as the Windows build."""
+"""Prepare the same pinned vehicle audio sources as the Windows build."""
 
 import hashlib
 from pathlib import Path
@@ -10,7 +10,7 @@ import zipfile
 
 def prepare(archive, dest):
     script = Path(__file__).with_suffix(".cmd").read_text(encoding="utf-8")
-    pin = dict(re.findall(r'set "SH_(URL|HASH)=([^"]+)"', script))
+    pin = dict(re.findall(r'set "AUDIO_(URL|HASH)=([^"]+)"', script))
     dest.mkdir(parents=True, exist_ok=True)
     if not archive.is_file():
         archive = dest / "safetyhook.zip"

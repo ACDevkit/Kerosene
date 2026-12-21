@@ -1,9 +1,6 @@
 // Kerosene - per-wheel surface grip selection. Build 1.0.2.1 only.
-#include "kerosene.h"
-#include "version.h"
 #include "surface_grip.h"
-#include <atomic>
-#include <safetyhook.hpp>
+#if !defined(KEROSENE_NO_VEHICLE_AUDIO)
 
 namespace surfaceGrip {
 int mode = 0;
@@ -162,3 +159,4 @@ void tick(const Vehicle& car) {
     }
 }
 } // namespace surfaceGrip
+#endif

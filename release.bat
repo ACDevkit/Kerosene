@@ -70,11 +70,17 @@ rem ---- 2b. Version info on everything the zips ship (0.12.0) -----------------
 rem A DLL with no publisher, product or version is one of the signals antivirus engines weigh against it, so every
 rem release names what it is: Kerosene.asi's version info must match src\version.h (src\Kerosene.rc, built in by
 rem build.bat), and ViceHook.dll and its loader must carry ViceHook's (src\version.rc and loader\xinput1_4.rc in
-rem ViceHook's source, from 0.3.5 on the larp-support branch). Windows' own reader checks them, as Properties shows them.
+rem ViceHook's source; every official release has them). Windows' own reader checks them, as Properties shows them.
 set "KASI=%~dp0build\Kerosene.asi"
-powershell -NoProfile -Command "$ok = $true; $k = (Get-Item -LiteralPath $env:KASI).VersionInfo; if ($k.ProductName -ne 'Kerosene' -or $k.ProductVersion -ne $env:VER -or $k.FileVersion -ne $env:VER -or -not $k.FileDescription -or -not $k.CompanyName -or -not $k.LegalCopyright -or $k.OriginalFilename -ne 'Kerosene.asi') { Write-Host ('build\Kerosene.asi has the version info [' + $k.ProductName + ' ' + $k.ProductVersion + ', ' + $k.FileDescription + '], not Kerosene ' + $env:VER + ' with its description, publisher and copyright: build.bat builds it in with rc.exe from the Windows SDK (Desktop development with C++).'); $ok = $false }; foreach ($f in @($env:VICEHOOK_DLL, $env:VICEHOOK_LOADER)) { $v = (Get-Item -LiteralPath $f).VersionInfo; if ($v.ProductName -ne 'ViceHook' -or -not $v.ProductVersion) { Write-Host ($f + ' has no ViceHook version info: build ViceHook from a source that has it (build_vicehook_only.cmd: ACDevkit/vicehook, larp-support).'); $ok = $false } }; if (-not $ok) { exit 1 }" || goto fail
+powershell -NoProfile -Command "$ok = $true; $k = (Get-Item -LiteralPath $env:KASI).VersionInfo; if ($k.ProductName -ne 'Kerosene' -or $k.ProductVersion -ne $env:VER -or $k.FileVersion -ne $env:VER -or -not $k.FileDescription -or -not $k.CompanyName -or -not $k.LegalCopyright -or $k.OriginalFilename -ne 'Kerosene.asi') { Write-Host ('build\Kerosene.asi has the version info [' + $k.ProductName + ' ' + $k.ProductVersion + ', ' + $k.FileDescription + '], not Kerosene ' + $env:VER + ' with its description, publisher and copyright: build.bat builds it in with rc.exe from the Windows SDK (Desktop development with C++).'); $ok = $false }; foreach ($f in @($env:VICEHOOK_DLL, $env:VICEHOOK_LOADER)) { $v = (Get-Item -LiteralPath $f).VersionInfo; if ($v.ProductName -ne 'ViceHook' -or -not $v.ProductVersion) { Write-Host ($f + ' has no ViceHook version info: run update_vicehook.cmd (the official release).'); $ok = $false } }; if (-not $ok) { exit 1 }" || goto fail
 echo Version info: Kerosene %VER% on Kerosene.asi (description, publisher, copyright), ViceHook's on ViceHook.dll and its loader.
 echo  (Explorer's Properties ^> Details shows it for .dll and .exe files only, never for an .asi: rename a copy to .dll to see it.)
+
+rem ---- 2c. The newest ViceHook (0.14.2) ---------------------------------------------------------------------------
+rem The zips ship the newest official ViceHook release: tools\check_vicehook_latest.ps1 stops here when GitHub has a
+rem newer one than build\ViceHook.dll (update_vicehook.cmd brings it in) or when the DLL, its loader and sdk\vicehook\VERSION
+rem disagree. Offline it only says so; KEROSENE_VICEHOOK_PIN=1 ships an older ViceHook on purpose.
+powershell -NoProfile -File "%~dp0tools\check_vicehook_latest.ps1" -Dll "%VICEHOOK_DLL%" -Loader "%VICEHOOK_LOADER%" || goto fail
 
 rem SDL 3 for the larp zip (sdl3\SDL3.dll): install.bat puts it into larp's bin only when there is none (tools\get_sdl3.cmd).
 call "%~dp0tools\get_sdl3.cmd" || goto fail
