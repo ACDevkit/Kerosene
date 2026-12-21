@@ -124,11 +124,11 @@ void tick(const Vehicle& car) {
     if (!car.valid() || !game::driverSeat() || game::vehicle()!=car ||
         STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || CAM::IS_SCREEN_FADED_OUT() ||
         noclip::active() || teleport::busy() || spooner::active() || vautodrive::active()) return cancel();
-    vmods::Info info{};
-    if (!vmods::inspect(car, &info) || !info.vehicle || !info.ecs || info.ecs==UINT32_MAX) return cancel();
+    const auto ecs = vmods::vehicleEcs(car);
+    if (!ecs) return cancel();
     const auto now = GetTickCount();
     static uint32_t started=0, previous=0, diagnostic=0;
-    const auto target=stamp(info.ecs,now,mode);
+    const auto target=stamp(ecs,now,mode);
     if (!sameTarget(request.load(),target)) {
         cancel();
         samples=0; overrides=0; rejected=0; lastOther=0;

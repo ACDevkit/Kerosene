@@ -111,6 +111,22 @@ bool guardedPartGet(uint32_t ecs, uint32_t slot, uint32_t* out) {
 }
 }  // namespace
 
+// Surface Grip needs the current vehicle ID every tick. A full parts inspection
+// also queries the containing memory region and resolves both mod components.
+// Resolve anew, guard the single read and never retain the vehicle pointer.
+uint32_t vehicleEcs(const Entity& veh) {
+    if (!check()) return 0;
+    const uint64_t vehicle = guardedResolve(kVehicleResolveRva, veh.a, veh.b);
+    if (!pointerLike(vehicle) || (vehicle & 3)) return 0;
+    __try {
+        uint32_t ecs = 0;
+        std::memcpy(&ecs, reinterpret_cast<const void*>(vehicle + 0x9C), sizeof(ecs));
+        return ecs == UINT32_MAX ? 0 : ecs;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
 bool inspect(const Entity& veh, Info* out) {
     *out = Info{};
     if (!check()) return false;
@@ -481,6 +497,7 @@ void simHooks(void (*add)(uint64_t, uint32_t), std::vector<uint32_t> (*fitted)(u
     sim().add = add;
     sim().fitted = fitted;
 }
+uint32_t vehicleEcs(const Entity&) { return 0; }  // no live vehicle in the simulator
 bool inspect(const Entity& e, Info* out) {
     *out = Info{};
     if (!sim().on) return false;
