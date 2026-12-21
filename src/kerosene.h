@@ -117,7 +117,7 @@ void transformTick(double now);               // UI fiber, every frame: visibili
 bool deleteEntity(Entity& e);                 // mission entity + DELETE_*; true if it is gone
 bool spawnedByKerosene(const Entity& e);      // made by createPed / createVehicle this session (World's Clear Area clears these)
 bool streetEntity(const Entity& e);           // the street's own (population types 1-5) or Kerosene's: not a mission's or a scene's
-bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // worker fiber only (waits)
+bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, bool tellAddons = true);  // worker fiber only (waits); tellAddons false: a preview (CodeRabbit, #376)
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out);          // worker fiber only (waits)
 bool createHelperPed(uint64_t key, Vector3 pos, float heading, Ped* out);    // the same, addons not told (a ped Kerosene uses and deletes)
 bool createObject(uint64_t key, Vector3 pos, Object* out, bool dynamic = false);  // worker fiber only (waits); 0.12.0, Spawn by Hash; dynamic: 0.14.1, vspawn::object

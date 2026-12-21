@@ -793,6 +793,8 @@ void captureCurrent() {
     });
 }
 
+// The row last picked: another version row of the same model still previews (stage::end keeps the model off). CodeRabbit, #376.
+std::string g_pickedRow;
 void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::string& filter) {
     auto& all = models::list(models::VEHICLES);
     std::string f = util::lower(filter);
@@ -815,8 +817,8 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
             pretty = !s.name.empty() && m.category != "Captured" ? variantName(m.name, s, s.name) : s.name.empty() ? util::fmt("%s (captured version)", pretty.c_str()) : s.name;
         }
         menu.action(pretty, modelDesc(m) + "  " + i18n::tr("Right: every version of it. Q / E turn the preview, Z / X zoom."),
-                    [key, pretty, setup] { stage::end(key); spawn(key, pretty, setup); })
-            .onHover([key] { stage::show(1, key); })
+                    [key, pretty, setup, id] { stage::end(key); g_pickedRow = id; spawn(key, pretty, setup); })
+            .onHover([key, id] { if (id != g_pickedRow) stage::allow(key); stage::show(1, key); })
             .right([key] {
                 g_versionsKey = key;
                 ui::push(g_versionsMenu);

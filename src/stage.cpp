@@ -43,6 +43,7 @@ void camOff() {
 }
 std::map<uint64_t, int> g_lookCounts;  // each ped model's looks, once read (the Looks page outlives its preview)
 int g_lookFailed = -1;                 // the look whose last attempt failed (a later hover tries it again)
+int g_countTries = 0;                  // reads of the shown model's look count (a failed read is tried again)
 // Worker fiber: make the newest model asked for, in the look asked for (Looks page). Rows passed while one loads are skipped.
 void run() {
     for (int guard = 0; guard < 8; ++guard) {
@@ -53,7 +54,7 @@ void run() {
         if (key != g_shown) {
             // a model that doesn't load (or isn't made, below) isn't recorded as shown: the last preview goes, so nothing
             // of it (its look count) is taken for this one, and resting on the row again tries again (CodeRabbit, #377 / #378)
-            if (!game::loadModel(key, 5000)) { util::log("stage: model 0x%016llX didn't load", (unsigned long long)key); dropEntity(); return; }
+            if (!game::loadModel(key, 5000)) { util::log("stage: model 0x%016llX didn't load", (unsigned long long)key); camOff(); dropEntity(); return; }
             if (!g_on || g_want != key) { game::releaseModel(key); continue; }  // moved on meanwhile
             dropEntity();
             g_lookCount = -1;
@@ -74,10 +75,11 @@ void run() {
             Ped pd{};
             if (kind == 1) {
                 Vehicle v;
-                if (game::createVehicle(key, p, face, &v)) e = v;
+                if (game::createVehicle(key, p, face, &v, false)) e = v;  // a preview: add-ons aren't told of a spawn (CodeRabbit, #376)
             } else if (game::createHelperPed(key, p, face, &pd)) e = pd;
             game::releaseModel(key);
-            if (!game::exists(e)) { util::log("stage: model 0x%016llX wasn't made", (unsigned long long)key); return; }
+            // no camera left on an empty stage when it fails (CodeRabbit, #376 / #377 / #378)
+            if (!game::exists(e)) { util::log("stage: model 0x%016llX wasn't made", (unsigned long long)key); camOff(); return; }
             ENTITY::SET_ENTITY_AS_MISSION_ENTITY(e, TRUE, TRUE);
             ENTITY::FREEZE_ENTITY_POSITION(e, TRUE);
             ENTITY::SET_ENTITY_INVINCIBLE(e, TRUE);
@@ -89,7 +91,17 @@ void run() {
             g_spot = game::coords(e);
             g_size = kind == 1 ? 1.f : 0.42f;
             if (!g_on) { dropEntity(); return; }
-            if (kind == 2) { g_lookCount = g_lookCounts[key] = looks::count(g_ped); ui::refresh(); }  // the Looks page lists them
+            // making it can wait: a different row asked for meanwhile gets its own, this one's looks aren't read or
+            // dressed for it (CodeRabbit, #377)
+            if (g_want != key || g_kind != kind) { dropEntity(); continue; }
+            g_countTries = 0;
+        }
+        // the Looks page lists them; a failed read (-1) isn't kept, the page asks again, a few times (CodeRabbit, #376 / #378)
+        if (kind == 2 && g_lookCount < 0 && g_countTries < 3 && game::exists(g_ent)) {
+            ++g_countTries;
+            g_lookCount = looks::count(g_ped);
+            if (g_lookCount >= 0) g_lookCounts[key] = g_lookCount;
+            ui::refresh();
         }
         if (kind == 2 && g_wantLook >= 0 && g_wantLook != g_shownLook && game::exists(g_ent)) {
             const int look = g_wantLook;

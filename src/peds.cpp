@@ -592,7 +592,9 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
         const bool spawn = g_spawnHere;
         const std::string verb = i18n::tr(spawn ? "Spawn" : *wearlook::mode() == 0 ? "Wear the look of" : "Become");
         const std::string status = i18n::tr(st);
-        menu.action(pretty, util::fmt("%s this ped. Right: pick one of its looks. Model \"%s\", key 0x%016llX, %s.", verb.c_str(), m.name.c_str(), (unsigned long long)key, status.c_str()),
+        // the description's translations kept, the Looks hint its own text (CodeRabbit, #376)
+        menu.action(pretty, util::fmt("%s this ped. Model \"%s\", key 0x%016llX, %s.", verb.c_str(), m.name.c_str(), (unsigned long long)key, status.c_str()) +
+                                "  " + i18n::tr("Right: pick one of its looks."),
                     [key, pretty, spawn] { stage::end(key); if (spawn) spawnBeside(key, pretty); else become(key, pretty); })
             .onHover([key] { stage::show(2, key); })
             .right([key, pretty, spawn] { stage::allow(key); g_looksKey = key; g_looksLabel = pretty; g_looksSpawn = spawn; ui::push(g_looksMenu); }, "Looks")
@@ -766,10 +768,10 @@ int buildMenu() {
                      [key, label, i] {
                          stage::end(key, i);
                          if (g_looksSpawn) spawnBeside(key, label, [i](const Ped& p) { wardrobe::wearCharacterLook(p, i); }, 0);
-                         // an explicit Look 0 in Become Them while already this model goes on too (becomeModel treats 0 as
-                         // "no look picked": CodeRabbit, #377 / #378)
+                         // an explicit Look 0 in Become Them goes on too, from any model (becomeModel treats 0 as "no look
+                         // picked": CodeRabbit, #376 / #377 / #378); a lead's body keeps its swap
                          else jobs::post(util::fmt("Changing model to %s", label.c_str()).c_str(), [key, label, i] {
-                             if (i == 0 && *wearlook::mode() != 0 && game::modelOf(game::me()) == key) wardrobe::becomeInLook(key, 0);
+                             if (i == 0 && *wearlook::mode() != 0 && game::leadOfModel(key) < 0 && game::modelIsPed(key)) wardrobe::becomeInLook(key, 0);
                              else becomeModel(key, label, i);
                          });
                      })
