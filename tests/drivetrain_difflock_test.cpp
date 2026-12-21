@@ -2,6 +2,8 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <chrono>
+#include <thread>
 using namespace drive::difflock;
 // Fake 1.0.2.1 scratch buffers, as in drivetrain_wheelbrake_test.cpp.
 template<int n> struct alignas(16) Obj {
@@ -50,6 +52,12 @@ int main() {
       for(int i=1;i<4;i++) assert(near(f.omega(i),f.omega(0)) && near(f.drive(i),f.drive(0))); }
     // Centre lock on RWD is skipped.
     { Fixture f; f.req.bits=center; assert(apply(f.context.addr(),f.req,110)==0); }
+    // Brake increments are tied too, so unequal braking can't split a solid lock in the same step.
+    { Fixture f; f.wheels[2].put(16,0.f); f.wheels[3].put(16,-5.f); const float m=f.momentum()+1.3f*(0.f-5.f);
+      apply(f.context.addr(),f.req,110);
+      const float b2=f.wheels[2].at<float>(16), b3=f.wheels[3].at<float>(16);
+      assert(near(b2,-2.5f) && near(b3,-2.5f) && near(f.omega(2)+f.drive(2)+b2,f.omega(3)+f.drive(3)+b3));
+      assert(near(f.momentum()+1.3f*(b2+b3),m)); }
     // Different radii: linear speeds equal, not angular.
     { Fixture f; f.info[3].put(0x1290,.5f); apply(f.context.addr(),f.req,110);
       assert(near(f.omega(2)*.34f,f.omega(3)*.5f)); }
@@ -64,8 +72,18 @@ int main() {
     for (int s : {0,101}) { Fixture f; f.req.strength=s; assert(!apply(f.context.addr(),f.req,110)); }
     for (int m=Off;m<=All;m++) { Request r{}; r.bits=bits(m); assert((r.bits!=0)==(m!=Off)); }
     // Mailbox.
-    { Fixture f; Mailbox box; Request got; box.submit(f.req); assert(box.take(got) && got.bits==rear);
-      box.cancel(); assert(!box.take(got)); f.req.bits=0; box.submit(f.req); assert(!box.take(got)); }
+    { Fixture f; Mailbox box; Request got; box.submit(f.req); assert(box.tryLock() && box.current(got) && got.bits==rear);
+      assert(!box.tryLock()); box.unlock();
+      box.cancel(); assert(box.tryLock() && !box.current(got)); box.unlock();
+      f.req.bits=0; box.submit(f.req); assert(box.tryLock() && !box.current(got)); box.unlock();
+      f.req.bits=rear; box.submit(f.req); box.failed=true; assert(box.tryLock() && !box.current(got)); box.unlock(); }
+    // A cancel waits for a physics step that holds the mailbox, and nothing that step publishes survives it.
+    { Fixture f; Mailbox box; box.submit(f.req); assert(box.tryLock());
+      std::atomic<bool> done{false};
+      std::thread t([&]{ box.cancel(); done=true; });
+      std::this_thread::sleep_for(std::chrono::milliseconds(20)); assert(!done);
+      box.seen=rear; box.last=100; box.unlock(); t.join();
+      assert(done && !box.enabled && box.seen==0 && box.last==0 && !box.active(rear,150)); }
     // Acknowledgement: only a full, recent match for the current request counts; a new request resets it.
     { Fixture f; Mailbox box; box.submit(f.req); box.seen=rear; box.last=100;
       assert(box.active(rear,150) && !box.active(rear|front,150) && !box.active(rear,400) && !box.active(0,150));
@@ -75,5 +93,5 @@ int main() {
     // Another vehicle's context is not the requested car.
     { Fixture f, g; g.body.put(0x2a8,uintptr_t(0x30000)); assert(matches(f.context.addr(),f.req) && !matches(g.context.addr(),f.req));
       assert(!apply(g.context.addr(),f.req,110) && !matches(0,f.req)); }
-    puts("Diff lock: rear, partial, undriven, centre, full, radii, ESC priority, expiry, mailbox, acknowledgement, vehicle identity passed");
+    puts("Diff lock: rear, partial, undriven, centre, full, radii, ESC priority, expiry, mailbox, acknowledgement, cancel drains, brakes, vehicle identity passed");
 }

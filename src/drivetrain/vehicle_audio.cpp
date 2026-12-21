@@ -103,19 +103,16 @@ unsigned escFrame(SafetyHookContext& v, uint64_t now) {
             return r.bits;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        // Same physics site: a fault stops the diff lock too.
         ch.failed.store(true);
         ch.cancel();
-        difflock::channel.failed.store(true);
-        difflock::channel.cancel();
     }
     return 0;
 }
-void lockFrame(SafetyHookContext& v, uint64_t now, unsigned esc) {
-    auto& ch = difflock::channel;
-    if (!ch.enabled.load(std::memory_order_relaxed) || ch.failed) return;
+// Each writer keeps its own fault latch: its own reads and writes are guarded
+// separately, so a fault in the lock's path leaves ESC working, and the reverse.
+void lockStep(SafetyHookContext& v, uint64_t now, unsigned esc, difflock::Mailbox& ch) {
     difflock::Request r;
-    if (!ch.take(r) || wheelFeed.wanted.load() != r.box) return;
+    if (!ch.current(r) || wheelFeed.wanted.load() != r.box) return;
     __try {
         // Other vehicles pass through this hook too: only the requested car's
         // own step updates the feedback, including when it can't lock.
@@ -124,12 +121,17 @@ void lockFrame(SafetyHookContext& v, uint64_t now, unsigned esc) {
         ch.seen.store(done);
         if (done) ch.last.store(now);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        // Same physics site: a fault stops ESC's wheel corrections too.
         ch.failed.store(true);
-        ch.cancel();
-        wheelbrake::channel.failed.store(true);
-        wheelbrake::channel.cancel();
+        ch.stopHeld();
     }
+}
+void lockFrame(SafetyHookContext& v, uint64_t now, unsigned esc) {
+    auto& ch = difflock::channel;
+    if (!ch.enabled.load(std::memory_order_relaxed) || ch.failed) return;
+    // Held from reading the request to the acknowledgement: see difflock::Mailbox.
+    if (!ch.tryLock()) return;
+    lockStep(v, now, esc, ch);
+    ch.unlock();
 }
 void brakeFrame(SafetyHookContext& v) {
     if (stopping || !wheelReady) return;
