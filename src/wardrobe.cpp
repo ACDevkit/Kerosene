@@ -289,6 +289,10 @@ std::vector<uint64_t> kitPins(uint32_t item) {
     const KitPin* end = kKitPins + kKitPinCount;
     const KitPin* it = std::lower_bound(kKitPins, end, item, [](const KitPin& a, uint32_t b) { return a.item < b; });
     for (; it != end && it->item == item; ++it) if (it->model) v.push_back(it->model);
+    // Private Parts pieces (below): defined by the strip club dancers' kit, absent from the generated catalog, so
+    // outfit loading registers that kit for them too instead of refusing them in a fresh session.
+    if (item == 0xBA216314u || item == 0x7D58345Fu || item == 0xB3339615u || item == 0xCE4DEE0Eu)
+        v.push_back(0x56B067BC55B53E42ULL);  // s_f_x_pg_stripclubdancers_00
     return v;
 }
 std::string xlabel(const ExtraItem& x) {
@@ -2747,6 +2751,12 @@ int wearKeys(const Ped& p, const std::vector<metaped::PieceKey>& keys, std::vect
 // wearOnPed puts it on (Wear by Hash: gloves 8C8642BF and a balaclava C0DE3D00 are in neither list, the game builds their
 // key, and a saved outfit left them off and said "except 2 pieces the game wouldn't change"). False: nothing knows the piece.
 bool builtKey(const Ped& p, uint32_t item, metaped::PieceKey* k, uint32_t pack = 0) {
+    // Private Parts pieces: the generic pack key they were captured with (see bodyPiece below); no catalog/extra row
+    // builds one, and a saved outfit must be able to restore them.
+    if (item == 0xBA216314u || item == 0x7D58345Fu || item == 0xB3339615u || item == 0xCE4DEE0Eu) {
+        *k = {(0x44E21C90ull << 32) | item, 0xFF0F0401u, 0};
+        return true;
+    }
     if (catalog(item)) return metaped::pieceKey(p, item, k, nullptr);
     if (!pack) pack = packOn(p, item);  // 0.14.1 (#317): the pack Kerosene put it on in, when it did
     if (extraKey(p, item, pack, k) || (pack && extraKey(p, item, 0, k))) return true;
@@ -4761,12 +4771,14 @@ void applyBodyPiece(const Ped p, const std::string who, const BodyPiece b) {
     if (!alive(p)) return util::notify("%s is gone", who.c_str());
     snapshot(p);  // Put Clothes Back still undoes the clothes side
     if (wearsItem(p, b.item)) {
+        const std::vector<metaped::Worn> before = everyPiece(p);
         std::string why;
         const bool done = metaped::removeItem(p, b.item, &why);
         WAIT(300);
         std::string rwhy;
         const bool rebuilt = metaped::rebuild(p, &rwhy);
         WAIT(1000);
+        restoreDropped(p, before, b.cat);  // the removal rebuild can drop other pieces too; put them back
         const bool on = wearsItem(p, b.item);
         util::log("wardrobe: private parts: %s:%08X off %s: %s, rebuild %s; after [%s]", metaped::name(b.cat).c_str(),
                   b.item, who.c_str(), done && !on ? "removed" : why.c_str(), rebuilt ? "ok" : rwhy.c_str(),
@@ -4782,6 +4794,12 @@ void applyBodyPiece(const Ped p, const std::string who, const BodyPiece b) {
     std::vector<uint32_t> missing;
     wearKeys(p, {b.key}, &missing);
     WAIT(500);
+    if (!wearsItem(p, b.item)) {  // didn't land: leave the previous variant (and everything else) untouched
+        util::log("wardrobe: private parts: %s:%08X on %s: didn't land, previous kept", metaped::name(b.cat).c_str(),
+                  b.item, who.c_str());
+        util::notify("Pasted %s:%08X on %s: didn't land", metaped::name(b.cat).c_str(), b.item, who.c_str());
+        return ui::refresh();
+    }
     for (const metaped::Worn& x : before)
         if (x.cat == b.cat && x.item != b.item && wearsItem(p, x.item)) {
             std::string why;
@@ -4824,7 +4842,7 @@ void privatePartsRows(ui::Menu& m) {
                      if (!liveReady(&q, &who)) return;
                      jobs::post("Pasting piece", [q, who, b] { applyBodyPiece(q, who, b); });
                  })
-            .val([p, b] { return std::string(wearsItem(p, b.item) ? "On" : "Off"); });
+            .val([p, b] { return i18n::tr(wearsItem(p, b.item) ? "On" : "Off"); });
     }
 }
 
