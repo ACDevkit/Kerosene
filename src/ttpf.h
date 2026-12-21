@@ -12,7 +12,6 @@
 #pragma once
 
 #include <cstdint>
-#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -26,9 +25,7 @@ struct Picture {
 };
 
 // Opens the store and reads its index. Call once (later calls return true while it is open). Thread-safe.
-// When probes are supplied, reject a candidate without any matching key before publishing it.
-// A rejected file is closed, so the caller can continue looking for the main store.
-bool open(const std::wstring& path, std::string* why, std::initializer_list<uint64_t> probes = {});
+bool open(const std::wstring& path, std::string* why);
 bool isOpen();
 
 // A texture's key: the low 64 bits of MurmurHash3_x64_128 (seed 0) of the lower-case name (ASCII lower-casing).
