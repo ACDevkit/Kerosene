@@ -26,6 +26,9 @@ constexpr uint64_t SET_MODEL_AS_NO_LONGER_NEEDED = 0xD742B065B5269106ull;
 constexpr uint64_t GET_PED_NEARBY_PEDS          = 0x8173B594DC070A03ull;
 constexpr uint64_t GET_PED_NEARBY_VEHICLES      = 0x05DEF27D30079634ull;
 constexpr uint64_t GET_SCREEN_COORD_FROM_WORLD  = 0x3374F13934AF2850ull;
+// GET_ENTITY_PLAYER_IS_FREE_AIMING_AT is true free aim only; GET_PLAYER_TARGET_ENTITY is what aim assist fills.
+constexpr uint64_t GET_ENTITY_PLAYER_IS_FREE_AIMING_AT = 0xF47CF152597E83EEull;
+constexpr uint64_t GET_PLAYER_TARGET_ENTITY            = 0x6637598F5199C222ull;
 }  // namespace id
 
 // ---- natives available? -----------------------------------------------------------------------
@@ -134,6 +137,7 @@ static bool g_borrowedNpc = false;   // you control an NPC that was already in t
 static bool g_away = false;          // Kerosene moved you off your story character and you aren't back yet (any game run)
 static std::vector<std::pair<uint32_t, uint64_t>> g_storyModels;  // models seen on Jason and Lucia while you were them
 static std::vector<uint64_t> g_becameModels;  // models Kerosene put you in (latest last): never learned as a lead's body
+static int g_swappedFrom = -1;       // the lead Match Body swapped you away from (1 Jason, 0 Lucia), -1 none (0.12.0, state.ini)
 
 static std::string storyModelKey(uint32_t hash) { return util::fmt("story_model.%08X", hash); }
 static void saveOriginal() {
@@ -153,6 +157,7 @@ static void saveOriginal() {
     std::string became;
     for (uint64_t m : g_becameModels) became += (became.empty() ? "" : ",") + util::fmt("%016llX", (unsigned long long)m);
     ini.set("became_models", became);
+    ini.set("swapped_from", g_swappedFrom < 0 ? "" : g_swappedFrom ? "1" : "0");
     ini.save(util::dataDir() + L"state.ini", "# Kerosene runtime state (used to get you back to your story character after a hot reload or a restart)\n");
 }
 // The persistent-character hash of a ped (0: none, not a story character).
@@ -180,6 +185,13 @@ static int leadOf(const Ped& p) {
     const uint32_t c = charOf(p);
     return c == kJason ? 1 : c == kLucia ? 0 : -1;
 }
+// The leads' own bodies, known for sure (player_story000_00 / _01, in game): never taken for a model you became. Spawning
+// "Lucia (Player Model)" with Change Model put Lucia's own body on the became list, and from then on Kerosene never
+// learned it as hers (logged every 2 s) and took her own body for "not theirs" (0.13.1).
+constexpr uint64_t kLuciaBody = 0x6B13B6B43F959856ull, kJasonBody = 0xFBF1DAE41545B75Dull;
+static bool ownBody(uint32_t hash, uint64_t model) {
+    return (hash == kLucia && model == kLuciaBody) || (hash == kJason && model == kJasonBody);
+}
 static bool becameModel(uint64_t model) {
     return std::find(g_becameModels.begin(), g_becameModels.end(), model) != g_becameModels.end();
 }
@@ -196,8 +208,12 @@ static void noteStoryModel(uint32_t hash, uint64_t model) {
     int n = 0;
     for (const auto& m : g_storyModels) n += m.first == hash;
     if (n >= 6) return;  // a lead has very few bodies; more is something else
-    if (becameModel(model)) {  // a body Kerosene gave you, kept by the game for the lead (a save made as a model)
-        util::log("story model: 0x%016llX on 0x%08X is a model you became, not theirs: not learned", (unsigned long long)model, hash);
+    if (becameModel(model) && !ownBody(hash, model)) {  // a body Kerosene gave you, kept by the game for the lead (a save made as a model)
+        static std::vector<std::pair<uint32_t, uint64_t>> said;  // once per body: this is asked every 2 s
+        if (std::find(said.begin(), said.end(), std::make_pair(hash, model)) == said.end()) {
+            said.emplace_back(hash, model);
+            util::log("story model: 0x%016llX on 0x%08X is a model you became, not theirs: not learned", (unsigned long long)model, hash);
+        }
         return;
     }
     g_storyModels.emplace_back(hash, model);
@@ -207,6 +223,7 @@ static void noteStoryModel(uint32_t hash, uint64_t model) {
 // Is `model` the body of story character `hash`? 1 yes, 0 no, -1 not known (nothing learned for it yet).
 static int storyModelMatch(uint32_t hash, uint64_t model) {
     if (!model) return -1;
+    if (ownBody(hash, model)) return 1;
     bool any = false;
     for (const auto& m : g_storyModels) {
         if (m.first != hash) continue;
@@ -233,6 +250,9 @@ static void loadOriginal() {
             if (const uint64_t m = strtoull(util::trim(k).c_str(), nullptr, 16)) g_storyModels.emplace_back(hash, m);
     for (const std::string& k : util::split(ini.get("became_models"), ','))
         if (const uint64_t m = strtoull(util::trim(k).c_str(), nullptr, 16)) g_becameModels.push_back(m);
+    const std::string sf = ini.get("swapped_from");
+    g_swappedFrom = sf == "1" ? 1 : sf == "0" ? 0 : -1;
+    if (g_swappedFrom >= 0) util::log("lead swap: Match Body swapped you away from %s earlier", g_swappedFrom ? "Jason" : "Lucia");
     const std::string v = ini.get("original_ped");
     const std::string session = ini.get("original_session");
     const int away = ini.geti("away", -1);
@@ -695,6 +715,11 @@ bool switchLead(bool toJason, std::string* why) {
     vh::invoke<uint64_t>(kChangePlayerPed, player(), target, FALSE, FALSE, FALSE);
     bool moved = false;
     for (int i = 0; i < 40 && !(moved = me() == target); ++i) WAIT(50);
+    if (!moved) {  // 0.13.1 (#177): as Restore does, once more with a fresh switch before giving up
+        util::log("lead switch to %s: control didn't move with the swap's switch: trying a fresh one", name.c_str());
+        vh::invoke<uint64_t>(kChangePlayerPed, player(), target, TRUE, FALSE, FALSE);
+        for (int i = 0; i < 40 && !(moved = me() == target); ++i) WAIT(50);
+    }
     if (!moved) return fail(util::fmt(i18n::tr("the game didn't switch to %s").c_str(), i18n::tr(name).c_str()));
     WAIT(150);  // a few frames after the switch, then trade places
     if (exists(from)) teleport(from, offset(from, -3.0f, 0.f, 0.f));  // the one you left: a step to your other side
@@ -709,6 +734,66 @@ bool switchLead(bool toJason, std::string* why) {
         util::notify(i18n::tr("%s wasn't out in the world, so Kerosene brought them in for the swap. If this part of the story "
                               "is the other one's, swap back before starting a mission or saving").c_str(), i18n::tr(name).c_str());
     return true;
+}
+
+// 0.13.1 (#177): whose own body `key` is: 1 Jason's, 0 Lucia's, -1 neither. Their known bodies (and what the game keeps
+// for them), or the body the game has each lead in now when that isn't a model Kerosene put anyone in. Picking one in the
+// Model Changer used to make a copy of it, which the game still took for the lead you were: "Become Jason" as Lucia left
+// you Lucia to the game, the story and the menu, with no way to Jason but Swap Character.
+int leadOfModel(uint64_t key) {
+    if (!key) return -1;
+    loadOriginal();
+    for (int l : {1, 0})  // their own bodies first: one lead can't have learned the other's
+        if (ownBody(l ? kJason : kLucia, key)) return l;
+    for (int l : {1, 0})
+        if (storyModelMatch(l ? kJason : kLucia, key) == 1) return l;
+    if (becameModel(key)) return -1;
+    for (int l : {1, 0}) {
+        const Ped p = storyPedNow(l ? kJason : kLucia);
+        if (exists(p) && modelOf(p) == key) return l;
+    }
+    return -1;
+}
+
+// The swap Kerosene made by itself (0.12.0). Before this build nothing remembered it: Match Body swapped Jason to Lucia
+// for a woman's look, Revert took the look off but left you Lucia, Restore Original Character said "You're already your
+// own character" (Lucia is one), and a save made then loaded you as Lucia with no button that swapped back.
+int swappedFrom() {
+    loadOriginal();
+    return g_swappedFrom;
+}
+void noteSwap(int from) {
+    loadOriginal();
+    if (from != 0 && from != 1) return;
+    const int now = lead();
+    if (g_swappedFrom < 0 && now == 1 - from) g_swappedFrom = from;  // the first swap is the one to undo
+    else if (now == g_swappedFrom) g_swappedFrom = -1;              // swapped back to where you started
+    else return;
+    util::log("lead swap: %s", g_swappedFrom < 0 ? "back where you started" : g_swappedFrom ? "away from Jason (Match Body)" : "away from Lucia (Match Body)");
+    saveOriginal();
+}
+int homeLead() {
+    const int from = swappedFrom();
+    return from >= 0 ? from : lead();
+}
+int swapBack(std::string* why) {
+    const int from = swappedFrom();
+    if (from < 0) return 0;
+    const int now = lead();
+    if (now == from) {
+        g_swappedFrom = -1;
+        saveOriginal();
+        return 0;
+    }
+    if (now < 0) {
+        if (why) *why = i18n::tr("you aren't Jason or Lucia right now");
+        return -1;
+    }
+    if (!switchLead(from == 1, why)) return -1;
+    g_swappedFrom = -1;
+    saveOriginal();
+    util::log("lead swap: switched back to %s", from ? "Jason" : "Lucia");
+    return 1;
 }
 
 // Why `p` can't be played as (nullptr: it can). Your own character, the game's persistent story characters (taking
@@ -740,6 +825,7 @@ const char* npcRefused(const Ped& p) {
 
 static bool playAsNpcImpl(const Ped& p);
 bool playAsNpc(const Ped& p) {
+    failsafe::beforeChange("Play as Nearest NPC");  // 0.12.0: the lead's restore point, before their first change
     const uint64_t before = modelOf(me());
     const bool ok = playAsNpcImpl(p);
     const uint64_t after = modelOf(me());
@@ -785,6 +871,7 @@ static bool playAsNpcImpl(const Ped& p) {
 static bool restoreOriginalImpl(std::string* why);
 static bool setPlayerModelImpl(uint64_t k);
 bool setPlayerModel(uint64_t k) {
+    failsafe::beforeChange("a model change");  // 0.12.0: the lead's restore point, before their first change
     const uint64_t before = modelOf(me());
     const bool ok = setPlayerModelImpl(k);
     const uint64_t after = modelOf(me());
@@ -1114,6 +1201,14 @@ void transformTick(double now) {
             if (exists(p) && !CAM::IS_SCREEN_FADED_OUT() && !STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS()) {
                 const int l = leadOf(p);
                 if (l >= 0) noteStoryModel(l ? kJason : kLucia, modelOf(p));
+                // Back in that lead some other way (the story's switch, a reloaded save): nothing left to undo. Never while
+                // a job runs: Kerosene's own swaps run in jobs, and one that swaps back notes it itself when it's done
+                // (read here halfway, it would be forgotten and the swap back then taken for a new swap away).
+                if (l >= 0 && l == g_swappedFrom && !jobs::busy()) {
+                    util::log("lead swap: you're %s again: nothing to switch back", l ? "Jason" : "Lucia");
+                    g_swappedFrom = -1;
+                    saveOriginal();
+                }
             }
         }
         return;
@@ -1197,16 +1292,48 @@ bool spawnedByKerosene(const Entity& e) {
         if (o == e) return true;
     return false;
 }
+// The street's own population (GTA V's random kinds 1-5: permanent, parked, patrol, scenario, ambient) or what Kerosene
+// spawned: not a story mission's cast (7) or a scene the game runs (the prison prologue's inmates are 8; taking one over
+// crashed the game, see playAsNpc). IS_ENTITY_A_MISSION_ENTITY can't tell: in GTA VI it is true for every ambient ped and
+// vehicle (world.cpp, 2026-12-06).
+bool streetEntity(const Entity& e) {
+    if (spawnedByKerosene(e)) return true;
+    const uint32_t pop = ENTITY::GET_ENTITY_POPULATION_TYPE(e);
+    return pop >= 1 && pop <= 5;
+}
 
 bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
     std::string why;
     if (!vspawn::vehicle(key, pos, heading, out, &why)) {
+        // 0.13.1: one the game is still making isn't asked for again (it would land too: a second one later).
+        if (vspawn::lastTimedOut()) {
+            util::log("create vehicle 0x%016llX: %s; not asked for again", (unsigned long long)key, why.c_str());
+            return false;
+        }
         util::log("create vehicle 0x%016llX: %s; trying ViceHook's spawnVehicle", (unsigned long long)key, why.c_str());
         if (!spawnVehicle(key, pos, heading, out) || !out->valid()) return false;
     }
     show(*out);
     remember(*out);
     addons::entitySpawned(KEROSENE_ENTITY_VEHICLE, key, *out);
+    return true;
+}
+// An object (a prop, Spawn by Hash, 0.12.0; the same create as Kyuhl's Spooner, #106): Kerosene's own slot first, then
+// ViceHook's spawnObject. Kept as Kerosene's
+// (Clear Area clears it); addons hear of peds and vehicles only (their API has no object kind).
+bool createObject(uint64_t key, Vector3 pos, Object* out, bool dynamic) {
+    std::string why;
+    if (!vspawn::object(key, pos, out, &why, dynamic)) {
+        // 0.13.1: one the game is still making isn't asked for again (it would land too: a second one later).
+        if (vspawn::lastTimedOut()) {
+            util::log("create object 0x%016llX: %s; not asked for again", (unsigned long long)key, why.c_str());
+            return false;
+        }
+        util::log("create object 0x%016llX: %s; trying ViceHook's spawnObject", (unsigned long long)key, why.c_str());
+        if (!spawnObject(key, pos, out) || !out->valid()) return false;
+    }
+    show(*out);
+    remember(*out);
     return true;
 }
 // A ped Kerosene only uses for a moment and deletes again (Saved NPCs tries looks on one): addons hear nothing of it.
@@ -1219,6 +1346,11 @@ bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out) {
     std::string why;
     // The game's async create leaves new peds invisible until a script shows them.
     if (!vspawn::ped(key, pos, heading, out, &why)) {
+        // 0.13.1: one the game is still making isn't asked for again (it would land too: a second one later).
+        if (vspawn::lastTimedOut()) {
+            util::log("create ped 0x%016llX: %s; not asked for again", (unsigned long long)key, why.c_str());
+            return false;
+        }
         util::log("create ped 0x%016llX: %s; trying ViceHook's spawnPed", (unsigned long long)key, why.c_str());
         if (!spawnPed(key, pos, heading, out) || !out->valid()) return false;
     }
@@ -1239,24 +1371,93 @@ bool groundZ(Vector3 at, float* z) {
     return std::isfinite(*z);
 }
 
+// ---- aimed entity -------------------------------------------------------------------------------------
+// aimedEntity: what you free-aim at right now, any entity (the Sandbox's telekinesis and gravity gun take vehicles and
+// objects too). aimedPed: a ped, by three chances (atatotata's #90): free aim; GET_PLAYER_TARGET_ENTITY, which aim
+// assist and lock-on fill while free aim stays empty; and, where asked for, a narrow cone along the camera for builds
+// where neither answers. Every answer is a live ped that isn't you or one of your guards. Unknown natives are skipped
+// with nativeOk, as elsewhere in this file.
+namespace {
+constexpr float kAimConeDeg = 12.f;
+constexpr float kAimRange = 60.f;
+constexpr double kConeGap = 0.2;  // trackAim's cone while you aim: 5 times a second, not every frame (64 peds a look)
+AimInfo g_lastAim;
+
+bool aimPedOk(const Entity& e) {
+    return isPed(e) && e != me() && !ENTITY::IS_ENTITY_DEAD(e) && !bodyguards::isBodyguard(e);
+}
+
+void coneAim(AimInfo* info) {
+    const Ped self = me();
+    if (!self.valid()) return;
+    const Vector3 cam = CAM::GET_GAMEPLAY_CAM_COORD();
+    const Vector3 fwd = rotToDir(CAM::GET_GAMEPLAY_CAM_ROT(2));
+    const float cosLimit = std::cos(kAimConeDeg * 0.01745329252f);
+    float bestDist = kAimRange;
+    Entity best;
+    for (const Ped& p : nearbyPeds(kAimRange, 64)) {
+        if (p == self || !aimPedOk(p)) continue;
+        const Vector3 q = coords(p);
+        const Vector3 v = vec(q.x - cam.x, q.y - cam.y, q.z - cam.z);
+        const float len = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+        if (len < 0.2f || len > kAimRange) continue;
+        const float c = std::max(-1.f, std::min(1.f, (v.x * fwd.x + v.y * fwd.y + v.z * fwd.z) / len));
+        if (!info->nearestPed.valid() || len < info->nearestDist) {
+            info->nearestPed = p;
+            info->nearestDist = len;
+            info->nearestAngle = std::acos(c) * 57.295779513f;
+        }
+        if (c >= cosLimit && len < bestDist) { best = p; bestDist = len; }
+    }
+    info->conePed = best;
+    info->cone = best.valid() ? TRUE : FALSE;
+}
+}  // namespace
+
 Entity aimedEntity() {
     Entity target;
     if (!PLAYER::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(player(), reinterpret_cast<Any>(&target))) return Entity{};
     return target;
 }
 
+Entity aimedPed(int* how, bool cone) {
+    AimInfo info;
+    Entity e;
+    if (nativeOk(id::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT)) {
+        info.free = PLAYER::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(player(), reinterpret_cast<Any>(&e));
+        if (info.free && aimPedOk(e)) info.freePed = e;
+    }
+    if (!info.freePed.valid() && nativeOk(id::GET_PLAYER_TARGET_ENTITY)) {
+        e = Entity{};
+        info.lock = PLAYER::GET_PLAYER_TARGET_ENTITY(player(), reinterpret_cast<Any>(&e));
+        if (info.lock && aimPedOk(e)) info.lockPed = e;
+    }
+    if (cone && !info.freePed.valid() && !info.lockPed.valid()) coneAim(&info);
+    if (info.freePed.valid()) { info.ped = info.freePed; info.how = 1; }
+    else if (info.lockPed.valid()) { info.ped = info.lockPed; info.how = 2; }
+    else if (info.conePed.valid()) { info.ped = info.conePed; info.how = 3; }
+    if (how) *how = info.how;
+    g_lastAim = info;
+    return info.ped;
+}
+const AimInfo& lastAim() { return g_lastAim; }
+
 static Ped g_aimedPed;
-static double g_aimedAt = 0;
+static double g_aimedAt = 0, g_coneAt = 0;
 void trackAim(double now) {
-    Entity e = aimedEntity();
-    if (isPed(e) && e != me() && !ENTITY::IS_ENTITY_DEAD(e) && !bodyguards::isBodyguard(e)) {
+    // The cone only while you aim, and at most 5 times a second: free aim and lock-on are one native each.
+    const bool cone = now - g_coneAt >= kConeGap && PLAYER::IS_PLAYER_FREE_AIMING(player()) != FALSE;
+    if (cone) g_coneAt = now;
+    int how = 0;
+    const Entity e = aimedPed(&how, cone);
+    if (how) {
         g_aimedPed = e;
         g_aimedAt = now;
     }
 }
 Ped recentAimedPed(double maxAge) {
-    Entity now = aimedEntity();
-    if (isPed(now) && !bodyguards::isBodyguard(now)) return now;
+    const Entity now = aimedPed(nullptr, true);  // pressed in the menu: the camera still points where you looked
+    if (now.valid()) return now;
     if (!g_aimedPed.valid() || util::now() - g_aimedAt > maxAge || !exists(g_aimedPed) || ENTITY::IS_ENTITY_DEAD(g_aimedPed)) return Ped{};
     return g_aimedPed;
 }
@@ -1327,7 +1528,12 @@ std::vector<Ped> nearbyPeds(float radius, int max) {
                 accept(found);
         }
     }
-    std::sort(out.begin(), out.end(), [&](const Ped& a, const Ped& b) { return dist(coords(a), c) < dist(coords(b), c); });
+    // Nearest first, each ped's distance read once (0.12.1: the sort read two positions per comparison).
+    std::vector<std::pair<float, Ped>> byDist;
+    byDist.reserve(out.size());
+    for (const Ped& p : out) byDist.push_back({dist(coords(p), c), p});
+    std::stable_sort(byDist.begin(), byDist.end(), [](const std::pair<float, Ped>& a, const std::pair<float, Ped>& b) { return a.first < b.first; });
+    for (size_t i = 0; i < out.size(); ++i) out[i] = byDist[i].second;
     return out;
 }
 
@@ -1405,6 +1611,7 @@ Vector3 norm(Vector3 v) {
 }  // namespace
 
 bool rotIsDegrees() { return g_units != 2; }
+bool rotUnitsKnown() { return g_units != 0; }
 
 void learnRotationUnits() {
     if (g_units != 0 || !CAM::IS_GAMEPLAY_CAM_RENDERING()) return;

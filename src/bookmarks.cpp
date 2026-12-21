@@ -105,18 +105,28 @@ void forgetLastSpot() {
     if (!g_undo.empty()) g_undo.pop_back();
 }
 
+// 0.14.1 (Maksim1235678901's pull request #205): a bookmark is a row with real numbers for its position, so a name that
+// starts with # ("#Pier") loads again; up to 0.14.0 every row starting with # was taken for a comment and dropped on
+// the next start. The header line has words there and is still skipped.
+static bool readNumber(const std::string& text, float& value) {
+    const std::string field = util::trim(text);
+    char* end = nullptr;
+    value = strtof(field.c_str(), &end);
+    return end != field.c_str() && *end == '\0' && std::isfinite(value);
+}
+
 void load() {
     g_marks.clear();
     for (const std::string& raw : util::readLines(path())) {
         std::string l = util::trim(raw);
-        if (l.empty() || l[0] == '#') continue;
-        std::vector<std::string> p = util::split(l, '|');
+        if (l.empty()) continue;
+        const std::vector<std::string> p = util::split(l, '|');
         if (p.size() < 4) continue;
-        Mark m;
-        m.name = util::trim(p[0]);
-        m.pos = game::vec(strtof(p[1].c_str(), nullptr), strtof(p[2].c_str(), nullptr), strtof(p[3].c_str(), nullptr));
-        m.heading = p.size() > 4 ? strtof(p[4].c_str(), nullptr) : 0.f;
-        g_marks.push_back(m);
+        // A row beginning with '#' can still be a bookmark if it has valid coordinates.
+        float x, y, z, heading = 0.f;
+        if (!readNumber(p[1], x) || !readNumber(p[2], y) || !readNumber(p[3], z)) continue;
+        if (p.size() > 4 && !util::trim(p[4]).empty() && !readNumber(p[4], heading)) continue;
+        g_marks.push_back({util::trim(p[0]), game::vec(x, y, z), heading});
     }
     util::log("bookmarks: %zu loaded", g_marks.size());
 }
@@ -130,8 +140,8 @@ int buildMenu() {
 
     ui::get(teleportM)
         .action("Teleport to Waypoint", "Puts you on the ground at the waypoint (or on the water) once it has loaded.", [] { waypoint(); })
-        .action("Undo Last Teleport", "Go back to where you were before your last teleport (waypoint, bookmark, coordinates, "
-                "Go to Ped, Move Player to Camera, teleport gun). Press again to keep going back, up to 10 jumps.",
+        .action("Undo Last Teleport", "Go back to where you were before your last teleport. Press again to keep "
+                "going back, up to 10 jumps.",
                 [] { undoTeleport(); })
         .val([] {
             if (g_undo.empty()) return i18n::tr("none");
@@ -139,10 +149,10 @@ int buildMenu() {
             return d < 1000.f ? util::fmt("%.0f m back", d) : util::fmt("%.1f km back", d / 1000.f);
         })
         .link("Locations", locations::menuId(), "1,400+ named places in Leonida: search, nearest, by region or category, interiors.")
-        .link("Saved Locations", g_listMenu, "Your own spots, by name (bookmarks.txt): save where you stand or where the freecam "
-              "is, then go back, rename or overwrite them.")
+        .link("Saved Locations", g_listMenu, "Your own saved spots, by name: save where you stand or where the "
+              "freecam is, then go back to them.")
         .val([] { return g_marks.empty() ? std::string() : util::fmt("%zu", g_marks.size()); })
-        .action("Go to Coordinates...", "Type X Y Z for that exact spot, or just X Y to land on the ground there (spaces or commas).", [] {
+        .action("Go to Coordinates...", "Type X Y Z for an exact spot, or X Y to land on the ground there.", [] {
             ui::textInput("Coordinates X Y Z (or X Y):", "", [](const std::string& s) {
                 Vector3 p;
                 const int n = parseXYZ(s, &p);
@@ -160,6 +170,8 @@ int buildMenu() {
             Vector3 p = game::coords(game::mover());
             return util::fmt("%.1f  %.1f  %.1f", p.x, p.y, p.z);
         });
+    settingsm::hotkeyRow(ui::get(teleportM), ui::Hotkey::Waypoint, "Waypoint Hotkey");
+    settingsm::hotkeyRow(ui::get(teleportM), ui::Hotkey::UndoTeleport, "Undo Teleport Hotkey");
     ui::get(g_listMenu).rebuild = [](ui::Menu& m) {
         m.action("Save Current Location...", "Name it, and it's saved to bookmarks.txt (vehicle position when driving).", [] {
              ui::textInput("Name this location:", util::fmt("Spot %zu", g_marks.size() + 1), [](const std::string& s) {
@@ -188,7 +200,10 @@ int buildMenu() {
             int idx = int(i);
             const Mark& mk = g_marks[i];
             float d = game::dist(here, mk.pos);
-            m.link(mk.name, g_markMenu, util::fmt("%.1f, %.1f, %.1f", mk.pos.x, mk.pos.y, mk.pos.z), [idx] { g_sel = idx; })
+            m.link(mk.name, g_markMenu, util::fmt("%.1f, %.1f, %.1f", mk.pos.x, mk.pos.y, mk.pos.z), [idx] {
+                g_sel = idx;
+                g_deleteArmed = 0;
+            })
                 .val([d] { return d < 1000.f ? util::fmt("%.0f m", d) : util::fmt("%.1f km", d / 1000.f); });
         }
     };
@@ -216,7 +231,7 @@ int buildMenu() {
             })
             .action("Delete", "Press twice to delete this bookmark.", [] {
                 double t = util::now();
-                if (t > g_deleteArmed) { g_deleteArmed = t + 3.0; return util::notify("Press Delete again to confirm"); }
+                if (t >= g_deleteArmed) { g_deleteArmed = t + 3.0; return util::notify("Press Delete again to confirm"); }
                 g_deleteArmed = 0;
                 std::string n = g_marks[size_t(g_sel)].name;
                 g_marks.erase(g_marks.begin() + g_sel);

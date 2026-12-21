@@ -4,11 +4,18 @@ rem
 rem   Double-click this file. That's it.
 rem
 rem You need Visual Studio 2022 or newer (Community is free) or the Build Tools, with the
-rem "Desktop development with C++" workload. The ViceHook SDK ships in sdk\vicehook, so nothing
-rem else has to be downloaded. To build against a different ViceHook SDK, set VICEHOOK_SDK to the
+rem "Desktop development with C++" workload. The first build fetches pinned SafetyHook sources.
+rem For offline builds see docs/DEVELOPING.md. To build against a different ViceHook SDK, set VICEHOOK_SDK to the
 rem folder that contains inc\natives.h (and optionally ViceHook.lib).
+rem
+rem   build.bat lab   a developer build with the lab in it (src\lab.cpp: lab.run commands, screenshots, key presses).
+rem                   Never ship it: release.bat always builds without the lab and refuses a Kerosene.asi that has it.
+rem                   build_lab.cmd does the same with a double-click. Only this argument turns it on, never a variable.
 setlocal EnableExtensions
 cd /d "%~dp0"
+
+set "LAB_FLAG="
+if /i "%~1"=="lab" set "LAB_FLAG=/DKEROSENE_LAB"
 
 rem A double-clicked .bat is launched with cmd /c, which closes the window the moment we exit.
 echo %CMDCMDLINE% | findstr /I /C:"/c " >nul && set "PAUSE_AT_END=1"
@@ -77,14 +84,52 @@ set "VHLIBDIR=%~dp0build"
 :have_lib
 
 rem ---- 3. Kerosene.asi -------------------------------------------------------------------------
-echo Building Kerosene.asi...
+rem The version info Windows shows for Kerosene.asi (src\Kerosene.rc, from src\version.h; 0.12.0). rc.exe comes with the
+rem Windows SDK that the C++ workload installs. Without it the build goes on with a warning, and release.bat refuses
+rem the result, so no release ships without its version info.
+set "RES="
+if not exist build mkdir build
+where rc >nul 2>&1
+if errorlevel 1 (
+  echo Warning: rc.exe ^(Windows SDK^) not found: Kerosene.asi is built without its version info.
+) else (
+  rc /nologo /Isrc /fo build\Kerosene.res src\Kerosene.rc
+  if errorlevel 1 goto fail
+  set "RES=build\Kerosene.res"
+)
+if defined LAB_FLAG (echo Building Kerosene.asi WITH THE DEVELOPER LAB ^(not for release^)...) else echo Building Kerosene.asi...
 rem /Brepro: the same source always builds the same Kerosene.asi, byte for byte (no time stamps), so a build checked
 rem (or sent to an antivirus vendor) before a release is the very file the release ships.
-cl /nologo /std:c++17 /O2 /EHsc /MT /LD /utf-8 /W3 /Brepro /D_CRT_SECURE_NO_WARNINGS /I"%VICEHOOK_SDK%\inc" /Isrc /Fobuild\ src\*.cpp /link /Brepro /LIBPATH:"%VHLIBDIR%" ViceHook.lib user32.lib gdi32.lib /OUT:build\Kerosene.asi
+rem Drivetrain & Sound (#211): its game callbacks (src\drivetrain\vehicle_audio.cpp) use SafetyHook 0.7.0, which needs
+rem C++23; the rest of Kerosene stays C++17. tools\get_safetyhook.cmd unpacks the pinned, hash-checked release into
+rem build\safetyhook-0.7.0 (downloaded once; put the zip in build\ to build offline). SafetyHook and Zydis are compiled
+rem once into that folder and kept (Zydis.c alone is 12 MB): a new pin is a new folder, so it's compiled again then.
+call tools\get_safetyhook.cmd
 if errorlevel 1 goto fail
+set "SH=build\safetyhook-0.7.0"
+if not exist "%SH%\Zydis.obj" (
+  cl /nologo /TC /O2 /MT /Brepro /w /c /I"%SH%" /Fo"%SH%\Zydis.obj" "%SH%\Zydis.c"
+  if errorlevel 1 goto fail
+)
+if not exist "%SH%\safetyhook.obj" (
+  cl /nologo /std:c++latest /O2 /EHsc /MT /Brepro /utf-8 /c /D_CRT_SECURE_NO_WARNINGS /I"%SH%" /Fo"%SH%\safetyhook.obj" "%SH%\safetyhook.cpp"
+  if errorlevel 1 goto fail
+)
+cl /nologo /std:c++latest /O2 /EHsc /MT /Brepro /utf-8 /c /D_CRT_SECURE_NO_WARNINGS /I"%SH%" /I"%VICEHOOK_SDK%\inc" /Isrc /Fobuild\vehicle_audio.obj src\drivetrain\vehicle_audio.cpp
+if errorlevel 1 goto fail
+cl /nologo /std:c++17 /O2 /EHsc /MT /LD /utf-8 /W3 /Brepro /D_CRT_SECURE_NO_WARNINGS %LAB_FLAG% /I"%VICEHOOK_SDK%\inc" /Isrc /Fobuild\ src\*.cpp "%SH%\safetyhook.obj" "%SH%\Zydis.obj" build\vehicle_audio.obj %RES% /link /Brepro /LIBPATH:"%VHLIBDIR%" ViceHook.lib user32.lib gdi32.lib /OUT:build\Kerosene.asi > build\cl.log 2>&1
+set "CL_ERR=%errorlevel%"
+rem The compiler's output is kept in build\cl.log (what failed, for a report), and shown here as before.
+type build\cl.log
+if not "%CL_ERR%"=="0" goto fail
 
 echo.
-echo Built build\Kerosene.asi
+if defined LAB_FLAG (
+  echo Built build\Kerosene.asi with the developer lab ^(mods\Kerosene\lab.run^). Don't share this build:
+  echo release.bat builds the release without it.
+) else (
+  echo Built build\Kerosene.asi
+)
 echo.
 echo To play it: copy build\Kerosene.asi, and the contents of data\ as a folder named Kerosene,
 echo into your mods folder next to ViceHook.dll. release.bat makes the ready-to-install zip.
