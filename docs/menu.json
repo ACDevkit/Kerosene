@@ -1,4 +1,4 @@
-{"version":"0.14.0-alpha","pages":{
+{"version":"0.14.2-alpha","pages":{
 "main":{"title":"Main Menu","items":[
 {"label":"Search All","desc":"Find anything as you type: every option and page, plus vehicles, peds, animations and places. Use a result there or press Right to go to it. / opens it anywhere.","type":"link","isNew":true,"to":"m269"},
 {"label":"Favorites","desc":"Your own shortlist of up to 50 rows and pages, plus favorite vehicles, peds, weapons, items, places and animations. = adds or removes a row; Shift+= the page.","type":"link","info":"0","isNew":true,"to":"m265"},
@@ -61,6 +61,8 @@
 {"label":"Fast Health Regeneration","desc":"Your health refills fast on its own: from empty to full in about 13 s, starting 1.5 s after the last hit.","type":"toggle","on":false},
 {"label":"Armour Vest","desc":"Gives you armour and fills it, whoever you play. Already armoured: tops it up.","type":"action"},
 {"label":"Armour","desc":"Your armour now, and the most it holds: \"none\" without armour.","type":"info","info":"none"},
+{"label":"Fill Consumables","desc":"Your Zombix, Adrenaline, cigarettes, cigars and vapes to the most the game lets you carry (5, 3, 40, 3 and 3), booked into Jason's or Lucia's inventory the way a shop books a purchase. Already full: nothing changes.","type":"action","isNew":true},
+{"label":"Infinite Consumables","desc":"Your Zombix, Adrenaline, cigarettes, cigars and vapes never run down: each one you use is put back within half a second, the way Fill Consumables does it.","type":"toggle","on":false,"isNew":true},
 {"label":"No Ragdoll","desc":"You don't fall over when hit, explosions included.","type":"toggle","on":false},
 {"label":"No Vehicle Ejection","desc":"Stay on motorcycles and bicycles in a crash. You can still get off normally.","type":"toggle","on":false},
 {"label":"Unlimited Stamina","desc":"Sprint forever.","type":"toggle","on":false},
@@ -82,11 +84,13 @@
 {"label":"Freeze Player","desc":"Locks your character in place.","type":"toggle","on":false}]},
 "m1":{"title":"Wardrobe","items":[
 {"label":"Wardrobe","desc":"this ped has no wardrobe (only the story characters do)","type":"info","info":"unavailable"},
+{"label":"Wardrobe Anywhere","desc":"Open the original game wardrobe here as Jason or Lucia in free roam, including outfits and trunk storage (experimental).","type":"action","isNew":true,"badge":"exp"},
 {"label":"Character","desc":"Whose wardrobe: automatic is the story character you are (or were before a model change).","type":"list","values":["Automatic","Jason","Lucia"],"value":0,"info":"Lucia"},
 {"label":"Wearing Now","desc":"Everything the character has on, and what you took off there or with Take Off Everything (Off). Select a piece to take it off, or an Off one to put it back on.","type":"link","info":"0","to":"m5"},
 {"label":"Take Off Everything","desc":"Takes every clothing piece and accessory off the character you control, underwear included. The wardrobe isn't changed: Put Clothes Back dresses them again.","type":"action"},
 {"label":"Stay Undressed","desc":"Keeps whoever you control undressed: clothes the game puts back come off within half a second. Turns off when you put something on.","type":"toggle","on":false,"badge":"exp"},
 {"label":"Put Clothes Back","desc":"Jason or Lucia: after Take Off Everything, back in exactly what they wore then, after a restart too; otherwise dressed in what their wardrobe says. Another model: pick it again in Model Changer.","type":"action"},
+{"label":"Keep Changes in Save","desc":"Jason or Lucia: what you put on or take off here is written into the outfit the game keeps for them a few seconds after your last change, so it's still on after you save and load. Not during a mission.","type":"toggle","on":true,"isNew":true},
 {"label":"Clothing","desc":"Every top, jacket, pants, shoes, hat, glasses, jewellery... Select any piece to put it on, owned or not.","type":"link","to":"m2"},
 {"label":"Hair & Body","desc":"Hairstyles, hair colour, facial hair, makeup, nails, tattoos, piercings, grills. Select any one to put it on.","type":"link","to":"m3"},
 {"label":"Body Layers","desc":"Body layers that aren't clothing (body hair, brows, lashes, skin details): select one to take it off, again to put it back.","type":"link","to":"m20"},
@@ -98,6 +102,7 @@
 {"label":"Wardrobe Items Only","desc":"On: list what the character owns. Off: the whole catalog. Selecting a piece adds it if needed, then puts it on or takes it off.","type":"toggle","on":false},
 {"label":"Both Genders","desc":"Also list the other gender's pieces (they may not fit). Each tagged piece then shows (Men's) or (Women's).","type":"toggle","on":false},
 {"label":"Items Owned","desc":"Clothing and cosmetic items in the character's wardrobe.","type":"info","info":"-"},
+{"label":"Add All to Wardrobe","desc":"Every catalog piece this character doesn't own, 25 to a transaction through the game's own code (the way a shop books a purchase). It can't be undone: press twice. Nothing is put on and nothing is taken off; Kerosene\\addall.txt logs each batch.","type":"action","isNew":true,"badge":"exp"},
 {"label":"Note","desc":"Putting a piece on or off updates the wardrobe and changes the character where they stand, nothing respawned. A mission outfit hiding the change is dropped.","type":"info"},
 {"label":"Catalog","desc":"Clothing and cosmetics the game sells, with names from its own text tables.","type":"info","info":"6311 items"}]},
 "m5":{"title":"Wearing Now","items":[
@@ -22437,6 +22442,7 @@
 "m158":{"title":"Time & Weather","items":[
 {"label":"Slow Motion Preset","desc":"Game speed presets.","type":"list","values":["1.0x (normal)","0.5x","0.25x","0.1x"],"value":0},
 {"label":"Game Speed","desc":"Fine control of game speed (MISC::SET_TIME_SCALE, held every frame).","type":"list","values":["0.10x","0.15x","0.20x","0.25x","0.30x","0.35x","0.40x","0.45x","0.50x","0.55x","0.60x","0.65x","0.70x","0.75x","0.80x","0.85x","0.90x","0.95x","1.00x"],"value":18},
+{"label":"Freeze Time In Menu","desc":"Game speed while the menu is open: Off leaves Game Speed alone, 0.01x is the slowest the game allows. Your Game Speed comes back when the menu closes.","type":"list","isNew":true,"values":["Off","0.01x","0.1x","0.25x","0.5x","1.0x (normal)"],"value":0},
 {"label":"Time of Day","desc":"Scrub the clock: the game follows as you scroll.","type":"list","values":["00:00","01:00","02:00","03:00","04:00","05:00","06:00","07:00","08:00","09:00","10:00","11:00","12:00","13:00","14:00","15:00","16:00","17:00","18:00","19:00","20:00","21:00","22:00","23:00"],"value":12},
 {"label":"Minute","desc":"Fine-tune the minute.","type":"list","values":[":00",":05",":10",":15",":20",":25",":30",":35",":40",":45",":50",":55"],"value":0},
 {"label":"Morning 07:00","desc":"","type":"action"},
@@ -22875,6 +22881,7 @@
 {"label":"Camera FOV","desc":"The Spooner camera's field of view.","type":"list","values":["20","25","30","35","40","45","50","55","60","65","70","75","80","85","90","95","100","105","110"],"value":8},
 {"label":"Move Step","desc":"The step of the X / Y / Z and offset rows.","type":"list","values":["0.01 m","0.05 m","0.1 m","0.25 m","0.5 m","1 m","5 m"],"value":2},
 {"label":"Turn Step","desc":"Degrees per wheel click when turning, and the step of the rotation rows.","type":"list","values":["1°","5°","15°","45°","90°"],"value":2},
+{"label":"Controls Panel","desc":"Spooner Mode's short key guide in the bottom right corner, for what you can do right now. Off: only the object browser hint. Hide HUD (H, see Controls) hides everything for a clean view.","type":"toggle","isNew":true,"on":true},
 {"label":"Freeze When Placed","desc":"New objects, and props you pick up, stay frozen where you leave them.","type":"toggle","on":true},
 {"label":"Freeze Vehicles & Peds When Placed","desc":"On: spawned or moved vehicles and peds stay frozen where you leave them. Off: they roll, fall or walk off once you let go.","type":"toggle","on":false},
 {"label":"Spawn on Ground","desc":"Settle new ones on the ground: objects flat, vehicles on their wheels, peds on their feet.","type":"toggle","on":true},
@@ -22916,6 +22923,7 @@
 {"label":"Attach / Detach","desc":"Attach the selection to the vehicle under the crosshair, or detach it.","type":"list","values":["None","A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z","0","1","2","3","4","5","6","7","8","9","Space","Shift","Ctrl","Alt","Tab","Caps Lock","Enter","Backspace","Delete","Home","End","Page Up","Page Down","Up","Down","Left","Right","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12","Num 0","Num 1","Num 2","Num 3","Num 4","Num 5","Num 6","Num 7","Num 8","Num 9","Num +","Num -","Num *","Num /","Num .",";","=",",","-",".","/","`","[","\\","]","'","Pause"],"value":20},
 {"label":"Delete","desc":"","type":"list","values":["None","A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z","0","1","2","3","4","5","6","7","8","9","Space","Shift","Ctrl","Alt","Tab","Caps Lock","Enter","Backspace","Delete","Home","End","Page Up","Page Down","Up","Down","Left","Right","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12","Num 0","Num 1","Num 2","Num 3","Num 4","Num 5","Num 6","Num 7","Num 8","Num 9","Num +","Num -","Num *","Num /","Num .",";","=",",","-",".","/","`","[","\\","]","'","Pause"],"value":45},
 {"label":"Object Browser","desc":"Opens the Spooner's object browser: everything you can spawn by category, with search, recent spawns and placed items. Pad: Y.","type":"list","values":["None","A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z","0","1","2","3","4","5","6","7","8","9","Space","Shift","Ctrl","Alt","Tab","Caps Lock","Enter","Backspace","Delete","Home","End","Page Up","Page Down","Up","Down","Left","Right","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12","Num 0","Num 1","Num 2","Num 3","Num 4","Num 5","Num 6","Num 7","Num 8","Num 9","Num +","Num -","Num *","Num /","Num .",";","=",",","-",".","/","`","[","\\","]","'","Pause"],"value":41},
+{"label":"Hide HUD","desc":"Hides everything Spooner Mode draws (crosshair, boxes, names and the key guide) for a clean view. Press again to bring it back.","type":"list","values":["None","A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z","0","1","2","3","4","5","6","7","8","9","Space","Shift","Ctrl","Alt","Tab","Caps Lock","Enter","Backspace","Delete","Home","End","Page Up","Page Down","Up","Down","Left","Right","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12","Num 0","Num 1","Num 2","Num 3","Num 4","Num 5","Num 6","Num 7","Num 8","Num 9","Num +","Num -","Num *","Num /","Num .",";","=",",","-",".","/","`","[","\\","]","'","Pause"],"value":8},
 {"label":"Reset to Defaults","desc":"WASD, Space / E / Q, G F R C V T Delete, Tab and the rest, as they came.","type":"action"}]},
 "m198":{"title":"Spawn","items":[
 {"label":"Spawn by Model Name","desc":"Type a model's internal name, or a 64-bit key (0x...).","type":"action"},
@@ -28914,7 +28922,7 @@
 {"label":"HUD Widgets","desc":"What addons draw on the screen (speedometers, minimaps, custom HUDs): show or hide each one, move it, resize it, fade it, or hide them all.","type":"link","isNew":true,"to":"m238"},
 {"label":"Hotkeys","desc":"Keys and pad combos for the menu, clean recording, Ghost Observer, Noclip, First Person, teleports, Auto Drive and more. Press one, then the new key or buttons.","type":"link","to":"hotkeys"},
 {"label":"Key Bindings","desc":"Run any menu row with the menu closed, from a key, a combo like Alt+E, or two pad buttons. Add Binding, pick the row, press Enter, then the key.","type":"link","to":"m246"},
-{"label":"Language","desc":"Saved to settings.ini; reload the plugin for the new language to take effect.","type":"list","values":["English (US)","简体中文","Français","Deutsch","Polski","Español (Latinoamérica)","Português (Brasil)","Русский","Türkçe"],"value":0},
+{"label":"Language","desc":"Saved to settings.ini; reload the plugin for the new language to take effect.","type":"list","values":["English (US)","简体中文","한국어","Français","Deutsch","Italiano","Polski","Español (Latinoamérica)","Português (Brasil)","Русский","Türkçe"],"value":0},
 {"label":"Remember Options","desc":"Every switch, number and list you set comes back next time you play. A few, like Noclip and the freezes, always start off. Off: nothing comes back.","type":"toggle","on":true},
 {"label":"Forget Remembered Options","desc":"Clears every remembered option. What's on now stays on until you close the game.","type":"action","info":"0"},
 {"label":"Experimental Options","desc":"EXP options use natives whose GTA VI arguments aren't confirmed in game yet. Off: they're locked.","type":"toggle","on":true},
@@ -28929,7 +28937,8 @@
 {"label":"Position X","desc":"Horizontal position (0 = left edge). Saved automatically.","type":"list","values":["0.000","0.005","0.010","0.015","0.020","0.025","0.030","0.035","0.040","0.045","0.050","0.055","0.060","0.065","0.070","0.075","0.080","0.085","0.090","0.095","0.100","0.105","0.110","0.115","0.120","0.125","0.130","0.135","0.140","0.145","0.150","0.155","0.160","0.165","0.170","0.175","0.180","0.185","0.190","0.195","0.200","0.205","0.210","0.215","0.220","0.225","0.230","0.235","0.240","0.245","0.250","0.255","0.260","0.265","0.270","0.275","0.280","0.285","0.290","0.295","0.300","0.305","0.310","0.315","0.320","0.325","0.330","0.335","0.340","0.345","0.350","0.355","0.360","0.365","0.370","0.375","0.380","0.385","0.390","0.395","0.400","0.405","0.410","0.415","0.420","0.425","0.430","0.435","0.440","0.445","0.450","0.455","0.460","0.465","0.470","0.475","0.480","0.485","0.490","0.495","0.500","0.505","0.510","0.515","0.520","0.525","0.530","0.535","0.540","0.545","0.550","0.555","0.560","0.565","0.570","0.575","0.580","0.585","0.590","0.595","0.600","0.605","0.610","0.615","0.620","0.625","0.630","0.635","0.640","0.645","0.650","0.655","0.660","0.665","0.670","0.675","0.680","0.685","0.690","0.695","0.700","0.705","0.710","0.715","0.720","0.725","0.730","0.735","0.740","0.745","0.750"],"value":6},
 {"label":"Position Y","desc":"Vertical position (0 = top edge).","type":"list","values":["0.000","0.005","0.010","0.015","0.020","0.025","0.030","0.035","0.040","0.045","0.050","0.055","0.060","0.065","0.070","0.075","0.080","0.085","0.090","0.095","0.100","0.105","0.110","0.115","0.120","0.125","0.130","0.135","0.140","0.145","0.150","0.155","0.160","0.165","0.170","0.175","0.180","0.185","0.190","0.195","0.200","0.205","0.210","0.215","0.220","0.225","0.230","0.235","0.240","0.245","0.250","0.255","0.260","0.265","0.270","0.275","0.280","0.285","0.290","0.295","0.300","0.305","0.310","0.315","0.320","0.325","0.330","0.335","0.340","0.345","0.350","0.355","0.360","0.365","0.370","0.375","0.380","0.385","0.390","0.395","0.400"],"value":14},
 {"label":"Menu Width","desc":"Width as a fraction of the screen.","type":"list","values":["0.200","0.205","0.210","0.215","0.220","0.225","0.230","0.235","0.240","0.245","0.250","0.255","0.260","0.265","0.270","0.275","0.280","0.285","0.290","0.295","0.300","0.305","0.310","0.315","0.320","0.325","0.330","0.335","0.340"],"value":10},
-{"label":"Picture Previews","desc":"Shows the selected vehicle's picture from the game in a card beside the menu. Off: no card, and nothing is read from the game's files.","type":"toggle","on":true,"isNew":true},
+{"label":"Picture Previews","desc":"Shows vehicle pictures beside the Kerosene menu. ScooterBros has its own switch.","type":"toggle","on":true,"isNew":true},
+{"label":"ScooterBros Preview","desc":"Shows the vehicle on the left while browsing or requesting it in ScooterBros. Paint and upgrades may differ.","type":"toggle","on":true,"isNew":true},
 {"label":"Show Logo Banner","desc":"The Kerosene banner (Kerosene\\banner.png) in the header, or the drawn wordmark.","type":"toggle","on":true},
 {"label":"Pricedown Headings","desc":"Page titles in the GTA Pricedown font. Off: the overlay's Segoe UI.","type":"toggle","on":true},
 {"label":"Snow","desc":"The Christmas banner's snow, twinkling lights and stars. Off: nothing moves, so the menu stays completely still.","type":"toggle","on":false},
@@ -29025,7 +29034,7 @@
 {"label":"Server","desc":"Where the Workshop's files come from (workshop_url in settings.ini; kerosene.gg only).","type":"info","info":"https://kerosene.gg/workshop/v1/"},
 {"label":"Trusted Keys","desc":"How many Workshop signing keys this Kerosene trusts. 0: a developer build, which can't use the Workshop.","type":"info","info":"1"}]},
 "m243":{"title":"Diagnostics","items":[
-{"label":"Kerosene","desc":"Plugin version.","type":"info","info":"v0.14.0-alpha"},
+{"label":"Kerosene","desc":"Plugin version.","type":"info","info":"v0.14.1-alpha"},
 {"label":"Game Build","desc":"Kerosene was built and checked against Xbox Series 1.0.2.1.","type":"info","info":"Xbox Series 1.0.2.1 (OK)"},
 {"label":"ViceHook","desc":"Hook version.","type":"info","info":"0.3.0"},
 {"label":"One Copy Check","desc":"Only one copy of Kerosene runs: any other copy in the mods folder waits, so nothing happens twice.","type":"info","info":"this copy runs the game (game changed hands 1 time)"},
@@ -29063,7 +29072,7 @@
 {"label":"World: _GET_FORCED_WEATHER","desc":"Bound in this game build.","type":"info","info":"bound"},
 {"label":"World: CLEAR_AREA","desc":"Bound in this game build.","type":"info","info":"bound"}]},
 "m244":{"title":"About","items":[
-{"label":"Kerosene","desc":"A story-mode menu for GTA VI, built on the ViceHook SDK.","type":"info","info":"v0.14.0-alpha"},
+{"label":"Kerosene","desc":"A story-mode menu for GTA VI, built on the ViceHook SDK.","type":"info","info":"v0.14.1-alpha"},
 {"label":"Target","desc":"","type":"info","info":"Xbox Series 1.0.2.1"},
 {"label":"ViceHook","desc":"Script hook, overlay and spawn calls: github.com/0x000NULL/vicehook (MIT).","type":"info"},
 {"label":"GTA VI NativeDB","desc":"Native names and signatures: ScriptHook VI's NativeDB (CC BY 4.0), github.com/modpapi/scripthook-vi.","type":"info"},
