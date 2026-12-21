@@ -15,8 +15,11 @@
 //                       already ajar is just set fully open, on its own side).
 //
 // Kerosene's code is its own: one press, the nearest vault door only, every routine's first bytes checked against
-// 1.0.2.1 before the first use, every read and call guarded (a fault switches it off for the session). Game build
-// 1.0.2.1 only. Credit: README and release\THIRD-PARTY.txt.
+// 1.0.2.1 before the first use, every read and call guarded. A fault in one of the game's routines stops that press
+// and switches the action off for as long as this Kerosene stays loaded (a restart, or ViceHook reloading Kerosene,
+// checks the routines again). A fault partway through opening is not undone: the door may be left with some lock layers
+// changed and not fully open; the game's own door code puts it right as it does for any door. A read that faults is
+// only a stale object slot and is skipped. Game build 1.0.2.1 only. Credit: README and release\THIRD-PARTY.txt.
 #include "kerosene.h"
 
 #include <cmath>
@@ -57,7 +60,7 @@ using GetRatioFn = float(__fastcall*)(uint64_t comp);
 using ModelInfoFn = uint64_t(__fastcall*)(uint32_t id);
 
 uint64_t g_base = 0;
-int g_state = 0;  // 0 unchecked, 1 ready, -1 not this build or faulted
+int g_state = 0;  // 0 unchecked, 1 ready, -1 not this build, -2 one of the game's routines faulted (off until reloaded)
 
 // ---- guarded memory and calls (no C++ objects in these: SEH rules) ------------------------------------------------
 bool peek(uint64_t at, void* out, size_t n) {
@@ -76,6 +79,7 @@ bool callDoorComp(uint32_t id, uint64_t* out) {
         *out = reinterpret_cast<DoorCompFn>(g_base + kDoorCompRva)(id);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_state = -2;
         return false;
     }
 }
@@ -84,6 +88,7 @@ bool callModelInfo(uint32_t id, uint64_t* out) {
         *out = reinterpret_cast<ModelInfoFn>(g_base + kModelInfoRva)(id);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_state = -2;
         return false;
     }
 }
@@ -92,6 +97,7 @@ bool callGetRatio(uint64_t comp, float* out) {
         *out = reinterpret_cast<GetRatioFn>(g_base + kGetRatioRva)(comp);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_state = -2;
         return false;
     }
 }
@@ -111,6 +117,7 @@ bool callOpen(uint64_t comp, uint64_t lock, float ratio) {
         }
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_state = -2;
         return false;
     }
 }
@@ -183,28 +190,53 @@ uint64_t nearest(float* dist) {
         float p[3];
         if (!rd(e, &vt) || vt < 0x10000 || !position(e, p)) continue;
         const float d2 = (p[0] - me[0]) * (p[0] - me[0]) + (p[1] - me[1]) * (p[1] - me[1]) + (p[2] - me[2]) * (p[2] - me[2]);
-        if (d2 > bestD2 || !isVault(e)) continue;
+        if (d2 > bestD2) continue;
+        const bool vault = isVault(e);
+        if (g_state < 0) return 0;  // the model-info routine faulted: stop the scan
+        if (!vault) continue;
         best = e;
         bestD2 = d2;
     }
     *dist = std::sqrt(bestD2);
     return best;
 }
+
+// One of the game's routines faulted (now or on an earlier press): say so, and that it's off until a restart.
+void faulted(uint64_t door) {
+    if (door)
+        util::log("vault: the game's door code faulted on door 0x%llX: Open Nearest Vault is off until a restart",
+                  (unsigned long long)door);
+    else
+        util::log("vault: the game's door code faulted earlier: Open Nearest Vault is off until a restart");
+    util::notify("Open Nearest Vault: the game's door code faulted (off until you restart)");
+}
 #endif
 }  // namespace
 
 void openNearest() {
 #if defined(_WIN32) && defined(_MSC_VER)
-    if (!game::exists(game::me())) return util::notify("Open Nearest Vault: no player right now");
-    if (!ready()) return util::notify("Open Nearest Vault: needs game build 1.0.2.1");
+    if (!game::exists(game::me())) {
+        util::log("vault: no player right now");
+        return util::notify("Open Nearest Vault: no player right now");
+    }
+    if (g_state == -2) return faulted(0);
+    if (!ready()) {
+        util::log("vault: not game build 1.0.2.1 (or its door code differs): nothing done");
+        return util::notify("Open Nearest Vault: needs game build 1.0.2.1");
+    }
     float dist = 0;
     const uint64_t door = nearest(&dist);
-    if (!door) return util::notify("No vault door within 10 m");
+    if (g_state == -2) return faulted(0);
+    if (!door) {
+        util::log("vault: no vault door within 10 m");
+        return util::notify("No vault door within 10 m");
+    }
     uint32_t id = 0;
     uint64_t comp = 0, lock = 0;
     uint8_t kind = 0;
-    if (!rd(door + kIdOff, &id) || !callDoorComp(id, &comp) || comp < 0x10000 || !rd(comp + kLockOff, &lock) ||
-        lock < 0x10000 || !rd(comp + kKindOff, &kind)) {
+    const bool found = rd(door + kIdOff, &id) && callDoorComp(id, &comp);
+    if (g_state == -2) return faulted(door);
+    if (!found || comp < 0x10000 || !rd(comp + kLockOff, &lock) || lock < 0x10000 || !rd(comp + kKindOff, &kind)) {
         util::log("vault: door 0x%llX (%.1f m) has no usable door component", (unsigned long long)door, dist);
         return util::notify("This vault door can't be opened");
     }
@@ -213,17 +245,17 @@ void openNearest() {
         return util::notify("This vault door can't be opened");
     }
     float ratio = 0;
-    if (!callGetRatio(comp, &ratio) || !std::isfinite(ratio)) ratio = 0;
-    if (std::fabs(ratio) >= 0.97f) return util::notify("The vault is already open");
-    if (!callOpen(comp, lock, ratio)) {
-        g_state = -1;
-        util::log("vault: the game's door code faulted on door 0x%llX: Open Nearest Vault is off until a restart",
-                  (unsigned long long)door);
-        return util::notify("Open Nearest Vault: the game's door code faulted (off until you restart)");
+    if (!callGetRatio(comp, &ratio)) return faulted(door);
+    if (!std::isfinite(ratio)) ratio = 0;
+    if (std::fabs(ratio) >= 0.97f) {
+        util::log("vault: door 0x%llX (%.1f m) is already open (ratio %.2f)", (unsigned long long)door, dist, ratio);
+        return util::notify("The vault is already open");
     }
+    if (!callOpen(comp, lock, ratio)) return faulted(door);
     util::log("vault: opened door 0x%llX, %.1f m away (open ratio was %.2f)", (unsigned long long)door, dist, ratio);
     util::notify("Vault opened");
 #else
+    util::log("vault: not a Windows game build: nothing done");
     util::notify("Open Nearest Vault: needs game build 1.0.2.1");
 #endif
 }
