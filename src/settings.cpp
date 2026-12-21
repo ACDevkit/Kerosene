@@ -198,13 +198,26 @@ void exportDiagnosticLog() {
 
             bool onDesktop = false;
             const std::wstring outDir = diagnosticExportDir(&onDesktop);
-            std::string fileName = util::fmt("Kerosene-Diagnostic-%s.txt", stamp);
-            std::wstring outPath = outDir + util::toWide(fileName);
-            for (int seq = 2; util::fileExists(outPath) && seq < 100; ++seq) {
-                fileName = util::fmt("Kerosene-Diagnostic-%s-%d.txt", stamp, seq);
-                outPath = outDir + util::toWide(fileName);
+            auto tryWriteIn = [&](const std::wstring& dir, std::string* savedName, std::wstring* savedPath) {
+                std::string name = util::fmt("Kerosene-Diagnostic-%s.txt", stamp);
+                std::wstring p = dir + util::toWide(name);
+                for (int seq = 2; util::fileExists(p) && seq < 100; ++seq) {
+                    name = util::fmt("Kerosene-Diagnostic-%s-%d.txt", stamp, seq);
+                    p = dir + util::toWide(name);
+                }
+                if (!util::writeFile(p, report)) return false;
+                *savedName = std::move(name);
+                *savedPath = std::move(p);
+                return true;
+            };
+            std::string fileName;
+            std::wstring outPath;
+            bool ok = tryWriteIn(outDir, &fileName, &outPath);
+            if (!ok && onDesktop) {
+                onDesktop = false;
+                ok = tryWriteIn(util::dataDir(), &fileName, &outPath);
             }
-            if (util::writeFile(outPath, report)) {
+            if (ok) {
                 util::log("diagnostic report exported to %s", util::toUtf8(outPath).c_str());
                 util::toast(onDesktop ? "Diagnostic log saved to Desktop: %s" : "Diagnostic log saved to Kerosene folder: %s",
                             fileName.c_str());

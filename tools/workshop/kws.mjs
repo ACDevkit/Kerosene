@@ -226,8 +226,10 @@ function checkAddonMeta(text, file, have, review) {
       if (p.kind !== 'ttpf_texture' && p.kind !== 'game_file') fail(`${file}: game_patches "${p.id}" kind must be "ttpf_texture" or "game_file"`);
       if (!validPath(p.target) || p.target.includes('\\') || p.target.includes(':')) fail(`${file}: game_patches "${p.id}" has invalid target "${p.target}"`);
       if (!validPath(p.source) || p.source.includes('\\') || p.source.includes(':')) fail(`${file}: game_patches "${p.id}" has invalid source "${p.source}"`);
-      if (p.kind === 'ttpf_texture' && (typeof p.slot !== 'string' || !p.slot.trim() || p.slot.length > 128))
-        fail(`${file}: game_patches "${p.id}" (ttpf_texture) needs a non-empty slot name`);
+      if (p.kind === 'ttpf_texture' && (typeof p.slot !== 'string' || !p.slot.trim() || Buffer.byteLength(p.slot, 'utf8') > 128))
+        fail(`${file}: game_patches "${p.id}" (ttpf_texture) needs a non-empty slot name (at most 128 UTF-8 bytes)`);
+      if (p.description !== undefined && (typeof p.description !== 'string' || Buffer.byteLength(p.description, 'utf8') > 256))
+        fail(`${file}: game_patches "${p.id}" description must be a string of at most 256 UTF-8 bytes`);
       const srcLower = p.source.toLowerCase();
       if (!have.has(srcLower) && !have.has(baseDir + srcLower))
         fail(`${file}: game_patches "${p.id}" source "${p.source}" isn't in the upload`);
@@ -238,6 +240,8 @@ function checkAddonMeta(text, file, have, review) {
     if (!Array.isArray(meta.external_tools) || meta.external_tools.length > 8) fail(`${file}: external_tools must be an array of at most 8 items`);
     for (const t of meta.external_tools) {
       if (!t || typeof t !== 'object' || !validMetaId(t.id)) fail(`${file}: each external_tools entry needs a valid id`);
+      if (t.reason !== undefined && (typeof t.reason !== 'string' || Buffer.byteLength(t.reason, 'utf8') > 256))
+        fail(`${file}: external_tools "${t.id}" reason must be a string of at most 256 UTF-8 bytes`);
       review.push(`declares ${t.optional === false ? 'required' : 'optional'} external tool: ${t.id}${t.reason ? ` (${t.reason})` : ''}`);
     }
   }
@@ -247,8 +251,12 @@ function checkAddonMeta(text, file, have, review) {
       if (!pr || typeof pr !== 'object' || !validMetaId(pr.id)) fail(`${file}: each setup_prompts entry needs a valid id`);
       if (!['text', 'image', 'folder', 'toggle', 'choice'].includes(pr.kind))
         fail(`${file}: setup_prompts "${pr.id}" kind must be text, image, folder, toggle or choice`);
-      if (typeof pr.label !== 'string' || !pr.label.trim() || pr.label.length > 96)
-        fail(`${file}: setup_prompts "${pr.id}" needs a label (1..96 chars)`);
+      if (typeof pr.label !== 'string' || !pr.label.trim() || Buffer.byteLength(pr.label, 'utf8') > 96)
+        fail(`${file}: setup_prompts "${pr.id}" needs a label (1..96 UTF-8 bytes)`);
+      if (pr.default !== undefined && (typeof pr.default !== 'string' || Buffer.byteLength(pr.default, 'utf8') > 128))
+        fail(`${file}: setup_prompts "${pr.id}" default must be a string of at most 128 UTF-8 bytes`);
+      if (pr.target_key !== undefined && (typeof pr.target_key !== 'string' || Buffer.byteLength(pr.target_key, 'utf8') > 128))
+        fail(`${file}: setup_prompts "${pr.id}" target_key must be a string of at most 128 UTF-8 bytes`);
       if (pr.target_file !== undefined && (!validPath(pr.target_file) || pr.target_file.includes('\\') || pr.target_file.includes(':')))
         fail(`${file}: setup_prompts "${pr.id}" has invalid target_file "${pr.target_file}"`);
     }

@@ -796,11 +796,21 @@ bool hasDuplicateKeys(const json::Value& v) {
     return false;
 }
 
-std::string clipMetaStr(std::string s, size_t maxBytes) {
+std::string clipMetaStr(const std::string& s, size_t maxBytes) {
     if (s.size() <= maxBytes) return s;
-    s.resize(maxBytes);
-    while (!s.empty() && (static_cast<unsigned char>(s.back()) & 0xC0) == 0x80) s.pop_back();
-    return s;
+    size_t i = 0, lastGood = 0;
+    while (i < s.size()) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        size_t len = 1;
+        if ((c & 0x80) == 0) len = 1;
+        else if ((c & 0xE0) == 0xC0) len = 2;
+        else if ((c & 0xF0) == 0xE0) len = 3;
+        else if ((c & 0xF8) == 0xF0) len = 4;
+        if (i + len > maxBytes || i + len > s.size()) break;
+        i += len;
+        lastGood = i;
+    }
+    return s.substr(0, lastGood);
 }
 
 // Loads pending-actions.json. Returns false if the file exists on disk but couldn't be read or parsed
@@ -822,8 +832,12 @@ bool loadPendingActions(json::Value* out) {
         util::log("workshop: pending-actions.json couldn't be parsed (%s); leaving it untouched", err.c_str());
         return false;
     }
-    if (const json::Value* acts = parsed.get("actions"); acts && acts->type == json::Value::Array)
-        out->set("actions", *acts);
+    const json::Value* acts = parsed.get("actions");
+    if (!acts || acts->type != json::Value::Array) {
+        util::log("workshop: pending-actions.json missing valid actions array; leaving it untouched");
+        return false;
+    }
+    out->set("actions", *acts);
     return true;
 }
 
@@ -892,13 +906,16 @@ PendingStageResult stagePendingActionsForInstall(const Record& r) {
             return PendingStageResult::Failed;
         }
         for (const json::Value& p : meta.list("game_patches")) {
-            if (patches.arr.size() >= 32 || p.type != json::Value::Object) continue;
+            if (patches.arr.size() >= 32 || p.type != json::Value::Object) return PendingStageResult::Failed;
             const std::string pid = p.s("id"), kind = p.s("kind"), target = p.s("target"), source = p.s("source");
-            if (!validMetaId(pid) || (kind != "ttpf_texture" && kind != "game_file") || !safeRelPath(target) || !safeRelPath(source)) continue;
-            if (kind == "ttpf_texture" && (p.s("slot").empty() || p.s("slot").size() > 128)) continue;
+            if (!validMetaId(pid) || (kind != "ttpf_texture" && kind != "game_file") || !safeRelPath(target) || !safeRelPath(source))
+                return PendingStageResult::Failed;
+            if (kind == "ttpf_texture" && (p.s("slot").empty() || p.s("slot").size() > 128))
+                return PendingStageResult::Failed;
             if (!patchSourceInRelease(r, metaNorm, source)) {
-                util::log("workshop: %s: skipped game_patch \"%s\" (source \"%s\" not in release)", r.id.c_str(), pid.c_str(), source.c_str());
-                continue;
+                util::log("workshop: %s: game_patch \"%s\" source \"%s\" not in release; leaving pending-actions.json unchanged",
+                          r.id.c_str(), pid.c_str(), source.c_str());
+                return PendingStageResult::Failed;
             }
             json::Value po = json::Value::object();
             po.set("id", json::Value::string(pid));
@@ -910,9 +927,9 @@ PendingStageResult stagePendingActionsForInstall(const Record& r) {
             patches.arr.push_back(std::move(po));
         }
         for (const json::Value& t : meta.list("external_tools")) {
-            if (tools.arr.size() >= 8 || t.type != json::Value::Object) continue;
+            if (tools.arr.size() >= 8 || t.type != json::Value::Object) return PendingStageResult::Failed;
             const std::string tid = util::lower(t.s("id"));
-            if (!validMetaId(tid)) continue;
+            if (!validMetaId(tid)) return PendingStageResult::Failed;
             json::Value to = json::Value::object();
             to.set("id", json::Value::string(tid));
             to.set("optional", json::Value::boolean(t.flag("optional", true)));
@@ -920,19 +937,23 @@ PendingStageResult stagePendingActionsForInstall(const Record& r) {
             tools.arr.push_back(std::move(to));
         }
         for (const json::Value& pr : meta.list("setup_prompts")) {
-            if (prompts.arr.size() >= 16 || pr.type != json::Value::Object) continue;
+            if (prompts.arr.size() >= 16 || pr.type != json::Value::Object) return PendingStageResult::Failed;
             const std::string prid = pr.s("id"), kind = pr.s("kind"), label = pr.s("label");
-            if (!validMetaId(prid) || label.empty()) continue;
-            if (kind != "text" && kind != "image" && kind != "folder" && kind != "toggle" && kind != "choice") continue;
+            if (!validMetaId(prid) || label.empty() || label.size() > 96) return PendingStageResult::Failed;
+            if (kind != "text" && kind != "image" && kind != "folder" && kind != "toggle" && kind != "choice")
+                return PendingStageResult::Failed;
             const std::string tf = pr.s("target_file");
-            if (!tf.empty() && !safeRelPath(tf)) continue;
+            if (!tf.empty() && !safeRelPath(tf)) return PendingStageResult::Failed;
+            const std::string defVal = pr.s("default");
+            const std::string tkey = pr.s("target_key");
+            if (defVal.size() > 128 || tkey.size() > 128) return PendingStageResult::Failed;
             json::Value pro = json::Value::object();
             pro.set("id", json::Value::string(prid));
             pro.set("kind", json::Value::string(kind));
-            pro.set("label", json::Value::string(clipMetaStr(label, 96)));
-            if (!pr.s("default").empty()) pro.set("default", json::Value::string(clipMetaStr(pr.s("default"), 128)));
+            pro.set("label", json::Value::string(label));
+            if (!defVal.empty()) pro.set("default", json::Value::string(defVal));
             if (!tf.empty()) pro.set("target_file", json::Value::string(tf));
-            if (!pr.s("target_key").empty()) pro.set("target_key", json::Value::string(clipMetaStr(pr.s("target_key"), 128)));
+            if (!tkey.empty()) pro.set("target_key", json::Value::string(tkey));
             prompts.arr.push_back(std::move(pro));
         }
     }
