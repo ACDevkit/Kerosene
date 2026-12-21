@@ -306,7 +306,7 @@ bool contains(const std::vector<uint32_t>& values, uint32_t key) {
     return std::find(values.begin(), values.end(), key) != values.end();
 }
 
-constexpr uint32_t kRims = 0x975AC445, kFactoryRims = 0x9377C44B;
+constexpr uint32_t kWheelSlot = 0x975AC445, kFactoryRims = 0x9377C44B;
 constexpr uint32_t kTires = 0x90C4FF07, kRearTires = 0x113E14BB, kRemoval = 0xBCBDA116;
 constexpr uint32_t kRestoreWheels = 0x94B4B4BC, kRestoreTires = 0x94DD81F3;
 constexpr const char* designGroups[] = {"Wheels & Tires", "Paint & Wraps", "Body", "Plates"};
@@ -372,7 +372,7 @@ uint32_t recoverySlot(uint64_t model, uint32_t item) {
 }
 
 bool primaryWheel(uint32_t s) {
-    return s == kRims || s == kFactoryRims || s == kTires || s == kRearTires;
+    return s == kWheelSlot || s == kFactoryRims || s == kTires || s == kRearTires;
 }
 
 // Resolve the mod component once per menu build or action. No component pointers survive a frame.
@@ -416,7 +416,7 @@ struct Catalog {
         // Removing a rim can also displace the tire. Remember the whole set
         // before touching any one of them, including changes made since spawn.
         if (primaryWheel(s) || s == kRemoval) {
-            for (auto other : {kRims, kFactoryRims, kTires, kRearTires}) {
+            for (auto other : {kWheelSlot, kFactoryRims, kTires, kRearTires}) {
                 const auto was = other == s ? before : vshop::readSlot(target.trailer, other);
                 if (was > 0) o.previousWheels[other] = uint32_t(was);
             }
@@ -561,7 +561,7 @@ struct Repair {
               (s == 0x2C29EA96 && current == 0x312FCC96 && item == kRestoreTires))) return false;
         const auto* o = findOriginal(trailer);
         if (!o || o->model != util::modelKey("quadtrailer")) return false;
-        const bool rims = o->changed.count(kRims) || o->changed.count(kFactoryRims) || o->changed.count(kRemoval);
+        const bool rims = o->changed.count(kWheelSlot) || o->changed.count(kFactoryRims) || o->changed.count(kRemoval);
         const bool tires = o->changed.count(kTires) || o->changed.count(kRearTires);
         return (rims || (tires && item == kRestoreTires)) &&
                vshop::trailerKitHas(o->model, s, uint32_t(current)) && vshop::trailerKitHas(o->model, s, item);
@@ -606,7 +606,7 @@ void recoverWheels(unsigned id) {
     const auto t = target.trailer;
     auto* o = findOriginal(t);
     if (!o) o = &capture(t, false);
-    const auto rim = vshop::readSlot(t, kRims), factory = vshop::readSlot(t, kFactoryRims);
+    const auto rim = vshop::readSlot(t, kWheelSlot), factory = vshop::readSlot(t, kFactoryRims);
     const auto tire = vshop::readSlot(t, kTires), rear = vshop::readSlot(t, kRearTires);
     const auto removal = vshop::readSlot(t, kRemoval);
     Repair repair{id, t};
@@ -627,13 +627,13 @@ void recoverWheels(unsigned id) {
     // The game can accept a custom rim while declining its underlying assembly.
     // Allow a manual retry on that same rim. Never retry from the delayed check.
     const bool bare = rim == 0 && factory == 0;
-    const auto prev = o->previousWheels.find(kRims);
+    const auto prev = o->previousWheels.find(kWheelSlot);
     const bool retry = o->requestedBase && factory == 0 && prev != o->previousWheels.end() && rim == prev->second;
     if (bare || retry) {
         const auto s = vshop::slotOf(kRestoreWheels);
         o->requestedBase = s && repair.quadStyle(s, vshop::readSlot(t, s), kRestoreWheels);
         if (o->requestedBase) repair.set(s, kRestoreWheels);
-        if (bare && !missing(kRims) && !missing(kFactoryRims) && !o->requestedBase) stock(kRestoreWheels);
+        if (bare && !missing(kWheelSlot) && !missing(kFactoryRims) && !o->requestedBase) stock(kRestoreWheels);
     }
     // A rim fit can also change the tire slots. Recheck before applying defaults.
     const auto frontNow = vshop::readSlot(t, kTires), rearNow = vshop::readSlot(t, kRearTires);
@@ -1026,15 +1026,15 @@ void resetConfiguration(unsigned id) {
     // Restore just our edits and the original wheel parts a rim or tire edit
     // may have displaced. Clear additional slots before fitting originals.
     auto slots = o->changed;
-    const bool rims = slots.count(kRims) || slots.count(kFactoryRims) || slots.count(kRemoval);
+    const bool rims = slots.count(kWheelSlot) || slots.count(kFactoryRims) || slots.count(kRemoval);
     const bool tires = rims || slots.count(kTires) || slots.count(kRearTires);
     const auto saved = [o](uint32_t s) {
         const auto it = o->parts.find(s);
         return it == o->parts.end() ? 0u : it->second;
     };
-    const bool haveRim = saved(kRims) || saved(kFactoryRims);
+    const bool haveRim = saved(kWheelSlot) || saved(kFactoryRims);
     const bool haveTire = saved(kTires) || saved(kRearTires);
-    if (rims) for (auto s : {kFactoryRims, kRims}) if (saved(s)) slots.insert(s);
+    if (rims) for (auto s : {kFactoryRims, kWheelSlot}) if (saved(s)) slots.insert(s);
     if (tires) for (auto s : {kTires, kRearTires}) if (saved(s)) slots.insert(s);
 
     Repair repair{id, t};
@@ -1045,7 +1045,7 @@ void resetConfiguration(unsigned id) {
     vshop::beginBatch(i18n::tr("Reset Trailer Configuration"));
     for (auto s : slots) {
         if (saved(s) || s == wheelSlot || s == tireSlot) continue;
-        if ((s == kRims || s == kFactoryRims) && !haveRim && !wheelSlot) continue;
+        if ((s == kWheelSlot || s == kFactoryRims) && !haveRim && !wheelSlot) continue;
         if ((s == kTires || s == kRearTires) && !haveTire && !tireSlot) continue;
         repair.set(s, 0);
     }

@@ -312,7 +312,7 @@ static int run() {
     attached = bed;
     trailers::rememberSpawn(Vehicle{bed, 0xBEEF}, W[bed].model);
     CHECK(press("Trailer Management") && press("Design") && press("Wheels & Tires") &&
-          press("Rims") && press("Rim Truck 5") && press("Remove") && !g_simFitted[bed][rims],
+          press("Wheels") && press("Rim Truck 5") && press("Remove") && !g_simFitted[bed][rims],
           "trailer: remove a custom rim on the zero-stock Quad Trailer");
     back();
     const auto repairNote = g_notes.size();
@@ -335,7 +335,7 @@ static int run() {
     frames(40);
     CHECK(press("Wheels & Tires") && press("Recover Wheels") && !g_simFitted[bed][rims],
           "trailer: a repair after reset cannot resurrect the discarded custom rim");
-    CHECK(press("Rims") && press("Rim Truck 5") && press("Remove"), "trailer: remove the rim before a stock reset");
+    CHECK(press("Wheels") && press("Rim Truck 5") && press("Remove"), "trailer: remove the rim before a stock reset");
     back(); back();
     g_simFitted[bed].clear();
     refuseStock = true;
@@ -357,7 +357,7 @@ static int run() {
     styles();
     CHECK(press("Wheels & Tires") && press("Recover Wheels") && g_simFitted[bed][stockRimSlot] == wheelStyle &&
           g_simFitted[bed][stockTireSlot] == tireStyle, "trailer: no changes to untouched factory styles");
-    CHECK(press("Rims") && press("Rim Truck 5") && press("Remove"), "trailer: remove a rim above occupied factory slots");
+    CHECK(press("Wheels") && press("Rim Truck 5") && press("Remove"), "trailer: remove a rim above occupied factory slots");
     back(); back();
     refuseStock = true;
     CHECK(press("Reset Trailer Configuration") && g_simFitted[bed][stockRimSlot] == wheelStyle &&
@@ -369,7 +369,7 @@ static int run() {
           "trailer: reset requests both stock commands over the observed Quad styles");
     frames(40);
     styles();
-    CHECK(press("Wheels & Tires") && press("Rims") && press("Rim Truck 5") && press("Remove"),
+    CHECK(press("Wheels & Tires") && press("Wheels") && press("Rim Truck 5") && press("Remove"),
           "trailer: reproduce the missing assembly before Recover Wheels");
     back();
     refuseStock = true;
@@ -433,7 +433,7 @@ static int run() {
                bool(call->cells[2]) == !on && ui::testRowToggle(ui::currentMenu(), "Bulletproof Tires") == int(on);
     };
     CHECK(tireProtection(true) && tireProtection(false), "trailer: bulletproof tires switch on and off on the bed");
-    CHECK(press("Rims") && !hasRow("Every Part in the Game") && press("Rim Truck 5") && g_simFitted[bed][rims] == rim,
+    CHECK(press("Wheels") && !hasRow("Every Part in the Game") && press("Rim Truck 5") && g_simFitted[bed][rims] == rim,
           "trailer: fit a listed rim without enabling the wider catalog");
     back();
     CHECK(press("Show Every Slot") && hasRow("Wheel Size") && hasRow("Caliper Angle (Rear)") &&
@@ -495,7 +495,7 @@ static int run() {
           hasRow("Load Trailer Configuration"), "trailer: repeat save defaults to keeping the existing design");
     CHECK(press("Save Trailer Configuration") && press("Replace Configuration") && hasRow("Wheels & Tires"),
           "trailer: explicitly confirm a replacement and return to Design");
-    CHECK(press("Wheels & Tires") && press("Rims") && press("Remove") && !g_simFitted[bed][rims],
+    CHECK(press("Wheels & Tires") && press("Wheels") && press("Remove") && !g_simFitted[bed][rims],
           "trailer: remove the rim on a trailer with a known original wheel");
     back();
     CHECK(press("Recover Wheels") && g_simFitted[bed][rims] == rim && g_simFitted[bed][sizeSlot] == oversized,
@@ -503,7 +503,7 @@ static int run() {
     frames(32); // Let the shop verify the repair before removing the rim again.
     CHECK(press("Fix Tires") && g_simFitted[bed][rims] == rim && g_simFitted[cab].empty(),
           "trailer: Fix Tires preserves an existing custom rim and the tow vehicle");
-    CHECK(press("Rims") && press("Remove") && !g_simFitted[bed][rims], "trailer: remove again before a full reset");
+    CHECK(press("Wheels") && press("Remove") && !g_simFitted[bed][rims], "trailer: remove again before a full reset");
     back(); back();
     CHECK(press("Reset Trailer Configuration") && objects(0) == 0 && !g_simFitted[bed][sizeSlot] &&
           g_simFitted[bed][rims] == originalRim && g_simFitted[bed][tires] == originalTire && !g_simFitted[bed][cargo] &&
@@ -526,7 +526,7 @@ static int run() {
           ui::testRowToggle(ui::currentMenu(), "Bulletproof Tires") == 0 && !hasRow("Wheel Size"),
           "trailer: a different hitch starts with its own tire controls and listed slots only");
     refuseFit = true;
-    CHECK(press("Rims") && press("Rim Truck 5"), "trailer: refused part");
+    CHECK(press("Wheels") && press("Rim Truck 5"), "trailer: refused part");
     attached = 0; frames(60);
     CHECK(retries == 0 && oversizedAdds == 2 && !g_simFitted[box][rims], "trailer: no deferred fit after detach");
     back(); back(); back(); back();
