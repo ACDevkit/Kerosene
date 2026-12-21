@@ -3314,7 +3314,7 @@ std::string diagnosticSummary() {
     const std::vector<Addon*> all = listed();
     if (all.empty()) return "  (none)\n";
     for (const Addon* a : all) {
-        out += util::fmt("  - %s (%s) v%s [%s]", a->info.id, a->info.name, a->info.version, stateName(*a));
+        out += util::fmt("  - %s (%s) v%s [%s]", a->info.id, a->info.name, a->info.version, stateName(*a).c_str());
         if (!a->mod.file.empty()) out += " file=" + a->mod.file;
         if (a->state == State::Waiting && !a->waitWhy.empty()) out += " why=" + a->waitWhy;
         out += "\n";

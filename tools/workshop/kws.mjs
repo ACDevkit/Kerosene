@@ -537,7 +537,7 @@ async function cmdAdd(storeDir, folder, opt) {
   let total = 0;
   const have = new Set(files.map((f) => f.path.toLowerCase()));
   const review = [];
-  let manifest = null, api = Number(meta.api ?? 0), requires = [];
+  let manifest = null, api = Number(meta.api ?? 0), requires = [], usesNewDataExt = false;
   for (const f of files) {
     if (!validPath(f.path)) fail(`${f.path}: a path Kerosene won't accept (plain names, at most 5 folders deep)`);
     if (seen.has(f.path.toLowerCase())) fail(`${f.path} twice (Windows doesn't tell upper and lower case apart)`);
@@ -545,6 +545,7 @@ async function cmdAdd(storeDir, folder, opt) {
     f.buf = fs.readFileSync(f.src);
     total += f.buf.length;
     const ext = path.extname(f.path).toLowerCase();
+    if (type === 'addon' && (ext === '.lsix' || ext === '.bc1')) usesNewDataExt = true;
     if (type === 'theme') {
       const why = themeFileProblem(f.path, f.buf);
       if (why) fail(`${f.path}: ${why}`);
@@ -594,6 +595,10 @@ async function cmdAdd(storeDir, folder, opt) {
   }
   if (total > (type === 'theme' ? LIMITS.themeBytes : LIMITS.addonBytes)) fail(`the upload is ${(total / 1048576).toFixed(1)} MB: a ${type} is at most ${(type === 'theme' ? LIMITS.themeBytes : LIMITS.addonBytes) >> 20} MB`);
   if (api > ADDON_API_MINOR) fail(`it needs addon API 1.${api}; this Kerosene has 1.${ADDON_API_MINOR}`);
+  if (usesNewDataExt) {
+    warnings.push('uses .lsix/.bc1 files: Kerosene builds before 0.14.3 skip items with these extensions when reading the catalog');
+    if (!meta.min_kerosene || cmpVersion(meta.min_kerosene, '0.14.3') < 0) meta.min_kerosene = '0.14.3';
+  }
 
   let thumb = '';
   if (thumbRel) {

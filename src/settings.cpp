@@ -72,7 +72,7 @@ std::string readLogTail(const std::wstring& filePath, size_t maxBytes, bool* fou
 #endif
 }
 
-// Pick Desktop (%OneDrive%\Desktop or %USERPROFILE%\Desktop) when available, else mods\Kerosene\.
+// Pick local Desktop (%USERPROFILE%\Desktop, then %OneDrive%\Desktop) when available, else mods\Kerosene\.
 std::wstring diagnosticExportDir(bool* isDesktop) {
     if (isDesktop) *isDesktop = false;
 #if defined(_WIN32) && defined(_MSC_VER)
@@ -81,7 +81,7 @@ std::wstring diagnosticExportDir(bool* isDesktop) {
         return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) != 0;
     };
     wchar_t buf[2048] = {};
-    for (const wchar_t* env : {L"OneDrive", L"USERPROFILE"}) {
+    for (const wchar_t* env : {L"USERPROFILE", L"OneDrive"}) {
         const DWORD n = GetEnvironmentVariableW(env, buf, 2047);
         if (n > 0 && n < 2047) {
             std::wstring d(buf, n);
@@ -169,8 +169,12 @@ void exportDiagnosticLog() {
 
             bool onDesktop = false;
             const std::wstring outDir = diagnosticExportDir(&onDesktop);
-            const std::string fileName = util::fmt("Kerosene-Diagnostic-%s.txt", stamp);
-            const std::wstring outPath = outDir + util::toWide(fileName);
+            std::string fileName = util::fmt("Kerosene-Diagnostic-%s.txt", stamp);
+            std::wstring outPath = outDir + util::toWide(fileName);
+            for (int seq = 2; util::fileExists(outPath) && seq < 100; ++seq) {
+                fileName = util::fmt("Kerosene-Diagnostic-%s-%d.txt", stamp, seq);
+                outPath = outDir + util::toWide(fileName);
+            }
             if (util::writeFile(outPath, report)) {
                 util::log("diagnostic report exported to %s", util::toUtf8(outPath).c_str());
                 util::toast(onDesktop ? "Diagnostic log saved to Desktop: %s" : "Diagnostic log saved to Kerosene folder: %s",
