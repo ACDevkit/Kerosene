@@ -103,8 +103,11 @@ unsigned escFrame(SafetyHookContext& v, uint64_t now) {
             return r.bits;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        // Same physics site: a fault stops the diff lock too.
         ch.failed.store(true);
         ch.cancel();
+        difflock::channel.failed.store(true);
+        difflock::channel.cancel();
     }
     return 0;
 }
@@ -114,12 +117,18 @@ void lockFrame(SafetyHookContext& v, uint64_t now, unsigned esc) {
     difflock::Request r;
     if (!ch.take(r) || wheelFeed.wanted.load() != r.box) return;
     __try {
+        // Other vehicles pass through this hook too: only the requested car's
+        // own step updates the feedback, including when it can't lock.
+        if (!difflock::matches(v.rsi,r)) return;
         const unsigned done = difflock::apply(v.rsi,r,now,esc);
         ch.seen.store(done);
         if (done) ch.last.store(now);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        // Same physics site: a fault stops ESC's wheel corrections too.
         ch.failed.store(true);
         ch.cancel();
+        wheelbrake::channel.failed.store(true);
+        wheelbrake::channel.cancel();
     }
 }
 void brakeFrame(SafetyHookContext& v) {

@@ -66,5 +66,14 @@ int main() {
     // Mailbox.
     { Fixture f; Mailbox box; Request got; box.submit(f.req); assert(box.take(got) && got.bits==rear);
       box.cancel(); assert(!box.take(got)); f.req.bits=0; box.submit(f.req); assert(!box.take(got)); }
-    puts("Diff lock: rear, partial, undriven, centre, full, radii, ESC priority, expiry, mailbox passed");
+    // Acknowledgement: only a full, recent match for the current request counts; a new request resets it.
+    { Fixture f; Mailbox box; box.submit(f.req); box.seen=rear; box.last=100;
+      assert(box.active(rear,150) && !box.active(rear|front,150) && !box.active(rear,400) && !box.active(0,150));
+      f.req.stamp=120; box.submit(f.req); assert(box.active(rear,150));
+      f.req.bits=front|rear; box.submit(f.req); assert(!box.active(rear,150) && box.seen==0);
+      box.seen=front|rear; box.last=130; f.req.entity++; box.submit(f.req); assert(box.seen==0 && box.last==0); }
+    // Another vehicle's context is not the requested car.
+    { Fixture f, g; g.body.put(0x2a8,uintptr_t(0x30000)); assert(matches(f.context.addr(),f.req) && !matches(g.context.addr(),f.req));
+      assert(!apply(g.context.addr(),f.req,110) && !matches(0,f.req)); }
+    puts("Diff lock: rear, partial, undriven, centre, full, radii, ESC priority, expiry, mailbox, acknowledgement, vehicle identity passed");
 }

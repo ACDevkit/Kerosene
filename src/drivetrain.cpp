@@ -80,7 +80,7 @@ void parts() {
 }
 void clear(const char* why) {
     wheelbrake::channel.cancel();
-    difflock::channel.cancel();
+    difflock::released();
     tuning::leave();
     wheeldata::poll(0,0,0,live.wheels.sample);
     if (live.car.box) {
@@ -124,7 +124,7 @@ void controls(Live& l, Input& in, bool blocked) {
             if (lock.mode == difflock::Off) lock.mode = lock.last;
             else { lock.last = lock.mode; lock.mode = difflock::Off; }
             difflock::change();
-            const char* names[] = {"Open", "Rear locked", "Front locked", "Front + rear locked", "Centre locked", "All locked"};
+            const char* names[] = {"Unlocked", "Rear locked", "Front locked", "Front + rear locked", "Centre locked", "All locked"};
             util::toast("Diff lock: %s", i18n::tr(names[std::clamp(lock.mode, 0, 5)]).c_str());
         }
         // The truck keys only once Range & Splitter is set (it starts Off): before, a stray Y changed that saved
@@ -373,6 +373,11 @@ void change() {
     save();
 }
 const char* status() { return state; }
+// The car was released (seat change, menu, fade, reload): no lock is applied.
+void released() {
+    channel.cancel();
+    state = config.mode == Off ? "Off" : !cfg.enabled ? "Enable Drivetrain" : "Driver only";
+}
 // Script thread: decide whether the physics step should tie the wheels and
 // renew the short-lived request. The physics hook does the rest.
 static void update(bool controlling, const Input& in, uint64_t now) {
@@ -387,11 +392,13 @@ static void update(bool controlling, const Input& in, uint64_t now) {
     if (d.live && s.count != 4) return stop("Four wheels required");
     if (!d.live || !d.listener || !s.fresh(live.car.ecs, now) || now - s.time > 115) return stop("Waiting for wheels");
     const bool f = s.wheels[0].used && s.wheels[1].used, r = s.wheels[2].used && s.wheels[3].used;
+    // Centre and All need both axles driven. Front + Rear may lock just the driven one.
+    if ((config.mode == Center || config.mode == All) && !(f && r)) return stop("Four-wheel drive required");
     const unsigned usable = want & ((f ? front : 0u) | (r ? rear : 0u) | (f && r ? center : 0u));
     if (!usable) return stop("Axle not driven");
     if (config.maxSpeed && in.speed * 3.6f > float(config.maxSpeed)) return stop("Open above limit");
     channel.submit({live.car.box, live.car.engine, live.car.ecs, usable, now, config.strength});
-    state = channel.active(now) ? "Locked" : "Engaging";
+    state = channel.active(usable, now) ? "Locked" : "Engaging";
 }
 } // namespace difflock
 void off() {
@@ -418,8 +425,7 @@ void tick(double seconds) {
     const bool preview = ui::isOpen();
     if (!cfg.enabled) {
         wheelbrake::channel.cancel();
-        difflock::channel.cancel();
-        difflock::state = difflock::config.mode ? "Enable Drivetrain" : "Off";
+        difflock::released();
         if (live.have || live.car.box || requestedNeutral || requestedRestart) clear("Off");
         if (!preview) return;
     }

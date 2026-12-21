@@ -21,6 +21,7 @@ struct Options {
 inline Options config;
 void change();
 const char* status();
+void released();  // the car was released: cancel the request and reset the status
 constexpr unsigned front = 1, rear = 2, center = 4;
 inline unsigned bits(int mode) {
     switch (mode) {
@@ -58,6 +59,11 @@ struct Mailbox {
     void submit(Request r) {
         if (!r.valid(r.stamp) || failed.load()) return cancel();
         if (busy.test_and_set(std::memory_order_acquire)) return;
+        // A different car or lock choice needs a fresh acknowledgement.
+        if (pending.entity != r.entity || pending.box != r.box || pending.motor != r.motor || pending.bits != r.bits) {
+            seen.store(0);
+            last.store(0);
+        }
         pending = r;
         enabled.store(true);
         busy.clear(std::memory_order_release);
@@ -68,10 +74,11 @@ struct Mailbox {
         busy.clear(std::memory_order_release);
         return enabled.load();
     }
-    // Groups the physics step actually tied together recently.
-    unsigned active(uint64_t now) const {
+    // True once the physics step recently tied every requested group of the
+    // current request together. A stale or partial acknowledgement doesn't count.
+    bool active(unsigned wanted, uint64_t now) const {
         const auto t = last.load();
-        return enabled.load() && t && now >= t && now - t <= 180 ? seen.load() : 0;
+        return enabled.load() && wanted && seen.load() == wanted && t && now >= t && now - t <= 180;
     }
 };
 inline Mailbox channel;
@@ -81,12 +88,18 @@ struct Wheel {
     float omega = 0, drive = 0, radius = 0, mass = 0;
     bool driven = false;
 };
-// Read the four wheels of the vehicle in this physics context.
-inline bool read(uintptr_t context, const Request& r, Wheel (&w)[4]) {
+// The physics hook runs for every vehicle: is this context the requested car?
+inline bool matches(uintptr_t context, const Request& r) {
     using namespace wheeldata;
     if (!ptr(context)) return false;
     const auto body = get<uintptr_t>(context, 16);
-    if (!ptr(body) || get<uintptr_t>(body, 0x2a8) != r.box || get<uintptr_t>(body, 0x2a0) != r.motor) return false;
+    return ptr(body) && get<uintptr_t>(body, 0x2a8) == r.box && get<uintptr_t>(body, 0x2a0) == r.motor;
+}
+// Read the four wheels of the vehicle in this physics context.
+inline bool read(uintptr_t context, const Request& r, Wheel (&w)[4]) {
+    using namespace wheeldata;
+    if (!matches(context, r)) return false;
+    const auto body = get<uintptr_t>(context, 16);
     const auto fixed = get<uintptr_t>(context, 8);
     if (!ptr(fixed) || get<int>(fixed, 0x64) != 4) return false;
     for (unsigned i = 0; i < 4; ++i) {
