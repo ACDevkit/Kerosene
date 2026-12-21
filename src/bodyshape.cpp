@@ -1680,20 +1680,23 @@ void tick(double now) {
         util::log("bodyshape: a fault inside the game's pose: face, fit, bounce and standing are off until you restart");
         util::toast("Body Shape: face, fit and bounce switched off after a fault (ViceHook.log)");
     }
+    // One of our pages is open: who is played is followed even with nothing set, so a page opened before the character
+    // was there doesn't stay on "Not Available".
+    bool ours = false;
+    if (g_root >= 0 && ui::isOpen()) {
+        const int m = ui::currentMenu();
+        ours = m == g_root || m == g_presetMenu || m == g_faceMenu || m == g_fitMenu || m == g_bounceMenu;
+        for (int g : g_groupMenu) ours = ours || m == g;
+        for (int g : g_faceSect) ours = ours || m == g;
+    }
     // Nothing set for either character and nothing of ours on the game: nothing to do (not even asking who is played).
-    if (!anyActive(g_s[0]) && !anyActive(g_s[1]) && g_written.empty() && !g_sizeWritten && !g_face.live.load() && !g_bounce.live.load() &&
+    if (!ours && !anyActive(g_s[0]) && !anyActive(g_s[1]) && g_written.empty() && !g_sizeWritten && !g_face.live.load() && !g_bounce.live.load() &&
         !g_fit.live.load() && g_hlOff.load() == 0)
         return;
     const int who = playedWho();
     const int was = g_who;
     g_who = who;
-    if (who != was && g_root >= 0) {
-        const int m = ui::currentMenu();
-        bool ours = m == g_root || m == g_presetMenu || m == g_faceMenu || m == g_fitMenu || m == g_bounceMenu;
-        for (int g : g_groupMenu) ours = ours || m == g;
-        for (int g : g_faceSect) ours = ours || m == g;
-        if (ours) ui::refresh();
-    }
+    if (who != was && ours) ui::refresh();
     if (who < 0) {  // another model: its skeleton isn't shaped
         if (g_face.live.load() || g_bounce.live.load() || g_fit.live.load()) {
             g_face.live.store(nullptr);
