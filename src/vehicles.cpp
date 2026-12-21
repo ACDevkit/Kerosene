@@ -327,7 +327,8 @@ struct Spot { Vector3 pos; float heading = 0.f; float ground = 0.f; bool level =
 // spawned a little high rather than in the ground). Cached per model.
 Footprint footprint(uint64_t key) {
     static std::vector<std::pair<uint64_t, Footprint>> cache;
-    static int reported = 0;
+    static uint64_t reported[3]{};
+    static int reportCount = 0;
     for (const auto& c : cache)
         if (c.first == key) return c.second;
     Footprint f;
@@ -345,15 +346,19 @@ Footprint footprint(uint64_t key) {
         f.lo = game::vec(mn[0], mn[1], mn[2]);
         f.hi = game::vec(mx[0], mx[1], mx[2]);
     }
-    if (reported < 3) {  // enough to see in ViceHook.log whether the game answers
-        ++reported;
+    // Leave room for a coach when its dimensions are unavailable. Only cache
+    // measured bounds so a later request can retry after the model loads.
+    const bool railFallback = !ok && railspawn::catalogRail(key);
+    if (railFallback)
+        f = Footprint{15.f, 2.f, 1.5f, game::vec(-2.f, -15.f, -1.5f), game::vec(2.f, 15.f, 3.5f)};
+
+    // Sample three distinct models. Repeated lookups can retry within one frame.
+    if (reportCount < 3 && std::find(reported, reported + reportCount, key) == reported + reportCount) {
+        reported[reportCount++] = key;
+        const char* source = ok ? "the game's dimensions" : (railFallback ? "rail fallback" : "no dimensions from the game: a typical car's");
         util::log("spawn: model 0x%016llX is %.1f x %.1f m, origin %.2f m above its base (%s)", (unsigned long long)key,
-                  f.halfLen * 2, f.halfWid * 2, f.bottom, ok ? "the game's dimensions" : "no dimensions from the game: a typical car's");
+                  f.halfLen * 2, f.halfWid * 2, f.bottom, source);
     }
-    // A streamed-out rail model can lack dimensions. Leave room for a full
-    // passenger coach and allow a fresh measurement once the model loads.
-    if (!ok && railspawn::catalogRail(key))
-        return Footprint{15.f, 2.f, 1.5f, game::vec(-2.f, -15.f, -1.5f), game::vec(2.f, 15.f, 3.5f)};
     if (ok && cache.size() < 256) cache.emplace_back(key, f);
     return f;
 }
