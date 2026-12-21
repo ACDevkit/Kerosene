@@ -575,7 +575,8 @@ marked **N/A**, and say what to use instead.
   "permanent" state; Kerosene takes it away again, and it was tested on a throwaway save, so try it on one first.
 - Training Levels (Player > Jason & Lucia, 0.12.0) works on game build 1.0.2.1 only: it finds the Fitness app's record
   in the story's memory, a second or two after a Training page opens (elsewhere the page says the data isn't ready, and
-  a saved lock can still be switched off). The visible body follows a strength change after a save and reload. A level
+  a saved lock can still be switched off). The visible body follows a strength or weight change with
+  Update Body Now (the character you play, on foot, outside missions) or a save and reload. A level
   set here skips the game's own workout, so Kerosene gives the +10 max health or stamina that workout would; Lucia's
   special fifth strength level gives none. Locks belong to Jason and Lucia, not to a save: a locked level is put back
   in any save you load until you switch the lock off (or use Turn Everything Off).

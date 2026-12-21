@@ -54,6 +54,15 @@ on the character and, for the lead you play, on the live ped. A lock that puts b
 the same way. Not yet checked in game (0.12.0): whether the ped's maximum health follows rank 30 at once or at the
 next spawn.
 
+## The visible body without a reload (after worldsmith by worldsmithh, core/src/body.rs)
+
+The game builds the body when it dresses the character. physique +0x70 points to a list {+0x08 array, +0x10 count}, the
+array holds {+0x08 capacity, 8-byte events {value, kind} from +0x28}. Event kind 6 is "dress again" (waking up uses it);
+the owner's +0x58 is not zero while the game holds the body (a mission), and then the event waits. Update Body Now queues
+the event and starts a switch to yourself in place (0x0D8AD85198086247; 64 bytes: from, to, model, 0, heading, indoors, 0),
+stopped at stage 7 (state 0xCED1E23992A1AA21, stop 0xF96536DD12A0B022). ViceHook.log says `body update handled` when the
+event left the list. Checked in game (2026-12-21).
+
 ## Search cost
 
 The record is searched for only while a Training Levels page is open or a lock is on: up to 64 MiB of the arena, 1 MiB

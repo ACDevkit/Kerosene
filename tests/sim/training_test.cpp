@@ -23,6 +23,7 @@ void trainingTest(int phase, void (*frames)(int)) {
     struct Fixture {
         uint64_t header[5], entries[3][3], owners[3][11];
         uint32_t prefix[2], records[96];
+        uint64_t eventList[3], events[5 + 2];  // Lucia's event list: {.., array, count}, {.., capacity, .., events from +0x28}
     };
     static Fixture f{};
     auto *records = f.records;
@@ -90,6 +91,24 @@ void trainingTest(int phase, void (*frames)(int)) {
     restart();
     assert(training::ready(1, 3) == 1 && !training::read(1, training::Strength, v));
     f.entries[2][1] = 0;
+    restart();
+    // Update Body Now: the redress event (kind 6) goes on her physique's list once, after what's there; a full list is left.
+    assert(training::ready(1, 3) == 3 && training::queueRedress(1) == training::Redress::Failed);  // no list
+    const uintptr_t eventList = reinterpret_cast<uintptr_t>(f.eventList);
+    std::memcpy(records + 32 + 26, &eventList, sizeof(eventList));  // physique +0x70
+    f.eventList[1] = reinterpret_cast<uintptr_t>(f.events);
+    f.events[1] = 2;
+    f.eventList[2] = 1;
+    f.events[5] = uint64_t(3) << 32 | 9;
+    assert(training::queueRedress(1) == training::Redress::Queued && training::redressState(1) == 1);
+    assert(f.eventList[2] == 2 && f.events[5] == (uint64_t(3) << 32 | 9) && f.events[6] == uint64_t(6) << 32);
+    assert(training::queueRedress(1) == training::Redress::Queued && f.eventList[2] == 2);
+    f.eventList[2] = 0;  // the game handled them
+    assert(training::redressState(1) == 0 && training::redressState(0) == -1);
+    f.events[6] = uint64_t(3) << 32;
+    f.eventList[2] = 2;
+    assert(training::queueRedress(1) == training::Redress::Failed && f.eventList[2] == 2);
+    f.eventList[2] = 0;
     restart();
     auto row = [](int page, const char *label) {
         const auto &items = ui::get(page).items;

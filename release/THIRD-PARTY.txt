@@ -210,7 +210,8 @@ Training Levels: muscle and weight - worldsmith by worldsmithh (core/src/body.rs
   0x5BEA2E0B99571F5A, the stats worldsmith documents; strength changes set the muscle with 0xC9441974E6FA0BD7, which
   Syarx found for Kerosene (github.com/Syarx, pull request #100). Max health (30), max stamina (31) and the +10 per
   level are codeApe-7's research (pull request #160), checked against the 1.0.2.1 Game Modes and Shared script
-  listings on leonidapedia.wiki. Only those numbers are used; no worldsmith code is included, and Kerosene's code
+  listings on leonidapedia.wiki. Update Body Now takes its method from worldsmith by worldsmithh too: the redress
+  event on the character's physique, then a character switch in place. No worldsmith code is included, and Kerosene's code
   (src/training_data.cpp, src/training_menu.cpp, from Daniel210191's pull request #134) is its own.
   https://github.com/worldsmithh/WorldSmithTrainerVI
 

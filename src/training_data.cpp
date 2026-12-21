@@ -6,7 +6,7 @@
 // across a change of arena, and every write compares the bytes it replaces first. Lucia's strength index 4 is her one
 // special body (type 16 at any weight). Checked in game: Lucia's strength and body after a save and reload.
 // Rewards and attribute readouts (0.12.0): max health 30 and max stamina 31 with the +10 per level, from codeApe-7's
-// PR #160; muscle 29, weight 14, the character keys and the setter 0xC9441974E6FA0BD7, from Syarx's PR #100 (after
+// PR #160; the live body update (queueRedress) after worldsmith by worldsmithh (core/src/body.rs); muscle 29, weight 14, the character keys and the setter 0xC9441974E6FA0BD7, from Syarx's PR #100 (after
 // worldsmith by worldsmithh, research only). research/training/NOTES.md, release/THIRD-PARTY.txt.
 #include "kerosene.h"
 #include "training_data.h"
@@ -206,7 +206,7 @@ void syncRewards(int who, Skill skill, int from, int to) {
 }
 bool replaceBytes(uintptr_t field, const void *before, const void *after, size_t size) {
 #if defined(_WIN32)
-    unsigned char current[sizeof(Value)];
+    unsigned char current[16];
     SIZE_T n = 0;
     auto *dest = reinterpret_cast<void *>(field);
     return size <= sizeof(current) && ReadProcessMemory(GetCurrentProcess(), dest, current, size, &n) && n == size &&
@@ -366,6 +366,73 @@ bool writeWeight(int who, int tier) {
     setAttribute(who, id, kAttrWeight, 40 + 20 * tier);
     int verify = -1;
     return readWeight(who, verify) && verify == tier && attribute(id, kAttrWeight) == 40 + 20 * tier;
+}
+namespace {
+// The physique's event list (after worldsmith by worldsmithh, core/src/body.rs): physique +0x70 -> list {+0x08 array,
+// +0x10 count}, array {+0x08 capacity, events of 8 bytes from +0x28: {value, kind}}. Kind 6 dresses the body again.
+constexpr uint32_t kRedress = 6;
+struct Event {
+    uint32_t value, kind;
+};
+struct Events {
+    uintptr_t list = 0, items = 0;
+    uint32_t count = 0, capacity = 0;
+    int redress = -1;  // where the event already is
+    uintptr_t item(uint32_t i) const { return items + i * sizeof(Event); }
+};
+uintptr_t queuedOn[2]{}, queuedArena = 0;  // the physiques an event was put on, kept past forgetLocation()
+bool eventsAt(uintptr_t physique, Events &e) {
+    uintptr_t array = 0;
+    if (!loadAt(physique + 0x70, e.list) || !loadAt(e.list + 0x08, array) || !loadAt(e.list + 0x10, e.count) ||
+        !loadAt(array + 0x08, e.capacity) || !e.capacity || e.capacity > 64 || e.count > e.capacity ||
+        !arena.contains(array + 0x28, e.capacity * sizeof(Event)))
+        return false;
+    e.items = array + 0x28;
+    for (uint32_t i = 0; i < e.count; ++i) {
+        Event ev;
+        if (!loadAt(e.item(i), ev))
+            return false;
+        if (ev.kind == kRedress)
+            e.redress = int(i);
+    }
+    return true;
+}
+} // namespace
+Redress queueRedress(int who) {
+    Record r;
+    uintptr_t base;
+    Entry entry;
+    uint32_t held = 0;
+    Events e;
+    const auto live = currentArena();
+    if (!arena.base || live.base != arena.base || live.size != arena.size || live.mapType != arena.mapType || who < 0 || who > 1 ||
+        !resolve(bound[who], who, r, base) || !loadAt(bound[who].map + sizeof(MapHeader) + bound[who].slot * sizeof(Entry), entry) ||
+        !loadAt(entry.owner + sizeof(Owner), held) || !eventsAt(base - sizeof(uintptr_t), e))
+        return Redress::Failed;
+    const Event wanted{0, kRedress};
+    Event old;
+    const uint32_t at = e.redress >= 0 ? uint32_t(e.redress) : e.count;
+    if (at >= e.capacity || !loadAt(e.item(at), old) || !replaceBytes(e.item(at), &old, &wanted, sizeof(wanted)))
+        return Redress::Failed;
+    const uint32_t count = e.count + 1;  // counted only once the event itself is in place
+    if (e.redress < 0 && !replaceBytes(e.list + 0x10, &e.count, &count, sizeof(count)))
+        return Redress::Failed;
+    queuedOn[who] = base - sizeof(uintptr_t);
+    queuedArena = arena.base;
+    util::log("training: %s's body update queued (%u of %u events, held %u)", who ? "Lucia" : "Jason",
+              e.redress < 0 ? count : e.count, e.capacity, held);
+    return held ? Redress::Held : Redress::Queued;
+}
+int redressState(int who) {
+    const Arena live = currentArena();
+    if (who < 0 || who > 1 || !queuedOn[who] || !live.base || live.base != queuedArena)
+        return -1;
+    arena = live;  // forgotten during the switch; the same one is back
+    uint32_t character = 0;
+    Events e;
+    if (!loadAt(queuedOn[who] + sizeof(uintptr_t), character) || character != characters[who] || !eventsAt(queuedOn[who], e))
+        return -1;
+    return e.redress >= 0 ? 1 : 0;
 }
 bool fitness(int who, Fitness &out) {
     out = {};

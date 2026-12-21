@@ -7,6 +7,8 @@
 // the live health of the lead you're playing, and Max Out Training. Weight Tier: the record's weight grade, read from
 // the game like the levels, with the body type and weight attribute that go with it, and its own lock
 // (`<lead>.weight.tier` in training.ini) that puts the tier back when the game moves it.
+// Update Body Now shows a new strength or weight without a reload: the game's own redress event, then a character switch
+// to the same character on the same spot, which makes the game handle it (after worldsmith by worldsmithh, body.rs).
 // The record is searched for only while one of these pages is open or a lock is on (the search reads the story VM's
 // arena, up to 64 MiB, in 1 MiB steps). UI fiber (trainingMenu::tick from the main loop, menu callbacks).
 #include "kerosene.h"
@@ -262,6 +264,74 @@ void maxOut(int who) {
                  i18n::tr(names[who]).c_str());
     ui::refresh();
 }
+// ---- Update Body Now
+constexpr uint64_t kTeleportSwitch = 0x0D8AD85198086247ull, kSwitchState = 0xCED1E23992A1AA21ull,
+                   kStopSwitch = 0xF96536DD12A0B022ull;
+const char *bodyBlocked(int who) {
+    if (const char *why = game::npcSwitchBlocked())
+        return why;
+    if (playingAs() != who || game::basePed() != game::me())
+        return "Play as this character first";
+    if (weatherfix::missionNow() == 1)
+        return "Finish the mission or activity first";
+    for (uint64_t n : {kTeleportSwitch, kSwitchState, kStopSwitch})
+        if (!game::nativeOk(n))
+            return "The body can't be updated here: save and reload that save instead";
+    return nullptr;
+}
+// Worker fiber: a character switch to yourself where you stand. False when the game didn't start one.
+bool switchInPlace() {
+    const Ped me = game::me();
+    const Vector3 at = game::coords(me);
+    struct alignas(16) Switch {
+        Vector3 from, to;
+        uint64_t model, unused;
+        uint32_t heading, indoors;
+        uint64_t end;
+    } s{};
+    static_assert(sizeof(Switch) == 64);
+    s.from = s.to = game::vec(at.x, at.y, at.z);
+    s.model = game::modelOf(me);
+    s.heading = 0x40E90FDBu;  // 2 pi: no heading of its own
+    s.indoors = INTERIOR::IS_COLLISION_MARKED_OUTSIDE(s.from) ? 0 : 1;
+    vh::invoke<void>(kTeleportSwitch, reinterpret_cast<uint64_t>(&s));
+    if (!STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS())
+        return false;
+    const double t0 = util::now();
+    int stage = -1;
+    while (STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS()) {
+        stage = vh::invoke<int>(kSwitchState);
+        if (stage == 7 || util::now() - t0 >= 30.0) {  // 7: the new view is up; the rest is only the camera's way back
+            vh::invoke<void>(kStopSwitch);
+            break;
+        }
+        WAIT(50);
+    }
+    util::log("training: body switch ended at stage %d after %.1f s", stage, util::now() - t0);
+    return true;
+}
+void updateBody(int who) {
+    if (const char *why = bodyBlocked(who))
+        return util::notify(why);
+    jobs::post("Updating the body", [who] {
+        if (const char *why = bodyBlocked(who))
+            return util::notify(why);
+        const auto queued = training::queueRedress(who);
+        if (queued == training::Redress::Failed)
+            return unavailable();
+        if (queued == training::Redress::Held || !switchInPlace())
+            return util::notify("The body changes the next time you sleep or load a save");
+        int state = 1;
+        for (int i = 0; i < 20 && state == 1; ++i) {
+            WAIT(100);
+            state = training::redressState(who);
+        }
+        util::log("training: body update %s", state == 0 ? "handled" : state == 1 ? "still waiting" : "not known");
+        util::notify(state == 0 ? "Body updated" : "The body changes the next time you sleep or load a save");
+        readouts[who].at = -1;
+        ui::refresh();
+    });
+}
 void addSkill(ui::Menu &m, int who, training::Skill skill, training::Value current) {
     auto &s = settings[who][skill];
     s.level = current.level + 1;
@@ -324,8 +394,12 @@ int buildMenu() {
                              [who] { toggleWeight(who); });
             }
             healthRows(m, who);
-            m.info("Updating body appearance",
-                   "After changing strength or weight, save once and reload that same save to refresh the visible body.");
+            if (playingAs() == who)
+                m.action("Update Body Now", "Shows your new strength or weight on your body, no reload needed. The camera "
+                         "makes a short character switch where you stand.", [who] { updateBody(who); });
+            else
+                m.info("Updating body appearance",
+                       "Play as this character and use Update Body Now, or save once and reload that same save.");
         };
     }
     ui::get(root).remember = false;

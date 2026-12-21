@@ -159,7 +159,7 @@ each one is in.
   letilav0 and [KillianG/gta6-mod-sdk](https://github.com/KillianG/gta6-mod-sdk) (MIT); [VIper](https://github.com/viper-community/viper), and viper-community's [VIper Manual Transmission](https://github.com/viper-mods/mod-manual-transmission) (GPL-3.0-or-later; bobinson's request, tuning and playtesting) behind Drivetrain & Sound's gearbox, clutch and exhaust (#211);
   [DurtyFree's GTA VI data dumps](https://github.com/DurtyFree/gta-vi-data-dumps) (also the check that all 327 vehicles are listed,
   the ped categories, and the field names that opened up the game's weapon data for Game Builds and About This Weapon);
-  worldsmith by worldsmithh (also the idea of switching
+  worldsmith by worldsmithh (also the method behind Training Levels' Update Body Now, and the idea of switching
   each layer of the body off and on and its list of the pubic hair items, behind Wardrobe > Body Layers, via #66);
   for Fix Game Weather, [lowbit's ps5-gta6-weather](https://github.com/lowbit/ps5-gta6-weather) (GPL-3.0), VI-Patch by
   ZiZc3, TaPiOn- and idarius (the story points of each season), [larp-weather-fix](https://github.com/sov87/larp-weather-fix)

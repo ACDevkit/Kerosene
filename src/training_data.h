@@ -32,6 +32,11 @@ bool write(int who, Skill skill, Value desired);
 constexpr int kTopWeight = 3;
 bool readWeight(int who, int &tier);
 bool writeWeight(int who, int tier);
+// The visible body, without a reload. queueRedress puts the game's own "dress again" event (the one waking up uses) on the
+// character's physique; the game handles it at the next character switch. redressState: what became of it.
+enum class Redress { Failed, Queued, Held };  // Held: queued, but the game keeps the character's body for now
+Redress queueRedress(int who);
+int redressState(int who);  // 1 still waiting, 0 handled, -1 not known (the story's memory moved)
 bool fitness(int who, Fitness &out);  // false when the game gives no character attributes for `who`
 void forgetLocation();
 } // namespace training
