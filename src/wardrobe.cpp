@@ -4763,8 +4763,11 @@ void restoreDropped(const Ped& p, const std::vector<metaped::Worn>& before, uint
     std::string rwhy;
     metaped::rebuild(p, &rwhy);
     WAIT(1000);
-    util::log("wardrobe: private parts: restored %d dropped piece(s), %d still missing",
-              int(keys.size() - missing.size()), int(missing.size()));
+    int restored = 0;  // count after the final rebuild: it can drop a piece wearKeys accepted
+    for (const metaped::PieceKey& k : keys)
+        if (wearsItem(p, uint32_t(k.lo))) ++restored;
+    util::log("wardrobe: private parts: restored %d dropped piece(s), %d still missing", restored,
+              int(keys.size()) - restored);
 }
 // Worker fiber: one piece on or off. On replaces the ped's piece in the same category; off removes it.
 void applyBodyPiece(const Ped p, const std::string who, const BodyPiece b) {
