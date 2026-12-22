@@ -41,13 +41,16 @@
 namespace vautodrive {
 namespace {
 // GTA V driving-style flags (the task's int). Unverified in GTA VI: if a style misbehaves, the log line says which.
-// GTA V's bits used here: 256 go off-road when avoiding, 512 drive into oncoming traffic, 262144 use shortcut links,
-// 2097152 use switched-off nodes (dirt tracks, closed roads), 4194304 prefer a navmesh route (across open ground).
+// GTA V's bits used here: 1 stop behind other vehicles, 128 stop at red lights, 256 go off-road when avoiding, 512 drive
+// into oncoming traffic, 262144 use shortcut links, 2097152 use switched-off nodes (dirt tracks, closed roads), 4194304
+// prefer a navmesh route (across open ground).
 struct Style { const char* name; int flags; float aggression; bool road; };
 const Style kStyles[] = {
     {"Calm (obeys traffic)", 786603, 0.0f, true},                        // stops at lights, keeps to its lane
     {"Fast (avoids traffic)", 786468, 0.5f, true},                       // overtakes and goes round traffic, ignores lights
-    {"Aggressive (rushed)", 1074528293 | 256 | 512 | 2097152, 1.0f, true},  // as fast as it can, cuts through, dirt tracks too
+    // As fast as it can, cuts through, dirt tracks too. GTA V's "rushed" (1074528293) without its bit 1: with it the car
+    // waited behind whoever stopped at a red light (#351).
+    {"Aggressive (rushed)", 1074528292 | 256 | 512 | 2097152, 1.0f, true},
     {"Off-Road (shortest way)", 786468 | 256 | 512 | 2097152 | 4194304, 1.0f, false},  // straight at it, across fields
 };
 constexpr int kStyleCount = int(sizeof kStyles / sizeof *kStyles);
