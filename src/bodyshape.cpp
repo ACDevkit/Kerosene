@@ -47,6 +47,7 @@
 //     session and says so;
 //   - nothing is written while every slider is at its start; Unload Kerosene puts the character's own body back.
 #include "kerosene.h"
+#include "body_hold.h"
 
 #include <atomic>
 #include <cstring>
@@ -1447,8 +1448,9 @@ void poseJobCallback(uintptr_t job) {
 uintptr_t g_ped = 0;            // the ped the values were last written to
 int g_pedWho = -1;
 std::map<uint32_t, float> g_written;  // body controls we wrote, and what
-std::map<uint32_t, std::pair<int, double>> g_fights;
-std::set<uint32_t> g_letGo;
+bodyhold::Holds g_holds;              // the controls the game sets back: held, or left to it for a while (body_hold.h)
+bodyhold::Again g_again;              // the values written once more after a load or a change of look (#415)
+std::set<uint32_t> g_nudged;          // controls moved a hair last frame for that: back this frame
 bool g_sizeWritten = false;
 bool g_poseOk = false;          // the pose hook is in place and the callbacks attached
 int g_poseTries = 0;
@@ -1531,8 +1533,30 @@ void readBase(uintptr_t store, Shape& sh, int who) {
     }
 }
 
+// What the ped is made of, as one number: its value store, its skeleton and its pieces. A load, a switch or other clothes
+// change it.
+uint64_t bodyOf(uintptr_t ped) {
+    uint64_t h = 1469598103934665603ull;
+    auto add = [&h](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+    add(storeOf(ped));
+    Skel s;
+    if (openSkel(ped, s)) add(s.obj), add(uint64_t(s.n));
+    std::vector<metaped::Component> pieces;
+    if (metaped::look(game::me(), &pieces, nullptr))
+        for (const metaped::Component& c : pieces) add(c.cat), add(c.def);
+    return h;
+}
+// True when what's set should be written again though it's already there (body_hold.h, Again).
+bool writeAgain(uintptr_t ped, double now) {
+    if (!g_again.look(now)) return false;
+    if (!g_again.due(now, CAM::IS_SCREEN_FADED_OUT() || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS(), bodyOf(ped))) return false;
+    static int s_told = 0;
+    if (s_told < 6) ++s_told, util::log("bodyshape: written again after a load or a change of look");
+    return true;
+}
+
 // Every frame while there's something to hold: the body controls, put back when the game resets them.
-void applyBody(uintptr_t ped, const Shape& sh, double now) {
+void applyBody(uintptr_t ped, const Shape& sh, double now, bool again) {
     const uintptr_t store = storeOf(ped);
     if (!store) return;
     dofsOf(store, g_dofs);
@@ -1549,19 +1573,28 @@ void applyBody(uintptr_t ped, const Shape& sh, double now) {
         it = g_written.erase(it);
     }
     for (const auto& w : want) {
-        if (g_letGo.count(w.first)) continue;
         const Dof* d = nullptr;
         for (const Dof& x : g_dofs) if (x.id == w.first) { d = &x; break; }
         if (!d) continue;
-        if (d->has && std::fabs(d->value - w.second) <= 1e-4f) continue;
-        // a control the game sets back again and again is one its animation drives: holding it makes the body twitch
-        auto& f = g_fights[w.first];
-        if (now - f.second > 3.0) f = {0, now};
-        if (++f.first > 45) {
-            g_letGo.insert(w.first);
-            util::log("bodyshape: the game keeps setting control %08X back (%d times in %.1f s): left to the game", w.first, f.first, now - f.second);
+        const bool there = d->has && std::fabs(d->value - w.second) <= 1e-4f;
+        if (g_nudged.erase(w.first)) {  // moved last frame: to its value now (not a fight with the game)
+            if (there || guardedSet(store, w.first, w.second)) g_written[w.first] = w.second;
             continue;
         }
+        if (there) {
+            if (again && guardedSet(store, w.first, bodyhold::nudged(w.second))) g_nudged.insert(w.first);
+            continue;
+        }
+        // a control the game sets back again and again is one its animation drives (holding it makes the body twitch), or a
+        // save is loading: left to the game, and tried again later (#415)
+        const bodyhold::Do what = g_holds.off(w.first, now);
+        if (what == bodyhold::Do::LeftNow) {
+            const int times = g_holds.times(w.first);
+            if (times == 1 || times > bodyhold::kTries)
+                util::log("bodyshape: the game keeps setting control %08X back: left to the game%s", w.first,
+                          times == 1 ? ", tried again in a while" : " until a slider moves");
+        }
+        if (what != bodyhold::Do::Write) continue;
         if (guardedSet(store, w.first, w.second)) g_written[w.first] = w.second;
     }
 }
@@ -1716,8 +1749,9 @@ void tick(double now) {
         }
         if (ped == g_ped && g_pedWho >= 0 && g_sizeWritten && g_s[g_pedWho].own > 0) sizeSet(ped, g_s[g_pedWho].own - 1.f);
         g_written.clear();
-        g_fights.clear();
-        g_letGo.clear();
+        g_holds.clear();
+        g_again.reset();
+        g_nudged.clear();
         g_sizeWritten = false;
         g_ped = ped, g_pedWho = who;
         g_boundSkel = 0;
@@ -1741,10 +1775,10 @@ void tick(double now) {
         }
     }
     if (g_bodyDirty) {  // a slider moved: controls the game took back are tried again
-        g_letGo.clear();
-        g_fights.clear();
+        g_holds.clear();
     }
-    if ((anyBody(sh) && g_baseRead) || !g_written.empty()) applyBody(ped, sh, now);
+    const bool again = anyActive(sh) && writeAgain(ped, now);
+    if ((anyBody(sh) && g_baseRead) || !g_written.empty()) applyBody(ped, sh, now, again);
     // size: held every frame (the game puts its own back); back to the character's own once. Not before the
     // character's own size is known (it's the floor).
     const float own = sh.own > 0 ? sh.own : 1.f;
@@ -1756,7 +1790,7 @@ void tick(double now) {
         sizeSet(ped, own - 1.f);
         g_sizeWritten = false;
     }
-    const bool changed = g_bodyDirty || g_faceDirty || g_fitDirty || g_bounceDirty;
+    const bool changed = again || g_bodyDirty || g_faceDirty || g_fitDirty || g_bounceDirty;
     g_bodyDirty = g_faceDirty = g_fitDirty = g_bounceDirty = false;
     applyPose(ped, sh, now, changed);
 #else
