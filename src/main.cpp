@@ -305,6 +305,8 @@ void uiMain() {
             PERF("vpreview::drawPhone", vpreview::drawPhone(now));  // 0.14.2 (#257): the ScooterBros card
             wine::frame(now, ui::takeDrew());  // Gamescope: the overlay's last picture cleared (#38)
             perf::frameEnd(now);
+        } else {
+            vehicles::trackTankContactsWhileUnloaded();
         }
         WAIT(0);
     }

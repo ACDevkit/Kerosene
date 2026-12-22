@@ -915,6 +915,7 @@ struct TankContacts {
     float lastSpeed = 0.f;
     std::vector<Contact> pushed;
     bool loaded = false;
+    bool handoffPending = false;
 };
 TankContacts g_tank;
 constexpr char kTankContactHandoff[] = "KEROSENE_TANK_CONTACTS_V1";
@@ -943,20 +944,19 @@ void restoreTankContacts() {
     }
 }
 
-void rememberTankContacts() {
-    if (g_tank.pushed.empty()) {
-        SetEnvironmentVariableA(kTankContactHandoff, nullptr);
-        return;
-    }
+void rememberTankContacts(bool changed) {
+    if (!changed && !g_tank.handoffPending) return;
     const auto& session = util::gameSessionId();
     if (session.empty()) return;
     std::ostringstream out;
     out << session << std::hex;
     for (const auto& contact : g_tank.pushed)
         out << '\n' << contact.first.a << ' ' << contact.first.b << ' ' << contact.second.a << ' ' << contact.second.b;
-    // Mirror changes on the game thread. The next DLL can read them without waiting for the old one to unload.
-    if (!SetEnvironmentVariableA(kTankContactHandoff, out.str().c_str()))
-        util::log("vehicles: could not retain Tank Mode contacts for reload");
+    // Mirror changes (including an empty list) during game ticks, outside the reload's unload handler.
+    const bool written = SetEnvironmentVariableA(kTankContactHandoff, out.str().c_str()) != FALSE;
+    if (!written && !g_tank.handoffPending)
+        util::log("vehicles: could not retain Tank Mode contacts for reload, retrying");
+    g_tank.handoffPending = !written;
 }
 
 void updateTankContacts(const Vehicle& driver) {
@@ -975,7 +975,7 @@ void updateTankContacts(const Vehicle& driver) {
     }), pushed.end());
     bool changed = pushed.size() != before;
     if (!driver.valid() || freecam::active() || noclip::active() || teleport::busy()) {
-        if (changed) rememberTankContacts();
+        rememberTankContacts(changed);
         g_tank.lastSpeed = 0.f;
         return;
     }
@@ -1007,7 +1007,7 @@ void updateTankContacts(const Vehicle& driver) {
         changed = true;
         util::log("vehicles: tank contact at %.1f m/s, impulse %.1f", impact, push);
     }
-    if (changed) rememberTankContacts();
+    rememberTankContacts(changed);
     g_tank.lastSpeed = speed;
 }
 
@@ -1245,6 +1245,11 @@ int buildSpawner() {
 
 // #211: Drivetrain & Sound drives a car's gearbox only in road vehicles (not boats, aircraft or trains).
 bool drivetrainSupported(uint64_t model) { return roadVehicle(model); }
+
+void trackTankContactsWhileUnloaded() {
+    // The UI script stays alive after "Unload Kerosene". Only retire old contacts and retry the handoff.
+    updateTankContacts({});
+}
 
 void setSpoonerDamageable(const Entity& entity, BOOL damageable) {
     const bool guarded = g_guarded.vehicle.valid() && g_guarded.vehicle == entity;
