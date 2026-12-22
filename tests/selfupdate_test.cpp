@@ -90,6 +90,30 @@ int wmain(int argc, wchar_t** argv) {
         check(!exists(root + L"\\escaped.txt"), "a zip with ..\\escaped.txt in it writes nothing outside the folder");
     }
 
+    // The larp zip's loader, in each layout.
+    const std::wstring shipped = src + L"\\xinput1_4.dll", prog = root + L"\\program";
+    put(shipped, "loader new");
+    check(!loaderChanged(shipped, loaderPlaces(mods, prog)), "no loader anywhere (SHADDER): nothing to compare");
+    for (const std::wstring& at : {root + L"\\bin\\xinput1_4.dll", root + L"\\xinput1_4.dll", prog + L"\\xinput1_4.dll"}) {
+        put(at, "loader old");
+        const bool old = loaderChanged(shipped, loaderPlaces(mods, prog));
+        put(at, "loader new");
+        check(old && !loaderChanged(shipped, loaderPlaces(mods, prog)), "larp's, Vodka's, MiniXS's place: an older loader is seen, the same one isn't");
+    }
+
+    // The update window's sign.
+    const std::wstring name = L"Local\\KeroseneSelfupdateTest-" + std::to_wstring(GetCurrentProcessId());
+    SECURITY_ATTRIBUTES sa = {sizeof sa, nullptr, TRUE};
+    HANDLE sign = CreateEventW(&sa, TRUE, FALSE, name.c_str());
+    wchar_t sys[MAX_PATH] = {};
+    GetSystemDirectoryW(sys, MAX_PATH);
+    const std::wstring ping = std::wstring(sys) + L"\\ping.exe";
+    const bool started = startWithSign(ping, L"ping -n 3 127.0.0.1", nullptr, root, SW_HIDE, sign);
+    CloseHandle(sign);
+    check(started && signUp(name), "the window runs: its sign is up, though nobody here holds it");
+    for (int i = 0; i < 100 && signUp(name); ++i) Sleep(100);
+    check(!signUp(name), "it closed: the sign is gone");
+
     // Addresses, the SHA-256 list, the version.
     std::string host, path;
     check(splitUrl("https://github.com/a/b", &host, &path) && host == "github.com" && path == "/a/b", "github.com is taken");

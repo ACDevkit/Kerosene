@@ -19,7 +19,7 @@
 // (requestPluginReload, ViceHook 0.3.3), so the new Kerosene starts in place. An older ViceHook can't: then it asks
 // you to press its reload key. The thread never touches the game or the menu (its answer is an atomic and a few strings
 // the UI reads after it), holds a reference to Kerosene's module until it ends, and writes only under the folders
-// above and the mods folder. One install runs at a time, also across a plugin reload (a named mutex).
+// above and the mods folder. One install runs at a time, also across a plugin reload or in two games (a named mutex).
 #include "kerosene.h"
 
 #include <atomic>
@@ -41,6 +41,7 @@ std::string g_log;        // for ViceHook.log, written by the UI fiber
 int g_files = 0;          // files the release changed
 bool g_reported = false;
 bool g_queued = false;    // update.bat waits for the game to close
+double g_nextLook = 0;    // the next look whether its window is still there
 double g_reloadAt = -1.0;
 
 #if defined(_WIN32) && defined(_MSC_VER)
@@ -92,13 +93,16 @@ std::string vicehookChanged(const std::wstring& unpacked, const std::wstring& mo
     const std::wstring shipped = unpacked + L"\\mods\\ViceHook.dll";
     if (exists(shipped) && !sameFile(shipped, running)) changed = "ViceHook.dll";
     const std::wstring loader = unpacked + L"\\bin\\xinput1_4.dll";
-    const size_t cut = mods.find_last_of(L'\\');
-    const std::wstring mine = cut == std::wstring::npos ? std::wstring() : mods.substr(0, cut) + L"\\bin\\xinput1_4.dll";
-    if (exists(loader) && !mine.empty() && exists(mine) && !sameFile(loader, mine)) changed += changed.empty() ? "xinput1_4.dll" : ", xinput1_4.dll";
+    wchar_t exe[MAX_PATH] = {};
+    const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    std::wstring exeDir = n && n < MAX_PATH ? std::wstring(exe) : std::wstring();
+    exeDir.resize(exeDir.empty() ? 0 : exeDir.find_last_of(L'\\'));
+    if (exists(loader) && loaderChanged(loader, loaderPlaces(mods, exeDir))) changed += changed.empty() ? "xinput1_4.dll" : ", xinput1_4.dll";
     return changed;
 }
 
-HANDLE g_window = nullptr;  // that window's process: set before AfterExit is stored, the UI fiber's after
+// The name of the update window's sign (selfupdate_files.h) for this game process.
+std::wstring signName() { return util::toWide(util::fmt("Local\\KeroseneUpdateWindow-%lu", GetCurrentProcessId())); }
 
 // The release's own update.bat for this copy, in its own minimized window, once this game process has ended.
 bool runAfterExit(const std::wstring& bat, const std::wstring& mods, std::string* why) {
@@ -120,7 +124,7 @@ bool runAfterExit(const std::wstring& bat, const std::wstring& mods, std::string
         "goto wait\r\n"
         ":run\r\n"
         "echo  The game has closed: starting update.bat...\r\n"
-        "call \"%KEROSENE_AFTER_BAT%\" /y \"%KEROSENE_AFTER_MODS%\"\r\n";  // /y: you said yes in the menu
+        "\"%KEROSENE_AFTER_BAT%\" /y \"%KEROSENE_AFTER_MODS%\"\r\n";  // /y: you said yes in the menu. No call: it'd expand a % in the path again
     if (!writeBytes(script, text)) { *why = "couldn't write its script in AppData\\Local\\Kerosene"; return false; }
     std::wstring env;  // ours, plus the five values (Unicode, so any folder name survives)
     if (wchar_t* block = GetEnvironmentStringsW()) {
@@ -141,18 +145,19 @@ bool runAfterExit(const std::wstring& bat, const std::wstring& mods, std::string
     env.push_back(L'\0');
     const std::wstring cmd = sn && sn < MAX_PATH ? std::wstring(sys) + L"\\cmd.exe" : std::wstring(L"cmd.exe");
     std::wstring line = L"\"" + cmd + L"\" /d /c \"\"" + script + L"\"\"";
-    STARTUPINFOW si = {};
-    si.cb = sizeof si;
-    si.dwFlags = STARTF_USESHOWWINDOW;
-    si.wShowWindow = SW_SHOWMINNOACTIVE;  // minimized, never taking the focus from the game
-    PROCESS_INFORMATION pi = {};
-    if (!CreateProcessW(cmd.c_str(), &line[0], nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE | CREATE_UNICODE_ENVIRONMENT, &env[0],
-                        dir.c_str(), &si, &pi)) {
+    SECURITY_ATTRIBUTES sa = {sizeof sa, nullptr, TRUE};
+    HANDLE sign = CreateEventW(&sa, TRUE, FALSE, signName().c_str());
+    if (sign && GetLastError() == ERROR_ALREADY_EXISTS) {  // a window waits already: one is enough
+        CloseHandle(sign);
+        return true;
+    }
+    // minimized, never taking the focus from the game
+    const bool ok = sign && startWithSign(cmd, line, &env, dir, SW_SHOWMINNOACTIVE, sign);
+    if (sign) CloseHandle(sign);  // the window's own from here on
+    if (!ok) {
         *why = "the update window didn't start";
         return false;
     }
-    CloseHandle(pi.hThread);
-    g_window = pi.hProcess;
     return true;
 }
 
@@ -223,6 +228,12 @@ Step work() {
     std::string asi;
     if (!readFile(unpacked + L"\\mods\\Kerosene.asi", &asi)) { g_note = "the zip has no mods\\Kerosene.asi"; return Step::Failed; }
     std::vector<std::wstring> files;
+    // Every release has its ViceHook, and larp's zip the loader too (release.bat): without them it can't be compared.
+    if (!exists(unpacked + L"\\mods\\ViceHook.dll") || (g_flavor == "larp" && !exists(unpacked + L"\\bin\\xinput1_4.dll"))) {
+        g_note = "the zip isn't that release: nothing was installed";
+        g_log = zipName + " has no ViceHook.dll or no loader";
+        return Step::Failed;
+    }
     if (asiVersion(asi) != ver || !listFiles(unpacked + L"\\mods\\Kerosene", L"", &files) || files.empty()) {
         g_note = "the zip isn't that release: nothing was installed";
         g_log = util::fmt("%s: its Kerosene.asi says it's %s, with %d file(s) in mods\\Kerosene", zipName.c_str(),
@@ -257,8 +268,9 @@ Step work() {
 
 DWORD WINAPI worker(void*) {
     Step s = Step::Failed;
-    // A plugin reload starts a fresh Kerosene while this thread may still be at it: one install at a time in this game.
-    HANDLE one = CreateMutexW(nullptr, FALSE, util::toWide(util::fmt("Local\\KeroseneInstallUpdate-%lu", GetCurrentProcessId())).c_str());
+    // One install at a time: a plugin reload starts a fresh Kerosene while this thread may still be at it, and a second
+    // game would use the same folders.
+    HANDLE one = CreateMutexW(nullptr, FALSE, L"Local\\KeroseneInstallUpdate");
     const DWORD got = one ? WaitForSingleObject(one, 0) : WAIT_FAILED;
     if (got == WAIT_OBJECT_0 || got == WAIT_ABANDONED) {
         s = work();
@@ -282,7 +294,9 @@ bool start() {
     CloseHandle(t);
     return true;
 }
+bool windowOpen() { return signUp(signName()); }
 #else
+bool windowOpen() { return false; }
 bool start() {
     g_note = "Windows only";
     g_step.store(int(Step::Failed));
@@ -297,7 +311,7 @@ bool install(std::string* why) {
     const int step = g_step.load();
     if (step == int(Step::Busy)) { *why = "it's already downloading"; return false; }
     if (step == int(Step::Installed)) { *why = "it's installed: reloading"; return false; }
-    if (g_queued) { *why = "it's already waiting for the game to close"; return false; }
+    if (step == int(Step::AfterExit) || windowOpen()) { *why = "it's already waiting for the game to close"; return false; }
     if (wine::detected()) { *why = "on Linux, run update.sh in the Kerosene folder"; return false; }
     if (state() != State::Outdated) {
         *why = state() == State::UpToDate ? "this is the latest release" : "no newer release is known yet (Latest Release checks)";
@@ -343,9 +357,9 @@ void installTick(double now) {
         if (s == Step::Failed) {
             util::log("updates: Install Update failed: %s", g_note.c_str());
             util::notify(i18n::tr("Kerosene %s wasn't installed: %s").c_str(), g_tag.c_str(), i18n::tr(g_note).c_str());
-            g_step.store(int(Step::Idle));  // pressing the row tries again
         } else if (s == Step::AfterExit) {
             g_queued = true;
+            g_nextLook = now + 1.0;
             util::notify(i18n::tr("Kerosene %s can't be installed while the game runs: it will be when you close it (see the Kerosene update window)").c_str(),
                          g_tag.c_str());
         } else if (ui::vhReloadable()) {
@@ -357,16 +371,18 @@ void installTick(double now) {
                          g_tag.c_str(), g_files);
         }
     }
-#if defined(_WIN32) && defined(_MSC_VER)
-    // The update window closed while the game still runs: cancelled, so the row can start it again.
-    if (g_queued && g_window && WaitForSingleObject(g_window, 0) == WAIT_OBJECT_0) {
-        CloseHandle(g_window);
-        g_window = nullptr;
-        g_queued = false;
-        g_step.store(int(Step::Idle));
-        util::log("updates: Install Update: the update window was closed, nothing will be installed");
+    if (now >= g_nextLook && s != Step::Busy) {
+        g_nextLook = now + 1.0;
+        const bool open = windowOpen();
+        if (g_queued && !open) {  // closed while the game still runs: cancelled, so the row can start it again
+            g_queued = false;
+            g_step.store(int(Step::Idle));
+            util::log("updates: Install Update: the update window was closed, nothing will be installed");
+        } else if (!g_queued && open && (s == Step::Idle || s == Step::Failed)) {  // started before a plugin reload
+            g_queued = g_reported = true;
+            g_step.store(int(Step::AfterExit));
+        }
     }
-#endif
     if (g_reloadAt > 0 && now >= g_reloadAt) {
         g_reloadAt = -1.0;
         util::log("updates: Install Update: reloading the plugins for %s", g_tag.c_str());

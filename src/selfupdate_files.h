@@ -166,6 +166,55 @@ inline bool unzip(const std::wstring& name, const std::wstring& into) {
 // The new files put in place, all or nothing. Each one that differs is first written whole beside its target (*.new)
 // and the file it replaces is copied to `backup`; only when all of that worked are they renamed into place, in the order
 // given (Kerosene.asi last: cut off halfway, the old one still loads). If one can't be, those already in place go back.
+// Where the loader of the larp zip (its bin\xinput1_4.dll) may be for this copy: in bin\ beside the mods folder (larp),
+// beside the mods folder (Vodka) or beside the game's program (MiniXS, whose mods folder is elsewhere).
+inline std::vector<std::wstring> loaderPlaces(const std::wstring& mods, const std::wstring& exeDir) {
+    std::vector<std::wstring> out;
+    const size_t cut = mods.find_last_of(L'\\');
+    if (cut != std::wstring::npos) {
+        out.push_back(mods.substr(0, cut) + L"\\bin\\xinput1_4.dll");
+        out.push_back(mods.substr(0, cut) + L"\\xinput1_4.dll");
+    }
+    if (!exeDir.empty()) out.push_back(exeDir + L"\\xinput1_4.dll");
+    return out;
+}
+// One of those is there and isn't the release's.
+inline bool loaderChanged(const std::wstring& shipped, const std::vector<std::wstring>& places) {
+    for (const std::wstring& p : places) if (exists(p) && !sameFile(shipped, p)) return true;
+    return false;
+}
+
+// The update window's sign: a named event it inherits and nobody else keeps, so the name is there exactly as long as
+// the window is, also for the Kerosene a plugin reload starts.
+inline bool signUp(const std::wstring& name) {
+    HANDLE h = OpenEventW(SYNCHRONIZE, FALSE, name.c_str());
+    if (h) CloseHandle(h);
+    return h != nullptr;
+}
+// Starts `line` with `sign` as the only handle it inherits.
+inline bool startWithSign(const std::wstring& exe, std::wstring line, std::wstring* env, const std::wstring& dir, WORD show, HANDLE sign) {
+    SIZE_T size = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+    std::vector<char> buf(size);
+    const auto list = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(buf.data());
+    if (!size || !InitializeProcThreadAttributeList(list, 1, 0, &size)) return false;
+    STARTUPINFOEXW si = {};
+    si.StartupInfo.cb = sizeof si;
+    si.StartupInfo.dwFlags = STARTF_USESHOWWINDOW;
+    si.StartupInfo.wShowWindow = show;
+    si.lpAttributeList = list;
+    PROCESS_INFORMATION pi = {};
+    const bool ok = UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &sign, sizeof sign, nullptr, nullptr) &&
+                    CreateProcessW(exe.c_str(), &line[0], nullptr, nullptr, TRUE,
+                                   CREATE_NEW_CONSOLE | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT,
+                                   env ? &(*env)[0] : nullptr, dir.c_str(), &si.StartupInfo, &pi) != FALSE;
+    DeleteProcThreadAttributeList(list);
+    if (!ok) return false;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return true;
+}
+
 struct Job { std::wstring from, to; };
 struct Placed {
     bool ok = false;        // every file is in place
