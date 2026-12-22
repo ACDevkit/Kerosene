@@ -4784,7 +4784,7 @@ static int keybindsRun(int phase) {
     tap(VK_BACK); frames(2);
     CHECK(open("Player") && selectRow("God Mode", 80), "a link still opens its page while picking: Player > God Mode");
     tap(VK_RETURN); frames(3);
-    CHECK(rowValue("Add Binding") == "Key or 2 pad buttons...", "Key Bindings waits for the key (%s)", rowValue("Add Binding").c_str());
+    CHECK(rowValue("Add Binding") == "Key or 1-2 pad buttons...", "Key Bindings waits for the key (%s)", rowValue("Add Binding").c_str());
     n0 = g_notes.size(); tap('G'); frames(3);
     CHECK(notedSince("G now runs Player > God Mode", n0), "G now runs Player > God Mode");
     closeMenu();
@@ -5145,7 +5145,7 @@ static int padKeysRun(int phase) {
       CHECK(open("Hotkeys") && selectRow("Noclip", 40), "Hotkeys > Noclip again");
       // 0.11.0: picking a key, - (the menu's other Back key) cancels it and doesn't go back a page; Esc gives no key.
       n0 = g_notes.size(); tap(VK_RETURN); tap(VK_OEM_MINUS); frames(3);
-      { auto t = simTexts(); CHECK(simCount(t, "Key or 2 pad buttons...") == 0 && crumb() == "HOME  >  SETTINGS  >  HOTKEYS" &&
+      { auto t = simTexts(); CHECK(simCount(t, "Key or 1-2 pad buttons...") == 0 && crumb() == "HOME  >  SETTINGS  >  HOTKEYS" &&
                                    notedSince("Noclip unchanged", n0),
                                    "picking a key: - cancels (unchanged) and doesn't go back a page"); }
       n0 = g_notes.size(); tap(VK_RETURN); tap(VK_BACK); frames(3);
