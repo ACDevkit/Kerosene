@@ -512,7 +512,7 @@ BOOL spawnPed(uint64_t key, Vector3 p, float h, Ped* out) {
 }
 uint32_t getGameVersion() { return 1794606036u; }
 // ViceHook 0.29.0's police heat fields (heatRun's field section). g_simFieldMode: -1 an older ViceHook (no such field), 0 this
-// build's code differs (unavailable), 1 working, 2 the read fails, 3 the clear fails. A look set to 0 is hidden, 1 given back; the
+// build's code differs (unavailable), 1 working, 2 the read fails, 3 the clear fails, 4 the clear says yes and changes nothing, 5 the clothing look is refused. A look set to 0 is hidden, 1 given back; the
 // tier takes 0 only, and the records (looks too) are gone then, as ViceHook says.
 static int g_simFieldMode = -1, g_simLook[3] = {1, 1, 1};
 static double g_simFieldTier = 0;
@@ -541,6 +541,7 @@ BOOL gameFieldSet(Entity, const char* name, double v) {
     }
     const int i = simLookIndex(name);
     if (i < 0 || (v != 0 && v != 1)) return FALSE;
+    if (g_simFieldMode == 5 && i == 1) return FALSE;  // the clothing look is refused
     g_simLook[i] = int(v);
     return TRUE;
 }
@@ -1963,6 +1964,26 @@ static int heatRun() {
     CHECK(notedSince("Clothing icon on, appearance icon off, vehicle icon off (1 police record)", n0) && !notedSince("No heat", n0), "said as a heat, not as no heat");
     g_simFieldMode = 1; g_simFieldTier = 0; frames(120);
     CHECK(*heat::outfitIcon() && *heat::faceIcon() && *heat::carIcon(), "the heat ended after a failed read: every switch back on");
+    // 3d. the game takes one look and refuses the next: the switches say what the game has, not what was asked
+    g_simFieldTier = 3; g_simLook[0] = g_simLook[1] = g_simLook[2] = 1;
+    g_simFieldMode = 5; n0 = g_notes.size();
+    CHECK(flip("Clear Identification"), "Clear Identification, the clothing look refused");
+    frames(5);
+    CHECK(g_simLook[0] == 0 && g_simLook[1] == 1 && g_simLook[2] == 1 && notedSince("the game refused an icon change", n0), "appearance hidden, clothing refused, vehicle not reached; said so");
+    CHECK(!*heat::faceIcon() && *heat::outfitIcon() && *heat::carIcon(), "the switches show what the game has: appearance off, clothing and vehicle on");
+    g_simFieldMode = 1; g_simFieldTier = 0; frames(120);
+    // 3e. a failed read and the search finds a record of the same heat: the look ViceHook hid is still given back by ViceHook
+    g_simFieldTier = 3; g_simLook[0] = g_simLook[1] = g_simLook[2] = 1;
+    CHECK(flip("Clear Identification"), "Clear Identification before a failing read, a record in memory");
+    frames(5);
+    simRecord(a, true);
+    g_simFieldMode = 2;
+    CHECK(flip("Clothing Icon"), "Clothing Icon while the read fails and the search finds a record");
+    frames(30);
+    CHECK(g_simLook[1] == 1 && g_simLook[0] == 0 && g_simLook[2] == 0, "the clothing look given back through the fields, not only in the memory record");
+    memset(a, 0, 0xE0);
+    g_simFieldMode = 1; g_simFieldTier = 0; frames(120);
+    CHECK(*heat::outfitIcon() && *heat::faceIcon() && *heat::carIcon(), "the heat over: every switch back on");
     // 4. Clear Wanted Level: the stars, then the heat through the field
     tap(VK_BACK); frames(3);
     g_simWanted = true; g_simFieldTier = 5; g_wLevel = g_wCrime = 3; g_wMax = 5;
@@ -1983,7 +2004,8 @@ static int heatRun() {
         CHECK(flip("Clear Heat"), "Clear Heat, fields mode %d", c.mode);
         frames(30);
         CHECK(loggedSince(l0, c.log) && loggedSince(l0, "path = memory search: searched"), "mode %d: the log names the path and why (%s)", c.mode, c.log);
-        CHECK(simAt(a, 0xD0) == 0 && notedSince("Heat cleared (1 police record, heat level 3)", n0), "mode %d: the search cleared the memory record", c.mode);
+        // 3 and 4: the fields still read a heat after the search's clear, and Clear Heat says that instead of "cleared"
+        CHECK(simAt(a, 0xD0) == 0 && notedSince(c.mode >= 3 ? "Heat: the game still reports heat level 3 after the clear" : "Heat cleared (1 police record, heat level 3)", n0), "mode %d: the search cleared the memory record, and the notification fits what the field reads", c.mode);
         if (c.mode == 4) CHECK(loggedSince(l0, "the search cleared its records and police.heat_tier still reads 3"), "mode 4: the log says the field still reads a heat");
         tap(VK_BACK); frames(3);
     }
