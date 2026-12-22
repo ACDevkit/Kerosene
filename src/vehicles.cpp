@@ -16,6 +16,8 @@
 
 #include <map>
 
+namespace personalVehicle { void replace(); }
+
 namespace vehicles {
 namespace {
 // ---- spawner state ----
@@ -1298,6 +1300,11 @@ int buildOptions() {
               "spawn it again any time. 10 slots, up to 200.")
         .val([] { return vsaved::usedText(); })
         .markNew("0.11.1")
+        .action("Make It My Personal Vehicle", "The vehicle you're driving becomes Jason's or Lucia's own, whoever "
+                "you play, through the game's own registration. In free roam only; save first (experimental).",
+                personalVehicle::replace)
+        .exp()
+        .markNew("0.15.1")
         .link("Auto Drive", autoDrive, "Your vehicle drives itself to the waypoint, a saved spot or a named place, "
               "or cruises around.")
         .val([] { return vautodrive::active() ? i18n::tr("Driving") : std::string(); })
