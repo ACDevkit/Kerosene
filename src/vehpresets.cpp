@@ -21,7 +21,7 @@
 // has D4F4F125 9ECDD611 D055CA61 240DEA09, after 0x526BC3A0 9ECDD611 D055CA61 240DEA09 A47C7007). applyKeepingBody puts
 // the parts it took off back on with the game's own add routine (vmods::addPart). The tracker-free fallback never
 // picks one of these for a plain car (trackers.cpp).
-#include "kerosene.h"
+#include "LucasualModZ.h"
 
 #include <algorithm>
 

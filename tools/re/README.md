@@ -31,14 +31,6 @@ nail lengths, duplicates numbered), `flags.json` (shops, prices, awards, unlocks
     python3 gen_wardrobe2.py inputs/catalog_all.json inputs/text_en_all.json ../../src/wardrobe_catalog.inc --data wardrobe_audit --zh inputs/text_zh_all.json
     python3 merge_locales.py ../../src/wardrobe_catalog_locale.json wardrobe_audit/display_names.json ../../data/locales
 
-**Added by hand: put back after a rebuild.** The generator only knows the game's catalog, so these lines of
-`wardrobe_catalog.inc` aren't in its output; add them again (string at the end of `kStr`, item in its category's
-alphabetical place in `kItems`) until the generator takes them from a data file:
-
-- 0.14.2, D-E-N-U's #350 (#327): `"Chapter 2 Hair (Lucia, story)"` and `{0xA187DEC1u, 31, <its kStr index>, 0, 2, 4, 31}`
-  in Hairstyles, after "Cecilia Chop": Lucia's chapter 2 hair, an NPC hair piece with no name in the game files, sold in
-  no shop.
-
 ## 0.11.0: ped bodies (Wear Their Look > Match Body)
 
 `gen_ped_bodies.py` writes `src/ped_bodies.inc`: for each human model in `data/peds.txt`, the body it's built on (man,
@@ -47,42 +39,3 @@ woman, XXL, bodybuilder, child, infant) and its scale, from the `FragName` and `
 puts a woman's look on Lucia and a man's on Jason from it. Run it again after `peds.txt` changes:
 
     python3 gen_ped_bodies.py path/to/gta-vi-data-dumps/peds.json
-
-## 0.13.0: the weapon catalog (Give Weapons, issue #17)
-
-`gen_weapons.py` writes `src/weapons_catalog.inc` (every weapon item of the catalog, with its category and labels, and
-the unique variants with their gun and slot), `data/weapons.txt`, and the weapon name / description / label keys of
-the locale files, from `items.json` and `cat_sp.json` (as above) and the text tables of each language
-(research/wardrobe/NOTES.md lists the archive of each). research/weapons/CATALOG.md has the audit.
-
-    python3 gen_weapons.py items.json cat_sp.json EN_BASE,EN_STORY ../.. fr-FR=FR_BASE,FR_STORY de-DE=... zh-CN=...
-
-`gen_items.py` (0.13.0) writes the Item Spawner's list from the same inputs: `src/items_catalog.inc` (every item of the
-kinds a story character keeps: cards, treasures, documents, valuables, story items, consumables, tools, loot, vouchers;
-its category, its group: a card's subject or an animal; the catalog's name and description), `data/items.txt` and the
-`name.item*` keys of the locale files. research/items/CATALOG.md has the audit.
-
-    python3 gen_items.py items.json cat_sp.json EN_BASE,EN_STORY ../.. fr-FR=FR_BASE,FR_STORY de-DE=... zh-CN=...
-
-
-`gen_weapon_mods.py` (0.13.0) writes Customize Weapons' catalog, `src/weapon_mods_catalog.inc` (every weapon's part
-and finish slots, the parts each takes with their stats and needs, the finish palettes) and the `name.weapon_part`
-keys of the locale files (the game's own names in each language), from `weapon_mods/run_all.sh`'s
-`weapon_slots.json` and `finishes.json` (research/weapons/MODS.md):
-
-    python3 gen_weapon_mods.py weapon_slots.json finishes.json cat_sp.json EN_BASE,EN_STORY ../.. de-DE=DE_BASE,DE_STORY ...
-
-`gen_weapon_info.py` (0.13.0) writes `src/weapon_info_catalog.inc`: each weapon's facts (About This Weapon), the game's
-own builds (Game Builds) and the tones of the unnamed colors, from `weapon_data/run_all.sh`'s `weapon_stats.json`,
-`presets.json` and `finish_colors.json` (research/weapons/DATA.md). Run it after gen_weapon_mods.py:
-
-    python3 gen_weapon_info.py weapon_stats.json presets.json finish_colors.json ../..
-
-`vehicle_pictures/` (0.13.0): `etpf.py` reads the game's texture store index (data\ttdb\ui\ttdb_ui.ttpf) and
-`vehicle_pictures.tsv` maps each vehicle to its picture (research/vehicles/PICTURES.md). Kerosene reads the pictures
-itself at run time (src/ttpf.cpp, a port of bcpack-rs): nothing is extracted or shipped.
-
-`src/picture_keys.h` (0.14.2, afkarxyz's #151): the animals', weapons', items' and props' picture keys in the same store,
-made by the author from the game's files (catalog_sp.zmt's item icons, the GRID_SML_L_ANML_ names). There is no
-generator here yet: after a game update, ask the author for theirs or check the rows with tests/picture_keys_test.cpp
-and the new ttdb_ui.ttpf (a key that no longer decodes fails there).

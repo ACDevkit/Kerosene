@@ -17,7 +17,7 @@
 //  - nothing here runs until you press a menu row (or a lab command). No hooks, no scanning, no timer.
 // The cash on the HUD redraws on the next real purchase; the game's own bookkeeping (the four balance getters)
 // is re-read after a write and the HUD's "wallet updated" message is posted, as the game's own handler does.
-#include "kerosene.h"
+#include "LucasualModZ.h"
 
 #include <algorithm>
 #include <cstddef>

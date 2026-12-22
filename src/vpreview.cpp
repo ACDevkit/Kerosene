@@ -4,18 +4,17 @@
 // Where they come from: the game's own studio pictures of its vehicles (the Progress menu's Vehicles page), kept in its
 // texture store data\ttdb\ui\ttdb_ui.ttpf as GRID_SML_L_VEH_<MODEL>. Kerosene ships no picture and writes none: it
 // reads the one picture asked for from that file (one read of ~100 KB), decodes it in memory (ttpf.cpp: zlib or
-// BCPack, then BC7) on a thread of its own, and hands the pixels to ViceHook's overlay (pixtex.cpp: from memory where
-// ViceHook has createTextureFromPixels, else through a PNG file it loads, 0.13.5). Nothing runs on the game's threads,
-// so scrolling stays smooth; a picture shows a few milliseconds after its row is selected and stays cached (the last
-// 24). Without the store (another build, a moved file), the card says so and nothing else changes.
+// BCPack, then BC7) on a thread of its own, and hands the pixels to ViceHook's overlay (createTextureFromPixels, new in
+// Kerosene's ViceHook). Nothing runs on the game's threads, so scrolling stays smooth; a picture shows a few
+// milliseconds after its row is selected and stays cached (the last 24). Without that ViceHook, or without the store
+// (another build, a moved file), the card says so and nothing else changes.
 //
 // The idea is from kipavy's pull request #221 (a picture card beside the Vehicle Spawner, from a folder of your own)
 // and afkarxyz's #151 (picture packs); the store's format is from bcpack-rs (Ahmet Dedeler) and the research notes in
 // research/vehicles/PICTURES.md.
-#include "kerosene.h"
+#include "LucasualModZ.h"
 #include "picture_keys.h"
-#include "vpreview_store.h"
-#include "scooter_focus.h"    // 0.14.2: ScooterBros (Daniel210191's #257)
+#include "scooter_focus.h"
 #if __has_include("ttpf.h")
 #include "ttpf.h"
 #else  // (while ttpf.cpp is being written: no pictures)
@@ -36,7 +35,6 @@ inline bool decode(uint64_t, Picture*, int, std::string*) { return false; }
 #include <atomic>
 #include <cwctype>
 #include <condition_variable>
-#include <cstring>
 #include <deque>
 #include <map>
 #include <mutex>
@@ -44,10 +42,12 @@ inline bool decode(uint64_t, Picture*, int, std::string*) { return false; }
 
 namespace vpreview {
 namespace {
+using CreateFn = int (*)(const uint32_t*, int, int);
+using SetFn = BOOL (*)(int, const uint32_t*, int, int);
+CreateFn g_create = nullptr;
+SetFn g_set = nullptr;
 
 constexpr size_t kSlots = 24;  // pictures kept (512 x 256: 512 KB each)
-// 0.14.2 (#151): model is a vehicle's name, or "#" and a texture key (animals, weapons, items, props: afkarxyz's
-// picture_keys.h), so pictures that share art (a gun's unique variants) decode once; aspect: the picture's own.
 struct Slot { int tex = -1; std::string model; uint64_t used = 0; float aspect = 2.f; };
 enum class State { Unknown, Queued, Ready, None, Failed };
 struct Entry { State state = State::Unknown; int slot = -1; std::string why; };
@@ -79,7 +79,6 @@ const std::pair<const char*, const char*> kNames[] = {
     {"polmav", "GRID_SML_L_VEH_POLMAV_UNIQUE_POLICESPECIAL_PRESET1"},
     {"digger", "GRID_SML_L_VEH_DIGGER_BUCKET"},
     {"taco", "GRID_SML_L_VEH_TACO_TRUCK"},
-    {"inflatableflamingo", "GRID_SML_L_VEH_FLAMINGO"},  // 0.14.2: from afkarxyz's #151 (279 of 327 vehicles)
 };
 std::string textureName(const std::string& model) {
     for (const auto& [m, n] : kNames)
@@ -95,21 +94,17 @@ std::string textureName(const std::string& model) {
 // launcher settings, and many players got "set game_folder= in settings.ini". 0.13.1 asks the running game instead:
 // whatever layer runs it, the game reads its own files through this process, so the files it has open (its handles)
 // and the ones mapped into memory name its folder. That works for every layer with no setting; the old places and
-// settings.ini's game_folder= (it still wins when set) are kept. Each folder tried, and up to 4 above it: the largest
-// store of those levels and of all the folders of one kind, as a pack's folder has a patch layer of its own with no
-// vehicle picture (#308, arnaudaprahamian's #371: vpreview_store.h).
-long long fileSize(const std::wstring& p) {  // bytes, below 0 when there is no such file
-    WIN32_FILE_ATTRIBUTE_DATA d{};
-    if (!GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &d) || (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return -1;
-    return static_cast<long long>((static_cast<uint64_t>(d.nFileSizeHigh) << 32) | d.nFileSizeLow);
-}
-
-// 0.14.2 (#308): whether the store opened has vehicle pictures at all, from three the game's own store holds (decoded
-// in game in #371's test). A pack's patch layer has none of them: every card would stay empty with nothing said.
-int vehiclePicturesIn() {
-    int n = 0;
-    for (const char* m : {"buccaneer", "chino", "deviant"}) n += ttpf::has(ttpf::name64(textureName(m))) ? 1 : 0;
-    return n;
+// settings.ini's game_folder= (it still wins when set) are kept. Each folder tried, and up to 4 above it.
+std::wstring storeUnder(std::wstring dir) {
+    while (!dir.empty() && (dir.back() == L'\\' || dir.back() == L'/' || dir.back() == L'"')) dir.pop_back();
+    for (int up = 0; up < 5 && !dir.empty(); ++up) {
+        const std::wstring p = dir + L"\\data\\ttdb\\ui\\ttdb_ui.ttpf";
+        if (util::fileExists(p)) return p;
+        const size_t cut = dir.find_last_of(L"\\/");
+        if (cut == std::wstring::npos) break;
+        dir.resize(cut);
+    }
+    return std::wstring();
 }
 std::wstring jsonString(const std::string& json, const char* key) {  // "key": "C:\\Games\\..." (no full JSON parser needed)
     const size_t k = json.find(std::string("\"") + key + "\"");
@@ -213,13 +208,13 @@ std::wstring findStore(std::string* tried) {
         ini.load(util::dataDir() + L"settings.ini");
         if (const std::string own = ini.get("game_folder", ""); !own.empty()) dirs.push_back(util::toWide(own));
     }
-    // 0.14.2 (#308): the largest store any of the folders leads to, not the first one found: the files the game has open
-    // are in its own folder and in its packs' folders, in no particular order, and a pack can have a patch layer of the
-    // store with no vehicle picture in it. Each store's size is asked once.
     auto tryDirs = [&](const std::vector<std::wstring>& ds, const char* from) {
-        std::wstring best = largestStoreOf(ds, fileSize);
-        if (!best.empty() && tried) *tried = from;
-        return best;
+        for (const std::wstring& d : ds)
+            if (const std::wstring p = storeUnder(d); !p.empty()) {
+                if (tried) *tried = from;
+                return p;
+            }
+        return std::wstring();
     };
     if (std::wstring p = tryDirs(dirs, "settings.ini game_folder="); !p.empty()) return p;
 #if defined(_WIN32) && defined(_MSC_VER)
@@ -259,12 +254,7 @@ std::wstring findStore(std::string* tried) {
 // reload never waits on it and the DLL is never unmapped under it (pads.cpp's reader does the same).
 std::atomic<double> g_lookedAt{-1e9};  // when the store was last looked for (not found: looked for again after kLookAgain)
 constexpr double kLookAgain = 30.0;
-// The texture key of a cache entry: "#<hex>" names one directly (0.14.2, #151), else it's a vehicle's model name.
-uint64_t textureKey(const std::string& entry) {
-    if (!entry.empty() && entry[0] == '#') return strtoull(entry.c_str() + 1, nullptr, 16);
-    return ttpf::name64(textureName(entry));
-}
-void openStoreIfDue() {
+void worker() {
     if (!ttpf::isOpen() && util::now() - g_lookedAt > kLookAgain) {
         g_lookedAt = util::now();
         std::string tried;
@@ -282,13 +272,7 @@ void openStoreIfDue() {
                                                  tried.c_str(), (util::now() - t0) * 1000.0).c_str()
                                      : util::fmt("%s (looked at: %s; settings.ini game_folder= can name the game's folder)", g_storeWhy.c_str(),
                                                  tried.c_str()).c_str());
-        if (ok && vehiclePicturesIn() == 0)  // #308: said, not silent (the store stays open: one per session)
-            util::log("vpreview: %s has none of the vehicle pictures looked for (a pack's patch layer?): the cards will stay empty; "
-                      "settings.ini game_folder= can name the game's folder", util::toUtf8(path).c_str());
     }
-}
-void worker() {
-    openStoreIfDue();
     for (;;) {
         std::string model;
         {
@@ -301,13 +285,13 @@ void worker() {
             model = g_queue.front();
             g_queue.pop_front();
         }
-        // 0.14.2 (from #151): a store not found when the thread started is looked for again while it keeps working
-        // (scrolling keeps it alive past kLookAgain), not only when a new thread starts.
-        if (!g_storeOpen) openStoreIfDue();
         ttpf::Picture pic;
         std::string why;
-        const uint64_t key = textureKey(model);
-        const bool have = g_storeOpen && ttpf::has(key);
+        // Vehicle names use GRID_SML_L_VEH_<MODEL>; other catalogs enqueue #<name64> keys.
+        const bool keyed = !model.empty() && model[0] == '#';
+        const uint64_t key = keyed ? strtoull(model.c_str() + 1, nullptr, 16) : ttpf::name64(textureName(model));
+        const std::string texture = keyed ? model : textureName(model);
+        const bool have = key && g_storeOpen && ttpf::has(key);
         const double t0 = util::now();
         const bool ok = have && ttpf::decode(key, &pic, 1, &why) && pic.width > 0 && pic.height > 0;
         std::lock_guard<std::mutex> lk(g_lock);
@@ -319,7 +303,7 @@ void worker() {
         if (!ok) {
             e.state = State::Failed;
             e.why = why;
-            util::log("vpreview: %s (%016llX): %s", model.c_str(), (unsigned long long)key, why.c_str());
+            util::log("vpreview: %s (%s): %s", model.c_str(), texture.c_str(), why.c_str());
             continue;
         }
         // a slot: a free one, else the one used longest ago (its model goes back to unknown)
@@ -332,12 +316,10 @@ void worker() {
         if (!s.model.empty()) g_entries[s.model] = Entry{};
         bool shown = false;
         if (s.tex < 0) {
-            s.tex = pixtex::create(pic.bgra.data(), pic.width, pic.height);
+            s.tex = g_create(pic.bgra.data(), pic.width, pic.height);
             shown = s.tex >= 0;
         } else {
-            const int now = pixtex::update(s.tex, pic.bgra.data(), pic.width, pic.height);  // may be another id (pixtex.cpp)
-            shown = now >= 0;
-            if (shown) s.tex = now;
+            shown = g_set(s.tex, pic.bgra.data(), pic.width, pic.height) != FALSE;
         }
         if (!shown) {
             e.state = State::Failed;
@@ -345,12 +327,12 @@ void worker() {
             continue;
         }
         s.model = model;
-        s.aspect = float(pic.width) / float(pic.height);
         s.used = g_useClock++;
+        s.aspect = float(pic.width) / float(std::max(1, pic.height));
         e.state = State::Ready;
         e.slot = int(best);
         static int logged = 0;
-        if (logged++ < 3) util::log("vpreview: %s decoded in %.1f ms (%dx%d)", model.c_str(), (util::now() - t0) * 1000.0, pic.width, pic.height);
+        if (logged++ < 8) util::log("vpreview: %s decoded in %.1f ms (%dx%d)", model.c_str(), (util::now() - t0) * 1000.0, pic.width, pic.height);
     }
 }
 
@@ -382,16 +364,24 @@ void ensureThread() {
 #endif
 
 bool start() {
-    // 0.13.5: any ViceHook draws the pictures (pixtex.cpp: from memory where ViceHook can, else through PNG files)
+    if (g_started) return g_create != nullptr;
     g_started = true;
+    if (HMODULE vh = GetModuleHandleW(L"ViceHook.dll")) {
+        g_create = reinterpret_cast<CreateFn>(reinterpret_cast<void*>(GetProcAddress(vh, "createTextureFromPixels")));
+        g_set = reinterpret_cast<SetFn>(reinterpret_cast<void*>(GetProcAddress(vh, "setTexturePixels")));
+    }
+    if (!g_create || !g_set) {
+        g_create = nullptr;
+        g_storeWhy = "needs Kerosene 0.13.0's ViceHook.dll (it draws pictures from memory)";
+        util::log("vpreview: off: %s", g_storeWhy.c_str());
+        return false;
+    }
     return true;
 }
 
-// A vehicle's card: its tags, and its picture (asked for, ready, or why there is none). The menu's rows and, 0.14.2,
-// the ScooterBros card (Daniel210191's #257) both use it.
+// Vehicle cards are shared by the spawner rows and the ScooterBros phone preview.
 bool fillVehicle(const models::Model* m, ui::Card* c) {
-    if (!m) return false;
-    // the name is the row's (a version's own name too); tags: its category, then its spawn code
+    if (!m || !ui::settings.pictures) return false;
     if (!m->category.empty()) c->tags.push_back(i18n::name("category", m->category, m->category));
     c->tags.push_back(m->name);
     c->aspect = 2.f;
@@ -401,7 +391,6 @@ bool fillVehicle(const models::Model* m, ui::Card* c) {
     }
     std::lock_guard<std::mutex> lk(g_lock);
     Entry& e = g_entries[m->name];
-    // 0.13.1: the store not found yet: looked for again (the game may not have had its files open the first time)
     if (e.state == State::None && !g_storeOpen && util::now() - g_lookedAt.load() > kLookAgain) e = Entry{};
     switch (e.state) {
     case State::Ready:
@@ -418,14 +407,14 @@ bool fillVehicle(const models::Model* m, ui::Card* c) {
         ensureThread();
         e.state = State::Queued;
         g_queue.push_front(m->name);
-        if (g_queue.size() > 8) {  // scrolled past: only the latest few still wanted
+        if (g_queue.size() > 8) {
             g_entries[g_queue.back()].state = State::Unknown;
             g_queue.pop_back();
         }
         g_cv.notify_one();
         [[fallthrough]];
     case State::Queued:
-        ensureThread();  // (it ended while this waited: idle, never in practice)
+        ensureThread();
         c->loading = true;
         return true;
     }
@@ -439,12 +428,9 @@ bool fill(const std::string& id, ui::Card* c) {
     const uint64_t key = strtoull(id.substr(0, bar).c_str(), nullptr, 16);
     return fillVehicle(models::find(models::VEHICLES, key), c);
 }
+}  // namespace
 
-// ---- Animals, weapons, items and props (0.14.2, afkarxyz's #151) -------------------------------------------------
-// The same store, thread and cache as the vehicles; the row's id is looked up in picture_keys.h for the picture's key.
-// Unlike a vehicle, a row whose picture the game doesn't have (most people, many items) shows no card at all, rather than
-// a card saying so: these lists are mostly without pictures. icon: the game's inventory art (transparent, square or wide),
-// fitted on the card instead of filling it.
+// ---- 0.14.2: animal, weapon, item and prop picture bindings ------------------------------
 bool fillTexture(uint64_t key, ui::Card* c, bool icon) {
     if (!key || !ui::settings.pictures || !start()) return false;
     const std::string entry = util::fmt("#%016llX", (unsigned long long)key);
@@ -454,7 +440,7 @@ bool fillTexture(uint64_t key, ui::Card* c, bool icon) {
     switch (e.state) {
     case State::Ready:
         c->tex = g_slots[size_t(e.slot)].tex;
-        if (icon) c->iconAspect = g_slots[size_t(e.slot)].aspect;
+        c->aspect = icon ? g_slots[size_t(e.slot)].aspect : 2.f;
         g_slots[size_t(e.slot)].used = g_useClock++;
         return true;
     case State::None:
@@ -464,56 +450,42 @@ bool fillTexture(uint64_t key, ui::Card* c, bool icon) {
         ensureThread();
         e.state = State::Queued;
         g_queue.push_front(entry);
-        if (g_queue.size() > 8) {
-            g_entries[g_queue.back()].state = State::Unknown;
-            g_queue.pop_back();
-        }
+        if (g_queue.size() > 8) { g_entries[g_queue.back()].state = State::Unknown; g_queue.pop_back(); }
         g_cv.notify_one();
         [[fallthrough]];
     case State::Queued:
         ensureThread();
-        if (!g_storeOpen || !ttpf::has(key)) return false;  // no card at all while it isn't known to be there
+        if (!g_storeOpen || !ttpf::has(key)) return false;
         c->loading = true;
         return true;
     }
     return false;
 }
-// A row's id (fixed-width hex: "%016llX" for models, "%08X" for items) in one of the tables; malformed ids (an old
-// favorite) fail closed.
 template <size_t N>
 bool fillFrom(const picture_keys::Binding (&rows)[N], const std::string& id, size_t digits, ui::Card* c, bool icon) {
     if (id.size() != digits || id.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) return false;
     return fillTexture(picture_keys::lookup(rows, strtoull(id.c_str(), nullptr, 16)), c, icon);
 }
 
-// ---- ScooterBros (0.14.2, Daniel210191's #257) ---------------------------------------------------------------------
-// The phone app's highlighted vehicle, read from the game's memory (scooter_focus.h: the app object, found in the
-// script heap the game names at image +0xABCE178 / +0xABCE1B0, build 1.0.2.1 only). Reads only, through
-// ReadProcessMemory: a page gone or guarded fails the read instead of faulting.
 #ifdef _WIN32
 bool readStory(uintptr_t p, void* dest, size_t size) {
     SIZE_T got = 0;
     return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(p), dest, size, &got) && got == size;
 }
-// The heap, checked to be committed read-write memory from end to end. The check (a VirtualQuery per region) is kept 2 s
-// while the heap's base and size stay the same (#257 walked it every frame the phone was looked for).
 scooter::Arena storyArena(double now) {
     static scooter::Arena seen{}, result{};
     static double checkedAt = -1e9;
     const uintptr_t image = reinterpret_cast<uintptr_t>(getGameBase());
     scooter::Arena a{};
-    if (!image || !readStory(image + 0xabce178, &a.base, sizeof(a.base)) || !readStory(image + 0xabce1b0, &a.size, sizeof(a.size)) ||
-        !a.valid())
-        return {};
+    if (!image || !readStory(image + 0xabce178, &a.base, sizeof(a.base)) ||
+        !readStory(image + 0xabce1b0, &a.size, sizeof(a.size)) || !a.valid()) return {};
     if (a.base == seen.base && a.size == seen.size && now - checkedAt < 2.0) return result;
-    seen = a;
-    checkedAt = now;
-    result = {};
+    seen = a; checkedAt = now; result = {};
     for (uintptr_t p = a.base; p < a.base + a.size;) {
         MEMORY_BASIC_INFORMATION r{};
         if (!VirtualQuery(reinterpret_cast<const void*>(p), &r, sizeof(r)) || r.State != MEM_COMMIT ||
-            (r.Type != MEM_PRIVATE && r.Type != MEM_MAPPED) || (r.Protect != PAGE_READWRITE && r.Protect != PAGE_WRITECOPY))
-            return {};
+            (r.Type != MEM_PRIVATE && r.Type != MEM_MAPPED) ||
+            (r.Protect != PAGE_READWRITE && r.Protect != PAGE_WRITECOPY)) return {};
         const uintptr_t next = uintptr_t(r.BaseAddress) + r.RegionSize;
         if (next <= p) return {};
         p = next;
@@ -522,45 +494,26 @@ scooter::Arena storyArena(double now) {
     return a;
 }
 #endif
-}  // namespace
 
-// The ScooterBros card for this model (the game's picture), drawn this frame. A new card every frame: scrolling never
-// shows the last vehicle's picture while the next one decodes.
-void drawPhoneVehicle(uint64_t key) {
-    if (!key || ui::hidden() || ui::isOpen() || !ui::settings.scooterPreview) return;
-    const auto* model = models::find(models::VEHICLES, key);
-    ui::Card card;
-    if (!fillVehicle(model, &card)) return;
-    card.title = models::vehicleName(*model);
-    ui::drawPhoneCard(card);
-}
-
-// UI fiber, every frame: the vehicle highlighted in ScooterBros (its list, or the request screen), and its card. Off
-// while the menu is open, during a character switch or a fade, and on other game builds.
+// Draw the currently highlighted ScooterBros vehicle only while the phone app is visible.
 void drawPhone(double now) {
 #ifdef _WIN32
     static scooter::Focus focus;
     static double wake = 0;
-    static uint64_t previous = 0;
     if (now < wake) return;
-    if (!ui::settings.scooterPreview || ui::hidden() || ui::isOpen() || getGameVersion() != KEROSENE_GAME_BUILD ||
+    if (!ui::settings.pictures || ui::hidden() || ui::isOpen() || getGameVersion() != KEROSENE_GAME_BUILD ||
         !game::me().valid() || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || CAM::IS_SCREEN_FADED_OUT()) {
-        focus.reset();
-        previous = 0;
-        wake = now + .10;
-        return;
+        focus.reset(); wake = now + .10; return;
     }
-    // The phone task only wakes the search up: in a vehicle it needn't be running. Without it the heap is looked through
-    // a little at a time (scooter_focus.h), and once the app is found only its object is read.
-    const bool up = !focus.bound() && PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(game::me(), FALSE);
-    const uint64_t key = focus.poll(storyArena(now), readStory, now, up);
-    wake = now + ((up || focus.bound()) ? 0 : .055);
-    if (key != previous) {
-        const auto* m = key ? models::find(models::VEHICLES, key) : nullptr;
-        util::log("ScooterBros: %s", m ? m->name.c_str() : (key ? "unknown model" : "hidden"));
-        previous = key;
-    }
-    drawPhoneVehicle(key);
+    const bool phoneUp = !focus.bound() && PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(game::me(), FALSE);
+    const uint64_t key = focus.poll(storyArena(now), readStory, now, phoneUp);
+    wake = now + ((phoneUp || focus.bound()) ? 0.0 : .055);
+    const models::Model* model = key ? models::find(models::VEHICLES, key) : nullptr;
+    if (!model) return;
+    ui::Card card;
+    if (!fillVehicle(model, &card) || card.tex < 0) return;
+    // ViceHook's overlay uses normalized window coordinates; this card stays clear of the phone's own UI.
+    drawImage(card.tex, 0.035f, 0.405f, 0.185f, 0.105f, 0.96f);
 #else
     (void)now;
 #endif
@@ -569,22 +522,18 @@ void drawPhone(double now) {
 bool* enabled() { return &ui::settings.pictures; }  // Settings > Appearance > Picture Previews (saved there)
 void init() {
     ui::cardFor("vehicle", fill);
-    // 0.14.2 (#151): Model Changer's and the Ped Spawner's animals, Give Weapons, the unique variants (their gun's icon,
-    // as the game has none of its own for them), the Item Spawner, the Spooner's props
     ui::cardFor("ped", [](const std::string& id, ui::Card* c) { return fillFrom(picture_keys::animals, id, 16, c, false); });
     ui::cardFor("weapon", [](const std::string& id, ui::Card* c) { return fillFrom(picture_keys::weapons, id, 8, c, true); });
     ui::cardFor("weapon_variant", [](const std::string& id, ui::Card* c) {
         if (id.size() != 8 || id.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) return false;
         const uint32_t base = weapons::variantPictureBase(uint32_t(strtoul(id.c_str(), nullptr, 16)));
-        if (!fillTexture(picture_keys::lookup(picture_keys::weapons, base), c, true)) return false;
-        c->tags.push_back(i18n::tr("Base icon"));
-        return true;
+        return base && fillFrom(picture_keys::weapons, util::fmt("%08X", base), 8, c, true);
     });
     ui::cardFor("item", [](const std::string& id, ui::Card* c) { return fillFrom(picture_keys::items, id, 8, c, true); });
     ui::cardFor("spooner", [](const std::string& id, ui::Card* c) {
         if (fillFrom(picture_keys::props, id, 16, c, true)) return true;
         if (fillFrom(picture_keys::animals, id, 16, c, false)) return true;
-        return fill(id, c);  // a vehicle in the Spooner's list
+        return fill(id, c);
     });
 }
 // DllMain detach: the thread is told to end (it holds its own reference to the DLL, so it's never waited on here).

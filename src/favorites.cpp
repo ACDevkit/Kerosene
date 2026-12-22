@@ -22,13 +22,15 @@
 // own code (favorites::addKind), so a vehicle spawns, a weapon is given, a place is teleported to, as on its own page.
 // Up to kThingMax of each kind, kept as favthing.N=<kind>|<id>|<its name when added>. All Switches On / Off turns every
 // favorite switch on or off at once (the idea of lemonteaau's pull request #103).
-#include "kerosene.h"
+#include "LucasualModZ.h"
 
 #include <set>
 
 namespace favorites {
 namespace {
 constexpr const char* kPrefix = "favorite.";
+constexpr int kMax = 50;
+constexpr int kThingMax = 50;
 
 struct Fav {
     ui::RowRef ref;
@@ -512,9 +514,7 @@ bool has(const ui::RowRef& r) { return indexOf(r) >= 0; }
 
 bool marked(int menu, const ui::Item& it) {
     if (menu == g_menu || menu == g_orgMenu || menu == g_itemMenu || menu == g_kindMenu) return false;  // Favorites: every row is one
-    // 0.14.2 (#151): a kind Favorites doesn't keep (the Spooner's rows, which carry one only for their picture) is a row
-    // favorite, as toggleSelected treats it
-    if (it.thing && kindOf(it.thing->kind)) return thingIndex(it.thing->kind, it.thing->id) >= 0;
+    if (it.thing) return thingIndex(it.thing->kind, it.thing->id) >= 0;
     if (g_marks.empty()) return false;
     if (it.ref) return g_marks.count(markOf(clean(it.ref->page), clean(it.ref->key))) != 0;
     if (it.key.empty() || ui::get(menu).copies) return false;

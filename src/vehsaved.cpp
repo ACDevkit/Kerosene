@@ -1,7 +1,7 @@
-// Kerosene - Saved Vehicles (0.11.1): the vehicle you're in, 1:1, in a slot, and back any time.
+// Lucasual ModZ - Saved Vehicles (0.11.1): the vehicle you're in, 1:1, in a slot, and back any time.
 //
-// What a slot holds (Kerosene\vehicles_saved.ini, "slot.N = name|model|key|kit|preset|dirt|slots|parts"):
-//   - the model, its key and its mod kit; the preset Kerosene put on it, if any (a police Lowline is the plain model on
+// What a slot holds (Lucasual ModZ\vehicles_saved.ini, "slot.N = name|model|key|kit|preset|dirt|slots|parts"):
+//   - the model, its key and its mod kit; the preset Lucasual ModZ put on it, if any (a police Lowline is the plain model on
 //     its police kit: the kit comes back by applying one of that kit's presets, data\vehicle_parts.txt);
 //   - every slot the game lists for it with the part in it, an empty slot as 0, so a part the new car brings that the
 //     saved one didn't have (a tracker, a factory spoiler) comes off: paint, livery, rims, tires, sizes, body kit,
@@ -14,7 +14,7 @@
 // the game's add, the dirt. The notification says how many parts took. "Put On This Vehicle" does the same to the car
 // you're in when it's the same model.
 // Slots: 10 to start, Add More Slots gives 10 more, up to 200 (as Saved NPCs).
-#include "kerosene.h"
+#include "LucasualModZ.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -23,7 +23,7 @@ namespace vsaved {
 namespace {
 constexpr int kStartSlots = 10, kMaxSlots = 200;
 constexpr const char* kHeader =
-    "# Kerosene saved vehicles (Vehicle > Saved Vehicles): slot.N = name|model|key|kit|preset|dirt|slot:part,...|part,...\n"
+    "# Lucasual ModZ saved vehicles (Vehicle > Saved Vehicles): slot.N = name|model|key|kit|preset|dirt|slot:part,...|part,...\n"
     "# Hashes in hex. An empty slot is slot:0. count = how many slots the page shows (10 to 200).\n";
 
 std::wstring path() { return util::dataDir() + L"vehicles_saved.ini"; }
@@ -240,8 +240,8 @@ std::string describe(const Saved& s) {
 int g_page = -1, g_saveAs = -1, g_rename = -1, g_delete = -1;
 
 void buildPage(ui::Menu& m) {
-    m.action("Save Current Vehicle", util::fmt(i18n::tr("Saves the vehicle you're in exactly as it is (paint, parts, "
-             "wheels...) in the first free slot of %d. You name it.").c_str(), slots()),
+    m.action("Save Current Vehicle", util::fmt(i18n::tr("Saves the vehicle you're in, exactly as it is (model, version, paint, wrap, "
+             "every part, wheels and tires), into the first free slot of %d. You name it.").c_str(), slots()),
              [] { saveInto(0, true); });
     m.link("Save Current As...", g_saveAs, "Saves the vehicle you're in into a slot you pick, replacing what's there.");
     util::Ini ini;
@@ -258,7 +258,7 @@ void buildPage(ui::Menu& m) {
     if (!n) m.info("No Saved Vehicles", "Sit in a vehicle and press Save Current Vehicle: everything on it is saved 1:1.");
     m.link("Rename a Slot...", g_rename, "Gives a saved vehicle a new name.")
         .link("Delete a Slot...", g_delete, "Empties a slot.")
-        .info("Slots Used", "Saved vehicles are kept between game sessions (Kerosene\\vehicles_saved.ini).",
+        .info("Slots Used", "Saved vehicles are kept between game sessions (Lucasual ModZ\\vehicles_saved.ini).",
               [n] { return util::fmt("%d / %d", n, slots()); });
     if (slots() < kMaxSlots)
         m.action("Add More Slots", util::fmt(i18n::tr("10 more Saved Vehicle slots (%d now, up to %d).").c_str(), slots(), kMaxSlots), [] {

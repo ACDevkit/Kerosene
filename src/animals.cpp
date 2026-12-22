@@ -20,7 +20,7 @@
 // weapon_alligator, weapon_bear, weapon_cougar, weapon_horse, weapon_shark, weapon_snake: GTA VI ships their weapon
 // info), and says when a water animal is out of the water. Everything is logged (`animal:` lines) so a control that
 // the game ignores for some species shows in ViceHook.log.
-#include "kerosene.h"
+#include "LucasualModZ.h"
 
 #include <algorithm>
 #include <cmath>
@@ -469,8 +469,9 @@ bool on() { loadPrefs(); return g_on; }
 void rows(ui::Menu& m) {
     loadPrefs();
     m.toggle(i18n::tr("Animal Controls"), &g_on,
-             i18n::tr("As an animal: R / B attacks, Space / A jumps or takes off, E / X barks or growls. Flying: W "
-                      "forward, Space / Ctrl or the triggers climb and dive, Shift for speed."),
+             i18n::tr("When you're an animal from Peds: R / pad B attacks the ped in front of you, Space / pad A jumps (a bird takes off "
+                      "and lands), E / pad X calls (barks, growls, hisses). In the air: W / left stick forward, Space and Ctrl or the "
+                      "triggers climb and dive, Shift faster. Not while the menu is open."),
              [] { savePrefs(); })
         .saveAs("Animal Controls")
         .exp()

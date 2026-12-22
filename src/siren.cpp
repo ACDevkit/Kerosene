@@ -16,7 +16,7 @@
 //     guarded copies by vmods::parts itself, so presets and trackers got #70's speed-up too (VirtualQuery costs about
 //     3 ms a call under larp);
 //   - it builds in the simulator (the MSVC-only code is kept apart), and a refused part says how many went on.
-#include "kerosene.h"
+#include "LucasualModZ.h"
 
 #include <algorithm>
 #include <cstring>

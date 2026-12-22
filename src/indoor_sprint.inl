@@ -210,10 +210,11 @@ void tick(const Ped& p, double now) {
 }
 } // namespace indoorSprint
 
-// Only with an unload handler: the movement flag and the speed curve go back before a reload unloads Kerosene, so a
-// reload never leaves you sprinting indoors (util::onPluginUnload).
-void initIndoorSprint(HMODULE) {
-    if (getGameVersion() != KEROSENE_GAME_BUILD || !game::nativeOk(0x376D4AEC811ACEE7ull) ||
-        !game::nativeOk(0x40BE3B9CE6EC01B3ull) || !game::nativeOk(0xA89B909E4BE89767ull)) return;
-    indoorSprint::supported = util::onPluginUnload(indoorSprint::release);
+// LucasualModZ calls this before building the phone menu. Runtime memory access remains
+// guarded by the same build/signature checks as the upstream implementation.
+void initIndoorSprintImpl() {
+    indoorSprint::supported = getGameVersion() == KEROSENE_GAME_BUILD && getGameBase() &&
+        game::nativeOk(0x376D4AEC811ACEE7ull) &&
+        game::nativeOk(0x40BE3B9CE6EC01B3ull) &&
+        game::nativeOk(0xA89B909E4BE89767ull);
 }

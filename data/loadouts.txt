@@ -1,0 +1,4 @@
+# LucasualModZ loadouts: name|weapon hashes (hex), any order. Edit freely while the game is closed.
+RNG|78F78BAD,62315124,58A6DAA2,F591E1D5,E9578D10,25EAE03C
+RNG|362C337E,C24E18BF
+1|78F78BAD,5DD5E66D,5875B5DC,F591E1D5,E9578D10,25EAE03C

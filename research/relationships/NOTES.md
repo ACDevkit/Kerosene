@@ -48,7 +48,7 @@ native 0xC8A5C85240DA1476 5 0xA49E591C $r
 To read a cop's real group, the lab `native` command needs `$ped` support (a nearby ped as two cells): add it first.
 
 ## Design kept for when the tests pass
-Old path (kerosene.h + natives) like world.cpp. Every 2 s scan nearby peds, register each new group, record its
+Old path (LucasualModZ.h + natives) like world.cpp. Every 2 s scan nearby peds, register each new group, record its
 attitude to you and yours to it (GET_RELATIONSHIP_BETWEEN_PEDS both ways) before changing anything, then apply the
 chosen preset both ways and re-assert it (scripts reset groups). Only groups with a recorded original are changed.
 Reset / Turn Everything Off restores each recorded pair. Original 255 restores as Neutral (logged). Name hashes by
