@@ -1649,6 +1649,7 @@ namespace {
 int g_hovMenu = -1, g_hovSel = -1;
 double g_hovSince = 0;
 bool g_hovFired = false;
+std::string g_hovThing;   // the thing the row that fired stands for ("" none)
 bool g_hovHadFn = false;  // the row that fired had a hover of its own (a waiting row rebuilt into one fires it then)
 constexpr double kHoverDwell = 0.12;  // long enough that a fast scroll skips rows, short enough not to feel late
 }  // namespace
@@ -1661,8 +1662,12 @@ static void hoverTick(double now) {
     // the same place, a different row since it fired: a page rebuilt under the selection (the Looks page's waiting row
     // becomes Look 0) fires the new row's hover (CodeRabbit, #377 / #378)
     if (g_hovFired && !g_hovHadFn && hasFn) g_hovFired = false, g_hovSince = now - kHoverDwell;
+    // ... and so does another thing in the same place (a search typed on, a favorite moved): CodeRabbit, #376
+    const std::string thing = hasFn && rows[size_t(f.sel)].thing ? rows[size_t(f.sel)].thing->kind + "|" + rows[size_t(f.sel)].thing->id : std::string();
+    if (g_hovFired && hasFn && thing != g_hovThing) g_hovFired = false, g_hovSince = now;
     if (g_hovFired || now - g_hovSince < kHoverDwell) return;
     g_hovHadFn = hasFn;
+    g_hovThing = thing;
     g_hovFired = true;
     const std::vector<Item>& items = g_menus[size_t(f.menu)].items;
     if (f.sel < 0 || f.sel >= int(items.size())) return;

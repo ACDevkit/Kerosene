@@ -9,11 +9,15 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <string>
 #include <vector>
 
 namespace stage {
 namespace {
 std::vector<int> g_pages;   // the list pages that keep the stage up
+std::vector<int> g_shared;  // of those, the ones with other rows too (Search All, Favorites): only the row that asked keeps it
+std::string g_row;          // the row that asked last (its thing), for the shared pages
+double g_rowLeft = -1;      // since when another row is selected there
 int g_kind = 0;             // what's wanted: 1 vehicle, 2 ped
 uint64_t g_want = 0, g_shown = 0;
 int g_wantLook = -1, g_shownLook = -1, g_lookCount = -1;  // Looks page: the look asked for / on the preview, its model's looks
@@ -54,14 +58,13 @@ void run() {
         if (key != g_shown) {
             // a model that doesn't load (or isn't made, below) isn't recorded as shown: the last preview goes, so nothing
             // of it (its look count) is taken for this one, and resting on the row again tries again (CodeRabbit, #377 / #378)
-            if (!game::loadModel(key, 5000)) { util::log("stage: model 0x%016llX didn't load", (unsigned long long)key); camOff(); dropEntity(); return; }
+            if (!game::loadModel(key, 5000)) { util::log("stage: model 0x%016llX didn't load", (unsigned long long)key); game::releaseModel(key); camOff(); dropEntity(); return; }
             if (!g_on || g_want != key) { game::releaseModel(key); continue; }  // moved on meanwhile
             dropEntity();
             g_lookCount = -1;
             const Ped me = game::me();
             const float h = game::heading(me);
-            const float r = game::rotIsDegrees() ? 0.01745329252f : 1.f;
-            const float a = h * r;
+            const float a = h;  // headings are radians; only the camera's rotation units are learned (CodeRabbit, #376)
             const float ahead = kind == 1 ? 8.f : 3.2f;
             Vector3 p = game::coords(me);
             p.x -= std::sin(a) * ahead;
@@ -70,7 +73,7 @@ void run() {
             g.z += 3.f;
             float gz;
             if (game::groundZ(g, &gz) && std::fabs(gz - p.z) < 4.f) p.z = gz + (kind == 1 ? 0.6f : 0.05f);
-            const float face = h + (game::rotIsDegrees() ? 150.f : 2.618f);  // three-quarter view toward you
+            const float face = h + 2.618f;  // three-quarter view toward you
             ::Entity e{};
             Ped pd{};
             if (kind == 1) {
@@ -114,6 +117,23 @@ void run() {
         if (g_want == key && (kind != 2 || g_wantLook < 0 || g_wantLook == g_shownLook)) return;
     }
 }
+// The selected row, as the thing it stands for ("vehicle|...", "ped|..."); "" for any other row.
+std::string rowThing() {
+    const int sel = ui::selected();
+    if (sel < 0) return "";
+    const auto& t = ui::get(ui::currentMenu()).items[size_t(sel)].thing;
+    return t ? t->kind + "|" + t->id : std::string();
+}
+// Search All and Favorites mix previewed rows with others: the preview goes once the selection has been off the row that
+// asked for it a moment (longer than a hover takes to fire, so going from one vehicle to the next keeps the stage up).
+bool rowGone(double now) {
+    if (std::find(g_shared.begin(), g_shared.end(), ui::currentMenu()) == g_shared.end() || rowThing() == g_row) {
+        g_rowLeft = -1;
+        return false;
+    }
+    if (g_rowLeft < 0) g_rowLeft = now;
+    return now - g_rowLeft > 0.3;
+}
 bool onPage() {
     if (!ui::isOpen()) return false;
     const int cur = ui::currentMenu();
@@ -121,8 +141,9 @@ bool onPage() {
 }
 }  // namespace
 
-void watch(int menu) {
+void watch(int menu, bool shared) {
     if (std::find(g_pages.begin(), g_pages.end(), menu) == g_pages.end()) g_pages.push_back(menu);
+    if (shared && std::find(g_shared.begin(), g_shared.end(), menu) == g_shared.end()) g_shared.push_back(menu);
 }
 namespace {
 // Kerosene unloaded (Insert, Unload Kerosene) while a preview is up: its camera off and its model gone, as end() does
@@ -149,6 +170,7 @@ int g_pickedLook = -1;
 void show(int kind, uint64_t key) {
     if (!key || (key == g_picked && g_pickedLook < 0)) return;
     g_picked = 0;
+    g_row = rowThing();
     if (!g_on) { g_on = true; g_turn = 0.f; g_zoom = 1.f; }
     g_kind = kind;
     g_want = key;
@@ -187,15 +209,16 @@ void tick(double now) {
     const float dt = float(std::min(0.1, now - last));
     last = now;
     if (!g_on) return;
-    if (!onPage() || freecam::active() || spooner::active()) { end(); return; }
+    if (!onPage() || rowGone(now) || freecam::active() || spooner::active()) { end(); return; }
     if (!game::exists(g_ent)) return;
     // turn the model (not the camera: the light stays the same), zoom the camera
-    if (ui::keyDown('Q') || ui::keyDown('E')) {
-        const float step = dt * (game::rotIsDegrees() ? 90.f : 1.5708f) * (ui::keyDown('Q') ? -1.f : 1.f);
+    const bool typing = ui::textInputLiveActive();  // Search All: letters typed aren't the preview's keys
+    if (!typing && (ui::keyDown('Q') || ui::keyDown('E'))) {
+        const float step = dt * 1.5708f * (ui::keyDown('Q') ? -1.f : 1.f);
         ENTITY::SET_ENTITY_HEADING(g_ent, ENTITY::GET_ENTITY_HEADING(g_ent) + step);
     }
-    if (ui::keyDown('Z')) g_zoom = std::min(1.8f, g_zoom + dt * 0.8f);
-    if (ui::keyDown('X')) g_zoom = std::max(0.5f, g_zoom - dt * 0.8f);
+    if (!typing && ui::keyDown('Z')) g_zoom = std::min(1.8f, g_zoom + dt * 0.8f);
+    if (!typing && ui::keyDown('X')) g_zoom = std::max(0.5f, g_zoom - dt * 0.8f);
     const bool start = g_cam < 0;
     if (start) {
         g_cam = CAM::CREATE_CAMERA(util::joaat("DEFAULT_SCRIPTED_CAMERA"), FALSE);
@@ -203,8 +226,7 @@ void tick(double now) {
     }
     // from where you stand, a little above, looking at the model
     const Ped me = game::me();
-    const float r = 0.01745329252f;
-    const float a = game::heading(me) * (game::rotIsDegrees() ? r : 1.f);
+    const float a = game::heading(me);
     const float d = (g_kind == 1 ? 7.5f : 2.6f) * g_zoom;
     Vector3 at = g_spot;
     at.x += std::sin(a) * d;  // back toward you

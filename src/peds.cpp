@@ -739,7 +739,7 @@ int buildMenu() {
             g_showRejected = rej;
             if (m.items.size() != before + 1) return false;
             const std::string pretty = m.items.back().label;
-            m.right([key, pretty] { become(key, pretty); }, "Become");
+            m.right([key, pretty] { stage::end(key); become(key, pretty); }, "Become");
             return true;
         }
         return false;

@@ -433,7 +433,7 @@ int lookCount(uint64_t key);            // the ped model's looks, -1 until its p
 void allow(uint64_t key);               // Right on a row just picked: its preview may come back (the Looks page)
 bool showing();                         // its camera is up
 void end(uint64_t picked = 0, int look = -1);  // picked: the row selected (its preview stays off until another row)
-void watch(int menu);
+void watch(int menu, bool shared = false);  // shared: a page with other rows too, only the row that asked keeps the preview
 void tick(double now);
 }  // namespace stage
 namespace vehicles {
