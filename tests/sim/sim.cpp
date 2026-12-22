@@ -1956,6 +1956,11 @@ static int heatRun() {
     g_simFieldMode = 2;
     CHECK(flip("Clear Heat"), "Clear Heat while the tier read fails");
     frames(30);
+    n0 = g_notes.size();
+    CHECK(flip("Clothing Icon"), "Clothing Icon while the tier read still fails");
+    frames(30);
+    CHECK(g_simLook[1] == 1 && g_simLook[0] == 0 && g_simLook[2] == 0 && !*heat::faceIcon() && !*heat::carIcon(), "the tracked heat still gets the switch: clothing given back, the others stay hidden");
+    CHECK(notedSince("Clothing icon on, appearance icon off, vehicle icon off (1 police record)", n0) && !notedSince("No heat", n0), "said as a heat, not as no heat");
     g_simFieldMode = 1; g_simFieldTier = 0; frames(120);
     CHECK(*heat::outfitIcon() && *heat::faceIcon() && *heat::carIcon(), "the heat ended after a failed read: every switch back on");
     // 4. Clear Wanted Level: the stars, then the heat through the field
@@ -1979,6 +1984,7 @@ static int heatRun() {
         frames(30);
         CHECK(loggedSince(l0, c.log) && loggedSince(l0, "path = memory search: searched"), "mode %d: the log names the path and why (%s)", c.mode, c.log);
         CHECK(simAt(a, 0xD0) == 0 && notedSince("Heat cleared (1 police record, heat level 3)", n0), "mode %d: the search cleared the memory record", c.mode);
+        if (c.mode == 4) CHECK(loggedSince(l0, "the search cleared its records and police.heat_tier still reads 3"), "mode 4: the log says the field still reads a heat");
         tap(VK_BACK); frames(3);
     }
     g_simFieldMode = -1;

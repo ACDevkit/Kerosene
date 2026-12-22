@@ -234,7 +234,7 @@ void applyIcons() {
 
 const char* onOff(bool on) { return on ? "on" : "off"; }
 void notifyIcons() {
-    const int n = g_fieldHeat ? 1 : int(g_recs.size());  // the fields give no count of records: one heat
+    const int n = g_recs.empty() ? 1 : int(g_recs.size());  // the fields give no count of records: one heat
     util::notify(n == 1 ? "Clothing icon %s, appearance icon %s, vehicle icon %s (%d police record)"
                         : "Clothing icon %s, appearance icon %s, vehicle icon %s (%d police records)",
                  i18n::tr(onOff(g_outfitIcon)).c_str(), i18n::tr(onOff(g_faceIcon)).c_str(), i18n::tr(onOff(g_carIcon)).c_str(), n);
@@ -389,6 +389,9 @@ void finish() {
     if (g_clearing) {
         forgetGone();
         util::log("heat: %d record(s) cleared (highest heat level %d)", g_cleared, g_top);
+        double tier = 0;  // the game may take a moment to end the heat after the search's writes, so this is said in the log only
+        if (g_cleared > 0 && !g_fieldHeat && fieldsWhy().empty() && fieldGet(kTierField, &tier) && tier > 0)
+            util::log("heat: the search cleared its records and police.heat_tier still reads %d", int(tier));
         auto waiting = std::move(g_waiting);
         g_waiting.clear();
         const int cleared = g_cleared, top = g_top;
@@ -400,13 +403,14 @@ void finish() {
     if (g_iconsReq) {
         g_iconsReq = false;
         forgetGone(false);
-        if (g_recs.empty() && !g_fieldHeat) {
+        const bool fields = g_recs.empty() && (g_fieldHeat || g_heatUnseen);  // a field heat, seen by this pass or by an earlier one
+        if (g_recs.empty() && !fields) {
             g_outfitIcon = g_faceIcon = g_carIcon = true;
             util::notify("No heat: the icons only show while the police are searching");
         } else {
-            if (g_fieldHeat && !applyLooks()) util::notify("Heat: the game refused an icon change (see ViceHook.log)");
+            if (fields && !applyLooks()) util::notify("Heat: the game refused an icon change (see ViceHook.log)");
             else {
-                if (!g_fieldHeat) applyIcons();
+                if (!fields) applyIcons();
                 notifyIcons();
             }
         }
@@ -523,7 +527,11 @@ void tick(double now) {  // UI fiber: the search's answers every frame; once a s
     pump(now);
     if ((g_fieldHeat || g_heatUnseen) && now >= g_nextCheck && !busy()) {  // the fields' heat ended by itself: the icons are the game's again (forgetGone's job below)
         double tier = 0;
-        if (fieldGet(kTierField, &tier) && tier == 0) g_fieldHeat = g_heatUnseen = false, g_outfitIcon = g_faceIcon = g_carIcon = true;
+        if (fieldGet(kTierField, &tier) && tier == 0) {
+            g_fieldHeat = g_heatUnseen = false;
+            g_outfitIcon = g_faceIcon = g_carIcon = true;
+            if (!g_recs.empty()) applyIcons();  // records the search kept get the switches back too
+        }
         if (g_recs.empty()) { g_nextCheck = now + 1.0; return; }  // else the search's records get their check below
     }
     if (now < g_nextCheck || busy() || g_recs.empty()) return;
