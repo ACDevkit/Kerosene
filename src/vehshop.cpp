@@ -47,7 +47,9 @@ const char* const kGroups[] = {"Performance", "Body", "Wheels & Tires", "Paint &
 constexpr int kGroupCount = int(sizeof(kGroups) / sizeof(kGroups[0]));
 constexpr int kWheels = 2, kAdvanced = 8;
 constexpr uint32_t kRimsSlot = 0x5FBD8E4Du;  // joaat("rims"): the rim styles, not wheel-position parts
-constexpr uint32_t kRimStyles[] = {\n#include "rim_styles.inc"\n};
+constexpr uint32_t kRimStyles[] = {
+#include "rim_styles.inc"
+};
 
 void load() {
     if (g_loaded) return;
