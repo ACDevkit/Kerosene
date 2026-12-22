@@ -847,18 +847,19 @@ void repair(Vehicle v) {
     VEHICLE::SET_VEHICLE_DIRT_LEVEL(v, 0.f);
 }
 
-// The modes share one damage flag. Read it before either mode changes the car, and restore
-// it only after the last mode lets go. Indestructible also controls the body, breakage and tyres.
+// Keep the car's original damage flag, or Spooner's newer choice while we protect it.
+// Indestructible also controls the body, breakage and tyres.
 struct VehicleProtection {
     Vehicle vehicle{};
     BOOL damageable = TRUE;
     bool indestructible = false;
+    bool spoonerSolid = false;
 };
 VehicleProtection g_guarded;
 
 void protect(const Vehicle& v, bool on) {
     const BOOL can = on ? FALSE : TRUE;
-    ENTITY::SET_ENTITY_INVINCIBLE(v, on ? TRUE : FALSE);
+    ENTITY::SET_ENTITY_INVINCIBLE(v, (on || g_guarded.spoonerSolid) ? TRUE : FALSE);
     VEHICLE::SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED(v, can);
     // Parts tearing off is separate from visible damage (#318).
     VEHICLE::SET_VEHICLE_CAN_BREAK(v, can);
@@ -892,6 +893,7 @@ void syncProtection(const Vehicle& current, bool tankDriving) {
         unguard();
         g_guarded.vehicle = wanted;
         g_guarded.damageable = ENTITY::GET_ENTITY_CAN_BE_DAMAGED(wanted);
+        g_guarded.spoonerSolid = spooner::isSolidAttachment(wanted);
     }
     if (g_god != g_guarded.indestructible) {
         protect(wanted, g_god);
@@ -901,24 +903,25 @@ void syncProtection(const Vehicle& current, bool tankDriving) {
 }
 
 struct TankContacts {
+    struct Contact { Vehicle driver, other; };
     Vehicle driver{};
     float lastSpeed = 0.f;
-    std::vector<Vehicle> pushed;
+    std::vector<Contact> pushed;
 };
 TankContacts g_tank;
 
 void updateTankContacts(const Vehicle& driver) {
     if (driver != g_tank.driver) {
-        g_tank = {};
         g_tank.driver = driver;
+        g_tank.lastSpeed = 0.f;
     }
-    if (!driver.valid()) return;
-
     auto& pushed = g_tank.pushed;
-    pushed.erase(std::remove_if(pushed.begin(), pushed.end(), [&](const Vehicle& other) {
-        return !game::exists(other) || !ENTITY::IS_ENTITY_TOUCHING_ENTITY(driver, other);
+    // Continue checking existing pairs while off. Only separation or despawn allows another push.
+    pushed.erase(std::remove_if(pushed.begin(), pushed.end(), [&](const TankContacts::Contact& contact) {
+        return (contact.driver != driver && !game::exists(contact.driver)) || !game::exists(contact.other) ||
+            !ENTITY::IS_ENTITY_TOUCHING_ENTITY(contact.driver, contact.other);
     }), pushed.end());
-    if (freecam::active() || noclip::active() || teleport::busy()) {
+    if (!driver.valid() || freecam::active() || noclip::active() || teleport::busy()) {
         g_tank.lastSpeed = 0.f;
         return;
     }
@@ -928,8 +931,9 @@ void updateTankContacts(const Vehicle& driver) {
     const float speed = std::isfinite(rawSpeed) ? rawSpeed : 0.f;
     const float ourImpact = std::max(speed, g_tank.lastSpeed);
     for (const Vehicle& other : game::nearbyVehicles(35.f, 32)) {
-        if (other == driver || std::find(pushed.begin(), pushed.end(), other) != pushed.end() ||
-            !ENTITY::IS_ENTITY_TOUCHING_ENTITY(driver, other)) continue;
+        if (other == driver || std::any_of(pushed.begin(), pushed.end(), [&](const TankContacts::Contact& contact) {
+            return contact.driver == driver && contact.other == other;
+        }) || !ENTITY::IS_ENTITY_TOUCHING_ENTITY(driver, other)) continue;
 
         const float otherSpeed = ENTITY::GET_ENTITY_SPEED(other);
         const float impact = std::isfinite(otherSpeed) ? std::max(ourImpact, otherSpeed) : ourImpact;
@@ -944,7 +948,7 @@ void updateTankContacts(const Vehicle& driver) {
         const float push = std::clamp(impact * 2.75f, 24.f, 120.f);
         ENTITY::APPLY_FORCE_TO_ENTITY(other, 1, game::vec(dx / distance * push, dy / distance * push, push * 0.08f),
                                       game::vec(0, 0, 0), 0, FALSE, TRUE, TRUE, FALSE, TRUE);
-        pushed.push_back(other);
+        pushed.push_back({driver, other});
         util::log("vehicles: tank contact at %.1f m/s, impulse %.1f", impact, push);
     }
     g_tank.lastSpeed = speed;
@@ -954,7 +958,7 @@ void protectionChanged() {
     const Vehicle v = game::vehicle();
     const bool tankDriving = g_tankMode && v.valid() && game::driverSeat();
     syncProtection(v, tankDriving);
-    if (!tankDriving) g_tank = {};
+    if (!tankDriving) g_tank.lastSpeed = 0.f;
 }
 
 // ViceHook calls this before reload, while the old vehicle is still available.
@@ -1185,13 +1189,25 @@ int buildSpawner() {
 // #211: Drivetrain & Sound drives a car's gearbox only in road vehicles (not boats, aircraft or trains).
 bool drivetrainSupported(uint64_t model) { return roadVehicle(model); }
 
+void setSpoonerDamageable(const Entity& entity, BOOL damageable) {
+    const bool guarded = g_guarded.vehicle.valid() && g_guarded.vehicle == entity;
+    if (guarded) {
+        g_guarded.damageable = damageable;
+        g_guarded.spoonerSolid = !damageable;
+    }
+    ENTITY::SET_ENTITY_INVINCIBLE(entity, (!damageable || (guarded && g_guarded.indestructible)) ? TRUE : FALSE);
+    ENTITY::SET_ENTITY_CAN_BE_DAMAGED(entity, guarded ? FALSE : damageable);
+}
+
 // Turn Everything Off, Reset Kerosene and Unload Kerosene (0.14.1): Indestructible and Auto Repair off and the car
 // Indestructible protected given back (#266, #275); Engine Power and Top Speed Boost back to stock and taken off the
 // car they were on (Daniel210191's pull request #320).
 void reset() {
     g_god = g_tankMode = g_autoRepair = false;
     g_power = g_topSpeed = 0;
-    unloadNow();
+    g_tank.lastSpeed = 0.f;
+    unguard();
+    performance.clear();
 }
 
 int buildOptions() {

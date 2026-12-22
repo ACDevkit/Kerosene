@@ -438,6 +438,7 @@ uint32_t presetOf(const Vehicle& v);  // the preset Kerosene put on a vehicle (0
 void spawnKey(uint64_t key, const std::string& label);  // Spawn by Hash (0.12.0): as the Spawner spawns (its rules)
 float baseHeight(const Entity& v);  // its origin's height above its wheels' base (the model's own size; 1 m when unknown)
 void bodyBounds(const Vehicle& v, Vector3& lo, Vector3& hi);  // cached model-space box, typical car on failure
+void setSpoonerDamageable(const Entity& entity, BOOL damageable);  // preserves active vehicle protection
 }  // namespace vehicles
 namespace peds {
 int buildMenu();      // Player > Model Changer (0.11.0; the Peds page before)
@@ -568,6 +569,7 @@ void recoverAfterReload();
 void shutdown();                  // DllMain detach: the game window's messages stop coming to us (no natives)
 bool browserShown();              // 0.12.0: the object browser is open (Spooner Mode on, the menu closed)
 bool hudHidden();                 // 0.14.1: Hide HUD is on (nothing Spooner Mode draws)
+bool isSolidAttachment(const Entity& entity);
 }  // namespace spooner
 // Noclip: fly you (or the vehicle you're in) through everything; really moves you (noclip.cpp).
 namespace noclip {
