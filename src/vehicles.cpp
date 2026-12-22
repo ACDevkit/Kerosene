@@ -617,7 +617,7 @@ void spawnNow(uint64_t key, const std::string& label0, const std::string& setup,
         } else if (int(g_spawned.size()) >= g_limit) {  // the oldest ones you aren't sitting in
             size_t keep = g_spawned.size();
             for (const Vehicle& v : g_spawned)
-                if (int(keep) >= g_limit && v != cur) { drop.push_back(v); --keep; }
+                if (int(keep) >= g_limit && v != cur && v != arrived) { drop.push_back(v); --keep; }  // nor the garage's arrival car (CodeRabbit, #377)
         }
         if (arrived.valid()) drop.erase(std::remove(drop.begin(), drop.end(), arrived), drop.end());
         const std::vector<Vehicle> left = removeNow(drop);
@@ -673,7 +673,8 @@ void spawnNow(uint64_t key, const std::string& label0, const std::string& setup,
         for (int i = 0; i < 20 && game::vehicle() != v; ++i) WAIT(0);
     }
     bool oldGone = false;
-    if (inOld && game::exists(cur) && game::vehicle() != cur) {
+    // the garage may have opened while the new car spawned: its arrival car is checked again here (CodeRabbit, #377)
+    if (inOld && game::exists(cur) && game::vehicle() != cur && cur != garage::arrivalCar()) {
         Vehicle d = cur;
         oldGone = game::deleteEntity(d);
         if (oldGone) g_spawned.erase(std::remove(g_spawned.begin(), g_spawned.end(), cur), g_spawned.end());

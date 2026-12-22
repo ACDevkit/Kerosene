@@ -84,8 +84,10 @@ void camTick(double now) {
     static double last = now;
     const float dt = float(std::min(0.1, now - last));
     last = now;
-    // the Spawner's preview and Freecam have their own camera: ours steps aside without switching theirs off (CodeRabbit, #377)
-    if (!game::exists(g_car) || freecam::active() || stage::showing()) { camOff(freecam::active() || stage::showing()); return; }
+    // the Spawner's preview, Freecam and Spooner have their own camera: ours steps aside without switching theirs off
+    // (CodeRabbit, #377)
+    const bool other = freecam::active() || spooner::active() || stage::showing();
+    if (!game::exists(g_car) || other) { camOff(other); return; }
     if (ui::keyDown('Q')) g_turn -= dt * 90.f;
     if (ui::keyDown('E')) g_turn += dt * 90.f;
     if (ui::keyDown('Z')) g_zoom = std::min(1.8f, g_zoom + dt * 0.8f);
@@ -130,6 +132,7 @@ void end(bool sayIt) {
 // (the new copy knows nothing of the garage, and its ticks never clean up after this one: CodeRabbit, #377)
 void unloadNow() {
     if (!g_on) return;
+    vshop::previewEnd();  // the previewed part back first, as end() does; no waits in it (CodeRabbit, #377)
     g_on = false;
     camOff();
     if (game::exists(game::me())) ENTITY::SET_ENTITY_VISIBLE(game::me(), TRUE);
@@ -190,6 +193,8 @@ void driveOut() {
 }  // namespace
 
 bool active() { return g_on; }
+// Settings' Unload Kerosene: the same cleanup as ViceHook's unload (CodeRabbit, #377)
+void unload() { unloadNow(); }
 // The car you arrived in, while the garage is open: the Spawner's Despawn Previous leaves it (it waits beside the spot)
 Vehicle arrivalCar() { return g_on ? g_cameWith : Vehicle{}; }
 

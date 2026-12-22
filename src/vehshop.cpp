@@ -702,8 +702,12 @@ void prevPutBack() {
     if (!g_prev.on) return;
     g_prev.on = false;
     if (game::exists(g_prev.v)) dropPending(g_prev.v, g_prev.slot);
-    if (game::exists(g_prev.v) && g_prev.orig >= 0 && g_prev.shown && int64_t(g_prev.shown) != g_prev.orig)
+    if (game::exists(g_prev.v) && g_prev.orig >= 0 && g_prev.shown && int64_t(g_prev.shown) != g_prev.orig) {
+        // without ViceHook's parts the shown part can sit beside the slot (the game's add), where fitting the old one
+        // back doesn't reach it: taken off by name first (CodeRabbit, #377)
+        if (!apiParts()) nativeRemove(g_prev.v, g_prev.shown);
         fit(g_prev.v, g_prev.slot, uint32_t(g_prev.orig), true);
+    }
 }
 void prevHover(uint32_t slot, uint32_t item, bool anyPart) {
     if (!garage::active()) return;
@@ -715,7 +719,13 @@ void prevHover(uint32_t slot, uint32_t item, bool anyPart) {
     if (!game::exists(v) || !natives()) return;
     if (!g_prev.on || g_prev.v != v || g_prev.slot != slot) {
         prevPutBack();
-        g_prev = Preview{v, slot, readSlot(v, slot), 0, true};
+        // a selected part still waiting for its check is left to it, and a slot that can't be read isn't previewed:
+        // nothing known to put back (CodeRabbit, #377)
+        if (std::any_of(g_pending.begin(), g_pending.end(), [&](const Pending& p) { return !p.batch && p.v == v && p.slot == slot; }))
+            return;
+        const int64_t orig = readSlot(v, slot);
+        if (orig < 0) return;
+        g_prev = Preview{v, slot, orig, 0, true};
     }
     if (g_prev.shown == item || (!g_prev.shown && g_prev.orig == int64_t(item))) return;
     dropPending(v, slot);
@@ -726,8 +736,11 @@ void partRow(ui::Menu& m, uint32_t slot, uint32_t item, bool anyPart, const char
     m.action(label(slot, item, &g_unnamedOnPage), desc, [slot, item, anyPart] {
          const Vehicle v = needCar();
          if (!v.valid()) return;
-         if (g_prev.on && g_prev.v == v && g_prev.slot == slot) g_prev.on = false;  // kept: no putting back
-         fit(v, slot, item, anyPart);
+         // kept: no putting back. Fitted again when the preview already shows it, so the selection gets its own fit
+         // and check (CodeRabbit, #377)
+         const bool shown = g_prev.on && g_prev.v == v && g_prev.slot == slot && g_prev.shown == item;
+         if (g_prev.on && g_prev.v == v && g_prev.slot == slot) g_prev.on = false;
+         fit(v, slot, item, anyPart, shown);
      })
         .val([slot, item] { return current(slot) == int64_t(item) ? i18n::tr("Fitted") : std::string(); })
         .onHover([slot, item, anyPart] { prevHover(slot, item, anyPart); });
@@ -801,12 +814,13 @@ void buildSlot(ui::Menu& m) {
     }
     if (more)
         m.link("Parts for This Vehicle", g_moreParts, "Parts made for this model that its shop doesn't sell: from "
-               "its police, taxi and special versions (light bars, bumpers, liveries...).")
+               "its police, taxi and special versions (light bars, bumpers, liveries...).",
+               [] { prevPutBack(); })  // a part rested on goes back before the page opens over it (CodeRabbit, #377)
             .val([more] { return countText(more); })
             .exp();
     m.link("Every Part in the Game", g_everyPart, "Every part the game has for this slot, from every vehicle. Parts "
            "made for other models may not show or may sit wrong. Search to narrow it.",
-           [] { ui::get(g_everyPart).filter.clear(); })
+           [] { prevPutBack(); ui::get(g_everyPart).filter.clear(); })
         .exp();
 }
 
@@ -1094,10 +1108,10 @@ void endBatch() {
     g_openBatch = 0;
 }
 
-void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart) {
+void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, bool force) {
     if (!game::exists(v)) return;
     const int64_t cur = readSlot(v, slot);
-    if (cur == int64_t(item)) return;
+    if (cur == int64_t(item) && !force) return;
     rememberStock(v, slot, cur);
     bool added = false;
     const char* how = "removed";

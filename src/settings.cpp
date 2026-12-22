@@ -518,6 +518,7 @@ int buildMenu() {
             freecam::setActive(false);
             noclip::off();
             spooner::off();
+            garage::unload();  // Garage Edition: the car let go, the camera off (CodeRabbit, #377)
             firstperson::off();
             player::reset();
             world::reset();

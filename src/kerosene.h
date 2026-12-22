@@ -310,8 +310,8 @@ std::vector<uint32_t> knownSlots();                        // every slot vehicle
 int64_t readSlot(const Vehicle& v, uint32_t slot);         // the item in a slot (0 empty, -1 unknown)
 // The mod shop's fit: what's in the slot off, the item on (0: just off), checked 0.4 s later; anyPart: the game's add
 // routine first (no kit check), as a part the car's kit doesn't list needs. Fits between beginBatch and endBatch are
-// counted together ("Full Upgrade: 9 of 9 parts on").
-void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart);
+// counted together ("Full Upgrade: 9 of 9 parts on"). force: fitted even when the slot reads it already.
+void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, bool force = false);
 void beginBatch(const std::string& what);
 void endBatch();
 void forgetCar();  // read the car's mod component again (after a preset changed its kit)
@@ -327,6 +327,7 @@ int buildMenu();
 void tick(double now);
 bool active();
 Vehicle arrivalCar();  // the car you came in while the garage is open (the Spawner doesn't despawn it)
+void unload();         // Settings' Unload Kerosene: the car let go, the camera off, a previewed part back
 }  // namespace garage
 // Saved Vehicles (vehsaved.cpp, 0.11.1): the vehicle you're in, 1:1 (model, kit, every slot's part, every part fitted),
 // in Kerosene\vehicles_saved.ini; 10 slots, 10 more at a time up to 200.
@@ -431,7 +432,6 @@ void stop();
 void reset();  // Turn Everything Off, Unload: stopped, quietly
 void toggle();
 bool active();
-Vehicle arrivalCar();  // the car you came in while the garage is open (the Spawner doesn't despawn it)
 void tick(double now);  // UI fiber, every frame: the hotkey, and stops it on arrival or when you take over
 }  // namespace vautodrive
 // Spawner previews (stage.cpp): 1 vehicle, 2 ped; watch() a list page so leaving it ends the preview
@@ -571,7 +571,6 @@ int buildMenu();
 void tick(double now, float dt);
 void drawHud();
 bool active();
-Vehicle arrivalCar();  // the car you came in while the garage is open (the Spawner doesn't despawn it)
 void setActive(bool on);
 void ghost(bool on);
 bool ghostOn();
@@ -585,7 +584,6 @@ int buildMenu();
 void tick(double now, float dt);  // after freecam::tick
 void drawHud();
 bool active();
-Vehicle arrivalCar();  // the car you came in while the garage is open (the Spawner doesn't despawn it)
 void off();                       // leave Spooner Mode now
 void recoverAfterReload();
 void shutdown();                  // DllMain detach: the game window's messages stop coming to us (no natives)
@@ -598,7 +596,6 @@ void toggleRow(ui::Menu& m);  // Noclip, Noclip Speed, Noclip Transparency rows 
 void tick(double now, float dt);
 void drawHud();
 bool active();
-Vehicle arrivalCar();  // the car you came in while the garage is open (the Spawner doesn't despawn it)
 void setActive(bool on);
 void off();                   // switch off at once
 void recoverAfterReload();
