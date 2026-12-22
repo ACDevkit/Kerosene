@@ -79,9 +79,9 @@ void effectsOff() {
 
 // UI fiber: the settings files moved aside and Kerosene reloaded. False when nothing could be moved.
 bool settingsNow() {
+    trainingMenu::reset(false);  // the locks off, training.ini kept for the backup: before effectsOff (player::reset saves it)
     effectsOff();
     bodyshape::off();       // the character's own body back while the module still knows what it wrote
-    trainingMenu::reset(false);  // the locks off; training.ini goes into the backup as it was
     if (ui::vhKeysChangeable() && ui::vhKey(1) != VK_INSERT) ui::vhSetKey(1, VK_INSERT);  // ViceHook's reload key, as shipped
     const std::wstring dir = util::dataDir();
     std::vector<std::wstring> files;
@@ -129,7 +129,6 @@ void characters(bool thenSettings) {
     if (g_busy) return util::toast("%s", i18n::tr("Reset Kerosene is already running").c_str());
     g_busy = true;
     bodyshape::resetAll();  // their own body back, and nothing held any more
-    trainingMenu::reset(!thenSettings);  // with the settings too: training.ini is backed up with its locks
     const bool posted = jobs::post(i18n::tr("Resetting your characters").c_str(), [thenSettings] {
         const int n = charactersNow();
         if (n) util::notify(i18n::tr("Reset Kerosene: %s back as they were. Save the game so it sticks").c_str(),
@@ -143,7 +142,11 @@ void characters(bool thenSettings) {
     if (!posted) {
         g_busy = false;
         util::notify("%s", i18n::tr("Reset Kerosene: busy, try again in a moment").c_str());
+        return;
     }
+    // Only once the job is taken (it runs later, on the worker), so a refused reset leaves the locks on and saved as they
+    // were. With the settings too, training.ini isn't written: it's backed up with its locks.
+    trainingMenu::reset(!thenSettings);
 }
 }  // namespace
 

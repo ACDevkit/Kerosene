@@ -34,6 +34,7 @@ int weightTiers[2] = {1, 1};  // the Weight Tier rows (1..4), taken from the gam
 struct WeightLock {
     bool locked = false;
     int target = 0;  // the tier kept, 0..3
+    bool owed = false;  // the last write didn't finish (the tier can be in with its attribute still to do): tried again
 } weightLocks[2];
 bool loaded = false;
 double nextCheck = 0;
@@ -137,8 +138,11 @@ void changeWeight(int who) {
     int tier = -1;
     if (!training::readWeight(who, tier))
         return unavailable();
-    if (tier != weightTiers[who] - 1 && !training::writeWeight(who, weightTiers[who] - 1))
+    if (!training::writeWeight(who, weightTiers[who] - 1)) {  // on the same tier it puts just the attribute right
+        weightLocks[who].owed = weightLocks[who].locked;
         return unavailable();
+    }
+    weightLocks[who].owed = false;
     if (weightLocks[who].locked) {
         weightLocks[who].target = weightTiers[who] - 1;  // a lock holds the tier set here
         save();
@@ -274,6 +278,8 @@ const char *bodyBlocked(int who) {
         return "Play as this character first";
     if (weatherfix::missionNow() == 1)
         return "Finish the mission or activity first";
+    if (weatherfix::missionNow() != 0)  // can't tell: not risked
+        return "The body can't be updated here: save and reload that save instead";
     for (uint64_t n : {kTeleportSwitch, kSwitchState, kStopSwitch})
         if (!game::nativeOk(n))
             return "The body can't be updated here: save and reload that save instead";
@@ -447,13 +453,16 @@ void tick(double now) {
     if (!located)
         return;
     for (int who = 0; who < 2; ++who) {
-        const auto &lock = weightLocks[who];
+        auto &lock = weightLocks[who];
         const bool showing = onPage() && ui::currentMenu() == pages[who];
         int tier = -1;
         if ((!lock.locked && !showing) || !training::readWeight(who, tier))
             continue;
-        if (lock.locked && tier != lock.target && training::writeWeight(who, lock.target))
-            tier = lock.target;  // the game moved a locked tier: put back
+        if (lock.locked && (tier != lock.target || lock.owed)) {  // the game moved a locked tier: put back
+            lock.owed = !training::writeWeight(who, lock.target);
+            if (!lock.owed)
+                tier = lock.target;
+        }
         if (showing)
             weightTiers[who] = tier + 1;  // the game's own weight, as the levels below follow theirs
     }
@@ -480,7 +489,7 @@ void reset(bool saveFile) {
         for (auto &setting : character)
             setting.locked = false;
     for (auto &lock : weightLocks)
-        lock.locked = false;
+        lock.locked = lock.owed = false;
     if (hadLocks)
         save();
     located = 0;

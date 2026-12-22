@@ -352,11 +352,15 @@ bool writeWeight(int who, int tier) {
         return false;
     const int id = characterId(who);
     const int old = id >= 0 ? attribute(id, kAttrWeight) : -1;
+    static bool said[2]{};  // a lock tries again every tick: once in the log is enough
     if (old < 0 || old > 100) {
-        util::log("training: %s's weight attribute can't be read (%d): weight tier left at %d", who ? "Lucia" : "Jason", old,
-                  r.weight + 1);
+        if (!said[who])
+            util::log("training: %s's weight attribute can't be read (%d): weight tier left at %d", who ? "Lucia" : "Jason", old,
+                      r.weight + 1);
+        said[who] = true;
         return false;
     }
+    said[who] = false;
     static_assert(offsetof(Record, weight) == offsetof(Record, body) + sizeof(int));
     const int before[2] = {r.body, r.weight};
     const int after[2] = {std::min(16, 4 * r.strength.level + tier), tier};
