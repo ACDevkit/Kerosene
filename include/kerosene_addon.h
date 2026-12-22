@@ -45,7 +45,8 @@ enum {
     KEROSENE_LIMIT = 7,  /* a size or count limit was reached */
     KEROSENE_NOT_ACTIVE = 8,  /* the addon is off, faulted or going away */
     KEROSENE_NOT_IN_JOB = 9,  /* (ABI 1.2) the call must be made from inside one of your own post_job jobs */
-    KEROSENE_NOT_FOUND = 10   /* (ABI 1.3) no such service or addon (or it isn't running) */
+    KEROSENE_NOT_FOUND = 10,  /* (ABI 1.3) no such service or addon (or it isn't running) */
+    KEROSENE_UNSUPPORTED_MODEL = 11  /* rail stock cannot be spawned as an addon vehicle */
 };
 
 /* Why kerosene_addon_init is being called (api->init_reason). */
@@ -668,6 +669,8 @@ typedef struct KeroseneApiV1 {
     int32_t(KEROSENE_CALL* item_set_saved)(void* ctx, KeroItem item, int32_t saved);
 
     /* Spawning (ABI 1.2, Kyuhl's pull request #102): check KEROSENE_API_HAS(api, spawn_vehicle) first.
+     * spawn_vehicle refuses rail stock with KEROSENE_UNSUPPORTED_MODEL and a zero handle.
+     * See vehicle_spawn_support below for a preflight check.
      * Creates a vehicle or ped the way Kerosene's own Vehicle and Ped Spawners do (the model is loaded, made, retried once,
      * released): model_key is the 64-bit model key (model_key() gives it for a name), x, y, z game coordinates, heading in
      * radians (GTA VI's unit; facing heading h, ahead is (-sin h, cos h)). The entity is a mission entity (it doesn't
@@ -873,6 +876,10 @@ typedef struct KeroseneApiV1 {
      * KEROSENE_OK, or KEROSENE_NOT_FOUND when it isn't installed (or Kerosene hasn't found it yet). */
     int32_t(KEROSENE_CALL* has_addon)(void* ctx, const char* requirement);
     int32_t(KEROSENE_CALL* addon_info)(void* ctx, const char* id, KeroAddonStatusV1* out);
+    /* Optional, check KEROSENE_API_HAS(api, vehicle_spawn_support). No load, spawn or job.
+     * For a vehicle key, KEROSENE_OK means the generic spawner permits a request, not that it
+     * will succeed. Rail stock returns KEROSENE_UNSUPPORTED_MODEL. Unknown keys return BAD_ARG. */
+    int32_t(KEROSENE_CALL* vehicle_spawn_support)(void* ctx, uint64_t model_key);
 } KeroseneApiV1;
 
 typedef int32_t(KEROSENE_CALL* KeroseneAddonInfoFn)(KeroseneAddonInfoV1* out);

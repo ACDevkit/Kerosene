@@ -3,6 +3,14 @@
 
 namespace vehicleTools {
 void tick(double now) {
+    // Insert bypasses Settings. Release owned overrides while natives still
+    // work. No jobs, waits, train deletion or broad feature reset on unload.
+    static const bool registered = util::onPluginUnload([] {
+        vdoors::reset();
+        vseats::reset();
+        vengine::reset();
+    });
+    (void)registered;
     vengine::tick();
     vseats::tick();
     vwindows::tick();

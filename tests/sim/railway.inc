@@ -3,12 +3,18 @@ namespace railway { void reset(); Vehicle selected(); std::vector<Vehicle> targe
 namespace railTest {
 static uint64_t lead, coach;
 static bool wrongLead;
+static int reported = 2;
+static bool missingCoach, omitLead;
 static float cruise, speed, coachDoor;
 bool native(const std::string& n) {
     if (n == "IS_THIS_MODEL_A_TRAIN") g_ret[0] = g_cells[0] == mkey("metrotrain2");
     else if (n == "_IS_ENTITY_ON_TRAIN_TRACK") g_ret[0] = g_cells[0] == lead;
     else if (n == "_GET_TRAIN_CAR") retEnt(wrongLead ? coach : lead);
-    else if (n == "GET_TRAIN_CARRIAGE") retEnt(g_cells[2] == 0 ? lead : g_cells[2] == 1 ? coach : 0);
+    else if (n == "GET_TRAIN_CARRIAGE") {
+        const auto index = g_cells[2] + int(omitLead);
+        retEnt(index == 0 ? lead : index == 1 && !missingCoach ? coach : 0);
+    }
+    else if (g_nid == 0x3CED96829F482E23ull) g_ret[0] = reported;
     else if (g_nid == 0x668E1BDBC2DA5019ull) g_ret[0] = g_cells[2] == 0;
     else if (g_nid == 0x1CCF9BB8A9653CFAull) g_ret[0] = false;
     else if (g_nid == 0x098A5D55219FEBD4ull) {
@@ -56,6 +62,18 @@ static int run() {
     speed = 0;
     CHECK(press("Cruise Speed") && cruise > 0 && speed == cruise && press("Emergency Stop") && !cruise && !speed,
           "rail: stop cancels cruise");
+    missingCoach = true;
+    CHECK(press("Cruise Speed") && !cruise && !speed, "rail: a linked fallback cannot verify a missing coach");
+    missingCoach = false;
+    reported = 0;
+    CHECK(press("Cruise Speed") && !cruise && !speed, "rail: unknown ambient count blocks cruise");
+    reported = 2;
+    CHECK(press("Cruise Speed") && cruise > 0, "rail: start cruise before cab loss");
+    g_playerVeh = 0;
+    frames(5);
+    CHECK(!cruise && speed > 0, "rail: losing a running cab withdraws cruise without setting speed");
+    g_playerVeh = lead;
+    CHECK(press("Emergency Stop") && !speed, "rail: reacquire cab and stop");
     CHECK(press("Reverse Direction") && press("Apply Speed") && speed < 0, "rail: reverse from rest");
     CHECK(press("Emergency Stop") && press("Reverse Direction") && !speed, "rail: stop then select forward");
     back();
@@ -72,6 +90,14 @@ static int run() {
     CHECK(railway::doorTargets().size() == 2 && press("Apply Doors To", VK_LEFT) &&
           railway::doorTargets().size() == 1 && railway::doorTargets().front().a == coach,
           "rail: compatible door scope skips the locomotive");
+    g_simRiderSeat = 0;
+    CHECK(railway::doorTargets().size() == 1 && railway::doorTargets().front().a == coach,
+          "rail: same-model lead stays excluded from passenger seat with wrong linked car");
+    omitLead = true;
+    CHECK(railway::doorTargets().size() == 1 && railway::doorTargets().front().a == coach,
+          "rail: a list starting with the coach still excludes the locomotive");
+    omitLead = false;
+    g_simRiderSeat = -1;
     CHECK(press("Doors") && !simHasPrefix(simTexts(), "Choose Carriage"),
           "rail: compatible door scope keeps the single-car picker hidden");
     CHECK(press("Apply Doors To", VK_LEFT) && simHasPrefix(simTexts(), "2. ") &&
@@ -114,6 +140,20 @@ static int run() {
     CHECK(cruise > 0 && speed == cruise, "rail: resume after dwell");
     wrongLead = false;
     CHECK(press("Emergency Stop"), "rail: stop at the departure platform");
+    reported = 3;
+    CHECK(press("Automatic Driving") && !cruise && !speed,
+          "rail: all visible doors closed cannot authorize a partial consist");
+    reported = 2;
+    CHECK(press("Automatic Driving") && cruise > 0, "rail: complete consist authorizes automatic driving");
+    W[lead].y += 30;
+    frames(5);
+    W[lead].y -= 30;
+    frames(10);
+    missingCoach = true;
+    frames(350);
+    CHECK(!cruise && !speed, "rail: incomplete list prevents departure after dwell");
+    missingCoach = false;
+    CHECK(press("Emergency Stop"), "rail: cancel incomplete service");
     coachDoor = 1.f;
     CHECK(press("Automatic Driving") && !cruise, "rail: an open coach blocks initial automatic departure");
     coachDoor = 0;

@@ -537,6 +537,11 @@ bool findSpot(const Footprint& fp, bool sideFirst, Spot* out) {
 // A passenger can walk into a metro without occupying a numbered seat.
 bool occupiedDisplay(Vehicle v) {
     if (!parkedRail(v)) return false;
+    // The pedestrian list is centred on the player. Do not treat an empty
+    // list as clearance for a parked model outside their local vehicle list.
+    bool local = false;
+    const auto nearby = game::vehiclesNear(game::me(), 64, &local);
+    if (!local || std::find(nearby.begin(), nearby.end(), v) == nearby.end()) return true;
     if (game::vehicle() == v || VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, -1).valid() ||
         VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(v) != 0) return true;
     const auto box = boxOf(v);
@@ -877,7 +882,7 @@ void removePlaced(uint64_t key) {
         Vehicle v = *it;
         if (game::modelOf(v) != key) continue;
         if (!ours(v) || !game::spawnedByKerosene(v)) return util::notify("Could not verify the placed vehicle.");
-        if (occupiedDisplay(v)) return util::notify("Clear the parked rail car before removing it.");
+        if (occupiedDisplay(v)) return util::notify("Stand near the parked rail car and make sure it is empty.");
         const bool gone = game::deleteEntity(v);
         prune();
         ui::refresh();
@@ -916,9 +921,11 @@ void spawn(uint64_t key, const std::string& label, const std::string& setup = st
 // for up to a second. A job: it waits for the game between tries.
 void deleteVehicleJob(Vehicle v, std::string name) {
     if (!game::exists(v)) return util::notify("Nothing to delete");
-    jobs::post(i18n::tr("Deleting a vehicle").c_str(), [v, name]() mutable {
+    const bool display = parkedRail(v);
+    jobs::post(i18n::tr("Deleting a vehicle").c_str(), [v, name, display]() mutable {
+        if (display && (!parkedRail(v) || !ours(v) || !game::spawnedByKerosene(v))) return prune();
         if (!game::exists(v)) return prune();  // gone already (deleted, or the game took it) while the job waited
-        if (occupiedDisplay(v)) return util::notify("Clear the parked rail car before removing it.");
+        if (occupiedDisplay(v)) return util::notify("Stand near the parked rail car and make sure it is empty.");
         const Ped me = game::me();
         bool wasIn = false;
         for (int seat = -1; seat < 8; ++seat) {
@@ -935,6 +942,9 @@ void deleteVehicleJob(Vehicle v, std::string name) {
         int tries = 0;
         bool gone = false;
         while (!gone && tries < 10) {
+            // A walking passenger may enter between failed attempts.
+            if (display && (!parkedRail(v) || !ours(v) || !game::spawnedByKerosene(v))) return prune();
+            if (occupiedDisplay(v)) return util::notify("Stand near the parked rail car and make sure it is empty.");
             ++tries;
             gone = game::deleteEntity(v);
             if (!gone) WAIT(100);

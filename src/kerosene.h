@@ -357,6 +357,7 @@ void tick();
 void reset();
 }
 namespace railtrial {
+bool formationReceipt(Vehicle car, Vehicle& lead, std::vector<Vehicle>& settled);
 unsigned metroReceipt(Vehicle car, bool cabOnly = false, bool requireStop = false);
 void late(Vehicle v);
 int build();
@@ -437,7 +438,8 @@ void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, bool allo
 bool restoreOverStyle(const Vehicle& v, uint32_t slot, uint32_t style, uint32_t item);
 void beginBatch(const std::string& what);
 void endBatch();
-void endRepairBatch(int unavailable);  // report verified changes, including removals and unavailable originals
+// onVerified runs only when every requested change passed readback and no original was unavailable.
+void endRepairBatch(int unavailable, std::function<void()> onVerified = {});
 void forgetCar();  // read the car's mod component again (after a preset changed its kit)
 // Spawn by Hash (0.12.0): a part by its item hash.
 uint32_t slotOf(uint32_t item);  // the slot the game puts it in (0: not a mod part, or unknown off build 1.0.2.1)

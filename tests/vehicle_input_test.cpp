@@ -148,6 +148,19 @@ int main() {
     assert(formation(10, 10, 13, oneBased, 32, false) == physical);
     assert(formation(10, 10, 13, [](int) { return 10; }, 32, false) == std::vector<int>({10, 13}));
     assert(formation(10, 13, 10, enumerate, 3, true) == std::vector<int>({13, 10, 11}));
+    assert(verifiedFormation(10, 12, 10, enumerate, 4, 32) == physical);
+    assert(verifiedFormation(10, 12, 13, oneBased, 4, 32) == physical);
+    assert(verifiedFormation(10, 12, 10, [](int i) { return i < 3 ? i + 11 : 0; }, 4, 32) == physical);
+    assert(verifiedFormation(10, 12, 10, enumerate, 0, 32).empty());
+    assert(verifiedFormation(10, 12, 10, enumerate, 4, 3).empty());
+    assert(verifiedFormation(10, 12, 10, enumerate, 3, 32).empty()); // extra after count
+    assert(verifiedFormation(10, 12, 10, enumerate, 5, 32).empty()); // missing tail
+    assert(verifiedFormation(10, 22, 10, enumerate, 4, 32).empty()); // no invented neighbours
+    assert(verifiedFormation(10, 12, 22, enumerate, 4, 32).empty());
+    assert(verifiedFormation(10, 12, 10, [](int) { return 10; }, 4, 32).empty());
+    auto gap = [](int i) { return i < 4 && i != 2 ? 10 + i : 0; };
+    assert(verifiedFormation(10, 10, 13, gap, 4, 32).empty());
+    assert(formation(10, 10, 13, gap, 32, true) == std::vector<int>({10, 11, 13}));
 
     // Approach from either end, keep tracking until the final reported
     // centre has passed, and drop the observation on uncertain geometry.

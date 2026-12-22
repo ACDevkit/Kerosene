@@ -110,6 +110,7 @@ constexpr int lampOverride(Lights mode) {
 }
 constexpr bool highBeam(Lights mode) { return mode == Lights::High; }
 
+// Menu and appearance lists can include known cars even on a partial read.
 // Use handles rather than model IDs. Enumeration can include the lead or
 // begin at one, and the linked car can already be in the enumeration.
 template<class Car, class Read>
@@ -136,6 +137,31 @@ std::vector<Car> formation(Car lead, Car aboard, Car linked, Read read, size_t l
         list.insert(list.begin(), aboard);
     } else if (list.size() < limit) add(aboard);
     return list;
+}
+
+// Departure and adjacent-car transfers need the physical chain. Only the
+// first slot can be empty (one-based) or repeat the already known lead.
+// Read one past the expected length so a stale count cannot hide a car.
+template<class Car, class Read>
+std::vector<Car> verifiedFormation(Car lead, Car aboard, Car linked, Read read, size_t count, size_t limit) {
+    if (!count || count > limit || lead == Car{}) return {};
+    std::vector<Car> cars{lead};
+    bool first = true;
+    for (size_t i = 0; i <= count + 1; ++i) {
+        const Car car = read(int(i));
+        if (car == Car{}) {
+            if (i == 0) continue;
+            break;
+        }
+        const bool includesLead = first && car == lead;
+        first = false;
+        if (includesLead) continue;
+        if (cars.size() >= count || std::find(cars.begin(), cars.end(), car) != cars.end()) return {};
+        cars.push_back(car);
+    }
+    if (cars.size() != count || std::find(cars.begin(), cars.end(), aboard) == cars.end() ||
+        std::find(cars.begin(), cars.end(), linked) == cars.end()) return {};
+    return cars;
 }
 
 // Local projection onto a manually recorded rail axis. These are advisory

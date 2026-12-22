@@ -3,6 +3,7 @@ namespace vengine { void reset(); }
 static int simVEngine() {
     W[PLAYER].model = PLAYER_KEY;
     g_pedOk.insert(PLAYER_KEY);
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
     g_simShop = true;
     g_simCarHealth = 0.92f;
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
@@ -60,6 +61,12 @@ static int simVEngine() {
     const double off = g_simTime;
     vengine::reset(); vengine::reset(); frames(5);
     CHECK(countCalls(keep, off) == 1 && simCalledWith(keep, g_playerVeh, 0, off), "reset releases once");
+    CHECK(press("Keep Engine Running"), "enable before Insert reload");
+    const double reload = g_simTime;
+    for (auto handler : g_simUnloadHandlers) handler();
+    for (auto handler : g_simUnloadHandlers) handler();
+    CHECK(countCalls(keep, reload) == 1 && simCalledWith(keep, g_playerVeh, 0, reload) &&
+          !countCalls(ignition, reload), "reload releases our keep-running flag exactly once without changing ignition");
     CHECK(press("Keep Engine Running"), "enable before despawn");
     W[g_playerVeh].deleted = true;
     const double gone = g_simTime;

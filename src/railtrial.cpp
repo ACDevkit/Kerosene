@@ -25,6 +25,9 @@ struct Spot {
 };
 struct Receipt {
     Plan plan;
+    Spot requested{};
+    std::vector<Vector3> previous;
+    int stable{};
     Vehicle lead{};
     std::vector<Vehicle> before, cars;
     bool checked{};
@@ -35,6 +38,9 @@ struct Receipt {
 };
 std::vector<Receipt> fleet;
 Receipt pending;
+// A completed create may return its handle before the entity is visible.
+// Keep it separate from the fleet until ownership can be proven.
+double visibleUntil = 0;
 unsigned serial = 0, selected = 0;
 
 Receipt* findTrain(unsigned id) {
@@ -330,6 +336,30 @@ bool inspect(const Receipt& owned, const std::vector<Vehicle>& cars, const Spot*
     return pass;
 }
 
+// A full chain proves identity, not settlement. Both foreground and
+// background recovery must pass the same checks at the original spot.
+bool sample(Receipt& owned, const std::vector<Vehicle>& cars, bool log) {
+    bool valid = inspect(owned, cars, &owned.requested, log);
+    if (valid) {
+        owned.previous.resize(cars.size());
+        for (size_t i = 0; i < cars.size(); ++i) {
+            const auto pos = game::coords(cars[i]);
+            if (owned.stable && !(game::dist(pos, owned.previous[i]) < .15f)) valid = false;
+            owned.previous[i] = pos;
+        }
+    }
+    owned.stable = valid ? owned.stable + 1 : 0;
+    if (owned.stable < 10) return false;
+    owned.checked = true;
+    owned.previous.clear();
+    for (Vehicle v : cars) {
+        ENTITY::SET_ENTITY_VISIBLE(v, TRUE);
+        vehicles::rememberTrack(v, util::now());
+    }
+    util::log("RAIL CREATE train=%u stable cars=%d", owned.id, int(cars.size()));
+    return true;
+}
+
 // Only delete the requested formation. A bystander does not occupy a car.
 bool blocked(const char* reason, int car = 0, float value = 0) {
     util::log("RAIL DESPAWN blocked car=%d reading=%.3f reason=%s", car, value, reason);
@@ -405,6 +435,7 @@ void run(Service service, Ped p, Spot requested, bool board, unsigned session) {
     const bool made = vspawn::missionTrain(plan.config, spot.p, spot.yaw, &result, &why);
     Receipt issued{};
     issued.plan = plan;
+    issued.requested = spot;
     issued.before = std::move(before);
     if (!made) {
         waiting = vspawn::lastTimedOut();
@@ -423,8 +454,6 @@ void run(Service service, Ped p, Spot requested, bool board, unsigned session) {
     }
     // Only this worker can change fleet membership until its job finishes.
     auto& owned = remember(std::move(issued), result);
-    int stable = 0;
-    std::vector<Vector3> previous(plan.keys.size());
     for (int frame = 0; frame < (freight ? 65 : 40); ++frame) {
         WAIT(200);
         if (!received(owned, result)) {
@@ -437,24 +466,10 @@ void run(Service service, Ped p, Spot requested, bool board, unsigned session) {
                 util::log("RAIL CREATE unsettled slot=%d model=%016llX existing=%d", int(i),
                           (unsigned long long)(game::exists(cars[i]) ? game::modelOf(cars[i]) : 0), known(owned, cars[i]));
         }
-        bool valid = inspect(owned, cars, &spot, frame == 0 || frame % 10 == 9);
-        if (valid) {
-            for (size_t i = 0; i < cars.size(); ++i) {
-                const auto pos = game::coords(cars[i]);
-                if (stable && !(game::dist(pos, previous[i]) < .15f)) valid = false;
-                previous[i] = pos;
-            }
-        }
-        stable = valid ? stable + 1 : 0;
-        if (frame == 0 || frame % 10 == 9)
-            util::log("RAIL CREATE sample=%d cars=%d stable=%d", frame + 1, int(cars.size()), stable);
-        if (stable < 10) continue;
-        owned.checked = true;
-        for (Vehicle v : cars) {
-            ENTITY::SET_ENTITY_VISIBLE(v, TRUE);
-            vehicles::rememberTrack(v, util::now());
-        }
-        util::log("RAIL CREATE train=%u stable cars=%d", owned.id, int(cars.size()));
+        const bool log = frame == 0 || frame % 10 == 9;
+        const bool ready = sample(owned, cars, log);
+        if (log) util::log("RAIL CREATE sample=%d cars=%d stable=%d", frame + 1, int(cars.size()), owned.stable);
+        if (!ready) continue;
         if (board && inside && session == generation && onFoot(p) &&
             !VEHICLE::GET_PED_IN_VEHICLE_SEAT(result, -1).valid()) {
             vseats::takeDriver(result);
@@ -467,10 +482,25 @@ void run(Service service, Ped p, Spot requested, bool board, unsigned session) {
 }
 } // namespace
 
+// Give Railway the recorded lead independently of the player's seat.
+// Callers must still compare a fresh enumeration before automatic departure.
+bool formationReceipt(Vehicle car, Vehicle& lead, std::vector<Vehicle>& settled) {
+    settled.clear();
+    for (const auto& rec : fleet) {
+        if (car != rec.lead && std::find(rec.cars.begin(), rec.cars.end(), car) == rec.cars.end() &&
+            std::find(rec.partial.begin(), rec.partial.end(), car) == rec.partial.end() &&
+            std::find(rec.candidate.begin(), rec.candidate.end(), car) == rec.candidate.end()) continue;
+        lead = rec.lead;
+        if (rec.checked) settled = rec.cars;
+        return true;
+    }
+    return false;
+}
+
 // Zero means unverified. A missing receipt does not establish NPC ownership.
 // Check the whole live formation, never just a cached lead handle or model.
 unsigned metroReceipt(Vehicle car, bool cabOnly, bool requireStop) {
-    if (busy || waiting || !car.valid()) return 0;
+    if (busy || !car.valid()) return 0;
     for (const auto& rec : fleet) {
         if (!rec.checked || rec.plan.service != Service::Metro || (cabOnly && car != rec.lead) ||
             std::find(rec.cars.begin(), rec.cars.end(), car) == rec.cars.end()) continue;
@@ -501,22 +531,42 @@ static void spawn(Service service) {
 }
 
 void late(Vehicle v) {
-    if (!waiting || !pending.plan.config) return;
-    waiting = false;
-    Receipt issued = std::move(pending);
-    pending = {};
-    if (!received(issued, v)) {
-        waiting = v.valid();
-        util::log("RAIL CREATE late request no verified train waiting=%d", waiting);
+    if (!waiting || !pending.plan.config || pending.lead.valid()) return;
+    if (!v.valid()) {
+        // The worker reported a definite failure. An expired watcher, on
+        // the other hand, must never trigger a duplicate spawn.
+        pending = {};
+        waiting = false;
         return;
     }
-    auto& owned = remember(std::move(issued), v);
+    pending.lead = v;
+    visibleUntil = util::now() + 1.;
+}
+
+// Called outside a running job. A late arrival cannot invalidate a fleet
+// reference or change the target of an in-flight removal.
+static void collectLate(double now) {
+    if (!waiting || !pending.lead.valid()) return;
+    const Vehicle v = pending.lead;
+    if (!game::exists(v) && now < visibleUntil) return;
+    if (!received(pending, v)) {
+        pending = {};
+        util::log("RAIL CREATE unverified late result, new spawns blocked");
+        return;
+    }
+    waiting = false;
+    const unsigned prior = selected;
+    auto& owned = remember(std::move(pending), v);
+    if (prior) selected = prior; // A delayed callback must not retarget Despawn.
+    pending = {};
     reconcile(owned, chain(owned), true);
     util::notify("Late train arrival. Inspect it in Manage Spawned Trains.");
 }
 
 void despawn() {
-    if (busy || jobs::busy() || waiting) return util::notify("Wait for the current rail job.");
+    // An unknown create blocks another create, never the independent
+    // ownership, stopped and occupancy checks on a previous receipt.
+    if (busy || jobs::busy()) return util::notify("Wait for the current rail job.");
     if (!supported()) return util::notify("Native train controls unavailable on this build.");
     const unsigned id = selected;
     auto* target = findTrain(id);
@@ -549,15 +599,24 @@ void despawn() {
 }
 
 void tick() {
-    if (busy || waiting || page < 0) return;
+    if (busy || page < 0) return;
     const auto now = util::now();
     if (now < nextScan) return;
     nextScan = now + .4;
     prune();
     if (manager >= 0 && ui::isOpen() && ui::currentMenu() == manager) ui::refresh();
     if (getGameVersion() != 1794606036u) return;
-    for (auto& rec : fleet)
-        if (rec.cars.empty() && received(rec, rec.lead)) reconcile(rec, chain(rec), false);
+    collectLate(now);
+    for (auto& rec : fleet) {
+        if (rec.checked) continue;
+        if (!received(rec, rec.lead)) {
+            rec.stable = 0;
+            continue;
+        }
+        const auto cars = chain(rec);
+        reconcile(rec, cars, false);
+        sample(rec, cars, false); // Never board, move or respawn from here.
+    }
     if (!ui::isOpen() || (ui::currentMenu() != page && !vehicles::choosingRail())) return;
     const auto p = game::me();
     if (!onFoot(p)) return;
@@ -639,4 +698,22 @@ void reset() {
     // work and boarding but keep the receipt for explicit safe removal.
     // A submitted task must still be collected, even across this reset.
 }
+#if !(defined(_WIN32) && defined(_MSC_VER))
+// The simulator has no train creation worker. Supply only its inputs,
+// leaving ownership, collection, settlement and deletion to the real paths.
+void testMetroRequest(Vector3 at, Vehicle direct) {
+    Receipt rec{};
+    rec.plan.service = Service::Metro;
+    rec.plan.config = 1;
+    rec.plan.keys.assign(4, util::modelKey("metrotrain2"));
+    rec.requested.p = at;
+    if (direct.valid()) {
+        auto& owned = remember(std::move(rec), direct);
+        reconcile(owned, chain(owned), true);
+    } else {
+        waiting = true;
+        pending = std::move(rec);
+    }
+}
+#endif
 } // namespace railtrial

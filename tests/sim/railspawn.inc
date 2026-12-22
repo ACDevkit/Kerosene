@@ -18,7 +18,20 @@ void spawnKey(uint64_t, const std::string&);
 void spawnWith(uint64_t, const std::string&, const std::string&, std::function<void(const Vehicle&)>);
 }
 
+namespace railtrial {
+int build();
+void testMetroRequest(Vector3, Vehicle);
+void late(Vehicle);
+void tick();
+void reset();
+void despawn();
+unsigned metroReceipt(Vehicle, bool, bool);
+}
 namespace railSpawnTest {
+static std::vector<uint64_t> consist;
+static uint64_t refuseDisplay = 0, walker = 0;
+static int refused = 0;
+static bool outsideScan = false;
 static bool track = true;
 static uint64_t car = 0;
 bool native(const std::string& n) {
@@ -26,8 +39,22 @@ bool native(const std::string& n) {
         g_ret[0] = g_cells[0] == mkey("metrotrain2") || g_cells[0] == mkey("test_rail") ||
                    g_cells[0] == mkey("freight") || g_cells[0] == mkey("freightgrain");
     else if (n == "_IS_ENTITY_ON_TRAIN_TRACK") g_ret[0] = track;
+    else if (n == "GET_PED_NEARBY_VEHICLES" && outsideScan) {
+        static uint64_t empty[5] = {0x7FFB10294750ull};
+        *reinterpret_cast<uint64_t*>(g_cells[2]) = reinterpret_cast<uint64_t>(empty);
+    }
     else if (n == "_GET_TRAIN_CAR") retEnt(g_playerVeh);
+    else if (n == "GET_TRAIN_CARRIAGE" && !consist.empty() && g_cells[0] == consist.front())
+        retEnt(g_cells[2] < consist.size() ? consist[g_cells[2]] : 0);
     else if (n == "GET_TRAIN_CARRIAGE") retEnt(g_cells[2] == 0 ? car : 0);
+    else if (n == "DELETE_MISSION_TRAIN" && !consist.empty()) {
+        auto* ref = reinterpret_cast<uint64_t*>(g_cells[0]);
+        if (ref && ref[0] == consist.front()) for (auto id : consist) W[id].deleted = true;
+    } else if ((n == "DELETE_VEHICLE" || n == "DELETE_ENTITY") && refuseDisplay &&
+               g_cells[0] && *reinterpret_cast<uint64_t*>(g_cells[0]) == refuseDisplay) {
+        ++refused;
+        W[walker].x = W[refuseDisplay].x;
+    }
     else return false;
     return true;
 }
@@ -183,6 +210,16 @@ static int run() {
     frames(25);
     CHECK(placed && alive(placed), "a passenger standing inside blocks deletion");
     W[person].x = 390;
+    outsideScan = true;
+    press("Delete Last Spawned"); frames(30);
+    CHECK(alive(placed), "an empty pedestrian list cannot clear a display outside the local vehicle scan");
+    outsideScan = false;
+    refuseDisplay = placed;
+    walker = person;
+    press("Delete Last Spawned"); frames(30);
+    CHECK(refused == 2 && alive(placed), "a pedestrian enters during a refused delete: no retry after the wait");
+    refuseDisplay = 0;
+    W[person].x = 390;
     press("Delete Last Spawned"); frames(30);
     CHECK(placed && !alive(placed) && !vehicles::parkedRail(display) && alive(road) && alive(lead.a) && alive(car),
           "delete only the parked metro when empty");
@@ -231,6 +268,50 @@ static int run() {
     g_simTime += 301.;
     press("Spawn on Tracks"); frames(35);
     CHECK(countCalls("<spawnVehicle>") == 4, "stale observations do not place vehicles");
+    // Exercise the timeout path independently of the asynchronous worker.
+    railtrial::build();
+    auto advance = [](int n) { while (n-- > 0) { g_simTime += .45; railtrial::tick(); } };
+    auto metro = [] {
+        consist.clear();
+        for (int i = 0; i < 4; ++i)
+            consist.push_back(newEnt(1, mkey("metrotrain2"), 700, 800 - i * 16.f, 30, i % 2 ? 3.14159f : 0.f));
+        return Vehicle{consist.front(), 0xbeef};
+    };
+    const Vector3 spot{700, 800, 30};
+    const auto delayed = metro();
+    railtrial::testMetroRequest(spot, {});
+    W[delayed.a].deleted = true;
+    railtrial::late(delayed);
+    advance(1);
+    W[delayed.a].deleted = false;
+    track = false;
+    advance(11);
+    CHECK(!railtrial::metroReceipt(delayed, true, true), "identity alone does not prove a late metro is on track");
+    track = true;
+    for (auto id : consist) W[id].x += 20;
+    advance(11);
+    CHECK(!railtrial::metroReceipt(delayed, true, true), "recovery validates the original requested spot");
+    for (auto id : consist) W[id].x -= 20;
+    advance(9);
+    CHECK(!railtrial::metroReceipt(delayed, true, true), "nine stable samples are insufficient");
+    advance(1);
+    const unsigned receipt = railtrial::metroReceipt(delayed, true, true);
+    CHECK(receipt && !g_playerVeh, "late handle becomes visible and settles without boarding");
+    railtrial::testMetroRequest(spot, {});
+    railtrial::reset();
+    CHECK(receipt && railtrial::metroReceipt(delayed, true, true) == receipt, "a stalled later request leaves cab and doors available");
+    W[person].x = 700; W[person].y = 800; W[person].z = 31.6f; // standing on the raised aisle floor
+    railtrial::despawn(); frames(15);
+    CHECK(alive(delayed.a) && !countCalls("DELETE_MISSION_TRAIN"), "occupancy still vetoes removal during a timeout");
+    W[person].x = 390;
+    railtrial::despawn(); frames(25);
+    CHECK(!alive(delayed.a) && alive(lead.a) && alive(loco) && countCalls("DELETE_MISSION_TRAIN") == 1,
+          "a stalled request cannot lock removal of an earlier verified train");
+    railtrial::late({});
+    const auto direct = metro();
+    railtrial::testMetroRequest(spot, direct);
+    advance(10);
+    CHECK(railtrial::metroReceipt(direct, true, true) && !g_playerVeh, "a foreground timeout also continues settlement without boarding");
     CHECK(g_argMismatch.empty(), "rail planning native widths agree with NativeDB");
     printf("Rail spawn guard and plans: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

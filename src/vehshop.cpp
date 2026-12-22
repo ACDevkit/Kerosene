@@ -276,6 +276,7 @@ struct Batch {
     bool noForce = false;
     bool repair = false;
     int unavailable = 0;
+    std::function<void()> onVerified{};
 };
 std::vector<Pending> g_pending;
 std::vector<Batch> g_batches;
@@ -316,7 +317,9 @@ void finish(int batch, bool took) {
                              b.what.c_str(), b.took, b.total + b.unavailable);
             else
                 util::notify(i18n::tr("%s: %d of %d parts on").c_str(), b.what.c_str(), b.took, b.total);
+            auto verified = b.took == b.total ? std::move(b.onVerified) : nullptr;
             g_batches.erase(g_batches.begin() + long(i));
+            if (verified) verified();
         }
         return;
     }
@@ -1023,12 +1026,17 @@ void endBatch() {
     g_openBatch = 0;
 }
 
-void endRepairBatch(int unavailable) {
+void endRepairBatch(int unavailable, std::function<void()> onVerified) {
+    bool alreadyCorrect = false;
     for (auto& b : g_batches) if (b.id == g_openBatch) {
         b.repair = true;
         b.unavailable = unavailable;
+        alreadyCorrect = !b.total && !unavailable;
+        if (!unavailable && b.total) b.onVerified = std::move(onVerified);
     }
     endBatch();
+    // With no changes queued every slot was already correct at readback.
+    if (alreadyCorrect && onVerified) onVerified();
 }
 
 static void checkFit(const Vehicle& v, uint32_t slot, uint32_t item, bool retry) {

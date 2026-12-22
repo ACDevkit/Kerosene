@@ -1,6 +1,7 @@
 // Simulated hitch and panels. These are menu and targeting checks, not claims about a real model's layout.
 namespace vseats {
 WORD roadPad(WORD, WORD, WORD, double, bool, bool, WORD&, WORD&);
+void reset();
 }
 namespace trailers { void rememberSpawn(const Vehicle&, uint64_t); }
 namespace trailerTest {
@@ -17,9 +18,15 @@ static uint64_t otherTow = 0, takenTrailer = 0;
 static bool stuck = false, reject = false, refuseFit = false;
 static uint64_t lastDoor = 0, repaired = 0, fixedTire = 0;
 static bool puncture = false, refuseStock = false;
+static uint64_t refuseDelete = 0, releasedProp = 0;
 
 bool native(const std::string& n) {
     const auto& c = g_cells;
+    if (refuseDelete && (n == "DELETE_ENTITY" || n == "SET_ENTITY_AS_NO_LONGER_NEEDED") &&
+        c[0] && *reinterpret_cast<const uint64_t*>(c[0]) == refuseDelete) {
+        if (n == "SET_ENTITY_AS_NO_LONGER_NEEDED") releasedProp = refuseDelete;
+        return true;
+    }
     if (n == "GET_PED_NEARBY_VEHICLES" && emptyNearby) {
         // A valid managed array with a count of zero, as when the detached trailer
         // no longer appears in the nearby list but the entity is still live.
@@ -118,6 +125,7 @@ static int run() {
         if (stockVehicle && vehicle == stockVehicle) return std::vector<uint32_t>{originalTire};
         return std::vector<uint32_t>{};
     });
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
     frames(60);
     const char* layer = getenv("KEROSENE_SIM_LAYER");
@@ -343,6 +351,11 @@ static int run() {
     CHECK(press("Reset Trailer Configuration"), "trailer: attempt a stock reset that the game rejects");
     frames(40);
     CHECK(notedSince("0 of 2 part slots verified", failedNote), "trailer: report rejected recovery commands");
+    CHECK(press("Wheels & Tires") && press("Recover Wheels") && g_simFitted[bed][rims] == rim,
+          "trailer: a refused reset preserves the last custom rim for recovery");
+    frames(40);
+    CHECK(press("Wheels") && press("Remove"), "trailer: remove the recovered rim before retrying reset");
+    back(); back();
     refuseStock = false;
     CHECK(press("Reset Trailer Configuration") && g_simFitted[bed][stockRimSlot] == wheelCmd &&
           g_simFitted[bed][stockTireSlot] == tireCmd && g_simFitted[cab].empty(),
@@ -467,6 +480,10 @@ static int run() {
         return count;
     };
     auto apply = [&] { const bool ok = press("Apply Load"); frames(55); return ok; };
+    auto firstProp = [&]() -> uint64_t {
+        for (const auto& [i, e] : W) if (i != other && e.kind == 2 && !e.deleted) return i;
+        return 0;
+    };
     CHECK(selectRow("Quantity", 12), "trailer: an open bed supports visual loads");
     tap(VK_RIGHT); frames(4);
     CHECK(apply() && objects(mkey("prop_am_haybale_01a")) == 2, "trailer: two bales on the bed");
@@ -479,8 +496,14 @@ static int run() {
     CHECK(apply() && objects(mkey("prop_am_rub_rubble_01a")) == 2 && objects(0) == 2,
           "trailer: failed replacement preserves the old load");
     reject = false;
+    refuseDelete = firstProp();
+    CHECK(refuseDelete && apply() && objects(0) == 1 && alive(refuseDelete),
+          "trailer: roll back a replacement if a previous prop cannot be removed");
+    CHECK(press("Empty Bed") && alive(refuseDelete) && apply() && objects(0) == 1,
+          "trailer: repeated failed cleanup cannot accumulate loads");
+    refuseDelete = 0;
     CHECK(press("Empty Bed") && objects(0) == 0 && alive(other) && g_simFitted[bed][cargo] == load,
-          "trailer: leave ambient objects and real cargo alone");
+          "trailer: retry surviving cargo and leave ambient objects and real cargo alone");
     CHECK(press("Cargo Parts") && press("Empty Cargo Slot") && !g_simFitted[bed][cargo], "trailer: empty real cargo separately");
     back();
     reject = true;
@@ -514,12 +537,25 @@ static int run() {
     CHECK(objects(mkey("prop_am_sandbag_01b")) == 2 && g_simFitted[bed][rims] == rim &&
           g_simFitted[bed][sizeSlot] == oversized && oversizedAdds == 2,
           "trailer: matching parts, opted-in oversized wheels and visual layout restored");
+    CHECK(press("Wheels & Tires") && open("Wheel Size") && press("Remove") && !g_simFitted[bed][sizeSlot],
+          "trailer: empty an edited opt-in wheel slot");
+    back(); back();
+    CHECK(press("Save Trailer Configuration") && press("Replace Configuration"),
+          "trailer: save the empty wheel size");
+    g_simFitted[bed][sizeSlot] = oversized;
+    CHECK(press("Load Trailer Configuration") && !g_simFitted[bed][sizeSlot] && g_simFitted[bed][rims] == rim,
+          "trailer: load explicitly clears a later wheel size and preserves the saved rim");
+    frames(55);
     back();
     CHECK(press("Cargo"), "trailer: revisit cargo");
+    refuseDelete = firstProp();
     attached = box; frames(18);
-    CHECK(objects(0) == 0 && alive(other) && selectRow("No trailer selected", 5), "trailer: changing hitches clears the old page and load");
+    CHECK(objects(0) == 1 && alive(refuseDelete) && alive(other) && selectRow("No trailer selected", 5),
+          "trailer: changing hitches clears the old page while a deletion is refused");
+    refuseDelete = 0;
     back(); back();
     CHECK(press("Trailer Management") && press("Cargo") && !selectRow("Visual Load", 5), "trailer: no visual loads on a closed model");
+    CHECK(objects(0) == 0 && alive(other), "trailer: a new hitch can retry old visual cargo cleanup");
     back();
     CHECK(press("Design") && !hasRow("Load Trailer Configuration"), "trailer: saved configuration is scoped to the exact model");
     CHECK(press("Wheels & Tires") && ui::testRowToggle(ui::currentMenu(), "Show Every Slot") == 0 &&
@@ -532,6 +568,13 @@ static int run() {
     back(); back(); back(); back();
     attached = bed;
     CHECK(press("Trailer Management") && press("Cargo"), "trailer: return to the first trailer");
+    CHECK(apply() && objects(0) == 1, "trailer: create owned cargo before a simulated unload");
+    refuseDelete = firstProp();
+    for (auto unload : g_simUnloadHandlers) unload();
+    CHECK(refuseDelete && releasedProp == refuseDelete && alive(other),
+          "trailer: unload releases cargo that still refuses deletion");
+    refuseDelete = 0;
+    CHECK(press("Empty Bed") && !objects(0), "trailer: retry cleanup after the simulated release");
     detachOnSpawn = true;
     CHECK(apply() && !attached && objects(0) == 0 && alive(other), "trailer: detach during a worker yield leaves no orphan");
     bool tiresOnBed = true;
@@ -573,6 +616,26 @@ static int run() {
     CHECK(signal(right, true), "trailer: tap right switches from left to right");
     CHECK(signal(left, true), "trailer: tap left switches from right to left");
     CHECK(signal(left, false), "trailer: tap left again cancels");
+    auto suspendPad = [&] {
+        WORD hide = 0, pass = 0;
+        vseats::roadPad(0, 0, 0, now, false, false, hide, pass);
+        now += .12;
+    };
+    CHECK(signal(left, true), "trailer: turn left before opening the menu");
+    suspendPad();
+    CHECK(signal(left, false), "trailer: tap after closing the menu cancels the same signal");
+    CHECK(signal(right, true), "trailer: turn right before reset");
+    suspendPad();
+    const size_t resetAt = g_calls.size();
+    vseats::reset();
+    vseats::reset();
+    int offWrites = 0, offSides = 0;
+    for (size_t i = resetAt; i < g_calls.size(); ++i) if (g_calls[i].name == indicator) {
+        const auto& c = g_calls[i].cells;
+        ++offWrites;
+        if (c.size() == 4 && c[0] == cab && !c[3]) offSides |= c[2] ? 2 : 1;
+    }
+    CHECK(offWrites == 2 && offSides == 3, "trailer: reset clears both indicators once on the towing vehicle");
     const int signals = countCalls(indicator);
     pad(left, left); pad(left, 0, left); pad(0, 0);
     CHECK(countCalls(indicator) == signals, "trailer: menu chord cancels a pending left tap");

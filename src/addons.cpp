@@ -985,6 +985,16 @@ int aliveSpawns(Addon& a) {
     return int(a.spawned.size());
 }
 
+// model_kind still describes the model. A vehicle can require a separate
+// creation and lifetime contract that the generic addon spawner cannot offer.
+int32_t KEROSENE_CALL api_vehicle_spawn_support(void* ctx, uint64_t key) {
+    if (!byContext(ctx)) return KEROSENE_NOT_ACTIVE;
+    if (!key) return KEROSENE_BAD_ARG;
+    if (railspawn::catalogRail(key)) return KEROSENE_UNSUPPORTED_MODEL;
+    if (modelKindOf(key) != KEROSENE_ENTITY_VEHICLE) return KEROSENE_BAD_ARG;
+    return railspawn::isRail(key) ? KEROSENE_UNSUPPORTED_MODEL : KEROSENE_OK;
+}
+
 int32_t spawn(void* ctx, int kind, uint64_t key, float x, float y, float z, float heading, uint64_t out[2]) {
     if (out) out[0] = out[1] = 0;
     Addon* a = byContext(ctx);
@@ -997,8 +1007,14 @@ int32_t spawn(void* ctx, int kind, uint64_t key, float x, float y, float z, floa
                   is < 0 ? "not a model in this game build" : util::fmt("a %s model, not a %s", kindName(is), what).c_str());
         return KEROSENE_BAD_ARG;
     };
+    auto unsupported = [&] {
+        util::log("addon %s: spawn_vehicle 0x%016llX requires rail placement", a->info.id, (unsigned long long)key);
+        return KEROSENE_UNSUPPORTED_MODEL;
+    };
+    if (kind == KEROSENE_ENTITY_VEHICLE && railspawn::catalogRail(key)) return unsupported();
     const int known = modelKindOf(key);
     if (known >= 0 && known != kind) return wrongKind(known);  // another kind for sure: refused before anything loads
+    if (known == KEROSENE_ENTITY_VEHICLE && railspawn::isRail(key)) return unsupported();
     if (int(a->spawned.size()) >= g_cfg.maxSpawns && aliveSpawns(*a) >= g_cfg.maxSpawns) {
         limitReached(*a, "spawned entities");
         return KEROSENE_LIMIT;
@@ -1008,6 +1024,11 @@ int32_t spawn(void* ctx, int kind, uint64_t key, float x, float y, float z, floa
     if (const int is = gameKindOf(key); is != kind) {  // what the game says once it's requested
         game::releaseModel(key);
         return wrongKind(is);
+    }
+    // Unlisted models may only be identifiable once streamed.
+    if (kind == KEROSENE_ENTITY_VEHICLE && railspawn::isRail(key)) {
+        game::releaseModel(key);
+        return unsupported();
     }
     Entity e;
     auto make = [&] {
@@ -2108,6 +2129,7 @@ void fillApi(Addon& a) {
     t.delete_spawned = api_delete_spawned;
     t.model_key = api_model_key;
     t.model_kind = api_model_kind;
+    t.vehicle_spawn_support = api_vehicle_spawn_support;
     t.get_player_position = api_get_player_position;
     t.get_workshop_info = api_get_workshop_info;
     t.open_workshop_page = api_open_workshop_page;

@@ -196,18 +196,27 @@ void recordOwner() {
 void restorePlayer() {
     if (!changedPed.valid()) return;
     const Ped p = changedPed;
+    if (game::exists(p)) {
+        if (PED::GET_PED_CONFIG_FLAG(p, dontClose)) PED::SET_PED_CONFIG_FLAG(p, dontClose, FALSE);
+        if (PED::GET_PED_CONFIG_FLAG(p, dontClose)) {
+            // Retain both owners so another release or hot reload can retry.
+            ignore = false;
+            util::log("vehicle-doors: ignore: player flag %d still set after restore", dontClose);
+            util::notify("Ignore Open Doors could not restore the player setting.");
+            return;
+        }
+        util::log("vehicle-doors: ignore: released player flag %d", dontClose);
+    }
     changedPed = {};
     recordOwner();
-    if (!game::exists(p)) return;
-    if (PED::GET_PED_CONFIG_FLAG(p, dontClose)) PED::SET_PED_CONFIG_FLAG(p, dontClose, FALSE);
-    if (PED::GET_PED_CONFIG_FLAG(p, dontClose)) {
-        util::log("vehicle-doors: ignore: player flag %d still set after restore", dontClose);
-        util::notify("Ignore Open Doors could not restore the player setting.");
-    } else util::log("vehicle-doors: ignore: released player flag %d", dontClose);
 }
 
 void updatePlayer() {
     if (!ignore || (doors[0].mode != ForceOpen && doors[1].mode != ForceOpen)) return restorePlayer();
+    if (changedPed.valid() && changedPed != player) {
+        restorePlayer();
+        if (changedPed.valid()) { ignore = false; return; }
+    }
     if (PED::GET_PED_CONFIG_FLAG(player, dontClose)) return;
     if (changedPed.valid()) {
         // The game revoked our setting. Don't keep writing it back.
@@ -338,7 +347,7 @@ bool poll(double now, bool visible) {
         d.position = pos;
     }
     allMode = collectiveMode();
-    if (changedPed.valid()) updatePlayer();
+    if (ignore && changedPed.valid()) updatePlayer();
     return changed;
 }
 

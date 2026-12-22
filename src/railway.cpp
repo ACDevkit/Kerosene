@@ -44,12 +44,32 @@ static Vehicle linkedCar(Vehicle v) {
     return v;
 }
 
-static Vehicle front(Vehicle v, Vehicle linked) {
-    // _GET_TRAIN_CAR can return a coach even from the occupied locomotive.
+static int reportedCars(Vehicle v) {
+    return game::nativeOk(0x3CED96829F482E23ull) ? VEHICLE::_GET_TRAIN_CARRIAGE_TRAILER_NUMBER(v) : 0;
+}
+
+static Vehicle ambientFront(Vehicle v, Vehicle linked) {
     if (!train(v)) return {};
-    if (railspawn::isLead(game::modelOf(v)) &&
-        (vseats::drivingRail(v) || !railspawn::isLead(game::modelOf(linked)))) return v;
+    if (linked == v || !railspawn::isLead(game::modelOf(linked))) return v;
+    // A metro's locomotive and coaches share a model. _GET_TRAIN_CAR can
+    // point to a coach even from the locomotive. Test the occupied car as
+    // lead against the whole listing, which may omit the lead at slot zero.
+    if (railspawn::isLead(game::modelOf(v)) && game::nativeOk(0xB3246CD32F04F6C5ull)) {
+        const int count = reportedCars(v);
+        if (count > 0) {
+            const auto cars = vehicleInput::verifiedFormation(v, v, linked,
+                [v](int i) { return VEHICLE::GET_TRAIN_CARRIAGE(v, i); }, size_t(count), maxCars);
+            if (!cars.empty()) return v;
+        } else if (VEHICLE::GET_TRAIN_CARRIAGE(v, 0) == v) return v;
+    }
     return linked;
+}
+
+static Vehicle front(Vehicle v, Vehicle linked) {
+    Vehicle lead;
+    std::vector<Vehicle> settled;
+    if (railtrial::formationReceipt(v, lead, settled)) return train(lead) ? lead : Vehicle{};
+    return ambientFront(v, linked);
 }
 
 static Vehicle front(Vehicle v) { return front(v, linkedCar(v)); }
@@ -75,6 +95,28 @@ std::vector<Vehicle> collect(Vehicle aboard, bool menuOrder = true) {
         const Vehicle v = VEHICLE::GET_TRAIN_CARRIAGE(lead, i);
         return train(v) ? v : Vehicle{};
     }, maxCars, menuOrder);
+}
+
+// A usable picker is not proof of a complete train. For a spawned train
+// require the exact settled handles in order. On ambient trains the native
+// count includes the lead (observed on four- and ten-car formations).
+std::vector<Vehicle> verifiedCars(Vehicle aboard) {
+    if (!train(aboard) || !game::nativeOk(0xB3246CD32F04F6C5ull)) return {};
+    const Vehicle linked = linkedCar(aboard);
+    Vehicle lead;
+    std::vector<Vehicle> settled;
+    const bool owned = railtrial::formationReceipt(aboard, lead, settled);
+    if (owned && settled.empty()) return {};
+    if (!owned) lead = ambientFront(aboard, linked);
+    if (!train(lead) || !railspawn::isLead(game::modelOf(lead))) return {};
+    const int reported = reportedCars(lead);
+    if (owned && reported > 0 && reported != int(settled.size())) return {};
+    if (!owned && (reported <= 0 || reported > maxCars)) return {};
+    const size_t count = owned ? settled.size() : size_t(reported);
+    const auto cars = vehicleInput::verifiedFormation(lead, aboard, linked,
+        [lead](int i) { return VEHICLE::GET_TRAIN_CARRIAGE(lead, i); }, count, maxCars);
+    if ((owned && cars != settled) || !std::all_of(cars.begin(), cars.end(), train)) return {};
+    return cars;
 }
 
 void bind(Vehicle aboard) {
@@ -251,6 +293,13 @@ void speedRange(int id) {
 }
 
 void forgetControl() {
+    // The native target outlives our menu. The player may still occupy
+    // the driver slot during a Y exit. Leave a replacement driver alone.
+    if (cruise && phase == Phase::Running && train(controlled) &&
+        game::nativeOk(0x169486C3FEFDE14Dull) && game::nativeOk(0x8F49AC9944BF22DDull)) {
+        const Ped driver = VEHICLE::GET_PED_IN_VEHICLE_SEAT(controlled, -1);
+        if (!driver.valid() || driver == game::me()) VEHICLE::SET_TRAIN_CRUISE_SPEED(controlled, 0.f);
+    }
     releaseLighting();
     interior = 0;
     clearService();
@@ -275,6 +324,7 @@ void stop() {
     vseats::railStop();
 }
 
+bool doorsReady(Vehicle v);
 void setMotion() {
     const Vehicle v = cab();
     if (!v.valid()) return;
@@ -282,11 +332,15 @@ void setMotion() {
     if (phase != Phase::Running) return util::notify("Finish the station stop or switch off automatic driving");
     controlled = v;
     if (targetSpeed == 0) return stop();
+    if ((cruise || automatic) && !doorsReady(v)) {
+        clearService();
+        brake(v);
+        return util::notify("Check the train formation and doors.");
+    }
     VEHICLE::SET_TRAIN_SPEED(v, speed());
     if (cruise || automatic) VEHICLE::SET_TRAIN_CRUISE_SPEED(v, speed());
 }
 
-bool doorsReady(Vehicle v);
 void depart(Vehicle v) {
     // The cruise target alone can leave a stationary cab at zero.
     VEHICLE::SET_TRAIN_SPEED(v, speed());
@@ -320,8 +374,8 @@ void changeCruise() {
 
 // Include manually operated panels and other carriages, regardless of edit scope.
 bool doorsReady(Vehicle v) {
-    const auto cars = collect(v);
-    return !cars.empty() && std::all_of(cars.begin(), cars.end(),
+    const auto cars = verifiedCars(v);
+    return !cars.empty() && cars.front() == v && std::all_of(cars.begin(), cars.end(),
                                        [](Vehicle car) { return vdoors::closed(car, 0); });
 }
 
@@ -401,7 +455,8 @@ void stationTick(Vehicle v, double now) {
 void moveCar(int step) {
     const Vehicle v = vseats::currentRail();
     if (!train(v)) return util::notify("Board a train first");
-    const auto list = orderedCars();
+    const auto list = verifiedCars(v);
+    if (list.empty()) return util::notify("Could not verify the carriage order.");
     auto it = std::find(list.begin(), list.end(), v);
     if (it == list.end() || (step < 0 && it == list.begin()) || (step > 0 && it + 1 == list.end()))
         return util::notify("No carriage in that direction");
@@ -688,6 +743,7 @@ void reset() {
     lastInput = nextCruise = 0;
     if (controlled.valid() && cab(false) == controlled) {
         if (cruise || automatic) brake(controlled);
+        clearService();
         if (headlights && game::nativeOk(0x6AD351829D60F5F1ull)) VEHICLE::SET_VEHICLE_LIGHTS(controlled, 0);
     }
     forgetControl();

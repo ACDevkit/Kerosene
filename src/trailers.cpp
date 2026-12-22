@@ -325,8 +325,10 @@ struct Original {
     std::map<uint32_t, uint32_t> previousWheels;
     std::set<uint32_t> changed;
     bool requestedBase = false;
+    uint64_t wheelReset = 0;
 };
 std::vector<Original> originals;
+uint64_t nextWheelReset = 0;
 
 Original* findOriginal(Vehicle t) {
     for (auto& o : originals)
@@ -411,6 +413,7 @@ struct Catalog {
         if (!original) original = &capture(target.trailer, false);
         auto& o = *original;
         o.parts.emplace(s, uint32_t(before));
+        if (wheel || s == kRemoval) o.wheelReset = 0;
         // An empty factory slot is common on the Quad Trailer. Keep the last
         // actual wheel too, so Recover Wheels can undo Remove without guessing a rim.
         // Removing a rim can also displace the tire. Remember the whole set
@@ -606,6 +609,7 @@ void recoverWheels(unsigned id) {
     const auto t = target.trailer;
     auto* o = findOriginal(t);
     if (!o) o = &capture(t, false);
+    o->wheelReset = 0;
     const auto rim = vshop::readSlot(t, kWheelSlot), factory = vshop::readSlot(t, kFactoryRims);
     const auto tire = vshop::readSlot(t, kTires), rear = vshop::readSlot(t, kRearTires);
     const auto removal = vshop::readSlot(t, kRemoval);
@@ -778,7 +782,9 @@ constexpr Load loads[] = {{"Hay Bales", "prop_am_haybale_01a"}, {"Rubble", "prop
 struct Layout { int type = 0, count = 1; float height = 1.f, forward = 0.f, spacing = 1.5f; };
 Layout layout, applied;
 struct Prop { Object handle; uint64_t key; };
-std::vector<Prop> props, pending;
+// Failed removals belong to the addon, even after the player changes hitches.
+// Keep them separate from the active load and from the next job's staging list.
+std::vector<Prop> props, pending, cleanup;
 unsigned request = 0;
 
 bool visualBed() {
@@ -788,24 +794,46 @@ bool visualBed() {
     return name == "baletrailer" || name == "graintrailer" || name == "trailertip" || name == "trailergooseneck";
 }
 
-void removeProp(Prop prop) {
-    if (game::exists(prop.handle) && game::modelOf(prop.handle) == prop.key && !game::deleteEntity(prop.handle))
-        util::log("trailer: failed to remove visual cargo %016llX", (unsigned long long)prop.key);
+bool removeProp(Prop prop) {
+    return !game::exists(prop.handle) || game::modelOf(prop.handle) != prop.key || game::deleteEntity(prop.handle);
+}
+
+void retryCleanup() {
+    cleanup.erase(std::remove_if(cleanup.begin(), cleanup.end(), removeProp), cleanup.end());
 }
 
 void removeAll(std::vector<Prop>& objects) {
-    for (auto p : objects) removeProp(p);
+    for (auto p : objects) if (!removeProp(p)) {
+        util::log("trailer: failed to remove visual cargo %016llX", (unsigned long long)p.key);
+        cleanup.push_back(p);
+    }
     objects.clear();
 }
 
 void emptyBed() {
     ++request;  // invalidate any in-flight spawn, including one for this same trailer
+    retryCleanup();
     removeAll(pending);
     removeAll(props);
 }
 
+void unloadNow() {
+    syncProtection(false);
+    emptyBed();
+    // There is no next tick on unload. Let the game reclaim any owned props
+    // it refused to delete rather than persisting handles across sessions.
+    if (!cleanup.empty() && game::nativeOk(0xE9D4698BB68E2D07ull)) {
+        for (auto p : cleanup) {
+            if (!game::exists(p.handle) || game::modelOf(p.handle) != p.key) continue;
+            ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&p.handle));
+        }
+    }
+}
+
 void applyLoad(unsigned id) {
     if (!live(id) || !visualBed()) return;
+    retryCleanup();
+    if (!cleanup.empty()) return util::notify("Previous cargo still present. Try Empty Bed again.");
     const Layout l = layout;
     const uint64_t key = util::modelKey(loads[l.type].model);
     if (!game::modelValid(key)) return util::notify("Cargo model unavailable");
@@ -820,7 +848,7 @@ void applyLoad(unsigned id) {
             game::releaseModel(key);
             // The worker may have yielded while the model was loading.
             if (token != request || !live(id)) {
-                if (created) removeProp({obj, key});
+                if (created && !removeProp({obj, key})) cleanup.push_back({obj, key});
                 if (token == request) removeAll(pending);
                 return;
             }
@@ -837,6 +865,10 @@ void applyLoad(unsigned id) {
         }
         // Keep the previous load until the entire replacement is attached.
         removeAll(props);
+        if (!cleanup.empty()) {
+            removeAll(pending);
+            return util::notify("Could not remove previous cargo. Try Empty Bed again.");
+        }
         props.swap(pending);
         applied = l;
     })) {
@@ -864,7 +896,11 @@ void buildCargo(ui::Menu& m) {
             .real("Spacing", &layout.spacing, 0.5f, 4.f, 0.1f, "%.1f m", "Distance between objects.")
             .action("Apply Load", "Replace the visual load on this trailer.", [id] { applyLoad(id); })
             .action("Empty Bed", "Remove only the objects added here. The game's Cargo slot stays as it is.",
-                    [id] { if (live(id)) emptyBed(); });
+                    [id] {
+                        if (!live(id)) return;
+                        emptyBed();
+                        if (!cleanup.empty()) util::notify("Some cargo remains. Try Empty Bed again.");
+                    });
     }
     if (m.items.empty()) m.info("No cargo options", "No Cargo slot or supported visual load for this trailer.");
 }
@@ -895,7 +931,8 @@ void savePreset(unsigned id, bool replace = false) {
     const Catalog catalog;
     for (const uint32_t s : presetSlots(catalog, true)) {
         const auto item = vshop::readSlot(target.trailer, s);
-        if (item > 0 || (s == kCargo && item == 0))
+        // A readable empty wheel slot is a deliberate removal. An unreadable one is not.
+        if (item > 0 || (item == 0 && (s == kCargo || vshop::slotGroup(s) == "Wheels & Tires")))
             ini.set(util::fmt("slot.%08X", s), util::fmt("%08X", uint32_t(item)));
     }
     if (ini.kv.empty() && !supportsLoad()) return util::notify("No trailer configuration to save");
@@ -1052,12 +1089,16 @@ void resetConfiguration(unsigned id) {
     if (wheelSlot) repair.set(wheelSlot, kRestoreWheels);
     if (tireSlot) repair.set(tireSlot, kRestoreTires);
     for (auto s : slots) if (saved(s)) repair.set(s, saved(s));
-    vshop::endRepairBatch(repair.unavailable);
-    // A later Recover Wheels must not bring back the discarded custom rim.
-    if (!repair.unavailable) {
-        o->previousWheels.clear();
-        o->requestedBase = false;
-    }
+    // Keep the last fitted rim available if the game rejects a reset. The
+    // delayed check must not discard a newer edit or another trailer's history.
+    const auto token = o->wheelReset = ++nextWheelReset;
+    vshop::endRepairBatch(repair.unavailable, [t, token] {
+        auto* saved = game::exists(t) ? findOriginal(t) : nullptr;
+        if (!saved || saved->wheelReset != token) return;
+        saved->previousWheels.clear();
+        saved->requestedBase = false;
+        saved->wheelReset = 0;
+    });
     util::log("trailer: reset model=%016llX requests=%d unavailable=%d",
               (unsigned long long)o->model, repair.requests, repair.unavailable);
     if (!repair.requests && repair.unavailable && tires) util::notify("Wheel recovery incomplete. Check the trailer.");
@@ -1176,7 +1217,7 @@ void selectHitch() {
 }
 
 int buildMenu() {
-    static const bool s_unloadHandler = util::onPluginUnload([] { syncProtection(false); });
+    static const bool s_unloadHandler = util::onPluginUnload(&unloadNow);
     (void)s_unloadHandler;
     root = ui::create("Trailer Management", "vehicle_trailer");
     selector = ui::create("Select Trailer", "trailer_select");

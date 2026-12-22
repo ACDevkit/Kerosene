@@ -25,6 +25,8 @@ static uint64_t train;
 static bool bench, autoShuffle, noRailCount, reservedRail;
 static int shifts, railSeats = 4, stops;
 static bool useScenario, clearSight, obstructed;
+static bool approachBench, approaching, refuseCancel;
+static int cancellations;
 static uint64_t scenarioOwner, screenTarget, relay;
 static bool findPoint, refuseWarp, refuseBench, detachedBench;
 static float interiorX, interiorZ;
@@ -65,9 +67,14 @@ bool native(const std::string& n) {
     else if (n == "TASK_USE_SCENARIO_POINT") {
         ++benchTasks;
         if (c[0] != PLAYER || c[2] != 0x4444 || c[6] != 1 || benchUser || scenarioOwner != train) ++badQueries;
-        if (!refuseBench) { useScenario = true; benchUser = PLAYER; }
+        if (approachBench) approaching = true;
+        else if (!refuseBench) { useScenario = true; benchUser = PLAYER; }
     }
     else if (n == "GET_ENTITY_POPULATION_TYPE" && c[0] == driver) g_ret[0] = mission ? 7 : 4;
+    else if (n == "CLEAR_PED_TASKS" && c[0] == PLAYER && approaching) {
+        ++cancellations;
+        if (!refuseCancel) approaching = false;
+    }
     else if (n == "CLEAR_PED_TASKS" && c[0] == PLAYER && useScenario) {
         ++standRequests;
         useScenario = false;
@@ -86,9 +93,10 @@ bool native(const std::string& n) {
         if (c[0] != PLAYER) ++badQueries;
         else if (!refuseWarp) g_playerVeh = 0;
     }
-    else if (n == "IS_PED_USING_ANY_SCENARIO" || n == "PED_HAS_USE_SCENARIO_TASK") g_ret[0] = useScenario;
+    else if (n == "IS_PED_USING_ANY_SCENARIO") g_ret[0] = useScenario;
+    else if (n == "PED_HAS_USE_SCENARIO_TASK") g_ret[0] = useScenario || approaching;
     else if (n == "_GET_SCENARIO_POINT_TYPE_PED_IS_USING") g_ret[0] = pointType;
-    else if (n == "_GET_SCENARIO_POINT_PED_IS_USING") retEnt(useScenario ? 0x4444 : 0);
+    else if (n == "_GET_SCENARIO_POINT_PED_IS_USING") retEnt(useScenario || approaching ? 0x4444 : 0);
     else if (n == "DOES_SCENARIO_POINT_EXIST") g_ret[0] = c[0] == 0x4444;
     else if (n == "_GET_SCENARIO_POINT_ENTITY") retEnt(scenarioOwner);
     else if (n == "SET_TRAIN_SPEED") {
@@ -694,6 +702,26 @@ int run(const std::string& mode) {
         frames(40);
         press("Get in Passenger Seat"); frames(250);
         CHECK(benchTasks == 3 && loggedSince("BENCH unconfirmed", 0), "refused bench times out without a repeated request");
+        CHECK(!cancellations, "no task cancellation for a rejected bench request");
+        refuseBench = false;
+        approachBench = true;
+        CHECK(press("Get in Passenger Seat") && approaching, "bench approach pending");
+        frames(260);
+        CHECK(!approaching && cancellations == 1, "timeout cancels a matching unfinished approach once");
+        CHECK(press("Get in Passenger Seat") && approaching, "request another bench approach");
+        refuseCancel = true;
+        CHECK(press("Release Seat Hold") && approaching && cancellations == 2,
+              "a refused cancellation does not repeatedly clear player tasks");
+        const int requests = benchTasks;
+        CHECK(press("Get in Passenger Seat") && benchTasks == requests, "pending cancellation blocks another move");
+        refuseCancel = false;
+        CHECK(press("Release Seat Hold") && !approaching && cancellations == 3,
+              "manual release can retry the owned pending task");
+        CHECK(press("Get in Passenger Seat") && approaching, "prepare a changed task");
+        scenarioOwner = nearCar;
+        CHECK(press("Release Seat Hold") && approaching && cancellations == 3,
+              "a different carriage's scenario survives release");
+        approaching = approachBench = false;
         train = 0;
         scenarioOwner = 0;
         taken = 0;

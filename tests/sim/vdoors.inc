@@ -10,7 +10,7 @@ namespace doorTest {
 struct Slot { bool present = false, broken = false; float angle = 0; };
 static std::map<uint64_t, std::array<Slot, 12>> layouts;
 static int writes, queries, invalidCalls;
-static bool ignoreCommand;
+static bool ignoreCommand, refuseClear;
 static uint64_t train, coach;
 static float speed;
 static int reported;
@@ -21,6 +21,8 @@ static constexpr uint64_t openId = 0x5B98DBEDAAF31C6Dull;
 static constexpr uint64_t shutId = 0xE02F15F695C3DB46ull;
 
 static bool native() {
+    if (refuseClear && g_nid == 0x40BE3B9CE6EC01B3ull && g_cells.size() == 4 &&
+        g_cells[0] == PLAYER && g_cells[2] == 546 && !g_cells[3]) return true;
     if (g_nid == 0x187C68171888220Cull) { g_ret[0] = reported; return true; }
     if (g_nid == 0x3E120E8B03F73707ull) {
         g_ret[0] = train && g_cells[0] == W[train].model;
@@ -219,7 +221,14 @@ static int run(bool unsupported) {
         for (const auto& line : util::readLines(state))
             if (line.find("door_flag_owner=") == 0) marker = line;
         CHECK(step("Front Right") && step("Front Left") && flag, "flag retained for the other held front door");
-        CHECK(open("Release All") && !flag, "Release All restores the original flag");
+        refuseClear = true;
+        CHECK(open("Release All") && flag, "a refused release leaves the player flag set");
+        const auto owned = util::readLines(state);
+        CHECK(marker.size() > std::string("door_flag_owner=").size() &&
+              std::find(owned.begin(), owned.end(), marker) != owned.end(),
+              "a refused release retains the original owner for reload recovery");
+        refuseClear = false;
+        CHECK(open("Release All") && !flag, "Release All can retry a refused clear");
         flag = true;
         CHECK(open("Ignore Open Doors") && step("Front Left") && open("Release All") && flag, "pre-existing flag survives");
         vdoors::recoverAfterReload();

@@ -47,6 +47,7 @@ struct Request {
 
 bench::Sample motion;
 bench::Boarding boarding;
+bool benchCancelSent;
 Request pending;
 struct Passenger {
     Ride ride;
@@ -65,7 +66,20 @@ vehicleInput::Road road;
 vehicleInput::RailTap railTap;
 Vehicle roadRide, roadTrailer;
 Ped roadPlayer, roadDriver;
-WORD turnSignal;
+// Input can be suspended by a menu while the previous signal is still on.
+struct Signal {
+    Vehicle car{};
+    Ped player{};
+    WORD side = 0;
+
+    void release() {
+        if (side && game::exists(car) && game::nativeOk(0x1561A233A564614Aull)) {
+            VEHICLE::SET_VEHICLE_INDICATOR_LIGHTS(car, FALSE, FALSE);
+            VEHICLE::SET_VEHICLE_INDICATOR_LIGHTS(car, TRUE, FALSE);
+        }
+        *this = {};
+    }
+} ownedSignal;
 bool railPress;
 Handoff handoff;
 double refreshIn;
@@ -824,33 +838,52 @@ void takeWheel(const Ride& ride, Vehicle source, int current = -1, bool railMenu
 }
 
 void boardBench(Ped p, Vehicle v) {
-    if (!bench::canBoard()) return report("Bench lookup unavailable. Board manually.");
+    if (!bench::canBoard() || !nativeExists(0x37863328D6A1C331ull) || !nativeExists(0xE9500D321E10C3EDull))
+        return report("Bench lookup unavailable. Board manually.");
+    if (TASK::PED_HAS_USE_SCENARIO_TASK(p)) return report("Finish the current interaction first.");
     const Entity point = bench::findBench(p, v);
     if (!bench::freeBench(point, v)) {
         trace("SEAT BENCH no verified free point");
         return report("No free bench identified on this carriage. Board manually.");
     }
+    benchCancelSent = false;
     boarding = {p, v, point, marker, 4.0};
     util::log("SEAT #%u BENCH requesting existing carriage point type=%08X", marker,
               vh::invoke<uint32_t>(bench::pointType, point));
     TASK::TASK_USE_SCENARIO_POINT(p, point, 0, -1, TRUE, FALSE, 0, FALSE, -1.f, FALSE, FALSE);
 }
 
-void verifyBench(double dt) {
+void verifyBench(double dt, bool release = false) {
     if (!boarding.point.valid()) return;
-    boarding.remaining -= dt;
+    boarding.remaining = release ? 0 : boarding.remaining - dt;
     const auto b = boarding;
     const bool valid = PLAYER::PLAYER_PED_ID() == b.player && alive(b.player) && liveVehicle(b.vehicle) &&
         TASK::DOES_SCENARIO_POINT_EXIST(b.point) && TASK::_GET_SCENARIO_POINT_ENTITY(b.point) == b.vehicle;
     const auto a = valid ? bench::activity(b.player) : bench::Activity{};
     const bool seated = valid && a.handle == b.point && bench::seated(b.player, b.vehicle, a);
     if (!seated && valid && b.remaining > 0) return;
+    // Our observation deadline is not a native task deadline. Cancel only
+    // this pending approach, never an occupied seat or a new activity.
+    if (valid && a.active == 0 && a.task == 1 && a.handle == b.point && a.owner == b.vehicle &&
+        bench::isBench(vh::invoke<uint32_t>(bench::pointType, b.point))) {
+        const Entity user = vh::invoke<Entity>(bench::pointUser, b.point);
+        if (!user.valid() || user == b.player) {
+            if (!benchCancelSent || release) {
+                TASK::CLEAR_PED_TASKS(b.player, FALSE, FALSE);
+                benchCancelSent = true;
+                trace("SEAT BENCH cancel requested");
+            }
+            // Keep the seat interlock while the game winds the task down.
+            if (TASK::PED_HAS_USE_SCENARIO_TASK(b.player)) return;
+        }
+    }
     boarding = {};
     if (seated) {
         releasePassenger();
         railRide = b.vehicle;
         refreshIn = 0;
     }
+    if (release) return;
     char line[80];
     std::snprintf(line, sizeof line, "SEAT #%u BENCH %s", b.id, seated ? "confirmed" : "unconfirmed");
     trace(line);
@@ -893,7 +926,7 @@ void resetTarget() {
     previewIn = 0;
     if (handoff.driver.valid()) releaseDriver();
 }
-void stopHolding() { swapRequest = {}; boarding = {}; releasePassenger(); releaseDriver(); }
+void stopHolding() { swapRequest = {}; verifyBench(0, true); releasePassenger(); releaseDriver(); }
 
 void switchSeat(Ride displayed, int requested) {
     if (handoff.driver.valid() || pending.vehicle.valid() || boarding.point.valid()) return;
@@ -1540,6 +1573,7 @@ WORD roadPad(WORD down, WORD fresh, WORD blocked, double now, bool enabled, bool
     if (enabled && supported() && pads::cameraPadKept() && !busy()) {
         p = game::me();
         if (alive(p)) v = game::vehicle();
+        if (ownedSignal.side && (ownedSignal.player != p || ownedSignal.car != v)) ownedSignal.release();
     }
     // A cue hidden after a stall cannot arm a new tap. Never reuse an
     // earlier press across a time discontinuity either.
@@ -1606,10 +1640,7 @@ WORD roadPad(WORD down, WORD fresh, WORD blocked, double now, bool enabled, bool
         const WORD held = road.consumed;
         road = {};
         road.consumed = held;
-        if (v != roadRide || p != roadPlayer) {
-            turnSignal = 0;
-            railTap.button = {};
-        }
+        if (v != roadRide || p != roadPlayer) railTap.button = {};
         roadRide = v; roadPlayer = p; roadDriver = driver; roadTrailer = t;
     }
     const bool checkingRail = railTap.captured || (fresh & (left | right));
@@ -1628,9 +1659,9 @@ WORD roadPad(WORD down, WORD fresh, WORD blocked, double now, bool enabled, bool
     }
     if (input.indicator && game::nativeOk(0x1561A233A564614Aull)) {
         const BOOL side = input.indicator == left;
-        turnSignal = turnSignal == input.indicator ? 0 : input.indicator;
+        ownedSignal = ownedSignal.side == input.indicator ? Signal{} : Signal{v, p, input.indicator};
         VEHICLE::SET_VEHICLE_INDICATOR_LIGHTS(v, !side, FALSE);
-        VEHICLE::SET_VEHICLE_INDICATOR_LIGHTS(v, side, turnSignal != 0);
+        VEHICLE::SET_VEHICLE_INDICATOR_LIGHTS(v, side, ownedSignal.side != 0);
     }
     const WORD consumed = WORD(tap.hide | (cabInput || doorInput ? y : 0));
     hide |= consumed;
@@ -1800,7 +1831,7 @@ void reset() {
     railTap = {};
     roadRide = roadTrailer = {};
     roadPlayer = roadDriver = {};
-    turnSignal = 0;
+    ownedSignal.release();
     railPress = false;
     stopHolding();
     pending = {};
@@ -1859,7 +1890,7 @@ int build() {
         .action("Release Seat Hold", "Stop passenger correction or cancel an active handoff.", [] {
             stopHolding();
             pending = {};
-            report("Seat hold released");
+            report(boarding.point.valid() ? "Waiting for bench release" : "Seat hold released");
         });
     return page;
 }
