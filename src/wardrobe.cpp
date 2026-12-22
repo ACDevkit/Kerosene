@@ -6971,7 +6971,7 @@ void camTick(double now, bool onPage, bool head = false, Ped who = Ped{}) {  // 
         if (cam < 0) return;
     }
     const float r = 0.01745329252f;
-    const float a = game::heading(p) * (game::rotIsDegrees() ? r : 1.f) + turn * r;
+    const float a = game::heading(p) + turn * r;  // headings are radians (CodeRabbit, #376)
     const float d = (head ? 1.0f : 2.9f) * zoom;
     Vector3 at = game::coords(p);
     at.x -= std::sin(a) * d;
