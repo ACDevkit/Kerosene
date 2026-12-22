@@ -49,10 +49,17 @@ void fillVitals(const Ped& p) {
     }
 }
 
+// Blood washed off and dried, on its own (Clean Up) and with Heal & Restore Vitals.
+void cleanUp(const Ped& p) {
+    PED::CLEAR_PED_BLOOD_DAMAGE(p);
+    PED::CLEAR_PED_WETNESS(p);
+}
+
 void heal() {
     Ped p = game::me();
     ENTITY::SET_ENTITY_HEALTH(p, ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE), Entity{}, FALSE, FALSE);
     fillVitals(p);
+    cleanUp(p);
 }
 
 // ---- Fast Health Regeneration and Armour Vest (0.11.0, from SixEyedVixen's pull request #68) ------------------------
@@ -1306,7 +1313,14 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
         .toggle("God Mode", &S.god, "You can't be hurt or killed. Reapplied every half second, since game scripts "
                                     "reset it.",
                 changed(&State::god))
-        .action("Heal & Restore Vitals", "Full health and all six vitals (armour too, while you wear a vest).", [] { heal(); util::notify("Healed"); })
+        .action("Heal & Restore Vitals", "Full health and all six vitals (armour too, while you wear a vest), and washes "
+                "off blood and dries you.", [] { heal(); util::notify("Healed"); })
+        .action("Clean Up", "Washes off blood and dries you, without healing.", [] {
+            const Ped p = game::me();
+            if (!game::exists(p)) return;
+            cleanUp(p);
+            util::notify("Cleaned up");
+        })
         .link("Wanted Level", wantedM, "Clear it, set it from 0 to 6 stars, lock it, Never Wanted, the police ignoring you, or "
               "clear the heat.")
         .val(wantedText)
