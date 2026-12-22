@@ -16,7 +16,7 @@
 //      then 2 again. A police / captured version keeps its preset (that's the version you asked for): 2 only;
 //   4. look again 1.5 s and 5 s later, in case the game fitted it late; tracked again: back to 2.
 // Nothing here waits: one step per frame at most, on the UI fiber (vehicles::tick).
-#include "kerosene.h"
+#include "LucasualModZ.h"
 
 #include <algorithm>
 #include <iterator>
@@ -55,7 +55,7 @@ std::string nameOf(const Vehicle& v) {  // the model name (joaat'd for kModelCle
 }
 std::string prettyOf(const Vehicle& v) {
     const models::Model* m = models::find(models::VEHICLES, game::modelOf(v));
-    return m ? models::vehicleName(*m) : i18n::tr("this vehicle");
+    return m ? models::prettyName(m->name) : std::string("this vehicle");
 }
 
 void removeAll(const Vehicle& v, uint32_t seen) {

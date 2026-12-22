@@ -12,7 +12,7 @@
 // that is ViceHook's own sequence (spawn.cpp): token lookup, create native, pin the task with the engine's
 // strong-handle helper, wait for status 5, read the entity at +0x28, release the pin. Addresses are for
 // build 1.0.2.1 (the only build ViceHook supports).
-#include "kerosene.h"
+#include "LucasualModZ.h"
 
 #ifdef _WIN32
 #include <intrin.h>
@@ -22,22 +22,20 @@ namespace vspawn {
 namespace {
 constexpr uint32_t kBuild = 1794606036u;
 constexpr uint64_t kPinRva = 0x381A110, kUnpinRva = 0x205D410;
-constexpr uint64_t kVehicleTask = 0xB160382E3F59FF92ull, kPedTask = 0x50C400F33D4A0D55ull;
-constexpr uint64_t kCreateVehicle = 0xE964952958DEF7B3ull, kCreatePed = 0x84FAC91ED5FE7B56ull;
-// Objects (0.12.0, Spawn by Hash): the game's object create task and VI_CREATE_OBJECT_ASYNC (vicehook/docs/SPAWNING.md),
-// as Kyuhl wrote it first for his Spooner (pull request #106).
-constexpr uint64_t kObjectTask = 0x5A67CA801EB43EC7ull, kCreateObject = 0xB5D931480F975EE7ull;
+constexpr uint64_t kVehicleTask = 0xB160382E3F59FF92ull, kPedTask = 0x50C400F33D4A0D55ull, kObjectTask = 0x5A67CA801EB43EC7ull;
+constexpr uint64_t kCreateVehicle = 0xE964952958DEF7B3ull, kCreatePed = 0x84FAC91ED5FE7B56ull, kCreateObject = 0xB5D931480F975EE7ull;
 constexpr int kMaxFrames = 300;
-// 0.13.1: a create is waited for by time too, at least kMaxWaitS. 300 frames alone were 2 s at 144 FPS: a create the
-// game was still busy with (streaming, or no room for one more ped with ~120 spawned) was given up on while it kept
-// running, then asked for again (ViceHook's spawn*, then the caller's retry), and when room came back every one of
-// them landed: animals and people nobody asked for (a report: three Florida Bobcats after Delete All).
+// Also wait by wall-clock time: 300 frames can be only ~2 seconds at high FPS. If the game is still
+// creating an entity after this deadline, keep its task pinned and delete the late result when it lands.
 constexpr double kMaxWaitS = 12.0;
-constexpr double kLateWatchS = 600.0;  // a create given up on is watched this long for what it makes
+constexpr double kLateWatchS = 600.0;
 constexpr int kGiveFrames = 90;  // an item give reports back within a few frames
 
 uint64_t g_imgLo = 0, g_imgHi = 0;
 int g_slot = -1;
+bool g_timedOut = false;
+struct Late { uint64_t holder[4] = {}; double since = 0; std::string what; };
+std::vector<Late> g_late;
 
 bool readable(uint64_t p, size_t n) {
     if (p < 0x10000 || p + n < p) return false;
@@ -99,20 +97,7 @@ uint64_t currentProgram() {
     return 0;
 }
 
-uint32_t tokenScan(uint64_t prog, uint64_t typeHash);
-// Kept per program and type, found or not (0.13.1): a type a program doesn't have was searched for again on every
-// spawn, a page check per 4 KiB of ~6 MB of type records, slow under Wine.
 uint32_t tokenFor(uint64_t prog, uint64_t typeHash) {
-    struct K { uint64_t prog, hash; uint32_t tok; };
-    static std::vector<K> known;
-    for (const K& k : known)
-        if (k.prog == prog && k.hash == typeHash) return k.tok;
-    const uint32_t t = tokenScan(prog, typeHash);
-    if (known.size() > 256) known.clear();
-    known.push_back({prog, typeHash, t});
-    return t;
-}
-uint32_t tokenScan(uint64_t prog, uint64_t typeHash) {
     static uint64_t cProg = 0, cHash = 0;
     static uint32_t cTok = 0;
     if (prog == cProg && typeHash == cHash) return cTok;
@@ -138,6 +123,8 @@ uint32_t tokenScan(uint64_t prog, uint64_t typeHash) {
     return 0;
 }
 
+// Where a strong handle's object is now (the GC moves objects): heap context [block + 0x1470],
+// slots at +0x1610, stride at +0x161C, each slot `object | 1 << 56`.
 // ---- a program lent for one create call (0.13.1) ---------------------------------------------------------------------
 // The create natives take a task type token of the *calling* script program: the game asks the current script thread
 // (TLS block + 0x1478) for its program (its vtable's fn[4]) and looks the token up there. ViceHook runs plugins in the
@@ -303,20 +290,7 @@ bool tokenOrLender(uint64_t& prog, uint64_t hash, const char* what, uint32_t* to
     return true;
 }
 
-bool g_timedOut = false;  // the last create was given up on while the game still had it
 
-// Creates given up on (0.13.1): still pinned (releasing a running task corrupted the heap in ViceHook's tests), watched
-// every frame (tickLate) and, once the game finishes one, what it made is deleted: Kerosene said it couldn't spawn it,
-// and nothing else knows of it.
-struct Late {
-    uint64_t holder[4] = {};
-    double since = 0;
-    std::string what;
-};
-std::vector<Late> g_late;
-
-// Where a strong handle's object is now (the GC moves objects): heap context [block + 0x1470],
-// slots at +0x1610, stride at +0x161C, each slot `object | 1 << 56`.
 uint64_t resolveStrong(uint32_t handle) {
     uint64_t blk = blockAt(g_slot);
     uint64_t heap = blk ? rd64(blk + 0x1470) : 0;
@@ -351,17 +325,18 @@ bool finish(uint64_t task, Entity* out, const char* what, std::string* why) {
         }
         WAIT(0);
     }
-    // A running task must not be released (that corrupted the heap in ViceHook's tests): leave it pinned, and watch it
-    // so what it makes when it finishes is taken away again (tickLate).
+    // A running task must not be released (that corrupted the heap in ViceHook's tests): leave it pinned and
+    // watch it. If the game eventually finishes it, tickLate deletes the entity so a timed-out spawn cannot
+    // materialize much later as an unrequested extra ped/animal/vehicle.
     *why = util::fmt("the game hadn't made it after %.0f s", kMaxWaitS);
     g_timedOut = true;
-    Late l;
-    memcpy(l.holder, holder, sizeof(holder));
-    l.since = util::now();
-    l.what = what;
-    g_late.push_back(l);
-    util::log("spawn: %s still being made by the game after %.0f s: not asked for again, and what it makes is removed "
-              "when it lands (%zu waiting)", what, kMaxWaitS, g_late.size());
+    Late late;
+    memcpy(late.holder, holder, sizeof(holder));
+    late.since = util::now();
+    late.what = what;
+    g_late.push_back(late);
+    util::log("spawn: %s still being made after %.0f s: its late result will be removed (%zu waiting)",
+              what, kMaxWaitS, g_late.size());
     return false;
 }
 
@@ -373,8 +348,8 @@ bool ready(std::string* why) {
 }  // namespace
 
 bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, std::string* why) {
-    std::string w;
     g_timedOut = false;
+    std::string w;
     if (!why) why = &w;
     if (!ready(why)) return false;
     uint64_t prog = currentProgram();
@@ -399,13 +374,13 @@ bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, std::string
         nativeInit(kCreateVehicle);
         for (uint64_t c : cells) nativePush64(c);
         task = nativeCall()[0];
-    }  // the program set back
+    }
     return finish(task, out, "vehicle", why);
 }
 
 bool ped(uint64_t key, Vector3 pos, float heading, Ped* out, std::string* why) {
-    std::string w;
     g_timedOut = false;
+    std::string w;
     if (!why) why = &w;
     if (!ready(why)) return false;
     uint64_t prog = currentProgram();
@@ -429,11 +404,9 @@ bool ped(uint64_t key, Vector3 pos, float heading, Ped* out, std::string* why) {
     return finish(task, out, "ped", why);
 }
 
-// An object (a prop): ViceHook's call (spawn.cpp spawnObject), through the slot found here. The game's own calls: model,
-// position, false, true, (unread), false, false, 0, the cancel token, the type token.
-bool object(uint64_t key, Vector3 pos, Object* out, std::string* why, bool dynamic) {
-    std::string w;
+bool object(uint64_t key, Vector3 pos, Object* out, std::string* why) {
     g_timedOut = false;
+    std::string w;
     if (!why) why = &w;
     if (!ready(why)) return false;
     uint64_t prog = currentProgram();
@@ -443,10 +416,6 @@ bool object(uint64_t key, Vector3 pos, Object* out, std::string* why, bool dynam
     if (!tokenOrLender(prog, kObjectTask, "object", &token, &lender, why)) return false;
     uint64_t cells[11] = {key, 0, 0, 0, 1, 0, 0, 0, 0, 0, token};
     memcpy(&cells[1], &pos, 16);
-    // 0.14.1: cell 6 sits where GTA V's CREATE_OBJECT has "dynamic" (network, script host, dynamic). The game's own
-    // calls pass false, and every prop made that way stayed static (no physics) in game whatever was done after:
-    // Spooner's props hung in the air when let go (ViceHook.log: frozen 0, static 1 after waking them twice).
-    cells[6] = dynamic ? 1 : 0;
     uint64_t task = 0;
     {
         Lend lend;
@@ -466,12 +435,6 @@ bool giveItem(const Ped& p, uint32_t item, int count, std::string* why) {
     return giveItemRaw(p, item, uint64_t(uint32_t(count)) | (0xFFFFFFFFull << 32), 0xE4DF46D5ull << 32, 1, why);
 }
 bool giveItemRaw(const Ped& p, uint32_t item, uint64_t c3, uint64_t c4, uint64_t c5, std::string* why) {
-    const uint64_t none[2] = {0, 0};
-    return giveItemRawTo(p, none, item, c3, c4, c5, why);
-}
-// The block's first 16 bytes (0.13.0): an inventory item's GUID, tried as where the item goes (a weapon part onto its
-// gun, research/weapons/CATALOG.md); zeros for the character, as every give before.
-bool giveItemRawTo(const Ped& p, const uint64_t parent[2], uint32_t item, uint64_t c3, uint64_t c4, uint64_t c5, std::string* why) {
     std::string w;
     if (!why) why = &w;
     if (!ready(why)) return false;
@@ -480,17 +443,17 @@ bool giveItemRawTo(const Ped& p, const uint64_t parent[2], uint32_t item, uint64
     uint32_t token = 0;
     uint64_t lender = 0;
     if (!tokenOrLender(prog, kVehicleTask, "item (its report)", &token, &lender, why)) return false;
-    uint64_t b[6] = {parent[0], parent[1], item, c3, c4, c5};
-    nativeInit(0xF6B90B9A3B4F8493ull);
-    nativePush64(p.a);
-    nativePush64(p.b);
-    for (uint64_t c : b) nativePush64(c);
-    nativePush64(0);
-    nativePush64(token);
+    uint64_t b[6] = {0, 0, item, c3, c4, c5};
     uint64_t task = 0;
     {
         Lend lend;
         if (lender && !lend.begin(lender, why)) return false;
+        nativeInit(0xF6B90B9A3B4F8493ull);
+        nativePush64(p.a);
+        nativePush64(p.b);
+        for (uint64_t c : b) nativePush64(c);
+        nativePush64(0);
+        nativePush64(token);
         task = nativeCall()[0];
     }
     if (!readable(task, 0x40)) { *why = "no task came back"; return false; }
@@ -512,64 +475,36 @@ bool giveItemRawTo(const Ped& p, const uint64_t parent[2], uint32_t item, uint64
     return true;
 }
 
-// 0.13.0: a quantity of an item (cards, documents, consumables, tools, treasures, weapon parts). The block, as the
-// game's request builder reads it (0x192DA80, read in game_scarlett_master.exe 1.0.2.1): +0x10 item, +0x14 a bundle id
-// (0: none), +0x18 the quantity mode (0 the item's default quantity times +0x1C, 1 exactly +0x1C, 2 a fill, 3 and 4
-// infinite ammo and clip: weapons), +0x1C the quantity, +0x24 the reason, +0x28 the landing (0 add, 1 swap, 2 store),
-// +0x2C kept on the request. giveItem's "count | -1 << 32" is mode `count` with a quantity of -1: one-of-a-kind items
-// (weapons, clothing) don't mind, but anything counted got -1 of itself, which adds nothing (status 5 all the same).
-bool giveQuantity(const Ped& p, const uint64_t parent[2], uint32_t item, int quantity, uint64_t landing, std::string* why) {
-    const uint64_t modeAndQuantity = 1ull | (uint64_t(uint32_t(std::max(1, quantity))) << 32);
-    return giveItemRawTo(p, parent, item, modeAndQuantity, 0xE4DF46D5ull << 32, landing, why);
-}
-
 int slot() { return g_slot; }
 
 bool lastTimedOut() { return g_timedOut; }
 size_t pendingLate() { return g_late.size(); }
 
-// Every frame, script thread (0.13.1): the creates given up on. One the game has finished is let go of, and what it
-// made deleted; one still running after kLateWatchS stays pinned and is no longer watched.
+// UI/script fiber, every frame: release completed late tasks and delete whatever the game eventually created.
 void tickLate(double now) {
     if (g_late.empty() || !g_imgLo) return;
     for (size_t i = 0; i < g_late.size();) {
-        Late& l = g_late[i];
-        const uint64_t at = resolveStrong(uint32_t(l.holder[0]));
-        bool drop = now - l.since > kLateWatchS;
+        Late& late = g_late[i];
+        const uint64_t at = resolveStrong(uint32_t(late.holder[0]));
+        bool drop = now - late.since > kLateWatchS;
         if (at && readable(at, 0x40)) {
             const uint64_t* q = reinterpret_cast<const uint64_t*>(at);
             if (((q[2] >> 16) & 0xFF) == 5) {
                 const uint64_t err = q[4];
-                Entity e;
-                e.a = q[5];
-                e.b = q[6];
-                reinterpret_cast<void (*)(void*, void*)>(g_imgLo + kUnpinRva)(l.holder, nullptr);
-                const bool made = !err && e.valid() && game::exists(e);
-                const bool gone = made && game::deleteEntity(e);
-                util::log("spawn: the %s given up on %.0f s ago was made after all: %s", l.what.c_str(), now - l.since,
-                          !made ? "nothing to remove" : gone ? "removed" : "couldn't be removed");
+                Entity entity;
+                entity.a = q[5];
+                entity.b = q[6];
+                reinterpret_cast<void (*)(void*, void*)>(g_imgLo + kUnpinRva)(late.holder, nullptr);
+                const bool made = !err && entity.valid() && game::exists(entity);
+                const bool gone = made && game::deleteEntity(entity);
+                util::log("spawn: the %s timed out %.0f s ago and later finished: %s", late.what.c_str(), now - late.since,
+                          !made ? "nothing to remove" : gone ? "late entity removed" : "couldn't remove late entity");
                 drop = true;
             }
         }
         if (drop) g_late.erase(g_late.begin() + long(i));
         else ++i;
     }
-}
-
-// Diagnostics (0.13.1): whether the script Kerosene runs in can create vehicles, peds and objects now: by its own task
-// types, by a program it imports (lent for the call), or not at all.
-std::string status() {
-    std::string why;
-    if (!ready(&why)) return why;
-    const uint64_t prog = currentProgram();
-    if (!prog) return i18n::tr("ViceHook's own calls (no script program found)");
-    std::string out;
-    const std::pair<uint64_t, const char*> kinds[] = {{kVehicleTask, "vehicles"}, {kPedTask, "peds"}, {kObjectTask, "objects"}};
-    for (const auto& k : kinds) {
-        const char* how = tokenFor(prog, k.first) ? "yes" : lenderFor(prog, k.first) ? "lent" : "NO";
-        out += util::fmt("%s%s %s", out.empty() ? "" : ", ", i18n::tr(k.second).c_str(), i18n::tr(how).c_str());
-    }
-    return out;
 }
 
 }  // namespace vspawn

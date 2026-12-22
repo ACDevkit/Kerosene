@@ -75,7 +75,7 @@ Not done: bank and stash buckets (their hashes are VISE's, not tried), the HUD r
 
 ## In game, 2026-12-05 16:00-16:12 (larp)
 - `wallet add N` and `wallet set N` work: the inventory natives, the game's cash getter and the Player > Cash row all follow
-  (7,666 -> 8,666 -> ... -> 50,000 -> 500,000). Kerosene first allowed up to 2,000,000,000 (KillianG's cap); see the wallet limit below.
+  (7,666 -> 8,666 -> ... -> 50,000 -> 500,000). LucasualModZ first allowed up to 2,000,000,000 (KillianG's cap); see the wallet limit below.
 - The on-screen cash display shows the new amount after a shop or purchase. No refresh trigger is known: the HUD "wallet
   updated" message (0x00B7CA60) is posted and the counter still waits. `item 0x7C407083 100` (VI_GIVE_ITEM_TO_PED_ASYNC)
   reports ok but adds nothing (cash stayed 500,000), so cash isn't given that way.
@@ -85,7 +85,7 @@ Not done: bank and stash buckets (their hashes are VISE's, not tried), the HUD r
   handler 0x00B7C840 (arguments unknown; needs disassembly), then call that after a change.
 - Empty wallet (2026-12-05 16:30): at $0, `wallet add` and `wallet set` did nothing; with any money back in the wallet they worked
   again. The likely cause is that the game removes the cash item when it reaches 0, so there is nothing to change (the log's
-  reason line was not captured). Kerosene now refuses to set below $1 and says "get some money any normal way first" when it
+  reason line was not captured). LucasualModZ now refuses to set below $1 and says "get some money any normal way first" when it
   finds no cash item. Purchases after an edit were reported as failing once during the session, after the pointless
   `item 0x7C407083 100` give; with money in the wallet again the user reported everything working. Not reproduced since.
 
@@ -95,7 +95,7 @@ Not done: bank and stash buckets (their hashes are VISE's, not tried), the HUD r
   wallet breaks the shop code. Public guides agree (allthings.how, PC Gamer, gamebrief.net, gfinity): cash buys up to about
   $1,000 in stores, anything bigger is charged to BuckMe (the bank account); a lost wallet is lost on Wasted / Busted; the
   BuckMe checking limit starts at $15,000 and rises by chapter ($100k, $500k, $2M).
-- So Kerosene's wallet cap is 20,000 (`wallet::kWalletCap`); Add Cash cuts at it and says so. Earlier "purchases fail" reports at
+- So LucasualModZ's wallet cap is 20,000 (`wallet::kWalletCap`); Add Cash cuts at it and says so. Earlier "purchases fail" reports at
   500,000 were this, not the `item` give.
 - BuckMe is one of the other two buckets (VISE: Bank 0x545AA73A, Stash 0xA1768710; KillianG calls the 0x00B7C990 getter "what the HUD
   calls the bank"). `wallet bank add N` / `wallet stash add N` (lab) write item+0x18 of that bucket's cash item (the same walk,
@@ -109,7 +109,7 @@ Not done: bank and stash buckets (their hashes are VISE's, not tried), the HUD r
 - `wallet bank set N` changes only the first stack, so the game's bank total differs from N by whatever the second stack holds.
   That is expected, and why the Player > BuckMe row reads the first stack, not the getter.
 - `wallet stash add 5000` did nothing: the Stash bucket has no cash item in this save ("no cash item"), so there is nothing to write.
-- Kerosene (0.9.0): Player > BuckMe (info), BuckMe Amount, Add BuckMe, Set BuckMe, all EXP, same checks as cash, capped at 999,999,999
+- LucasualModZ (0.9.0): Player > BuckMe (info), BuckMe Amount, Add BuckMe, Set BuckMe, all EXP, same checks as cash, capped at 999,999,999
   (`wallet::kBuckMeCap`, VISE's figure). The lab log now lists every stack of the container: `wallet: bank add 5000: 2 item(s) [37315,1500000], ...`.
 - Not tested: whether the game's bank screens, ATMs and shops accept a BuckMe above the account's tier limit; test with `wallet bank set 999999999`
   then a big purchase, then `wallet bank set 100000` if anything misbehaves.
@@ -125,24 +125,3 @@ Not done: bank and stash buckets (their hashes are VISE's, not tried), the HUD r
 - 17:08: after Set BuckMe 999,999,999 the game's getters read bank 999,999,999 (stacks [999998098,1]) but the user saw about 1.9 billion on every
   screen (about double). Suspect: the HUD "wallet updated" message (0x00B7CA60) adds to the shown bank. It is no longer posted for bank
   changes (wallet still posts it). If the screens still double, the cause is elsewhere; compare Set BuckMe $100,000 (does it show 100,000 or 200,000?).
-
-## BuckMe through the game's own transaction (0.12.0, issue #53, pull requests #98 and #125)
-- Why the old Add BuckMe failed: writing the Bank item's quantity changes only the balance the game shows. While that and the
-  real balance differ, the game refuses every bank transaction (purchases charged to BuckMe, the ATM, family savings
-  transfers) until a reload puts the real one back (Kerosene-VN's notes, 2026-12-09). Since the account's limit rose with the
-  story (#53: $500,000 in Dantasstic's game), a written number above it didn't even show.
-- The fix pays in the way the game's cash credit does (0x02EC47E0, `kPayRva`), but with the bank's currency definition
-  (0x545AA73A through 0x03338D40) given to the slot search: new transaction (0x02EC2410, query, reason 0xBC9403C8, 0, 0),
-  slot search (0x008F8C70: each slot and how much of the amount fits in it, the account's limit included), one change per
-  slot (0x02EBA520 into a zeroed 0x200-byte record, added with 0x015A4F20, freed with 0x00BFE920), commit (0x00DAABA0), or
-  the transaction's own destructor (vtable slot 3) when nothing fits; a heap slot list is freed with 0x04D9C130. The 12
-  first bytes of each function are checked (`kBankPaySigs`), every call is under SEH, and the bank getter (0x00B7C910) must
-  rise within 3 s.
-- #98 (realKarasu) and #125 (Størm) found the same sequence independently. Merged: #98's version (the story character's
-  inventory, the account-full result, Lock BuckMe through it) with #125's fourth argument to the new transaction (0, so r9
-  is defined either way) and zeroed change record. Not taken: #98's Set BuckMe (the account written down to $1 by hand
-  first: that's a hand-written balance again) and #125's raw-write fallback into the last bank stack (that stack is the
-  savings account, above).
-- Set BuckMe pays the difference up to the amount and never lowers the balance. Lab: `wallet bank pay N`, `wallet bank topup N`.
-- To check in game: Add BuckMe below and above the chapter's limit, then a purchase charged to BuckMe, an ATM withdrawal and
-  a transfer to family savings; Lock BuckMe through a purchase.

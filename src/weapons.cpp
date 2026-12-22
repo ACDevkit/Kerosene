@@ -33,7 +33,7 @@
 //
 // Translations (0.10.0): weapon and category names in the selected language, by xuanwoa (github.com/xuanwoa, pull
 // request #15).
-#include "kerosene.h"
+#include "LucasualModZ.h"
 
 #include "weapons_catalog.inc"
 
@@ -67,8 +67,32 @@ const char* const kGroupNames[][2] = {
 
 // Options
 bool g_infAmmo = false, g_noReload = false, g_oneHit = false;
-int g_impact = 0;  // 0 none, 1 explosive, 2 incendiary, 3 teleport, 4 delete, 5 push
-const std::vector<std::string> kImpactNames = {"Off", "Explosive", "Incendiary", "Teleport Gun", "Delete Gun", "Force Gun"};
+
+// Impact-Indizes:
+// 0 = Off
+// 1 = Explosive
+// 2 = Incendiary
+// 3 = Teleport Gun
+// 4 = Delete Gun
+// 5 = Force Gun
+// 6 = Reserved
+// 7 = Prop Gun
+int g_impact = 0;
+
+const std::vector<std::string> kImpactNames = {
+    "Off",
+    "Explosive",
+    "Incendiary",
+    "Teleport Gun",
+    "Delete Gun",
+    "Force Gun",
+    "Reserved",
+    "Prop Gun"
+};
+
+int g_objFlyModel = 0, g_objFlyCount = 1;
+int g_objFlyCatMenu = -1, g_objFlyModelMenu = -1, g_objFlyCat = 0;
+bool g_propsLoaded = false;
 int g_explosionType = 0;
 float g_explosionSize = 1.0f;
 bool g_explosionSound = true;
@@ -131,13 +155,6 @@ const CatVariant* findVariant(uint32_t mod) {
     return nullptr;
 }
 std::string giveVariant(const Ped& p, const CatVariant& v);  // below, with the Give Weapons pages
-}  // namespace
-// 0.14.2 (afkarxyz's #151): a unique variant has no inventory picture of its own; its card shows its gun's.
-uint32_t variantPictureBase(uint32_t mod) {
-    const CatVariant* v = findVariant(mod);
-    return v ? v->base : 0;
-}
-namespace {
 
 void fillAmmo(const Ped& p, uint32_t w) {
     ::ammo::topUp(p, w);  // 0.12.1: a gun Remove All Ammo emptied takes no SET_PED_AMMO_BY_TYPE: its record (ammo.cpp)
@@ -188,58 +205,19 @@ bool giveOne(const Ped& p, uint32_t w, Fit fit, std::string* why) {
 // with the Item Spawner).
 using namespace inv;
 
-// Ghost records (0.14.1, issue #338 by Paradox101, on larp-more-better): Lucia's weapon locker held a record each of the
-// Sticky Bomb, Molotov and Flashbang that wasn't on her (_INVENTORY_GET_INVENTORY_ITEM_COUNT_WITH_ITEMID 1,
-// IS_PED_CARRYING_WEAPON and HAS_PED_GOT_WEAPON false). A give saw the record and added nothing, so Give Weapon, a
-// loadout and Spawn by Hash all ended "not carried" (after a misleading "no room"). How they got there isn't known.
-// Removing such a record by its GUID (_REMOVE_WEAPON_FROM_PED_BY_GUID with reason 0x8F86DE4F, the game's own remove
-// transaction: research/weapons/NOTES.md) let the next give work (checked in game by the reporter). Only after a give
-// failed, and only a record in the weapon locker of a weapon that's neither carried nor "got": a give that works never
-// removes anything. How many were removed.
-constexpr uint32_t kWeaponLocker = 0x7A2BBA25u;   // the weapon locker under a character node (item)
-constexpr uint32_t kRemoveReason = 0x8F86DE4Fu;   // the reason the game's own removes pass
-int clearGhosts(const Ped& p, uint32_t w) {
-    if (carried(p, w) || WEAPON::HAS_PED_GOT_WEAPON(p, w, 0, FALSE)) return 0;
-    const int inv = INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED(p);
-    if (inv == 0 || inv == -1 || INVENTORY::_INVENTORY_GET_INVENTORY_ITEM_COUNT_WITH_ITEMID(inv, w, FALSE) <= 0) return 0;
-    int removed = 0;
-    for (int n = 0; n < 4; ++n) {  // one each in the report; a few at most
-        Found f;
-        if (!findMine(p, inv, w, &f) || f.parentItem != kWeaponLocker) break;
-        alignas(16) uint64_t g[4] = {f.guid[0], f.guid[1], 0, 0};
-        vh::invoke<int>(0x6E7EEB7AAE3C48EAull, p, g, kRemoveReason);  // _REMOVE_WEAPON_FROM_PED_BY_GUID(ped, GUID*, reason)
-        bool gone = false;
-        for (int i = 0; i < 30 && !gone; ++i) {
-            WAIT(0);
-            Found now;
-            gone = !findMine(p, inv, w, &now) || now.guid[0] != f.guid[0] || now.guid[1] != f.guid[1];
-        }
-        util::log("give weapon %08X: a record in the weapon locker that isn't on you (slot %08X): %s", w, f.slot,
-                  gone ? "removed by its GUID" : "still there after removing it by its GUID");
-        if (!gone) break;
-        ++removed;
-    }
-    return removed;
-}
-
 // *inHand (0.13.0): whether it's in your hands after (the game owns some tools, the Metal Detector among them, and still
 // won't put them there: checked in game 15 Dec, SET_CURRENT_PED_WEAPON is ignored for it).
 bool give(const Ped& p, uint32_t w, bool equip, bool* inHand = nullptr) {
     std::string why;
     if (!carried(p, w)) {
-        auto attempt = [&] {
+        giveOne(p, w, Fit::Keep, &why);
+        for (int i = 0; i < 30 && !carried(p, w); ++i) WAIT(0);
+        if (!carried(p, w)) {
+            util::log("give weapon %08X: %s; replacing one of that kind", w, why.empty() ? "no room" : why.c_str());
             why.clear();
-            giveOne(p, w, Fit::Keep, &why);
+            giveOne(p, w, Fit::SwapRemove, &why);
             for (int i = 0; i < 30 && !carried(p, w); ++i) WAIT(0);
-            if (!carried(p, w)) {
-                util::log("give weapon %08X: %s; replacing one of that kind", w, why.empty() ? "no room" : why.c_str());
-                why.clear();
-                giveOne(p, w, Fit::SwapRemove, &why);
-                for (int i = 0; i < 30 && !carried(p, w); ++i) WAIT(0);
-            }
-        };
-        attempt();
-        if (!carried(p, w) && clearGhosts(p, w) > 0) attempt();  // #338: a ghost record was in the way
+        }
         if (!carried(p, w)) {
             util::log("give weapon %08X: %s", w, why.empty() ? "not carried" : why.c_str());
             return false;
@@ -457,18 +435,14 @@ bool clearKind(const Ped& p, int kind, std::string* note) {
 // Put one weapon on your body. Worker fiber.
 bool carryOne(const Ped& p, uint32_t w) {
     if (onBody(p, w)) return true;
-    for (int pass = 0; pass < 2; ++pass) {
-        std::string why;
-        giveOne(p, w, Fit::Keep, &why);
-        if (waitOnBody(p, w, 30)) return true;
-        // No room after all (the place didn't clear): the game picks what to replace, and removes it instead of dropping it.
-        util::log("weapons: loadout: %s didn't fit (%s); replacing", nameOf(w).c_str(), why.empty() ? "no room" : why.c_str());
-        why.clear();
-        giveOne(p, w, Fit::SwapRemove, &why);
-        if (waitOnBody(p, w, 30)) return true;
-        if (pass > 0 || clearGhosts(p, w) == 0) break;  // #338: once more after removing a ghost record
-    }
-    return false;
+    std::string why;
+    giveOne(p, w, Fit::Keep, &why);
+    if (waitOnBody(p, w, 30)) return true;
+    // No room after all (the place didn't clear): the game picks what to replace, and removes it instead of dropping it.
+    util::log("weapons: loadout: %s didn't fit (%s); replacing", nameOf(w).c_str(), why.empty() ? "no room" : why.c_str());
+    why.clear();
+    giveOne(p, w, Fit::SwapRemove, &why);
+    return waitOnBody(p, w, 30);
 }
 
 // keepRest: fill the places the loadout leaves open with what you already carry of that kind (the builder's "Keep").
@@ -901,7 +875,11 @@ void refillAll() {
 bool aimHit(Vector3* at, Entity* hitEnt) {
     Vector3 from = CAM::GET_GAMEPLAY_CAM_COORD();
     Vector3 d = game::rotToDir(CAM::GET_GAMEPLAY_CAM_ROT(2));
-    Vector3 to = game::vec(from.x + d.x * 1000.f, from.y + d.y * 1000.f, from.z + d.z * 1000.f);
+    Vector3 to = game::vec(
+    from.x + d.x * 500.f,
+    from.y + d.y * 500.f,
+    from.z + d.z * 500.f
+);
     int h = SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE(from, to, -1, game::me(), 7);
     alignas(16) uint64_t hit[2] = {}, end[2] = {}, normal[2] = {}, ent[2] = {};
     uint32_t st = vh::invoke<uint32_t>(0xAEF704E212175383ull, h, hit, end, normal, ent, FALSE);
@@ -949,6 +927,35 @@ void onShotImpl() {
             }
         }
         break;
+    case 7: {  // Prop Gun (Flying)
+        if (props::g_list.empty()) { util::log("prop gun: props list empty"); break; }
+        const int idx = std::max(0, std::min(g_objFlyModel, int(props::g_list.size()) - 1));
+        util::log("prop gun: spawning %s (%016llX) type=%s", props::g_list[idx].name.c_str(),
+                  (unsigned long long)props::g_list[idx].key, props::g_list[idx].type.c_str());
+        const uint64_t key = props::g_list[idx].key;
+        const int count = g_objFlyCount;
+        const Vector3 base = at;
+        const Vector3 from = CAM::GET_GAMEPLAY_CAM_COORD();
+        const float dx = base.x - from.x, dy = base.y - from.y, dz = base.z - from.z;
+        const float l = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (!jobs::post("Prop Gun (Flying)", [key, count, base, dx, dy, dz, l] {
+                if (l <= 0.01f) return;
+                for (int i = 0; i < count; ++i) {
+                    Vector3 pos = base;
+                    pos.z += 1.0f + i * 0.5f;
+                    Object o{};
+                    std::string why;
+                    if (vspawn::object(key, pos, &o, &why) && o.valid())
+                        ENTITY::APPLY_FORCE_TO_ENTITY(o, 1,
+                            game::vec(dx / l * 30.f, dy / l * 30.f, dz / l * 15.f + 5.f),
+                            game::vec(0, 0, 0), 0, FALSE, TRUE, TRUE, FALSE, TRUE);
+                    else
+                        util::log("prop gun: spawn %016llX failed: %s", (unsigned long long)key, why.c_str());
+                }
+            }))
+            util::log("prop gun: jobs::post returned false (queue full or busy)");
+        break;
+    }
     default: break;
     }
 }
@@ -1153,7 +1160,7 @@ int buildMenu() {
             if (w.hash == h) { giveRow(m, w); return true; }
         return false;
     });
-    favorites::addKind("weapon_variant", "Unique Variants", "Your favorite unique variants: Enter gives the weapon and fits its part.",
+    favorites::addKind("weapon_variant", "Unique Variants", "Your favorite unique variants (EXP): Enter gives the weapon and fits its part.",
                        [](ui::Menu& m, const std::string& id) {
         validate();
         const uint32_t h = uint32_t(strtoul(id.c_str(), nullptr, 16));
@@ -1218,6 +1225,7 @@ int buildMenu() {
                "Every one-of-a-kind weapon by the gun it's built on: shop exclusives (The Silver 1922...), story "
                "signatures and named ones (Raul's 1922...). Gives the gun, then fits its part.")
             .val([] { return util::fmt("%zu", g_variants.size()); })
+            .exp()
             .markNew("0.13.0");
         m.link("By Manufacturer", g_makerMenu, "Every gun by the company that makes it, with its unique variants.")
             .markNew("0.13.0");
@@ -1310,59 +1318,118 @@ int buildMenu() {
             WEAPON::SET_PED_INFINITE_AMMO_CLIP(game::me(), FALSE);
             ::ammo::removeAll();
         })
-        ;
+        .exp();
+
+    int objFly = ui::create("Prop Gun)", "prop_gun");
+    g_objFlyCatMenu = ui::create("Prop Category", "prop_category");
+    g_objFlyModelMenu = ui::create("Prop", "prop_model");
 
     ui::get(gun)
-        .list("Impact Effect", &g_impact, kImpactNames, "What happens where your shots land.")
+        .list("Impact Effect", &g_impact, kImpactNames, "What happens where your shots land. Prop Gun launches the selected object.")
         .integer("Explosion Type", &g_explosionType, 0, 80, 1, "%d", "The game's explosion type for Explosive rounds.")
         .real("Explosion Size", &g_explosionSize, 0.1f, 10.f, 0.1f, "%.1fx", "Explosion scale.")
         .toggle("Explosion Sound", &g_explosionSound, "Audible explosions.")
-        .toggle("One-Hit Kills", &g_oneHit, "Any ped you shoot dies at once.");
+        .toggle("One-Hit Kills", &g_oneHit, "Any ped you shoot dies at once.")
+        .link("Prop Gun", objFly, "Loose props only: balls, boxes, barrels, bottles. Set Impact Effect to Prop Gun.");
     wmods::gunplayRows(ui::get(gun));
+
+    // Prop Gun: category pages into the model list
+    ui::get(objFly).rebuild = [](ui::Menu& m) {
+        m.info("Selected", "What Prop Gun launches.", [] {
+            if (props::g_list.empty()) return std::string("(none)");
+            const int i = std::max(0, std::min(g_objFlyModel, int(props::g_list.size()) - 1));
+            return props::g_list[i].name;
+        });
+        m.integer("Count", &g_objFlyCount, 1, 5, 1, "%d", "How many flying props one shot spawns.");
+        auto& cats = props::categories("Flying");
+        for (size_t c = 0; c < cats.size(); ++c) {
+            int n = 0;
+            for (const auto& p : props::g_list)
+                if (p.type == "Flying" && p.category == cats[c]) ++n;
+            if (n == 0) continue;
+            const int ci = int(c);
+            m.link(cats[c], g_objFlyModelMenu, util::fmt("%d props.", n), [ci] { g_objFlyCat = ci; })
+                .val([n] { return util::fmt("%d", n); });
+        }
+    };
+    ui::get(g_objFlyModelMenu).rebuild = [](ui::Menu& m) {
+        auto& cats = props::categories("Flying");
+        if (g_objFlyCat < 0 || g_objFlyCat >= int(cats.size())) return;
+        m.title = cats[g_objFlyCat];
+        for (size_t i = 0; i < props::g_list.size(); ++i) {
+            const auto& p = props::g_list[i];
+            if (p.type != "Flying" || p.category != cats[g_objFlyCat]) continue;
+            const int idx = int(i);
+            m.action(p.name, "Sets this prop as the Prop Gun's model.", [idx] { g_objFlyModel = idx; ui::refresh(); })
+                .thing("spooner", util::fmt("%016llX", (unsigned long long)p.key))
+                .val([idx] { return g_objFlyModel == idx ? std::string("*") : std::string(); });
+        }
+    };
     return id;
 }
 
 void tick(double now) {
     Ped p = game::me();
     if (!p.valid()) return;
-    if (!g_validated && models::validationDone()) validate();  // once, after the model checks
-    if (g_noReload) WEAPON::SET_PED_INFINITE_AMMO_CLIP(p, TRUE);
-    wmods::tick(now);  // No Spread / No Recoil (Gamen0ut's #242)
-    if (g_infAmmo && now >= g_nextAmmo) {
-        g_nextAmmo = now + 0.25;
-        uint32_t w = currentWeapon(p);
-        if (w && w != kUnarmed) fillAmmo(p, w);
+
+    if (!g_propsLoaded) {
+        g_propsLoaded = true;
+        props::load();
     }
-    if ((g_impact || g_oneHit) && now >= g_nextImpact && PED::IS_PED_SHOOTING(p)) {
-        g_nextImpact = now + 0.08;
-        onShot();
+
+    static bool s_impactRemapped = false;
+    if (!s_impactRemapped) {
+        s_impactRemapped = true;
+
+        // Old indices: 6=Prop Flying, 7=Ped.
+        // New indices: 6=Vehicle Gun, 7=Prop Flying, 8=Ped.
+        if (g_impact == 6) g_impact = 7;
+        else if (g_impact == 9) g_impact = 0;
+    }
+
+    if (!g_validated && models::validationDone()) {
+        validate();
+    }
+
+    // Infinite Ammo Clip: Native nur bei Zustandswechsel aufrufen.
+    static Ped lastPed{};
+    static bool lastNoReload = false;
+
+    if (lastPed != p || lastNoReload != g_noReload) {
+    WEAPON::SET_PED_INFINITE_AMMO_CLIP(
+        p,
+        g_noReload ? TRUE : FALSE
+    );
+
+    lastPed = p;
+    lastNoReload = g_noReload;
+    } 
+
+    // No Spread / No Recoil
+    wmods::tick(now);
+
+    // Infinite Ammo: Update alle 500 ms.
+    if (g_infAmmo && now >= g_nextAmmo) {
+        g_nextAmmo = now + 0.50;
+
+        uint32_t w = currentWeapon(p);
+        if (w && w != kUnarmed) {
+            fillAmmo(p, w);
+        }
+    }
+
+    // Impact / One Hit: Schussprüfung mit Cooldown.
+    if ((g_impact || g_oneHit) && now >= g_nextImpact) {
+        if (PED::IS_PED_SHOOTING(p)) {
+            g_nextImpact = now + 0.08;
+            onShot();
+        }
     }
 }
 
 // The ped you become (asplayer.cpp, 0.11.0): your carried weapons go with you.
 std::vector<uint32_t> carriedList(const Ped& p) { return game::exists(p) ? carriedAll(p) : std::vector<uint32_t>{}; }
 bool giveTo(const Ped& p, uint32_t w) { return game::exists(p) && give(p, w, false); }
-bool longGun(uint32_t w) { return kindOf(w) == kLong; }
-// Into p's hands, waiting until it's there: right after a give, or while a gun is being put away, the game ignores the
-// first SET_CURRENT_PED_WEAPON (bodyguards, 0.14.0: the first guard of every arming, and every melee guard, stayed
-// unarmed in game). Asked again every 15 frames, half a second at most. Worker fiber.
-bool equip(const Ped& p, uint32_t w) {
-    if (!game::exists(p) || !carried(p, w)) return false;
-    for (int i = 0; i < 4; ++i) {
-        WEAPON::SET_CURRENT_PED_WEAPON(p, w, TRUE, 0, FALSE, FALSE, 0);
-        for (int f = 0; f < 15; ++f) {
-            if (currentWeapon(p) == w) return true;
-            WAIT(0);
-        }
-    }
-    return currentWeapon(p) == w;
-}
-// Bodyguards' loadouts (0.14.0): the guns a ped carries taken off, the way a loadout clears a kind (no drops). Worker fiber.
-bool clearGuns(const Ped& p) {
-    if (!game::exists(p)) return false;
-    const bool longOff = clearKind(p, kLong, nullptr);
-    return clearKind(p, kHand, nullptr) && longOff;
-}
 // Spawn by Hash (0.12.0): any weapon the game has, by its hash; named when Kerosene's list has it.
 bool valid(uint32_t w) { return w && w != kUnarmed && WEAPON::IS_WEAPON_VALID(w); }
 std::string label(uint32_t w) {
@@ -1386,6 +1453,11 @@ int variantsOf(uint32_t gun, int* count) {
     g_varGun = gun;
     return g_varGunPage;
 }
+uint32_t variantPictureBase(uint32_t variant) {
+    validate();
+    for (const CatVariant* v : g_variants) if (v && v->mod == variant) return v->base;
+    return 0;
+}
 std::vector<std::pair<uint32_t, std::string>> findWeapons(const std::string& text, size_t most) {
     validate();
     std::vector<std::pair<uint32_t, std::string>> out;
@@ -1402,3 +1474,43 @@ std::vector<std::pair<uint32_t, std::string>> findWeapons(const std::string& tex
     return out;
 }
 }  // namespace weapons
+
+// Restored from original LucasualModZ
+namespace weapons {
+bool g_modelPreload = false;
+
+namespace props {
+std::vector<Prop> g_list;
+void load() {
+    g_list.clear();
+    std::wstring path = util::dataDir() + L"props.txt";
+    util::log("props: looking for %ls", path.c_str());
+    std::vector<std::string> lines = util::readLines(path);
+    if (lines.empty()) { util::log("props: file not found or empty"); util::notify("props.txt not found"); return; }
+    for (const std::string& raw : lines) {
+        const std::string line = util::trim(raw);
+        if (line.empty() || line[0] == '#') continue;
+        // Format: type|category|model_name  (3 fields, no hash). The key is the game's 64-bit model key.
+        const size_t p1 = line.find('|');
+        if (p1 == std::string::npos) continue;
+        const size_t p2 = line.find('|', p1 + 1);
+        if (p2 == std::string::npos) continue;
+        Prop pr;
+        pr.type = util::trim(line.substr(0, p1));
+        pr.category = util::trim(line.substr(p1 + 1, p2 - p1 - 1));
+        pr.name = util::trim(line.substr(p2 + 1));
+        if (pr.name.empty()) continue;
+        pr.key = util::modelKey(pr.name);
+        g_list.push_back(pr);
+    }
+    util::log("props: loaded %zu", g_list.size());
+}
+std::vector<std::string> categories(const std::string& type) {
+    std::vector<std::string> out;
+    for (const auto& p : g_list)
+        if (p.type == type && std::find(out.begin(), out.end(), p.category) == out.end())
+            out.push_back(p.category);
+    return out;
+}
+}
+}

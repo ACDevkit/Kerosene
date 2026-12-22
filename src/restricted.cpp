@@ -1,3 +1,4 @@
+// Ported into LucasualModZ 4.2.0-stoned from Kerosene 0.14.2-alpha; original module attribution/license retained.
 // Kerosene - No Restricted Areas (World > Restricted Areas, EXP): the neighbourhood's limits on you lifted.
 //
 // In some places (the neighbourhood around a story house, its rooms and stairs) the game keeps you from most of what
@@ -48,7 +49,7 @@
 // area-lock words and stored flags, the ped protections and the companion and reserve locks. Each was tried in game
 // with Kerosene's lab (rzzone ... rzshoot). Written for Kerosene; no code of theirs is in it. Credits:
 // release/THIRD-PARTY.txt.
-#include "kerosene.h"
+#include "LucasualModZ.h"
 #include "version.h"
 
 #include <cmath>
@@ -955,9 +956,6 @@ bool install() {
         return false;
     }
     g_state = 1;
-    // Kerosene 0.14.0: the hooks come out just before a reload unloads Kerosene (see unloadNow).
-    static const bool s_unloadHandler = util::onPluginUnload(&unloadNow);
-    (void)s_unloadHandler;
     util::log("restricted areas: %d of %d hooks in place (stub %p, %d threads held)%s%s", g_inPlace, g_total,
               static_cast<void*>(g_stub), r, skipped.empty() ? "" : "; skipped (their bytes differ): ", skipped.c_str());
     return true;

@@ -11,7 +11,7 @@
 // Infinite Fuel puts the minimum at 1.0 on the car you're in, and back to 0 on the one you left, and on the current one
 // when you turn it off. The minimum is set when you change cars and checked again every few seconds (not every frame).
 // UI fiber (vehicles::tick, menu actions).
-#include "kerosene.h"
+#include "LucasualModZ.h"
 
 namespace vfuel {
 namespace {

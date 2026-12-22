@@ -1,219 +1,190 @@
-# Kerosene v0.14.2-alpha
+# LucasualModZ v0.9.2-alpha
 
-<p align="center">
-  <img src="https://github.com/user-attachments/assets/eb4a60bf-39e7-4843-a749-6da4acd803c0" alt="Kerosene.gg" width="55%">
-</p>
+<img width="2560" height="1369" alt="darner v2026 12 02 03-test_5KqHjylS3Q" src="https://github.com/user-attachments/assets/b0f86cd1-7500-45b1-8f2f-5f3111240581" />
 
-<p align="center">
-  <img src="https://github.com/user-attachments/assets/aadce566-5bf6-4934-87b0-90f92bcfca14" alt="Kerosene menu: Main Menu, Search All, Favorites, Give Weapons and Item Spawner" width="100%">
-</p>
+[![Watch the LucasualModZ 0.9.0 showcase](https://img.youtube.com/vi/_8GTZNQ_laI/maxresdefault.jpg)](https://www.youtube.com/watch?v=_8GTZNQ_laI)
 
-<p align="center">
-  <a href="https://www.youtube.com/watch?v=_8GTZNQ_laI"><b>▶ Watch the showcase</b></a>
-</p>
+A story-mode menu for **GTA VI** (Xbox Series build **1.0.2.1**) running under **VIctory**, **foxhound**,
+**darner**, **larp** (listed as CNF, including forks of it such as GIMZZY's build and **larp-amd**) or **Ocean Drive**, built on the **ViceHook** SDK. Offline only.
 
-<p align="center">A free, open-source story-mode menu for <b>GTA VI</b>, built on <b>ViceHook</b>.</p>
+**[Download the latest release](https://github.com/ACDevkit/LucasualModZ/releases/latest)** · [LucasualModZ.gg](https://LucasualModZ.gg)
 
-<p align="center">
-  <b><a href="https://kerosene.gg/download/">Download</a></b> · <a href="https://kerosene.gg">kerosene.gg</a> · <a href="https://kerosene.gg/docs/">Docs</a> · <b>Source:</b> <a href="https://github.com/ACDevkit/Kerosene">GitHub</a> (mirror: <a href="https://git.kerosene.gg/ACDevKit/Kerosene">git.kerosene.gg</a>)
-</p>
+**Community:** [Discord](https://discord.gg/sDN7XhsYy7) · [Fluxer](https://fluxer.gg/FzUNNmdM) · [YouTube](https://www.youtube.com/@GetLucasualModZ) · [X](https://x.com/LucasualModZGG)
 
-<p align="center">
-  <b>Community:</b> <a href="https://discord.gg/sDN7XhsYy7">Discord</a> · <a href="https://fluxer.gg/FzUNNmdM">Fluxer</a> · <a href="https://www.youtube.com/@GetKerosene">YouTube</a> · <a href="https://x.com/KEROSENEGG">X</a>
-</p>
+## Install
 
-## Which download
+**Easy way:** download the zip for your emulator (below), extract it (right-click, *Extract All*) and double-click
+**`install.bat`**. It finds your emulator's folder (VIctory, foxhound, Ocean Drive, darner, or larp and its forks),
+copies LucasualModZ in, moves any second copy of LucasualModZ or ViceHook out so nothing runs twice, and saves whatever it
+replaces in a `LucasualModZ-backup` folder. Use it again to update. It's a plain batch file (open it in Notepad to read it):
+no admin rights, no internet. Or install by hand:
 
-Kerosene runs on GTA VI 1.0.2.1 (the Xbox Series build). Pick the zip for the emulator you play on:
+1. Download `LucasualModZ-<version>-victory-darner.zip` from [Releases](https://github.com/ACDevkit/LucasualModZ/releases/latest)
+   (under larp / CNF, GIMZZY's build or larp-amd: `LucasualModZ-<version>-larp.zip`, see below).
+2. Open your emulator's mods folder (paste the path into Explorer's address bar):
+   - VIctory, foxhound or Ocean Drive: `%LOCALAPPDATA%\victory\mods` (Ocean Drive loads mods from there, not from its own folder)
+   - darner: `%LOCALAPPDATA%\darner\mods`
+3. Copy everything in the zip's `mods` folder into it, replacing files:
+   - `ViceHook.dll`: ViceHook (the `larp-support` build, reports 0.3.2), the script hook LucasualModZ runs on
+   - `LucasualModZ.asi`
+   - the folder `LucasualModZ` (`banner.png`, the `.txt` lists, `pricedown\` and `themes\`)
+4. Start the game. A notification says "LucasualModZ ... ready" and names the menu key: **F7** under VIctory,
+   **F6** under darner (darner uses F7 itself), **F5** under larp, GIMZZY's build and larp-amd (larp uses F7 for its own
+   first-person view). Change keys in Menu Settings > Hotkeys. Themes: Menu Settings > Accent Color (see `themes\README.txt`).
 
-| You play on | Download |
-|---|---|
-| **larp** and its forks (GIMZZY's build, larp-amd, larp-more-better, Nerr, MiniXS, LarpCity, bandaid), **Vodka**, **vodka-rdna**, **SHADDER** | `Kerosene-<version>-larp.zip` from [kerosene.gg/download](https://kerosene.gg/download/) |
-| **VIctory**, **foxhound**, **Ocean Drive**, **darner** | [`Kerosene-<version>-victory-darner.zip`](https://kerosene.gg/download/victory-darner) |
+**larp (CNF)** has no mods folder of its own, so it has its own download, `LucasualModZ-<version>-larp.zip`, laid out
+like larp's folder. The same zip works on **GIMZZY's larp build**, on **larp-amd** (iceboerg00's AMD fork of larp) and on
+**larp 1.2.4** (gamingwithhomie's release), tested in game (GIMZZY's: menu, controller and keyboard; larp-amd on an
+NVIDIA PC; larp 1.2.4: windowed and Alt+Enter full screen, keyboard and controller):
 
-Not sure? Download either one and run `install.bat`: it finds your game and tells you if it's the wrong zip.
+1. Copy the zip's `bin` and `mods` folders into larp's folder (the one with `series-x.cmd`, or `play.cmd` in GIMZZY's
+   build; larp-amd uses `series-x.cmd`), so you get
+   `larp\bin\xinput1_4.dll` (a small loader) and `larp\mods\ViceHook.dll`, `LucasualModZ.asi` and `LucasualModZ\`.
+2. Start the game as usual (`series-x.cmd`, or `play.cmd` in GIMZZY's build) and press **F5** (F7 is larp's own
+   first-person view).
 
-## New in 0.14.2
+Copy only the zip's files into it: copying another larp's `bin` over GIMZZY's build replaces its own `larp.exe` and
+scripts (its `play.cmd` then stops with "not an option: recording_threads").
 
-- **Every menu text in every language.** Korean is new
-  ([#360](https://github.com/ACDevkit/Kerosene/pull/360), [bscyn](https://github.com/bscyn)), and French
-  ([#370](https://github.com/ACDevkit/Kerosene/pull/370), [fraustiz](https://github.com/fraustiz)), Turkish
-  ([#352](https://github.com/ACDevkit/Kerosene/pull/352), [bugycugy](https://github.com/bugycugy);
-  [#199](https://github.com/ACDevkit/Kerosene/pull/199) and [#164](https://github.com/ACDevkit/Kerosene/pull/164),
-  [akarakalp](https://github.com/akarakalp)) and Chinese ([#259](https://github.com/ACDevkit/Kerosene/pull/259),
-  [codeApe-7](https://github.com/codeApe-7); asked for in [#309](https://github.com/ACDevkit/Kerosene/issues/309) by
-  [LexingtonCV2-hub](https://github.com/LexingtonCV2-hub)) are complete, as is every other language.
-- **Pictures beside the menu** for animals, weapons, items and props
-  ([#151](https://github.com/ACDevkit/Kerosene/pull/151), [afkarxyz](https://github.com/afkarxyz)), and for the car you
-  highlight in the phone's ScooterBros app ([#257](https://github.com/ACDevkit/Kerosene/pull/257),
-  [Daniel210191](https://github.com/Daniel210191)).
-- **Clothes stay on after you load a save** (Wardrobe > Keep Changes in Save;
-  [#364](https://github.com/ACDevkit/Kerosene/issues/364), reported by [EgoHeroic](https://github.com/EgoHeroic) and
-  [crimzind](https://github.com/crimzind)).
-- **No more pressing twice:** the menu catches every quick press, keyboard and pad
-  ([#335](https://github.com/ACDevkit/Kerosene/issues/335), reported by [xrnrvn](https://github.com/xrnrvn) and
-  [SanderH89](https://github.com/SanderH89)).
-- **Mod Shop:** Random Look keeps the wheels on and Back to Stock really undoes it
-  ([#363](https://github.com/ACDevkit/Kerosene/issues/363), reported by [Vektor010](https://github.com/Vektor010)),
-  and Rims lists the game's 475 rim styles ([#146](https://github.com/ACDevkit/Kerosene/issues/146), from
-  [Eisbrecher17](https://github.com/Eisbrecher17)'s list).
-- **New options:** Fill and Infinite Consumables ([#236](https://github.com/ACDevkit/Kerosene/pull/236),
-  [Gamen0ut](https://github.com/Gamen0ut); asked for in [#215](https://github.com/ACDevkit/Kerosene/issues/215)), Add All
-  to Wardrobe ([#223](https://github.com/ACDevkit/Kerosene/pull/223), [ReSerendipity](https://github.com/ReSerendipity))
-  and Lucia's chapter 2 hair ([#350](https://github.com/ACDevkit/Kerosene/pull/350),
-  [D-E-N-U](https://github.com/D-E-N-U); asked for in [#327](https://github.com/ACDevkit/Kerosene/issues/327) by
-  [TheCuteMargaret](https://github.com/TheCuteMargaret)).
-- **No more freezes** from Clear Wanted Level and Clear Heat
-  ([#368](https://github.com/ACDevkit/Kerosene/issues/368), [Vektor010](https://github.com/Vektor010)) or from loadouts
-  ([#345](https://github.com/ACDevkit/Kerosene/issues/345), [zw19881023-ops](https://github.com/zw19881023-ops)).
-- **Fixes:** Lock Wanted Level holds the chase ([#348](https://github.com/ACDevkit/Kerosene/pull/348),
-  [PhialsBasement](https://github.com/PhialsBasement)); Super Punch needs a real punch
-  ([#355](https://github.com/ACDevkit/Kerosene/pull/355), [codeApe-7](https://github.com/codeApe-7)); vehicle pictures
-  show on installs where they stayed empty ([#371](https://github.com/ACDevkit/Kerosene/pull/371),
-  [arnaudaprahamian](https://github.com/arnaudaprahamian); [#308](https://github.com/ACDevkit/Kerosene/issues/308),
-  [zw19881023-ops](https://github.com/zw19881023-ops)); and the installer warns that Kerosene doesn't load under the
-  Americas Launcher ([#359](https://github.com/ACDevkit/Kerosene/issues/359), [Runixzan](https://github.com/Runixzan);
-  [#286](https://github.com/ACDevkit/Kerosene/issues/286)).
-- **ViceHook 0.28.1** in both zips.
+Keep **one** copy of LucasualModZ in the mods folder. Two copies (an older `.asi`, a renamed or repackaged one, or
+ViceHook loaded twice) made every action happen twice before 0.9.1: two cars per spawn, every message twice. From
+0.9.1 only one copy runs; an older copy is stopped and a notification names its file, so you can delete it
+(*Menu Settings > Diagnostics > One Copy Check* shows the state).
 
-Every change, with credits, and older releases: the [changelog](CHANGELOG.md).
+`INSTALL.txt` in each zip has the same steps (and `install.bat` does them for you), plus updating, uninstalling and what to check if the menu doesn't open. To remove LucasualModZ from larp, delete `bin\xinput1_4.dll` and the `mods` folder.
 
-## Install and update
-
-1. Download the zip for your emulator (above) and extract it anywhere, such as Downloads.
-2. Double-click **`install.bat`**. Press **1** to let it find your game, or **2** and drag in your emulator's `.exe`
-   (`vodka.exe`, `larp.exe`, `victory.exe`, `darner.exe`, `Shadder.exe`...). It backs up anything it replaces and
-   needs no admin rights.
-3. Start the game and press the menu key:
-
-| Emulator | Menu key |
-|---|---|
-| larp and its forks, Vodka, vodka-rdna, SHADDER | **F4** |
-| Nerr | **F5** |
-| darner | **F6** |
-| VIctory, foxhound, Ocean Drive | **F7** |
-| Any emulator, on a pad | **RB + d-pad left** (R1 + left) |
-
-**To update:** close the game and double-click **`update.bat`** in your `Kerosene` folder. Your settings, saved
-outfits, vehicles and weapons are kept.
-
-**On Linux** (Wine, Proton, Steam Deck): use the same zips and run **`bash install.sh`**, and later
-**`bash update.sh`**.
-
-Installing by hand, which `.exe` to drag in, and troubleshooting: the [install docs](https://kerosene.gg/docs/#install),
-or `INSTALL.txt` in the zip ([release/INSTALL.txt](release/INSTALL.txt); larp and its forks:
-[release/INSTALL-larp.txt](release/INSTALL-larp.txt)). Keep only **one** copy of Kerosene in your mods folder. On Vodka,
-start the game from Vodka's own launcher, not the Americas Launcher.
+**Linux:** LucasualModZ is Windows-only, but a Linux user has run it on **larp** under Wine/Proton. larp's folder sits inside its Wine prefix, so install the larp zip there as usual: `~/.local/share/larp/pfx/drive_c/users/steamuser/AppData/Local/larp` (copy the zip's `bin` and `mods` folders into it). The other launchers are untested on Linux; the same idea should apply, with their `mods` folder inside the launcher's Wine prefix (`%LOCALAPPDATA%\victory\mods` becomes `.../drive_c/users/steamuser/AppData/Local/victory/mods`), but nobody has confirmed it.
 
 ## Features
 
-- **Player:** God Mode, health regeneration, armour, consumables, No Ragdoll, No Vehicle Ejection, Run Speed up to 5x,
-  Sprint Indoors, Super Jump with Explosive Landing, Unlimited Focus, invisibility, wanted level (up to 6 stars, with a
-  lock), Heat, Criminal Profile, Training Levels, Relationship, Swap Character, Noclip, First Person, cash and BuckMe
-- **Model Changer:** become any of 2,540 peds, 304 animals among them (with controls to attack, jump, call and fly);
-  Wear Their Look, Play as or Copy the Nearest NPC, Saved NPCs, Saved Character Looks, Restore Character
-- **Wardrobe:** the game's whole 6,311-piece catalog for Jason, Lucia and any ped, plus 10,001 NPC pieces (police, SWAT
-  and military gear, novelty masks, animal costumes); outfits saved 1:1, changes kept in your save, Add All to
-  Wardrobe, Character Looks, Take Off Everything, Body Layers, Body Shape (EXP)
-- **Weapons:** all 130 weapons and their 130 unique variants, with pictures; Customize Weapons (every part, finish,
-  colour and camo, with stats and the game's own builds); Saved Weapons and Loadouts (200 each, saved 1:1); No Spread
-  and No Recoil, infinite ammo, Aim Assist, explosive and incendiary rounds, one-hit kills
-- **Vehicles:** all 327 models by their real names, each with its picture from the game, every version and preset
-  (police, taxi, lifeguard...); a Mod Shop with every slot, part and rim style; Wheels & Tires, Saved Vehicles (up to
-  200), Brake Power, repair and performance, custom paint, nitrous, Police Siren, Auto Drive, Grip, Vehicle Jump, fuel
-  and keys. **Drivetrain & Sound:** manual gearbox and clutch, launch control, traction and stability control, exhaust
-  pops and burble, and a tachometer
-- **Spawner:** vehicles, peds and bodyguards who follow and fight for you; Spawn by Hash for anything the game has, by
-  hash or name; the Item Spawner's 1,627 items (STAKS cards, treasures, magazines, books, valuables, story items)
-- **Teleport:** to the waypoint or 1,414 named places, saved spots, coordinates, and undo; always lands on the ground
-- **World:** time and every weather, falling snow (EXP), Fix Game Weather, No Restricted Areas (EXP), Clear Area, Reveal
-  Map, traffic and ped density, riots, gravity
-- **Director tools:** freecam, Ghost Observer, Clean Recording Mode, slow motion, speedometer, ESP and minimap blips,
-  1,424 animations, NPC Inspector
-- **Spooner:** place, drag, rotate, freeze and attach objects, vehicles and peds from a free camera, with a searchable
-  browser of about 4,800 objects and every vehicle and ped; works on a controller too
-- **Sandbox:** 24 toys, from Tornado, Black Hole and Vehicle Gun to Super Punch, Telekinesis, Meteor Shower and Zombie
-  Mode
-- **Menu:** Search All (type to find anything in the menu), Favorites, Remember Options, Key Bindings, hotkeys on
-  keyboard or pad, 11 languages, themes, addons, the Workshop, and Reset Kerosene
+- **Spawning:** all 327 vehicles of the game in its own categories, 22 police, coast guard, military and taxi versions
+  (Police Lowline, Stanier, Buffalo, Granger, Lurepredator...), and 2,319 peds, plus a player model changer (become
+  any ped and keep control).
+  Every vehicle goes to a clear spot (never into another car), one at a time with Despawn Previous, or parked side by
+  side up to a limit without it. Spawned vehicles come without a tracker (No Trackers, on by default), and Vehicle
+  Options > Remove Tracker takes it off any car you're in
+- **Player and weapons:** god mode, invisibility, wanted level, Noclip, First Person (even in vehicles), cash, every weapon by name, infinite ammo, explosive / incendiary rounds, one-hit kills, **Loadouts**
+- **Bodyguards:** armed guards that follow you, ride with you and stay and fight, and never turn on you (police outfits can't be guards in this game)
+- **Wardrobe:** Jason's and Lucia's 6,311-piece catalog by name; put any piece on or take it off and the character
+  changes where they stand (a new piece replaces what covers the same part of the body), saved outfits, Take Off
+  Everything (any character you control), Put Clothes Back and Stay Undressed
+- **NPC Inspector:** scan nearby peds, then freeze, clone, arm, swap outfits, or make them flee / attack
+- **Director tools:** freecam, Ghost Observer, Clean Recording Mode for OBS, slow-mo, time of day, every
+  weather type of the game (set at once and kept), rain, wind and snow (EXP), Speedometer, Visuals and Game Minimap Blips
+- **World:** Clear Area, freeze traffic, riots, teleport bookmarks, 1,414 named Locations, 1,424 scenario animations.
+  Every teleport lands you on the ground (or the water), never under it
+- Custom themes (`themes\*.ini`), keyboard and Xbox / PlayStation pads
 
-Every feature and its status: [docs/FEATURES.md](docs/FEATURES.md) and [kerosene.gg](https://kerosene.gg/#status).
-No badge means checked in game; **EXP** means built on game functions not yet confirmed in game (Settings >
-Experimental Options can lock them); **N/A** means the game has no function for it yet in 1.0.2.1. *Settings > Advanced
-> Diagnostics* checks them live.
-
-## Languages
-
-English, 简体中文, 한국어, Français, Deutsch, Italiano, Polski, Español (Latinoamérica), Português (Brasil), Русский and
-Türkçe. Choose one in **Settings > Language**, then reload the plugins. Every menu text is translated in each of them.
-Item, weapon, vehicle and clothing names are the game's own in each language where Kerosene has them; people's and
-places' names stay in English. To translate or fix a translation: [docs/TRANSLATING.md](docs/TRANSLATING.md).
+Every feature, with its status, is in [docs/FEATURES.md](docs/FEATURES.md).
 
 ## Controls
 
 | | Keyboard | Pad (Xbox / PlayStation) |
 |---|---|---|
-| Open / close | your emulator's key (see Install)* | RB + d-pad left (R1 + left)* |
-| Move / change a value | Arrows (or Num 8 2 4 6) | d-pad |
-| Select / back | Enter (Num 5) / Backspace or - (Num 0) | A / B (cross / circle) |
-| Search All / Favorites | / on any page / = on any row (Shift+= for the page) | Main Menu > Search All / Favorites |
-| Noclip and freecam | WASD; Space or E up, Ctrl or Q down; Shift fast, Alt slow | sticks and triggers |
-| Hotkeys and Key Bindings | keys you choose* | two buttons you choose* |
+| Open / close | F7 (F6 under darner, F5 under larp)* | RB + d-pad left (R1 + left) |
+| Move | Up / Down (or Num 8 / 2) | d-pad |
+| Change value / page long lists | Left / Right (Num 4 / 6) | d-pad left / right |
+| Select | Enter (Num 5) | A (cross) |
+| Back | Backspace (Num 0) | B (circle) |
+| Ghost Observer on / off | F9 (F4 under larp and its forks)* | |
+| Noclip on / off | F11* | |
+| First Person on / off | F5 (F12 under larp, which has its own on F7)* | |
+| Clean recording mode | F8 (F10 under darner)* | |
+| Noclip | WASD (where the camera looks), Space/E up, Ctrl/Q down, Shift fast, Alt slow | left stick, triggers |
+| Freecam | WASD, Space/E up, Ctrl/Q down, Shift fast, Alt slow, mouse or arrows look, Z/X zoom | left stick, triggers, right stick look |
 
-\* Change them in **Settings > Hotkeys** (addons' own: **Settings > Hotkeys > Addon Hotkeys**). The default keys avoid
-your emulator's own. The full list, and the Spooner's controls: the [hotkey docs](https://kerosene.gg/docs/#hotkeys).
-Xbox, PlayStation and Switch Pro pads work over USB or Bluetooth with nothing extra to install, and WASD still drives
-while the menu is open.
+\* Hotkeys can be changed in Menu Settings > Hotkeys (press a row, then the new key) or in `LucasualModZ\settings.ini`
+(`menu_key`, `clean_key`, `ghost_key`, `noclip_key`, `first_person_key`: F1-F12, Home, End, Page Up, Page Down, Delete, Num * / - +, Scroll Lock,
+Pause, or `auto`). darner uses F1-F3, F7 and F8 for its own menus; larp F6 (lets the mouse go), F7 (its first-person
+view), F9 and F10 (GIMZZY's build also F2). Those can't be LucasualModZ hotkeys there; ViceHook uses ` and Insert.
+Pads: Xbox pads (and anything DS4Windows or Steam shows as one) under every layer; under larp, larp-amd and GIMZZY's build
+also every pad larp reads itself, PlayStation pads included. **Ocean Drive** doesn't pick up a PlayStation pad by itself:
+start DS4Windows (or Steam Input) first, as under VIctory. larp reads PlayStation pads only when `SDL3.dll` is in
+its `bin` folder (larp doesn't ship it); without it, use DS4Windows or Steam Input there too.
 
-## Workshop, themes and addons
+**Menu not showing in full screen?** ViceHook draws the menu in a see-through window over the game, which exclusive
+full screen hides. Use borderless / windowed full screen (Alt+Enter on larp) and leave Windows' full-screen
+optimizations on for `larp.exe`. If it still doesn't show, ViceHook.log has a "menu open but ViceHook's overlay isn't
+showing" line saying why: send it with your report.
 
-- **Workshop:** Main Menu > Workshop installs and updates themes and addons from
-  [kerosene.gg/workshop](https://kerosene.gg/workshop/). Every file is checked against a list kerosene.gg signs, and
-  your addon settings survive updates. To publish something there: [docs/WORKSHOP.md](docs/WORKSHOP.md).
-- **Themes:** pick one in Settings > Appearance > Theme, make your own in the Theme Studio, or write a `.ini` by hand
-  (the [themes guide](https://kerosene.gg/docs/themes/), also `Kerosene\themes\README.txt`).
-- **Addons:** plugins that add pages, spawn things, draw on screen and have hotkeys. Put the addon's `.asi` next to
-  `Kerosene.asi`, or install it from the Workshop; only install addons you trust. Making one takes one C header and two
-  functions: the [addons guide](https://kerosene.gg/docs/addons/), [docs/ADDONS.md](docs/ADDONS.md) and `examples\`
-  (addon API by [NaVAWU](https://github.com/NaVAWU), #30; spawning by [Kyuhl](https://github.com/Kyuhl), #102).
+**Pad doesn't open the menu?** Since 0.9.2 LucasualModZ reads the pad itself as well as through ViceHook, so RB + d-pad
+left opens the menu in full screen too (before, a pad could do nothing in full screen on some larp builds). Under larp,
+PlayStation pads still need `SDL3.dll` (above).
+
+Text prompts (bookmark names, searches, coordinates): type, Enter saves, Esc cancels.
+
+## Badges
+
+- **(no badge)**: built on natives that were checked in the running game (by ViceMenu, ViceHook or ScriptHook VI).
+- **EXP**: built on natives that exist in your build but whose GTA VI arguments haven't been confirmed in game.
+  They're on by default; *Menu Settings > Experimental Options* locks them.
+- **N/A**: no native for it exists in 1.0.2.1 yet. The row explains why and names the working alternative.
+
+*Menu Settings > Diagnostics* checks every feature's natives live in your game.
+
+## Known limits (alpha)
+
+These need a native function GTA VI 1.0.2.1 doesn't have, or one nobody has found yet. The rows are in the menu,
+marked **N/A**, and say what to use instead. The full list, with the reasons, is in [docs/KNOWN-LIMITS.md](docs/KNOWN-LIMITS.md).
+
+- Custom RGB vehicle paint, liveries and part upgrades (engine power and top speed work).
+- Clothing for peds other than Jason and Lucia (outfit variants work for any ped; Take Off Everything works on any
+  model you control), and playing a single animation clip. Hairstyles, hair colour, makeup and tattoos can be changed
+  but not taken off.
+- Aborting a mission or skipping a checkpoint directly, hiding the game's own HUD, revealing the map.
+- Cash is EXP, for game build 1.0.2.1 only, wallet up to $20,000; Set BuckMe is greyed out. See [research/cash/NOTES.md](research/cash/NOTES.md).
+- Vehicle Spawner > Placement > On the Road is EXP (the game's road nodes, not yet checked in game); Beside You is the default.
+- World: Clear Area works; Spare Story Missions and the game's own `CLEAR_AREA` flags aren't confirmed in game, and densities, Peds Flee, No Random Police and Gravity are EXP.
+- Bodyguards: police outfits can't be guards (the game turns them on you when you're wanted). See [research/bodyguards/POLICE.md](research/bodyguards/POLICE.md).
+- larp only: larp can stop with "GPU device removed"; the fix is the NVIDIA driver setting 0x001abc0f. larp's own first person (F7) and LucasualModZ's First Person (F12 there) are two ways to one view: use one. See [research/larp/NOTES.md](research/larp/NOTES.md).
 
 ## Building from source
 
-Install Visual Studio 2022 or newer (or the Build Tools) with **Desktop development with C++**, then double-click
-`build.bat`: it writes `build\Kerosene.asi` (the ViceHook SDK is in `sdk\vicehook`). `release.bat` makes the two zips
-and their SHA-256 list in `dist\`. On Linux or macOS, `make` builds the same `Kerosene.asi` with clang-cl and
-[xwin](https://github.com/Jake-Shadle/xwin) (saucecode's #118). The first build downloads the pinned SafetyHook 0.7.0
-source zip that Drivetrain & Sound uses (hash-checked; put it in `build\` to build offline). The code layout and research
-notes: [docs/DEVELOPING.md](docs/DEVELOPING.md).
+1. Install [Visual Studio](https://visualstudio.microsoft.com) 2022 or newer (Community is free) or the Build
+   Tools, with the **Desktop development with C++** workload.
+2. Double-click `build.bat`. It finds the compiler, builds against the ViceHook SDK in `sdk\vicehook`, and writes
+   `build\LucasualModZ.asi`.
+
+`release.bat` does the same, then makes the two install zips in `dist\` (`LucasualModZ-<version>-victory-darner.zip`, and
+`LucasualModZ-<version>-larp.zip` laid out for larp; it prints their SHA-256, which GitHub also lists beside each file) (it expects the `ViceHook.dll` to ship at
+`build\ViceHook.dll`, or `VICEHOOK_DLL`, and ViceHook's larp loader at `build\xinput1_4.dll`, or `VICEHOOK_LOADER`). To build against another ViceHook SDK, set `VICEHOOK_SDK` to the folder
+with `inc\natives.h`. The version lives in `src\version.h`: bump it and add a `CHANGELOG.md` entry for every build
+you hand out.
+
+How the code is organised, the data files and the research notes are in [docs/DEVELOPING.md](docs/DEVELOPING.md).
 
 ## Credits
 
-- [ViceHook](https://github.com/0x000NULL/vicehook) (MIT): the script hook Kerosene runs on (the zips include it).
-- ScriptHook VI's GTA VI NativeDB (CC BY 4.0): native names. ViceViewerVI / OpenVI-CE name list (MIT): model names.
-  vicerpf: the archive tool behind the data scripts.
-- [bcpack-rs](https://github.com/Ahmet-Dedeler/bcpack-rs) by Ahmet Dedeler (MIT OR Apache-2.0): the reader of the
-  game's picture store behind Vehicle Pictures (`src/ttpf.cpp` is a C++ port), with Microsoft's
-  [silicon-rans](https://github.com/microsoft/silicon-rans) (MIT) rANS tables.
+- [ViceHook](https://github.com/0x000NULL/vicehook) (MIT): the script hook LucasualModZ runs on. Its SDK headers ship in
+  `sdk\vicehook` (with its licence and notices). The zip's `ViceHook.dll` and larp loader are built from the
+  [`larp-support`](https://github.com/ACDevkit/vicehook/tree/larp-support) branch: upstream 0.3.2 (which merged the
+  darner support, [pull request #3](https://github.com/0x000NULL/vicehook/pull/3)) plus larp support and SDL 3 pads,
+  offered upstream as a pull request.
+- ScriptHook VI's GTA VI NativeDB (CC BY 4.0): native names and signatures, through ViceHook's `natives.h`.
+- ViceViewerVI / OpenVI-CE public name list (MIT): model names.
+- vicerpf: archive tool used by the data scripts in `tools/`.
+- [arcalone](https://github.com/arcalone) ([issue #13](https://github.com/ACDevkit/LucasualModZ/issues/13)): found why Take
+  Off Everything failed and the game's MetaPed removal routine and base-body layers behind the new one, and tested it.
 - [GTA VI Landmarks Data](https://map.gtadb.org) (CC BY 4.0) by gtadb.org and contributors: the positions in
-  `locations.txt` (reformatted, with regions and categories added).
-- [SafetyHook](https://github.com/cursey/safetyhook) by cursey (BSL-1.0), with
-  [Zydis](https://github.com/zyantific/zydis) and [Zycore](https://github.com/zyantific/zycore-c) (MIT): Drivetrain &
-  Sound's game callbacks.
-- [VIper Manual Transmission](https://github.com/viper-mods/mod-manual-transmission) by viper-community
-  (GPL-3.0-or-later): the research Drivetrain & Sound's gearbox, clutch, truck equipment and exhaust build on (none of
-  its code is in Kerosene); it credits bobinson for the request, tuning and playtesting.
-- Everyone who sent code, research, translations and reports: **[docs/CREDITS.md](docs/CREDITS.md)**. Thank you.
+  `locations.txt`. Changes: reformatted for LucasualModZ, regions and categories added, only places with a position kept.
+- [KillianG/gta6-mod-sdk](https://github.com/KillianG/gta6-mod-sdk) and [letilav0/VISE](https://github.com/letilav0/VISE)
+  (MIT): how to reach the wallet (Add / Set Cash, BuckMe); VISE and KillianG's gta6-cheat-menu: the weapon carry limits
+  behind Loadouts; VISE: the vehicle mod component the `vmod` probe reads.
+- [ChuangHoward902/first-person-native](https://github.com/ChuangHoward902/first-person-native) (MIT): the camera fields
+  and call behind First Person.
+- [openrage](https://github.com/ragetools/openrage) (MIT): the blip natives and names behind Game Minimap Blips.
+- [oakboat/gta6master](https://github.com/oakboat/gta6master) (MIT): the `CLEAR_AREA` flags and the ambient ped density
+  native used by World.
 
-`release\THIRD-PARTY.txt` has the details and licences. Kerosene is not affiliated with Rockstar Games or Take-Two. It
-is for story mode only and never touches online play. This repository contains no game files: the scripts in `tools/`
-read your own copy.
+Each finding was checked against the game exe, and LucasualModZ's code is its own; `release\THIRD-PARTY.txt` has the details.
+
+Not affiliated with Rockstar Games or Take-Two. Story mode only; LucasualModZ never touches online play. This repository
+contains no game files: the scripts in `tools/` read your own copy.
 
 ## Licence
 
-Kerosene is MIT-licensed (`LICENSE`), copyright (c) 2026 ACDevkit and the Kerosene contributors. The official source is
-[github.com/ACDevkit/Kerosene](https://github.com/ACDevkit/Kerosene) (mirrored at
-[git.kerosene.gg/ACDevKit/Kerosene](https://git.kerosene.gg/ACDevKit/Kerosene)), and the official site is
-[kerosene.gg](https://kerosene.gg). Forks and rebuilds are welcome under the MIT terms: keep the copyright and
-permission notice in `LICENSE`, and keep the third-party credits above and in `release\THIRD-PARTY.txt`, which carry
-their own terms (the NativeDB and the landmarks data need attribution under CC BY 4.0). Third-party parts keep their own
-licences.
+LucasualModZ is MIT-licensed (`LICENSE`), copyright (c) 2026 ACDevkit and the LucasualModZ contributors. The official source is
+[github.com/ACDevkit/LucasualModZ](https://github.com/ACDevkit/LucasualModZ) and the official site is [LucasualModZ.gg](https://LucasualModZ.gg).
+Forks and rebuilds are welcome under the MIT terms: keep the copyright and permission notice in `LICENSE`, and keep the
+third-party credits above and in `release\THIRD-PARTY.txt`, which carry their own terms (the NativeDB and the landmarks
+data need attribution under CC BY 4.0). Third-party parts keep their own licences.

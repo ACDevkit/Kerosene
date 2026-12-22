@@ -5,7 +5,7 @@
 // Each frame the flown entity is frozen, has no collision, faces the camera and is placed at a position we keep
 // ourselves (so the game can't pull it back). If something else moves it (a teleport, a bookmark), noclip
 // carries on from there. You stay invincible until you land after switching it off, so a high exit can't kill you.
-#include "kerosene.h"
+#include "LucasualModZ.h"
 
 namespace noclip {
 namespace {
@@ -49,7 +49,7 @@ void saveState(bool on) {
     util::Ini ini;
     ini.load(util::dataDir() + kStateFile);
     ini.seti("noclip_active", on ? 1 : 0);
-    ini.save(util::dataDir() + kStateFile, "# Kerosene runtime state (used to recover after a hot reload)\n");
+    ini.save(util::dataDir() + kStateFile, "# Lucasual ModZ runtime state (used to recover after a hot reload)\n");
 }
 
 float toRad(float v) { return game::rotIsDegrees() ? v * 0.01745329252f : v; }
@@ -199,8 +199,9 @@ void off() {
 void toggleRow(ui::Menu& m) {
     loadPrefs();
     m.toggle("Noclip", &g_want,
-             "Fly through anything, on foot or in a vehicle. WASD moves where you look, Space / Ctrl up and down, "
-             "Shift fast. Turn it off to drop where you are.",
+             "Fly through anything, on foot or in a vehicle (the vehicle comes with you). You and your vehicle turn "
+             "see-through; switch it off and you're released right where you are. WASD move (where the camera looks), "
+             "Space/E up, Ctrl/Q down, Shift fast, Alt slow. Pad: left stick, triggers. Hotkey: Settings > Hotkeys.",
              [] { setActive(g_want); })
         .noSave()  // never switched on by itself at a game start (Remember Options)
         .real("Noclip Speed", &g_speed, 0.1f, 10.0f, 0.1f, "%.1fx", "Base speed 10 m/s times this. Shift x4, Alt x0.25.", [] { savePrefs(); })
@@ -208,7 +209,6 @@ void toggleRow(ui::Menu& m) {
             savePrefs();
             if (g_on) g_nextAlpha = 0;
         });
-    settingsm::hotkeyRow(m, ui::Hotkey::Noclip, "Noclip Hotkey");
 }
 
 void tick(double now, float dt) {
@@ -237,7 +237,6 @@ void tick(double now, float dt) {
         else grab(me, Ped{});
     }
     pads::block(VH_BLOCK_KEYBOARD | (ui::isOpen() ? VH_BLOCK_PAD_NAV : 0));  // WASD must not walk or drive
-    pads::keepCameraPad(false);  // 0.12.0: nor the left stick and triggers; the right stick still turns the game's camera
     fly(now, dt);
 }
 
