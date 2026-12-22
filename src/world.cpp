@@ -341,22 +341,28 @@ constexpr uint32_t kInputSkipCutscene = 0xCDC4E4E9u;  // INPUT_SKIP_CUTSCENE
 bool g_failSkip = false, g_sceneSkip = false;
 double g_failAt = 0;       // when you went down or were arrested (0: not armed)
 bool g_failFaded = false;  // the screen has gone black since
+bool g_failSpent = false;  // this time down had its 30 s (or its fail screen went): not armed again until you're up
 double g_sceneAt = 0;      // when the cutscene playing now was first seen (0: none)
 bool g_sceneLeft = false;  // it didn't skip: left alone (logged once)
 
 // Going down or being arrested arms it for 30 s. Once the screen has faded out, the skip button is pressed in pulses
 // (0.2 s of each half second, on control groups 0 and 2 in turn) until the screen fades back in or the time is up.
+// Once for each time you go down: it arms again only after you've been up and free.
 void failSkipTick(const Ped& me, double now) {
-    if (g_failAt != 0 && now - g_failAt > 30.0) { g_failAt = 0; g_failFaded = false; }
+    if (g_failAt != 0 && now - g_failAt > 30.0) { g_failAt = 0; g_failFaded = false; g_failSpent = true; }
     if (g_failAt == 0) {
-        if (!PED::IS_PED_DEAD_OR_DYING(me, TRUE) && !PLAYER::IS_PLAYER_BEING_ARRESTED(me, TRUE)) return;
+        if (!PED::IS_PED_DEAD_OR_DYING(me, TRUE) && !PLAYER::IS_PLAYER_BEING_ARRESTED(me, TRUE)) {
+            g_failSpent = false;
+            return;
+        }
+        if (g_failSpent) return;
         g_failAt = now;
         util::log("mission: down or arrested, Auto-Skip armed");
         return;
     }
     const bool black = CAM::IS_SCREEN_FADED_OUT() != FALSE;
     if (!black) {
-        if (g_failFaded) { g_failAt = 0; g_failFaded = false; }  // the screen came back: the fail screen is gone
+        if (g_failFaded) { g_failAt = 0; g_failFaded = false; g_failSpent = true; }  // the screen came back: the fail screen is gone
         return;
     }
     g_failFaded = true;
@@ -387,7 +393,7 @@ void sceneSkipTick(double now) {
 }
 
 void skipsOff() {
-    g_failSkip = g_sceneSkip = g_failFaded = g_sceneLeft = false;
+    g_failSkip = g_sceneSkip = g_failFaded = g_failSpent = g_sceneLeft = false;
     g_failAt = g_sceneAt = 0;
 }
 }  // namespace
@@ -525,7 +531,7 @@ int buildMission() {
     int id = ui::create("Mission", "mission");
     ui::get(id)
         .toggle("Auto-Skip When You Fail", &g_failSkip, "When you're wasted or busted on a mission, presses the fail "
-                "screen's skip option for you.", [] { g_failAt = 0; g_failFaded = false; })
+                "screen's skip option for you.", [] { g_failAt = 0; g_failFaded = g_failSpent = false; })
         .toggle("Skip Cutscenes", &g_sceneSkip, "Holds the cutscene skip for you whenever a cutscene plays. A cutscene "
                 "that hasn't skipped after 10 s is left alone.", [] { g_sceneAt = 0; g_sceneLeft = false; })
         .action("Force Mission Fail (Wasted)",
