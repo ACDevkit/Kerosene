@@ -82,7 +82,15 @@ own builds (Game Builds) and the tones of the unnamed colors, from `weapon_data/
 `vehicle_pictures.tsv` maps each vehicle to its picture (research/vehicles/PICTURES.md). Kerosene reads the pictures
 itself at run time (src/ttpf.cpp, a port of bcpack-rs): nothing is extracted or shipped.
 
+`gen_vehicle_data.py` (0.14.5, D-E-N-U's #262): `BY_SLOT` names the parts the handling table numbers as "Engine Tune
+N" by the slot the game fits them in (and the five body armour parts, the tyre armour part and the bulletproof glass),
+and the two armour slots, which no kit lists, are added under Performance. These were hand edits of vehicle_parts.txt
+in the pull request; they're in the generator now, so a regeneration keeps them. After a game update, check them
+against vehicle_metadata.rpf's presets (#262's thread says how they were read).
+
 ## Native picture tables
+
+The generator covers the original animal, weapon, item and prop tables from afkarxyz's #151 in 0.14.2 and the additional preview tables.
 
 Run `tools/re/gen_picture_keys.py` from a checkout with Python 3.9+ (standard library only).
 It uses the repository's PSIN reader and name hash. It reads the UI index and emits only IDs and labels.
