@@ -898,4 +898,4 @@ uint64_t testLocked();
 int testInFlight();
 }
 
-namespace failsafe { void beforeChange(const char* what); int health(const Ped& p, int w); }
+namespace failsafe { void beforeChange(const char* what); int health(const Ped& p, int w); void tickSaves(double now); }

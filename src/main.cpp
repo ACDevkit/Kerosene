@@ -165,6 +165,7 @@ void uiMain() {
             sandbox::tick(now);
             vehicles::tick(now);
             wardrobe::tick(now);
+            failsafe::tickSaves(now);  // Hold autosaves until Keep Changes in Save has written the pending outfit
             teleport::tick(now);
             speedometer::tick(now);
             visuals::tick(now);
