@@ -199,6 +199,13 @@ Armour Vest - worldsmith by worldsmithh (GPL-3.0-or-later)
   vest is on. Only that call and its argument are used; Kerosene's code (src/player.cpp) is its own.
   https://github.com/worldsmithh/WorldSmithTrainerVI
 
+Auto-Skip When You Fail and Skip Cutscenes - worldsmith by worldsmithh (core/src/mission.rs, core/src/toggles.rs) and
+  palmline by Raxu14 (toggles.rs), both GPL-3.0-or-later
+  The game inputs to press (INPUT_GAME_MENU_OPTION, INPUT_SKIP_CUTSCENE), the native that tells a cutscene is playing and
+  the press timing follow worldsmith; not pressing on a black screen and giving up after 10 s follow palmline. Kerosene's
+  code (src/world.cpp) is its own.
+  https://github.com/worldsmithh/WorldSmithTrainerVI, https://github.com/Raxu14/palmline
+
 Objects (Spawn by Hash, 0.12.0) - ViceHook's spawning notes, with ScriptHook VI's (CC BY 4.0)
   Objects are created the way ViceHook's spawnObject creates them (https://github.com/ACDevkit/vicehook, docs/SPAWNING.md:
   the object create task 0x5A67CA801EB43EC7 and VI_CREATE_OBJECT_ASYNC's cells), which builds on ScriptHook VI's
