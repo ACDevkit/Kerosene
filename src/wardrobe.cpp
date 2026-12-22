@@ -2503,6 +2503,7 @@ void buildLiveMenus() {
                              p = persPed();
                              who = whoLabel();
                              if (!alive(p)) return util::notify(i18n::tr("%s isn't here").c_str(), who.c_str());
+                             beforeStoryChange("Extra Pieces");
                              keepOff("you put something on");
                          } else if (!liveReady(&p, &who)) {
                              return;
@@ -3154,11 +3155,11 @@ int buildMenu() {
                  "game puts back (a safe house or other interior, a respawn, some cutscenes) come off again within "
                  "half a second. Turning it on takes everything off now; it switches itself off when you put "
                  "something on, ask for the clothes back, or the game keeps fighting it."), [] { keepToggled(); }).exp()
-            .noSave();
+            .noSave();  // never undresses anyone by itself at a game start (Remember Options)
         m.toggle(i18n::tr("Keep Changes in Save"), &g_saveChanges,
                  i18n::tr("Jason or Lucia: clothing and outfit changes are written into the game's held outfit after a few seconds, so they remain after saving and loading. Not during missions."),
                  [] { if (!g_saveChanges) keepLogLocal("Keep Changes in Save off"); else keepLogLocal("Keep Changes in Save on"); })
-            .markNew("0.14.2");  // never undresses anyone by itself at a game start (Remember Options)
+            .markNew("0.14.2");
         m.action(i18n::tr("Put Clothes Back"), i18n::tr("Jason or Lucia: dressed again where they stand, in what their wardrobe says they wear. "
                  "Another model: pick it again in Model Changer."), [] { putBack(); });
         m.link("Clothing", clothing, "Every top, jacket, pair of pants, shoes, hat, glasses, jewellery... Select any piece to put it on, owned or not.");
