@@ -5259,14 +5259,14 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
         Style fill = sf;
         fill.margin[0] = fill.margin[1] = 0.f;
         if (!sel) fill.color = dimmed(fill.color, 0x70), fill.a = dimmed(fill.a, 0x70), fill.b = dimmed(fill.b, 0x70);
+        // The drawing primitives mirror these logical coordinates for RTL menus.
         const float fw = std::max(PX(2), barW * t);
-        const float fillX = g_mirrorMenu ? barX + barW - fw : barX;
         if (fill.visible) {
             PartAlpha pa(sf);
             if (!fill.rounded() && !fill.grad && fill.image < 0 && !(fill.shadowColor & 0xFF) && !(fill.borderColor & 0xFF))
-                rect(fillX, barY, fw, barH, fill.color);
+                rect(barX, barY, fw, barH, fill.color);
             else
-                drawBox(fill, fillX, barY, fw, barH);
+                drawBox(fill, barX, barY, fw, barH);
         }
         const bool knob = sk.visible || sk.has(QColor) || sk.size >= 0.f;
         if (knob) {
@@ -5274,8 +5274,7 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
             Style k = sk;
             k.visible = true, k.margin[0] = k.margin[1] = 0.f;
             const float kp = PY(px1080(sk.size >= 0.f ? sk.size : 9.f)), kwid = kp * (g_winH / g_winW);
-            const float knobX = g_mirrorMenu ? fillX : fillX + fw;
-            drawBox(k, knobX - kwid * 0.5f, barY + barH * 0.5f - kp * 0.5f, kwid, kp);
+            drawBox(k, barX + fw - kwid * 0.5f, barY + barH * 0.5f - kp * 0.5f, kwid, kp);
         }
         end = bx - PX(8);
         break;
