@@ -165,14 +165,32 @@ int main(int argc, char** argv) {
         pads::g_settingsRead = false;
         CHECK(!pads::enabled(), "pad_input=0: read from settings.ini");
         CHECK(!pads::g_emuEnabled, "pad_input=0: no Xbox pad emulation either (0.14.5, as pad_emulation=0)");
+        InterlockedExchange(&vodka_input_capture_epoch, 1);
+        CHECK(pads::hookReadingTable((void**)g_readingVtbl) && padNow() == 0xFFFF,
+              "hot reload to pad_input=0 leaves the shared stub's raw pad alone");
+        InterlockedExchange(&vodka_input_capture_epoch, 0);
         void* padInputOffCode = nullptr;
         pads::StubData* padInputOffStub = pads::makeStub((void*)&fGamepadState, &padInputOffCode);
-        CHECK(padInputOffStub && !padInputOffStub->capture, "pad_input=0: the capture stub leaves the game's pad alone");
+        CHECK(padInputOffStub && padInputOffStub->capture, "pad_input=0: capture epoch remains available for keyboard driving");
         if (padInputOffStub) {
             void* gamepadState = g_readingVtbl[22];
             g_readingVtbl[22] = padInputOffCode;
+            padInputOffStub->injRT = 1.0f;
+            padInputOffStub->injUntil = GetTickCount64() + 1000;
+            padInputOffStub->injectEpoch = 0;
+            g_layerRT = 0.25f;
             InterlockedExchange(&vodka_input_capture_epoch, 1);
-            CHECK(padNow() == 0xFFFF, "pad_input=0: game keeps every button during layer capture");
+            CHECK(padNow() == 0xFFFF && padFloat(2) == 0.25f,
+                  "pad_input=0: capture leaves raw buttons and triggers intact but rejects injected throttle");
+            padInputOffStub->injectEpoch = 1;
+            CHECK(padNow() == 0xFFFF && padFloat(2) == 0.25f,
+                  "pad_input=0: throttle prepared during capture is rejected");
+            padInputOffStub->injectEpoch = 0;
+            InterlockedExchange(&vodka_input_capture_epoch, 2);
+            CHECK(padNow() == 0xFFFF && padFloat(2) == 0.25f,
+                  "pad_input=0: stale throttle stays rejected after capture ends");
+            padInputOffStub->injUntil = 0;
+            g_layerRT = 0;
             InterlockedExchange(&vodka_input_capture_epoch, 0);
             g_readingVtbl[22] = gamepadState;
         }
@@ -192,6 +210,10 @@ int main(int argc, char** argv) {
         pads::g_settingsRead = false;
         CHECK(pads::enabled(), "pad_input back on (the default)");
         CHECK(pads::g_emuEnabled, "pad_input back on: the Xbox pad emulation is back too");
+        InterlockedExchange(&vodka_input_capture_epoch, 1);
+        CHECK(pads::hookReadingTable((void**)g_readingVtbl) && padNow() == 0,
+              "hot reload to pad_input=1 restores capture on the shared stub");
+        InterlockedExchange(&vodka_input_capture_epoch, 0);
     }
 
     // ---- Drivetrain & Sound's buttons (#211): pads::drivingMask beside the menu and the camera modes ------------
@@ -228,8 +250,12 @@ int main(int argc, char** argv) {
           "a second copy takes over the stub already there (no second layer)");
     pads::keepFromGame();
     CHECK(padNow() == (0xFFFFu & ~0x3CCu), "and blocks through it");
+    InterlockedExchange(&vodka_input_capture_epoch, 1);
     pads::shutdown();
-    CHECK(padNow() == 0xFFFF, "shutdown: every button at once, the stub passing through");
+    CHECK(padNow() == 0xFFFF, "shutdown during capture: every button at once, the stub passing through");
+    CHECK(pads::hookReadingTable((void**)g_readingVtbl) && padNow() == 0,
+          "hot reload after shutdown restores capture on the shared stub");
+    InterlockedExchange(&vodka_input_capture_epoch, 0);
 
     {
         pads::StubData old{};
@@ -247,6 +273,20 @@ int main(int argc, char** argv) {
         InterlockedExchange(&vodka_input_capture_epoch, 1);
         CHECK(padNow() == 0, "capture is respected after upgrading the 0.13.1 stub");
         InterlockedExchange(&vodka_input_capture_epoch, 0);
+    }
+    {
+        pads::StubData old{};
+        old.orig = (void*)&fGamepadState;
+        old.now = (void*)&GetTickCount64;
+        old.keep = old.gkeep = ~0u;
+        old.magic = pads::kMagic;
+        void* oldCode = pads::makeCode(pads::kStubV5, sizeof(pads::kStubV5), pads::kStubV5Imm, 4, &old);
+        CHECK(oldCode != nullptr, "the previous capture stub can be installed");
+        g_readingVtbl[22] = oldCode;
+        pads::g_stubs.clear();
+        CHECK(pads::hookReadingTable((void**)g_readingVtbl) && pads::g_stubs.size() == 1 &&
+              pads::g_stubs[0]->orig == (void*)&fGamepadState,
+              "hot reload replaces the previous capture stub without stacking it");
     }
 
     printf("-- layer input capture\n");

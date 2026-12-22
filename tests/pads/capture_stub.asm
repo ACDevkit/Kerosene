@@ -19,6 +19,8 @@ capture_stub PROC
     mov r11d, DWORD PTR [r11]
     test r11b, 1
     jz timer
+    cmp DWORD PTR [r10+68h], 0
+    je timer
     xor r11d, r11d
     mov QWORD PTR [rsi], r11
     mov QWORD PTR [rsi+8], r11
@@ -56,6 +58,8 @@ inject:
     test r11, r11
     jz apply_inject
     mov r11d, DWORD PTR [r11]
+    test r11b, 1
+    jnz zero
     cmp r11d, DWORD PTR [r10+64h]
     jne zero
 apply_inject:

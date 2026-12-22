@@ -564,9 +564,8 @@ const unsigned char kStubV1[] = {
     0x08, 0x73, 0x07, 0x45, 0x8B, 0x5A, 0x18, 0x44, 0x21, 0x1E, 0x49, 0x3B, 0x42, 0x20, 0x73, 0x20, 0xF3, 0x0F, 0x10, 0x46,
     0x04, 0xF3, 0x41, 0x0F, 0x5F, 0x42, 0x28, 0xF3, 0x0F, 0x11, 0x46, 0x04, 0xF3, 0x0F, 0x10, 0x46, 0x08, 0xF3, 0x41, 0x0F,
     0x5F, 0x42, 0x2C, 0xF3, 0x0F, 0x11, 0x46, 0x08, 0x89, 0xD8, 0x48, 0x83, 0xC4, 0x28, 0x5B, 0x5E, 0xC3};
-// The current stub, assembled from tests\pads\capture_stub.asm. Capture clears the game's reading and an epoch
-// mismatch rejects replay or trigger injection prepared before a layer ownership transition.
-const unsigned char kStub[] = {
+// The first capture-aware stub, retained for hot-reload upgrades.
+const unsigned char kStubV5[] = {
     0x56, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0xF2, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x41, 0xFF, 0x12, 0x8B, 0xD8, 0x84, 0xDB, 0x0F, 0x84, 0xE3, 0x00, 0x00, 0x00,
     0x48, 0x85, 0xF6, 0x0F, 0x84, 0xDA, 0x00, 0x00, 0x00, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -585,7 +584,29 @@ const unsigned char kStub[] = {
     0x5E, 0x04, 0x4C, 0x89, 0x5E, 0x0C, 0x49, 0x3B, 0x42, 0x38, 0x73, 0x07, 0x45, 0x33, 0xDB, 0x4C,
     0x89, 0x5E, 0x14, 0x8B, 0xC3, 0x48, 0x83, 0xC4, 0x28, 0x5B, 0x5E, 0xC3,
 };
-const size_t kStubImm[4] = {11, 43, 94, 108};
+// Assembled from tests\pads\capture_stub.asm; pad capture and synthetic-input capture are independent.
+const unsigned char kStub[] = {
+    0x56, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0xF2, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x41, 0xFF, 0x12, 0x8B, 0xD8, 0x84, 0xDB, 0x0F, 0x84, 0xF0, 0x00, 0x00, 0x00,
+    0x48, 0x85, 0xF6, 0x0F, 0x84, 0xE7, 0x00, 0x00, 0x00, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x4D, 0x8B, 0x5A, 0x58, 0x4D, 0x85, 0xDB, 0x74, 0x27, 0x45, 0x8B, 0x1B, 0x41,
+    0xF6, 0xC3, 0x01, 0x74, 0x1E, 0x41, 0x83, 0x7A, 0x68, 0x00, 0x74, 0x17, 0x45, 0x33, 0xDB, 0x4C,
+    0x89, 0x1E, 0x4C, 0x89, 0x5E, 0x08, 0x4C, 0x89, 0x5E, 0x10, 0x44, 0x89, 0x5E, 0x18, 0xE9, 0xAD,
+    0x00, 0x00, 0x00, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x41, 0xFF, 0x52,
+    0x10, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x49, 0x3B, 0x42, 0x08, 0x73,
+    0x07, 0x45, 0x8B, 0x5A, 0x18, 0x44, 0x21, 0x1E, 0x49, 0x3B, 0x42, 0x50, 0x73, 0x26, 0x45, 0x8B,
+    0x5A, 0x40, 0x44, 0x21, 0x1E, 0x49, 0x3B, 0x42, 0x48, 0x73, 0x19, 0x4D, 0x8B, 0x5A, 0x58, 0x4D,
+    0x85, 0xDB, 0x74, 0x09, 0x45, 0x8B, 0x1B, 0x45, 0x3B, 0x5A, 0x60, 0x75, 0x07, 0x45, 0x8B, 0x5A,
+    0x44, 0x44, 0x09, 0x1E, 0x49, 0x3B, 0x42, 0x20, 0x73, 0x38, 0x4D, 0x8B, 0x5A, 0x58, 0x4D, 0x85,
+    0xDB, 0x74, 0x0F, 0x45, 0x8B, 0x1B, 0x41, 0xF6, 0xC3, 0x01, 0x75, 0x26, 0x45, 0x3B, 0x5A, 0x64,
+    0x75, 0x20, 0xF3, 0x0F, 0x10, 0x46, 0x04, 0xF3, 0x41, 0x0F, 0x5F, 0x42, 0x28, 0xF3, 0x0F, 0x11,
+    0x46, 0x04, 0xF3, 0x0F, 0x10, 0x46, 0x08, 0xF3, 0x41, 0x0F, 0x5F, 0x42, 0x2C, 0xF3, 0x0F, 0x11,
+    0x46, 0x08, 0x49, 0x3B, 0x42, 0x30, 0x73, 0x0B, 0x45, 0x33, 0xDB, 0x4C, 0x89, 0x5E, 0x04, 0x4C,
+    0x89, 0x5E, 0x0C, 0x49, 0x3B, 0x42, 0x38, 0x73, 0x07, 0x45, 0x33, 0xDB, 0x4C, 0x89, 0x5E, 0x14,
+    0x8B, 0xC3, 0x48, 0x83, 0xC4, 0x28, 0x5B, 0x5E, 0xC3,
+};
+const size_t kStubImm[4] = {11, 43, 101, 115};
+const size_t kStubV5Imm[4] = {11, 43, 94, 108};
 const size_t kStubV4Imm[3] = {11, 39, 53};
 const size_t kStubOldImm[3] = {11, 35, 49};  // kStubV1, kStubV2, kStubV3's
 struct StubData {
@@ -606,17 +627,20 @@ struct StubData {
     volatile LONG* capture;          // +88 optional layer input-ownership epoch
     volatile uint32_t guardEpoch;    // +96 ownership when replay was prepared
     volatile uint32_t injectEpoch;   // +100 ownership when triggers were prepared
+    volatile uint32_t capturePad;    // +104 suppress raw pad input while captured
 };
 static_assert(offsetof(StubData, until) == 8 && offsetof(StubData, now) == 16 && offsetof(StubData, keep) == 24 &&
                   offsetof(StubData, injUntil) == 32 && offsetof(StubData, injLT) == 40 && offsetof(StubData, injRT) == 44 &&
                   offsetof(StubData, zeroUntil) == 48 && offsetof(StubData, zeroRUntil) == 56 && offsetof(StubData, gkeep) == 64 &&
                   offsetof(StubData, orBits) == 68 && offsetof(StubData, orUntil) == 72 && offsetof(StubData, gUntil) == 80 &&
-                  offsetof(StubData, capture) == 88 && offsetof(StubData, guardEpoch) == 96 && offsetof(StubData, injectEpoch) == 100,
+                  offsetof(StubData, capture) == 88 && offsetof(StubData, guardEpoch) == 96 && offsetof(StubData, injectEpoch) == 100 &&
+                  offsetof(StubData, capturePad) == 104,
               "the stub reads these offsets");
 constexpr size_t kStubV1DataSize = 48;  // an older copy's data block ends before zeroUntil
 constexpr size_t kStubV2DataSize = 64;  // 0.12.x's ends before gkeep
 constexpr size_t kStubV3DataSize = 80;  // 0.13.0's ends before gUntil
 constexpr size_t kStubV4DataSize = 88;
+constexpr size_t kStubV5DataSize = 104;
 // 0.13.1 (#258): the combo guard holds this long past Kerosene's last frame. Longer than any frame of play, so a stutter
 // doesn't let a combo's first button through; short enough that a button pressed in the game's pause menu (which
 // stops Kerosene's frames) reaches it.
@@ -692,6 +716,10 @@ void* stubV4Orig(void* code) {
     auto* d = static_cast<StubData*>(stubDataOf(code, kStubV4, sizeof(kStubV4), kStubV4Imm, 3));
     return d && readable(d, kStubV4DataSize) && d->magic == kMagic ? d->orig : nullptr;
 }
+void* stubV5Orig(void* code) {
+    auto* d = static_cast<StubData*>(stubDataOf(code, kStubV5, sizeof(kStubV5), kStubV5Imm, 4));
+    return d && readable(d, kStubV5DataSize) && d->magic == kMagic ? d->orig : nullptr;
+}
 // The layer's own function under any stub of Kerosene's.
 void* layerFn(void* fn) {
     if (StubData* d = stubAt(fn)) return d->orig;
@@ -699,6 +727,7 @@ void* layerFn(void* fn) {
     if (void* o = stubV2Orig(fn)) return o;
     if (void* o = stubV3Orig(fn)) return o;
     if (void* o = stubV4Orig(fn)) return o;
+    if (void* o = stubV5Orig(fn)) return o;
     return fn;
 }
 
@@ -718,6 +747,9 @@ void* makeCode(const unsigned char* tmpl, size_t size, const size_t* imm, int ni
     return code;
 }
 void* tickCount64() { return reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetTickCount64")); }
+volatile LONG* captureEpochAddress() {
+    return reinterpret_cast<volatile LONG*>(GetProcAddress(GetModuleHandleW(nullptr), "vodka_input_capture_epoch"));
+}
 
 // A new GetGamepadState stub calling orig: its data (code: where its code is). Null if memory can't be had.
 StubData* makeStub(void* orig, void** codeOut) {
@@ -735,10 +767,9 @@ StubData* makeStub(void* orig, void** codeOut) {
     d->orBits = 0;
     d->orUntil = 0;
     d->gUntil = 0;
-    d->capture = g_padInput
-                     ? reinterpret_cast<volatile LONG*>(GetProcAddress(GetModuleHandleW(nullptr), "vodka_input_capture_epoch"))
-                     : nullptr;
+    d->capture = captureEpochAddress();
     d->guardEpoch = d->injectEpoch = 0;
+    d->capturePad = g_padInput ? 1u : 0u;
     void* code = d->now ? makeCode(kStub, sizeof(kStub), kStubImm, 4, d) : nullptr;
     if (!code) {
         VirtualFree(d, 0, MEM_RELEASE);
@@ -957,9 +988,14 @@ bool hookReadingTable(void** vtbl) {
     if (!vtbl || !readable(vtbl + kSlotGamepadState, sizeof(void*))) return false;
     void* cur = vtbl[kSlotGamepadState];
     if (StubData* d = stubAt(cur)) {
+        d->capturePad = 0;
+        d->injUntil = 0;
         d->gUntil = 0;   // an earlier copy's guard (a hot reload): nothing kept until this one guards
         d->gkeep = ~0u;
         d->orUntil = 0;
+        if (!g_padInput) d->until = d->zeroUntil = d->zeroRUntil = 0;
+        d->capture = captureEpochAddress();
+        d->capturePad = g_padInput ? 1u : 0u;
         useStub(d);
         return true;
     }
@@ -972,6 +1008,7 @@ bool hookReadingTable(void** vtbl) {
         cur = o3;
     }
     else if (void* o4 = stubV4Orig(cur)) cur = o4;
+    else if (void* o5 = stubV5Orig(cur)) cur = o5;
     if (!readable(cur, 1)) return false;
     void* code = nullptr;
     StubData* d = makeStub(cur, &code);
@@ -2365,8 +2402,11 @@ bool blockKey(int vk) {
 
 void shutdown() {
     g_stop.store(true);  // the reader ends at its next wake-up (it holds its own reference to Kerosene.asi)
-    for (StubData* d : g_stubs) d->until = 0, d->injUntil = 0, d->zeroUntil = 0, d->zeroRUntil = 0, d->gUntil = 0, d->gkeep = ~0u, d->orUntil = 0;  // the game's own buttons and triggers again at once; the
-                                                                   // stubs stay, passing through
+    for (StubData* d : g_stubs) {
+        d->until = d->injUntil = d->zeroUntil = d->zeroRUntil = d->gUntil = d->orUntil = 0;
+        d->gkeep = ~0u;
+        d->capture = nullptr;
+    }
     if (g_emu) g_emu->block = 0;
     g_camEmuUntil.store(0);
     if (g_kb) g_kb->until = 0;  // every key back to the game at once; the key stubs stay, passing through
