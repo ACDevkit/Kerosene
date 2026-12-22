@@ -372,7 +372,9 @@ struct MediaApp {
                 float was = 1.0f;
                 if (FAILED(v->GetMasterVolume(&was))) return;
                 // a session the app opened meanwhile starts at the volume we set: its own is the one before
-                for (const Before& b : before) if (b.exe == exe && !b.back) { was = b.volume; break; }
+                // (one that was put back has its own now, also if you changed it since)
+                if (!mine)
+                    for (const Before& b : before) if (b.exe == exe && !b.back) { was = b.volume; break; }
                 if (!mine) mine = &before.emplace_back();
                 *mine = {id, exe, was, vol};
             }
@@ -591,7 +593,16 @@ void run(Player& p) {
         // Spotify / the browser: the folder's player stays quiet meanwhile.
         if (source != lastSource) {
             if (lastSource == 1) {
-                app.stop();
+                app.stop();  // can take a second or two: what's wanted is read again after it, before a song starts
+                lastSource = 0;
+                std::lock_guard<std::mutex> lk(g_sh.mu);
+                g_sh.title.clear();
+                g_sh.artist.clear();
+                g_sh.app.clear();
+                g_sh.rescan = g_sh.rescan || rescan;
+                if (!g_sh.skip) g_sh.skip = skip;
+                SetEvent(g_wake);
+                continue;
             }
             if (source == 1 && !p.engine->IsPaused()) p.engine->Pause();
             lastSource = source;
