@@ -75,18 +75,17 @@ void loadPrefs() {
     g_speed = std::max(0.1f, std::min(10.f, ini.getf("noclip_speed", g_speed)));
     g_transp = std::max(0, std::min(100, ini.geti("noclip_transparency", g_transp)));
 }
-void savePrefs() {
+bool savePrefs() {
     util::Ini ini;
     ini.load(util::dataDir() + L"settings.ini");
     ini.setf("noclip_speed", g_speed);
     ini.seti("noclip_transparency", g_transp);
-    ini.save(util::dataDir() + L"settings.ini", nullptr);
+    return ini.save(util::dataDir() + L"settings.ini", nullptr);
 }
 // The speed the keys set is written once it settles, or at once when the flight ends before that.
 void saveSpeed() {
     if (!g_saveAt) return;
-    g_saveAt = 0;
-    savePrefs();
+    g_saveAt = savePrefs() ? 0 : util::now() + 5.0;  // settings.ini can't be written now: again later
 }
 void saveState(bool on) {
     util::Ini ini;
@@ -228,6 +227,8 @@ void fly(double now, float dt) {
 
 bool active() { return g_on; }
 bool ownsKey(int vk) {
+    // An addon that keeps the keyboard gets its own hotkeys on them, as it was promised (ADDONS.md).
+    if (input::keyboardCaptured()) return false;
     // Not the keys that end Noclip or open the menu, if you put those there: they must work while flying.
     return g_on && !ui::isOpen() && (vk == VK_ADD || vk == VK_SUBTRACT) && vk != ui::hotkey(ui::Hotkey::Noclip) &&
            vk != ui::hotkey(ui::Hotkey::Menu);
