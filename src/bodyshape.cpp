@@ -251,6 +251,7 @@ struct Shape {
     float own = 0.f;           // the character's own size factor (0: not read yet)
 };
 Shape g_s[2];
+int g_builtWho = -1;           // whose body the open page was built for: g_who may move on before tick() looks
 int g_who = -1;                // whose body is on screen now: JASON, LUCIA, or -1 (none: another model, no game)
 Shape& cur() { return g_s[g_who == JASON ? JASON : LUCIA]; }
 const char* whoKey(int w) { return w == JASON ? "jason" : "lucia"; }
@@ -1694,9 +1695,11 @@ void tick(double now) {
         !g_fit.live.load() && g_hlOff.load() == 0)
         return;
     const int who = playedWho();
-    const int was = g_who;
     g_who = who;
-    if (who != was && ours) ui::refresh();
+    if (ours && who != g_builtWho) {
+        g_builtWho = who;
+        ui::refresh();
+    }
     if (who < 0) {  // another model: its skeleton isn't shaped
         if (g_face.live.load() || g_bounce.live.load() || g_fit.live.load()) {
             g_face.live.store(nullptr);
@@ -1838,7 +1841,9 @@ bool usable(std::string* why) {
 // A page that can't shape anything says why, and nothing else.
 bool header(ui::Menu& m) {
     std::string why;
-    if (usable(&why)) return true;
+    const bool ok = usable(&why);
+    g_builtWho = g_who;
+    if (ok) return true;
     m.info("Not Available", why, [why] { return i18n::tr(why); });
     return false;
 }
