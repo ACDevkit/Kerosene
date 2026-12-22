@@ -74,17 +74,17 @@ static bool powerPenalty(bool disable) {
     const bool flushed = FlushInstructionCache(GetCurrentProcess(), page, 1) != 0;
     return changed && protectedAgain && flushed;
 }
-// Opt-in only. Stretch the last segment of the shared altitude table so
+// Stretch the last segment of the shared altitude table so
 // density stays full through 800 m and reaches half at the selected ceiling.
 // This changes no coordinates, gravity, input, or world bounds.
 static constexpr float airEnd = 800.f + 2.f * (raised - 800.f);
 static uintptr_t airSite;
-static bool extendAir;
+static bool extendAir = true;
 static bool airCurve(bool enable) {
     if (getGameVersion() != 1794606036u || !getGameBase()) return false;
     auto table = reinterpret_cast<uintptr_t>(getGameBase()) + 0x0651C2A0;
     auto site = table + 2 * sizeof(float);
-    if (enable ? (!owner || !powerSite || airSite) : (airSite != site)) return false;
+    if (enable ? (airSite != 0) : (airSite != site)) return false;
     const float expected[] = {0.f, 800.f, enable ? 2000.f : airEnd, 1.f, 1.f, 0.f};
     float actual[6];
     if (!readAt(table, actual) || memcmp(actual, expected, sizeof actual)) return false;
@@ -105,14 +105,10 @@ static bool airCurve(bool enable) {
     const bool restored = VirtualProtect(page, sizeof(float), old, &ignored) != 0;
     return changed && restored;
 }
-static void toggleAir() {
-    if (extendAir && (!owner || !powerSite)) {
-        extendAir = false;
-        return util::notify("Enable Raised Ceiling first.");
-    }
-    const bool ok = airCurve(extendAir);
-    extendAir = airSite != 0;
-    util::log("Flight AIR extended=%d ok=%d", int(extendAir), int(ok));
+static void applyAir(bool enable) {
+    if (enable == (airSite != 0)) return;
+    const bool ok = airCurve(enable);
+    util::log("Flight AIR extended=%d ok=%d", int(airSite != 0), int(ok));
     if (!ok) util::notify("Air density change failed. Check ViceHook.log.");
 }
 
@@ -139,27 +135,32 @@ static bool change(uintptr_t p, bool enable) {
         return false;
     }
 }
-static void release() {
-    if (!owner && !powerSite && !airSite) return;
-    bool airRestored = !airSite || airCurve(false);
-    extendAir = airSite != 0;
+static void releaseCeiling() {
+    if (!owner && !powerSite) return;
     bool powerRestored = !powerSite || powerPenalty(false);
     bool restored = owner && object(false) == owner && change(owner, false);
     owner = 0;
+    util::log("Flight CEILING off restored=%d powerRestored=%d", int(restored), int(powerRestored));
+    if (!powerRestored) util::notify("Flight reset incomplete. Restart the game.");
+}
+static void release() {
+    applyAir(false);
+    releaseCeiling();
     craft = {};
-    util::log("Flight CEILING off restored=%d powerRestored=%d airRestored=%d", int(restored), int(powerRestored),
-              int(airRestored));
-    if (!powerRestored || !airRestored) util::notify("Flight reset incomplete. Restart the game.");
 }
 static void watch() {
+    if (!craft.valid()) return;
+    if (!game::exists(craft) || !(game::vehicle() == craft) ||
+        !(VEHICLE::GET_PED_IN_VEHICLE_SEAT(craft, -1) == game::me()) || vautodrive::active()) {
+        release();
+        return;
+    }
     if (!owner) return;
     uint8_t flags = 0;
     float z = 0;
-    if (!game::exists(craft) || !(game::vehicle() == craft) ||
-        !(VEHICLE::GET_PED_IN_VEHICLE_SEAT(craft, -1) == game::me()) || vautodrive::active() ||
-        object(false) != owner || !readAt(owner + 0x452, flags) || !(flags & 2) || !readAt(owner + 0x45C, z) ||
+    if (object(false) != owner || !readAt(owner + 0x452, flags) || !(flags & 2) || !readAt(owner + 0x45C, z) ||
         z != raised)
-        release();
+        releaseCeiling();
 }
 // Remember the preference, never the live game override.
 static bool raisedEnabled = true;
@@ -179,15 +180,16 @@ static const models::Model* aircraft(Vehicle v) {
 }
 
 static void updatePilot(double now) {
-    if (owner) {
-        if (raisedEnabled)
-            watch();
-        else
-            release();
-        if (!owner) attempted = {};
-        return;
+    if (craft.valid()) {
+        watch();
+        if (!craft.valid()) {
+            attempted = {};
+            unavailable = false;
+            return;
+        }
+        if (craft == attempted) return;
     }
-    if (!raisedEnabled || powerSite || airSite || now < nextPilotCheck) return;
+    if ((!raisedEnabled && !extendAir) || now < nextPilotCheck) return;
     nextPilotCheck = now + .25;
     Vehicle v = game::vehicle();
     if (!v.valid() || !game::exists(v) || vautodrive::active() ||
@@ -200,15 +202,17 @@ static void updatePilot(double now) {
     attempted = v;
     unavailable = false;
     if (!aircraft(v)) return;
+    craft = v;
+    applyAir(extendAir);
+    if (!raisedEnabled || owner) return;
     const auto p = object(true);
-    if (p && change(p, true)) {
+    if (!powerSite && p && change(p, true)) {
         owner = p;
-        craft = v;
         if (powerPenalty(true)) {
             util::log("Flight CEILING on limit=%.0f powerRelief=1", double(raised));
             return;
         }
-        release();
+        releaseCeiling();
     }
     unavailable = true;
     util::log("Flight CEILING unavailable layout=%d", int(p != 0));
@@ -219,11 +223,14 @@ static void preferenceChanged() {
     attempted = {};
     nextPilotCheck = 0;
     unavailable = false;
-    if (!raisedEnabled) release();
+    if (!raisedEnabled) releaseCeiling();
+    if (!extendAir) applyAir(false);
+    if (!raisedEnabled && !extendAir) craft = {};
 }
 
 static void reset() {
     raisedEnabled = false;
+    extendAir = false;
     preferenceChanged();
 }
 
@@ -234,17 +241,15 @@ static int build() {
               "Applies when you pilot an aircraft manually. The game setting resets when you leave the controls.",
               [] {
                   if (!raisedEnabled) return i18n::tr("Game default");
-                  if (unavailable) return i18n::tr("Unavailable");
+                  if (unavailable || (craft.valid() && !owner)) return i18n::tr("Unavailable");
                   return owner ? i18n::tr("5,000 m") : i18n::tr("5,000 m (ready)");
               })
         .toggle("Raised Ceiling", &raisedEnabled,
                 "Automatically raise the ceiling to 5,000 m when piloting. Descend below 800 m before switching off.",
                 preferenceChanged)
         .toggle("Extend Air Density", &extendAir,
-                "Requires Raised Ceiling. Keeps air denser above 800 m for all aircraft. Descend below 800 m before "
-                "turning off or changing seats.",
-                toggleAir)
-        .noSave();
+                "Keeps air denser above 800 m for all aircraft. Descend below 800 m before turning off or changing seats.",
+                preferenceChanged);
     return id;
 }
 }  // namespace flight
