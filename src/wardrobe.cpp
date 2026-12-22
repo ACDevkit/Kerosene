@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <map>
 #include <set>
+#include <ctime>
 
 namespace wardrobe {
 namespace {
@@ -160,6 +161,21 @@ bool g_cOk = false;
 // another interior, a cutscene, a respawn), so Take Off Everything alone doesn't last. While this is on, wardrobe::tick
 // looks at the controlled character twice a second and takes off whatever has come back. Session only, never saved.
 bool g_keep = false;
+bool g_saveChanges = true;
+bool g_savePending[2] = {false, false};
+double g_saveDue[2] = {0, 0};
+bool g_saveWriting = false;
+constexpr double kSaveSettle = 4.0;
+const char* g_saveWait[2] = {nullptr, nullptr};
+void keepLogLocal(const char* fmt, ...);
+void beforeStoryChange(const char* what) {
+    failsafe::beforeChange(what);
+    const int w = game::lead();
+    if (w < 0 || w > 1 || !g_saveChanges) return;
+    if (!g_savePending[w]) keepLogLocal("%s changed (%s): kept for the save once it settles", w == 1 ? "Jason" : "Lucia", what);
+    g_savePending[w] = true;
+    g_saveDue[w] = util::now() + kSaveSettle;
+}
 bool g_keepStateLoaded = false;
 double g_keepNext = 0, g_keepWin = 0;   // next look; start of the current minute
 int g_keepCount = 0;                    // removals in this minute (a game that keeps fighting back switches it off)
@@ -426,6 +442,7 @@ std::string itemName(uint32_t id) {
 // behind it, so several presses put on each outfit in turn, seconds apart ("it applies something else, or takes a while").
 int g_outfitPress = 0;
 void applyList(const std::string& list, std::string what) {
+    beforeStoryChange("an outfit");
     keepOff("you changed into an outfit");
     const int press = ++g_outfitPress;
     util::toast(i18n::tr("Changing into %s...").c_str(), what.c_str());
@@ -882,6 +899,7 @@ void storyLiveOff(uint32_t item, uint32_t cat, std::string name);   // posts a j
 void setPiece(uint32_t id, std::string name, bool on) {
     if (isBody(id)) return util::notify(i18n::tr("That's the body: it stays").c_str());
     if (wearingLook()) return;
+    beforeStoryChange("a Wardrobe change");
     if (!on) {
         // Hair, hair colour, makeup, tattoos, nails: the game keeps them on the character (only piercings come off).
         const CatItem* c = catalog(id);
@@ -1015,6 +1033,7 @@ void takeAll() {
     std::string why;
     if (!game::exists(target)) return util::notify(i18n::tr("No character to undress").c_str());
     if (!metaped::supported(&why)) return util::notify(i18n::tr("Take Off Everything: %s").c_str(), why.c_str());
+    beforeStoryChange("Take Off Everything");
     const uint64_t model = game::modelOf(target);
     const std::string who = controlledName(target);
     jobs::post(i18n::tr("Taking clothes off").c_str(), [target, model, who] {
@@ -1108,6 +1127,7 @@ bool wearingLook() {
 }
 void putBack() {
     if (wearingLook()) return;
+    beforeStoryChange("Put Clothes Back");
     keepOff("you asked for the clothes back");  // even for a model that can't be dressed from here: the intent is clear
     const Ped target = game::me();
     const std::string who = controlledName(target);
@@ -1125,6 +1145,7 @@ void putBack() {
     });
 }
 void restoreStoryOutfit() {
+    beforeStoryChange("Restore Story Outfit");
     keepOff("you restored the story outfit");
     jobs::post("Restoring the story outfit", [] {
         // 0.11.0: a look from Wear Their Look comes off first, and stays off. Left on, Keep It On put it straight back a
@@ -2198,7 +2219,7 @@ void livePut(uint32_t id, std::string name) {
     Ped p;
     std::string who;
     if (!liveReady(&p, &who)) return;
-    if (g_liveMode != Live::Npc) keepOff("you put something on");
+    if (g_liveMode != Live::Npc) { beforeStoryChange("a Wardrobe change"); keepOff("you put something on"); }
     else stateOf(p).keep = g_liveKeep = false;
     jobs::post((i18n::tr("Dressing") + " " + who).c_str(), [p, who, id, name] { wearOnPed(p, who, id, name); });
 }
@@ -2206,6 +2227,7 @@ void liveOff(uint32_t item, uint32_t cat, std::string name) {
     Ped p;
     std::string who;
     if (!liveReady(&p, &who)) return;
+    if (g_liveMode != Live::Npc) beforeStoryChange("a Wardrobe change");
     jobs::post((i18n::tr("Undressing") + " " + who).c_str(), [p, who, item, cat, name] { takeOffPed(p, who, item, cat, name); });
 }
 
@@ -2216,7 +2238,7 @@ void liveLook(int index) {
     if (!alive(p)) return util::notify(i18n::tr(g_liveMode == Live::Npc ? "No ped to dress: select one first" : "No character to dress").c_str());
     std::string why;
     if (!looks::supported(&why)) return util::notify(i18n::tr("Character Looks: %s").c_str(), i18n::tr(why).c_str());
-    if (g_liveMode != Live::Npc) keepOff("you put a look on");
+    if (g_liveMode != Live::Npc) { beforeStoryChange("Character Looks"); keepOff("you put a look on"); }
     else stateOf(p).keep = g_liveKeep = false;
     const std::string who = pedLabel(p);
     jobs::post((i18n::tr("Dressing") + " " + who).c_str(), [p, who, index] { lookOnPed(p, who, index, false); });
@@ -2920,9 +2942,177 @@ void liveTick(double now) {
     }
 }
 
+
+struct LookSave {
+    uint32_t character = 0, name = 0;
+    int look1 = 0, look2 = 0, fill1 = -2, fill2 = -2, keep1 = -2, keep2 = -2, step = 0;
+    bool fault = false;
+};
+void lookSaveSteps(const Ped* ped, LookSave* s) {
+    s->name = uint32_t(vh::invoke<int>(0x191BF9A5317725A0ull, s->character, FALSE));
+    s->step = 1;
+    s->look1 = vh::invoke<int>(0xF3C87E2F9F2FF6B1ull);
+    s->step = 2;
+    s->fill1 = vh::invoke<BOOL>(0xC4A66B60B1AB2291ull, *ped, s->look1) ? 1 : 0;
+    s->step = 3;
+    if (s->fill1) s->keep1 = vh::invoke<BOOL>(0xFE3B247C095DE5E5ull, s->character, s->look1, 0x3DB5F65Au) ? 1 : 0;
+    s->step = 4;
+    vh::invoke<void>(0x8D7FC24751107432ull, s->look1);
+    s->step = 5;
+    s->look2 = vh::invoke<int>(0xF3C87E2F9F2FF6B1ull);
+    s->step = 6;
+    s->fill2 = vh::invoke<BOOL>(0x01905CE10F8F2159ull, *ped, s->look2) ? 1 : 0;
+    s->step = 7;
+    if (s->fill2 && s->name) s->keep2 = vh::invoke<BOOL>(0xFE3B247C095DE5E5ull, s->character, s->look2, s->name) ? 1 : 0;
+    s->step = 8;
+    vh::invoke<void>(0x8D7FC24751107432ull, s->look2);
+    s->step = 9;
+}
+#if defined(_WIN32) && defined(_MSC_VER)
+void guardedLookSave(const Ped* ped, LookSave* s) {
+    __try { lookSaveSteps(ped, s); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { s->fault = true; }
+}
+#else
+void guardedLookSave(const Ped* ped, LookSave* s) { lookSaveSteps(ped, s); }
+#endif
+bool g_lookSaveOff = false;
+void startSaveWrite(int w, const char* why);
+void saveChangesTick(double now) {
+    for (int w = 0; w < 2; ++w) {
+        if (!g_savePending[w] || g_saveWriting || now < g_saveDue[w]) continue;
+        const char* who = w == 1 ? "Jason" : "Lucia";
+        if (!g_saveChanges) { g_savePending[w] = false; continue; }
+        if (weatherfix::missionNow() == 1) {
+            g_savePending[w] = false;
+            keepLogLocal("%s's changes not kept for the save: a mission or activity is on", who);
+            continue;
+        }
+        const Ped me = game::me();
+        const char* wait = jobs::busy() ? "a LucasualModZ job is running"
+                         : wearlook::active() ? "a look from Wear Their Look is on"
+                         : game::lead() != w ? "another character is played"
+                         : !game::exists(me) || game::basePed() != me ? "you aren't them now (another model)"
+                         : STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() ? "a character switch"
+                         : CAM::IS_SCREEN_FADED_OUT() ? "the screen is faded out"
+                         : failsafe::health(me, w) == 0 ? "their head or body isn't whole"
+                         : nullptr;
+        if (wait) {
+            if (wait != g_saveWait[w]) keepLogLocal("%s's changes wait: %s", who, wait);
+            g_saveWait[w] = wait;
+            g_saveDue[w] = now + 1.0;
+            continue;
+        }
+        g_saveWait[w] = nullptr;
+        startSaveWrite(w, "settled");
+    }
+}
+void writeRounds(int w) {
+    const char* who = w == 1 ? "Jason" : "Lucia";
+    const Ped me = game::me();
+    if (!game::exists(me) || game::basePed() != me || game::lead() != w)
+        return keepLogLocal("%s's changes not kept for the save: you aren't them now", who);
+    if (failsafe::health(me, w) == 0)
+        return keepLogLocal("%s's changes not kept for the save: their head or body isn't whole", who);
+    const std::vector<metaped::Worn> want = everyPiece(me);
+    if (want.empty()) return keepLogLocal("%s's changes not kept for the save: what they wear couldn't be read", who);
+    auto lost = [&want](const std::vector<metaped::Worn>& on) {
+        int n = 0;
+        for (const metaped::Worn& x : want)
+            if (std::none_of(on.begin(), on.end(), [&x](const metaped::Worn& y) { return y.item == x.item; })) ++n;
+        return n;
+    };
+    for (int round = 1; round <= 3; ++round) {
+        std::string why;
+        if (!keepInSave(me, w == 1 ? kJason : kLucia, &why))
+            return keepLogLocal("%s's changes not kept for the save: %s", who, why.c_str());
+        int gone = 0;
+        for (const double until = util::now() + 1.5; util::now() < until;) {
+            WAIT(100);
+            const std::vector<metaped::Worn> on = everyPiece(me);
+            if (!on.empty() && (gone = lost(on)) > 0) break;
+        }
+        if (!gone) return keepLogLocal("%s's look kept for the save (write %d): it held, %zu pieces", who, round, want.size());
+        keepLogLocal("%s: the game put its last look back after write %d (%d piece%s off): what was on goes back on",
+                     who, round, gone, gone == 1 ? "" : "s");
+        std::vector<metaped::Worn> left;
+        exactly(me, want, who, &left);
+    }
+    keepLogLocal("%s's look didn't hold after 3 writes: the save keeps the last one", who);
+}
+void startSaveWrite(int w, const char* why) {
+    if (g_saveWriting || w < 0 || w > 1 || !g_savePending[w] || jobs::busy()) return;
+    g_saveWriting = true;
+    keepLogLocal("%s's changes written for the save (%s)", w == 1 ? "Jason" : "Lucia", why);
+    if (!jobs::post("Keeping your clothes for the save", [w] {
+            writeRounds(w);
+            g_savePending[w] = false;
+            g_saveWriting = false;
+        }))
+        g_saveWriting = false;
+}
+void keepLogLocal(const char* fmt, ...) {
+    char msg[768];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof msg, fmt, ap);
+    va_end(ap);
+    util::log("wardrobe: %s", msg);
+    const std::wstring path = util::dataDir() + L"keep_changes.log";
+    FILE* f = _wfopen(path.c_str(), L"ab");
+    if (!f) return;
+    if (ftell(f) > 256 * 1024) {
+        fclose(f);
+        f = _wfopen(path.c_str(), L"wb");
+        if (!f) return;
+    }
+    const std::time_t now = std::time(nullptr);
+    char when[32] = "?";
+    if (const std::tm* tm = std::localtime(&now)) std::strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", tm);
+    fprintf(f, "[%s] %s\r\n", when, msg);
+    fclose(f);
+}
+
 bool g_unlocking = false;
 int g_unlockAt = 0;
 }  // namespace
+
+
+bool keepInSave(const Ped& p, uint32_t character, std::string* why) {
+    if (g_lookSaveOff) { if (why) *why = "the game's outfit calls faulted earlier"; return false; }
+    if (!alive(p)) { if (why) *why = "the character isn't here"; return false; }
+    LookSave s;
+    s.character = character;
+    guardedLookSave(&p, &s);
+    const bool ok = !s.fault && s.keep1 == 1 && s.keep2 == 1;
+    util::log("wardrobe: look kept as the outfits the game holds for %s: outfit %08X, filled %d / %d, kept %d / %d, last step %d%s",
+              character == 0x072B3FF4u ? "Jason" : "Lucia", s.name, s.fill1, s.fill2, s.keep1, s.keep2, s.step,
+              s.fault ? ", FAULT (switched off for this session)" : ok ? "" : ", NOT kept");
+    if (s.fault) g_lookSaveOff = true;
+    if (!ok && why) *why = s.fault ? "the game's outfit calls faulted" : "the game didn't take it";
+    return ok;
+}
+bool saveWritePending(int w) {
+    return w >= 0 && w < 2 && (g_saveWriting || (g_saveChanges && g_savePending[w]));
+}
+void writeForSave() {
+    if (g_saveWriting) return;
+    const int w = game::lead();
+    for (int o = 0; o < 2; ++o)
+        if (g_savePending[o] && o != w) {
+            g_savePending[o] = false;
+            keepLogLocal("%s's changes not kept for the save: another character is played", o == 1 ? "Jason" : "Lucia");
+        }
+    startSaveWrite(w, "a save of the game's waits for it");
+}
+void keepLog(const char* fmt, ...) {
+    char msg[768];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof msg, fmt, ap);
+    va_end(ap);
+    keepLogLocal("%s", msg);
+}
 
 int buildMenu() {
     int id = ui::create("Wardrobe", "wardrobe");
@@ -2964,7 +3154,11 @@ int buildMenu() {
                  "game puts back (a safe house or other interior, a respawn, some cutscenes) come off again within "
                  "half a second. Turning it on takes everything off now; it switches itself off when you put "
                  "something on, ask for the clothes back, or the game keeps fighting it."), [] { keepToggled(); }).exp()
-            .noSave();  // never undresses anyone by itself at a game start (Remember Options)
+            .noSave();
+        m.toggle(i18n::tr("Keep Changes in Save"), &g_saveChanges,
+                 i18n::tr("Jason or Lucia: clothing and outfit changes are written into the game's held outfit after a few seconds, so they remain after saving and loading. Not during missions."),
+                 [] { if (!g_saveChanges) keepLogLocal("Keep Changes in Save off"); else keepLogLocal("Keep Changes in Save on"); })
+            .markNew("0.14.2");  // never undresses anyone by itself at a game start (Remember Options)
         m.action(i18n::tr("Put Clothes Back"), i18n::tr("Jason or Lucia: dressed again where they stand, in what their wardrobe says they wear. "
                  "Another model: pick it again in Model Changer."), [] { putBack(); });
         m.link("Clothing", clothing, "Every top, jacket, pair of pants, shoes, hat, glasses, jewellery... Select any piece to put it on, owned or not.");
@@ -3210,6 +3404,7 @@ int buildMenu() {
 // really on the character, and never while a wardrobe job is running.
 void tick(double now) {
     loadKeepState();
+    saveChangesTick(now);
     if (g_unlocking && !jobs::busy()) {
         jobs::post("Unlock All", [] {
             const int end = std::min(kItemCount, g_unlockAt + 6);
@@ -3677,6 +3872,7 @@ void testWear(uint32_t id) {
 bool isStoryCharacter(const Ped& p) { return game::exists(p) && storyPedNow(p); }
 void wearOn(const Ped& p, uint32_t id) {
     if (!alive(p)) return;
+    if (isStoryCharacter(p)) beforeStoryChange("a Wardrobe change");
     const CatItem* c = catalog(id);
     const std::string name = c ? label(*c) : util::fmt("%08X", id);
     const std::string who = pedLabel(p);

@@ -612,7 +612,11 @@ bool restore(const Ped& p);                  // back to 2 / 2 / 1 with plain wri
 namespace wardrobe {
 struct Owned { uint32_t item = 0, slot = 0; bool worn = false; uint64_t guid[2] = {}; };
 struct Contents { int inv = -1; uint32_t characterSlot = 0; int male = -1; uint64_t wardrobe[2] = {}; std::vector<Owned> items; };
-int inventoryOf(const Ped& p);                                        // -1: not a story character
+int inventoryOf(const Ped& p);
+bool keepInSave(const Ped& p, uint32_t character, std::string* why = nullptr);
+bool saveWritePending(int w);
+void writeForSave();
+void keepLog(const char* fmt, ...);                                        // -1: not a story character
 // worker fiber: the character you are (Jason / Lucia) dressed from their wardrobe, in place (Wear Their Look > Revert).
 // keepStory false: an outfit the game holds for them (a mission outfit, or one it composed while they wore someone's look)
 // is cleared first (kept for Restore Story Outfit), so the game's next dressing is the wardrobe too.
@@ -893,3 +897,5 @@ void testSet(int mode, int part, int filter, int fov, int maxDist, int damage, b
 uint64_t testLocked();
 int testInFlight();
 }
+
+namespace failsafe { void beforeChange(const char* what); int health(const Ped& p, int w); }
