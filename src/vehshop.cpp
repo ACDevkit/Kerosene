@@ -46,6 +46,7 @@ const char* const kGroups[] = {"Performance", "Body", "Wheels & Tires", "Paint &
                                "Police & Emergency", "Plates", "Advanced"};
 constexpr int kGroupCount = int(sizeof(kGroups) / sizeof(kGroups[0]));
 constexpr int kWheels = 2, kAdvanced = 8;
+constexpr uint32_t kWheelsSlot = 0x975AC445u;  // wheel position parts, not rim styles
 constexpr uint32_t kRimsSlot = 0x5FBD8E4Du;  // joaat("rims"): the rim styles, not wheel-position parts
 constexpr uint32_t kRimStyles[] = {
 #include "rim_styles.inc"
@@ -79,6 +80,16 @@ void load() {
                     if (const uint32_t v = uint32_t(strtoul(util::trim(h).c_str(), nullptr, 16))) k.presets.push_back(v);
             g_kits[p[1]].push_back(k);
         }
+    }
+    // The data file names the wheel-position slot, not the game's separate rims slot.
+    const bool noFile = g_slots.empty();
+    if (const auto it = g_slotIndex.find(kWheelsSlot); it != g_slotIndex.end()) g_slots[it->second].name = "Wheels";
+    if (!noFile && !g_slotIndex.count(kRimsSlot)) {
+        size_t at = g_slots.size();
+        if (const auto it = g_slotIndex.find(kWheelsSlot); it != g_slotIndex.end()) at = it->second;
+        g_slots.insert(g_slots.begin() + long(at), SlotInfo{kRimsSlot, "Wheels & Tires", "Rims"});
+        g_slotIndex.clear();
+        for (size_t i = 0; i < g_slots.size(); ++i) g_slotIndex[g_slots[i].hash] = i;
     }
     util::log("mod shop: %s: %zu slots, %zu part names, %zu models' kits", util::toUtf8(path).c_str(), g_slots.size(),
               g_parts.size(), g_kits.size());
