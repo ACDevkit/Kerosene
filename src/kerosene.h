@@ -575,6 +575,7 @@ void toggleRow(ui::Menu& m);  // Noclip, Noclip Speed, Noclip Transparency rows 
 void tick(double now, float dt);
 void drawHud();
 bool active();
+void beginFrame();            // after input::beginFrame: whose Num + / Num - are, the same for the whole frame
 bool ownsKey(int vk);         // Num + / Num - while flying with the menu closed: they set the speed, so no shortcut runs
 void setActive(bool on);
 void off();                   // switch off at once

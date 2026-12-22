@@ -35,6 +35,7 @@ const wchar_t* kStateFile = L"state.ini";
 // and addon hotkeys all ask it). With the menu open they're the menu's (Num + is Add / Remove Favorite there).
 double g_stepNext = 0;      // held: the next repeat
 int g_stepKey = 0;          // the key held for it
+bool g_owns[2] = {};        // Num + / Num - are Noclip's this frame (beginFrame)
 
 void stepSpeed(int dir, double now) {
     const float was = g_speed;
@@ -45,7 +46,7 @@ void stepSpeed(int dir, double now) {
 }
 
 void speedKeys(double now) {
-    if (ui::textInputActive() || ui::capturingKey()) return;
+    if (ui::textInputActive() || ui::capturingKey() || ui::isOpen()) return;
     const int keys[2] = {VK_ADD, VK_SUBTRACT};
     for (int i = 0; i < 2; ++i) {
         const int vk = keys[i], dir = i == 0 ? 1 : -1;
@@ -234,13 +235,17 @@ void fly(double now, float dt) {
 }  // namespace
 
 bool active() { return g_on; }
-bool ownsKey(int vk) {
+// Whose the two keys are is settled here for the whole frame: Noclip starting, the menu or an addon letting go of the
+// keyboard in the middle of it doesn't give one press to a shortcut and to the speed.
+void beginFrame() {
     // An addon that keeps the keyboard gets its own hotkeys on them, as it was promised (ADDONS.md).
-    if (input::keyboardCaptured()) return false;
+    const bool mine = g_on && !ui::isOpen() && !input::keyboardCaptured();
     // Not the keys that end Noclip or open the menu, if you put those there: they must work while flying.
-    return g_on && !ui::isOpen() && (vk == VK_ADD || vk == VK_SUBTRACT) && vk != ui::hotkey(ui::Hotkey::Noclip) &&
-           vk != ui::hotkey(ui::Hotkey::Menu);
+    auto free = [](int vk) { return vk != ui::hotkey(ui::Hotkey::Noclip) && vk != ui::hotkey(ui::Hotkey::Menu); };
+    g_owns[0] = mine && free(VK_ADD);
+    g_owns[1] = mine && free(VK_SUBTRACT);
 }
+bool ownsKey(int vk) { return vk == VK_ADD ? g_owns[0] : vk == VK_SUBTRACT && g_owns[1]; }
 
 void setActive(bool on) {
     if (on && freecam::active()) {

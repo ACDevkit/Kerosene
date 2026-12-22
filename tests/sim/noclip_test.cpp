@@ -68,6 +68,32 @@ void noclipTest(WsHarness& h) {
     }
     CHK(once == 5 && hotkey > 0 && hotkey < 5, "an addon lets go of the keyboard: Num + is one key's work in every frame (%d of 5, %d the hotkey's)", once, hotkey);
     ui::settings.cleanMode = false;
+    // The addon's own hotkey on Num + ends the addon: that press is the addon's, the next one the speed's.
+    const float kept = saved();
+    int ran = 0;
+    input::HotkeyDesc d;
+    d.id = "bye", d.name = "Bye", d.key = VK_ADD;
+    ui::settings.keys[int(ui::Hotkey::CleanMode)] = 0;
+    input::hotkeyAdd(&owner, "simnoclip", "Sim Noclip", d, [&ran](uint32_t, uint32_t ev) {
+        ran += ev == KEROSENE_HOTKEY_DOWN;
+        input::removeAll(&owner);
+    });
+    input::capture(&owner, KEROSENE_CAPTURE_KEYBOARD);
+    tap(VK_ADD); frames(80);
+    CHK(ran == 1 && near(saved(), kept), "an addon's hotkey on Num + ends the addon: the speed stays (%d run, %.2f, was %.2f)", ran, saved(), kept);
+    tap(VK_ADD); frames(80);
+    CHK(ran == 1 && saved() > kept + 0.05f, "the next press is the speed's (%.2f)", saved());
+    noclip::setActive(false); frames(5);
+    // Num + and Noclip's own key in one frame: Clean Recording Mode's press doesn't change the speed as well.
+    ui::settings.keys[int(ui::Hotkey::CleanMode)] = VK_ADD;
+    const int noclipKey = ui::settings.keys[int(ui::Hotkey::Noclip)];
+    ui::settings.keys[int(ui::Hotkey::Noclip)] = 'J';
+    const float still = saved();
+    h.key(VK_ADD, true); h.key('J', true); frames(3);
+    h.key(VK_ADD, false); h.key('J', false); frames(80);
+    CHK(noclip::active() && ui::settings.cleanMode && near(saved(), still), "Num + as Noclip starts: only its shortcut runs (%.2f, was %.2f)", saved(), still);
+    ui::settings.keys[int(ui::Hotkey::Noclip)] = noclipKey;
+    ui::settings.cleanMode = false;
     noclip::setActive(false); frames(5);
     const float slow = saved();
     // The menu's own key on Num +: it opens and closes the menu while flying, and the speed stays.
