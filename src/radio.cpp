@@ -90,6 +90,7 @@ struct Shared {
     std::vector<std::string> logs;  // the player thread's log lines, written by the UI fiber (util::log is the fiber's)
 };
 Shared g_sh;
+std::atomic<bool> g_end{false};  // off(): this copy of Kerosene is done with the Radio (its setting stays)
 std::atomic<bool> g_running{false}, g_failedStart{false};  // failedStart: no player on this Windows, until the Radio is switched on again
 std::atomic<unsigned long long> g_wanted{0};  // GetTickCount64 of the UI fiber's last tick that wanted the thread
 
@@ -277,14 +278,14 @@ struct MediaApp {
     std::string seen;           // title|artist last told
     unsigned seq = 1000000;
     float lastVol = -1.0f;
-    struct Before { std::wstring session, exe; float volume, set; };  // its own, and what we set
+    struct Before { std::wstring session, exe; float volume, set; bool back = false; };  // its own, what we set, put back
     std::vector<Before> before;  // the audio sessions whose volume we changed, as they were
     std::wstring volumeOf;       // the app they belong to
     unsigned long long nextLook = 0, nextRestore = 0;
     unsigned long long startBy = 0;  // asked to play: it may take this long to start
     bool playing = false;
     unsigned long long stopBy = 0;   // asked to pause: seen to until then
-    bool stopping = false;
+    bool stopping = false, late = false;
     wmc::GlobalSystemMediaTransportControlsSession owned{nullptr};  // the one that played for us last
     bool ours = false;               // it plays for us (or is about to): our volume, else its own
 
@@ -367,13 +368,13 @@ struct MediaApp {
             if (!isApp(low, exe)) return;
             Before* mine = nullptr;
             for (Before& b : before) if (b.session == id) mine = &b;
-            if (!mine) {
+            if (!mine || mine->back) {
                 float was = 1.0f;
                 if (FAILED(v->GetMasterVolume(&was))) return;
                 // a session the app opened meanwhile starts at the volume we set: its own is the one before
-                for (const Before& b : before) if (b.exe == exe) { was = b.volume; break; }
-                before.push_back({id, exe, was, vol});
-                mine = &before.back();
+                for (const Before& b : before) if (b.exe == exe && !b.back) { was = b.volume; break; }
+                if (!mine) mine = &before.emplace_back();
+                *mine = {id, exe, was, vol};
             }
             if (FAILED(v->SetMasterVolume(vol, nullptr))) return;
             mine->set = vol;
@@ -392,19 +393,19 @@ struct MediaApp {
         const unsigned long long t = GetTickCount64();
         if (before.empty() || t < nextRestore) return;
         nextRestore = t + 5000;
-        std::vector<std::wstring> done;
         eachSession([&](const std::wstring& id, const std::wstring& exe, ISimpleAudioVolume* v) {
-            const Before* mine = nullptr;
-            for (const Before& b : before)
-                if (b.session == id || (!mine && b.exe == exe)) mine = &b;
             float is = 0;
-            if (!mine || FAILED(v->GetMasterVolume(&is))) return;
-            if (std::fabs(is - mine->set) < 0.02f && FAILED(v->SetMasterVolume(mine->volume, nullptr))) return;
-            done.push_back(exe);
+            if (FAILED(v->GetMasterVolume(&is))) return;
+            Before* mine = nullptr;
+            for (Before& b : before) if (b.session == id) mine = &b;
+            // not one of them, but at the volume we set: the app was restarted and Windows gave it that back
+            if (!mine)
+                for (Before& b : before) if (!mine && !b.back && b.exe == exe && std::fabs(is - b.set) < 0.02f) mine = &b;
+            if (!mine || mine->back) return;
+            mine->back = std::fabs(is - mine->set) >= 0.02f || SUCCEEDED(v->SetMasterVolume(mine->volume, nullptr));
         });
-        before.erase(std::remove_if(before.begin(), before.end(), [&](const Before& b) {
-                         return std::find(done.begin(), done.end(), b.exe) != done.end();
-                     }), before.end());
+        // Kept until all of them are back: one that is mustn't be taken for one that isn't there now.
+        if (std::all_of(before.begin(), before.end(), [](const Before& b) { return b.back; })) before.clear();
     }
 
     static bool plays(const wmc::GlobalSystemMediaTransportControlsSession& s) {
@@ -423,7 +424,7 @@ struct MediaApp {
     // The end of our use of it: paused (asked again if it goes on), its volume back.
     void stop() {
         step(false, 0, 0.0f);
-        for (int i = 0; i < 4 && stopping; ++i) {
+        for (int i = 0; i < 6 && stopping; ++i) {
             Sleep(260);
             step(false, 0, 0.0f);
         }
@@ -447,6 +448,7 @@ struct MediaApp {
             return;
         }
         try {
+            const bool starting = lastWant == 1 && !playing && t < startBy;  // asked to play, not seen playing yet
             playing = plays(s);
             const std::wstring id = s.SourceAppUserModelId().c_str();
             if (change) startBy = t + 3000;
@@ -457,15 +459,17 @@ struct MediaApp {
             }
             if (change) {
                 lastWant = int(want);
-                if (want && !playing) s.TryPlayAsync();
+                if (want && !playing) s.TryPlayAsync(), owned = s;
                 stopBy = want ? 0 : t + 1500;
+                late = !want && starting;
             }
             if (want && playing) owned = s;
             // Windows may call another app current by now: the one that played for us is paused as well. Only for a
             // moment: what you start yourself later isn't ours to stop.
             if (!want && t < stopBy) {
                 const bool first = pause(owned), second = pause(s);
-                if (!first && !second) stopBy = 0;
+                if (first) late = false;
+                if (!first && !second && !late) stopBy = 0;  // late: it can still begin, so it is watched to the end
             }
             stopping = !want && t < stopBy;
             if (!ours) restoreVolume();
@@ -564,7 +568,7 @@ void run(Player& p) {
         const unsigned long long t = GetTickCount64();
         // The UI fiber stopped asking (a loading screen, the game gone): silent; for long, or another copy now: end.
         const unsigned long long quiet = t - g_wanted.load();
-        if (instance::otherCopyOwns() || quiet > 5000) break;
+        if (g_end.load() || instance::otherCopyOwns() || quiet > 5000) break;
         bool play, rescan;
         float volume, balance;
         int skip;
@@ -865,26 +869,33 @@ int buildMenu() {
     return g_page;
 }
 
-void off() {
-    {
-        std::lock_guard<std::mutex> lk(g_sh.mu);
-        g_sh.on = g_sh.play = false;
-        g_sh.skip = 0;
-    }
-    wakeThread();
+void vehicleRadioBack() {
     if (g_quietVeh.valid()) setCarRadio(g_quietVeh, 1.0f);
     g_quietVeh = g_lastCar = Vehicle{};
     g_stillFrames = 0;
 }
+// Also ViceHook's unload handler, which may not wait: no lock here, the player thread sees g_end.
+void off() {
+    g_end = true;
+    wakeThread();
+    vehicleRadioBack();
+}
+void reset() { g_on = false; }  // the next tick puts everything back
 
 void tick(double now) {
-    if (g_page < 0) return;
+    if (g_page < 0 || g_end.load()) return;
     // No per-frame game queries or shared locks while disabled. Stop once on the falling edge.
     static bool wasOn = false;
     if (!g_on) {
         if (!wasOn) return;
         wasOn = false;
-        return off();
+        {
+            std::lock_guard<std::mutex> lk(g_sh.mu);
+            g_sh.on = g_sh.play = false;
+            g_sh.skip = 0;
+        }
+        wakeThread();
+        return vehicleRadioBack();
     }
     if (!wasOn) g_failedStart = false;  // switched on: try again
     wasOn = true;
