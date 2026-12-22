@@ -1946,6 +1946,18 @@ static int heatRun() {
     CHECK(flip("Clear Heat"), "Clear Heat right after the heat ended (fields)");
     frames(5);
     CHECK(*heat::outfitIcon() && *heat::faceIcon() && *heat::carIcon(), "the heat was already over: every switch back on");
+    // 3c. a field read fails while a field heat has the switches off, the search finds nothing, then the heat ends:
+    //     the once-a-second check still gives the switches back
+    g_simFieldTier = 3; g_simLook[0] = g_simLook[1] = g_simLook[2] = 1;
+    CHECK(flip("Clear Identification"), "Clear Identification before a failing read (fields)");
+    frames(5);
+    CHECK(!*heat::outfitIcon() && !*heat::faceIcon() && !*heat::carIcon(), "the switches are off while the heat lasts");
+    memset(a, 0, 0xE0);                                              // nothing in memory for the search to find
+    g_simFieldMode = 2;
+    CHECK(flip("Clear Heat"), "Clear Heat while the tier read fails");
+    frames(30);
+    g_simFieldMode = 1; g_simFieldTier = 0; frames(120);
+    CHECK(*heat::outfitIcon() && *heat::faceIcon() && *heat::carIcon(), "the heat ended after a failed read: every switch back on");
     // 4. Clear Wanted Level: the stars, then the heat through the field
     tap(VK_BACK); frames(3);
     g_simWanted = true; g_simFieldTier = 5; g_wLevel = g_wCrime = 3; g_wMax = 5;

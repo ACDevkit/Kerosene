@@ -191,6 +191,7 @@ int g_retries = 0;                      // searches left when none is found (Cle
 double g_retryAt = 0;                   // when the next of them starts (0: none waiting)
 bool g_iconsReq = false;                // the switches, applied when the search ends
 bool g_fieldHeat = false;               // the last fieldPass found a heat (its records are ViceHook's: g_recs stays empty)
+bool g_heatUnseen = false;              // a field heat whose end no read has seen yet: a field call failed since (tick asks again)
 std::vector<std::function<void(int, int, bool)>> g_waiting;  // clearAsync's callers
 
 bool busy() { return g_searching || g_retryAt > 0 || g_clearing; }
@@ -322,8 +323,9 @@ bool applyLooks() {
 // the heat noted for the switches; the answer is queued like a search's, so pump and finish go on as before. False:
 // the fields can't be used or a call failed, and this request goes to the memory search (the log line says which path).
 bool fieldPass() {
-    const bool had = g_fieldHeat;  // a heat the last pass saw: if it has ended since, the switches go back as tick does it
+    const bool had = g_fieldHeat || g_heatUnseen;  // a field heat seen before: if it has ended since, the switches go back as tick does it
     g_fieldHeat = false;
+    g_heatUnseen = had;  // kept through every "return false" below (the search can't see this heat end); dropped when the pass answers
     const std::string why = fieldsWhy();
     if (!why.empty()) {
         util::log("heat: path = memory search (ViceHook game fields not usable: %s)", why.c_str());
@@ -357,6 +359,7 @@ bool fieldPass() {
     g_out = Out{};
     g_out.gen = ++g_gen;
     g_out.done = g_out.viaFields = true;
+    g_heatUnseen = false;
     g_searching = true;  // pump answers it next frame
     return true;
 }
@@ -518,11 +521,10 @@ void iconsChanged() { icons(); }
 
 void tick(double now) {  // UI fiber: the search's answers every frame; once a second, drops the records the game has ended
     pump(now);
-    if (g_fieldHeat && now >= g_nextCheck && !busy()) {  // the fields' heat ended by itself: the icons are the game's again (forgetGone's job below)
-        g_nextCheck = now + 1.0;
+    if ((g_fieldHeat || g_heatUnseen) && now >= g_nextCheck && !busy()) {  // the fields' heat ended by itself: the icons are the game's again (forgetGone's job below)
         double tier = 0;
-        if (fieldGet(kTierField, &tier) && tier == 0) g_fieldHeat = false, g_outfitIcon = g_faceIcon = g_carIcon = true;
-        return;
+        if (fieldGet(kTierField, &tier) && tier == 0) g_fieldHeat = g_heatUnseen = false, g_outfitIcon = g_faceIcon = g_carIcon = true;
+        if (g_recs.empty()) { g_nextCheck = now + 1.0; return; }  // else the search's records get their check below
     }
     if (now < g_nextCheck || busy() || g_recs.empty()) return;
     g_nextCheck = now + 1.0;
