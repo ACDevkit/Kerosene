@@ -54,7 +54,7 @@ std::vector<Request> g_requests;
 bool g_spawnJob = false;
 
 // ---- options state ----
-bool g_god = false, g_autoRepair = false;
+bool g_god = false, g_autoRepair = false, g_alwaysClean = false;
 int g_power = 0;       // index into kPower
 int g_topSpeed = 0;    // percent added (MODIFY_VEHICLE_TOP_SPEED)
 double g_nextSlow = 0;
@@ -847,6 +847,17 @@ void repair(Vehicle v) {
     VEHICLE::SET_VEHICLE_DIRT_LEVEL(v, 0.f);
 }
 
+// Always Clean, twice a second on the vehicle you're in: dirt, mud, the dirt inside, water and decals off. The calls
+// follow worldsmith by worldsmithh (release/THIRD-PARTY.txt).
+void clean(const Vehicle& v) {
+    _UNNAMED::_0x64F3F1110638A77E(v);  // all dirt
+    GRAPHICS::REMOVE_DECALS_FROM_VEHICLE(v);
+    VEHICLE::SET_VEHICLE_DIRT_LEVEL(v, 0.f);
+    VEHICLE::_SET_VEHICLE_MUD_LEVEL(v, 0.f);
+    VEHICLE::_0x5575CDEB38C8B5A0(v, 0.f);  // the interior's dirt
+    VEHICLE::_SET_VEHICLE_WET_LEVEL(v, 0.f);
+}
+
 // Indestructible's protection on one vehicle, or taken off it again.
 // 0.14.1 (issue #275 by manyuedefuyun; #266's Turn Everything Off by weishen1121): switching Indestructible off undid
 // it only on the vehicle you were in at that moment, so switched off on foot or after changing cars the car stayed
@@ -1101,7 +1112,7 @@ bool drivetrainSupported(uint64_t model) { return roadVehicle(model); }
 // car they were on (Daniel210191's pull request #320).
 void reset() {
     g_god = false;
-    g_autoRepair = false;
+    g_autoRepair = g_alwaysClean = false;
     unguard();
     g_power = g_topSpeed = 0;
     performance.clear();
@@ -1248,6 +1259,7 @@ int buildOptions() {
         })
         .toggle("Auto Repair", &g_autoRepair, "Repairs the vehicle you're in as soon as it takes damage. An "
                 "undamaged car is left alone.")
+        .toggle("Always Clean", &g_alwaysClean, "Keeps the vehicle you're in free of dirt, mud, water and decals.")
         .action("Fix Tyres", "Repair every tyre.", [] {
             Vehicle v = needVehicle();
             if (v.valid()) for (int t = 0; t < 8; ++t) VEHICLE::SET_VEHICLE_TYRE_FIXED(v, t);
@@ -1350,6 +1362,7 @@ void tick(double now) {
         VEHICLE::SET_VEHICLE_DIRT_LEVEL(v, 0.f);
         s_nextWash = now + 2.0;
     }
+    if (g_alwaysClean) clean(v);
 }
 
 }  // namespace vehicles

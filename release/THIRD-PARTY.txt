@@ -199,6 +199,10 @@ Armour Vest - worldsmith by worldsmithh (GPL-3.0-or-later)
   vest is on. Only that call and its argument are used; Kerosene's code (src/player.cpp) is its own.
   https://github.com/worldsmithh/WorldSmithTrainerVI
 
+Always Clean - worldsmith by worldsmithh (core/src/toggles.rs, GPL-3.0-or-later)
+  The natives that take the dirt, mud, interior dirt, water and decals off a vehicle, and their order, follow worldsmith.
+  Kerosene's code (src/vehicles.cpp) is its own. https://github.com/worldsmithh/WorldSmithTrainerVI
+
 Objects (Spawn by Hash, 0.12.0) - ViceHook's spawning notes, with ScriptHook VI's (CC BY 4.0)
   Objects are created the way ViceHook's spawnObject creates them (https://github.com/ACDevkit/vicehook, docs/SPAWNING.md:
   the object create task 0x5A67CA801EB43EC7 and VI_CREATE_OBJECT_ASYNC's cells), which builds on ScriptHook VI's
