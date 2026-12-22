@@ -21,6 +21,7 @@
 // the UI reads after it), holds a reference to Kerosene's module until it ends, and writes only under the folders
 // above and the mods folder. One install runs at a time, also across a plugin reload or in two games (a named mutex).
 #include "kerosene.h"
+#include "workshop.h"
 
 #include <atomic>
 #include <cstring>
@@ -383,7 +384,7 @@ void installTick(double now) {
             g_step.store(int(Step::AfterExit));
         }
     }
-    if (g_reloadAt > 0 && now >= g_reloadAt) {
+    if (g_reloadAt > 0 && now >= g_reloadAt && !workshop::working()) {  // a reload would cut a Workshop install short
         g_reloadAt = -1.0;
         util::log("updates: Install Update: reloading the plugins for %s", g_tag.c_str());
         ui::vhReload();
