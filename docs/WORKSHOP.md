@@ -106,7 +106,7 @@ Put `KEROSENE_ADDON_MANIFEST` in your addon (addon API 1.3, [ADDONS.md](ADDONS.m
 tell players which version they run. An addon that needs game-file patches (such as a `ttdb_ui.ttpf` texture slot or a
 loose game-file override), optional shared external tools (`ffmpeg`, `yt-dlp`), or pre-launch configure prompts may also
 include a declarative `Kerosene/addons/<folder>/addon.json` (`"schema": 1`, with `game_patches`, `external_tools`, and
-`setup_prompts`). Kerosene never modifies game files or runs installers in-game: it validates the paths, flags target
+`setup_prompts`), one per addon. Kerosene never modifies game files or runs installers in-game: it validates the paths, flags target
 conflicts, and stages the intent in `Kerosene\workshop\pending-actions.json` (and switches `game_patches` to `"restore"`
 when the addon is removed) for Kerosene Setup / Launcher to handle cleanly before the next launch. A public repository earns the listing the *Open source* badge and makes the
 team's check quick.

@@ -155,6 +155,8 @@ try {
   r = kws('add', store, metaAddon);
   check(r.ok && /requests game patch \(ttpf_texture\)/.test(r.out) && /declares optional external tool: ffmpeg/.test(r.out),
     'an addon with .lsix, .bc1 and valid addon.json is accepted and noted for review');
+  const metaDb = JSON.parse(fs.readFileSync(path.join(store, 'db.json'), 'utf8')).items['test.meta-addon'];
+  check(metaDb && metaDb.versions['1.0.0'].min_kerosene === '0.15.0-alpha', '... and it needs Kerosene 0.15.0-alpha, the first that takes those files');
   bad('a10', {
     'workshop.json': JSON.stringify({ ...addonMeta, id: 'test.bad-meta', version: '1.0.0' }),
     'Bad.asi': dll({ manifest: { id: 'test.bad-meta', name: 'Bad', version: '1.0.0', api: 4 } }),
@@ -177,6 +179,18 @@ try {
     'Bad4.asi': dll({ manifest: { id: 'test.bad-meta4', name: 'Bad4', version: '1.0.0', api: 4 } }),
     'Kerosene/addons/bad4/addon.json': '{"schema":1}' + ' '.repeat(256 * 1024),
   }, 'addon.json exceeding the 256 KB runtime limit');
+  bad('a14', {
+    'workshop.json': JSON.stringify({ ...addonMeta, id: 'test.bad-meta5', version: '1.0.0' }),
+    'Bad5.asi': dll({ manifest: { id: 'test.bad-meta5', name: 'Bad5', version: '1.0.0', api: 4 } }),
+    'Kerosene/addons/one/addon.json': '{"schema":1}',
+    'Kerosene/addons/two/addon.json': '{"schema":1}',
+  }, 'two addon.json files in one upload');
+  for (const [n, key] of ['game_patches', 'external_tools', 'setup_prompts'].entries())
+    bad(`a${15 + n}`, {
+      'workshop.json': JSON.stringify({ ...addonMeta, id: `test.bad-meta${6 + n}`, version: '1.0.0' }),
+      'Bad.asi': dll({ manifest: { id: `test.bad-meta${6 + n}`, name: 'Bad', version: '1.0.0', api: 4 } }),
+      'Kerosene/addons/bad/addon.json': JSON.stringify({ schema: 1, [key]: {} }),
+    }, `addon.json whose ${key} isn't an array`);
   check(!kws('review', store, 'test.hello-addon', '1.0.0', '--approve').ok, 'an addon can\'t be approved before it\'s scanned');
   check(kws('review', store, 'test.hello-addon', '1.0.0', '--approve', '--without-scan', '--by', 'tester').ok, '... unless the reviewer says so');
 

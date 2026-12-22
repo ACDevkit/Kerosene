@@ -706,10 +706,12 @@ bool isAddonMetaPath(const std::string& path) {
            l.compare(l.size() - 11, 11, "/addon.json") == 0 && std::count(l.begin(), l.end(), '/') == 3;
 }
 
-std::string findAddonMetaPath(const Record& r) {
+// The release's addon.json files. A release has one at most (kws.mjs refuses more); the caller refuses more too.
+std::vector<std::string> findAddonMetaPaths(const Record& r) {
+    std::vector<std::string> out;
     for (const File& f : r.files)
-        if (isAddonMetaPath(f.path)) return f.path;
-    return {};
+        if (isAddonMetaPath(f.path)) out.push_back(f.path);
+    return out;
 }
 
 bool validMetaId(const std::string& s) {
@@ -882,7 +884,13 @@ bool patchSourceInRelease(const Record& r, const std::string& metaNorm, const st
 enum class PendingStageResult { None, Staged, Failed };
 
 PendingStageResult stagePendingActionsForInstall(const Record& r) {
-    const std::string metaRel = findAddonMetaPath(r);
+    const std::vector<std::string> metaPaths = findAddonMetaPaths(r);
+    if (metaPaths.size() > 1) {
+        util::log("workshop: %s: %zu addon.json files in one release (one at most); leaving pending-actions.json unchanged",
+                  r.id.c_str(), metaPaths.size());
+        return PendingStageResult::Failed;
+    }
+    const std::string metaRel = metaPaths.empty() ? std::string() : metaPaths.front();
     json::Value patches = json::Value::array();
     json::Value tools = json::Value::array();
     json::Value prompts = json::Value::array();
@@ -904,6 +912,15 @@ PendingStageResult stagePendingActionsForInstall(const Record& r) {
             util::log("workshop: %s: %s invalid (schema/JSON/duplicate keys: %s); leaving pending-actions.json unchanged",
                       r.id.c_str(), metaNorm.c_str(), err.c_str());
             return PendingStageResult::Failed;
+        }
+        // list() is empty for a value that isn't an array, which would read as "every patch dropped" and queue restores.
+        for (const char* key : {"game_patches", "external_tools", "setup_prompts"}) {
+            const json::Value* v = meta.get(key);
+            if (v && v->type != json::Value::Array) {
+                util::log("workshop: %s: %s: %s isn't an array; leaving pending-actions.json unchanged", r.id.c_str(),
+                          metaNorm.c_str(), key);
+                return PendingStageResult::Failed;
+            }
         }
         for (const json::Value& p : meta.list("game_patches")) {
             if (patches.arr.size() >= 32 || p.type != json::Value::Object) return PendingStageResult::Failed;

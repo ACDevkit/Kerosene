@@ -303,6 +303,7 @@ const THEME_PART_NAMES = [...THEME.parts, ...Object.keys(THEME.aliases)];
 const IMAGE_KEYS = ['logo_image', 'banner_image', 'background_image', 'selection_image', 'description_image', 'footer_image', 'particle_image'];
 const FILE_VALUE = /\.(png|jpe?g|gif|bmp|ttf|otf|ttc|wav|mp3)$/i;  // a value that names a file in the theme's folder
 const STYLE_ENGINE = '0.13.5';  // the first Kerosene that reads <part>_<property> keys
+const DATA_EXT_KEROSENE = '0.15.0-alpha';  // the first Kerosene that takes .lsix and .bc1 files in an addon (0.15.0 would shut its alpha out)
 // A key's part and property (the longest part name that leaves a property), or null.
 function themePartKey(k) {
   let best = null;
@@ -608,7 +609,7 @@ async function cmdAdd(storeDir, folder, opt) {
   let total = 0;
   const have = new Set(files.map((f) => f.path.toLowerCase()));
   const review = [];
-  let manifest = null, api = Number(meta.api ?? 0), requires = [], usesNewDataExt = false;
+  let manifest = null, api = Number(meta.api ?? 0), requires = [], usesNewDataExt = false, addonMeta = '';
   for (const f of files) {
     if (!validPath(f.path)) fail(`${f.path}: a path Kerosene won't accept (plain names, at most 5 folders deep)`);
     if (seen.has(f.path.toLowerCase())) fail(`${f.path} twice (Windows doesn't tell upper and lower case apart)`);
@@ -660,6 +661,8 @@ async function cmdAdd(storeDir, folder, opt) {
         try { JSON.parse(text.replace(/^\uFEFF/, '')); } catch { fail(`${f.path} isn't valid JSON`); }
         const lowerPath = f.path.toLowerCase();
         if (type === 'addon' && lowerPath.startsWith('kerosene/addons/') && lowerPath.endsWith('/addon.json') && lowerPath.split('/').length === 4) {
+          if (addonMeta) fail(`${addonMeta} and ${f.path}: an addon has one addon.json at most`);
+          addonMeta = f.path;
           if (f.buf.length > (256 << 10)) fail(`${f.path} is ${(f.buf.length / 1024).toFixed(0)} KB: addon.json is at most 256 KB`);
           checkAddonMeta(text, f.path, have, review);
         }
@@ -669,8 +672,8 @@ async function cmdAdd(storeDir, folder, opt) {
   if (total > (type === 'theme' ? LIMITS.themeBytes : LIMITS.addonBytes)) fail(`the upload is ${(total / 1048576).toFixed(1)} MB: a ${type} is at most ${(type === 'theme' ? LIMITS.themeBytes : LIMITS.addonBytes) >> 20} MB`);
   if (api > ADDON_API_MINOR) fail(`it needs addon API 1.${api}; this Kerosene has 1.${ADDON_API_MINOR}`);
   if (usesNewDataExt) {
-    warnings.push('uses .lsix/.bc1 files: Kerosene builds before 0.14.3 skip items with these extensions when reading the catalog');
-    if (!meta.min_kerosene || cmpVersion(meta.min_kerosene, '0.14.3') < 0) meta.min_kerosene = '0.14.3';
+    warnings.push(`uses .lsix/.bc1 files: Kerosene builds before ${DATA_EXT_KEROSENE} skip items with these extensions when reading the catalog`);
+    if (!meta.min_kerosene || cmpVersion(meta.min_kerosene, DATA_EXT_KEROSENE) < 0) meta.min_kerosene = DATA_EXT_KEROSENE;
   }
 
   let thumb = '';
