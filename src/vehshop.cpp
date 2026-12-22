@@ -158,6 +158,9 @@ void rememberStock(const Vehicle& v, uint32_t slot, int64_t cur) {
 struct Pending { Vehicle v; uint32_t slot = 0, item = 0; double at = 0; bool added = false; int batch = 0; };
 struct Batch { int id = 0; std::string what; int total = 0, done = 0, took = 0; };
 std::vector<Pending> g_pending;
+bool stillFitting(const Vehicle& v) {
+    return std::any_of(g_pending.begin(), g_pending.end(), [&v](const Pending& p) { return p.v == v; });
+}
 std::vector<Batch> g_batches;
 int g_nextBatch = 1, g_openBatch = 0;
 bool g_saidRefused = false;
@@ -440,6 +443,7 @@ void fullUpgrade() {
 void backToStock() {
     const Vehicle v = needCar();
     if (!v.valid()) return;
+    if (stillFitting(v)) return util::notify("Wait for the last vehicle part to finish fitting, then try Back to Stock again.");
     Stock* s = stockOf(v, false);
     if (!s || s->items.empty()) return util::notify("LucasualModZ hasn't changed this vehicle's parts");
     const std::map<uint32_t, uint32_t> items = s->items;
@@ -455,14 +459,17 @@ void backToStock() {
 void randomLook() {
     const Vehicle v = needCar();
     if (!v.valid()) return;
+    if (stillFitting(v)) return util::notify("Wait for the last vehicle part to finish fitting, then try Random Look again.");
     const Car& c = car(true);
     if (!c.readable) return util::notify("The parts list can't be read on this game build (1.0.2.1 only)");
-    static const uint32_t looks[] = {kRimsSlot, util::joaat("tyre_presets"), util::joaat("livery"),
+    static const uint32_t looks[] = {util::joaat("tyre_presets"), util::joaat("livery"),
                                      util::joaat("livery_layer_2"), util::joaat("tyres_sidewall_sticker")};
     static bool s_seeded = false;
     if (!s_seeded) { s_seeded = true; srand(unsigned(GetTickCount())); }
     beginBatch(i18n::tr("Random Look"));
     for (uint32_t s : c.slots) {
+        // 0x975AC445 is the wheel-position slot, not the rim style: changing it can remove the wheels.
+        if (s == kWheelsSlot || s == kRimsSlot) continue;
         const int g = groupOf(s);
         bool pick = g == 1 || g == 4;
         for (uint32_t l : looks) pick = pick || l == s;
@@ -470,6 +477,9 @@ void randomLook() {
         if (!pick || parts.size() < 2) continue;
         fit(v, s, parts[size_t(rand()) % parts.size()], false);
     }
+    // Rims are a separate part family: use the full compatible 475-style list, never the wheel-position slot.
+    const std::vector<uint32_t> rims = rimChoices(v);
+    if (!rims.empty()) fit(v, kRimsSlot, rims[size_t(rand()) % rims.size()], true);
     endBatch();
 }
 
@@ -763,6 +773,12 @@ void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart) {
     }
     util::log("mod shop: %s %s: %08llX -> %08X (%s)", slotName(slot).c_str(), item ? partName(item).c_str() : "off",
               (unsigned long long)(cur < 0 ? 0 : cur), item, added ? "the game's add" : item ? "fit native" : "removed");
+    // A newer choice in the same slot supersedes an unbatched check from a quick previous press.
+    for (size_t i = 0; i < g_pending.size();) {
+        if (g_pending[i].v == v && g_pending[i].slot == slot && !g_pending[i].batch)
+            g_pending.erase(g_pending.begin() + long(i));
+        else ++i;
+    }
     g_pending.push_back({v, slot, item, util::now() + 0.4, added || !item, g_openBatch});
     for (Batch& b : g_batches) if (b.id == g_openBatch) ++b.total;
     if (g_cur.v == v && g_cur.slot == slot) g_cur.at = 0;  // the page reads it again
