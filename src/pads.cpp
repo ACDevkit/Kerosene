@@ -735,7 +735,9 @@ StubData* makeStub(void* orig, void** codeOut) {
     d->orBits = 0;
     d->orUntil = 0;
     d->gUntil = 0;
-    d->capture = reinterpret_cast<volatile LONG*>(GetProcAddress(GetModuleHandleW(nullptr), "vodka_input_capture_epoch"));
+    d->capture = g_padInput
+                     ? reinterpret_cast<volatile LONG*>(GetProcAddress(GetModuleHandleW(nullptr), "vodka_input_capture_epoch"))
+                     : nullptr;
     d->guardEpoch = d->injectEpoch = 0;
     void* code = d->now ? makeCode(kStub, sizeof(kStub), kStubImm, 4, d) : nullptr;
     if (!code) {

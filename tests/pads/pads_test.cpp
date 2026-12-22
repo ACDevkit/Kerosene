@@ -165,6 +165,17 @@ int main(int argc, char** argv) {
         pads::g_settingsRead = false;
         CHECK(!pads::enabled(), "pad_input=0: read from settings.ini");
         CHECK(!pads::g_emuEnabled, "pad_input=0: no Xbox pad emulation either (0.14.5, as pad_emulation=0)");
+        void* padInputOffCode = nullptr;
+        pads::StubData* padInputOffStub = pads::makeStub((void*)&fGamepadState, &padInputOffCode);
+        CHECK(padInputOffStub && !padInputOffStub->capture, "pad_input=0: the capture stub leaves the game's pad alone");
+        if (padInputOffStub) {
+            void* gamepadState = g_readingVtbl[22];
+            g_readingVtbl[22] = padInputOffCode;
+            InterlockedExchange(&vodka_input_capture_epoch, 1);
+            CHECK(padNow() == 0xFFFF, "pad_input=0: game keeps every button during layer capture");
+            InterlockedExchange(&vodka_input_capture_epoch, 0);
+            g_readingVtbl[22] = gamepadState;
+        }
         util::Pad p{};
         int fam = -1;
         CHECK(!pads::readHid(&p, &fam) && !pads::g_running.load(), "pad_input=0: nothing read from HID, the reader thread isn't started");
