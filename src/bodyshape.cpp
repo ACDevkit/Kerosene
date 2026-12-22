@@ -1818,10 +1818,12 @@ void shutdown(bool processExit) {
 //  The menu: Wardrobe > Body Shape
 // ============================================================================================
 namespace {
-void refreshWho() {
+void refreshWho(bool fresh = false) {  // fresh: the game is asked now, not the answer kept for 2 s
 #if defined(_WIN32) && defined(_MSC_VER)
+    if (fresh) g_whoPed = Ped{};
     if (check()) g_who = playedWho();
 #else
+    (void)fresh;
     g_who = g_simOn ? g_simWho : -1;
 #endif
 }
@@ -2046,6 +2048,7 @@ int buildMenu() {
             const bool active = candidate.size == cur().size && std::equal(candidate.body, candidate.body + NC, cur().body);
             m.action(p.label, std::string(i18n::tr(p.desc)) + " " + i18n::tr("Sets the body sliders and size; face, clothes fit and bounce stay. Fine-tune it on the pages after."),
                      [pp, builtFor] {
+                         refreshWho(true);
                          std::string why;
                          if (!usable(&why)) return (void)util::notify("%s", i18n::tr(why).c_str());
                          // the other character since the page was built: its Active mark first, then you pick again
