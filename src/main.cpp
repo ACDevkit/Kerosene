@@ -230,6 +230,7 @@ void uiMain() {
         }
         if (!g_unloaded) {
             perf::frameStart();
+            input::beginFrame();
             if (!recovered && game::me().valid()) {
                 freecam::recoverAfterReload();
                 noclip::recoverAfterReload();

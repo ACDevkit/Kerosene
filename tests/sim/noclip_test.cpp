@@ -52,6 +52,24 @@ void noclipTest(WsHarness& h) {
     tap(VK_SUBTRACT); frames(3);
     CHK(freecam::ghostOn() && near(saved(), 0.2f), "Noclip off: Num - is Ghost Observer's again");
     freecam::ghost(false); frames(5);
+    // An addon keeps the keyboard, then stops asking for it: whenever the press comes, it does one thing, not two.
+    noclip::setActive(true); frames(80);
+    int once = 0, hotkey = 0;
+    static int owner = 0;
+    for (int wait = 0; wait < 5; ++wait) {
+        const float before = saved();
+        ui::settings.cleanMode = false;
+        input::capture(&owner, KEROSENE_CAPTURE_KEYBOARD);
+        frames(wait);
+        tap(VK_ADD); frames(80);
+        const bool speed = !near(saved(), before);
+        once += speed != ui::settings.cleanMode;
+        hotkey += ui::settings.cleanMode;
+    }
+    CHK(once == 5 && hotkey > 0 && hotkey < 5, "an addon lets go of the keyboard: Num + is one key's work in every frame (%d of 5, %d the hotkey's)", once, hotkey);
+    ui::settings.cleanMode = false;
+    noclip::setActive(false); frames(5);
+    const float slow = saved();
     // The menu's own key on Num +: it opens and closes the menu while flying, and the speed stays.
     const int menuKey = ui::settings.keys[int(ui::Hotkey::Menu)];
     ui::settings.keys[int(ui::Hotkey::CleanMode)] = 0;
@@ -60,7 +78,7 @@ void noclipTest(WsHarness& h) {
     tap(VK_ADD); frames(3);
     const bool opened = ui::isOpen();
     tap(VK_ADD); frames(80);
-    CHK(opened && !ui::isOpen() && near(saved(), 0.2f), "the menu's key on Num + opens and closes it while flying, the speed stays (%.2f)", saved());
+    CHK(opened && !ui::isOpen() && near(saved(), slow), "the menu's key on Num + opens and closes it while flying, the speed stays (%.2f)", saved());
     ui::settings.keys[int(ui::Hotkey::Menu)] = menuKey;
     noclip::setActive(false); frames(5);
 #undef CHK

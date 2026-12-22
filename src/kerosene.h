@@ -1218,6 +1218,7 @@ bool pad(KeroPadStateV1* out);
 bool mouse(KeroMouseStateV1* out);
 uint32_t capture(void* owner, uint32_t what);  // KEROSENE_CAPTURE_*: those that took
 bool blockKey(int vk);
+void beginFrame();                   // first in every frame: whether an addon keeps the keyboard is the same for all of it
 bool keyboardCaptured();             // an addon keeps the keyboard this frame (Key Bindings pause)
 std::string inputName(int key, int mods, int pad);
 void tick(double now);               // after the menu: this frame's input, then the hotkeys that were pressed

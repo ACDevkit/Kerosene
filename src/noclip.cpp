@@ -75,17 +75,25 @@ void loadPrefs() {
     g_speed = std::max(0.1f, std::min(10.f, ini.getf("noclip_speed", g_speed)));
     g_transp = std::max(0, std::min(100, ini.geti("noclip_transparency", g_transp)));
 }
-bool savePrefs() {
+bool savePrefs(bool soon = false) {
     util::Ini ini;
     ini.load(util::dataDir() + L"settings.ini");
     ini.setf("noclip_speed", g_speed);
     ini.seti("noclip_transparency", g_transp);
-    return ini.save(util::dataDir() + L"settings.ini", nullptr);
+    if (!soon) return ini.save(util::dataDir() + L"settings.ini", nullptr);
+    ini.saveSoon(util::dataDir() + L"settings.ini", nullptr);
+    return true;
 }
 // The speed the keys set is written once it settles, or at once when the flight ends before that.
 void saveSpeed() {
     if (!g_saveAt) return;
     g_saveAt = savePrefs() ? 0 : util::now() + 5.0;  // settings.ini can't be written now: again later
+}
+// ViceHook's unload handler, before a reload: a speed that hasn't settled is handed to the writer thread (no waiting here).
+void unloadNow() {
+    if (!g_saveAt) return;
+    g_saveAt = 0;
+    savePrefs(true);
 }
 void saveState(bool on) {
     util::Ini ini;
@@ -263,6 +271,8 @@ void toggleRow(ui::Menu& m) {
 }
 
 void tick(double now, float dt) {
+    static const bool s_unloadHandler = util::onPluginUnload(&unloadNow);
+    (void)s_unloadHandler;
     if (ui::hotkeyPressed(ui::Hotkey::Noclip)) {
         setActive(!g_want);
         if (!freecam::active()) util::notify(g_want ? "Noclip on" : "Noclip off");

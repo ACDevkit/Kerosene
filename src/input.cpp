@@ -567,9 +567,9 @@ std::string inputName(int key, int mods, int pad) {
 }
 
 // ---- each frame ----------------------------------------------------------------------------------------------------------
+void beginFrame() { ++g_frame; }
 void tick(double now) {
     g_now = now;
-    ++g_frame;
     g_quiet = ui::textInputActive() || ui::capturingKey();
     for (int k = 0; k < 256; ++k) {
         g_prev[k] = g_cur[k];
