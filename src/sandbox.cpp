@@ -1646,9 +1646,7 @@ void punchTick(double now) {
         seen.push_back({e, hp});
         if (hp >= was) return;
         const bool dmg = ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(e, by, TRUE, FALSE) != FALSE;
-        const bool close = d < 3.f && now - g_lastShot > 0.5;
-        if (!dmg) return;
-        if (!melee && !(target == e) && !close) return;
+        if (!dmg || !(target == e)) return;
         ENTITY::CLEAR_ENTITY_LAST_DAMAGE_ENTITY(e);
         throwFrom(e, c, now, g_punchSpeed, g_punchUp);
         util::log("sandbox: super punch %s at %.1f m (melee %d, target %d)", ENTITY::IS_ENTITY_A_PED(e) ? "ped" : "vehicle", d,
