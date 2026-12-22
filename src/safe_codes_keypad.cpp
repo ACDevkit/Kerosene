@@ -4,7 +4,9 @@
 
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstring>
+#include <new>
 #ifdef _MSC_VER
 #include <intrin.h>
 #endif
@@ -36,8 +38,9 @@ struct CallPatch {
 
 Address g_image = 0;
 size_t g_tlsOffset = 0;
-uint8_t* g_bridge = nullptr;
 constexpr size_t kBridgePage = 4096;
+std::atomic<bool> g_unloading{false};
+HANDLE g_drainEvent = nullptr;
 constexpr unsigned kReveal = 1;
 constexpr unsigned kOverride = 2;
 std::atomic<unsigned> g_modes{0};
@@ -120,10 +123,11 @@ void rememberMetadata(uint32_t pc, uint8_t result, Address object, unsigned mode
 
 uint8_t objectMetadata(const Entity* entity, const Address* object) {
     using Method = uint8_t (*)(const Entity*, const Address*);
-    const unsigned modes = g_modes.load(std::memory_order_acquire);
-    const uint32_t pc = modes ? tracePc() : 0;
+    const unsigned requested = g_modes.load(std::memory_order_acquire);
+    const uint32_t pc = requested ? tracePc() : 0;
     const auto result = reinterpret_cast<Method>(g_image + kObjectMetadata)(entity, object);
-    if (pc == kObjectKeypadSetup) {
+    const unsigned modes = requested & g_modes.load(std::memory_order_acquire);
+    if (modes && pc == kObjectKeypadSetup) {
         g_pendingEntity = {};
         if (modes & kReveal) read(reinterpret_cast<Address>(entity), g_pendingEntity);
         Address managed = 0;
@@ -135,10 +139,11 @@ uint8_t objectMetadata(const Entity* entity, const Address* object) {
 
 uint8_t namedMetadata(uint32_t name, uint32_t index, Address object) {
     using Method = uint8_t (*)(uint32_t, uint32_t, Address);
-    const unsigned modes = g_modes.load(std::memory_order_acquire);
-    const uint32_t pc = modes ? tracePc() : 0;
+    const unsigned requested = g_modes.load(std::memory_order_acquire);
+    const uint32_t pc = requested ? tracePc() : 0;
     const auto result = reinterpret_cast<Method>(g_image + kNameMetadata)(name, index, object);
-    if (pc == kNamedKeypadSetup) {
+    const unsigned modes = requested & g_modes.load(std::memory_order_acquire);
+    if (modes && pc == kNamedKeypadSetup) {
         g_pendingEntity = {};
         rememberMetadata(kNamedKeypadSetup, result, object, modes);
     }
@@ -147,11 +152,13 @@ uint8_t namedMetadata(uint32_t name, uint32_t index, Address object) {
 
 uint8_t copyCombination(uint32_t lock, Address output) {
     using Method = uint8_t (*)(uint32_t, Address);
-    const unsigned modes = g_modes.load(std::memory_order_acquire);
-    const bool keypad = modes && g_pending.key &&
+    const unsigned requested = g_modes.load(std::memory_order_acquire);
+    const bool keypad = requested && g_pending.key &&
         g_pending.consume(tracePc(), reinterpret_cast<uintptr_t>(GetCurrentFiber()), lock);
     const auto result = reinterpret_cast<Method>(g_image + kCopyCombination)(lock, output);
     if (!keypad) return result;
+    const unsigned modes = requested & g_modes.load(std::memory_order_acquire);
+    if (!modes) return result;
 
     uint32_t count = 0;
     std::array<uint32_t, kMaxPinDigits> digits{};
@@ -162,7 +169,8 @@ uint8_t copyCombination(uint32_t lock, Address output) {
         if (read(output + 0x0C, digits)) {
             if (modes & kReveal) original = encodePin(digits.data(), count);
             // Capture the original before changing the current keypad's copy.
-            if ((modes & kOverride) && setPin(digits.data(), count)) {
+            if ((modes & kOverride) && setPin(digits.data(), count) &&
+                (g_modes.load(std::memory_order_acquire) & kOverride)) {
                 std::memcpy(reinterpret_cast<void*>(output + 0x0C), digits.data(), 4 * sizeof(uint32_t));
                 outcome = Outcome::Applied;
             }
@@ -205,6 +213,89 @@ CallPatch g_sites[] = {
 };
 CallPatch& g_inputPatch = g_sites[std::size(g_sites) - 1];
 
+constexpr size_t kStubStride = 64;
+struct BridgeSlot {
+    volatile LONG64 callback;
+    Address original;
+};
+struct BridgeData {
+    volatile LONG inFlight;
+    BridgeSlot slots[std::size(g_sites)];
+    RUNTIME_FUNCTION functions[std::size(g_sites)];
+    uint8_t unwind[8];
+};
+static_assert(sizeof(BridgeData) <= kBridgePage);
+static_assert(std::size(g_sites) * kStubStride <= kBridgePage);
+BridgeData* g_bridge = nullptr;
+
+void buildStub(uint8_t* stub, BridgeData& data, const BridgeSlot& slot) {
+    // Win64 shadow space and alignment; all keypad arguments are in registers.
+    // The count covers the target load and all DLL code, including the callback's return.
+    // When closed, drop the count before tail-jumping to the original game function.
+    constexpr uint8_t code[] = {
+        0x48, 0x83, 0xEC, 0x28,               // sub rsp, 28h
+        0xF0, 0xFF, 0x05, 0, 0, 0, 0,         // lock inc [inFlight]
+        0x48, 0x8B, 0x05, 0, 0, 0, 0,         // mov rax, [callback]
+        0x48, 0x85, 0xC0,                     // test rax, rax
+        0x74, 0x0E,                           // jz original
+        0xFF, 0xD0,                           // call rax
+        0xF0, 0xFF, 0x0D, 0, 0, 0, 0,         // lock dec [inFlight]
+        0x48, 0x83, 0xC4, 0x28, 0xC3,         // add rsp, 28h; ret
+        0xF0, 0xFF, 0x0D, 0, 0, 0, 0,         // original: lock dec [inFlight]
+        0x48, 0x83, 0xC4, 0x28,               // add rsp, 28h
+        0xFF, 0x25, 0, 0, 0, 0,               // jmp [original]
+    };
+    static_assert(sizeof(code) <= kStubStride);
+    std::memcpy(stub, code, sizeof code);
+    const auto rip = [stub](size_t offset, const volatile void* target) {
+        const auto delta = reinterpret_cast<intptr_t>(target) - reinterpret_cast<intptr_t>(stub + offset + 4);
+        const auto displacement = static_cast<int32_t>(delta);
+        std::memcpy(stub + offset, &displacement, sizeof displacement);
+    };
+    rip(7, &data.inFlight);
+    rip(14, &slot.callback);
+    rip(28, &data.inFlight);
+    rip(40, &data.inFlight);
+    rip(50, &slot.original);
+}
+
+DWORD WINAPI drainCallbacks(void* module) {
+    if (WaitForSingleObject(g_drainEvent, INFINITE) == WAIT_OBJECT_0) {
+        // No new invocation can read a DLL callback after shutdown closed all slots.
+        // Keep the reference for as long as a callback might still return into the DLL.
+        // If a game exception skips the bridge's decrement, keep the reference too.
+        while (InterlockedCompareExchange(&g_bridge->inFlight, 0, 0) != 0) Sleep(1);
+        CloseHandle(g_drainEvent);
+        FreeLibraryAndExitThread(static_cast<HMODULE>(module), 0);
+    }
+    return 0;  // A failed wait cannot prove that it is safe to release the DLL.
+}
+
+bool startDrainWorker() {
+    if (g_drainEvent) return true;
+    static const bool registered = util::onPluginUnload(&shutdown);
+    if (!registered) return false;
+
+    HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!event) return false;
+    HMODULE module = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                            reinterpret_cast<LPCWSTR>(&drainCallbacks), &module)) {
+        CloseHandle(event);
+        return false;
+    }
+    g_drainEvent = event;
+    HANDLE worker = CreateThread(nullptr, 0, drainCallbacks, module, 0, nullptr);
+    if (!worker) {
+        g_drainEvent = nullptr;
+        CloseHandle(event);
+        FreeLibrary(module);
+        return false;
+    }
+    CloseHandle(worker);
+    return true;
+}
+
 uint8_t* allocateBridge(Address image) {
     SYSTEM_INFO info{};
     GetSystemInfo(&info);
@@ -245,10 +336,8 @@ bool exchangeWord(CallPatch& patch, bool install) {
 
 void setBridgeTargets(bool enabled) {
     if (!g_bridge) return;
-    auto* targets = reinterpret_cast<volatile LONG64*>(g_bridge + kBridgePage);
-    for (size_t i = 0; i < std::size(g_sites); ++i) {
-        InterlockedExchange64(targets + i, enabled ? g_sites[i].bridgeTo : g_image + g_sites[i].original);
-    }
+    for (size_t i = 0; i < std::size(g_sites); ++i)
+        InterlockedExchange64(&g_bridge->slots[i].callback, enabled ? g_sites[i].bridgeTo : 0);
 }
 
 void uninstall() {
@@ -279,17 +368,20 @@ bool prepare(Address image) {
 
     auto* page = allocateBridge(image);
     if (!page) return false;
+    auto* data = new (page + kBridgePage) BridgeData{};
+    // UNWIND_INFO: the four-byte prologue allocates 40 bytes (UWOP_ALLOC_SMALL).
+    constexpr uint8_t unwind[] = {0x01, 4, 1, 0, 4, 0x42, 0, 0};
+    std::memcpy(data->unwind, unwind, sizeof unwind);
     for (size_t i = 0; i < std::size(g_sites); ++i) {
         auto& patch = g_sites[i];
+        const size_t offset = kStubStride * i;
+        auto* bridge = page + offset;
+        auto& slot = data->slots[i];
+        slot.original = image + patch.original;
+        buildStub(bridge, *data, slot);
+        data->functions[i] = {static_cast<DWORD>(offset), static_cast<DWORD>(offset + kStubStride),
+                              static_cast<DWORD>(kBridgePage + offsetof(BridgeData, unwind))};
         if (!patch.available) continue;
-        auto* bridge = page + 16 * i;
-        constexpr uint8_t jump[] = {0xFF,0x25};
-        auto* target = page + kBridgePage + sizeof(Address) * i;
-        const auto indirect = static_cast<int32_t>(target - (bridge + 6));
-        std::memcpy(bridge, jump, sizeof jump);
-        std::memcpy(bridge + sizeof jump, &indirect, sizeof indirect);
-        const Address original = image + patch.original;
-        std::memcpy(target, &original, sizeof original);
         const Address site = image + patch.site;
         const auto delta = static_cast<int64_t>(reinterpret_cast<Address>(bridge)) - static_cast<int64_t>(site + 5);
         if (delta < INT32_MIN || delta > INT32_MAX) { VirtualFree(page, 0, MEM_RELEASE); return false; }
@@ -300,7 +392,14 @@ bool prepare(Address image) {
     DWORD ignored = 0;
     if (!VirtualProtect(page, kBridgePage, PAGE_EXECUTE_READ, &ignored)) { VirtualFree(page, 0, MEM_RELEASE); return false; }
     FlushInstructionCache(GetCurrentProcess(), page, kBridgePage);
-    g_bridge = page;
+    if (!RtlAddFunctionTable(data->functions, static_cast<DWORD>(std::size(g_sites)),
+                             reinterpret_cast<DWORD64>(page))) {
+        VirtualFree(page, 0, MEM_RELEASE);
+        return false;
+    }
+    // A game thread can already have fetched a call to a stub when the call site is restored.
+    // Keep the stubs and their unwind records valid for the rest of the process.
+    g_bridge = data;
     g_image = image;
     return true;
 }
@@ -310,6 +409,7 @@ bool prepare(Address image) {
 bool configure(bool reveal, bool overridePin) {
 #if defined(_MSC_VER) && defined(_M_X64)
     const unsigned modes = (reveal ? kReveal : 0) | (overridePin ? kOverride : 0);
+    if (g_unloading.load(std::memory_order_acquire)) return !modes;
     const unsigned previous = g_modes.load(std::memory_order_acquire);
     if (modes == previous) return true;
     if ((modes ^ previous) & kReveal) {
@@ -333,6 +433,10 @@ bool configure(bool reveal, bool overridePin) {
     if (!previous) {
         const auto image = reinterpret_cast<Address>(getGameBase());
         if (!image || getGameVersion() != KEROSENE_GAME_BUILD || !prepare(image)) return false;
+        if (!startDrainWorker()) {
+            util::log("Safe Codes: could not prepare safe keypad shutdown");
+            return false;
+        }
         for (auto& patch : g_sites) {
             if (patch.available && !patch.applied && !exchangeWord(patch, true) && !patch.optional) {
                 uninstall();
@@ -395,8 +499,11 @@ Readout poll(std::string& original, std::string& inputCode) {
 
 void shutdown() {
 #if defined(_MSC_VER) && defined(_M_X64)
+    if (g_unloading.exchange(true, std::memory_order_acq_rel)) return;
     g_modes.store(0, std::memory_order_release);
     uninstall();
+    // ViceHook's pre-unload callback and DllMain must return without waiting for a game thread.
+    if (g_drainEvent) SetEvent(g_drainEvent);
 #endif
 }
 
