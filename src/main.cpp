@@ -211,7 +211,7 @@ void uiMain() {
     util::log("v%s ready (game %u, ViceHook %06X, %s): %s opens the menu", KEROSENE_VERSION_STRING, ver, getHookVersion(),
               ui::layerName(), key.c_str());
     if (ver != KEROSENE_GAME_BUILD)
-        util::toast("Kerosene v%s: untested game build %u (made for " KEROSENE_GAME_BUILD_STR ")", KEROSENE_VERSION_STRING, ver);
+        util::toast("Kerosene v%s: untested game build %u (made for %s)", KEROSENE_VERSION_STRING, ver, KEROSENE_GAME_BUILD_STR);
     else
         util::toast("Kerosene v%s ready: %s opens the menu (pad: %s)", KEROSENE_VERSION_STRING, key.c_str(),
                     ui::padComboName(ui::padCombo(ui::Hotkey::Menu)).c_str());

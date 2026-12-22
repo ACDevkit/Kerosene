@@ -1466,7 +1466,8 @@ void takeAll() {
                 }
             util::log("wardrobe: take off everything on %s in a look: accessories only [%s], %d off", who.c_str(), metaped::list(acc).c_str(), off);
             util::notify(i18n::tr("%s: %d accessor%s off. On a look from Wear Their Look its clothes stay: its body was built for them").c_str(),
-                         i18n::tr(who).c_str(), off, off == 1 ? "y" : "ies");
+                         i18n::tr(who).c_str(), off,
+                         i18n::language() == "en-US" ? (off == 1 ? "y" : "ies") : "");
             return ui::refresh();
         }
         const bool story = who == "Jason" || who == "Lucia";  // their body comes from the wardrobe

@@ -1790,7 +1790,7 @@ void stopUsers(const Addon& p, const char* what) {
         if (u->mod.shutdown) guarded(u, "shutdown", [&] { u->mod.shutdown(); });
         if (u->state != State::Active) continue;  // its shutdown faulted it off
         u->startReason = KEROSENE_INIT_DEPENDENCY;
-        u->waitWhy = util::fmt("Needs %s, which %s", p.info.name, what);
+        u->waitWhy = util::fmt("Needs %s, which %s", p.info.name, i18n::tr(what).c_str());
         u->waitSaid = true;  // the message below says it
         retire(*u, State::Waiting);
         util::log("addon %s: stopped, as %s %s; it starts again when that's back", u->info.id, p.info.id, what);
@@ -2263,7 +2263,7 @@ struct Block {
 std::vector<const Addon*> g_visit;  // the addons being looked at, inside each other (optional loops end here)
 Block blocker(const Addon& a) {
     if (!a.needsBad.empty()) return {a.needsBad, ""};
-    if (std::find(g_visit.begin(), g_visit.end(), &a) != g_visit.end()) return {"Waits for itself", ""};
+    if (std::find(g_visit.begin(), g_visit.end(), &a) != g_visit.end()) return {i18n::tr("Waits for itself"), ""};
     g_visit.push_back(&a);
     struct Pop { ~Pop() { g_visit.pop_back(); } } pop;
     for (const Need& n : a.needs) {
@@ -2291,8 +2291,9 @@ Block blocker(const Addon& a) {
         if (n.kind) continue;  // optional: not there, or off, so without it
         if (!k) return {util::fmt("Needs %s, which isn't installed", needText(n, nameFor(n.id)).c_str()), n.id};
         if (!fits(n, k->info.version)) return {util::fmt("Needs %s (%s is installed, %s)", needText(n, k->info.name).c_str(), k->info.version, i18n::tr(stateText(*k)).c_str()), n.id};
-        return {util::fmt("Needs %s, which %s", k->info.name, k->state == State::Disabled ? "is switched off"
-                          : k->state == State::Faulted ? "was switched off after faults" : "failed to start"), ""};
+        return {util::fmt("Needs %s, which %s", k->info.name,
+                          i18n::tr(k->state == State::Disabled ? "is switched off"
+                                   : k->state == State::Faulted ? "was switched off after faults" : "failed to start").c_str()), ""};
     }
     for (const auto& o : g_addons)  // a running addon that says it can't run beside this one
         if (o->state == State::Active && o.get() != &a)
@@ -2465,9 +2466,9 @@ void addonRows(ui::Menu& m, Addon* a) {
             const Addon* o = n.id == "kerosene" ? nullptr : runningAddon(n.id);
             const Addon* k = o ? o : n.id == "kerosene" ? nullptr : idleAddon(n.id);
             const std::string have = n.id == "kerosene" ? util::fmt("Kerosene %s", KEROSENE_VERSION_STRING)
-                                     : k ? util::fmt("%s %s, %s", k->info.name, k->info.version, i18n::tr(stateText(*k)).c_str()) : std::string("not installed");
+                                     : k ? util::fmt("%s %s, %s", k->info.name, k->info.version, i18n::tr(stateText(*k)).c_str()) : i18n::tr("not installed");
             list += util::fmt("%s%s: %s%s", list.empty() ? "" : "\n", n.line.c_str(), have.c_str(),
-                              n.kind == '?' ? " (optional)" : n.kind == '!' ? " (can't run beside it)" : "");
+                              n.kind == '?' ? i18n::tr(" (optional)").c_str() : n.kind == '!' ? i18n::tr(" (can't run beside it)").c_str() : "");
         }
         m.info("    Requires", list, [a] { return util::fmt("%d", int(a->needs.size())); });
     }
@@ -2475,7 +2476,8 @@ void addonRows(ui::Menu& m, Addon* a) {
     std::string names;
     for (const auto& [name, sv] : g_services)
         if (sv.owner == a && ++mine <= 24)
-            names += util::fmt("%s%s%s (%llu calls)", names.empty() ? "" : "\n", name.c_str(), sv.kind == KEROSENE_SERVICE_INTERFACE ? ", an interface" : "",
+            names += util::fmt("%s%s%s (%llu calls)", names.empty() ? "" : "\n", name.c_str(),
+                               sv.kind == KEROSENE_SERVICE_INTERFACE ? i18n::tr(", an interface").c_str() : "",
                                static_cast<unsigned long long>(sv.calls));
     if (mine) m.info("    Services", names, [a] {
         int c = 0;

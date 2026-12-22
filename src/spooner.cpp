@@ -1041,7 +1041,7 @@ void spawnJob(const SpawnReq& q) {
     g_lastKey = q.key;
     g_lastName = q.name;
 }
-void queueSpawn(const SpawnReq& q) { jobs::post(("Spooner: spawning " + q.name).c_str(), [q] { spawnJob(q); }); }
+void queueSpawn(const SpawnReq& q) { jobs::post(util::fmt("Spooner: spawning %s", q.name.c_str()).c_str(), [q] { spawnJob(q); }); }
 
 // Where a new one goes: under the crosshair in Spooner Mode, else 8 m in front of you.
 Vector3 spawnPoint() {
@@ -1198,7 +1198,7 @@ void attach(Rec& r, const Entity& veh) {
     r.solid = g_solidDefault;
     applyAttach(r);
     const bool on = r.solid || ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY(r.e, veh) != FALSE;
-    if (on) util::notify("Attached %s to %s%s", r.name.c_str(), nameOf(game::modelOf(veh)).c_str(), r.solid ? " (solid)" : "");
+    if (on) util::notify("Attached %s to %s%s", r.name.c_str(), nameOf(game::modelOf(veh)).c_str(), r.solid ? i18n::tr(" (solid)").c_str() : "");
     else util::notify("The game didn't attach %s", r.name.c_str());
     g_pagesDirty = true;
 }
@@ -1257,7 +1257,7 @@ void freezeSel() {
     Rec* r = needSel();
     if (!r) return;
     setSpoonerFrozen(*r, !r->frozen);
-    util::notify("%s: %s", r->name.c_str(), r->frozen ? "frozen" : "free (physics)");
+    util::notify("%s: %s", r->name.c_str(), i18n::tr(r->frozen ? "frozen" : "free (physics)").c_str());
 }
 void turnSel(int axis, float deg) {
     Rec* r = g_grabbing ? find(g_grabE) : sel();
@@ -2358,11 +2358,11 @@ void buildEdit(ui::Menu& m) {
     const bool v = isVeh(r->e), pd = isPedE(r->e);
     m.info(v ? "Vehicle" : pd ? "Ped" : "Object",
            util::fmt("Model 0x%016llX. %s", (unsigned long long)r->key,
-                     r->spawned ? "Spawned by the Spooner."
-                     : v        ? "A vehicle the Spooner took over (traffic, yours, or another mod's)."
-                     : pd       ? "A ped the Spooner took over (from the street or another mod)."
-                                : "A prop the Spooner took over (from the map or another mod)."),
-           [] { Rec* s = sel(); return s ? s->name : std::string("nothing"); });
+                     r->spawned ? i18n::tr("Spawned by the Spooner.").c_str()
+                     : v        ? i18n::tr("A vehicle the Spooner took over (traffic, yours, or another mod's).").c_str()
+                     : pd       ? i18n::tr("A ped the Spooner took over (from the street or another mod).").c_str()
+                                : i18n::tr("A prop the Spooner took over (from the map or another mod).").c_str()),
+           [] { Rec* s = sel(); return s ? s->name : i18n::tr("nothing"); });
     if (r->att.valid()) {
         m.link("Attached: move it on Attach to Vehicle", g_attachM, "Its offset from the vehicle is set there.");
     } else {
@@ -2373,7 +2373,7 @@ void buildEdit(ui::Menu& m) {
         for (int i = 0; i < 3; ++i)
             m.real(rn[i], &g_ed.rot[i], -180.f, 180.f, turnStep(), "%.1f\xC2\xB0", "Rotation in degrees. The step is Turn Step on the Spooner page.", applyRot);
     }
-    m.toggle("Frozen", &g_ed.frozen, "On: it stays exactly where it is. Off: physics, it can fall or be pushed. Key: " + keyOf(aFreeze) + ".", [] {
+    m.toggle("Frozen", &g_ed.frozen, i18n::tr("On: it stays exactly where it is. Off: physics, it can fall or be pushed. Key: ") + keyOf(aFreeze) + ".", [] {
         if (Rec* s = sel()) setSpoonerFrozen(*s, g_ed.frozen);
     });
     m.toggle("Collision", &g_ed.collision, "Off: you and cars pass through it.", [] {
@@ -2395,10 +2395,10 @@ void buildEdit(ui::Menu& m) {
             else ENTITY::SET_ENTITY_ALPHA(s->e, s->alpha, FALSE);
         }
     });
-    m.action("Place on Ground", "Settle it on the ground under it. Key: " + keyOf(aGround) + ".", groundSel);
-    m.action("Level", "Pitch and roll back to 0, keeping the way it faces. Key: " + keyOf(aLevel) + ".", levelSel);
-    m.action("Duplicate", "A copy in the same place, selected (drag it away). Key: " + keyOf(aCopy) + ".", [] { if (Rec* s = needSel()) duplicate(*s); });
-    m.action("Delete", "Remove it from the world. Key: " + keyOf(aDelete) + ".", deleteSel);
+    m.action("Place on Ground", i18n::tr("Settle it on the ground under it. Key: ") + keyOf(aGround) + ".", groundSel);
+    m.action("Level", i18n::tr("Pitch and roll back to 0, keeping the way it faces. Key: ") + keyOf(aLevel) + ".", levelSel);
+    m.action("Duplicate", i18n::tr("A copy in the same place, selected (drag it away). Key: ") + keyOf(aCopy) + ".", [] { if (Rec* s = needSel()) duplicate(*s); });
+    m.action("Delete", i18n::tr("Remove it from the world. Key: ") + keyOf(aDelete) + ".", deleteSel);
     m.action("Deselect", "Right click does the same in Spooner Mode.", [] { select(Entity{}); });
     m.link("Attach to Vehicle", g_attachM, "Attach it to a car or truck, and move it there.");
 }
@@ -2406,13 +2406,13 @@ void buildEdit(ui::Menu& m) {
 void buildAttach(ui::Menu& m) {
     Rec* r = sel();
     if (r) syncEdit();
-    m.info("Selected", "What to attach.", [] { Rec* s = sel(); return s ? s->name : std::string("nothing"); });
-    m.info("Attached To", "", [] { Rec* s = sel(); return s && s->att.valid() ? nameOf(game::modelOf(s->att)) : std::string("nothing"); });
+    m.info("Selected", "What to attach.", [] { Rec* s = sel(); return s ? s->name : i18n::tr("nothing"); });
+    m.info("Attached To", "", [] { Rec* s = sel(); return s && s->att.valid() ? nameOf(game::modelOf(s->att)) : i18n::tr("nothing"); });
     m.info("Last Pointed Vehicle", "The last vehicle under the crosshair in Spooner Mode.",
-           [] { return exists(g_lastVeh) ? nameOf(game::modelOf(g_lastVeh)) : std::string("none yet"); });
+           [] { return exists(g_lastVeh) ? nameOf(game::modelOf(g_lastVeh)) : i18n::tr("none yet"); });
     if (!r) return;
     m.action("Attach to Last Pointed Vehicle",
-             "Keeps it where it is now, relative to the vehicle. In Spooner Mode: point at the vehicle and press " + keyOf(aAttach) + ".",
+             i18n::tr("Keeps it where it is now, relative to the vehicle. In Spooner Mode: point at the vehicle and press ") + keyOf(aAttach) + ".",
              [] { if (Rec* s = needSel()) attach(*s, g_lastVeh); });
     m.action("Attach to My Vehicle", "The vehicle you're in.", [] {
         if (Rec* s = needSel()) {
@@ -2466,8 +2466,9 @@ void buildDb(ui::Menu& m) {
         const Vector3 p = game::coords(r.e);
         const bool v = isVeh(r.e), pd = isPedE(r.e);
         const int id = r.id;
-        m.action(v ? r.name + "  (vehicle)" : pd ? r.name + "  (ped)" : r.name,
-                 util::fmt("%s at %.1f, %.1f, %.1f. Select it.", r.spawned ? "Spawned" : (v || pd) ? "Taken over" : "Map prop", p.x, p.y, p.z),
+        m.action(v ? r.name + i18n::tr("  (vehicle)") : pd ? r.name + i18n::tr("  (ped)") : r.name,
+                 util::fmt("%s at %.1f, %.1f, %.1f. Select it.",
+                           i18n::tr(r.spawned ? "Spawned" : (v || pd) ? "Taken over" : "Map prop").c_str(), p.x, p.y, p.z),
                  [id] {
                      for (const Rec& x : g_db)
                          if (x.id == id) {
@@ -2481,7 +2482,7 @@ void buildDb(ui::Menu& m) {
 void buildControls(ui::Menu& m) {
     m.info("Spooner Mode On / Off", "A hotkey: change it in Settings > Hotkeys.", [] { return modeKey(); });
     m.info("Mouse", "Fixed: left click selects (hold to drag), right click deselects, the wheel does Nearer / Farther.",
-           [] { return std::string("left, right, wheel"); });
+           [] { return i18n::tr("left, right, wheel"); });
     // 0.12.0: the pad's buttons are fixed (every pad Kerosene reads; the game gets none of it in Spooner Mode)
     m.info("Pad: Fly and Look", "Left stick flies, right stick looks, triggers go down and up, left stick click "
            "toggles fast mode.",
@@ -2566,7 +2567,9 @@ void buildCat(ui::Menu& m) {
 
 std::string status() {
     Rec* r = sel();
-    return std::string(g_on ? "on" : "off") + (r ? ", selected: " + r->name : std::string());
+    std::string s = i18n::tr(g_on ? "on" : "off");
+    if (r) s += util::fmt(", selected: %s", r->name.c_str());
+    return s;
 }
 }  // namespace
 

@@ -1696,7 +1696,7 @@ void buildBrowsePage(ui::Menu& m) {
     if (g_tag >= int(g_tagOpts.size())) g_tag = 0;
     if (tags.size() > 0)
         m.list("Tag", &g_tag, g_tagOpts, "Only what has this tag.", [] { ui::refresh(); }).noSave();
-    m.action(g_query.empty() ? "Search..." : "Search: " + g_query, "Find by name, author or tag. Empty: everything.", [] {
+    m.action(g_query.empty() ? "Search..." : util::fmt("Search: %s", g_query.c_str()), "Find by name, author or tag. Empty: everything.", [] {
         ui::textInput("Search the Workshop:", g_query, [](const std::string& s) {
             g_query = util::trim(s);
             ui::refresh();
