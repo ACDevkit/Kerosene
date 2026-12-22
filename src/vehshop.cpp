@@ -46,6 +46,8 @@ const char* const kGroups[] = {"Performance", "Body", "Wheels & Tires", "Paint &
                                "Police & Emergency", "Plates", "Advanced"};
 constexpr int kGroupCount = int(sizeof(kGroups) / sizeof(kGroups[0]));
 constexpr int kWheels = 2, kAdvanced = 8;
+constexpr uint32_t kRimsSlot = 0x5FBD8E4Du;  // joaat("rims"): the rim styles, not wheel-position parts
+constexpr uint32_t kRimStyles[] = {\n#include "rim_styles.inc"\n};
 
 void load() {
     if (g_loaded) return;
@@ -207,6 +209,26 @@ const std::vector<uint32_t>& listed(uint32_t slot) {
     return it == g_car.parts.end() ? none : it->second;
 }
 bool hasSlot(uint32_t slot) { return std::find(g_car.slots.begin(), g_car.slots.end(), slot) != g_car.slots.end(); }
+ 
+// The game's 475 rim styles. Prefer the vehicle's own listed rims, then add styles ViceHook says fit this model.
+bool fitsRimModel(const Vehicle& v, uint32_t item) {
+    using FitsFn = int (*)(Vehicle, uint32_t);
+    static FitsFn fn = []() -> FitsFn {
+        HMODULE vh = GetModuleHandleW(L"ViceHook.dll");
+        return vh ? reinterpret_cast<FitsFn>(reinterpret_cast<void*>(GetProcAddress(vh, "vehicleModFits"))) : nullptr;
+    }();
+    return !fn || fn(v, item) != 0;
+}
+std::vector<uint32_t> rimChoices(const Vehicle& v) {
+    std::vector<uint32_t> out;
+    auto add = [&](uint32_t id) {
+        if (id && std::find(out.begin(), out.end(), id) == out.end() && fitsRimModel(v, id)) out.push_back(id);
+    };
+    for (uint32_t id : listed(kRimsSlot)) add(id);
+    for (uint32_t id : kRimStyles) add(id);
+    return out;
+}
+
 
 // Parts for This Vehicle: its model's parts across all its kits (data\vehicle_model_parts.txt), by the slot the game
 // says each goes in. Read for one model at a time.
@@ -422,7 +444,7 @@ void randomLook() {
     if (!v.valid()) return;
     const Car& c = car(true);
     if (!c.readable) return util::notify("The parts list can't be read on this game build (1.0.2.1 only)");
-    static const uint32_t looks[] = {util::joaat("wheels"), util::joaat("tyre_presets"), util::joaat("livery"),
+    static const uint32_t looks[] = {kRimsSlot, util::joaat("tyre_presets"), util::joaat("livery"),
                                      util::joaat("livery_layer_2"), util::joaat("tyres_sidewall_sticker")};
     static bool s_seeded = false;
     if (!s_seeded) { s_seeded = true; srand(unsigned(GetTickCount())); }
@@ -483,6 +505,14 @@ void buildSlot(ui::Menu& m) {
         auto rank = [](uint32_t i) { return named(i) ? 0 : colourOf(i) >= 0 ? 1 : 2; };
         return rank(a) < rank(b);
     });
+    if (g_slot == kRimsSlot) {
+        std::vector<std::pair<std::string, uint32_t>> rows;
+        for (uint32_t item : rimChoices(c.v)) rows.emplace_back(itemName(item), item);
+        std::sort(rows.begin(), rows.end());
+        if (rows.empty()) m.info("No rims listed", "The game names no rim style for this vehicle.");
+        for (const auto& row : rows) partRow(m, g_slot, row.second, true, "A rim style from the game's 475 rim styles.");
+        return;
+    }
     for (uint32_t item : order) partRow(m, g_slot, item, false, "A part the game lists for this vehicle. On at once, as in a mod shop.");
     size_t more = 0;
     for (uint32_t item : modelParts(g_slot)) more += std::find(parts.begin(), parts.end(), item) == parts.end() ? 1 : 0;
