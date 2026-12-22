@@ -251,7 +251,6 @@ struct Shape {
     float own = 0.f;           // the character's own size factor (0: not read yet)
 };
 Shape g_s[2];
-int g_builtWho = -1;           // whose body the open page was built for: g_who may move on before tick() looks
 int g_who = -1;                // whose body is on screen now: JASON, LUCIA, or -1 (none: another model, no game)
 Shape& cur() { return g_s[g_who == JASON ? JASON : LUCIA]; }
 const char* whoKey(int w) { return w == JASON ? "jason" : "lucia"; }
@@ -1690,14 +1689,18 @@ void tick(double now) {
         for (int g : g_groupMenu) ours = ours || m == g;
         for (int g : g_faceSect) ours = ours || m == g;
     }
+    // The character the open page shows. Only this function sets it: g_who also moves when a row's text is drawn, or when
+    // the search index or Key Bindings builds one of these pages.
+    static int shown = -2;  // -2: none of our pages is open
+    if (!ours) shown = -2;
     // Nothing set for either character and nothing of ours on the game: nothing to do (not even asking who is played).
     if (!ours && !anyActive(g_s[0]) && !anyActive(g_s[1]) && g_written.empty() && !g_sizeWritten && !g_face.live.load() && !g_bounce.live.load() &&
         !g_fit.live.load() && g_hlOff.load() == 0)
         return;
     const int who = playedWho();
     g_who = who;
-    if (ours && who != g_builtWho) {
-        g_builtWho = who;
+    if (ours && who != shown) {  // also once as a page of ours opens
+        shown = who;
         ui::refresh();
     }
     if (who < 0) {  // another model: its skeleton isn't shaped
@@ -1841,9 +1844,7 @@ bool usable(std::string* why) {
 // A page that can't shape anything says why, and nothing else.
 bool header(ui::Menu& m) {
     std::string why;
-    const bool ok = usable(&why);
-    g_builtWho = g_who;
-    if (ok) return true;
+    if (usable(&why)) return true;
     m.info("Not Available", why, [why] { return i18n::tr(why); });
     return false;
 }
