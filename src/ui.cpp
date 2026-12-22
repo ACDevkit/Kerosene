@@ -3803,13 +3803,19 @@ std::vector<float> clipToBox(const std::vector<float>& poly, float x0, float y0,
     side(0, x0, true), side(0, x1, false), side(1, y0, true), side(1, y1, false);
     return cur;
 }
+// The menu lays out and clips in its usual coordinates. Reflect its draw positions, keeping glyphs and images upright.
+bool g_mirrorMenu = false;
+float g_menuMirrorAxis = 0.f;  // sum of the left and right menu edges, in window pixels
+float menuDrawX(float x, float w = 0.f) { return g_mirrorMenu ? g_menuMirrorAxis / g_winW - x - w : x; }
+int menuDrawAlign(int align) { return g_mirrorMenu && (align == 0 || align == 2) ? 2 - align : align; }
+
 // A polygon in window pixels, colour already faded. More than 64 points (never from the shapes here) becomes a fan.
 void polyPx(const std::vector<float>& px, uint32_t c) {
     const int n = int(px.size() / 2);
     if (n < 3 || (c & 0xFFu) == 0 || !g_sh.poly) return;
     g_drew = true;
     std::vector<float> f(px.size());
-    for (size_t i = 0; i < px.size(); i += 2) f[i] = px[i] / g_winW, f[i + 1] = px[i + 1] / g_winH;
+    for (size_t i = 0; i < px.size(); i += 2) f[i] = menuDrawX(px[i] / g_winW), f[i + 1] = px[i + 1] / g_winH;
     if (n <= 64) { g_sh.poly(f.data(), n, c); return; }
     for (int s = 1; s + 1 < n; s += 62) {
         const int m = std::min(63, n - s);
@@ -3826,6 +3832,18 @@ struct MenuClip {
     RBox box;
     std::vector<float> shape;
 } g_clip;
+
+RBox menuDrawBox(RBox box) {
+    if (g_mirrorMenu) {
+        const float left = g_menuMirrorAxis - box.x1;
+        box.x1 = g_menuMirrorAxis - box.x0;
+        box.x0 = left;
+        std::swap(box.r[0], box.r[1]);
+        std::swap(box.r[2], box.r[3]);
+    }
+    return box;
+}
+
 bool inCorners(const RBox& m, float x0, float y0, float x1, float y1) {
     for (int c = 0; c < 4; ++c) {
         const float r = m.r[c];
@@ -3851,23 +3869,29 @@ void rect(float x, float y, float w, float h, uint32_t c) {
     if (x1 <= x0) x1 = x0 + PX(1);
     if (y1 <= y0) y1 = y0 + PY(1);
     if (g_clip.on && clippedRect(std::round(x0 * g_winW), std::round(y0 * g_winH), std::round(x1 * g_winW), std::round(y1 * g_winH), c)) return;
-    drawRect(x0, y0, x1 - x0, y1 - y0, c);
+    drawRect(menuDrawX(x0, x1 - x0), y0, x1 - x0, y1 - y0, c);
 }
 
-void text(const std::string& s, float x, float cy, float size, uint32_t c, int align) {
+namespace {
+void paintText(const char* s, float x, float cy, float size, uint32_t c, int align) {
     c = Faded(c);
-    if ((c & 0xFFu) == 0 || s.empty()) return;
+    if ((c & 0xFFu) == 0 || !*s) return;
     g_drew = true;
     // 0.13.5: in the part's font (TextScope), where ViceHook has drawTextFont
     if (g_font > 0 && size_t(g_font) < g_fonts.size() && g_fonts[size_t(g_font)].vh > 0) {
         resolveText();
         const FontSlot& f = g_fonts[size_t(g_font)];
         if (g_vt.textFont) {
-            g_vt.textFont(s.c_str(), x, cy + g_textDy - size * (f.cap - settings.textNudge), size, c, align, f.vh);
+            g_vt.textFont(s, x, cy + g_textDy - size * (f.cap - settings.textNudge), size, c, align, f.vh);
             return;
         }
     }
-    drawText(s.c_str(), x, cy + g_textDy - size * (th::CapCentre - settings.textNudge), size, c, align);
+    drawText(s, x, cy + g_textDy - size * (th::CapCentre - settings.textNudge), size, c, align);
+}
+}  // namespace
+
+void text(const std::string& s, float x, float cy, float size, uint32_t c, int align) {
+    paintText(i18n::isRtl() ? i18n::forDisplay(s).c_str() : s.c_str(), menuDrawX(x), cy, size, c, menuDrawAlign(align));
 }
 
 namespace {
@@ -4039,6 +4063,7 @@ inline void inset(const Style& s, float& x, float& y, float& w, float& h) {
 // the theme's clock when it sets animation_fps (drawImageFrame, so it repaints at most that often); with Settings >
 // Appearance > Theme Animations off, it stays on its first frame. Anything else, or an older ViceHook: drawImage.
 void themeImage(int tex, float x, float y, float w, float h, float op) {
+    x = menuDrawX(x, w);
     resolveText();
     if (tex >= 0 && g_vt.imageInfo && g_vt.imageFrame) {
         GifInfo& gi = g_gifs[tex];
@@ -4113,7 +4138,8 @@ void drawPicture(const Style& s, float x, float y, float w, float h) {
     const bool mask = needMask && haveMask();
     if (needMask && !mask && overflows) places.assign(1, {x, y, w, h});  // no mask: stretched, never past its box
     if (mask) {
-        const MaskGrid& g = maskGrid(box, cornered ? &g_clip.box : nullptr);
+        const RBox drawClip = menuDrawBox(g_clip.box);
+        const MaskGrid& g = maskGrid(menuDrawBox(box), cornered ? &drawClip : nullptr);
         g_sh.maskOn(g.grid.data(), g.gw, g.gh);
     }
     for (const Place& p : places) themeImage(s.image, p.x, p.y, p.w, p.h, op);
@@ -4248,22 +4274,6 @@ const float kAdvance[95] = {
     0.590f, 0.270f, 0.270f, 0.538f, 0.270f, 0.898f, 0.592f, 0.603f, 0.609f, 0.609f, 0.381f, 0.435f,
     0.372f, 0.592f, 0.521f, 0.772f, 0.521f, 0.520f, 0.470f, 0.347f, 0.297f, 0.347f, 0.699f,
 };
-// Next code point of s from i (advances i); a broken sequence is its first byte.
-uint32_t nextCp(const std::string& s, size_t& i) {
-    const unsigned char c = static_cast<unsigned char>(s[i]);
-    uint32_t cp = c;
-    size_t n = 1;
-    if ((c & 0xE0) == 0xC0 && i + 1 < s.size()) { cp = (c & 0x1F) << 6 | (static_cast<unsigned char>(s[i + 1]) & 0x3F); n = 2; }
-    else if ((c & 0xF0) == 0xE0 && i + 2 < s.size()) {
-        cp = (c & 0x0F) << 12 | (static_cast<unsigned char>(s[i + 1]) & 0x3F) << 6 |
-             (static_cast<unsigned char>(s[i + 2]) & 0x3F); n = 3;
-    } else if ((c & 0xF8) == 0xF0 && i + 3 < s.size()) {
-        cp = (c & 0x07) << 18 | (static_cast<unsigned char>(s[i + 1]) & 0x3F) << 12 |
-             (static_cast<unsigned char>(s[i + 2]) & 0x3F) << 6 | (static_cast<unsigned char>(s[i + 3]) & 0x3F); n = 4;
-    }
-    i += n;
-    return cp;
-}
 bool wideCp(uint32_t cp) { return cp >= 0x1100 && (cp <= 0x115F || cp >= 0x2E80); }  // CJK, Hangul, fullwidth: 1 em
 float advanceEm(uint32_t cp) {
     if (cp >= 32 && cp <= 126) return kAdvance[cp - 32];
@@ -4275,17 +4285,18 @@ float advanceEm(uint32_t cp) {
         case 0x203A: case 0x2039: return 0.335f;
         case 0x00B0: return 0.379f;
         case 0x00A0: return 0.275f;
+        case 0x200C: case 0x200D: return 0.f;  // zero-width non-joiner and joiner
         default: return 0.567f;     // the average of Latin-1 and Latin Extended-A
     }
 }
 float emWidth(const std::string& s) {
     float em = 0.f;
-    for (size_t i = 0; i < s.size();) em += advanceEm(nextCp(s, i));
+    for (size_t i = 0; i < s.size();) em += advanceEm(util::utf8Next(s, i));
     return em;
 }
 float utf8Units(const std::string& s) {  // 2 for a wide (CJK) character, else 1: where a line may break
     float units = 0.f;
-    for (size_t i = 0; i < s.size();) units += wideCp(nextCp(s, i)) ? 2.f : 1.f;
+    for (size_t i = 0; i < s.size();) units += wideCp(util::utf8Next(s, i)) ? 2.f : 1.f;
     return units;
 }
 // 0.13.5: a text's width in a theme's font (TextScope): ViceHook measures it where it can (getTextWidthFont, kept for
@@ -4322,7 +4333,7 @@ std::string fit(const std::string& s, float maxW, float size) {
     float used = 0.f;
     size_t end = 0;
     for (size_t i = 0; i < s.size();) {
-        const float w = advanceEm(nextCp(s, i)) * perEm;
+        const float w = advanceEm(util::utf8Next(s, i)) * perEm;
         if (used + w > room) break;
         used += w;
         end = i;
@@ -4474,6 +4485,8 @@ float width(const std::string& s, float capH, float track = 0.f) {
 // Draws s with its capitals centred on cy; align 0 left, 1 centre, 2 right.
 void draw(const std::string& s, float x, float cy, float capH, Set set, float opacity, int align, float track = 0.f) {
     const float sy = capH / g_cap, sx = sy * (g_winH / g_winW);
+    x = menuDrawX(x);
+    align = menuDrawAlign(align);
     float pen = x - (align == 1 ? width(s, capH, track) * 0.5f : align == 2 ? width(s, capH, track) : 0.f);
     const float top = SnapY(cy - (g_baseline - g_cap * 0.5f) * sy);
     for (size_t i = 0; i < s.size(); ++i) {
@@ -4589,7 +4602,7 @@ void drawToasts(double dt) {
         if (shape.rounded()) rectIn(shape, bx, by, PX(3), bh, t.warn ? th::Exp : acc);
         else rect(x, y, PX(3), l.h, t.warn ? th::Exp : acc);
         float ty = y + padY + lineH * 0.5f;
-        const int na = ns.align < 0 ? 0 : ns.align;
+        const int na = ns.align < 0 ? (i18n::isRtl() ? 2 : 0) : ns.align;
         for (const std::string& line : l.lines) {
             label(line, na == 1 ? x + w * 0.5f : na == 2 ? x + w - padX : x + padX, ty, size, ns.text, ns.textShadow, na);
             ty += lineH;
@@ -5231,8 +5244,9 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
         }
         float bx = right - bw, t = fraction(it);
         uint32_t chev = arrowColour(sel, acc);
-        arrow("<", bx, cy, t <= 0.0001f ? WithA(chev, 0x40) : chev, 0);
-        arrow(">", right, cy, t >= 0.9999f ? WithA(chev, 0x40) : chev, 2);
+        const bool atMin = t <= 0.0001f, atMax = t >= 0.9999f;
+        arrow(g_mirrorMenu ? ">" : "<", bx, cy, (g_mirrorMenu ? atMax : atMin) ? WithA(chev, 0x40) : chev, 0);
+        arrow(g_mirrorMenu ? "<" : ">", right, cy, (g_mirrorMenu ? atMin : atMax) ? WithA(chev, 0x40) : chev, 2);
         text(label, bx + bw * 0.5f, cy, font, sl.has(QText) ? sl.text : sel ? th::TextSel : th::Text, 1);
         float barX = bx + PX(14), barW = bw - PX(28), barY = rowY + th::RowH - PY(5), barH = PY(2);
         if (sl.size >= 0.f) barH = PY(std::max(1.f, std::round(px1080(sl.size)))), barY = rowY + th::RowH - PY(3) - barH;
@@ -5245,11 +5259,12 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
         Style fill = sf;
         fill.margin[0] = fill.margin[1] = 0.f;
         if (!sel) fill.color = dimmed(fill.color, 0x70), fill.a = dimmed(fill.a, 0x70), fill.b = dimmed(fill.b, 0x70);
+        // The drawing primitives mirror these logical coordinates for RTL menus.
         const float fw = std::max(PX(2), barW * t);
         if (fill.visible) {
             PartAlpha pa(sf);
             if (!fill.rounded() && !fill.grad && fill.image < 0 && !(fill.shadowColor & 0xFF) && !(fill.borderColor & 0xFF))
-                rect(barX, barY, fw, barH, fill.color);  // today's
+                rect(barX, barY, fw, barH, fill.color);
             else
                 drawBox(fill, barX, barY, fw, barH);
         }
@@ -5273,8 +5288,8 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
             drawBox(ls, bx - PX(4), rowY + th::RowH * 0.14f, bw + PX(8), th::RowH * 0.72f);
         }
         uint32_t chev = arrowColour(sel, acc);
-        arrow("<", bx, cy, chev, 0);
-        arrow(">", right, cy, chev, 2);
+        arrow(g_mirrorMenu ? ">" : "<", bx, cy, chev, 0);
+        arrow(g_mirrorMenu ? "<" : ">", right, cy, chev, 2);
         text(fit(valueText(it), bw - PX(30), th::TextRow), bx + bw * 0.5f, cy, th::TextRow,
              ls.has(QText) ? ls.text : sel ? th::TextSel : th::Text, 1);
         end = bx - PX(8);
@@ -5282,7 +5297,7 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
     }
     case Type::Link: {
         // selected_arrow: the > of the selected link row (left out: arrow_text, else the accent)
-        arrow(">", right, cy, sel && th::SelectedArrow ? th::SelectedArrow : arrowColour(sel, acc), 2);
+        arrow(g_mirrorMenu ? "<" : ">", right, cy, sel && th::SelectedArrow ? th::SelectedArrow : arrowColour(sel, acc), 2);
         end = right - PX(18);
         if (it.swatch) end = drawSwatch(it.swatch(), end, cy);
         std::string v = it.value ? it.value() : std::string();
@@ -5427,7 +5442,7 @@ void sprite(int tex, float cx, float cy, float hh, float aspect, float opacity) 
     const float ww = hh * aspect * (g_winH / g_winW);
     const float l = std::clamp(cx - ww * 0.5f, g_bx, std::max(g_bx, g_bx + g_bw - ww));
     const float t = std::clamp(cy - hh * 0.5f, g_by, std::max(g_by, g_by + g_bh - hh));
-    drawImage(tex, l, t, ww, hh, std::min(1.f, opacity) * g_alpha);
+    drawImage(tex, menuDrawX(l, ww), t, ww, hh, std::min(1.f, opacity) * g_alpha);
 }
 
 // Behind the logo: bokeh lights drifting slowly, and stars twinkling.
@@ -5524,7 +5539,9 @@ void edges(float x, float y, float w, float bh) {
     drawImage(s.cap, x, y, w, 0.21f * bh, g_alpha);
     const float sh = std::max(PY(3.f), 0.035f * bh), natural = sh * (512.f / 12.f) * (g_winH / g_winW);
     const int tiles = std::max(1, int(std::lround(w / natural)));  // whole tiles, a touch wider or narrower
-    for (int i = 0; i < tiles; ++i) drawImage(s.stripe, x + w * float(i) / float(tiles), y + bh - sh, w / float(tiles), sh, g_alpha);
+    const float tileW = w / float(tiles);
+    for (int i = 0; i < tiles; ++i)
+        drawImage(s.stripe, menuDrawX(x + w * float(i) / float(tiles), tileW), y + bh - sh, tileW, sh, g_alpha);
 }
 }  // namespace xmas
 
@@ -5709,12 +5726,16 @@ void textWithCaret(const std::string& v, size_t caret, bool all, bool caretOn, f
     size_t from = 0;  // the first character shown: enough cut from the front for the caret to fit
     while (from < caret && estW(v.substr(from, caret - from), size) > maxW - PX(6)) from = cpNext(v, from);
     const std::string shown = fit(v.substr(from), maxW, size);
+    // The field's box moves with the menu. Its input, selection and caret still progress from left to right.
+    x = menuDrawX(x, maxW);
+    const bool mirror = std::exchange(g_mirrorMenu, false);
     if (all && !v.empty()) rect(x - PX(2), cy - size * 0.62f, std::min(maxW, estW(shown, size)) + PX(4), size * 1.24f, selCol);
-    text(shown, x, cy, size, col, 0);
+    paintText(shown.c_str(), x, cy, size, col, 0);
     if (caretOn && !all) {
         const float cx = x + estW(v.substr(from, caret - from), size);
         rect(cx, cy - size * 0.55f, PX(2), size * 1.1f, col);
     }
+    g_mirrorMenu = mirror;
 }
 
 // The picture card (0.13.0; from kipavy's side card, pull request #221): the picture is the card. Level with the
@@ -5991,6 +6012,9 @@ void drawMenu() {
     // Particles over the screen (particle_area = screen), behind the menu.
     if (g_wide.pKind && g_wide.pArea == 2) particles::draw(0.f, 0.f, 1.f, 1.f, acc, acc2);
 
+    g_mirrorMenu = i18n::isRtl();
+    g_menuMirrorAxis = std::round(x * g_winW) + std::round((x + w) * g_winW);
+
     // The frame: glow (shadow) under everything, then the menu's rounded outline for everything drawn in it, and a fill
     // or picture behind the whole menu.
     drawShadow(sMenu, x, menuTop, w, menuH);
@@ -6056,7 +6080,7 @@ void drawMenu() {
             text(site, sx + PX(1), sy + PY(1), sz, 0x000000B0, 0);  // a dark shadow, so it reads on any banner
             for (const auto& o : kOff) text(site, sx + PX(float(o[0])), sy + PY(float(o[1])), sz, glow, 0);
             text(site, sx, sy, sz, ggCol, 0);
-            text("kerosene", sx, sy, sz, 0xFFFFFFFF, 0);
+            text("kerosene", sx + (g_mirrorMenu ? estW(".gg", sz) : 0.f), sy, sz, 0xFFFFFFFF, 0);
         }
         if (holiday) xmas::lights(x, y, w, th::BannerH, xt);
         if (fancySnow) xmas::snowfall(x, y, w, th::BannerH, xt, true);
@@ -6087,7 +6111,7 @@ void drawMenu() {
         }
         const float padX = sTitle.padX >= 0.f ? sTitle.padX : th::PadX;
         float tcy = y + th::TitleH * 0.5f;
-        int tt = g_look.pageTitles ? titleTex(m) : -1;
+        int tt = g_look.pageTitles && !g_mirrorMenu ? titleTex(m) : -1;
         // title_align: left (today's), centre, or right (before the count)
         const int talign = sTitle.align < 0 ? 0 : sTitle.align;
         const float tax = talign == 1 ? x + w * 0.5f : talign == 2 ? x + w - padX - PX(64) : x + padX;
@@ -6168,7 +6192,7 @@ void drawMenu() {
         const float size = sSearch.has(QTextSize) ? sSearch.textSize : th::TextRow;
         const bool blink = std::fmod(util::now(), 1.0) < 0.55;
         if (q.empty()) {
-            if (typing && blink) rect(tx, cy - size * 0.55f, PX(2), size * 1.1f, th::TextSel);
+            if (typing && blink) rect(g_mirrorMenu ? tx + tw - PX(2) : tx, cy - size * 0.55f, PX(2), size * 1.1f, th::TextSel);
             text(fit(i18n::tr(typing ? "Type to search the whole menu" : "Press Enter or / to search"), tw - PX(6), size * 0.92f),
                  tx + PX(6), cy, size * 0.92f, th::TextMuted, 0);
         } else {
@@ -6394,6 +6418,7 @@ void drawMenu() {
     if (g_wide.pKind && g_wide.pArea == 1) particles::draw(x, menuTop, w, y - menuTop, acc, acc2);  // over the whole menu
     g_clip.on = false;
     drawFrameBorder(sMenu, x, menuTop, w, y, y - menuTop);  // frame around the whole menu
+    g_mirrorMenu = false;
 
     // 6b. The picture card (0.13.0): beside the menu, for the selected row's thing
     if (!(g_text.active && !g_text.live)) drawCard(m, f, x, w, menuTop);

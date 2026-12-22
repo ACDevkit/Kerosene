@@ -179,6 +179,27 @@ const char* languageCode(int index) {
     return index >= 0 && index < int(std::size(kLanguages)) ? kLanguages[index].code : kLanguages[0].code;
 }
 
+bool isRtl() { return kLanguages[languageIndex(g_language)].rtl; }
+
+std::string forDisplay(std::string_view text) {
+    constexpr std::string_view isolate = "\xE2\x81\xA7";  // U+2067 RIGHT-TO-LEFT ISOLATE
+    constexpr std::string_view end = "\xE2\x81\xA9";      // U+2069 POP DIRECTIONAL ISOLATE
+    if (text.substr(0, isolate.size()) == isolate) return std::string(text);
+    for (size_t i = 0; i < text.size();) {
+        const uint32_t cp = util::utf8Next(text, i);
+        // Hebrew and Arabic script letters and presentation forms. Arabic-Indic digit-only values can stay LTR.
+        if ((cp >= 0x05D0 && cp <= 0x05F2) || (cp >= 0x0620 && cp <= 0x064A) ||
+            (cp >= 0x066E && cp <= 0x06D5) || (cp >= 0x06EE && cp <= 0x06EF) || (cp >= 0x06FA && cp <= 0x06FF) ||
+            (cp >= 0x0750 && cp <= 0x077F) || (cp >= 0x08A0 && cp <= 0x08C9) ||
+            (cp >= 0xFB1D && cp <= 0xFDFF) || (cp >= 0xFE70 && cp <= 0xFEFC)) {
+            std::string shown(isolate);
+            shown.append(text).append(end);
+            return shown;
+        }
+    }
+    return std::string(text);
+}
+
 // The "s" of an English plural ("%d piece%s"): other languages get "", and write the word in a form that suits any
 // count ("pièce(s)", "Teil(e)"), since their plurals aren't an added "s".
 const char* plural(long long n) { return g_language == "en-US" && n != 1 ? "s" : ""; }

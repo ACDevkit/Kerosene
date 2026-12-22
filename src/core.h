@@ -65,6 +65,7 @@ std::string lower(std::string s);
 std::string trim(const std::string& s);
 size_t utf8Len(const std::string& s);
 std::string utf8Prefix(const std::string& s, size_t chars);
+uint32_t utf8Next(std::string_view s, size_t& offset);  // precondition: offset < s.size()
 std::vector<std::string> split(const std::string& s, char sep);
 uint32_t joaat(const char* s);                // the game's 32-bit name hash (weather, weapons, groups)
 uint64_t modelKey(const std::string& name);   // the game's 64-bit model key: MurmurHash3_x64_128 lo64
@@ -183,6 +184,8 @@ const std::string& language();
 std::vector<std::string> languages();             // the Language list: each language's own name
 int languageIndex(std::string_view code);         // its place in languages(); 0 (English) for an unknown code
 const char* languageCode(int index);              // "en-US", "zh-CN", "fr-FR"... (English for a bad index)
+bool isRtl();                                    // whether the selected language uses a right-to-left menu
+std::string forDisplay(std::string_view text);    // applies bidirectional formatting at the drawing boundary
 std::string tr(std::string_view source);
 std::string heading(std::string_view source);     // tr(), in capitals the selected language's way (a page title)
 const char* plural(long long n);                  // "s" for an English plural of n, "" in other languages

@@ -34,7 +34,8 @@ unsupported value falls back to English.
 ## Adding a language
 
 1. Add a line to `kLanguages` in `src/i18n.cpp`: the `settings.ini` code and the language's name in itself (so anyone
-   can find theirs in the Language list whatever language the menu is in).
+   can find theirs in the Language list whatever language the menu is in). Set `rtl` to `true` for a right-to-left
+   language. This mirrors the menu column and uses bidirectional formatting for Arabic and Hebrew script at draw time.
 2. Create `data/locales/<code>.ini` with a comment header (who translated it, from which pull request).
 3. Page titles are upper-cased with Windows' casing for that locale (`i18n::heading`), so accents, Cyrillic and the
    Turkish dotted İ come out right; nothing else is needed for a Latin, Cyrillic or Greek script. A CJK language is
