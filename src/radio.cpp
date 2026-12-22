@@ -202,6 +202,7 @@ struct Player {
     bool shuffle = true;
     bool loaded = false;      // a song is set on the engine
     int failsInRow = 0;
+    bool stuck = false;       // no file here plays: wait for a new list, a skip or the Radio's Play
     unsigned seq = 0;
     std::wstring folder;
     std::mt19937 rng{std::random_device{}()};  // a new order each time (rand() starts the same in every new thread)
@@ -227,6 +228,7 @@ struct Player {
         if (now == files) return;
         const std::wstring cur = current();
         files = std::move(now);
+        stuck = false;
         makeOrder();
         at = -1;
         for (size_t i = 0; i < order.size(); ++i)
@@ -244,6 +246,8 @@ struct Player {
         const HRESULT hr = engine->SetSource(url);
         SysFreeString(url);
         loaded = SUCCEEDED(hr);
+        stuck = false;
+        if (!loaded) g_event = 2;  // counted and skipped like a file that fails later
         std::string t, a;
         tags(path, &t, &a);
         {
@@ -277,7 +281,9 @@ struct MediaApp {
     std::vector<Before> before;  // the audio sessions whose volume we changed, as they were
     std::wstring volumeOf;       // the app they belong to
     unsigned long long nextLook = 0;
+    unsigned long long startBy = 0;  // asked to play: it may take this long to start
     bool playing = false;
+    bool ours = false;               // it plays for us (or is about to): our volume, else its own
 
     wmc::GlobalSystemMediaTransportControlsSession session() {
         if (failed) return nullptr;
@@ -377,7 +383,7 @@ struct MediaApp {
         const unsigned long long t = GetTickCount64();
         const bool change = int(want) != lastWant;
         // Asking Windows is a call into another process: at once on a change, else 4 times a second.
-        if (!change && !skip && t < nextLook && !(want && std::fabs(vol - lastVol) > 0.01f && t >= nextVol)) return;
+        if (!change && !skip && t < nextLook && !(want && ours && std::fabs(vol - lastVol) > 0.01f && t >= nextVol)) return;
         nextLook = t + 250;
         auto s = session();
         if (!s) {
@@ -391,7 +397,10 @@ struct MediaApp {
             playing = s.GetPlaybackInfo().PlaybackStatus() ==
                       wmc::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
             const std::wstring id = s.SourceAppUserModelId().c_str();
-            if (want && t >= nextVol && std::fabs(vol - lastVol) > 0.01f) {
+            if (change) startBy = t + 3000;
+            // Paused in the app itself, or its list ended: it isn't playing for us, and its volume goes back below.
+            ours = want && (playing || t < startBy);
+            if (ours && t >= nextVol && (id != volumeOf || std::fabs(vol - lastVol) > 0.01f)) {
                 setVolume(id, vol);
                 nextVol = t + 250;
             }
@@ -400,7 +409,7 @@ struct MediaApp {
                 if (want && !playing) s.TryPlayAsync();
                 if (!want && playing) s.TryPauseAsync();
             }
-            if (!want) restoreVolume();
+            if (!ours) restoreVolume();
             if (skip > 0) s.TrySkipNextAsync();
             if (skip < 0) s.TrySkipPreviousAsync();
             std::string title, artist;
@@ -487,7 +496,7 @@ void run(Player& p) {
     if (p.at < 0) p.resume.clear();
     unsigned long long nextScan = GetTickCount64() + 10000;
     float lastVolume = -1.0f, lastBalance = 0.0f;
-    bool active = true;
+    bool active = true, wasPlay = false;
     MediaApp app;
     int lastSource = 0;
 
@@ -561,7 +570,8 @@ void run(Player& p) {
             g_sh.error = g_sh.title;
         }
         if (ev == 2 && ++p.failsInRow >= std::max(3, int(p.files.size()))) {
-            p.loaded = false;  // nothing plays: wait for the next rescan or skip
+            p.loaded = false;
+            p.stuck = true;
             p.failsInRow = 0;
             p.at = -1;
         } else if (ev == 1 || ev == 2) {
@@ -572,7 +582,9 @@ void run(Player& p) {
             if (p.loaded && p.engine->GetCurrentTime() > 3.0) p.engine->SetCurrentTime(0.0);
             else p.load(p.at - 1);
         }
-        if (play && !p.loaded && !p.files.empty()) p.load(p.at < 0 ? 0 : p.at);
+        if (play && !wasPlay) p.stuck = false;
+        wasPlay = play;
+        if (play && !p.loaded && !p.stuck && !p.files.empty()) p.load(p.at < 0 ? 0 : p.at);
 
         const bool paused = p.engine->IsPaused() != FALSE;
         if (play && p.loaded && paused) p.engine->Play();
