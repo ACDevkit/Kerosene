@@ -277,12 +277,15 @@ struct MediaApp {
     std::string seen;           // title|artist last told
     unsigned seq = 1000000;
     float lastVol = -1.0f;
-    struct Before { std::wstring session, exe; float volume; };
+    struct Before { std::wstring session, exe; float volume, set; };  // its own, and what we set
     std::vector<Before> before;  // the audio sessions whose volume we changed, as they were
     std::wstring volumeOf;       // the app they belong to
-    unsigned long long nextLook = 0;
+    unsigned long long nextLook = 0, nextRestore = 0;
     unsigned long long startBy = 0;  // asked to play: it may take this long to start
     bool playing = false;
+    unsigned long long stopBy = 0;   // asked to pause: seen to until then
+    bool stopping = false;
+    wmc::GlobalSystemMediaTransportControlsSession owned{nullptr};  // the one that played for us last
     bool ours = false;               // it plays for us (or is about to): our volume, else its own
 
     wmc::GlobalSystemMediaTransportControlsSession session() {
@@ -342,41 +345,91 @@ struct MediaApp {
         if (en) en->Release();
     }
 
-    // The app's sessions are those of the programs whose name its id holds ("Spotify.exe", "Chrome", "MSEdge").
-    void setVolume(const std::wstring& appId, float vol) {
+    // The app's sessions are those of the programs whose name its id holds as a word ("Spotify.exe", "Chrome", "MSEdge",
+    // "SpotifyAB.SpotifyMusic_...!Spotify").
+    static bool isApp(const std::wstring& low, const std::wstring& exe) {
+        for (size_t i = low.find(exe); i != std::wstring::npos; i = low.find(exe, i + 1)) {
+            const size_t end = i + exe.size();
+            if ((i == 0 || !iswalnum(low[i - 1])) && (end == low.size() || !iswalnum(low[end]))) return true;
+        }
+        return false;
+    }
+    // False: no session of that app yet (it can come a moment after the media session).
+    bool setVolume(const std::wstring& appId, float vol) {
         if (appId != volumeOf) restoreVolume();  // another app plays now: the one before gets its own back
         volumeOf = appId;
+        nextRestore = 0;
+        vol = std::clamp(vol, 0.0f, 1.0f);
+        bool any = false;
         std::wstring low = appId;
         for (auto& c : low) c = wchar_t(towlower(c));
         eachSession([&](const std::wstring& id, const std::wstring& exe, ISimpleAudioVolume* v) {
-            if (low.find(exe) == std::wstring::npos) return;
-            bool known = false;
-            for (const Before& b : before) known = known || b.session == id;
-            if (!known) {
+            if (!isApp(low, exe)) return;
+            Before* mine = nullptr;
+            for (Before& b : before) if (b.session == id) mine = &b;
+            if (!mine) {
                 float was = 1.0f;
                 if (FAILED(v->GetMasterVolume(&was))) return;
                 // a session the app opened meanwhile starts at the volume we set: its own is the one before
                 for (const Before& b : before) if (b.exe == exe) { was = b.volume; break; }
-                before.push_back({id, exe, was});
+                before.push_back({id, exe, was, vol});
+                mine = &before.back();
             }
-            v->SetMasterVolume(std::clamp(vol, 0.0f, 1.0f), nullptr);
+            if (FAILED(v->SetMasterVolume(vol, nullptr))) return;
+            mine->set = vol;
+            any = true;
         });
-        lastVol = vol;
+        lastVol = any ? vol : -1.0f;
+        return any;
     }
 
     // The app's volume back as it was: whenever it isn't playing for us. It needs no media session (the app may have
-    // closed its tab), only the audio sessions themselves.
+    // closed its tab), only the audio sessions themselves. One you changed by hand meanwhile stays as you set it; one that
+    // isn't there now (another output, the app restarting) is kept and looked for again every 5 seconds.
     void restoreVolume() {
         lastVol = -1.0f;
         volumeOf.clear();
-        if (before.empty()) return;
+        const unsigned long long t = GetTickCount64();
+        if (before.empty() || t < nextRestore) return;
+        nextRestore = t + 5000;
+        std::vector<std::wstring> done;
         eachSession([&](const std::wstring& id, const std::wstring& exe, ISimpleAudioVolume* v) {
             const Before* mine = nullptr;
             for (const Before& b : before)
                 if (b.session == id || (!mine && b.exe == exe)) mine = &b;
-            if (mine) v->SetMasterVolume(mine->volume, nullptr);
+            float is = 0;
+            if (!mine || FAILED(v->GetMasterVolume(&is))) return;
+            if (std::fabs(is - mine->set) < 0.02f && FAILED(v->SetMasterVolume(mine->volume, nullptr))) return;
+            done.push_back(exe);
         });
-        before.clear();
+        before.erase(std::remove_if(before.begin(), before.end(), [&](const Before& b) {
+                         return std::find(done.begin(), done.end(), b.exe) != done.end();
+                     }), before.end());
+    }
+
+    static bool plays(const wmc::GlobalSystemMediaTransportControlsSession& s) {
+        return s.GetPlaybackInfo().PlaybackStatus() == wmc::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
+    }
+    // Asks it to pause if it plays. False: it doesn't (or its app is gone).
+    static bool pause(const wmc::GlobalSystemMediaTransportControlsSession& s) {
+        try {
+            if (!s || !plays(s)) return false;
+            s.TryPauseAsync();
+            return true;
+        } catch (...) {
+            return false;
+        }
+    }
+    // The end of our use of it: paused (asked again if it goes on), its volume back.
+    void stop() {
+        step(false, 0, 0.0f);
+        for (int i = 0; i < 4 && stopping; ++i) {
+            Sleep(260);
+            step(false, 0, 0.0f);
+        }
+        nextRestore = 0;
+        restoreVolume();
+        lastWant = -1;
     }
 
     void step(bool want, int skip, float vol) {
@@ -394,21 +447,27 @@ struct MediaApp {
             return;
         }
         try {
-            playing = s.GetPlaybackInfo().PlaybackStatus() ==
-                      wmc::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
+            playing = plays(s);
             const std::wstring id = s.SourceAppUserModelId().c_str();
             if (change) startBy = t + 3000;
             // Paused in the app itself, or its list ended: it isn't playing for us, and its volume goes back below.
             ours = want && (playing || t < startBy);
             if (ours && t >= nextVol && (id != volumeOf || std::fabs(vol - lastVol) > 0.01f)) {
-                setVolume(id, vol);
-                nextVol = t + 250;
+                nextVol = t + (setVolume(id, vol) ? 250 : 1000);
             }
             if (change) {
                 lastWant = int(want);
                 if (want && !playing) s.TryPlayAsync();
-                if (!want && playing) s.TryPauseAsync();
+                stopBy = want ? 0 : t + 1500;
             }
+            if (want && playing) owned = s;
+            // Windows may call another app current by now: the one that played for us is paused as well. Only for a
+            // moment: what you start yourself later isn't ours to stop.
+            if (!want && t < stopBy) {
+                const bool first = pause(owned), second = pause(s);
+                if (!first && !second) stopBy = 0;
+            }
+            stopping = !want && t < stopBy;
             if (!ours) restoreVolume();
             if (skip > 0) s.TrySkipNextAsync();
             if (skip < 0) s.TrySkipPreviousAsync();
@@ -528,9 +587,7 @@ void run(Player& p) {
         // Spotify / the browser: the folder's player stays quiet meanwhile.
         if (source != lastSource) {
             if (lastSource == 1) {
-                app.step(false, 0, volume);
-                app.restoreVolume();
-                app.lastWant = -1;
+                app.stop();
             }
             if (source == 1 && !p.engine->IsPaused()) p.engine->Pause();
             lastSource = source;
@@ -606,8 +663,7 @@ void run(Player& p) {
         }
     }
     if (lastSource == 1) {
-        app.step(false, 0, 0.0f);
-        app.restoreVolume();
+        app.stop();
     }
     {
         const double pos = p.loaded && lastSource == 0 ? p.engine->GetCurrentTime() : 0;
@@ -635,10 +691,15 @@ DWORD guardedRun(Player& p) {
 DWORD WINAPI threadMain(void* self) {
     const bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
     DWORD code = 0;
+    // After a plugin reload the old copy's thread may still be putting Spotify's volume back: this one starts after it.
+    HANDLE turn = CreateMutexW(nullptr, FALSE, (L"Local\\KeroseneRadio-" + std::to_wstring(GetCurrentProcessId())).c_str());
+    const DWORD got = turn ? WaitForSingleObject(turn, 5000) : WAIT_FAILED;
     {
         Player p;
         code = guardedRun(p);
     }
+    if (got == WAIT_OBJECT_0 || got == WAIT_ABANDONED) ReleaseMutex(turn);
+    if (turn) CloseHandle(turn);
     if (code) logLater(util::fmt("radio: the player stopped (exception 0x%08lX)", static_cast<unsigned long>(code)));
     if (com) CoUninitialize();
     {
@@ -794,6 +855,7 @@ void build(ui::Menu& m) {
 }  // namespace
 
 int buildMenu() {
+    util::onPluginUnload(&off);  // the vehicle's own radio back before a reload
     {
         std::lock_guard<std::mutex> lk(g_sh.mu);
         g_sh.folder = util::dataDir() + L"music\\";
@@ -803,6 +865,18 @@ int buildMenu() {
     return g_page;
 }
 
+void off() {
+    {
+        std::lock_guard<std::mutex> lk(g_sh.mu);
+        g_sh.on = g_sh.play = false;
+        g_sh.skip = 0;
+    }
+    wakeThread();
+    if (g_quietVeh.valid()) setCarRadio(g_quietVeh, 1.0f);
+    g_quietVeh = g_lastCar = Vehicle{};
+    g_stillFrames = 0;
+}
+
 void tick(double now) {
     if (g_page < 0) return;
     // No per-frame game queries or shared locks while disabled. Stop once on the falling edge.
@@ -810,16 +884,7 @@ void tick(double now) {
     if (!g_on) {
         if (!wasOn) return;
         wasOn = false;
-        {
-            std::lock_guard<std::mutex> lk(g_sh.mu);
-            g_sh.on = g_sh.play = false;
-            g_sh.skip = 0;
-        }
-        wakeThread();
-        if (g_quietVeh.valid()) setCarRadio(g_quietVeh, 1.0f);
-        g_quietVeh = g_lastCar = Vehicle{};
-        g_stillFrames = 0;
-        return;
+        return off();
     }
     if (!wasOn) g_failedStart = false;  // switched on: try again
     wasOn = true;
