@@ -11,6 +11,7 @@
 #include "hit_watch.h"
 
 #include <map>
+#include <sstream>
 
 namespace vehicles {
 namespace {
@@ -903,25 +904,78 @@ void syncProtection(const Vehicle& current, bool tankDriving) {
 }
 
 struct TankContacts {
-    struct Contact { Vehicle driver, other; };
+    struct Contact {
+        Vehicle first, second;
+
+        bool matches(const Vehicle& a, const Vehicle& b) const {
+            return (first == a && second == b) || (first == b && second == a);
+        }
+    };
     Vehicle driver{};
     float lastSpeed = 0.f;
     std::vector<Contact> pushed;
+    bool loaded = false;
 };
 TankContacts g_tank;
+constexpr char kTankContactHandoff[] = "KEROSENE_TANK_CONTACTS_V1";
+constexpr size_t kTankContactCapacity = 256;
+// Four 64-bit hex fields with separators per pair, plus room for the game session ID and terminator.
+constexpr DWORD kTankContactBufferSize = 64 + 68 * kTankContactCapacity;
+
+void restoreTankContacts() {
+    g_tank.loaded = true;
+    const DWORD required = GetEnvironmentVariableA(kTankContactHandoff, nullptr, 0);
+    if (!required || required > kTankContactBufferSize) return;
+    std::string state(required, '\0');
+    const DWORD length = GetEnvironmentVariableA(kTankContactHandoff, state.data(), required);
+    if (!length || length >= required) return;
+    state.resize(length);
+
+    std::istringstream in(state);
+    std::string session;
+    if (!(in >> session) || session != util::gameSessionId()) return;
+    in >> std::hex;
+    TankContacts::Contact contact;
+    while (g_tank.pushed.size() < kTankContactCapacity &&
+           in >> contact.first.a >> contact.first.b >> contact.second.a >> contact.second.b) {
+        if (contact.first.valid() && contact.second.valid() && contact.first != contact.second)
+            g_tank.pushed.push_back(contact);
+    }
+}
+
+void rememberTankContacts() {
+    if (g_tank.pushed.empty()) {
+        SetEnvironmentVariableA(kTankContactHandoff, nullptr);
+        return;
+    }
+    const auto& session = util::gameSessionId();
+    if (session.empty()) return;
+    std::ostringstream out;
+    out << session << std::hex;
+    for (const auto& contact : g_tank.pushed)
+        out << '\n' << contact.first.a << ' ' << contact.first.b << ' ' << contact.second.a << ' ' << contact.second.b;
+    // Mirror changes on the game thread. The next DLL can read them without waiting for the old one to unload.
+    if (!SetEnvironmentVariableA(kTankContactHandoff, out.str().c_str()))
+        util::log("vehicles: could not retain Tank Mode contacts for reload");
+}
 
 void updateTankContacts(const Vehicle& driver) {
+    if (!g_tank.loaded) restoreTankContacts();
     if (driver != g_tank.driver) {
         g_tank.driver = driver;
         g_tank.lastSpeed = 0.f;
     }
     auto& pushed = g_tank.pushed;
-    // Continue checking existing pairs while off. Only separation or despawn allows another push.
+    const size_t before = pushed.size();
+    // Revalidate both handles and the actual contact, including after a reload and while Tank Mode is off.
     pushed.erase(std::remove_if(pushed.begin(), pushed.end(), [&](const TankContacts::Contact& contact) {
-        return (contact.driver != driver && !game::exists(contact.driver)) || !game::exists(contact.other) ||
-            !ENTITY::IS_ENTITY_TOUCHING_ENTITY(contact.driver, contact.other);
+        return (contact.first != driver && !game::exists(contact.first)) ||
+            (contact.second != driver && !game::exists(contact.second)) ||
+            !ENTITY::IS_ENTITY_TOUCHING_ENTITY(contact.first, contact.second);
     }), pushed.end());
+    bool changed = pushed.size() != before;
     if (!driver.valid() || freecam::active() || noclip::active() || teleport::busy()) {
+        if (changed) rememberTankContacts();
         g_tank.lastSpeed = 0.f;
         return;
     }
@@ -931,8 +985,9 @@ void updateTankContacts(const Vehicle& driver) {
     const float speed = std::isfinite(rawSpeed) ? rawSpeed : 0.f;
     const float ourImpact = std::max(speed, g_tank.lastSpeed);
     for (const Vehicle& other : game::nearbyVehicles(35.f, 32)) {
+        if (pushed.size() >= kTankContactCapacity) break;
         if (other == driver || std::any_of(pushed.begin(), pushed.end(), [&](const TankContacts::Contact& contact) {
-            return contact.driver == driver && contact.other == other;
+            return contact.matches(driver, other);
         }) || !ENTITY::IS_ENTITY_TOUCHING_ENTITY(driver, other)) continue;
 
         const float otherSpeed = ENTITY::GET_ENTITY_SPEED(other);
@@ -949,8 +1004,10 @@ void updateTankContacts(const Vehicle& driver) {
         ENTITY::APPLY_FORCE_TO_ENTITY(other, 1, game::vec(dx / distance * push, dy / distance * push, push * 0.08f),
                                       game::vec(0, 0, 0), 0, FALSE, TRUE, TRUE, FALSE, TRUE);
         pushed.push_back({driver, other});
+        changed = true;
         util::log("vehicles: tank contact at %.1f m/s, impulse %.1f", impact, push);
     }
+    if (changed) rememberTankContacts();
     g_tank.lastSpeed = speed;
 }
 
