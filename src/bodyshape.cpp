@@ -2036,6 +2036,7 @@ int buildMenu() {
     g_presetMenu = ui::create("Body Presets");
     ui::get(g_presetMenu).rebuild = [](ui::Menu& m) {
         if (!header(m)) return;
+        const int builtFor = g_who;
         for (const BodyPreset& p : kBodyPresets) {
             const BodyPreset* pp = &p;
             // Compare against the current character only when rebuilding this page.
@@ -2044,9 +2045,11 @@ int buildMenu() {
             applyBodyPreset(candidate, p);
             const bool active = candidate.size == cur().size && std::equal(candidate.body, candidate.body + NC, cur().body);
             m.action(p.label, std::string(i18n::tr(p.desc)) + " " + i18n::tr("Sets the body sliders and size; face, clothes fit and bounce stay. Fine-tune it on the pages after."),
-                     [pp] {
+                     [pp, builtFor] {
                          std::string why;
                          if (!usable(&why)) return (void)util::notify("%s", i18n::tr(why).c_str());
+                         // the other character since the page was built: its Active mark first, then you pick again
+                         if (g_who != builtFor) return ui::refresh();
                          applyBodyPreset(cur(), *pp);
                          g_bodyDirty = true;
                          touch();
