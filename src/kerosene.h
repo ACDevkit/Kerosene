@@ -908,7 +908,8 @@ void dressSavedNpc(const Ped& p, int slot);                // worker fiber: p (o
 void becomeSavedNpc(int slot);                             // worker fiber: you become the slot's model, in its outfit
 bool clearSavedNpc(int slot);                              // empties the slot (false: saved_npcs.ini couldn't be written)
 void wearCharacterLook(const Ped& p, int index);  // worker fiber: look `index` of p's model on p (Character Looks)
-void resetUncKeep();  // Reset Kerosene: Keep My Uncensored Skin off (the saved body skins stay)
+bool resetUncKeep(const std::wstring& backupTo);  // Reset Kerosene: Keep My Uncensored Skin off (the saved body skins stay); false: uncensored.ini not changed
+void uncKeepOff();                                // Turn Everything Off: Keep My Uncensored Skin off until the game restarts
 void becomeInLook(uint64_t model, int index);     // worker fiber: you become `model`, in its look `index`
 void becomeCopyOf(const Ped p);                            // worker fiber: you become a copy of p (its model and outfit); p stays
 int testPedLastLook(const Ped& p);          // the look Kerosene last put on it (-1 none since)

@@ -71,7 +71,7 @@ void effectsOff() {
     visuals::reset();
     npc::reset();
     wetness::reset();
-    wardrobe::resetUncKeep();  // its option lives in uncensored.ini, not one of the settings files above (CodeRabbit, #378)
+    wardrobe::uncKeepOff();  // Keep My Uncensored Skin: off in uncensored.ini too, in settingsNow (CodeRabbit, #378)
     drive::off();
     vautodrive::reset();
     vehicles::reset();  // 0.14.1: Indestructible, Auto Repair (#266, #275), Engine Power and Top Speed Boost (#320)
@@ -89,11 +89,17 @@ bool settingsNow() {
     std::vector<std::wstring> files;
     for (const wchar_t* f : kSettingsFiles) files.push_back(dir + f);
     const bool reloads = ui::vhReloadable();
-    // Until the reload (or, without one, until the game restarts) nothing may write them again.
-    util::holdFiles(files, reloads ? 120.0 : 1e12);
     const std::wstring backup = dir + L"backup\\" + stamp() + L"\\";
     CreateDirectoryW((dir + L"backup").c_str(), nullptr);
     CreateDirectoryW(backup.substr(0, backup.size() - 1).c_str(), nullptr);
+    // Keep My Uncensored Skin lives in uncensored.ini, not one of the settings files: switched off there, the old file in
+    // the backup. When it can't be, nothing else is changed and the reset says so (CodeRabbit, #378)
+    if (!wardrobe::resetUncKeep(backup)) {
+        util::notify(i18n::tr("Reset Kerosene: Keep My Uncensored Skin couldn't be switched off in uncensored.ini (see ViceHook.log)").c_str());
+        return false;
+    }
+    // Until the reload (or, without one, until the game restarts) nothing may write them again.
+    util::holdFiles(files, reloads ? 120.0 : 1e12);
     int moved = 0, missing = 0;
     for (size_t i = 0; i < files.size(); ++i) {
         if (!util::fileExists(files[i])) { ++missing; continue; }

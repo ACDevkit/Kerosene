@@ -166,7 +166,11 @@ int equip(int inv, const uint64_t guid[2], bool on, uint32_t reason) {
 //  Menu
 // ============================================================================================
 void removeTattoos(bool storyChar);  // Hair & Body > Remove Tattoos (2026-12-18)
-namespace faceswap { int page(bool storyChar); int hairColours(bool storyChar); }  // Hair & Body > Swap Face (2026-12-18), below
+namespace faceswap {  // Hair & Body > Swap Face (2026-12-18), below
+int page(bool storyChar);
+int hairColours(bool storyChar);
+namespace look { extern bool active; }  // a face or hair colour is previewed (the save waits for it)
+}  // namespace faceswap
 namespace savedhair { int page(bool story); }  // Hair & Body > Saved Hair (2026-12-20), below
 namespace preview {  // live preview of a piece on hover (2026-12-18), below
 void hover(uint32_t id, const std::string& name, uint32_t pack = 0, bool onStory = true);
@@ -229,7 +233,7 @@ void saveChangesTick(double now) {
         // them from the look as it first went on: a face washed brought the look's own hair and beard back.
         const char* wait = jobs::busy()                                         ? "a Kerosene job is running"
                          : wearlook::active() && !wearlook::recordHolds(me)     ? "a look from Wear Their Look is on"
-                         : preview::active                                      ? "a piece is previewed"
+                         : preview::active || faceswap::look::active            ? "a piece, face or hair colour is previewed"  // (CodeRabbit, #378)
                          : game::lead() != w                                    ? "another character is played"
                          : !game::exists(me) || game::basePed() != me           ? "you aren't them now (another model)"
                          : STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS()            ? "a character switch"
@@ -554,7 +558,7 @@ bool exactly(const Ped& p, const std::vector<metaped::Worn>& want, const std::st
 bool wornAs(const Ped& p, uint32_t on, const metaped::Worn& want, const PackMap* packs);
 std::string bareCategory(uint32_t cat);
 bool skinDetail(uint32_t cat);
-bool giveSkin(const Ped& p, bool tell, uint32_t wantUp, uint64_t fromModel, uint32_t wantHead);
+bool giveSkin(const Ped& p, bool tell, uint32_t wantUp, uint64_t fromModel, uint32_t wantHead, bool* noDonor);
 uint32_t bodySkinOf(const Ped& p, bool* paired);
 bool giveColour(const Ped& p, uint32_t colour);
 void rememberColour(uint32_t colour, uint64_t model, int look);
@@ -605,6 +609,7 @@ void wearOutfit(const std::string& list, const std::string& what, int press);
 void forgetDressing(const std::string& who);
 bool g_outfitRetry = false;  // the outfit being put on again after a fresh build (once)
 uint64_t g_coverBuilt = 0;  // the genital layer rule (kGenitalCat, below): lowerSig of what the last covered build left on
+int g_coverRefused = 0;     // covered builds the game refused in a row for the same clothes (retried up to 3 times)
 void applyList(const std::string& list, std::string what) {
     beforeStoryChange("an outfit");  // 0.12.0: the restore point, before the first change of the session
     keepOff("you changed into an outfit");
@@ -639,11 +644,13 @@ bool restoreBorrowed(const std::vector<metaped::Worn>& exact, const PackMap& pac
         if (bareCategory(x.cat) == "heads") headNow = x.item;
     bool paired = false;
     if (savedUp && savedPair && (bodySkinOf(game::me(), &paired) != savedUp || !paired || (savedHead && headNow != savedHead))) {
-        const bool on = giveSkin(game::me(), false, savedUp, 0, savedHead);
+        bool noDonor = false;
+        const bool on = giveSkin(game::me(), false, savedUp, 0, savedHead, &noDonor);
         util::log("wardrobe: %s's saved body skin %08X with its uncensored layers: %s", whoName(), savedUp, on ? "back on" : "didn't go on");
         // The game refusing to dress them at all (a face piece kept as their outfit): built afresh, as Revert to Yourself
         // does, and this same outfit press tried once more: a newer pick made meanwhile wins (CodeRabbit, #378)
-        if (!on && !g_outfitRetry) {
+        // No donor with that skin found: a fresh build wouldn't bring one, so no rebuild for it (CodeRabbit, #378)
+        if (!on && !noDonor && !g_outfitRetry) {
             g_outfitRetry = true;
             const bool rebuilt = game::rebuildStoryCharacter(charHash());
             util::log("wardrobe: %s built afresh to put %s on again: %s", whoName(), what.c_str(), rebuilt ? "ok" : "FAILED");
@@ -3073,7 +3080,9 @@ bool coveredBuild(const Ped& p, const char* why, uint32_t put = 0, uint32_t drop
         now = everyPiece(p);
     }
     if (genitalOff(p)) now = everyPiece(p);
-    g_coverBuilt = lowerSig(now);
+    // refused: not recorded as done, so the tick asks again, 2 s apart and 3 times at most for the same clothes (CodeRabbit, #378)
+    if (ok) g_coverBuilt = lowerSig(now), g_coverRefused = 0;
+    else if (++g_coverRefused < 3) g_coverBuilt = 0;
     const bool on = !put || isOn(now);
     util::log("wardrobe: covered (%s): one build of %zu pieces%s: %s %s", why, items.size(), put && !on ? ", the new piece NOT on" : "",
               ok ? "ok" : "refused", w.c_str());
@@ -5166,7 +5175,7 @@ bool skinDetail(uint32_t cat) { return cat == kSkinDetailCats[0] || cat == kSkin
 // Keep My Uncensored Skin (2026-12-19, replaces Uncensored Skin for Everyone: a random nudist's body on every woman
 // around gave white faces on dark bodies with a line at the neck): the body skin you chose, put back when it comes off.
 bool g_uncKeep = false;
-bool giveSkin(const Ped& p, bool tell, uint32_t wantUp = 0, uint64_t fromModel = 0, uint32_t wantHead = 0);  // below
+bool giveSkin(const Ped& p, bool tell, uint32_t wantUp = 0, uint64_t fromModel = 0, uint32_t wantHead = 0, bool* noDonor = nullptr);  // below
 uint32_t bodySkinOf(const Ped& p, bool* paired = nullptr);
 void keepSkin(const Ped& p, uint32_t up);
 std::string layerName(uint32_t item, uint32_t cat) {
@@ -5340,6 +5349,7 @@ void buildLayersMenu() {
                  "Uncensored Skin on, the one you end up with is kept.", [] {
             jobs::post("Fix Blurred Skin", [] {
                 const Ped me = game::me();
+                if (alive(me)) beforeStoryChange("Fix Blurred Skin");  // Keep Changes in Save keeps it (CodeRabbit, #378)
                 if (giveSkin(me, true) && g_uncKeep) keepSkin(me, bodySkinOf(me));
                 ui::refresh();
             });
@@ -5669,7 +5679,7 @@ bool uncNeeds(const Ped& p, uint32_t* skinItem = nullptr) {
 // hidden under you meanwhile. `tell`: say how it went.
 // wantUp: that body skin (bodyuppers) only, from the nudist look that has it (skinDonor).
 // wantHead: that face too, when the look with the body has it (an outfit's face and body taken together from one ped).
-bool giveSkin(const Ped& p, bool tell, uint32_t wantUp, uint64_t fromModel, uint32_t wantHead) {
+bool giveSkin(const Ped& p, bool tell, uint32_t wantUp, uint64_t fromModel, uint32_t wantHead, bool* noDonor) {
     const char sex = alive(p) ? uncSex(p) : 0;
     if (!sex) { if (tell) util::notify("Play as a person (not an animal or a child)"); return false; }
     SkinSet set;
@@ -5677,6 +5687,7 @@ bool giveSkin(const Ped& p, bool tell, uint32_t wantUp, uint64_t fromModel, uint
     const bool withFace = wantHead && set.head == wantHead && !set.face.empty();
     if (wantUp) util::log("wardrobe: body skin %08X %s on a nudist", wantUp, game::exists(donor) ? "found" : "NOT found");
     if (!game::exists(donor)) {
+        if (noDonor) *noDonor = true;  // nothing to put on: a fresh build wouldn't find one either (CodeRabbit, #378)
         if (tell) util::notify(wantUp ? "No nudist look has this body skin" : "No uncensored skin could be read for this body");
         return false;
     }
@@ -5789,13 +5800,24 @@ int g_uncKeepTries = 0;
 bool g_uncKeepLoaded = false;
 // Reset Kerosene: Keep My Uncensored Skin off again, in memory and in uncensored.ini; the body skins saved per model
 // stay (CodeRabbit, #378: the option came back on after a reset, uncensored.ini isn't one of the reset's settings files)
-void resetUncKeepNow() {
+// backupTo: the reset's backup folder, the file copied there before it changes. False, with the file left as it was,
+// when it's there but can't be read, backed up or written (CodeRabbit, #378)
+bool resetUncKeepNow(const std::wstring& backupTo) {
     g_uncKeep = false;
     g_uncKeepLoaded = true;
+    const std::wstring path = uncPath();
+    if (!util::fileExists(path)) return true;  // never written: the option is off there already
+    if (FILE* f = _wfopen(path.c_str(), L"rb")) fclose(f);
+    else return util::log("reset: uncensored.ini couldn't be read: left as it was"), false;
     util::Ini ini;
-    ini.load(uncPath());
+    ini.load(path);
+    if (ini.get("keep") != "1") return true;  // off there already
+    if (!ini.save(backupTo + L"uncensored.ini", "# Kerosene: Keep My Uncensored Skin (Body Layers): the body skin kept on each model you play\n"))
+        return util::log("reset: uncensored.ini couldn't be copied to the backup: left as it was"), false;
     ini.set("keep", "0");
-    ini.save(uncPath(), "# Kerosene: Keep My Uncensored Skin (Body Layers): the body skin kept on each model you play\n");
+    if (!ini.save(path, "# Kerosene: Keep My Uncensored Skin (Body Layers): the body skin kept on each model you play\n"))
+        return util::log("reset: uncensored.ini couldn't be written"), false;
+    return true;
 }
 void uncTick(double now) {
     if (game::exists(g_bodyDonor) && now - g_bodyDonorUsed > 30.0 && !jobs::busy()) dropBodyDonor();
@@ -5875,9 +5897,11 @@ void coverTick(double now) {
     if (!covered) g_coverBuilt = 0;
     else if (kCoverBuilds && sig != g_coverBuilt && now - s_lastBuild > 2.0 && !preview::active) {
         s_lastBuild = now;
-        g_coverBuilt = sig;  // asked for: not asked again for these clothes, whatever the build leaves
+        static uint64_t s_sig = 0;
+        if (sig != s_sig) s_sig = sig, g_coverRefused = 0;  // other clothes: their own 3 tries
+        g_coverBuilt = sig;  // asked for: not asked again for these clothes, unless the game refuses the build (coveredBuild)
         g_coverNext = now + 1.0;
-        jobs::post("Covered", [me] { coveredBuild(me, "clothes changed"); });
+        if (!jobs::post("Covered", [me] { coveredBuild(me, "clothes changed"); })) g_coverBuilt = 0;  // queue full: asked again
         return;
     }
     if (layer && (covered || wardrobePage())) {
@@ -6055,8 +6079,9 @@ void addAllToWardrobe() {
 void removeTattoos(bool storyChar) {
     // the ped the page dresses (the live pages' NPC, not you), taken now: a later pick can't redirect it (CodeRabbit, #378)
     const Ped p = storyChar ? persPed() : liveTarget();
-    jobs::post("Removing tattoos", [p] {
+    jobs::post("Removing tattoos", [p, storyChar] {
         if (!alive(p)) return util::notify("No character to take tattoos off");
+        if (storyChar) beforeStoryChange("Remove Tattoos");  // Keep Changes in Save keeps it (CodeRabbit, #378)
         int n = 0;
         for (const metaped::Worn& x : everyPiece(p)) {
             const CatItem* c = catalog(x.item);
@@ -6202,10 +6227,12 @@ bool apply(const Ped& p, const Pieces& gIn, const std::string& what) {
     return ok;
 }
 bool has(const Pieces& t, What w) { return w == Face ? !t.head.empty() : w == Body ? !t.body.empty() : t.one[w - 1] != 0; }
-void give(bool story, What w, const Pieces& t, const std::string& from, const Pieces* mineIn = nullptr) {
-    const Ped p = who(story);
+// to: the ped it was chosen for (a deferred pick from the Faces / Hair Colours pages), else the page's target now
+void give(bool story, What w, const Pieces& t, const std::string& from, const Pieces* mineIn = nullptr, const Ped* to = nullptr) {
+    const Ped p = to ? *to : who(story);
     State& st = stateOf(story, p);
     if (!has(t, w)) return util::notify("%s has no %s to take", from.c_str(), label(w));
+    if (story) beforeStoryChange(label(w));  // Keep Changes in Save keeps it (CodeRabbit, #378)
     const bool body = w == Body || (w == Face && g_matchBody);
     const Pieces mine = mineIn ? *mineIn : piecesOf(p);  // its own, the first time each is replaced (mineIn: as before a preview)
     if (w == Face && st.own.head.empty() && st.given.head.empty()) st.own.head = mine.head;
@@ -6278,6 +6305,7 @@ void ownBack(bool story, What w) {
         if (!alive(p)) return util::notify("No character to change");
         State& st = stateOf(story, p);
         if (!has(st.given, w)) return util::notify("Nothing to put back: this %s hasn't been changed", label(w));
+        if (story) beforeStoryChange(label(w));  // Keep Changes in Save keeps it (CodeRabbit, #378)
         // a face that brought its body skin takes it back with it (else the neck shows a line)
         const bool body = w == Body || (w == Face && st.bodyWithFace);
         Pieces next = st.given;  // the own pieces in place of the given ones, then forgotten
@@ -6375,11 +6403,11 @@ void hover(bool st, What w, uint64_t m, int lk = 0) {
 }
 void putBack() {
     if (!active) return;
-    active = false;
     const bool st = story;
     const Ped own = owner;
     const uint64_t ownModel = ownerModel;
-    jobs::post("Face preview off", [st, own, ownModel] {
+    // off only once the put-back is queued: with the queue full it stays on, and the next leave tries again (CodeRabbit, #378)
+    if (!jobs::post("Face preview off", [st, own, ownModel] {
         const Ped p = own;  // not whoever the page shows by the time this runs
         if (!game::exists(p) || game::modelOf(p) != ownModel) return;
         if (!alive(p)) return;
@@ -6390,19 +6418,25 @@ void putBack() {
         if (back.unc.empty()) back.unc = before.unc;
         if (!back.one[0]) back.one[0] = before.one[0];
         apply(p, back, "face preview off");
-    });
+    }))
+        return;
+    active = false;
 }
 void keep(bool st, What w, uint64_t m, int lk = 0) {
     const bool was = active;
     active = false;
-    jobs::post("Take a look", [st, w, m, was, lk] {
-        const Ped p = who(st);
-        if (!alive(p)) return;
+    // the character it was picked for (the preview's), not whoever the page shows once the model is read (CodeRabbit, #378)
+    const Ped to = was ? owner : who(st);
+    const uint64_t toModel = game::modelOf(to);
+    if (!jobs::post("Take a look", [st, w, m, was, lk, to, toModel] {
+        const Ped p = to;
+        if (!game::exists(p) || game::modelOf(p) != toModel || !alive(p)) return;
         Pieces t;
         readModel(m, p, &t, lk);
         const Pieces mine = was ? before : piecesOf(p);
-        give(st, w, t, models::prettyName(models::find(models::PEDS, m)->name) + (lk ? util::fmt(" (look %d)", lk + 1) : std::string()), &mine);
-    });
+        give(st, w, t, models::prettyName(models::find(models::PEDS, m)->name) + (lk ? util::fmt(" (look %d)", lk + 1) : std::string()), &mine, &p);
+    }))
+        active = was;  // queue full: the preview stays up, put back on leaving (CodeRabbit, #378)
 }
 }  // namespace look
 int g_faceLooks = -1;  // a face's looks (Right on a face)
@@ -6584,11 +6618,12 @@ int page(bool story) {
 namespace savedhair {
 struct Hair { std::string name; uint32_t hair = 0, colour = 0; uint64_t model = 0; int look = -1; };
 std::wstring path() { return util::dataDir() + L"saved_hair.ini"; }
+constexpr int kMost = 200;  // hair.1 to hair.200: what all() reads back, so what save() keeps
 std::vector<Hair> all() {
     util::Ini ini;
     ini.load(path());
     std::vector<Hair> out;
-    for (int i = 1; i <= 200; ++i) {
+    for (int i = 1; i <= kMost; ++i) {
         const std::vector<std::string> f = util::split(ini.get(util::fmt("hair.%d", i)), '|');
         if (f.size() < 5) continue;
         Hair h;
@@ -6641,6 +6676,8 @@ void save(bool story) {
         std::vector<Hair> v = all();
         for (const Hair& x : v)
             if (x.hair == h.hair && x.colour == h.colour) return util::notify("Already saved: %s", x.name.c_str());
+        // past the last slot read back it would be written and then lost (CodeRabbit, #378)
+        if (int(v.size()) >= kMost) return util::notify("Saved Hair is full (%d): delete one to save another", kMost);
         v.push_back(h);
         store(v);
         util::log("saved hair: %s: hair %08X colour %08X from %016llX look %d", h.name.c_str(), h.hair, h.colour, (unsigned long long)h.model, h.look);
@@ -6675,6 +6712,7 @@ void wear(bool story, Hair h) {
     jobs::post("Saved hair", [story, h] {
         const Ped p = target(story);
         if (!alive(p)) return util::notify("No character to change");
+        if (story) beforeStoryChange("Saved Hair");  // Keep Changes in Save keeps it (CodeRabbit, #378)
         const std::string who = pedLabel(p);
         bool paired = false;
         const uint32_t body = p == game::me() ? bodySkinOf(p, &paired) : 0;
@@ -6769,6 +6807,7 @@ uint32_t want = 0, shown = 0, wantPack = 0, shownPack = 0;
 std::string shownName;
 std::string wantName;
 std::set<uint32_t> tried;  // every piece previewed since the page was opened (taken off again on leaving unless worn before)
+int rollbacks = 0;         // "Preview off" jobs queued, not run yet
 bool wasOn(uint32_t id) { return std::any_of(before.begin(), before.end(), [id](const metaped::Worn& x) { return x.item == id; }); }
 bool only(uint32_t id) { return active && id && id == shown && !wasOn(id); }
 Ped target() { return story ? persPed() : liveTarget(); }  // the story character, or the ped the live pages dress
@@ -6831,10 +6870,22 @@ void hover(uint32_t id, const std::string& name, uint32_t pack, bool onStory) {
     const Ped p = target();
     if (!alive(p)) return;
     if (!active) {
-        before = everyPiece(p);
         owner = p;  // the ped this preview belongs to: put back onto it only (CodeRabbit, #378)
         ownerModel = game::modelOf(p);
-        if (before.empty()) return;
+        if (rollbacks > 0) {
+            // the last preview's put-back is still queued: `before` is read after it runs (same worker), not with that
+            // preview's piece still on (CodeRabbit, #378)
+            before.clear();
+            if (!jobs::post("Preview", [] {
+                    if (!active) return;
+                    before = everyPiece(owner);
+                    if (before.empty()) active = false;
+                }))
+                return;
+        } else {
+            before = everyPiece(p);
+            if (before.empty()) return;
+        }
         active = true;
         shown = 0;
         tried.clear();
@@ -6846,7 +6897,6 @@ void hover(uint32_t id, const std::string& name, uint32_t pack, bool onStory) {
 }
 void putBack() {  // the preview off, what you came in with back on
     if (!active) return;
-    active = false;
     // 2026-12-20: the next change below the waist builds once more, whatever it is: selecting the shorts shown puts the
     // outfit back and then the shorts on by themselves, which leaves the body showing through, with the same clothes
     // the preview had built for (so no build came)
@@ -6854,14 +6904,21 @@ void putBack() {  // the preview off, what you came in with back on
     want = 0;
     // nothing shown yet, but the first piece may be on its way (a job still putting it on): put back all the same
     // (CodeRabbit, #378). The job below runs after it, on the same worker.
-    if (!shown && tried.empty()) return;
-    shown = 0;
+    if (!shown && tried.empty()) {
+        active = false;
+        return;
+    }
     const std::vector<metaped::Worn> b = before;
     const Ped own = owner;
     const uint64_t ownModel = ownerModel;
     const std::set<uint32_t> t = tried;
-    tried.clear();
-    jobs::post("Preview off", [b, own, ownModel, t] {
+    ++rollbacks;
+    // off only once the put-back is queued: with the queue full the preview stays on, and the next leave tries again
+    // (CodeRabbit, #378)
+    if (!jobs::post("Preview off", [b, own, ownModel, t] {
+        struct Done {
+            ~Done() { --rollbacks; }
+        } done;
         const Ped p = own;  // the ped it was taken from, if it's still that one (not whoever the page shows now)
         if (!game::exists(p) || game::modelOf(p) != ownModel) return;
         if (!alive(p) || b.empty()) return;
@@ -6870,7 +6927,13 @@ void putBack() {  // the preview off, what you came in with back on
         for (const metaped::Worn& x : everyPiece(p))
             if (t.count(x.item) && std::none_of(b.begin(), b.end(), [&x](const metaped::Worn& y) { return y.item == x.item; }))
                 metaped::removeItem(p, x.item, nullptr);
-    });
+    })) {
+        --rollbacks;
+        return;
+    }
+    active = false;
+    shown = 0;
+    tried.clear();
 }
 // The camera of the clothing pages.
 int cam = -1;
@@ -7532,6 +7595,9 @@ void writeRounds(int w) {
 }
 void startSaveWrite(int w, const char* why) {
     if (g_saveWriting || w < 0 || w > 1 || !g_savePending[w] || jobs::busy()) return;
+    // a preview on (a piece, a face, a hair colour) isn't written as their clothes: the forced write of a save of the
+    // game's waits for it too, asked again next tick (CodeRabbit, #378)
+    if (preview::active || faceswap::look::active) return;
     g_saveWriting = true;
     keepLog("%s's changes written for the save (%s)", w == 1 ? "Jason" : "Lucia", why);
     if (!jobs::post("Keeping your clothes for the save", [w] {
@@ -7604,7 +7670,8 @@ void pedClothingFor(const Ped& p, const std::string&) {
 }
 // Saved Character Looks (Peds, 0.10.1): a starred look on a ped you spawned, or on you as that model.
 void wearCharacterLook(const Ped& p, int index) { lookOnPed(p, pedLabel(p), index, false); }
-void resetUncKeep() { resetUncKeepNow(); }  // Reset Kerosene
+bool resetUncKeep(const std::wstring& backupTo) { return resetUncKeepNow(backupTo); }  // Reset Kerosene
+void uncKeepOff() { g_uncKeep = false, g_uncKeepLoaded = true; }  // Turn Everything Off: for this session (CodeRabbit, #378)
 void becomeInLook(uint64_t model, int index) {
     const std::string label = models::prettyName(peds::nameOf(model));
     if (!game::modelIsPed(model)) return util::notify("%s is not a ped model in this game build", label.c_str());

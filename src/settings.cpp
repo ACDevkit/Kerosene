@@ -585,6 +585,7 @@ int buildMenu() {
             visuals::reset();
             npc::reset();
             wetness::off();  // Wet & Sweat stops and dries off too (CodeRabbit, #378)
+            wardrobe::uncKeepOff();  // and Keep My Uncensored Skin stops putting the kept skin back (CodeRabbit, #378)
             drive::off();
             vautodrive::reset();
             vehicles::reset();  // 0.14.1: Indestructible, Auto Repair (#266, #275), Engine Power and Top Speed Boost (#320)
