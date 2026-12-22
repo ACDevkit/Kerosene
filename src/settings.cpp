@@ -588,6 +588,7 @@ int buildMenu() {
             vautodrive::reset();
             vehicles::reset();  // 0.14.1: Indestructible, Auto Repair (#266, #275), Engine Power and Top Speed Boost (#320)
             aimassist::off();
+            garage::unload();  // Garage Edition closes: the car let go, you shown, the camera off (CodeRabbit, #377)
             util::notify("All Kerosene effects off");
             addons::event(KEROSENE_EVENT_EFFECTS_OFF);
         })

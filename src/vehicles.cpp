@@ -1313,7 +1313,8 @@ void tick(double now) {
     // A vehicle that sinks through the ground in its first second is put back where it was made, once.
     for (size_t i = 0; i < g_watch.size();) {
         Watch& w = g_watch[i];
-        bool done = now > w.until || !game::exists(w.v);
+        // the garage moved it to its spot, maybe lower than where it was made: not sinking (CodeRabbit, #377)
+        bool done = now > w.until || !game::exists(w.v) || w.v == garage::parkedCar();
         if (!done) {
             const Vector3 at = game::coords(w.v);
             if (at.z < w.spot.ground - 3.f) {

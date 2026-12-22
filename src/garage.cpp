@@ -193,10 +193,12 @@ void driveOut() {
 }  // namespace
 
 bool active() { return g_on; }
-// Settings' Unload Kerosene: the same cleanup as ViceHook's unload (CodeRabbit, #377)
+// Settings' Unload Kerosene, Turn Everything Off and Reset Kerosene: the same cleanup as ViceHook's unload (CodeRabbit, #377)
 void unload() { unloadNow(); }
 // The car you arrived in, while the garage is open: the Spawner's Despawn Previous leaves it (it waits beside the spot)
 Vehicle arrivalCar() { return g_on ? g_cameWith : Vehicle{}; }
+// The car on the spot: the Spawner's sinking check leaves it there (CodeRabbit, #377)
+Vehicle parkedCar() { return g_on ? g_car : Vehicle{}; }
 
 void tick(double now) {
     if (!g_on) return;
@@ -207,10 +209,13 @@ void tick(double now) {
     if (game::exists(v) && v != g_car) {
         Vehicle old = g_car;
         park(v);
-        if (game::exists(old) && old != g_cameWith) game::deleteEntity(old);
-        else if (game::exists(old)) {  // the car you came in: parked beside the spot, not deleted
+        // only a car Kerosene spawned goes; the one you came in, or any other you got into here, waits beside the spot, one
+        // on each side. One the game won't delete is let go there too (CodeRabbit, #377)
+        const bool mine = old == g_cameWith;
+        if (game::exists(old) && !mine && game::spawnedByKerosene(old)) game::deleteEntity(old);
+        if (game::exists(old)) {
             ENTITY::FREEZE_ENTITY_POSITION(old, FALSE);
-            const Vector3 side = game::offset(v, 6.f, -2.f, 0.f);
+            const Vector3 side = game::offset(v, mine ? 6.f : -6.f, -2.f, 0.f);
             game::teleport(old, game::vec(side.x, side.y, kSpotZ + 0.5f));
         }
     }

@@ -327,7 +327,8 @@ int buildMenu();
 void tick(double now);
 bool active();
 Vehicle arrivalCar();  // the car you came in while the garage is open (the Spawner doesn't despawn it)
-void unload();         // Settings' Unload Kerosene: the car let go, the camera off, a previewed part back
+Vehicle parkedCar();   // the car on the garage's spot
+void unload();         // Unload Kerosene, Turn Everything Off, Reset Kerosene: the car let go, the camera off, a previewed part back
 }  // namespace garage
 // Saved Vehicles (vehsaved.cpp, 0.11.1): the vehicle you're in, 1:1 (model, kit, every slot's part, every part fitted),
 // in Kerosene\vehicles_saved.ini; 10 slots, 10 more at a time up to 200.
