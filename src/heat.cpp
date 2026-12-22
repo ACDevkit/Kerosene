@@ -322,6 +322,7 @@ bool applyLooks() {
 // the heat noted for the switches; the answer is queued like a search's, so pump and finish go on as before. False:
 // the fields can't be used or a call failed, and this request goes to the memory search (the log line says which path).
 bool fieldPass() {
+    const bool had = g_fieldHeat;  // a heat the last pass saw: if it has ended since, the switches go back as tick does it
     g_fieldHeat = false;
     const std::string why = fieldsWhy();
     if (!why.empty()) {
@@ -333,6 +334,7 @@ bool fieldPass() {
         util::log("heat: path = memory search (gameFieldGet %s failed)", kTierField);
         return false;
     }
+    if (had && tier == 0) g_outfitIcon = g_faceIcon = g_carIcon = true;  // ended before tick's once-a-second check saw it
     bool cleared = false;
     if (g_clearing && tier > 0) {
         if (!fieldSet(kTierField, 0.0)) {

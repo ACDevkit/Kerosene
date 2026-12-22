@@ -1937,6 +1937,15 @@ static int heatRun() {
     CHECK(flip("Clear Heat"), "Clear Heat again (fields)");
     frames(5);
     CHECK(notedSince("No heat to clear", n0), "no heat left: says so, no search");
+    // 3b. the heat ends by itself and Clear Heat is pressed before the once-a-second check sees it: the switches still come back
+    g_simFieldTier = 3; g_simLook[0] = g_simLook[1] = g_simLook[2] = 1;
+    CHECK(flip("Clear Identification"), "Clear Identification before the heat ends (fields)");
+    frames(5);
+    CHECK(!*heat::outfitIcon() && !*heat::faceIcon() && !*heat::carIcon(), "the switches are off while the heat lasts");
+    g_simFieldTier = 0;
+    CHECK(flip("Clear Heat"), "Clear Heat right after the heat ended (fields)");
+    frames(5);
+    CHECK(*heat::outfitIcon() && *heat::faceIcon() && *heat::carIcon(), "the heat was already over: every switch back on");
     // 4. Clear Wanted Level: the stars, then the heat through the field
     tap(VK_BACK); frames(3);
     g_simWanted = true; g_simFieldTier = 5; g_wLevel = g_wCrime = 3; g_wMax = 5;
