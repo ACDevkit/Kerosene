@@ -27,7 +27,7 @@
 // you were (`as player: flags differ`), so a report from the game says what else to carry over.
 // Copy Flags (EXP, off): also copies those config flags and combat attributes. Off by default: their numbers aren't
 // documented for this game, and some are the game's own state for that ped.
-#include "kerosene.h"
+#include "LucasualModZ.h"
 
 #include <map>
 
@@ -176,7 +176,7 @@ void release(const Ped& p) {
 // Lab / the menu's check: the ped you control against the story character you were, now.
 std::string compare() {
     const Ped me = game::me(), was = game::basePed();
-    if (!game::exists(me) || me == was || !game::exists(was)) return i18n::tr("you're your own character: nothing to compare");
+    if (!game::exists(me) || me == was || !game::exists(was)) return "you're your own character: nothing to compare";
     const Own a = read(was), b = read(me);
     int nf = 0, na = 0;
     std::string flags;
@@ -194,8 +194,7 @@ std::string compare() {
               b.group, a.group, b.home, a.home, b.personality, a.personality, b.brawl, a.brawl, ranks.c_str(), b.maxHealth, a.maxHealth, flags.c_str(), na,
               weapons::carriedList(me).size(), weapons::carriedList(was).size(), PED::IS_PED_IN_MELEE_COMBAT(me) ? 1 : 0);
     return util::fmt("side %s, moves %s, personality %s, max health %d/%d, %d flags and %d combat attributes differ (ViceHook.log)",
-                     i18n::tr(a.group == b.group ? "yours" : "NOT yours").c_str(), i18n::tr(a.brawl == b.brawl ? "yours" : "NOT yours").c_str(),
-                     i18n::tr(a.personality == b.personality ? "yours" : "NOT yours").c_str(),
+                     a.group == b.group ? "yours" : "NOT yours", a.brawl == b.brawl ? "yours" : "NOT yours", a.personality == b.personality ? "yours" : "NOT yours",
                      b.maxHealth, a.maxHealth, nf, na);
 }
 }  // namespace asplayer

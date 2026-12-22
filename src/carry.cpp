@@ -23,7 +23,7 @@
 // grow here; lowering them back is a plain write too, so Kerosene never makes the game take weapons away
 // (the game's own setters remove the extra ones when a limit drops).
 // Found by letilav0/VISE (MIT, docs/re-deep/inventory-weapons-combat-1.0.2.1); checked again for this file.
-#include "kerosene.h"
+#include "LucasualModZ.h"
 
 #include <cstring>
 

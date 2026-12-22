@@ -14,7 +14,7 @@
 // Every vehicle Kerosene spawns is unlocked (Vehicle Spawner > No Key Needed, on by default), again 1 s and 4 s later
 // in case the game locks it after its first frames; Vehicle > Fuel & Keys > Unlock (No Key) does it for the car you're in.
 // The calls run on the UI fiber (vehicles::tick, menu actions).
-#include "kerosene.h"
+#include "LucasualModZ.h"
 
 #include <algorithm>
 

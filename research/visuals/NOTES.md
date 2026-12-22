@@ -14,7 +14,7 @@ Shipped in 0.8.0 as Main menu > Visuals (src/visuals.cpp, on the engine). This f
 
 ## Capture
 - Because the overlay is a separate window, a capture of the game's own picture (OBS Game Capture, or Window
-  Capture of the game window with the WGC method) never contains Kerosene. Display capture, screenshots
+  Capture of the game window with the WGC method) never contains LucasualModZ. Display capture, screenshots
   (PrintScreen, Snipping Tool) and screen sharing do.
 - Hide From Capture: SetWindowDisplayAffinity(overlay, WDA_EXCLUDEFROMCAPTURE = 0x11) from the same process
   (src/ui.cpp, re-applied every 2 s as ViceHook can recreate the window). Windows 10 2004+. Untested in game:

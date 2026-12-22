@@ -38,7 +38,7 @@
 //  * A weapon the game doesn't call valid, or a throwable, is never written; a record that doesn't look like ammo is
 //    logged once, not on every use.
 //  * The first search says it's looking (it takes a few seconds), and Remove says how many weapons were emptied.
-#include "kerosene.h"
+#include "LucasualModZ.h"
 
 #include <algorithm>
 #include <cstring>

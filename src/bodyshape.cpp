@@ -46,7 +46,7 @@
 //   - every read and write of game memory and every game call is under SEH; a fault switches that part off for the
 //     session and says so;
 //   - nothing is written while every slider is at its start; Unload Kerosene puts the character's own body back.
-#include "kerosene.h"
+#include "LucasualModZ.h"
 
 #include <atomic>
 #include <cstring>
@@ -227,9 +227,8 @@ constexpr int NFB = int(sizeof kFitBones / sizeof kFitBones[0]);
 // Bounce: 0 is the game's own motion.
 struct BounceCtl { const char* key; const char* label; const char* desc; float hi, def; };
 const BounceCtl kBounce[] = {
-    {"breast", "Breast Bounce", "Breasts bounce as the body moves (0: the game's own motion). Clothing moves with "
-                                "them.", 200.f, 0.f},
-    {"butt", "Butt Bounce", "The butt bounces as the body moves (0: the game's own motion). Clothing moves with it.", 200.f, 0.f},
+    {"breast", "Breast Bounce", "Breasts swing on a spring that follows the body (0: the game's own motion). The bra and the top swing along.", 200.f, 0.f},
+    {"butt", "Butt Bounce", "The butt swings on a spring that follows the body (0: the game's own motion). The clothes over it swing along.", 200.f, 0.f},
     {"soft", "Bounce Softness", "How slowly it swings: higher is softer and slower.", 100.f, 50.f},
     {"settle", "Bounce Settling", "How long it keeps swinging after a move: higher swings on for longer.", 100.f, 50.f},
 };
@@ -304,15 +303,11 @@ void save() {
         if (s.own > 0) ini.set(p + "own_size", num(s.own));
         for (const auto& b : s.base) { char k[16]; snprintf(k, sizeof k, "%08X", b.first); ini.set(p + "base." + k, num(b.second)); }
     }
-    if (!ini.save(iniPath(), "# Kerosene Body Shape (Wardrobe > Body Shape): what you set for Jason and Lucia.\n"
+    if (!ini.save(iniPath(), "# Lucasual ModZ Body Shape (Wardrobe > Body Shape): what you set for Jason and Lucia.\n"
                              "# base.* are the character's own body values, read before anything was changed: delete this file to start over.\n"))
         util::log("bodyshape: could not write bodyshape.ini");
 }
-void touch() {
-    failsafe::beforeChange("Body Shape");  // 0.12.0: the lead's restore point, before their first change (a flag check after that)
-    g_dirtySave = true;
-    g_saveAt = util::now() + 1.0;
-}
+void touch() { g_dirtySave = true; g_saveAt = util::now() + 1.0; }
 
 bool anyBody(const Shape& s) { for (float v : s.body) if (v != 0) return true; return false; }
 bool anyFace(const Shape& s) { for (float v : s.face) if (v != 0) return true; return false; }
@@ -532,9 +527,9 @@ struct Hook {
 };
 struct HookSite { const char* what; const char* env; uint64_t magic; const Sig* sig; Hook* h; };
 HookSite g_sites[3] = {
-    {"pose", "KEROSENE_POSE_HOOK", kPoseMagic, &kPoseRoutine, nullptr},
-    {"copy job", "KEROSENE_COPY_HOOK", kCopyMagic, &kCopyRoutine, nullptr},
-    {"pose job", "KEROSENE_POSEJOB_HOOK", kPoseJobMagic, &kPoseJobRoutine, nullptr},
+    {"pose", "Lucasual ModZ_POSE_HOOK", kPoseMagic, &kPoseRoutine, nullptr},
+    {"copy job", "Lucasual ModZ_COPY_HOOK", kCopyMagic, &kCopyRoutine, nullptr},
+    {"pose job", "Lucasual ModZ_POSEJOB_HOOK", kPoseJobMagic, &kPoseJobRoutine, nullptr},
 };
 enum { H_POSE, H_COPY, H_POSEJOB };
 
@@ -1595,7 +1590,7 @@ void applyPose(uintptr_t ped, const Shape& sh, double now, bool changed) {
             }
             g_poseWhy = why;
             util::log("bodyshape: face, fit, bounce and standing can't run: %s", why.c_str());
-            util::toast("Body Shape: face, fit and bounce aren't available: %s", i18n::tr(why).c_str());
+            util::toast("Body Shape: face, fit and bounce aren't available: %s", why.c_str());
             return;
         }
         attach(H_POSE, &poseCallback);
@@ -1835,7 +1830,7 @@ bool usable(std::string* why) {
 bool header(ui::Menu& m) {
     std::string why;
     if (usable(&why)) return true;
-    m.info("Not Available", why, [why] { return i18n::tr(why); });
+    m.info("Not Available", why, [why] { return why; });
     return false;
 }
 float avgOf(const Shape& s, int kind) {
@@ -1885,8 +1880,7 @@ void groupPage(ui::Menu& m, int g) {
         const Control& c = kControls[i];
         if (c.group != g || (!have.empty() && !have.count(c.more))) continue;
         const bool pair = c.less != 0;
-        std::string desc = c.kind == 1 ? "More (right) or less (left) fat here than the character has. Body Fat "
-                                         "moves this with the rest."
+        std::string desc = c.kind == 1 ? "Fat here: right is more, left is less than the character's own. Body Fat moves it with the rest."
                          : c.kind == 2 ? "Muscle here: right is more. Body Muscle moves it with the rest."
                          : pair ? "Right is more, left is less than the character's own."
                                 : "Right is more than the character's own.";
@@ -1968,26 +1962,22 @@ int buildMenu() {
         });
     };
     ui::get(g_root).rebuild = [](ui::Menu& m) {
-        m.info("Character", "Body Shape works on the story character you play. Jason and Lucia keep separate "
-                            "settings, put back every time you play them.", [] { return i18n::tr(status()); });
+        m.info("Character", "Body Shape changes the story character you play, Jason or Lucia, each with their own settings (kept in "
+                            "LucasualModZ\\bodyshape.ini and put back every time you play them).", [] { return status(); });
         if (!header(m)) return;
         Shape& s = cur();
         g_macro[0] = avgOf(s, 1);
         g_macro[1] = avgOf(s, 2);
-        m.real("Body Fat", &g_macro[0], -100.f, 120.f, 5.f, "%+.0f%%", "More (right) or less (left) fat everywhere "
-                                                                       "at once. The pages below fine-tune each "
-                                                                       "part.",
+        m.real("Body Fat", &g_macro[0], -100.f, 120.f, 5.f, "%+.0f%%", "Fat on every body part at once (right is more, left is less). The pages below fine-tune each part.",
                [] { setAll(cur(), 1, g_macro[0]); g_bodyDirty = true; touch(); }).exp();
         m.real("Body Muscle", &g_macro[1], -40.f, 120.f, 5.f, "%+.0f%%", "Muscle on every body part at once. The pages below fine-tune each part.",
                [] { setAll(cur(), 2, g_macro[1]); g_bodyDirty = true; touch(); }).exp();
         const float own = s.own > 0 ? s.own : 1.f;
         const float maxPct = std::floor(kMaxSize / own * 100.f);
-        m.real("Body Size", &s.size, 100.f, maxPct, 1.f, "%.0f%%", "The whole body bigger, as a share of the "
-                                                                   "character's own size (100%). It never goes "
-                                                                   "smaller.",
+        m.real("Body Size", &s.size, 100.f, maxPct, 1.f, "%.0f%%", "The whole body bigger, as a share of the character's own size (100%). Never smaller than their own.",
                [] { g_bodyDirty = true; touch(); }).exp();
-        m.toggle("Stand Straight When Taller", &s.stand, "A taller body stands on bent knees in this game. This "
-                 "raises the hips and straightens the legs so the feet stay on the ground.", [] { g_bodyDirty = true; touch(); }).exp();
+        m.toggle("Stand Straight When Taller", &s.stand, "A body bigger than the character's own would stand and walk on bent knees (the game keeps the hips at "
+                 "their usual height): this lifts the hips and straightens the legs, so the feet stay on the ground.", [] { g_bodyDirty = true; touch(); }).exp();
         for (int g = 0; g < G_COUNT; ++g) m.link(kGroupName[g], g_groupMenu[g], kGroupDesc[g]);
         m.link("Face Shape", g_faceMenu, "Head, jaw, chin, cheeks, eyes, ears, teeth and neck.");
         m.link("Clothes Fit", g_fitMenu, "Clothes further from the body or closer, in centimetres; shoulder width and arm length.");
@@ -2015,24 +2005,11 @@ int buildMenu() {
             g_bodyDirty = g_faceDirty = g_fitDirty = g_bounceDirty = true;
             touch();
             ui::refresh();
-            util::notify("Body Shape: %s's own body is back", i18n::tr(whoName(g_who)).c_str());
+            util::notify("Body Shape: %s's own body is back", whoName(g_who));
         });
     };
     for (int id = firstPage; id < ui::menuCount(); ++id) ui::get(id).remember = false;
     return g_root;
-}
-
-// Reset Kerosene (0.12.0, #101): both characters' body, size, face, fit and bounce back to their own, saved at once.
-void resetAll() {
-    for (Shape& s : g_s) {
-        const auto base = s.base;
-        const float own = s.own;
-        s = Shape{};
-        s.base = base, s.own = own;
-    }
-    g_bodyDirty = g_faceDirty = g_fitDirty = g_bounceDirty = true;
-    g_dirtySave = true;
-    g_saveAt = util::now();
 }
 
 }  // namespace bodyshape

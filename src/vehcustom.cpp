@@ -17,11 +17,12 @@
 //             (vehicle, 0..1), _OVERRIDE_NITROUS_CAPACITY 0x20040CD6E8318D64 (vehicle, capacity). A car without nitrous
 //             gets the part while it's on (and loses it again when you turn it off or get out); if the part doesn't
 //             take, a capacity of its own instead (put back to 0 the same way).
-//   Parts     moved to the Mod Shop (vehshop.cpp, 0.11.1): every slot, from Gamen0ut's pull request #133.
 // A fit that doesn't show in the slot 0.4 s later is said once (the car may have no mod component: then the game
 // ignores the calls). Everything on the UI fiber: menu actions and vcustom::tick.
-#include "kerosene.h"
+#include "LucasualModZ.h"
 
+#include <cmath>
+#include <cstdlib>
 #include <iterator>
 
 namespace vcustom {
@@ -54,6 +55,9 @@ constexpr Preset kPresets[] = {
 int g_rgb[6] = {200, 20, 20, 12, 12, 14};  // primary R G B, secondary R G B
 int g_preset = 0;
 bool g_live = true;
+bool g_rgbCycle = false;
+float g_rgbHue = 0.f;
+double g_nextRgb = 0;
 bool g_unlimited = false;
 
 // The car's own paint, the first time Kerosene changes it (one car at a time: the last one painted).
@@ -150,7 +154,41 @@ void paint(bool primary, bool secondary, bool loud) {
 }
 
 void live(bool primary) {
+    if (g_rgbCycle) return;  // the cycle owns the colour while it's on
     if (g_live && game::exists(game::vehicle())) paint(primary, !primary, false);
+}
+
+void hsv(float h, int* r, int* g, int* b) {
+    h = std::fmod(h, 360.f);
+    if (h < 0.f) h += 360.f;
+    const float c = 1.f, x = 1.f - std::fabs(std::fmod(h / 60.f, 2.f) - 1.f);
+    float rf = 0.f, gf = 0.f, bf = 0.f;
+    if (h < 60.f) { rf = c; gf = x; }
+    else if (h < 120.f) { rf = x; gf = c; }
+    else if (h < 180.f) { gf = c; bf = x; }
+    else if (h < 240.f) { gf = x; bf = c; }
+    else if (h < 300.f) { rf = x; bf = c; }
+    else { rf = c; bf = x; }
+    *r = int(rf * 255.f);
+    *g = int(gf * 255.f);
+    *b = int(bf * 255.f);
+}
+
+void randomPaint() {
+    static bool seeded = false;
+    if (!seeded) { std::srand(unsigned(util::now() * 1000.0)); seeded = true; }
+    for (int i = 0; i < 6; ++i) g_rgb[i] = std::rand() % 256;
+    paint(true, true, true);
+}
+
+void tickRgb(double now) {
+    if (!g_rgbCycle || now < g_nextRgb) return;
+    g_nextRgb = now + 0.35;
+    if (!game::exists(game::vehicle())) return;
+    g_rgbHue = std::fmod(g_rgbHue + 18.f, 360.f);
+    hsv(g_rgbHue, &g_rgb[0], &g_rgb[1], &g_rgb[2]);
+    hsv(g_rgbHue, &g_rgb[3], &g_rgb[4], &g_rgb[5]);  // synced with primary
+    paint(true, true, false);
 }
 
 std::string nitrousState() {
@@ -211,21 +249,26 @@ int buildMenu(const std::function<void(ui::Menu&)>& afterPaint) {
     // keep their remembered values under vehicle_mods), the game's presets and the tracker (afterPaint: vehicles.cpp),
     // nitrous and parts.
     const int id = s_id = ui::create("Vehicle Modifications", "vehicle_mods");
-    const int paintM = ui::create("Paint", "vehicle_paint");
+    const int paintM = ui::create("Vehicle Colour", "vehicle_paint");
     ui::get(paintM).rememberAs = "vehicle_mods";
     std::vector<std::string> presets;
     for (const Preset& p : kPresets) presets.emplace_back(p.name);
     ui::get(paintM)
+        .action("Random Paint", "Paints primary and secondary a random colour, once.", [] { randomPaint(); })
+        .toggle("RGB Cycle", &g_rgbCycle, "Keeps shifting both colours while you're in the vehicle. One message when you switch it, none while it runs.", [] {
+            util::notify(g_rgbCycle ? "RGB cycle on" : "RGB cycle off");
+        })
+        .quietRestore()
         .list("Paint Colour", &g_preset, presets,
-              "Paints your vehicle with the game's closest paint to this color, at once. Also sets the Primary "
-              "sliders.", [] {
+              "Paints the vehicle you're in: the nearest of the game's own paints to this colour, on at once. Sets the "
+              "Primary sliders too.", [] {
             const Preset& p = kPresets[size_t(g_preset) % std::size(kPresets)];
             g_rgb[0] = p.r, g_rgb[1] = p.g, g_rgb[2] = p.b;
             paint(true, false, false);
         })
         .quietRestore()  // the colours come back, but nothing is painted by itself at a start (Remember Options)
-        .toggle("Live Paint", &g_live, "On: color changes below go on the car at once. Off: pick colors, then Apply "
-                "Paint.")
+        .toggle("Live Paint", &g_live, "On: every change of a colour below goes on the car at once. Off: pick the colours, "
+                "then Apply Paint.")
         .integer("Primary Red", &g_rgb[0], 0, 255, 5, "%d", "The primary colour's red.", [] { live(true); })
         .quietRestore()
         .integer("Primary Green", &g_rgb[1], 0, 255, 5, "%d", "The primary colour's green.", [] { live(true); })
@@ -238,17 +281,17 @@ int buildMenu(const std::function<void(ui::Menu&)>& afterPaint) {
         .quietRestore()
         .integer("Secondary Blue", &g_rgb[5], 0, 255, 5, "%d", "The secondary colour's blue.", [] { live(false); })
         .quietRestore()
-        .action("Apply Paint", "Puts both colors on your vehicle, each matched to the closest of the game's ~4,000 "
-                "paints, as the mod shop would.", [] { paint(true, true, true); })
+        .action("Apply Paint", "Puts both colours on the vehicle you're in: each the nearest of the game's own paints (about "
+                "4,000 in 1.0.2.1), fitted the way the mod shop fits them.", [] { paint(true, true, true); })
         .action("Secondary Same As Primary", "Copies the primary colour to the secondary, and paints it.", [] {
             g_rgb[3] = g_rgb[0], g_rgb[4] = g_rgb[1], g_rgb[5] = g_rgb[2];
             paint(false, true, true);
         })
-        .action("Restore Original Paint", "Puts back the paint your last painted vehicle had before Kerosene changed "
-                "it.", [] {
+        .action("Restore Original Paint", "Puts back the paint the vehicle had before Lucasual ModZ first painted it (the last "
+                "vehicle you painted).", [] {
             const Vehicle v = inVehicle();
             if (!v.valid()) return;
-            if (g_original.v != v) return util::notify("Kerosene hasn't painted this vehicle");
+            if (g_original.v != v) return util::notify("Lucasual ModZ hasn't painted this vehicle");
             for (size_t i = 0; i < std::size(kPaintSlots); ++i) {
                 if (!g_original.known[i]) continue;
                 const int64_t cur = readSlot(v, kPaintSlots[i]);
@@ -258,49 +301,19 @@ int buildMenu(const std::function<void(ui::Menu&)>& afterPaint) {
             }
             util::notify("Original paint back on");
         })
-        .info("Paint Catalog", "The game's own paints Kerosene can match a colour to (read once from the game, 1.0.2.1 only).",
+        .info("Paint Catalog", "The game's own paints Lucasual ModZ can match a colour to (read once from the game, 1.0.2.1 only).",
               [] {
             const size_t n = vmods::paints().size();
             return n ? util::fmt(i18n::tr("%zu paints").c_str(), n) : i18n::tr("not readable");
         });
-    ui::get(id).link("Paint", paintM, "Custom primary and secondary paint in any color, live as you change it. 13 "
-                     "presets and Restore Original Paint.");
+    ui::get(id).link("Vehicle Colour", paintM, "Custom paint in any colour, primary and secondary, Random Paint, RGB Cycle, live as you change it, from the game's "
+                     "own paints; 13 presets and Restore Original Paint.");
     if (afterPaint) afterPaint(ui::get(id));
     ui::get(id)
-        .action("Nitrous", "Fits or removes basic nitrous on your vehicle. Fire it while accelerating: L3 on a pad, "
-                "the horn key on keyboard.", [] {
-            const Vehicle v = inVehicle();
-            if (!v.valid()) return;
-            const int64_t cur = readSlot(v, kSlotBoost);
-            if (cur > 0) {
-                remove(v, uint32_t(cur));
-                if (g_nitroCar == v) g_nitroFitted = false;  // yours now: Unlimited doesn't take it again
-                util::notify("Nitrous off");
-            } else {
-                put(v, kSlotBoost, kNitrousBasic, "nitrous");
-                if (g_nitroCar == v) g_nitroFitted = false;
-                util::notify("Nitrous fitted");
-            }
-        })
-        .val(nitrousState)
-        .toggle("Unlimited Nitrous", &g_unlimited, "Keeps your vehicle's nitrous full in any vehicle you get into. "
-                "Cars without nitrous get it while this is on.",
-                [] {
-            if (g_unlimited && !nitrousNatives()) {
-                g_unlimited = false;
-                util::notify("Unlimited Nitrous needs natives this game build doesn't have");
-            }
-        })
-        .exp()
-        .action("Refill Nitrous", "Fills the nitrous of the vehicle you're in once.", [] {
-            const Vehicle v = game::vehicle();
-            if (!game::exists(v)) return util::notify("Get in a vehicle first");
-            if (!nitrousNatives()) return util::notify("Refill needs natives this game build doesn't have");
-            if (!vh::invoke<bool>(kHasNitrous, v)) return util::notify("This vehicle has no nitrous: fit it first");
-            vh::invoke<void>(kSetNitrousLevel, v, 1.0f);
-            util::notify("Nitrous refilled");
-        })
-        .exp();
+        .action("Upgrade Parts (Engine, Brakes, Gearbox)",
+                "Not yet: performance parts are mod items of each model's own kit, still to be mapped. Engine Power and "
+                "Top Speed Boost in Vehicle > Performance work on any vehicle.", {})
+        .na();
     return id;
 }
 
@@ -321,6 +334,7 @@ void tick(double now) {
         }
     }
     tickNitro(now);
+    tickRgb(now);
 }
 
 }  // namespace vcustom

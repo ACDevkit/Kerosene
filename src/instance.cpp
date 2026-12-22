@@ -16,7 +16,7 @@
 // Copies older than 0.9.1 (and forks of them) don't know about the election, so the owner looks for them: any
 // other plugin in the mods folder whose image carries Kerosene's own strings. Their scripts are stopped through
 // ViceHook (scriptUnregister) and the user is told which file it was, so they can remove it.
-#include "kerosene.h"
+#include "LucasualModZ.h"
 
 #ifdef _WIN32
 #include <tlhelp32.h>
@@ -170,7 +170,6 @@ void scan() {
     std::vector<uint64_t> present;  // every module loaded now, to tell which addons are gone
     MODULEENTRY32W me;
     me.dwSize = sizeof(me);
-    addons::scanBegin();  // (API 1.3) what it finds starts at the end, dependencies first
     for (BOOL ok = Module32FirstW(snap, &me); ok; ok = Module32NextW(snap, &me)) {
         const uint64_t base = reinterpret_cast<uint64_t>(me.modBaseAddr);
         HMODULE m = me.hModule;
@@ -189,18 +188,17 @@ void scan() {
         if (inMods && k == 0) addons::found(m, path);
         if (k == 1) {
             scriptUnregister(m);
-            util::log("instance: %s at %p is another copy of Kerosene (older, or built from it): its scripts are stopped, "
+            util::log("instance: %s at %p is another copy of Lucasual ModZ (older, or built from it): its scripts are stopped, "
                       "so nothing runs twice. Keep one of the two in the mods folder.",
                       fileName(path).c_str(), me.modBaseAddr);
-            util::notify("%s is another copy of Kerosene: stopped it so nothing runs twice. Remove one of them from the mods folder.",
+            util::notify("%s is another copy of Lucasual ModZ: stopped it so nothing runs twice. Remove one of them from the mods folder.",
                          fileName(path).c_str());
         } else if (k == 2) {
-            util::log("instance: %s at %p is another copy of Kerosene (it waits, so it does nothing)", fileName(path).c_str(), me.modBaseAddr);
+            util::log("instance: %s at %p is another copy of Lucasual ModZ (it waits, so it does nothing)", fileName(path).c_str(), me.modBaseAddr);
         }
     }
     CloseHandle(snap);
     addons::reap(present);
-    addons::scanEnd();
     if (hooks.size() > 1 && !g_warnedHooks) {
         g_warnedHooks = true;
         std::string all;
@@ -230,12 +228,12 @@ bool waitForTurn() {
             const int64_t beat = g_shared->beat;
             if (beat != g_lastBeat) { g_lastBeat = beat; g_still = 0; }
             else if (++g_still >= kOwnerLostFrames && claim(cur)) {
-                util::log("instance: the Kerosene that ran this game stopped; this copy (%s) takes over", fileName(g_selfPath).c_str());
+                util::log("instance: the Lucasual ModZ that ran this game stopped; this copy (%s) takes over", fileName(g_selfPath).c_str());
                 break;
             }
             if (!told) {
                 told = true;
-                util::log("instance: another Kerosene (%s) already runs this game; this copy (%s) waits and does nothing",
+                util::log("instance: another Lucasual ModZ (%s) already runs this game; this copy (%s) waits and does nothing",
                           fileName(g_shared->ownerPath).c_str(), fileName(g_selfPath).c_str());
             }
         }
@@ -291,9 +289,9 @@ void release() {
 }
 
 std::string status() {
-    if (!g_shared) return i18n::tr("no check");
-    return util::fmt("%s (game changed hands %lld time%s)", i18n::tr(g_owner ? "this copy runs the game" : "waiting").c_str(),
-                     (long long)g_shared->claims, i18n::plural(g_shared->claims));
+    if (!g_shared) return "no check";
+    return util::fmt("%s (game changed hands %lld time%s)", g_owner ? "this copy runs the game" : "waiting",
+                     (long long)g_shared->claims, g_shared->claims == 1 ? "" : "s");
 }
 
 }  // namespace instance

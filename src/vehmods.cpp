@@ -1,4 +1,4 @@
-// Kerosene - vehicle parts, read through the game's own code (research; used by the lab command `vmod`).
+// Lucasual ModZ - vehicle parts, read through the game's own code (research; used by the lab command `vmod`).
 //
 // Why: the natives that fit / remove / read a vehicle's mod items (0xF8D9..., 0xBAF4..., 0x5F92...) ran from a plugin
 // but changed nothing in the 2026-12-04 tests (research\paint\NOTES.md). Their stubs resolve the car and its
@@ -7,7 +7,7 @@
 // shows the game's own functions that resolve the car, find its mod component and read a slot. Calling those
 // (read only) says which case it is. Same build only (PE timestamp 1794606036), every call under SEH, nothing
 // written, and nothing runs unless the lab file asks.
-#include "kerosene.h"
+#include "LucasualModZ.h"
 
 #include <algorithm>
 #include <cstring>
@@ -226,7 +226,7 @@ bool addPart(const Info& info, uint64_t def) {
     }
 }
 
-// The parts a car accepts (issue #128 by fraustiz; where the method came from: release/THIRD-PARTY.txt):
+// The parts a car accepts (issue #128 by fraustiz; the method from menyoo-dx12 v3.1.x, MIT, max_out_vehicle_lsc_mods):
 // the game lists them for the car's ECS id, slot by slot, into { u32 capacity; u32 count; u32* data }, the data freed
 // with the game's own free. Build 1.0.2.1 only, every call under SEH.
 namespace {

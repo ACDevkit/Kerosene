@@ -16,7 +16,7 @@ Cells: `(hash, now, persist, overTime, float seconds, flags, p6)`.
      the cycle carries on. Not in the cycle: nothing happens (the second argument 0 = don't fall back).
    - `!now && persist`: 0x2371FA0: persistent index only.
 4. `p6`: zeroes two globals afterwards (unknown).
-Kerosene up to 0.9.1 (and ViceMenu) passed `(hash, TRUE, FALSE, TRUE, 0.0, FALSE, FALSE)`: the cycle jump. The
+LucasualModZ up to 0.9.1 (and ViceMenu) passed `(hash, TRUE, FALSE, TRUE, 0.0, FALSE, FALSE)`: the cycle jump. The
 AM_ weathers aren't in weather.xml's cycle list (SUNNY x2, HIGHPRESSURE), so most picks did nothing, and the rest
 were carried away by the cycle. Now: `(hash, 1, 1, 0, 0.0, 2, 0)`.
 
@@ -27,7 +27,7 @@ previous and next every frame while >= 0 (CLEAR_OVERRIDE_WEATHER sets it to -1, 
 
 ## Clearing
 CLEAR_WEATHER_TYPE_PERSIST: 0x2370C10(persistent, 1): back into the cycle at that weather; not in the cycle: a random
-cycle weather over a transition, and the persistent index can stay set (cycle still stopped). Kerosene's Back to
+cycle weather over a transition, and the persistent index can stay set (cycle still stopped). LucasualModZ's Back to
 Normal then sets that weather the cycle's way (now, !persist), which clears it.
 _GET_FORCED_WEATHER(&persist, &other): the persistent type's hash (0 if none).
 
@@ -49,7 +49,7 @@ No weather type snows (HAIL's data is the only one with `Snow 1.0`) and no nativ
 worked out every frame in 0x1F6D020: `override (float at 0xAB46408) >= 0 ? override : blend(prev.Snow, next.Snow)`
 (type data +0x1C), written to 0xAB46208, which GET_SNOW_LEVEL returns and ~20 systems read (particles, a shader
 variable 0x2812DA7A, ground deformation, audio). The game starts the override at -0.01 (the same constant as rain and
-wind, 0x615ADE0) and nothing else writes it. Kerosene writes it after checking the PE timestamp and the 12 bytes of
+wind, 0x615ADE0) and nothing else writes it. LucasualModZ writes it after checking the PE timestamp and the 12 bytes of
 0x1F6D020 (`sub rsp,28h; vmovss xmm0,[rip+08BD93DCh]`). Reported in the news (5 Dec 2026): a dataminer showed snow
 on the ground with footprints and tyre tracks through another menu, so the game can draw it. Test:
 snow_test_lab.run.txt (`wsnow LEVEL`).

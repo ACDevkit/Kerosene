@@ -741,6 +741,12 @@ bool broken() {
     return w >= 0 && health(game::me(), w) == 0;
 }
 
+void tickSaves(double now) {
+    load();
+    saveGuardTick(now);
+    saveSeenTick(now);
+}
+
 void tick(double now) {
     load();
     autoTick(now);       // 0.13.1: Repair Automatically

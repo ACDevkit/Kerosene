@@ -17,7 +17,7 @@
 // through every link that sets nothing up, the pages built as when you open them. Typing only matches against that
 // index and builds the rows shown, so it's quick on every letter. The last searches are kept in settings.ini
 // (search_recent). UI fiber.
-#include "kerosene.h"
+#include "LucasualModZ.h"
 
 #include <chrono>
 #include <cctype>
@@ -94,7 +94,7 @@ void buildIndex() {
         const Q q = queue[qi];
         ui::Menu& m = ui::get(q.page);
         if (m.copies) continue;  // Favorites, Search All: copies of other pages' rows
-        if (m.noSearch) continue;  // About: credits and versions, nothing to change (0.13.1)
+        if (m.noSearch) continue;  // informational pages: About credits and versions (Kerosene 0.13.1)
         if (m.rebuild) {
             if (q.setup) continue;  // its rows depend on what a link set up: not searched (its link is)
             ui::rebuildMenu(q.page);  // as when you open it

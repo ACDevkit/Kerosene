@@ -29,7 +29,7 @@
 // idarius: the story conditions of each season), sov87 / maxdoorman (larp-weather-fix: the 1.0.2.1 addresses of the
 // condition set, the mission flags and the overtime patch) and the larp authors (larpcity's weather fix). Written for
 // Kerosene; no code of theirs is in it. Credits: release/THIRD-PARTY.txt.
-#include "kerosene.h"
+#include "LucasualModZ.h"
 #include "version.h"
 #include <chrono>
 
