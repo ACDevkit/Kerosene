@@ -3153,8 +3153,9 @@ bool exactly(const Ped& p, const std::vector<metaped::Worn>& wantIn, const std::
         // kept with it as the Wardrobe's single pieces are (wearOnPed's own wearlook::pieceOn), so a load or the look put
         // on again brings them back (no-ops off a look, or while the look itself goes on)
         auto keptWithLook = [](const metaped::Worn& x) { return metaped::listable(x.cat) || metaped::hair(x.cat) || isBeardCat(x.cat); };
+        // ... nor while a preview is put back: nothing was picked (CodeRabbit, #378)
         for (const metaped::Worn& x : missing)
-            if (x.keyAt >= 0 || catalog(x.item) || !::wardrobe::extra(x.item))  // the rest went on by wearOnPed
+            if (!g_previewWear && (x.keyAt >= 0 || catalog(x.item) || !::wardrobe::extra(x.item)))  // the rest went on by wearOnPed
                 if (keptWithLook(x) && std::find(didnt.begin(), didnt.end(), uint32_t(x.key.lo)) == didnt.end()) wearlook::pieceOn(p, x);
         for (const metaped::Worn& x : extra) {
             // hair stays while the saved hair of its kind didn't go on (a built key can be refused): never bald
@@ -3162,7 +3163,7 @@ bool exactly(const Ped& p, const std::vector<metaped::Worn>& wantIn, const std::
                     return y.cat == x.cat && std::find(didnt.begin(), didnt.end(), uint32_t(y.key.lo)) != didnt.end(); }))
                 continue;
             metaped::removeItem(p, x.item, nullptr);
-            if (keptWithLook(x)) wearlook::pieceOff(p, x.item);  // 0.14.5: as above
+            if (!g_previewWear && keptWithLook(x)) wearlook::pieceOff(p, x.item);  // 0.14.5: as above
         }
         WAIT(250);
     }
@@ -6951,7 +6952,9 @@ void putBack() {  // the preview off, what you came in with back on
         const Ped p = own;  // the ped it was taken from, if it's still that one (not whoever the page shows now)
         if (!game::exists(p) || game::modelOf(p) != ownModel) return;
         if (!alive(p) || b.empty()) return;
+        g_previewWear = true;  // what goes back on or off isn't a change to a Wear Their Look look
         exactly(p, b, "you", nullptr);
+        g_previewWear = false;
         // what exactly() leaves on (pieces in no listed category): any piece previewed here and not worn before comes off
         for (const metaped::Worn& x : everyPiece(p))
             if (t.count(x.item) && std::none_of(b.begin(), b.end(), [&x](const metaped::Worn& y) { return y.item == x.item; }))
