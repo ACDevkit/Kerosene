@@ -20,12 +20,12 @@ phoneapp::Model gModel;          // the last one drawn
 uint32_t gTile = 0, gFocused = 0;
 BOOL gUp = FALSE;
 void (*gSelect)(const char*, const char*, void*) = nullptr;
-int gShown = 0;
+int gShown = 0, gShows = 0, gNames = 0;  // the layer on the phone, how often one was put there, names drawn
 
 BOOL vhAdd(uint32_t id, uint64_t) { gTile = id; return TRUE; }
 BOOL vhRemove(uint32_t) { gTile = 0; return TRUE; }
 uint32_t vhFocused() { return gFocused; }
-BOOL vhShow(int layer) { std::lock_guard<std::mutex> hold(gLock); gShown = layer; return TRUE; }
+BOOL vhShow(int layer) { std::lock_guard<std::mutex> hold(gLock); gShown = layer; ++gShows; return TRUE; }
 BOOL vhScreenOpen() { return gUp; }
 int vhSubscribe(HMODULE, const char* event, void (*fn)(const char*, const char*, void*), void*) { if (std::string(event) == "phone_select") gSelect = fn; return 1; }
 int vhLayerBegin(int) { static int n = 40; return ++n; }
@@ -77,7 +77,7 @@ struct Screen::Painter { uint32_t px[1] = {}; };
 Screen::Screen(std::wstring, std::wstring) : p(new Painter) {}
 Screen::~Screen() = default;
 const uint32_t* Screen::draw(const Model& m, double) { std::lock_guard<std::mutex> hold(gLock); gModel = m; return p->px; }
-const uint32_t* Screen::drawName(const Model&) { return p->px; }
+const uint32_t* Screen::drawName(const Model&) { std::lock_guard<std::mutex> hold(gLock); ++gNames; return p->px; }
 bool Screen::moving() const { return false; }
 std::string Screen::error() const { return {}; }
 }  // namespace phoneapp
@@ -231,6 +231,30 @@ bool phoneTest(WsHarness& h) {
     const bool left = ui::phoneNavOn();
     for (int n = 0; n < 8 && ui::phoneNavOn(); ++n) { h.tap(VK_BACK); h.frames(3); }
     h.check(left && !ui::phoneNavOn(), "Back leaves it");
+    {
+        using namespace std::chrono;
+        const auto count = [](int& n) { std::lock_guard<std::mutex> hold(gLock); return n; };
+        h.frames(5);
+        std::this_thread::sleep_for(milliseconds(1200));  // the name's three times more are over
+        const int shows = count(gShows);
+        std::this_thread::sleep_for(milliseconds(700));
+        h.check(count(gNames) > 0 && count(gShows) == shows, "its name is under the tile, and isn't put there for ever");
+        gFocused = 1;
+        h.frames(5);
+        std::this_thread::sleep_for(milliseconds(50));
+        const HANDLE other = CreateEventW(nullptr, TRUE, TRUE, (L"Local\\ViceHook.PhoneApp.Open." + std::to_wstring(GetCurrentProcessId())).c_str());
+        const int names = count(gNames);
+        gFocused = gTile;
+        h.frames(10);
+        std::this_thread::sleep_for(milliseconds(300));
+        h.check(count(gNames) == names, "with another mod's app open the focus on our tile shows no name");
+        h.check(!openApp(), "and choosing it doesn't open ours over it");
+        CloseHandle(other);
+        h.check(openApp(), "with that one closed it opens");
+        h.check(OpenEventW(SYNCHRONIZE, FALSE, simEvents().empty() ? L"" : simEvents().begin()->c_str()) != nullptr, "and the others can tell that it's open");
+        h.tap(VK_BACK), h.frames(5);
+        h.check(!ui::phoneNavOn() && simEvents().empty(), "and closed again");
+    }
     gUp = FALSE, gFocused = 0;
     h.frames(120);
 

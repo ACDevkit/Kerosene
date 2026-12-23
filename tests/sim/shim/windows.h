@@ -322,4 +322,10 @@ inline void FreeLibraryAndExitThread(HMODULE, DWORD) {}
 inline BOOL FreeLibrary(HMODULE) { return 1; }
 inline HANDLE CreateThread(void*, size_t, DWORD (*f)(void*), void* arg, DWORD, DWORD*) { std::thread([=] { f(arg); }).detach(); return (HANDLE)0x7400; }
 inline BOOL SetThreadPriority(HANDLE, int) { return 1; }
-inline BOOL CloseHandle(HANDLE) { return 1; }
+// Named events, by whether they are there (phoneapp.cpp's one phone app at a time)
+#define SYNCHRONIZE 0x00100000L
+#include <set>
+inline std::set<std::wstring>& simEvents() { static std::set<std::wstring> s; return s; }
+inline HANDLE CreateEventW(void*, BOOL, BOOL, const wchar_t* n) { simEvents().insert(n); return (HANDLE)0x7500; }
+inline HANDLE OpenEventW(DWORD, BOOL, const wchar_t* n) { return simEvents().count(n) ? (HANDLE)0x7600 : nullptr; }
+inline BOOL CloseHandle(HANDLE h) { if (h == (HANDLE)0x7500) simEvents().clear(); return 1; }

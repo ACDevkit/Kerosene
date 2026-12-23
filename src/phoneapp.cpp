@@ -85,19 +85,23 @@ void paint() {
     int textures[2] = {-1, -1}, layers[2] = {0, 0}, turn = 0;
     Show shown = Show::Nothing;
     bool again = false;
+    int names = 0;                       // how often the name is still put there again
     for (;;) {
         Show want;
         Model model;
         {
             std::unique_lock<std::mutex> hold(g.lock);
             const auto ready = [&] { return g.quit || g.fresh || g.want != shown; };
-            // Shown again now and then even when nothing changed: another mod's app may have cleared the phone's screen.
-            if (shown == Show::Nothing) g.wake.wait(hold, [&] { return g.quit || g.want != shown; });
+            // The app is shown again now and then even when nothing changed, the name a few times: another mod's app may have
+            // cleared the phone's screen.
+            if (shown == Show::Name && names <= 0) g.wake.wait(hold, ready);
+            else if (shown == Show::Nothing) g.wake.wait(hold, [&] { return g.quit || g.want != shown; });
             else g.wake.wait_for(hold, std::chrono::milliseconds(again ? 16 : 200), ready);
             if (g.quit) break;
             want = g.want;
             if (want == shown && !g.fresh && !again) {
                 hold.unlock();
+                if (want == Show::Name) --names;
                 if (layers[turn]) hook.show(layers[turn]);
                 continue;
             }
@@ -112,6 +116,7 @@ void paint() {
         }
         const uint32_t* px = want == Show::App ? screen.draw(model, util::now()) : screen.drawName(model);
         shown = want;
+        if (want == Show::Name) names = 3;
         if (!px) {
             hook.show(0);
             std::lock_guard<std::mutex> hold(g.lock);
@@ -149,6 +154,24 @@ void want(Show s) {
     g.wake.notify_all();
 }
 
+// One phone app at a time, whoever made it: the home screen under an open one still hears the stick, so its focus can come to
+// another app's tile. An open app holds this event of the game's process, and the others neither show a name nor open.
+const wchar_t* frontName() {
+    static wchar_t name[64];
+    if (!name[0]) swprintf(name, 64, L"Local\\ViceHook.PhoneApp.Open.%lu", static_cast<unsigned long>(GetCurrentProcessId()));
+    return name;
+}
+void holdFront(bool open) {
+    static HANDLE mine = nullptr;
+    if (open && !mine) mine = CreateEventW(nullptr, TRUE, TRUE, frontName());
+    else if (!open && mine) CloseHandle(mine), mine = nullptr;
+}
+bool otherInFront() {  // only asked while ours is closed
+    const HANDLE theirs = OpenEventW(SYNCHRONIZE, FALSE, frontName());
+    if (theirs) CloseHandle(theirs);
+    return theirs != nullptr;
+}
+
 unsigned number(const char* json, const char* key) {
     const char* at = strstr(json, key);
     return at ? unsigned(strtoul(at + strlen(key), nullptr, 10)) : 0;
@@ -160,6 +183,7 @@ void onSelect(const char*, const char* json, void*) {
 void unloadNow() {
     if (g_state != 1) return;
     g_state = -1;
+    holdFront(false);
     ui::phoneNav(false);
     hook.remove(appId());
     hook.show(0);
@@ -327,6 +351,7 @@ void fill(double now) {
 void leave() {
     if (!g_open) return;
     g_open = false;
+    holdFront(false);
     ui::phoneNav(false);
 }
 void useQuick(int i, double now) {
@@ -419,9 +444,10 @@ void tick(double now) {
     bool changed = false;
     if (g_chosen) {
         g_chosen = false;
-        if (up && !g_open && !ui::isOpen()) {
+        if (up && !g_open && !ui::isOpen() && !otherInFront()) {
             ui::phoneNav(true);
             g_open = ui::phoneNavOn();
+            holdFront(g_open);
             g_quickAt = 0;
             changed = true;
             g_linger = true;  // the press that chose the tile isn't one for the app
@@ -443,7 +469,7 @@ void tick(double now) {
     static bool closing = false;
     if (changed) closing = true;
     if (closing && (closing = ui::phoneKeysHeld())) pads::block(pads::kBlockMenuKeys | VH_BLOCK_PAD_NAV);
-    const bool named = up && !ui::isOpen() && hook.focused() == appId();
+    const bool named = up && !ui::isOpen() && hook.focused() == appId() && !otherInFront();
     if (named) {
         std::lock_guard<std::mutex> hold(g.lock);
         Colours c;
