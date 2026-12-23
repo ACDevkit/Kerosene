@@ -18,7 +18,8 @@
 //                               them, else the latest), the other lead first so you end on the one you play (0.12.0:
 //                               or on the one Match Body swapped you away from, as before Kerosene).
 //   Reset Everything            the characters first, then the settings.
-// Kept: saved outfits, Saved NPCs, saved vehicles, places, loadouts, Saved Character Looks, Spawn by Hash's Recent and the
+// Kept: Skin's presets and skin.ini (it holds the characters' own skin, for Restore Original);
+// saved outfits, Saved NPCs, saved vehicles, places, loadouts, Saved Character Looks, Spawn by Hash's Recent and the
 // restore points: they're yours, not settings. The game's own progress (cash, training levels, story) is never set back.
 // Each action asks for a second press within 5 s. With a ViceHook that can't reload plugins, the reset finishes at the next
 // game start (the old files stay moved aside, writes to them stay dropped meanwhile, and you're told).
@@ -129,6 +130,7 @@ void characters(bool thenSettings) {
     if (g_busy) return util::toast("%s", i18n::tr("Reset Kerosene is already running").c_str());
     g_busy = true;
     bodyshape::resetAll();  // their own body back, and nothing held any more
+    skin::resetAll();       // no skin layer held any more: the restore points put the skin back
     trainingMenu::reset();
     const bool posted = jobs::post(i18n::tr("Resetting your characters").c_str(), [thenSettings] {
         const int n = charactersNow();

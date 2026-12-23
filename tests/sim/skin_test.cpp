@@ -1,0 +1,180 @@
+// Kerosene - simulator test for Skin (skin.cpp): the pages, a layer put on, kept on, taken off and put back, the tone, the
+// scar pages, presets and skin.ini. A look's own layers (the hook on the game's layer reader), strengths, wetness and the
+// game's limit of pieces only exist in the game itself.
+#include "kerosene.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+namespace metaped { extern bool simOn; extern std::vector<uint32_t> simLook; extern std::vector<uint64_t> simDefs; }
+void simPiece(uint32_t item, uint32_t cat);  // sim.cpp: the category a piece goes on in
+
+void skinTest(int& pass, int& fail, void (*frames)(int)) {
+#define CHECK(cond, ...) do { if (cond) { ++pass; printf("  PASS  "); } else { ++fail; printf("  FAIL  "); } printf(__VA_ARGS__); printf("\n"); } while (0)
+    auto row = [](int menu, const char* label) -> int {
+        auto& it = ui::get(menu).items;
+        for (size_t i = 0; i < it.size(); ++i) if (it[i].label == label) return int(i);
+        return -1;
+    };
+    auto target = [&](int menu, const char* label) { const int r = menu < 0 ? -1 : row(menu, label); return r < 0 ? -1 : ui::get(menu).items[size_t(r)].target; };
+    auto wears = [](uint32_t item) { return std::count(metaped::simDefs.begin(), metaped::simDefs.end(), uint64_t(item)); };
+    auto wear = [](uint32_t item, uint32_t cat) { metaped::simLook.push_back(cat); metaped::simDefs.resize(metaped::simLook.size() - 1); metaped::simDefs.push_back(item); };
+    auto drop = [](uint32_t item) {
+        for (size_t i = metaped::simDefs.size(); i-- > 0;)
+            if (metaped::simDefs[i] == item) metaped::simDefs.erase(metaped::simDefs.begin() + i), metaped::simLook.erase(metaped::simLook.begin() + i);
+    };
+    auto run = [&](int menu, const char* label) {
+        const int r = row(menu, label);
+        if (r >= 0) ui::get(menu).items[size_t(r)].fn();
+        return r >= 0;
+    };
+    auto pick = [&](int menu, const char* label, int at) {  // a list row set to an option, as the arrow keys do
+        const int r = row(menu, label);
+        if (r < 0 || at >= int(ui::get(menu).items[size_t(r)].opts.size())) return false;
+        *ui::get(menu).items[size_t(r)].i = at;
+        ui::get(menu).items[size_t(r)].fn();
+        return true;
+    };
+
+    const bool simWas = metaped::simOn;
+    const std::vector<uint32_t> lookWas = metaped::simLook;
+    const std::vector<uint64_t> defsWas = metaped::simDefs;
+
+    // The data files: every layer the menu offers has a number, or the look's own one couldn't be told from the others.
+    std::vector<std::pair<uint32_t, uint32_t>> items;  // category, item
+    for (const std::string& l : util::readLines(util::dataDir() + L"skin_items.txt")) {
+        const std::vector<std::string> f = util::split(l, '|');
+        if (l.empty() || l[0] == '#' || f.size() < 2) continue;
+        items.push_back({uint32_t(strtoul(f[0].c_str(), nullptr, 16)), uint32_t(strtoul(f[1].c_str(), nullptr, 16))});
+    }
+    std::vector<uint32_t> numbered;
+    for (const std::string& l : util::readLines(util::dataDir() + L"skin_layer_numbers.txt"))
+        if (!l.empty() && l[0] != '#') numbered.push_back(uint32_t(strtoul(l.c_str(), nullptr, 16)));
+    std::sort(numbered.begin(), numbered.end());
+    size_t bare = 0;
+    for (const auto& i : items) {
+        simPiece(i.second, i.first);
+        if (i.first != 0x2B7F9BC8u && !std::binary_search(numbered.begin(), numbered.end(), i.second)) ++bare;
+    }
+    CHECK(items.size() > 1000 && bare == 0, "skin_items.txt: %zu layers, %zu without a layer number", items.size(), bare);
+    auto first = [&](uint32_t cat, int n = 0) { for (const auto& i : items) if (i.first == cat && n-- == 0) return i.second; return 0u; };
+
+    const uint32_t kTone = 0x2B7F9BC8u, kFreckBody = 0x6B8CCA4Bu, kFreckHead = 0x977963DFu;
+    const uint32_t ownFreckle = first(kFreckHead), freckle = first(kFreckBody);
+    metaped::simOn = true;
+    metaped::simLook.clear(), metaped::simDefs.clear();
+    wear(0, util::joaat("heads")), wear(0, util::joaat("basetops")), wear(0, util::joaat("basebottoms")), wear(ownFreckle, kFreckHead);
+
+    const int wardrobe = target(target(0, "Player"), "Wardrobe");
+    CHECK(wardrobe >= 0, "Player links to the Wardrobe");
+    if (wardrobe < 0) return;
+    ui::push(wardrobe);
+    const int root = target(wardrobe, "Skin");
+    CHECK(root >= 0 && ui::get(wardrobe).items[size_t(row(wardrobe, "Skin"))].badge == ui::Badge::Exp, "the Wardrobe has a Skin page (EXP)");
+    if (root < 0) { ui::pop(); return; }
+    ui::push(root);
+    bool all = true;
+    for (const char* r : {"Skin Tone", "Tan", "Pigmentation", "Complexion", "Injuries", "Environment", "Body Paint", "Special",
+                          "Wetness & Sweat", "Active Layers", "Presets", "Restore Original"}) all = all && row(root, r) >= 0;
+    CHECK(all, "Skin has the tone, the tan, the six groups, wetness, active layers, presets and Restore Original");
+    frames(300);
+
+    // A layer goes on once the cursor rests, stays on when the game takes it off, and None keeps it off.
+    const int group = target(root, "Pigmentation");
+    ui::push(group);
+    const int freckles = target(group, "Freckles");
+    ui::push(freckles);
+    CHECK(pick(freckles, "Upper Body", 1), "Freckles has a list for the upper body");
+    CHECK(!wears(freckle), "scrolling past a style doesn't put it on");
+    frames(300);
+    CHECK(wears(freckle) == 1 && wears(ownFreckle) == 1, "Freckles, upper body, Style 1 goes on; the body's own on the head stays");
+    drop(freckle);
+    frames(600);
+    CHECK(wears(freckle) == 1, "the game takes it off (other clothes): it's put back");
+    CHECK(pick(freckles, "Head", 0), "Freckles: None on the head");
+    frames(300);
+    CHECK(!wears(ownFreckle) && wears(freckle) == 1, "None takes the body's own layer off, the other part stays");
+    wear(ownFreckle, kFreckHead);
+    frames(600);
+    CHECK(!wears(ownFreckle), "the game puts it on again: taken off again");
+    CHECK(run(freckles, "Restore Own"), "Freckles: Restore Own");
+    frames(400);
+    CHECK(wears(ownFreckle) == 1 && !wears(freckle), "Restore Own: the body's own layer is back, the added one is off");
+    ui::pop(), ui::pop();
+
+    // Scars: burn scars are a page of their own; each scar on the arms is a layer to itself, so they add up.
+    const int injuries = target(root, "Injuries");
+    ui::push(injuries);
+    const int arms = target(injuries, "Scars, Arms"), torso = target(injuries, "Scars, Torso");
+    CHECK(target(injuries, "Burn Scars") >= 0 && arms >= 0 && torso >= 0 && target(injuries, "Severe Burns") >= 0, "Injuries has Burn Scars, Scars on the arms and torso, and Severe Burns");
+    ui::push(arms);
+    const char* scars[] = {"Right Arm 1", "Right Arm 2", "Right Arm 3", "Right Arm 4", "Left Arm 1", "Left Arm 2", "Left Arm 3", "Left Arm 4", "Left Hand"};
+    int lists = 0;
+    for (const char* s : scars) lists += pick(arms, s, 1) ? 1 : 0;
+    frames(1500);
+    int on = 0;
+    for (uint32_t c : {0x834701CBu, 0x4758F393u, 0xEFDBB318u, 0xA7D9CAF0u, 0x5349DE06u, 0x41983AA3u, 0xD7D99404u, 0xEFFC976Du, 0xB4C0E4BEu}) on += wears(first(c)) == 1 ? 1 : 0;
+    CHECK(lists == 9 && on == 9, "Scars, Arms: %d lists, %d scars on together", lists, on);
+    CHECK(run(arms, "Remove All"), "Scars, Arms: Remove All");
+    frames(400);
+    on = 0;
+    for (uint32_t c : {0x834701CBu, 0x5349DE06u, 0xB4C0E4BEu}) on += wears(first(c)) ? 1 : 0;
+    CHECK(on == 0, "Remove All takes them all off (%d left)", on);
+    ui::pop();
+    ui::push(torso);
+    CHECK(pick(torso, "Right Side", 2) && pick(torso, "Left Side", 3), "Scars, Torso has a list for each side");
+    frames(500);
+    CHECK(wears(first(0x7900BAE7u, 1)) == 1 && wears(first(0x6BAA89F8u, 2)) == 1, "a scar on each side of the torso");
+    ui::pop(), ui::pop();
+
+    // The tone, then a preset of all of it.
+    const int tone = target(root, "Skin Tone");
+    ui::push(tone);
+    CHECK(pick(tone, "Group", 0), "Skin Tone has groups");
+    frames(5);
+    CHECK(pick(tone, "Tone", 4), "Skin Tone has tones");
+    frames(500);
+    uint32_t toneOn = 0;
+    for (size_t i = 0; i < metaped::simLook.size(); ++i) if (metaped::simLook[i] == kTone) toneOn = uint32_t(metaped::simDefs[i]);
+    CHECK(toneOn != 0 && wears(first(0x7900BAE7u, 1)) == 1, "a tone goes on (%08X) and the layers over it are still there", toneOn);
+    CHECK(pick(tone, "Group", 1), "Skin Tone has another group");
+    frames(5);
+    CHECK(*ui::get(tone).items[size_t(row(tone, "Group"))].i == 1, "the group picked after a tone stays");
+    ui::pop();
+    const int presets = target(root, "Presets");
+    ui::push(presets);
+    const int save = target(presets, "Save Current As...");
+    ui::push(save);
+    CHECK(run(save, "Save Current As Preset 1"), "Presets: saved in slot 1");
+    frames(10);
+    ui::pop(), ui::pop();
+    CHECK(run(root, "Restore Original"), "Restore Original");
+    frames(600);
+    CHECK(wears(ownFreckle) == 1 && !wears(toneOn) && !wears(first(0x7900BAE7u, 1)) && !wears(first(0x6BAA89F8u, 2)),
+          "Restore Original: the body's own layer only, the tone and the scars are off");
+    ui::push(presets);
+    CHECK(run(presets, "Wear Preset 1"), "Presets: Wear Preset 1");
+    frames(900);
+    CHECK(wears(toneOn) == 1 && wears(first(0x7900BAE7u, 1)) == 1 && wears(first(0x6BAA89F8u, 2)) == 1 && wears(ownFreckle) == 1, "the preset brings the tone and every layer back");
+    ui::pop();
+
+    // skin.ini holds the changes and what was there before; Reset Kerosene lets go of the changes.
+    auto ini = [](const char* key) {
+        util::Ini f;
+        f.load(util::dataDir() + L"skin.ini");
+        return f.get(key) + f.get(std::string(key == std::string("own") ? "own.0" : "skin.0")) + f.get(std::string(key == std::string("own") ? "own.1" : "skin.1"));
+    };
+    CHECK(ini("skin").find("7900BAE7") != std::string::npos && ini("own").find("977963DF") != std::string::npos, "skin.ini keeps the changes and the character's own skin");
+    skin::resetAll();
+    CHECK(ini("skin").empty(), "Reset Kerosene: no change is held any more");
+    drop(toneOn);
+    frames(600);
+    CHECK(!wears(toneOn), "and nothing is put back on");
+
+    ui::pop(), ui::pop();
+    metaped::simOn = simWas, metaped::simLook = lookWas, metaped::simDefs = defsWas;
+    frames(30);
+#undef CHECK
+}

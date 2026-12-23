@@ -529,6 +529,7 @@ int buildMenu() {
             vehicles::reset();  // 0.14.1: nothing left indestructible or boosted (#275, #320)
             aimassist::off();
             bodyshape::off();
+            skin::off();
             addons::shutdown();
             studio::flush();
             ui::close();

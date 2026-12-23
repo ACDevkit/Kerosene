@@ -1399,6 +1399,8 @@ static int tpRun() {
 
 void addonsTest(int& pass, int& fail, void (*frames)(int), const std::vector<std::string>& logs, const std::vector<std::string>& notes);  // addons_test.cpp
 void bodyshapeTest(int& pass, int& fail, void (*frames)(int));  // bodyshape_test.cpp
+void skinTest(int& pass, int& fail, void (*frames)(int));       // skin_test.cpp
+void simPiece(uint32_t item, uint32_t cat) { g_pieceCat[item] = cat; }  // for skin_test.cpp
 void simTap(int vk) { tap(vk); }                // for addons_test.cpp
 void simType(const char* s) { type(s); }
 
@@ -4317,6 +4319,21 @@ static uint32_t versionColour() {  // the colour the banner's version is drawn i
     return col;
 }
 // #319: rename through the actual Wardrobe menu, starting with an older file without names.
+static int skinRun() {
+    W[PLAYER].model = PLAYER_KEY;
+    g_pedOk.insert(PLAYER_KEY);
+    W[0x8888] = W[PLAYER];  // Jason himself, so skin.ini keeps his skin
+    g_playerPed = 0x8888;
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    tap(VK_F7); frames(8);
+    printf("== skin\n");
+    skinTest(g_pass, g_fail, frames);
+    if (g_argMismatch.empty()) CHECK(true, "every native call pushed the cell count the NativeDB lists");
+    for (auto& [nm, pe] : g_argMismatch) CHECK(false, "%s pushed %d cells, NativeDB says %d", nm.c_str(), pe.first, pe.second);
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
 static int outfitNamesRun() {
     W[PLAYER].model = PLAYER_KEY;
     g_pedOk.insert(PLAYER_KEY);
@@ -5412,6 +5429,7 @@ int main() {
     }
     if (getenv("KEROSENE_SIM_DUMP")) return dumpRun();
     if (getenv("KEROSENE_SIM_OUTFITS")) return outfitNamesRun();
+    if (getenv("KEROSENE_SIM_SKIN")) return skinRun();
     if (const char* pk = getenv("KEROSENE_SIM_PADKEYS")) return padKeysRun(atoi(pk));
     if (const char* kb = getenv("KEROSENE_SIM_KEYBINDS")) return keybindsRun(atoi(kb));
     if (const char* w = getenv("KEROSENE_SIM_WINE_RUN")) return wineRun(w);

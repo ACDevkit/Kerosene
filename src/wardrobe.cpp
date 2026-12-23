@@ -5207,15 +5207,17 @@ int buildMenu() {
     buildLiveMenus();
     buildLayersMenu();  // 0.12.1, Syarx's #66
     const int shape = bodyshape::buildMenu();  // 0.10.0: Jason's and Lucia's body, face, fit and bounce
+    const int skinM = skin::buildMenu();       // skin tone, tan and the other skin layers, of any ped you are
 
     const int failsafeM = failsafe::buildMenu();  // 0.12.0: Restore Character (Failsafe), also in Model Changer
-    ui::get(id).rebuild = [clothing, body, shape, failsafeM](ui::Menu& m) {
+    ui::get(id).rebuild = [clothing, body, shape, skinM, failsafeM](ui::Menu& m) {
         // A model you became in Model Changer has no wardrobe: the same page, on its live look (0.10.0).
         const Ped me = game::me();
         if (game::exists(me) && game::basePed() != me) {  // you became another ped (Model Changer)
             g_liveMode = Live::Self;
             g_lastMe = me;
             liveRows(m);
+            m.link("Skin", skinM, "Skin tone, tan, freckles, scars, dirt and every other skin layer of the ped you became, wetness and sweat.").exp().markNew("0.15.0");
             return;
         }
         g_liveMode = Live::Self;  // back from Character Looks (Live::Story): the live pages never keep aiming at the story ped
@@ -5271,6 +5273,7 @@ int buildMenu() {
             .markNew("0.11.0");
         m.link("Body Shape", shape, "Reshape the character you play: fat and muscle per body part, chest, hips, "
                "butt, size, face, clothes fit and bounce. Jason and Lucia keep their own.").exp();
+        m.link("Skin", skinM, "Skin tone, tan, freckles, scars, dirt and every other skin layer of the character you play, wetness and sweat.").exp().markNew("0.15.0");
         m.link("Outfits", g_outfitsMenu, "Save what you're wearing, change back, or go back to the original outfit.");
         m.action("Restore Story Outfit", "Put back the mission outfit that was on before the first wardrobe change (the prison jumpsuit, for example).",
                  [] { restoreStoryOutfit(); });
@@ -5704,6 +5707,10 @@ bool keepInSave(const Ped& p, uint32_t character, std::string* why) {
     if (!ok && why) *why = s.fault ? "the game's outfit calls faulted" : "the game didn't take it";
     return ok;
 }
+// For Skin (skin.cpp): a layer Body Layers keeps off isn't put back, and their own skin back is a change to keep too (a
+// changed skin may be in the save already).
+bool skinLayerOff(const Ped& p, uint32_t item) { return layerKeptOff(p, item); }
+void skinRestored() { beforeStoryChange("Skin restored"); }
 // The failsafe holds the game's saves while this is true, and asks for writeForSave when one waits.
 bool saveWritePending(int w) { return w >= 0 && w < 2 && (g_saveWriting || (g_saveChanges && g_savePending[w])); }
 // Kerosene\keep_changes.log: Keep Changes in Save's steps, and when the game saves, kept across restarts (ViceHook.log
