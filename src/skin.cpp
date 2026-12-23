@@ -174,7 +174,7 @@ struct Want {
 };
 
 // A pick from a menu list, put on a moment after the cursor stops (scrolling through a list puts on only the last).
-struct Pending { uint32_t cat = 0, item = 0; int strength = -1; double at = 0; Ped who; uint64_t model = 0; };
+struct Pending { uint32_t cat = 0, item = 0; int strength = -1; double at = 0; Ped who; uint64_t model = 0; bool worn = false; };  // worn: a strength, for a layer that's on
 constexpr double kSettle = 0.35;
 constexpr double kRedoAfterTone = 0.4;  // the layers go on again once the tone has stood this long
 
@@ -242,7 +242,8 @@ bool g_wetLock = false;
 float g_sweat = 0.0f;
 bool g_sweatLock = false;
 double g_wetLogAt = 0;         // when to log what the game has, after a change
-bool g_sweatHeld = false;      // the game keeps the sweat Skin gave it until it's told to let go
+Ped g_sweatPed;                // the ped whose sweat Skin holds: the game keeps it until it's told to let go
+bool g_sweatHeld = false;
 double g_sweatClearUntil = 0;  // sweat held at 0 until then, so the game's own sweat doesn't win right away
 
 // The body's own skin, before Skin first changed it (Jason's and Lucia's are kept in skin.ini while a change is on).
@@ -1351,7 +1352,7 @@ bool skinJob(bool quiet, std::function<void(const Ped&)> fn) {
     g_busy = true;
     const Ped who = game::me();
     if (!jobs::post("Skin", [fn, who, quiet] {
-        if (game::me() == who && !wearlook::active()) {
+        if (!g_off && game::me() == who && !wearlook::active()) {
             rememberOwn(who);
             if (!quiet) failsafe::beforeChange("Skin");
             fn(who);
@@ -1359,6 +1360,7 @@ bool skinJob(bool quiet, std::function<void(const Ped&)> fn) {
             keepAsOwn();
         }
         g_missing = 0;
+        g_applying = {};
         g_busy = false;
     })) {
         g_busy = false;
@@ -2055,7 +2057,10 @@ void scheduleStrength(const std::vector<Layer>& on, uint32_t cat, int strength) 
     const Pending* p = it != g_pending.end() ? &it->second : g_busy && g_applying.cat == cat ? &g_applying : nullptr;
     const Layer* l = p ? nullptr : layerIn(on, cat);
     const uint32_t item = p ? p->item : l ? l->item : 0;
-    if (item) schedule(cat, item, strength);
+    const bool pick = p && p != &g_applying && !p->worn;  // not on yet
+    if (!item) return;
+    schedule(cat, item, strength);
+    g_pending[cat].worn = !pick;
 }
 
 void pendingTick(double now) {
@@ -2065,9 +2070,14 @@ void pendingTick(double now) {
         const Pending p = it->second;
         g_pending.erase(it);
         if (p.who != game::me() || p.model != game::modelOf(p.who)) return;  // picked for another body
-        g_applying = p;
+        if (p.worn) {  // taken off in the meantime (Remove All): its strength doesn't bring it back
+            const std::vector<Layer> on = layersOn(p.who);
+            const Layer* l = layerIn(on, p.cat);
+            if (!l || l->item != p.item) return;
+        }
         if (p.item) layerApply(p.cat, p.item, p.strength);
         else removeCats({p.cat}, false);
+        if (g_busy) g_applying = p;  // until its job is done
         return;
     }
     if (g_redoAt && now >= g_redoAt && !g_pending.count(kToneCat)) {
@@ -2160,17 +2170,15 @@ void wetClear() {
 void sweatApply() {
     const Ped me = game::me();
     if (!game::exists(me)) return;
+    if (g_sweatHeld && g_sweatPed != me && game::exists(g_sweatPed)) PED::SET_PED_SWEAT(g_sweatPed, -1.0f);
     PED::SET_PED_SWEAT(me, g_sweat * 0.01f);
-    g_sweatHeld = true;
+    g_sweatPed = me, g_sweatHeld = true;
 }
 
 // The game's own sweat works again.
 void sweatRelease() {
     g_sweatClearUntil = 0;
-    if (!g_sweatHeld) return;
-    const Ped me = game::me();
-    if (!game::exists(me)) return;
-    PED::SET_PED_SWEAT(me, -1.0f);
+    if (g_sweatHeld && game::exists(g_sweatPed)) PED::SET_PED_SWEAT(g_sweatPed, -1.0f);
     g_sweatHeld = false;
 }
 
@@ -2867,6 +2875,12 @@ void presetLoad(int slot) {
         for (const Layer& l : lookShows(me, out)) had.insert(l.cat);
         takeOff(me, out);
         for (uint32_t c : had) setWant(c, kNone, -1);
+        bool toneWanted = false;
+        for (auto& k : g_want[tanLead()]) {  // asked for but not on now: it would come back over the preset
+            if (cats.count(k.first) || k.second.item == kNone) continue;
+            if (k.first == kToneCat) toneWanted = true;
+            else k.second = Want(), k.second.item = kNone;
+        }
         int ok = 0;
         const uint32_t toneWas = toneWorn(me);
         std::vector<Piece> put;
@@ -2879,7 +2893,7 @@ void presetLoad(int slot) {
             p.cat = e.cat, p.item = e.item, p.strength = e.strength;
             put.push_back(p);
         }
-        if (toneWas && !cats.count(kToneCat)) toneBare(me);
+        if ((toneWas || toneWanted) && !cats.count(kToneCat)) toneBare(me);
         const std::set<uint32_t> on = putAll(me, put, toneWorn(me) != toneWas);
         for (const Piece& p : put)
             if (on.count(p.item)) ++ok, setWant(p.cat, p.item, p.strength);

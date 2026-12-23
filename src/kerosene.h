@@ -1012,7 +1012,7 @@ namespace skin {
 int buildMenu();                       // the Skin page (linked from the Wardrobe)
 void tick(double now);                 // UI fiber, every frame: menu picks, what's kept on, wetness and sweat
 void off();                            // Unload Kerosene: nothing held any more, the changes stay saved
-void effectsOff();                     // Turn Everything Off: no lock on wetness or sweat
+void effectsOff();                     // Turn Everything Off, settings reset: no lock on wetness or sweat
 void resetAll();                       // Reset Kerosene, worker fiber: no change held on Jason or Lucia (saved)
 void shutdown(bool processExit);       // DllMain detach: our hook's code out of the game (no natives)
 }  // namespace skin

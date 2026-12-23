@@ -1401,6 +1401,21 @@ void addonsTest(int& pass, int& fail, void (*frames)(int), const std::vector<std
 void bodyshapeTest(int& pass, int& fail, void (*frames)(int));  // bodyshape_test.cpp
 void skinTest(int& pass, int& fail, void (*frames)(int));       // skin_test.cpp
 void simPiece(uint32_t item, uint32_t cat) { g_pieceCat[item] = cat; }  // for skin_test.cpp
+float simSweatOf(uint64_t ped) {  // what SET_PED_SWEAT last gave this ped
+    for (auto it = g_calls.rbegin(); it != g_calls.rend(); ++it) {
+        if (it->name != "SET_PED_SWEAT" || it->cells.size() < 2 || it->cells[0] != ped) continue;
+        float v = 0;
+        memcpy(&v, &it->cells.back(), 4);
+        return v;
+    }
+    return -99;
+}
+uint64_t simPlayer(uint64_t ped) {  // the player goes on as another ped
+    const uint64_t was = g_playerPed;
+    if (!W.count(ped)) W[ped] = W[was];
+    g_playerPed = ped;
+    return was;
+}
 float simSweat() {  // what SET_PED_SWEAT was last given
     const Call* c = lastCall("SET_PED_SWEAT");
     float v = -99;

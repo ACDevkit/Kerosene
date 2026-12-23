@@ -11,6 +11,8 @@
 namespace skin { extern std::map<uint32_t, int> simStrengths; void simReload(); }
 namespace metaped { extern bool simOn; extern std::vector<uint32_t> simLook; extern std::vector<uint64_t> simDefs; }
 void simPiece(uint32_t item, uint32_t cat);  // sim.cpp: the category a piece goes on in
+float simSweatOf(uint64_t ped);
+uint64_t simPlayer(uint64_t ped);
 float simSweat();                            // sim.cpp: what SET_PED_SWEAT was last given
 void simBody(uint64_t model);                // sim.cpp: the player becomes another model
 
@@ -129,6 +131,13 @@ void skinTest(int& pass, int& fail, void (*frames)(int)) {
     frames(500);
     CHECK(wears(freckle3) == 1 && !wears(freckle2), "a strength set while the style goes on keeps it too");
 
+    // A strength moved while another job takes the layer off doesn't bring it back.
+    run(freckles, "Remove All");
+    for (int i = 0; i < 120 && !jobs::busy(); ++i) frames(1);
+    slide(freckles, "Strength, All Parts", 70);
+    frames(500);
+    CHECK(!wears(freckle3), "a strength set during Remove All doesn't bring the layer back");
+
     // A pick is for the body it was made on.
     const uint64_t body = game::modelOf(game::me());
     pick(freckles, "Upper Body", 1);
@@ -157,6 +166,11 @@ void skinTest(int& pass, int& fail, void (*frames)(int)) {
     frames(10);
     CHECK(simSweat() == -1.0f, "unlocked: the game's own sweat works again (%.2f)", simSweat());
     slide(wet, "Sweat", 50), lock(true);
+    frames(10);
+    const uint64_t was = simPlayer(0x9999);
+    frames(10);
+    CHECK(simSweatOf(was) == -1.0f && simSweatOf(0x9999) == 0.5f, "locked over a change of character: the one before is let go (%.2f), the new one held (%.2f)", simSweatOf(was), simSweatOf(0x9999));
+    simPlayer(was);
     frames(10);
     skin::effectsOff();
     frames(10);
@@ -222,6 +236,7 @@ void skinTest(int& pass, int& fail, void (*frames)(int)) {
     util::writeFile(util::dataDir() + L"skin_preset_2.txt", "# Kerosene Skin Preset\n");
     ui::refresh();
     frames(5);
+    drop(toneOn), drop(first(0x7900BAE7u, 1));  // the game took them off a moment ago: they aren't brought back either
     CHECK(run(presets, "Wear Preset 2"), "Presets: Wear Preset 2, a bare skin");
     frames(900);
     CHECK(!wears(toneOn) && !wears(first(0x7900BAE7u, 1)) && !wears(ownFreckle), "a bare skin takes the tone and every layer off");
