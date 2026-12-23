@@ -342,6 +342,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         workshop::shutdown();     // the Workshop's download thread is told to stop (no natives)
         keyboardHandlerUnregister(ui::onKeyboard);
         scriptUnregister(module);
+        if (!reserved) vehicles::detachVehicleRuntime();
         instance::release();      // a copy that waits can take the game over (no natives)
         break;
     }

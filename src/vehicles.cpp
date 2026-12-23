@@ -10,7 +10,9 @@
 #include "drivetrain.h"
 #include "hit_watch.h"
 
+#include <array>
 #include <map>
+#include <new>
 #include <sstream>
 
 namespace vehicles {
@@ -848,134 +850,169 @@ void repair(Vehicle v) {
     VEHICLE::SET_VEHICLE_DIRT_LEVEL(v, 0.f);
 }
 
-// Keep the car's original damage flag, or Spooner's newer choice while we protect it.
-// Indestructible also controls the body, breakage and tyres.
+// This record belongs to the game process. The elected copy must use the previous copy's
+// baseline instead of sampling a damage flag already overridden by that copy.
 struct VehicleProtection {
     Vehicle vehicle{};
     BOOL damageable = TRUE;
     bool indestructible = false;
     bool spoonerSolid = false;
 };
-VehicleProtection g_guarded;
 
-void protect(const Vehicle& v, bool on) {
+struct TankContact {
+    Vehicle first, second;
+
+    bool matches(const Vehicle& a, const Vehicle& b) const {
+        return (first == a && second == b) || (first == b && second == a);
+    }
+};
+
+constexpr size_t kTankContactCapacity = 256;
+struct VehicleRuntime {
+    VehicleProtection guard{};
+    size_t contactCount = 0;
+    std::array<TankContact, kTankContactCapacity> contacts{};
+};
+VehicleRuntime* g_vehicleRuntime = nullptr;
+bool g_vehicleRuntimeTried = false;
+VehicleProtection g_localProtection;  // Keep stock Indestructible usable if Windows cannot map the shared state.
+
+#ifdef _WIN32
+void importTankContacts(VehicleRuntime& runtime, const std::string& session) {
+    // Hot upgrades from the previous build can still have a snapshot in the process environment.
+    constexpr char key[] = "KEROSENE_TANK_CONTACTS_V1";
+    constexpr DWORD maxBytes = 64 + 68 * kTankContactCapacity;
+    const DWORD required = GetEnvironmentVariableA(key, nullptr, 0);
+    if (!required || required > maxBytes) return;
+    std::string state(required, '\0');
+    const DWORD length = GetEnvironmentVariableA(key, state.data(), required);
+    if (!length || length >= required) return;
+    state.resize(length);
+
+    std::istringstream in(state);
+    std::string savedSession;
+    if (!(in >> savedSession) || savedSession != session) return;
+    in >> std::hex;
+    TankContact contact;
+    while (runtime.contactCount < runtime.contacts.size() &&
+           in >> contact.first.a >> contact.first.b >> contact.second.a >> contact.second.b) {
+        if (contact.first.valid() && contact.second.valid() && contact.first != contact.second)
+            runtime.contacts[runtime.contactCount++] = contact;
+    }
+}
+
+VehicleRuntime* openVehicleRuntime() {
+    const auto& session = util::gameSessionId();
+    if (session.empty()) return nullptr;
+    const std::wstring name = L"Local\\Kerosene.VehicleRuntime.v1." + util::toWide(session);
+    const HANDLE mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0,
+                                              static_cast<DWORD>(sizeof(VehicleRuntime)), name.c_str());
+    if (!mapping) return nullptr;
+    const bool created = GetLastError() != ERROR_ALREADY_EXISTS;
+    auto* view = static_cast<VehicleRuntime*>(MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(VehicleRuntime)));
+    // Keep one handle until process exit, so the block survives even when every DLL view is unmapped.
+    if (!view || !created) CloseHandle(mapping);
+    if (view && created) {
+        ::new (view) VehicleRuntime{};
+        importTankContacts(*view, session);
+    }
+    return view;
+}
+#endif
+
+VehicleRuntime* vehicleRuntime() {
+    if (!g_vehicleRuntimeTried) {
+        g_vehicleRuntimeTried = true;
+#ifdef _WIN32
+        g_vehicleRuntime = openVehicleRuntime();
+        if (!g_vehicleRuntime) util::log("vehicles: Tank Mode and cross-copy vehicle protection unavailable");
+#else
+        static VehicleRuntime runtime;  // The Linux simulator has one copy.
+        g_vehicleRuntime = &runtime;
+#endif
+    }
+    return g_vehicleRuntime;
+}
+
+void protect(const VehicleProtection& guard, bool on) {
+    const Vehicle& v = guard.vehicle;
     const BOOL can = on ? FALSE : TRUE;
-    ENTITY::SET_ENTITY_INVINCIBLE(v, (on || g_guarded.spoonerSolid) ? TRUE : FALSE);
+    ENTITY::SET_ENTITY_INVINCIBLE(v, (on || guard.spoonerSolid) ? TRUE : FALSE);
     VEHICLE::SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED(v, can);
     // Parts tearing off is separate from visible damage (#318).
     VEHICLE::SET_VEHICLE_CAN_BREAK(v, can);
     VEHICLE::SET_VEHICLE_TYRES_CAN_BURST(v, can);
 }
 
+VehicleProtection& protectionState() {
+    return g_vehicleRuntime ? g_vehicleRuntime->guard : g_localProtection;
+}
+
 void unguard() {
-    const Vehicle& v = g_guarded.vehicle;
+    if (instance::otherCopyOwns()) return;
+    auto& guard = protectionState();
+    const Vehicle& v = guard.vehicle;
     if (v.valid() && game::exists(v)) {
-        if (g_guarded.indestructible) protect(v, false);
-        ENTITY::SET_ENTITY_CAN_BE_DAMAGED(v, g_guarded.damageable);
+        if (guard.indestructible) protect(guard, false);
+        ENTITY::SET_ENTITY_CAN_BE_DAMAGED(v, guard.damageable);
     }
-    g_guarded = {};
+    guard = {};
 }
 
 void syncProtection(const Vehicle& current, bool tankDriving) {
+    if (instance::otherCopyOwns()) return;
+    tankDriving = vehicleRuntime() && tankDriving;
+    auto& guard = protectionState();
     if (!g_god && !tankDriving) {
         unguard();
         return;
     }
 
     // Indestructible keeps protecting the last car on foot (#275). Tank protects the car only while driving.
-    const Vehicle wanted = current.valid() ? current : g_guarded.vehicle;
+    const Vehicle wanted = current.valid() ? current : guard.vehicle;
     if (!wanted.valid()) return;
-    const bool changedVehicle = wanted != g_guarded.vehicle;
-    if ((changedVehicle || g_god != g_guarded.indestructible) && !game::exists(wanted)) {
+    const bool changedVehicle = wanted != guard.vehicle;
+    if ((changedVehicle || g_god != guard.indestructible) && !game::exists(wanted)) {
         unguard();
         return;
     }
     if (changedVehicle) {
         unguard();
-        g_guarded.vehicle = wanted;
-        g_guarded.damageable = ENTITY::GET_ENTITY_CAN_BE_DAMAGED(wanted);
-        g_guarded.spoonerSolid = spooner::isSolidAttachment(wanted);
+        guard.vehicle = wanted;
+        guard.damageable = ENTITY::GET_ENTITY_CAN_BE_DAMAGED(wanted);
+        guard.spoonerSolid = spooner::isSolidAttachment(wanted);
     }
-    if (g_god != g_guarded.indestructible) {
-        protect(wanted, g_god);
-        g_guarded.indestructible = g_god;
+    if (g_god != guard.indestructible) {
+        protect(guard, g_god);
+        guard.indestructible = g_god;
     }
     if (tankDriving) ENTITY::SET_ENTITY_CAN_BE_DAMAGED(wanted, FALSE);
 }
 
 struct TankContacts {
-    struct Contact {
-        Vehicle first, second;
-
-        bool matches(const Vehicle& a, const Vehicle& b) const {
-            return (first == a && second == b) || (first == b && second == a);
-        }
-    };
     Vehicle driver{};
     float lastSpeed = 0.f;
-    std::vector<Contact> pushed;
-    bool loaded = false;
-    bool handoffPending = false;
 };
 TankContacts g_tank;
-constexpr char kTankContactHandoff[] = "KEROSENE_TANK_CONTACTS_V1";
-constexpr size_t kTankContactCapacity = 256;
-// Four 64-bit hex fields with separators per pair, plus room for the game session ID and terminator.
-constexpr DWORD kTankContactBufferSize = 64 + 68 * kTankContactCapacity;
-
-void restoreTankContacts() {
-    g_tank.loaded = true;
-    const DWORD required = GetEnvironmentVariableA(kTankContactHandoff, nullptr, 0);
-    if (!required || required > kTankContactBufferSize) return;
-    std::string state(required, '\0');
-    const DWORD length = GetEnvironmentVariableA(kTankContactHandoff, state.data(), required);
-    if (!length || length >= required) return;
-    state.resize(length);
-
-    std::istringstream in(state);
-    std::string session;
-    if (!(in >> session) || session != util::gameSessionId()) return;
-    in >> std::hex;
-    TankContacts::Contact contact;
-    while (g_tank.pushed.size() < kTankContactCapacity &&
-           in >> contact.first.a >> contact.first.b >> contact.second.a >> contact.second.b) {
-        if (contact.first.valid() && contact.second.valid() && contact.first != contact.second)
-            g_tank.pushed.push_back(contact);
-    }
-}
-
-void rememberTankContacts(bool changed) {
-    if (!changed && !g_tank.handoffPending) return;
-    const auto& session = util::gameSessionId();
-    if (session.empty()) return;
-    std::ostringstream out;
-    out << session << std::hex;
-    for (const auto& contact : g_tank.pushed)
-        out << '\n' << contact.first.a << ' ' << contact.first.b << ' ' << contact.second.a << ' ' << contact.second.b;
-    // Mirror changes (including an empty list) during game ticks, outside the reload's unload handler.
-    const bool written = SetEnvironmentVariableA(kTankContactHandoff, out.str().c_str()) != FALSE;
-    if (!written && !g_tank.handoffPending)
-        util::log("vehicles: could not retain Tank Mode contacts for reload, retrying");
-    g_tank.handoffPending = !written;
-}
 
 void updateTankContacts(const Vehicle& driver) {
-    if (!g_tank.loaded) restoreTankContacts();
+    if (instance::otherCopyOwns()) return;
+    auto* runtime = vehicleRuntime();
+    if (!runtime) return;
     if (driver != g_tank.driver) {
         g_tank.driver = driver;
         g_tank.lastSpeed = 0.f;
     }
-    auto& pushed = g_tank.pushed;
-    const size_t before = pushed.size();
+    auto& pushed = runtime->contacts;
+    auto& count = runtime->contactCount;
+    const auto end = pushed.begin() + std::min(count, pushed.size());
     // Revalidate both handles and the actual contact, including after a reload and while Tank Mode is off.
-    pushed.erase(std::remove_if(pushed.begin(), pushed.end(), [&](const TankContacts::Contact& contact) {
+    count = static_cast<size_t>(std::remove_if(pushed.begin(), end, [&](const TankContact& contact) {
         return (contact.first != driver && !game::exists(contact.first)) ||
             (contact.second != driver && !game::exists(contact.second)) ||
             !ENTITY::IS_ENTITY_TOUCHING_ENTITY(contact.first, contact.second);
-    }), pushed.end());
-    bool changed = pushed.size() != before;
+    }) - pushed.begin());
     if (!driver.valid() || freecam::active() || noclip::active() || teleport::busy()) {
-        rememberTankContacts(changed);
         g_tank.lastSpeed = 0.f;
         return;
     }
@@ -985,8 +1022,8 @@ void updateTankContacts(const Vehicle& driver) {
     const float speed = std::isfinite(rawSpeed) ? rawSpeed : 0.f;
     const float ourImpact = std::max(speed, g_tank.lastSpeed);
     for (const Vehicle& other : game::nearbyVehicles(35.f, 32)) {
-        if (pushed.size() >= kTankContactCapacity) break;
-        if (other == driver || std::any_of(pushed.begin(), pushed.end(), [&](const TankContacts::Contact& contact) {
+        if (count >= pushed.size()) break;
+        if (other == driver || std::any_of(pushed.begin(), pushed.begin() + count, [&](const TankContact& contact) {
             return contact.matches(driver, other);
         }) || !ENTITY::IS_ENTITY_TOUCHING_ENTITY(driver, other)) continue;
 
@@ -1001,13 +1038,12 @@ void updateTankContacts(const Vehicle& driver) {
 
         // World-space impulse, once for this contact. Speed boosts cannot take it above the cap.
         const float push = std::clamp(impact * 2.75f, 24.f, 120.f);
+        // Record the pair in the process before applying the impulse, with no deferred write at unload.
+        pushed[count++] = {driver, other};
         ENTITY::APPLY_FORCE_TO_ENTITY(other, 1, game::vec(dx / distance * push, dy / distance * push, push * 0.08f),
                                       game::vec(0, 0, 0), 0, FALSE, TRUE, TRUE, FALSE, TRUE);
-        pushed.push_back({driver, other});
-        changed = true;
         util::log("vehicles: tank contact at %.1f m/s, impulse %.1f", impact, push);
     }
-    rememberTankContacts(changed);
     g_tank.lastSpeed = speed;
 }
 
@@ -1020,8 +1056,9 @@ void protectionChanged() {
 
 // ViceHook calls this before reload, while the old vehicle is still available.
 void unloadNow() {
-    unguard();
     g_tank = {};
+    if (instance::otherCopyOwns()) return;
+    unguard();
     performance.clear();
 }
 
@@ -1247,18 +1284,30 @@ int buildSpawner() {
 bool drivetrainSupported(uint64_t model) { return roadVehicle(model); }
 
 void trackTankContactsWhileUnloaded() {
-    // The UI script stays alive after "Unload Kerosene". Only retire old contacts and retry the handoff.
+    // The UI script stays alive after "Unload Kerosene". Only retire old contacts.
     updateTankContacts({});
 }
 
+void detachVehicleRuntime() {
+#ifdef _WIN32
+    if (g_vehicleRuntime) UnmapViewOfFile(g_vehicleRuntime);
+#endif
+    g_vehicleRuntime = nullptr;
+    g_vehicleRuntimeTried = false;
+    g_localProtection = {};
+}
+
 void setSpoonerDamageable(const Entity& entity, BOOL damageable) {
-    const bool guarded = g_guarded.vehicle.valid() && g_guarded.vehicle == entity;
-    if (guarded) {
-        g_guarded.damageable = damageable;
-        g_guarded.spoonerSolid = !damageable;
+    if (instance::otherCopyOwns()) return;
+    vehicleRuntime();
+    auto& protection = protectionState();
+    auto* guard = entity.valid() && protection.vehicle == entity ? &protection : nullptr;
+    if (guard) {
+        guard->damageable = damageable;
+        guard->spoonerSolid = !damageable;
     }
-    ENTITY::SET_ENTITY_INVINCIBLE(entity, (!damageable || (guarded && g_guarded.indestructible)) ? TRUE : FALSE);
-    ENTITY::SET_ENTITY_CAN_BE_DAMAGED(entity, guarded ? FALSE : damageable);
+    ENTITY::SET_ENTITY_INVINCIBLE(entity, (!damageable || (guard && guard->indestructible)) ? TRUE : FALSE);
+    ENTITY::SET_ENTITY_CAN_BE_DAMAGED(entity, guard ? FALSE : damageable);
 }
 
 // Turn Everything Off, Reset Kerosene and Unload Kerosene (0.14.1): Indestructible and Auto Repair off and the car
@@ -1482,7 +1531,7 @@ void tick(double now) {
     const bool tankDriving = g_tankMode && v.valid() && game::driverSeat();
     syncProtection(v, tankDriving);
     updateTankContacts(tankDriving ? v : Vehicle{});
-    const bool protectedFromDamage = g_god || tankDriving;
+    const bool protectedFromDamage = g_god || (g_vehicleRuntime && tankDriving);
     performance.update(v);  // #320: Engine Power and Top Speed Boost on the car you're in, taken off the one you left
     // 0.14.5 (#384): with Indestructible on the car's health stays full, so damaged() never saw its dents; a hit is seen
     // by the speed the car loses (hit_watch.h) and repaired once the car is still. Each frame, one native.
@@ -1505,7 +1554,8 @@ void tick(double now) {
     }
     if (now < g_nextSlow) return;
     g_nextSlow = now + 0.5;
-    if (g_god && g_guarded.vehicle == v && game::exists(v)) protect(v, true);
+    const auto& guard = protectionState();
+    if (g_god && guard.vehicle == v && !instance::otherCopyOwns() && game::exists(v)) protect(guard, true);
     if (g_autoRepair && damaged(v)) repair(v);
     // 0.14.5 (#384): Auto Repair keeps the car clean too (dirt was only washed by Instant Repair). There's no native in
     // this SDK to read the dirt, so it's set to none every 2 s: the dirt level alone, nothing that resets the car.

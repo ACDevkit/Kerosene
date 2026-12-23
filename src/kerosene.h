@@ -430,6 +430,7 @@ int buildSpawner();
 int buildOptions();
 void tick(double now);
 void trackTankContactsWhileUnloaded();
+void detachVehicleRuntime();  // DllMain: unmap this copy's view, leaving the process record alive
 void reset();  // Turn Everything Off, Reset Kerosene, Unload Kerosene (0.14.1): Indestructible, Auto Repair, Engine Power and Top Speed Boost off, the car given back
 std::string placementProbe(const std::string& model);  // lab vplace: model dimensions, the nearest road node, the spot a spawn would take
 // Spawns a model as the Spawner does (its rules: Despawn Previous, Spawn Inside, No Trackers...), its version (setup:
