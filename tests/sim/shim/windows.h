@@ -280,6 +280,10 @@ inline DWORD GetEnvironmentVariableA(const char* n, char* b, DWORD size) {
     memcpy(b, v, len + 1);
     return len;
 }
+inline BOOL SetEnvironmentVariableA(const char* name, const char* value) {
+    if (!name) return FALSE;
+    return (value ? setenv(name, value, 1) : unsetenv(name)) == 0 ? TRUE : FALSE;
+}
 typedef void* HKEY; typedef DWORD REGSAM;
 #define HKEY_CURRENT_USER ((HKEY)(uintptr_t)0x80000001)
 #define KEY_QUERY_VALUE 0x0001

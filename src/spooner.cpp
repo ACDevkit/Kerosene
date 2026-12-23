@@ -1128,8 +1128,7 @@ void toughen(const Entity& e, bool on) {
         PHYSICS::SET_DISABLE_BREAKING(e, t);
         PHYSICS::SET_DISABLE_FRAG_DAMAGE(e, t);
     }
-    ENTITY::SET_ENTITY_INVINCIBLE(e, t);
-    ENTITY::SET_ENTITY_CAN_BE_DAMAGED(e, on ? FALSE : TRUE);
+    vehicles::setSpoonerDamageable(e, on ? FALSE : TRUE);
 }
 void placeSolid(Rec& r) {
     ENTITY::SET_ENTITY_COORDS_NO_OFFSET(r.e, game::offset(r.att, r.attOff.x, r.attOff.y, r.attOff.z), FALSE, FALSE, FALSE, -1.0f);
@@ -2581,6 +2580,11 @@ void off() {
 }
 
 void shutdown() { mouse::detach(); }
+
+bool isSolidAttachment(const Entity& entity) {
+    const Rec* record = find(entity);
+    return record && solidTo(*record);
+}
 
 void recoverAfterReload() {
     util::Ini ini;
