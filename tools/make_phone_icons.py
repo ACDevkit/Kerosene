@@ -11,7 +11,7 @@ out=['// Made by tools/make_phone_icons.py from Lucide (lucide.dev, ISC licence)
 f=lambda v:('%.2f'%v).rstrip('0').rstrip('.')
 for k,n in want.items():
     p=os.path.join(sys.argv[1],n+'.svg')
-    if not os.path.exists(p): print('missing',n); continue
+    if not os.path.exists(p): sys.exit('no icon '+n+' in '+sys.argv[1])
     d=''
     for e in E.parse(p).getroot():
         t=e.tag.split('}')[1]; a=e.attrib; g=lambda x,d=0:float(a.get(x,d))

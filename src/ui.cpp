@@ -1337,7 +1337,7 @@ bool g_open = false, g_blockLinger = false;
 // row with the menu closed plays nothing). Moving fast stops the last move's sound rather than piling them up.
 std::vector<std::string> g_sfxPlayed;  // the simulator: what played
 void playSfx(Sfx k) {
-    if (!settings.menuSounds || settings.menuSoundVolume <= 0 || (!g_open && k != SfxClose)) return;
+    if (!settings.menuSounds || settings.menuSoundVolume <= 0 || (!g_open && !phoneNavOn() && k != SfxClose)) return;
     ensureTheme();
     const std::wstring& file = g_wide.sounds[k];
     if (file.empty()) return;
@@ -1763,12 +1763,17 @@ bool isOpen() { return g_open; }
 // It walks the same pages with a way of its own: while it's on, its way stands in for the menu's, so a page that opens
 // another, refreshes itself or looks at the row you're on works there as it does here. The menu opening ends it.
 namespace {
+bool g_keysTaken = false;        // a text box or a hotkey being set had this frame's keys, though it may be done now
 std::vector<Frame> g_otherNav;  // the way not in use: the menu's while the phone app is on, else the phone's
 bool g_phoneNav = false;
 }  // namespace
 void phoneNav(bool on) {
     if (on == g_phoneNav || (on && g_open)) return;
     if (g_phoneNav && textInputActive()) textInputStop();
+    if (g_phoneNav && g_pick) {  // as closing the menu does
+        g_pick = nullptr;
+        util::notify("Key binding cancelled");
+    }
     g_nav.swap(g_otherNav);
     g_phoneNav = on;
     g_fade = 0.f;  // a menu still fading out would show the phone's page
@@ -3640,9 +3645,9 @@ void textInputLive(const std::string& initial, std::function<void(const std::str
     g_text.onEnd = std::move(onEnd);
 }
 bool textInputActive() { return g_text.active; }
-bool textInputShown(std::string* prompt, std::string* value) {
+bool textInputShown(std::string* prompt, std::string* value, size_t* caret, bool* all) {
     if (!g_text.active) return false;
-    *prompt = g_text.prompt, *value = g_text.value;
+    *prompt = g_text.prompt, *value = g_text.value, *caret = std::min(g_text.caret, g_text.value.size()), *all = g_text.all;
     return true;
 }
 std::string testTextValue() { return g_text.value; }
@@ -4826,7 +4831,7 @@ float fraction(const Item& it);
 bool phoneKey(PhoneKey k, bool repeats) {
     static const Btn kKeys[] = {B_UP, B_DOWN, B_LEFT, B_RIGHT, B_SELECT, B_BACK};
     const BtnState& s = g_btn[kKeys[size_t(k)]];
-    return !g_text.active && !g_capturing && (repeats ? s.fired : s.pressed);
+    return !g_text.active && !g_capturing && !g_keysTaken && (repeats ? s.fired : s.pressed);
 }
 bool phoneKeysHeld() { return anyMenuKeyHeld(); }
 void keyClick() { playSfx(SfxNav); }
@@ -4834,6 +4839,8 @@ void keyClick() { playSfx(SfxNav); }
 void phoneUse(int menu, int index, int dir) {
     if (menu < 0 || menu >= menuCount() || index < 0 || index >= int(get(menu).items.size())) return;
     Item& it = get(menu).items[size_t(index)];
+    // Key Bindings: the row is the one to bind, not to run. Enter picks it (a link opens its page as usual, Right picks that).
+    if (g_pick && (dir ? dir > 0 && it.type == Type::Link : it.type != Type::Link)) return pickDone(menu, index);
     if (!dir) return activate(it);
     if (dir > 0 && it.onRight) {
         if (gateExperimental(it)) {
@@ -6793,6 +6800,7 @@ void tick(double now, float dt) {
     worldsmithNoteTick(now);
     displayCaptureTick(now);
     updateInput(now);
+    g_keysTaken = g_text.active || g_capturing;
     captureTick(now);
 
     if (g_text.active && g_text.live && ((!g_open && !g_phoneNav) || g_nav.empty() || !get(g_nav.back().menu).search))

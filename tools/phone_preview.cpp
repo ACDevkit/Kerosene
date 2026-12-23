@@ -1,4 +1,6 @@
-// Draws the phone app's screens to PNGs, with no game: tools\phone_preview.bat <out folder> <logo png>
+// Draws the phone app's screens to PNGs, with no game. From the repository's folder, in a Visual Studio x64 prompt:
+//   cl /nologo /std:c++17 /O2 /EHsc /MT /utf-8 /D_CRT_SECURE_NO_WARNINGS tools\phone_preview.cpp src\phoneapp_ui.cpp /Fe:build\phone_preview.exe /Fobuild\
+//   build\phone_preview.exe <folder for the pictures> data\banner.png
 #define NOMINMAX
 #include "../src/phoneapp_ui.h"
 #include <windows.h>
@@ -38,8 +40,8 @@ int wmain(int argc, wchar_t** argv) {
     for (const auto& p : pages) h.rows.push_back(row(RowKind::Link, p.n, p.i == Icon::Favorites ? L"6" : L"", p.i));
     h.total = int(h.rows.size()); h.quickAt = 0;
     shot(L"1-home", h);
-    h.quickAt = 4; h.quick[4].note = L"Done"; shot(L"2-home-button", h);
-    h.quick[4].note.clear(); h.quickAt = -1; h.at = 9; shot(L"3-home-rows", h);
+    h.quickAt = 4; h.quick[4].pressed = true; shot(L"2-home-button", h);
+    h.quick[4].pressed = false; h.quickAt = -1; h.at = 9; shot(L"3-home-rows", h);
     Model p; p.home = false; p.page = 7; p.title = L"Player"; p.up = L"Kerosene";
     p.rows = {row(RowKind::Switch, L"God Mode", L"", Icon::None, true), row(RowKind::Action, L"Heal & Restore Vitals"), row(RowKind::Slider, L"Run Speed", L"1.8x", Icon::None, false, .35f), row(RowKind::Value, L"Outfit", L"Beach Day"),
         row(RowKind::Switch, L"No Ragdoll"), row(RowKind::Link, L"Wardrobe"), row(RowKind::Link, L"Model Changer", L"1,204"), row(RowKind::Switch, L"Fast Health Regeneration", L"", Icon::None, false, 0, RowTag::Experimental),
@@ -48,7 +50,7 @@ int wmain(int argc, wchar_t** argv) {
     p.about = L"How fast you run and sprint, on foot. Above 2x you can outrun most cars, but you may trip on steps and kerbs.";
     shot(L"4-page", p);
     p.at = 7; p.about = L"Your health refills fast on its own: from empty to full in about four seconds once you haven't been hurt for a moment. It wins over the game's own regeneration, and it stops when you die."; shot(L"5-page-exp", p);
-    p.at = 3; p.typing = L"Name for this outfit"; p.typed = L"Beach day two"; shot(L"6-typing", p); p.typing.clear();
+    p.at = 3; p.typing = L"Name for this outfit"; p.typed = L"Beach day two"; p.typedAt = 9; shot(L"6-typing", p); p.typing.clear();
     Model big = h; big.colours.accent = 0xFF3B4EFF; big.colours.top = 0x7A1426FF; big.quickAt = 1; big.at = 0; shot(L"7-christmas", big);
     big.colours.accent = 0x3CF5BEFF; big.colours.top = 0x2A1450FF; shot(L"8-mint", big);
     save(L"9-name", s.drawName(h));

@@ -355,7 +355,7 @@ void keyClick();                     // the theme's sound for a step
 void phoneUse(int menu, int index, int dir);  // what Enter (0), Left (-1) or Right (+1) does on that row
 std::string rowValue(const Item& it);         // its right-hand text, as the menu shows it
 float rowPart(const Item& it);                // a number: how far it is from its lowest to its highest, 0 to 1
-bool textInputShown(std::string* prompt, std::string* value);  // an open text box, for the phone to show
+bool textInputShown(std::string* prompt, std::string* value, size_t* caret, bool* all);  // an open text box, for the phone to show
 void refresh();  // re-run the current menu's rebuild()
 int menuCount();          // every page created so far (ids 0 .. menuCount() - 1)
 // NEW tags (0.11.0): what you've seen, kept in settings.ini as "<version>:<ids>" (a new version starts with none seen).

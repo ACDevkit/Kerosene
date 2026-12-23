@@ -5,4 +5,6 @@
 namespace phoneapp {
 void tick(double now);  // UI fiber, after ui::tick
 void shutdown();        // DllMain's detach: the painter is told to stop
+void stop();            // Unload Kerosene, or before a reload: the tile and the picture go (script thread)
+int shownRow(int menu, int index);  // the row the phone shows as picked for this one: itself, or the next where it leaves it out
 }  // namespace phoneapp

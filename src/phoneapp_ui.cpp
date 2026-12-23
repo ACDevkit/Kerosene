@@ -246,11 +246,10 @@ struct Screen::Painter {
         if (here) ring(x - 5, y - 5, w + 10, h + 10, 23, 3, rgb(c.text));
     }
     void quickButton(const Quick& q, float x, float y, float w, float h, bool here) {
-        const bool said = !q.note.empty();
-        box(x, y, w, h, 18, rgb(said ? c.accent : raised));
-        const uint32_t words = said ? onAccent : c.text;
+        box(x, y, w, h, 18, rgb(q.pressed ? c.accent : raised));
+        const uint32_t words = q.pressed ? onAccent : c.text;
         icon(q.icon, x + w / 2 - 15, y + 16, 30, rgb(words, q.there ? 1.f : .4f));
-        text(said ? q.note : q.label, fine, x + 4, y + h - 42, w - 8, 34, rgb(words, q.there ? 1.f : .4f), DWRITE_TEXT_ALIGNMENT_CENTER);
+        text(q.label, fine, x + 4, y + h - 42, w - 8, 34, rgb(words, q.there ? 1.f : .4f), DWRITE_TEXT_ALIGNMENT_CENTER);
         if (here) ring(x - 5, y - 5, w + 10, h + 10, 23, 3, rgb(c.text));
     }
     void row(const Row& r, float y, bool here) {
@@ -388,12 +387,14 @@ struct Screen::Painter {
         text(m.typing, strong, x + 72, y + 20, w - 92, 44, rgb(c.text));
         box(x + 20, y + 86, w - 40, 66, 14, rgb(c.base));
         ring(x + 20, y + 86, w - 40, 66, 14, 2, rgb(c.accent));
-        // The end of a long text is what is being typed: it stays in view
+        // The caret stays in view in a long text
         const float tw = width(m.typed, body), room = w - 80;
+        const float at = width(m.typed.substr(0, size_t(std::max(0, m.typedAt))), body);
         target->PushAxisAlignedClip(RectF(x + 36, y + 86, x + 44 + room, y + 152), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-        const float left = x + 38 - std::max(0.f, tw - room);
+        const float left = x + 38 - std::max(0.f, std::min(at, tw) - room);
+        if (m.typedAll && tw > 0) box(left - 2, y + 101, tw + 4, 36, 4, rgb(c.accent, .4f));
         text(m.typed, body, left, y + 86, tw + 4, 62, rgb(c.text));
-        box(left + tw + 2, y + 103, 3, 32, 1.5f, rgb(c.accent));
+        box(left + at + 1, y + 103, 3, 32, 1.5f, rgb(c.accent));
         target->PopAxisAlignedClip();
         text(m.words.type, fine, x + 22, y + 170, w - 44, 32, rgb(c.dim));
         text(m.words.finish, fine, x + 22, y + 204, w - 44, 32, rgb(c.dim));

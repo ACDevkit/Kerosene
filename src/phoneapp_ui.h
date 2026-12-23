@@ -27,9 +27,9 @@ struct Row {
     RowTag tag = RowTag::None;
 };
 struct Quick {
-    std::wstring label, note;  // note: a button's answer for a moment ("Done")
+    std::wstring label;
     Icon icon = Icon::None;
-    bool on = false, there = true;
+    bool on = false, there = true, pressed = false;  // pressed: a button just now
 };
 struct Colours {               // 0xRRGGBBAA, the menu theme's
     uint32_t top = 0x2A1450FF, base = 0x0E0A17FF, text = 0xE9E4F5FF, dim = 0xA59CBDFF, muted = 0x857C99FF, accent = 0xA66BFFFF,
@@ -53,6 +53,8 @@ struct Model {
     int first = 0, total = 0, at = 0;
     std::wstring about;        // the focused row's description
     std::wstring typing, typed;  // a text box is open: what it asks for, and what is in it
+    int typedAt = 0;             // where the caret is in it
+    bool typedAll = false;       // all of it is selected
     Colours colours;
     Words words;
 };

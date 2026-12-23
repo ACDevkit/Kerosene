@@ -155,7 +155,7 @@ bool phoneTest(WsHarness& h) {
 
     printf("-- every switch on the pages\n");
     std::set<int> seen{home};
-    int pages = 0, dead = 0, rebuilt = 0, gone = 0, odd = 0;
+    int pages = 0, dead = 0, rebuilt = 0, gone = 0, odd = 0, stuck = 0;
     std::vector<std::string> closed;
     std::vector<int> path;
     // Down to row `want` of the page (its place on the page), with the keys.
@@ -202,7 +202,8 @@ bool phoneTest(WsHarness& h) {
                 } else if (ui::phoneNavOn()) {
                     f.shown = shows([&](const phoneapp::Model& m) { const int at = m.at - m.first; return at >= 0 && at < int(m.rows.size()) && m.rows[size_t(at)].on == f.to; });
                     f.off = effects(h, [&] { h.tap(VK_RETURN); });
-                    if (*b != f.from) *b = f.from;
+                    const bool drawn = shows([&](const phoneapp::Model& m) { const int at = m.at - m.first; return at >= 0 && at < int(m.rows.size()) && m.rows[size_t(at)].on == f.from; });
+                    if (*b != f.from || !drawn) { ++stuck; printf("    doesn't go back: %s > %s\n", ui::get(menu).title.c_str(), it.key.c_str()); *b = f.from; }
                 }
                 gPhone[{menu, it.key}] = f;
                 if (!ui::phoneNavOn() || ui::currentMenu() != menu) { closed.push_back(ui::get(menu).title + " > " + it.key); return; }
@@ -225,12 +226,46 @@ bool phoneTest(WsHarness& h) {
     walk(home);
     h.check(pages > 40 && gPhone.size() > 100, util::fmt("walked %d pages with the phone's keys, %d switches flipped", pages, int(gPhone.size())));
     h.check(!dead, util::fmt("every row is reached (%d not)", dead));
+    h.check(!stuck, util::fmt("a second press puts each switch back (%d not)", stuck));
     h.check(!odd && gone == 5, util::fmt("each page has the menu's rows, without Invisible and the four Noclip rows (%d left out, %d pages differ)", gone, odd));
     for (const auto& s : closed) printf("    left the app: %s\n", s.c_str());
     printf("    %d switches rebuilt their page\n", rebuilt);
+    {
+        // What has the keys first: a text box, then Key Bindings' picking.
+        for (int n = 0; n < 8 && ui::phoneDepth() > 1; ++n) h.tap(VK_BACK), h.frames(3);
+        int player = -1;
+        for (int id = 0; id < ui::menuCount(); ++id) if (ui::get(id).title == "Player" && indexOf(id, "God Mode", ui::Type::Toggle) >= 0) player = id;
+        ui::push(player);
+        h.frames(5);
+        const int god = indexOf(player, "God Mode", ui::Type::Toggle);
+        ui::select(god);
+        bool* b = ui::get(player).items[size_t(god)].b;
+        const bool was = *b;
+        std::string typed;
+        ui::textInput("A name", "", [&](const std::string& v) { typed = v; });
+        h.frames(5);
+        h.tap('A'), h.tap('B'), h.tap(VK_LEFT), h.frames(10);
+        h.check(shows([](const phoneapp::Model& m) { return m.typed.size() == 2 && m.typedAt == 1; }), "a text box shows on the phone, with its caret");
+        h.tap(VK_RETURN), h.frames(5);
+        h.check(typed.size() == 2 && *b == was, "the Enter that ends it isn't one for the row under it");
+        int menu = -1, index = -1;
+        ui::pickRow([&](int m, int i) { menu = m, index = i; });
+        h.frames(2), h.tap(VK_RETURN), h.frames(5);
+        h.check(menu == player && index == god && *b == was, "Key Bindings: Enter picks the row and doesn't run it");
+        const int link = indexOf(player, "Movement", ui::Type::Link);
+        ui::select(link);
+        ui::pickRow([&](int m, int i) { menu = m, index = i; });
+        h.frames(2), h.tap(VK_RIGHT), h.frames(5);
+        h.check(index == link && ui::currentMenu() == player, "and Right picks a link's page");
+        const int movement = ui::get(player).items[size_t(link)].target;
+        const int hidden = indexOf(movement, "Noclip", ui::Type::Toggle), shown = phoneapp::shownRow(movement, hidden);
+        h.check(hidden >= 0 && shown >= 0 && shown != hidden && ui::get(movement).items[size_t(shown)].key.rfind("Noclip", 0) != 0, "a row the phone leaves out is never the one picked");
+        ui::pickRow([&](int, int) {});
+    }
     const bool left = ui::phoneNavOn();
     for (int n = 0; n < 8 && ui::phoneNavOn(); ++n) { h.tap(VK_BACK); h.frames(3); }
     h.check(left && !ui::phoneNavOn(), "Back leaves it");
+    h.check(!ui::pickingRow(), "and a binding being picked is cancelled");
     {
         using namespace std::chrono;
         const auto count = [](int& n) { std::lock_guard<std::mutex> hold(gLock); return n; };
@@ -251,7 +286,9 @@ bool phoneTest(WsHarness& h) {
         h.check(!openApp(), "and choosing it doesn't open ours over it");
         CloseHandle(other);
         h.check(openApp(), "with that one closed it opens");
-        h.check(OpenEventW(SYNCHRONIZE, FALSE, simEvents().empty() ? L"" : simEvents().begin()->c_str()) != nullptr, "and the others can tell that it's open");
+        const HANDLE seen = OpenEventW(SYNCHRONIZE, FALSE, simEvents().empty() ? L"" : simEvents().begin()->first.c_str());
+        h.check(seen != nullptr, "and the others can tell that it's open");
+        CloseHandle(seen);
         h.tap(VK_BACK), h.frames(5);
         h.check(!ui::phoneNavOn() && simEvents().empty(), "and closed again");
     }
@@ -279,6 +316,8 @@ bool phoneTest(WsHarness& h) {
     }
     printf("    %d switches: %d changed, %d asked something of the game at once\n", int(gPhone.size()), flipped, acted);
     h.check(same == int(gPhone.size()), util::fmt("each does the same as in the menu (%d of %d)", same, int(gPhone.size())));
-    phoneapp::shutdown();
+    openApp();
+    phoneapp::stop();
+    { std::lock_guard<std::mutex> hold(gLock); h.check(!gTile && gShown == 0 && !ui::phoneNavOn() && simEvents().empty(), "Unload Kerosene: the tile, the picture and the keys go"); }
     return true;
 }

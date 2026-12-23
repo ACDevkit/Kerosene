@@ -10,6 +10,7 @@
 
 #include <objbase.h>
 #include <algorithm>
+#include <chrono>
 #include <condition_variable>
 #include <mutex>
 
@@ -55,6 +56,7 @@ struct Shared {                          // with the painter
     std::wstring folder;
 } g;
 
+HANDLE g_thread = nullptr;               // the painter's
 int g_state = 0;                         // 0 not started, 1 running, -1 can't run here
 bool g_chosen = false, g_open = false, g_linger = false;
 double g_modelAt = 0;
@@ -65,7 +67,7 @@ struct QuickRow {
     const char* label;
     Icon icon;
     int menu = -1;
-    double saidUntil = 0;
+    double pressedUntil = 0;
 };
 QuickRow g_quick[kSwitches + kButtons] = {
     {"Player", "God Mode", ui::Type::Toggle, "God Mode", Icon::Shield},
@@ -114,7 +116,7 @@ void paint() {
             shown = want;
             continue;
         }
-        const uint32_t* px = want == Show::App ? screen.draw(model, util::now()) : screen.drawName(model);
+        const uint32_t* px = want == Show::App ? screen.draw(model, std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count()) : screen.drawName(model);
         shown = want;
         if (want == Show::Name) names = 3;
         if (!px) {
@@ -137,6 +139,7 @@ void paint() {
         if (layers[turn]) hook.show(layers[turn]);
         again = want == Show::App && screen.moving();
     }
+    if (shown != Show::Nothing) hook.show(0);  // here, so that no picture comes after it
 }
 DWORD WINAPI painterMain(void* self) {
     const bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
@@ -179,16 +182,7 @@ unsigned number(const char* json, const char* key) {
 void onSelect(const char*, const char* json, void*) {
     if (json && number(json, "\"focused\":") == appId() && number(json, "\"item\":") == kChosen) g_chosen = true;
 }
-// Before a ViceHook reload (the script thread): the tile and the painter go.
-void unloadNow() {
-    if (g_state != 1) return;
-    g_state = -1;
-    holdFront(false);
-    ui::phoneNav(false);
-    hook.remove(appId());
-    hook.show(0);
-    shutdown();
-}
+void unloadNow() { stop(); }
 
 bool start() {
     const HMODULE vh = GetModuleHandleW(L"ViceHook.dll");
@@ -227,7 +221,7 @@ bool start() {
     if (Swap swap = nullptr; getGameVersion() == KEROSENE_GAME_BUILD && find(swap, "textureSwapAdd"))
         for (const uint32_t stored : kTileStored) swap("ttdb_ui.ttpf", kTileAt, stored, sizeof kTilePicture, kTilePicture);
     SetThreadPriority(thread, THREAD_PRIORITY_BELOW_NORMAL);
-    CloseHandle(thread);
+    g_thread = thread;
     util::onPluginUnload(&unloadNow);
     util::log("phone app: added to the phone's home screen");
     return true;
@@ -263,12 +257,12 @@ bool onPhone(const ui::Item& it) {
     return it.key != "Noclip Speed" && it.key != "Noclip Transparency" && it.key != "Noclip Hotkey";
 }
 // The page's rows on the phone, as their places on the page. `at`: the selected one's place among them, or the next one's.
-std::vector<int> shownRows(int menu, int& at) {
+std::vector<int> shownRows(int menu, int& at, int selected = ui::selected()) {
     const std::vector<ui::Item>& items = ui::get(menu).items;
     std::vector<int> rows;
     rows.reserve(items.size());
     for (size_t i = 0; i < items.size(); ++i) if (onPhone(items[i])) rows.push_back(int(i));
-    at = std::max(0, std::min(int(std::lower_bound(rows.begin(), rows.end(), ui::selected()) - rows.begin()), int(rows.size()) - 1));
+    at = std::max(0, std::min(int(std::lower_bound(rows.begin(), rows.end(), selected) - rows.begin()), int(rows.size()) - 1));
     return rows;
 }
 Icon pageIcon(const std::string& key) {
@@ -326,7 +320,7 @@ void fill(double now) {
             m.quick[i].icon = q.icon;
             m.quick[i].there = at >= 0;
             if (at >= 0 && i < kSwitches) m.quick[i].on = *ui::get(q.menu).items[size_t(at)].b;
-            if (now < q.saidUntil) m.quick[i].note = words("Done");
+            if (now < q.pressedUntil) m.quick[i].pressed = true;
         }
     } else {
         m.title = page.search && !page.search->empty() ? util::toWide(*page.search) : words(page.title);
@@ -334,7 +328,11 @@ void fill(double now) {
         if (m.total) m.about = words(page.items[size_t(shown[size_t(m.at)])].desc);
     }
     std::string prompt, value;
-    if (ui::textInputShown(&prompt, &value)) m.typing = words(prompt), m.typed = util::toWide(value);
+    size_t caret = 0;
+    if (ui::textInputShown(&prompt, &value, &caret, &m.typedAll)) {
+        m.typing = words(prompt), m.typed = util::toWide(value);
+        m.typedAt = int(util::toWide(value.substr(0, caret)).size());
+    }
     else if (ui::capturingKey()) m.typing = words("Press the new key");
     colours(m.colours);
     for (std::wstring* w : {&m.words.on, &m.words.off, &m.words.missing, &m.words.empty, &m.words.notHere, &m.words.experimental, &m.words.type, &m.words.finish})
@@ -358,7 +356,7 @@ void useQuick(int i, double now) {
     QuickRow& q = g_quick[i];
     const int at = quickIndex(q);
     if (at < 0) return;
-    if (i >= kSwitches) q.saidUntil = now + 0.9;
+    if (i >= kSwitches) q.pressedUntil = now + 0.35;
     ui::phoneUse(q.menu, at, 0);
 }
 // The first page's quick tiles: two by two, then four in a row, then the rows.
@@ -408,7 +406,8 @@ bool keys(double now) {  // true: something changed
     }
     if (dx) {
         const ui::Item& it = ui::get(menu).items[size_t(rows[size_t(at)])];
-        const bool own = it.adjustable() || (dx > 0 && it.onRight);
+        const bool bind = dx > 0 && ui::pickingRow() && it.type == ui::Type::Link;  // Key Bindings: Right binds the page
+        const bool own = it.adjustable() || (dx > 0 && it.onRight) || bind;
         if (own && (it.adjustable() || ui::phoneKey(K::Right, false))) ui::phoneUse(menu, rows[size_t(at)], dx);
         else if (!own && total > 10) select(std::max(0, std::min(total - 1, at + dx * 9))), ui::keyClick();  // a screenful
         else return false;
@@ -426,6 +425,23 @@ void shutdown() {
     }
     g.wake.notify_all();
 }
+void stop() {
+    if (g_state != 1) return;
+    g_state = -1;
+    g_open = false;
+    holdFront(false);
+    ui::phoneNav(false);
+    hook.remove(appId());
+    shutdown();
+    WaitForSingleObject(g_thread, 300);  // it takes its picture off the phone
+    CloseHandle(g_thread);
+    g_thread = nullptr;
+}
+int shownRow(int menu, int index) {
+    int at = 0;
+    const std::vector<int> rows = shownRows(menu, at, index);
+    return rows.empty() ? -1 : rows[size_t(at)];
+}
 
 void tick(double now) {
     if (g_state < 0) return;
@@ -437,8 +453,10 @@ void tick(double now) {
     {
         std::string error;
         { std::lock_guard<std::mutex> hold(g.lock); error = g.error; }
-        static bool said = false;
-        if (!error.empty() && !said) said = true, util::log("phone app: %s", error.c_str());
+        if (!error.empty()) {  // nothing to see on the phone: the keys are the game's again
+            util::log("phone app: %s", error.c_str());
+            return stop();
+        }
     }
     const bool up = hook.screenOpen() != FALSE;
     bool changed = false;
