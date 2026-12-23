@@ -1,11 +1,11 @@
-# The 32-photo limit (2026-12-19, updated 2026-12-20, game 1.0.2.1)
+# The 32-photo limit (2026-12-19, updated 2026-12-23, game 1.0.2.1)
 
 Goal: let each character keep more than 32 photos. More notes: https://github.com/DarthPotato/gta6-mod-research
 
-**Result (2026-12-20): the phone can't show more than 32 photos per character.** The game can be made to save more
-(checks 1-4 below), but the gallery and camera only show photos that are loaded, and loaded photos live in a fixed
-table of 32 slots that a patch can't enlarge (see "The gallery's 32 slots"). Swapping sets of photos in and out of
-the save ("albums", last section) is the way to keep more.
+**Result (2026-12-23): the phone can show 63 photos per character, with a plugin.** This corrects the result of 2026-12-20, which said
+it couldn't. Raising the checks (1-4 below) isn't enough, since loaded photos live in a fixed table of 32 slots, but that table
+can be replaced by a bigger one (see "More than 32 slots"). Swapping sets of photos in and out of the save ("albums", last section)
+also works, without a plugin.
 
 ## How photos are kept [code]
 - The game's photo list is 128 rows of `{u32 id, u32 tag}` shared by both characters (`0x1478CCE70`, count at
@@ -43,9 +43,21 @@ the save ("albums", last section) is the way to keep more.
 - The gallery's list (`0x1428BDF90`) only takes photos whose status is loaded (`0x1428BE020` == 2). Loaded photos live
   in a fixed table of **32 slots** at `0x1478CE560` (12 bytes each), searched by `0x1428BF600` (`cmp r12,20h`).
 - That table is used in over 160 places, many of them written out once per slot (unrolled code for each of the 32),
-  so there's no limit byte to change, and enlarging it would mean new code for slots 33 and up.
-- So with the checks raised, photos past 32 are saved on disk but never shown. Not worth shipping as a "more photos"
-  patch.
+  so there's no limit byte to change: slots 33 and up need new code (next section).
+- So with only the checks raised, photos past 32 are saved on disk but never shown.
+
+## More than 32 slots (2026-12-23) [code] [run]
+- The table is only *searched and cleared* in unrolled code in four functions: find a slot (`0x142898DD0`), clear the keys
+  (`0x1428BE910`), release all (`0x1428BF280`) and reset (`0x1458207F0`). Replace those four with loops over a bigger table of your
+  own, and point the code that computes `slot + 12*i` at it (`0x142898DB0`, `0x142899410`, `0x1428BE1C0`, `0x1428BE2B0`, `0x1428BF5D0`,
+  `0x1428BF624`, `0x1428BF671`; the slot count byte is at `0x1428BF659`).
+- One load request takes at most 32 rows (`0x1428BEF20`): send a longer list in batches of 32.
+- The camera's limit, the gallery's list size, the storage bar and the 128-row list need the same treatment. The save block stays
+  128 rows, so the ordinary save keeps 32 per character and the full list of IDs has to be kept beside it (the plugin uses VISE's
+  data per save slot).
+- Seen in game: 63 of 63 photos of one character loaded in the gallery, and 126 photos back from one save after a restart. 63 is the
+  plugin's own limit (126 pairs, 2 files each, below the 255 files where the game starts deleting unlisted ones).
+- Source: https://github.com/DarthPotato/more-photos (`src/morephotos.cpp`, `src/expanded.inl`).
 
 ## Albums instead [run]
 - The photo files sit in the layer's `storage` folder; on the gallery's first use the game drops listed photos whose
