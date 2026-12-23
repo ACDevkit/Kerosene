@@ -1232,13 +1232,15 @@ void logReasons() {
 // may have its own driver lock, and may not occur in GET_CLOSEST_VEHICLE.
 // Interaction and short line-of-sight fallback inspired by Picerus' AVUR.
 struct EntryScene {
-    bool press() const {
+    caraccess::EntryButton button;
+    bool press(double now) {
         // Use the menu's existing samples as a fallback for vehicles for which
         // GTA disables Enter altogether. No individual HID reads or pool walks.
         static const Hash enter = util::joaat("INPUT_ENTER");
         static const bool hasEnterInput = game::nativeOk(0xE224B6D0A7FBE8EFull);
-        return ui::keyPressed('F') || (ui::padBitsNow() & ~ui::padBitsPrev() & 0x8000) ||
-               (hasEnterInput && PAD::IS_CONTROL_JUST_PRESSED(0, enter));
+        const bool physical = ui::keyPressed('F') || (ui::padBitsNow() & ~ui::padBitsPrev() & 0x8000);
+        const bool mapped = hasEnterInput && PAD::IS_CONTROL_JUST_PRESSED(0, enter);
+        return button.press(physical, mapped, now);
     }
     Ped player() const {
         if (ui::isOpen() || ui::textInputActive() || CAM::IS_SCREEN_FADED_OUT() ||
@@ -1324,7 +1326,10 @@ void sync() {
     g_spareLive = g_spare ? 1 : 0;
     _InterlockedExchange(&g_gunLive, live && g_weapons ? 1 : 0);
     _InterlockedExchange(&g_carLive, live && g_cars ? 1 : 0);
-    if (!live || !g_cars) entryAttempt.clear();
+    if (!live || !g_cars) {
+        entryAttempt.clear();
+        entryScene.button = {};
+    }
     const long hurt = live && g_attack ? 1 : 0;
     if (_InterlockedExchange(&g_hurtLive, hurt) && !hurt) unmuteAll();
 }
@@ -1364,7 +1369,7 @@ void tick(double now) {
     if (!g_on || g_state <= 0) return;
     logReasons();
     sync();
-    if (g_cars) entryAttempt.tick(entryScene,now,true);
+    if (g_cars) entryAttempt.tick(entryScene, now, true);
     look(now);
     inputIds();
     if (g_weapons) clearStored();

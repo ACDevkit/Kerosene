@@ -13,7 +13,7 @@ struct Test {
     Id who{1}, door{}, target{}, seat{}, last{};
     bool hit = false, live = true, relocked = false, blocked = false;
     int playerCalls = 0, probes = 0, enters = 0, writes = 0, started = 0, retries = 0;
-    bool press() const { return hit; }
+    bool press(double) const { return hit; }
     Id player() {
         ++playerCalls;
         return who;
@@ -39,7 +39,62 @@ struct Test {
     }
     void start(Id) { ++started; }
 };
+
+// A retry can miss on the input frame. Stop writes while looking, but keep the
+// identity and original deadline until the new selection is confirmed.
+static void delayedRetry(double pressedAt, int resolvedId, bool expectRetry) {
+    caraccess::Attempt<Id> a;
+    Test t;
+    t.hit = true;
+    t.target = {7};
+    a.tick(t, 1, true);
+    t.hit = false;
+    a.tick(t, 1.1, true);
+    t.hit = true;
+    t.target = {};
+    t.relocked = true;
+    a.tick(t, pressedAt, true);
+    t.hit = false;
+    a.tick(t, pressedAt + .1, true);
+    assert(!a.car.valid() && t.writes == 1 && t.relocked);
+    t.target = {resolvedId};
+    a.tick(t, pressedAt + .15, true);
+    assert(t.writes == 2 && t.last.id == resolvedId && t.retries == int(expectRetry));
+}
+
+static void changedDoorTarget() {
+    caraccess::Attempt<Id> a;
+    Test t;
+    t.hit = true;
+    t.target = {7};
+    a.tick(t, 1, true);
+    // A late door task points elsewhere. Neither vehicle should get another write.
+    t.hit = false;
+    t.door = {8};
+    t.relocked = true;
+    a.tick(t, 1.15, true);
+    a.tick(t, 1.4, true);
+    assert(t.writes == 1 && t.last.id == 7 && t.relocked && !a.car.valid());
+    t.hit = true;
+    a.tick(t, 1.5, true);
+    assert(t.writes == 2 && t.last.id == 8 && t.retries == 0);
+}
+
 int main() {
+    caraccess::EntryButton button;
+    assert(button.press(true, true, 0));
+    assert(button.press(true, false, 1));
+    assert(!button.press(false, true, 1.023));
+    assert(button.press(false, true, 2));
+    assert(!button.press(true, false, 2.022));
+    assert(button.press(true, false, 3));
+    assert(button.press(true, false, 3.05));
+    assert(button.press(false, true, 3.2));
+    assert(button.press(false, true, 3.25));
+    delayedRetry(2, 7, true);
+    delayedRetry(2, 8, false);
+    delayedRetry(4.95, 7, false); // resolution crosses the original four-second deadline
+    changedDoorTarget();
     using A = caraccess::Attempt<Id>;
     A a;
     Test t;
