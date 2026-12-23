@@ -211,6 +211,8 @@ int g_presetSave = -1, g_presetDelete = -1;
 
 // What Skin holds, by category: 0 Lucia, 1 Jason (both kept in skin.ini), 2 any other ped you are.
 std::map<uint32_t, Want> g_want[3];
+int g_jobLead = -1;            // whose changes the Skin job at work writes (-1: none is), and the ped it began on
+Ped g_jobPed;
 Ped g_wantPed;                 // the body, model and look g_want was last checked against
 uint64_t g_wantModel = 0;
 uint32_t g_wantLook = 0;
@@ -1221,10 +1223,20 @@ const Want* wantIn(int lead, uint32_t cat) {
     return it != g_want[lead].end() ? &it->second : nullptr;
 }
 
+// The changes a job writes: of the character it began on, also when the game has switched to the other one since. Any
+// other ped's are gone with it.
+std::map<uint32_t, Want>& jobWant() {
+    static std::map<uint32_t, Want> gone;
+    if (g_jobLead < 0) return g_want[tanLead()];
+    if (g_jobLead < 2 || game::me() == g_jobPed) return g_want[g_jobLead];
+    gone.clear();
+    return gone;
+}
+
 void setWant(uint32_t cat, uint32_t item, int strength, bool own = false) {
     Want w;
     w.item = item, w.strength = cat == kToneCat ? -1 : strength, w.own = own;
-    g_want[tanLead()][cat] = w;
+    jobWant()[cat] = w;
     g_fails.erase(cat);
     g_keepWait = 4.0, g_keepNotBefore = 0, g_missing = 0;
 }
@@ -1331,7 +1343,7 @@ bool ownHasTone(const Ped& me);
 bool toneBare(const Ped& me) {
     if (toneWorn(me) && !toneOff(me)) return false;
     if (ownHasTone(me)) setWant(kToneCat, kNone, -1);
-    else g_want[tanLead()].erase(kToneCat);
+    else jobWant().erase(kToneCat);
     return true;
 }
 
@@ -1353,12 +1365,14 @@ bool skinJob(bool quiet, std::function<void(const Ped&)> fn) {
     const Ped who = game::me();
     if (!jobs::post("Skin", [fn, who, quiet] {
         if (!g_off && game::me() == who && !wearlook::active()) {
+            g_jobLead = tanLead(), g_jobPed = who;
             rememberOwn(who);
             if (!quiet) failsafe::beforeChange("Skin");
             fn(who);
             saveIni();
-            keepAsOwn();
+            if (game::me() == who) keepAsOwn();
         }
+        g_jobLead = -1;
         g_missing = 0;
         g_applying = {};
         g_busy = false;
@@ -1390,7 +1404,7 @@ bool putOn(const Ped& me, uint32_t cat, uint32_t item, int strength, bool lookOw
     if (on && under.empty() && (was < 0 || was == strength)) return true;
     if (!roomFor(me, cat) && !(pack(me) && roomFor(me, cat))) {  // before anything comes off: it couldn't go back on
         util::log("skin: no room for %08X (%s): %d records", item, catName(cat).c_str(), recordCount(me));
-        if (on && was >= 0) strengthOf(item, was);
+        if (was >= 0) strengthOf(item, was);
         for (const Layer& l : under) g_take.taken.erase(l.item);
         if (!under.empty()) hidePublish();
         g_noRoom = true;
@@ -1401,6 +1415,7 @@ bool putOn(const Ped& me, uint32_t cat, uint32_t item, int strength, bool lookOw
     pc.cat = cat, pc.item = item;
     int tried = 0;
     if (wearPieces(me, {pc}, &tried) > 0) return true;
+    if (was >= 0) strengthOf(item, was);  // other bodies may wear it too
     for (const Layer& l : under) g_take.taken.erase(l.item);
     if (!under.empty()) hidePublish();
     return false;
@@ -1438,6 +1453,7 @@ int wearMany(const Ped& me, const std::vector<Piece>& ps, size_t sure) {
 std::set<uint32_t> putAll(const Ped& me, const std::vector<Piece>& ps, bool again = false) {
     std::set<uint32_t> ok;
     std::vector<Piece> go, fresh;
+    std::map<uint32_t, int> before;  // the strengths changed here
     g_noRoom = false;
     const bool full = recordCount(me) >= kRecords;
     for (const Piece& p : ps) {
@@ -1450,6 +1466,7 @@ std::set<uint32_t> putAll(const Ped& me, const std::vector<Piece>& ps, bool agai
         const bool on = hasItem(me, p.item);
         const int was = p.strength >= 0 ? strengthOf(p.item, p.strength) : -1;
         if (on && !again && (was < 0 || was == p.strength)) { ok.insert(p.item); continue; }
+        if (was >= 0) before[p.item] = was;
         Piece q;
         q.cat = p.cat, q.item = p.item;
         (on ? go : fresh).push_back(q);
@@ -1465,6 +1482,8 @@ std::set<uint32_t> putAll(const Ped& me, const std::vector<Piece>& ps, bool agai
         if (hasItem(me, p.item, &now)) ok.insert(p.item);
     for (size_t i = 0; i < sure; ++i)  // none that was on is left off: once more by itself
         if (!ok.count(go[i].item) && wearMany(me, {go[i]}, 1) > 0) ok.insert(go[i].item);
+    for (const auto& b : before)
+        if (!ok.count(b.first)) strengthOf(b.first, b.second);  // it isn't on: other bodies may wear it too
     return ok;
 }
 
@@ -1482,7 +1501,7 @@ int lookWear(const Ped& me, const std::vector<Layer>& ls) {
         names += util::fmt(" %08X:%d%s", l.item, l.strength, on ? "" : "(no)");
         if (!on) { g_take.failed.insert(l.item); continue; }
         ++ok;
-        if (!wantIn(tanLead(), l.cat)) setWant(l.cat, l.item, l.strength, true);
+        if (!jobWant().count(l.cat)) setWant(l.cat, l.item, l.strength, true);
     }
     if (!names.empty()) util::log("skin: %d of %zu layers of the look worn by Skin:%s", ok, ls.size(), names.c_str());
     return ok;
@@ -1575,7 +1594,7 @@ void removeCats(const std::set<uint32_t>& cats, bool told) {
         const int off = takeOff(me, in);
         for (uint32_t c : cats)
             if (had.count(c)) setWant(c, kNone, -1);
-            else g_want[tanLead()].erase(c);
+            else jobWant().erase(c);
         if (told) util::notify("Skin: %d layers removed", off);
         if (g_pending.empty()) ui::refresh();
     });
@@ -1594,7 +1613,7 @@ void restoreSkin(const std::set<uint32_t>& only, const char* what) {
             return;
         }
         const int records = recordCount(me);
-        auto& want = g_want[tanLead()];
+        auto& want = jobWant();
         for (auto it = want.begin(); it != want.end();) it = in(it->first) ? want.erase(it) : std::next(it);
         for (auto it = g_offRows.begin(); it != g_offRows.end();) it = in(it->first) ? g_offRows.erase(it) : std::next(it);
         // Strengths back first: a worn layer whose strength changed goes on again to show it.
@@ -1690,6 +1709,8 @@ void saveIni() {
     for (const auto& s : g_strOrig) orig += util::fmt("%s%08X:%d", orig.empty() ? "" : ",", s.first, s.second);
     ini.set("strength.run", orig.empty() ? "" : gameRun());
     ini.set("strength.orig", orig);
+    ini.set("sweat.run", g_sweatHeld ? gameRun() : "");
+    ini.set("sweat.ped", g_sweatHeld ? util::fmt("%016llX:%016llX", (unsigned long long)g_sweatPed.a, (unsigned long long)g_sweatPed.b) : "");
     ini.saveSoon(path(L"skin.ini"), "# Kerosene Skin: 0 Lucia, 1 Jason; skin: what Skin changed, own: what was there before\n");
 }
 
@@ -1714,6 +1735,14 @@ void load() {
             if (item) g_strOrig.emplace(item, std::clamp(std::atoi(f[1].c_str()), 0, 100));
         }
         if (!g_strOrig.empty()) util::log("skin: %zu strengths as the game had them, from before the reload", g_strOrig.size());
+    }
+    if (const std::string run = ini.get("sweat.run", ""); !run.empty() && run == gameRun()) {  // held before a reload
+        const std::vector<std::string> f = util::split(ini.get("sweat.ped", ""), ':');
+        if (f.size() == 2) {
+            g_sweatPed.a = strtoull(f[0].c_str(), nullptr, 16), g_sweatPed.b = strtoull(f[1].c_str(), nullptr, 16);
+            g_sweatHeld = true;
+            if (!g_sweatLock && g_sweat <= 0.1f) g_sweatClearUntil = util::now();  // Clear Sweat: let go on the next tick
+        }
     }
     for (int l = 0; l < 2; ++l) {
         g_ownSaved[l] = ini.get(util::fmt("own.%d", l), "");
@@ -1757,7 +1786,7 @@ std::vector<uint32_t> keepMissing(const Ped& me) {
 }
 
 void keepPut(const Ped& me, const std::vector<uint32_t>& cats) {
-    const std::map<uint32_t, Want> want = g_want[tanLead()];
+    const std::map<uint32_t, Want> want = jobWant();
     auto done = [](uint32_t cat, bool ok) { if (ok) g_fails.erase(cat); else ++g_fails[cat]; };
     int ok = 0;
     bool tone = false;
@@ -1983,7 +2012,7 @@ void twinTick(double now) {
     if (now < g_twin.notBefore || g_twin.tries >= 4) return;
     g_busy = true;
     if (!jobs::post("Skin", [me, twin, want] {
-            if (game::me() == me && game::exists(twin) && !wearlook::active()) twinPut(me, twin, want);
+            if (!g_off && game::me() == me && game::exists(twin) && !wearlook::active()) twinPut(me, twin, want);
             g_busy = false;
         })) {
         g_busy = false;
@@ -2055,6 +2084,7 @@ void schedule(uint32_t cat, uint32_t item, int strength = -1) {
 void scheduleStrength(const std::vector<Layer>& on, uint32_t cat, int strength) {
     const auto it = g_pending.find(cat);
     const Pending* p = it != g_pending.end() ? &it->second : g_busy && g_applying.cat == cat ? &g_applying : nullptr;
+    if (p && (p->who != game::me() || p->model != game::modelOf(p->who))) return;  // picked for another body
     const Layer* l = p ? nullptr : layerIn(on, cat);
     const uint32_t item = p ? p->item : l ? l->item : 0;
     const bool pick = p && p != &g_applying && !p->worn;  // not on yet
@@ -2172,14 +2202,18 @@ void sweatApply() {
     if (!game::exists(me)) return;
     if (g_sweatHeld && g_sweatPed != me && game::exists(g_sweatPed)) PED::SET_PED_SWEAT(g_sweatPed, -1.0f);
     PED::SET_PED_SWEAT(me, g_sweat * 0.01f);
+    const bool known = g_sweatHeld && g_sweatPed == me;
     g_sweatPed = me, g_sweatHeld = true;
+    if (!known) saveIni();  // a reload of the plugin has to know
 }
 
 // The game's own sweat works again.
 void sweatRelease() {
     g_sweatClearUntil = 0;
-    if (g_sweatHeld && game::exists(g_sweatPed)) PED::SET_PED_SWEAT(g_sweatPed, -1.0f);
+    if (!g_sweatHeld) return;
+    if (game::exists(g_sweatPed)) PED::SET_PED_SWEAT(g_sweatPed, -1.0f);
     g_sweatHeld = false;
+    saveIni();
 }
 
 void sweatClear() {
@@ -2736,7 +2770,7 @@ void layersBack(const std::vector<Layer>& ls) {
             const bool asBefore = !p.look && std::any_of(own.begin(), own.end(), [&p](const Piece& o) {
                 return o.cat == p.cat && o.item == p.item && o.strength == p.strength;
             });
-            if (asBefore) g_want[tanLead()].erase(p.cat);  // nothing is changed here any more
+            if (asBefore) jobWant().erase(p.cat);  // nothing is changed here any more
             else setWant(p.cat, p.item, p.strength, p.look);
         }
         util::log("skin: active layers: %zu of %zu back on", on.size(), put.size());
@@ -2876,7 +2910,7 @@ void presetLoad(int slot) {
         takeOff(me, out);
         for (uint32_t c : had) setWant(c, kNone, -1);
         bool toneWanted = false;
-        for (auto& k : g_want[tanLead()]) {  // asked for but not on now: it would come back over the preset
+        for (auto& k : jobWant()) {  // asked for but not on now: it would come back over the preset
             if (cats.count(k.first) || k.second.item == kNone) continue;
             if (k.first == kToneCat) toneWanted = true;
             else k.second = Want(), k.second.item = kNone;
@@ -3115,6 +3149,10 @@ void simReload() {  // tests only: the plugin loaded again, the game still as Sk
     for (auto& w : g_want) w.clear();
     for (auto& o : g_ownSaved) o.clear();
     g_ownPed = Ped(), g_ownModel = 0;
+    g_wantPed = Ped(), g_wantModel = 0, g_wantLook = 0, g_fails.clear(), g_missing = 0;
+    g_applying = {}, g_take = LookTake(), g_twin = Twin(), g_room = RoomMark(), g_packed.clear();
+    g_off = g_full = g_noRoom = g_packBad = g_twinPackBad = g_sweatHeld = false;
+    g_sweatPed = Ped(), g_sweatClearUntil = g_redoAt = g_wetLogAt = 0;
     g_loaded = false;
     load();
 }

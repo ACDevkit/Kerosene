@@ -5,11 +5,12 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <set>
 #include <string>
 #include <vector>
 
 namespace skin { extern std::map<uint32_t, int> simStrengths; void simReload(); }
-namespace metaped { extern bool simOn; extern std::vector<uint32_t> simLook; extern std::vector<uint64_t> simDefs; }
+namespace metaped { extern bool simOn; extern std::vector<uint32_t> simLook; extern std::vector<uint64_t> simDefs; extern std::set<uint32_t> simNoLoad; }
 void simPiece(uint32_t item, uint32_t cat);  // sim.cpp: the category a piece goes on in
 float simSweatOf(uint64_t ped);
 uint64_t simPlayer(uint64_t ped);
@@ -146,6 +147,13 @@ void skinTest(int& pass, int& fail, void (*frames)(int)) {
     CHECK(!wears(freckle), "a pick made just before a change of character isn't put on the new one");
     simBody(body);
     frames(300);
+    pick(freckles, "Upper Body", 1);
+    simBody(0xFBF1DAE41545B75Dull);
+    slide(freckles, "Upper Body Strength", 50);
+    frames(200);
+    CHECK(!wears(freckle), "nor when its strength is moved after the change");
+    simBody(body);
+    frames(300);
     run(freckles, "Restore Own");
     frames(400);
     ui::pop(), ui::pop();
@@ -175,6 +183,12 @@ void skinTest(int& pass, int& fail, void (*frames)(int)) {
     skin::effectsOff();
     frames(10);
     CHECK(simSweat() == -1.0f, "Turn Everything Off lets go of the sweat (%.2f)", simSweat());
+    run(wet, "Clear Sweat");
+    frames(5);
+    CHECK(simSweat() == 0.0f, "Clear Sweat holds it at 0 for a moment (%.2f)", simSweat());
+    skin::simReload();
+    frames(30);
+    CHECK(simSweat() == -1.0f, "a reload in that moment: the game's own sweat works again (%.2f)", simSweat());
     ui::pop();
 
     // Scars: burn scars are a page of their own; each scar on the arms is a layer to itself, so they add up.
@@ -265,6 +279,25 @@ void skinTest(int& pass, int& fail, void (*frames)(int)) {
     CHECK(run(root, "Restore Original"), "Restore Original after the reload");
     frames(900);
     CHECK(skin::simStrengths[strong] == 20, "the game's own strength is back after a reload (%d%%)", skin::simStrengths[strong]);
+    // A layer the game refuses: the strength it was asked at doesn't stay on the bodies that wear it.
+    const uint32_t refused = first(kFreckBody, 4);
+    skin::simStrengths[refused] = 30;
+    metaped::simNoLoad.insert(refused);
+    ui::push(target(root, "Pigmentation")), ui::push(freckles);
+    pick(freckles, "Upper Body", 5), slide(freckles, "Upper Body Strength", 80);
+    frames(2500);
+    CHECK(!wears(refused) && skin::simStrengths[refused] == 30, "a refused layer keeps the game's strength (%d%%)", skin::simStrengths[refused]);
+    metaped::simNoLoad.erase(refused);
+    // The game switches characters while a style goes on: the change is kept for the one it was picked on.
+    pick(freckles, "Upper Body", 1);
+    for (int i = 0; i < 120 && !jobs::busy(); ++i) frames(1);
+    CHECK(jobs::busy(), "a style is going on");
+    const uint64_t before = simPlayer(0x9998);
+    frames(400);
+    CHECK(ini("skin").find(util::fmt("%08X", freckle)) != std::string::npos, "switched meanwhile: skin.ini has it for the first character");
+    simPlayer(before);
+    frames(400);
+    ui::pop(), ui::pop();
     ui::push(presets);
     CHECK(run(presets, "Wear Preset 1"), "Wear Preset 1 for the reset");
     frames(900);
