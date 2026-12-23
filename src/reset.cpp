@@ -130,9 +130,9 @@ void characters(bool thenSettings) {
     if (g_busy) return util::toast("%s", i18n::tr("Reset Kerosene is already running").c_str());
     g_busy = true;
     bodyshape::resetAll();  // their own body back, and nothing held any more
-    skin::resetAll();       // no skin layer held any more: the restore points put the skin back
     trainingMenu::reset();
     const bool posted = jobs::post(i18n::tr("Resetting your characters").c_str(), [thenSettings] {
+        skin::resetAll();  // here, after any job of Skin's: no layer held any more, the restore points put the skin back
         const int n = charactersNow();
         if (n) util::notify(i18n::tr("Reset Kerosene: %s back as they were. Save the game so it sticks").c_str(),
                             i18n::tr(n > 1 ? "Jason and Lucia are" : "your character is").c_str());

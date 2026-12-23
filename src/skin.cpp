@@ -170,7 +170,7 @@ struct Want {
 };
 
 // A pick from a menu list, put on a moment after the cursor stops (scrolling through a list puts on only the last).
-struct Pending { uint32_t cat = 0, item = 0; int strength = -1; double at = 0; };
+struct Pending { uint32_t cat = 0, item = 0; int strength = -1; double at = 0; Ped who; uint64_t model = 0; };
 constexpr double kSettle = 0.35;
 constexpr double kRedoAfterTone = 0.4;  // the layers go on again once the tone has stood this long
 
@@ -229,6 +229,7 @@ uint32_t g_toneActive = 0, g_toneSeen = 0;
 
 // Menu picks waiting to be put on, by category.
 std::map<uint32_t, Pending> g_pending;
+Pending g_applying;  // the last one handed to the worker, while it's at work
 
 // Wetness and sweat state.
 float g_wetHeight = 0.0f;
@@ -237,6 +238,7 @@ bool g_wetLock = false;
 float g_sweat = 0.0f;
 bool g_sweatLock = false;
 double g_wetLogAt = 0;         // when to log what the game has, after a change
+bool g_sweatHeld = false;      // the game keeps the sweat Skin gave it until it's told to let go
 double g_sweatClearUntil = 0;  // sweat held at 0 until then, so the game's own sweat doesn't win right away
 
 // The body's own skin, before Skin first changed it (Jason's and Lucia's are kept in skin.ini while a change is on).
@@ -367,12 +369,20 @@ int strengthRaw(uint32_t item, int want) {
 // A strength lives in the item's definition, shared by every body: the first value is kept, Restore Original puts it back.
 std::map<uint32_t, int> g_strOrig;
 
+bool g_off = false;  // Unload Kerosene: a job still at work changes nothing shared any more
+
 int strengthOf(uint32_t item, int want = -1) {
+    if (g_off) want = -1;
     if (want >= 0 && !g_strOrig.count(item)) {
         const int v = strengthRaw(item, -1);
         if (v >= 0) g_strOrig[item] = v;
     }
     return strengthRaw(item, want);
+}
+
+// Every strength as the game had it. One that can't be written now is kept for the next try.
+void strengthsBack() {
+    for (auto it = g_strOrig.begin(); it != g_strOrig.end();) it = strengthRaw(it->first, it->second) >= 0 ? g_strOrig.erase(it) : std::next(it);
 }
 
 // ---- data loading ------------------------------------------------------------------------------
@@ -623,6 +633,7 @@ bool hookWrite(uint64_t target, const uint8_t* bytes, bool* again) {
 
 // Puts the hook in place the first time it's needed. False: this game's routines aren't the ones known, nothing is written.
 bool hookReady() {
+    if (g_off) return false;
     if (g_hookState) return g_hookState > 0;
     g_hookState = -1;
     uint64_t base = 0;
@@ -1567,7 +1578,7 @@ void restoreSkin(const std::set<uint32_t>& only, const char* what) {
             if (c != g_itemCat.end() && !in(c->second)) { ++it; continue; }
             const int was = strengthRaw(it->first, it->second);
             if (was >= 0 && was != it->second) redo.insert(it->first);
-            it = g_strOrig.erase(it);
+            it = was >= 0 ? g_strOrig.erase(it) : std::next(it);
         }
         std::vector<Piece> own;
         for (const Piece& p : g_own)
@@ -1998,7 +2009,17 @@ void keepTick(double now) {
 void schedule(uint32_t cat, uint32_t item, int strength = -1) {
     Pending p;
     p.cat = cat, p.item = item, p.strength = strength, p.at = util::now() + kSettle;
+    p.who = game::me(), p.model = game::modelOf(p.who);
     g_pending[cat] = p;
+}
+
+// A strength from a page: of the style just picked while it's still on its way, else of the layer that's on.
+void scheduleStrength(const std::vector<Layer>& on, uint32_t cat, int strength) {
+    const auto it = g_pending.find(cat);
+    const Pending* p = it != g_pending.end() ? &it->second : g_busy && g_applying.cat == cat ? &g_applying : nullptr;
+    const Layer* l = p ? nullptr : layerIn(on, cat);
+    const uint32_t item = p ? p->item : l ? l->item : 0;
+    if (item) schedule(cat, item, strength);
 }
 
 void pendingTick(double now) {
@@ -2007,6 +2028,8 @@ void pendingTick(double now) {
         if (now < it->second.at) continue;
         const Pending p = it->second;
         g_pending.erase(it);
+        if (p.who != game::me() || p.model != game::modelOf(p.who)) return;  // picked for another body
+        g_applying = p;
         if (p.item) layerApply(p.cat, p.item, p.strength);
         else removeCats({p.cat}, false);
         return;
@@ -2100,16 +2123,26 @@ void wetClear() {
 
 void sweatApply() {
     const Ped me = game::me();
-    if (game::exists(me) && g_sweat > 0.1f)
-        PED::SET_PED_SWEAT(me, g_sweat * 0.01f);
+    if (!game::exists(me)) return;
+    PED::SET_PED_SWEAT(me, g_sweat * 0.01f);
+    g_sweatHeld = true;
+}
+
+// The game's own sweat works again.
+void sweatRelease() {
+    g_sweatClearUntil = 0;
+    if (!g_sweatHeld) return;
+    const Ped me = game::me();
+    if (!game::exists(me)) return;
+    PED::SET_PED_SWEAT(me, -1.0f);
+    g_sweatHeld = false;
 }
 
 void sweatClear() {
     g_sweat = 0;
     g_sweatLock = false;
     g_sweatClearUntil = util::now() + 3.0;
-    const Ped me = game::me();
-    if (game::exists(me)) PED::SET_PED_SWEAT(me, 0.0f);
+    sweatApply();
 }
 
 // What the game has now, for the log.
@@ -2146,17 +2179,9 @@ std::string wetNowText() {
 void wetTick() {
     if (g_wetLock) wetApply(false);
     const double now = util::now();
-    if (g_sweatClearUntil > now) {
-        const Ped me = game::me();
-        if (game::exists(me)) PED::SET_PED_SWEAT(me, 0.0f);
-    } else {
-        if (g_sweatClearUntil > 0) {  // held long enough: the game's own sweat works again
-            g_sweatClearUntil = 0;
-            const Ped me = game::me();
-            if (game::exists(me)) PED::SET_PED_SWEAT(me, -1.0f);
-        }
-        if (g_sweatLock) sweatApply();
-    }
+    if (g_sweatLock) sweatApply();
+    else if (g_sweatClearUntil > now) sweatApply();
+    else if (g_sweatClearUntil > 0) sweatRelease();  // held at 0 long enough
     if (g_wetLogAt > 0 && now > g_wetLogAt) g_wetLogAt = 0, wetLog();
 }
 
@@ -2289,7 +2314,7 @@ void buildTan(ui::Menu& m) {
                   "How tanned this part is. The other parts keep theirs.",
                   [p] {
                       const std::vector<Layer> has = layersOn(game::me());
-                      if (const Layer* l = layerIn(has, kTanCats[p])) schedule(l->cat, l->item, g_tanPartStr[p]);
+                      scheduleStrength(has, kTanCats[p], g_tanPartStr[p]);
                   }).noSave();
     }
     m.integer("Strength, All Parts", &g_tanStrength, 0, 100, 5, "%d%%",
@@ -2299,7 +2324,7 @@ void buildTan(ui::Menu& m) {
                   const std::vector<Layer> on = layersOn(game::me());
                   for (int p = 0; p < 3; ++p) {
                       g_tanPartStr[p] = g_tanStrength;
-                      if (const Layer* l = layerIn(on, kTanCats[p])) schedule(l->cat, l->item, g_tanStrength);
+                      scheduleStrength(on, kTanCats[p], g_tanStrength);
                   }
               }).noSave();
     m.action("Remove All", "Takes the tan off all three parts.",
@@ -2475,7 +2500,7 @@ void buildSubCatMenu(ui::Menu& m, int scIdx) {
                       "How visible the layer on this part is. The other parts keep theirs.",
                       [cat, r] {
                           const std::vector<Layer> has = layersOn(game::me());
-                          if (const Layer* l = layerIn(has, cat)) schedule(l->cat, l->item, sPartStr[r]);
+                          scheduleStrength(has, cat, sPartStr[r]);
                       }).noSave();
     }
     // Strength: of the layers on the body now.
@@ -2486,7 +2511,7 @@ void buildSubCatMenu(ui::Menu& m, int scIdx) {
                   for (int r = 0; r < kMaxParts; ++r) {
                       sPartStr[r] = sStr;
                       const uint32_t c = g_subCats[scIdx].cats[r];
-                      if (const Layer* l = c ? layerIn(on, c) : nullptr) schedule(l->cat, l->item, sStr);
+                      if (c) scheduleStrength(on, c, sStr);
                   }
               }).noSave();
     m.action("Remove All", "Takes off all layers in this category from all regions.", [scIdx] { removeCats(kindCats(scIdx), true); });
@@ -2587,16 +2612,16 @@ void buildWetness(ui::Menu& m) {
               "A glossy sheen on the skin (0 = none, 100 = drenched). Different from wetness: no water line, just shine.",
               [] {
                   g_sweat = float(sSweat);
-                  if (g_sweat > 0.1f) g_sweatClearUntil = 0, sweatApply();
-                  else {
-                      g_sweatClearUntil = util::now() + 3.0;
-                      const Ped me = game::me();
-                      if (game::exists(me)) PED::SET_PED_SWEAT(me, 0.0f);
-                  }
+                  g_sweatClearUntil = g_sweat > 0.1f ? 0 : util::now() + 3.0;
+                  sweatApply();
                   g_wetLogAt = util::now() + 1.0;
                   saveIni();
               }).noSave();
-    m.toggle("Lock Sweat", &g_sweatLock, "Keeps the sweat level on every frame.", [] { saveIni(); }).noSave();
+    m.toggle("Lock Sweat", &g_sweatLock, "Keeps the sweat at this level. Off: the game's own sweat works again.", [] {
+        if (!g_sweatLock) g_sweat = 0, sSweat = 0, sweatRelease();
+        g_wetLogAt = util::now() + 1.0;
+        saveIni();
+    }).noSave();
     m.action("Clear Sweat", "Takes the sweat off and unlocks it.", [] {
         sweatClear();
         sSweat = 0;
@@ -2772,7 +2797,9 @@ void presetLoad(int slot) {
     const Ped me = game::me();
     if (!eligible(me)) { util::notify("Skin: not available on this ped"); return; }
     std::vector<PresetEntry> entries;
+    bool header = false;
     for (const std::string& l : util::readLines(presetPath(slot))) {
+        header |= l.rfind("# Kerosene Skin Preset", 0) == 0;
         if (l.empty() || l[0] == '#') continue;
         const std::vector<std::string> f = util::split(l, '|');
         if (f.size() < 3) continue;
@@ -2782,7 +2809,7 @@ void presetLoad(int slot) {
         e.strength = std::clamp(std::atoi(f[2].c_str()), 0, 100);
         if (e.cat && e.item) entries.push_back(e);
     }
-    if (entries.empty()) { util::notify("Skin: preset is empty"); return; }
+    if (entries.empty() && !header) { util::notify("Skin: preset is empty"); return; }  // with the header: a bare skin
     g_pending.clear();
     skinJob(false, [entries, slot](const Ped& me) {
         const double t0 = util::now();
@@ -2928,19 +2955,32 @@ void buildMain(ui::Menu& m) {
 
 // ---- module interface --------------------------------------------------------------------------
 
-// Unload Kerosene: the game's reader back to itself, its own sweat back. What's worn stays until the game dresses the
-// character again; skin.ini keeps the changes for the next start.
+// Unload Kerosene: the game's reader back to itself, its own strengths and sweat back. What's worn stays until the game
+// dresses the character again; skin.ini keeps the changes for the next start.
 void off() {
+    g_off = true;
     hookOff();
     g_pending.clear();
-    if (g_sweatLock && game::exists(game::me())) PED::SET_PED_SWEAT(game::me(), -1.0f);
+    strengthsBack();
+    sweatRelease();
 }
 
-// Reset Kerosene: nothing is held any more (Jason's and Lucia's restore points put the skin itself back).
+// Turn Everything Off: the locks on wetness and sweat go. The skin itself stays, as Body Shape does.
+void effectsOff() {
+    load();
+    if (g_wetLock) wetClear();
+    g_wetHeight = 0, g_wetAmount = 0, g_wetLock = false;
+    g_sweat = 0, g_sweatLock = false;
+    sweatRelease();
+    saveIni();
+}
+
+// Reset Kerosene, from its job: no job of Skin's is at work, so none can bring a change back. Nothing is held any more
+// (Jason's and Lucia's restore points put the skin itself back).
 void resetAll() {
     load();
-    for (const auto& s : g_strOrig) strengthRaw(s.first, s.second);
-    g_strOrig.clear(), g_pending.clear(), g_offRows.clear();
+    strengthsBack();
+    g_pending.clear(), g_offRows.clear();
     for (auto& w : g_want) w.clear();
     g_redoAt = 0;
     g_wetHeight = 0, g_wetAmount = 0, g_wetLock = false;

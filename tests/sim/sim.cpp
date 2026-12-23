@@ -1401,6 +1401,13 @@ void addonsTest(int& pass, int& fail, void (*frames)(int), const std::vector<std
 void bodyshapeTest(int& pass, int& fail, void (*frames)(int));  // bodyshape_test.cpp
 void skinTest(int& pass, int& fail, void (*frames)(int));       // skin_test.cpp
 void simPiece(uint32_t item, uint32_t cat) { g_pieceCat[item] = cat; }  // for skin_test.cpp
+float simSweat() {  // what SET_PED_SWEAT was last given
+    const Call* c = lastCall("SET_PED_SWEAT");
+    float v = -99;
+    if (c && c->cells.size() > 1) memcpy(&v, &c->cells.back(), 4);  // the ped takes the cells before it
+    return v;
+}
+void simBody(uint64_t model) { W[g_playerPed].model = model; g_pedOk.insert(model); }
 void simTap(int vk) { tap(vk); }                // for addons_test.cpp
 void simType(const char* s) { type(s); }
 

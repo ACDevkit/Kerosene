@@ -10,6 +10,8 @@
 
 namespace metaped { extern bool simOn; extern std::vector<uint32_t> simLook; extern std::vector<uint64_t> simDefs; }
 void simPiece(uint32_t item, uint32_t cat);  // sim.cpp: the category a piece goes on in
+float simSweat();                            // sim.cpp: what SET_PED_SWEAT was last given
+void simBody(uint64_t model);                // sim.cpp: the player becomes another model
 
 void skinTest(int& pass, int& fail, void (*frames)(int)) {
 #define CHECK(cond, ...) do { if (cond) { ++pass; printf("  PASS  "); } else { ++fail; printf("  FAIL  "); } printf(__VA_ARGS__); printf("\n"); } while (0)
@@ -34,6 +36,14 @@ void skinTest(int& pass, int& fail, void (*frames)(int)) {
         const int r = row(menu, label);
         if (r < 0 || at >= int(ui::get(menu).items[size_t(r)].opts.size())) return false;
         *ui::get(menu).items[size_t(r)].i = at;
+        ui::get(menu).items[size_t(r)].fn();
+        return true;
+    };
+
+    auto slide = [&](int menu, const char* label, int v) {  // a number row set to a value
+        const int r = row(menu, label);
+        if (r < 0 || !ui::get(menu).items[size_t(r)].i) return false;
+        *ui::get(menu).items[size_t(r)].i = v;
         ui::get(menu).items[size_t(r)].fn();
         return true;
     };
@@ -102,7 +112,55 @@ void skinTest(int& pass, int& fail, void (*frames)(int)) {
     CHECK(run(freckles, "Restore Own"), "Freckles: Restore Own");
     frames(400);
     CHECK(wears(ownFreckle) == 1 && !wears(freckle), "Restore Own: the body's own layer is back, the added one is off");
+
+    // A strength changed before the style just picked is on belongs to that style, also while it's going on.
+    const uint32_t freckle2 = first(kFreckBody, 1), freckle3 = first(kFreckBody, 2);
+    pick(freckles, "Upper Body", 1);
+    frames(400);
+    pick(freckles, "Upper Body", 2);
+    CHECK(slide(freckles, "Upper Body Strength", 60), "Freckles has a strength for the upper body");
+    frames(400);
+    CHECK(wears(freckle2) == 1 && !wears(freckle), "a strength set right after a style keeps the new style");
+    pick(freckles, "Upper Body", 3);
+    for (int i = 0; i < 120 && !jobs::busy(); ++i) frames(1);
+    CHECK(jobs::busy(), "the style is going on");
+    slide(freckles, "Strength, All Parts", 40);
+    frames(500);
+    CHECK(wears(freckle3) == 1 && !wears(freckle2), "a strength set while the style goes on keeps it too");
+
+    // A pick is for the body it was made on.
+    const uint64_t body = game::modelOf(game::me());
+    pick(freckles, "Upper Body", 1);
+    simBody(0xFBF1DAE41545B75Dull);  // Jason
+    frames(200);
+    CHECK(!wears(freckle), "a pick made just before a change of character isn't put on the new one");
+    simBody(body);
+    frames(300);
+    run(freckles, "Restore Own");
+    frames(400);
     ui::pop(), ui::pop();
+
+    // Sweat: held while it's locked, 0 included, and the game's own again once it's unlocked.
+    const int wet = target(root, "Wetness & Sweat");
+    ui::push(wet);
+    auto lock = [&](bool on) { const int r = row(wet, "Lock Sweat"); *ui::get(wet).items[size_t(r)].b = on; ui::get(wet).items[size_t(r)].fn(); };
+    slide(wet, "Sweat", 50), lock(true);
+    frames(30);
+    CHECK(simSweat() == 0.5f, "Lock Sweat holds the level (%.2f)", simSweat());
+    slide(wet, "Sweat", 0);
+    frames(400);
+    CHECK(simSweat() == 0.0f, "locked at 0 it stays at 0 (%.2f)", simSweat());
+    slide(wet, "Sweat", 50);
+    frames(10);
+    lock(false);
+    frames(10);
+    CHECK(simSweat() == -1.0f, "unlocked: the game's own sweat works again (%.2f)", simSweat());
+    slide(wet, "Sweat", 50), lock(true);
+    frames(10);
+    skin::effectsOff();
+    frames(10);
+    CHECK(simSweat() == -1.0f, "Turn Everything Off lets go of the sweat (%.2f)", simSweat());
+    ui::pop();
 
     // Scars: burn scars are a page of their own; each scar on the arms is a layer to itself, so they add up.
     const int injuries = target(root, "Injuries");
@@ -158,6 +216,18 @@ void skinTest(int& pass, int& fail, void (*frames)(int)) {
     CHECK(run(presets, "Wear Preset 1"), "Presets: Wear Preset 1");
     frames(900);
     CHECK(wears(toneOn) == 1 && wears(first(0x7900BAE7u, 1)) == 1 && wears(first(0x6BAA89F8u, 2)) == 1 && wears(ownFreckle) == 1, "the preset brings the tone and every layer back");
+
+    // A preset of a bare skin takes everything off.
+    const std::vector<uint32_t> fullLook = metaped::simLook;
+    const std::vector<uint64_t> fullDefs = metaped::simDefs;
+    util::writeFile(util::dataDir() + L"skin_preset_2.txt", "# Kerosene Skin Preset\n");
+    ui::refresh();
+    frames(5);
+    CHECK(run(presets, "Wear Preset 2"), "Presets: Wear Preset 2, a bare skin");
+    frames(900);
+    CHECK(!wears(toneOn) && !wears(first(0x7900BAE7u, 1)) && !wears(ownFreckle), "a bare skin takes the tone and every layer off");
+    CHECK(run(presets, "Wear Preset 1"), "Presets: Wear Preset 1 again");
+    frames(900);
     ui::pop();
 
     // skin.ini holds the changes and what was there before; Reset Kerosene lets go of the changes.
@@ -167,7 +237,13 @@ void skinTest(int& pass, int& fail, void (*frames)(int)) {
         return f.get(key) + f.get(std::string(key == std::string("own") ? "own.0" : "skin.0")) + f.get(std::string(key == std::string("own") ? "own.1" : "skin.1"));
     };
     CHECK(ini("skin").find("7900BAE7") != std::string::npos && ini("own").find("977963DF") != std::string::npos, "skin.ini keeps the changes and the character's own skin");
-    skin::resetAll();
+    // Reset while a pick goes on: the reset's job comes after it, so the pick can't bring a change back.
+    ui::push(target(root, "Pigmentation")), ui::push(freckles);
+    pick(freckles, "Upper Body", 1);
+    for (int i = 0; i < 120 && !jobs::busy(); ++i) frames(1);
+    CHECK(jobs::busy() && jobs::post("reset", [] { skin::resetAll(); }), "Reset Kerosene pressed while a style goes on");
+    ui::pop(), ui::pop();
+    frames(400);
     CHECK(ini("skin").empty(), "Reset Kerosene: no change is held any more");
     drop(toneOn);
     frames(600);

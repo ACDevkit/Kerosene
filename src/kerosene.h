@@ -1012,7 +1012,8 @@ namespace skin {
 int buildMenu();                       // the Skin page (linked from the Wardrobe)
 void tick(double now);                 // UI fiber, every frame: menu picks, what's kept on, wetness and sweat
 void off();                            // Unload Kerosene: nothing held any more, the changes stay saved
-void resetAll();                       // Reset Kerosene: no change held on Jason or Lucia (saved)
+void effectsOff();                     // Turn Everything Off: no lock on wetness or sweat
+void resetAll();                       // Reset Kerosene, worker fiber: no change held on Jason or Lucia (saved)
 void shutdown(bool processExit);       // DllMain detach: our hook's code out of the game (no natives)
 }  // namespace skin
 // Character looks (looks.cpp, 0.10.0, pull request #26 by dschmidt10): any ped in one of its own model's looks
