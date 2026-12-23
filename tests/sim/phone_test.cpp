@@ -230,6 +230,7 @@ bool phoneTest(WsHarness& h) {
     h.check(!odd && gone == 5, util::fmt("each page has the menu's rows, without Invisible and the four Noclip rows (%d left out, %d pages differ)", gone, odd));
     for (const auto& s : closed) printf("    left the app: %s\n", s.c_str());
     printf("    %d switches rebuilt their page\n", rebuilt);
+    int got = -1;  // the hotkey being set
     {
         // What has the keys first: a text box, then Key Bindings' picking.
         for (int n = 0; n < 8 && ui::phoneDepth() > 1; ++n) h.tap(VK_BACK), h.frames(3);
@@ -260,8 +261,40 @@ bool phoneTest(WsHarness& h) {
         const int movement = ui::get(player).items[size_t(link)].target;
         const int hidden = indexOf(movement, "Noclip", ui::Type::Toggle), shown = phoneapp::shownRow(movement, hidden);
         h.check(hidden >= 0 && shown >= 0 && shown != hidden && ui::get(movement).items[size_t(shown)].key.rfind("Noclip", 0) != 0, "a row the phone leaves out is never the one picked");
+        // Search All: Down goes from row to row as the phone shows them, and the title is the text box.
+        int search = -1;
+        for (int id = 0; id < ui::menuCount(); ++id) if (indexOf(id, "Search", ui::Type::Action) >= 0 && ui::get(id).search) search = id;
+        if (search < 0) for (int id = 0; id < ui::menuCount(); ++id) if (ui::get(id).search) search = id;
+        ui::push(search);
+        h.frames(5);
+        if (!ui::textInputLiveActive()) ui::select(0), h.tap(VK_RETURN), h.frames(3);
+        for (char c : std::string("INVISIBLE")) h.tap(c);
+        h.frames(10);
+        const bool typing = ui::textInputLiveActive();
+        h.check(typing && shows([](const phoneapp::Model& m) { return m.title == L"invisible|"; }), "Search All shows what you type, with its caret");
+        int steps = 0, stood = 0;
+        for (int at = phoneapp::shownRow(search, ui::selected()), n = 0; n < 6; ++n) {
+            const int next = phoneapp::shownRow(search, at, 1);
+            h.tap(VK_DOWN), h.frames(2);
+            if (next != at) ++steps, stood += ui::selected() != next;
+            at = next;
+        }
+        h.check(steps > 0 && !stood, util::fmt("and Down moves to the next row shown (%d of %d)", steps - stood, steps));
+        if (ui::textInputActive()) ui::textInputStop();
         ui::pickRow([&](int, int) {});
+        got = -1;
+        ui::captureKey([&](int vk) { got = vk; });
     }
+    h.frames(3);
+    const BOOL phone = gUp;
+    const bool setting = ui::capturingKey();
+    gUp = FALSE;
+    h.frames(3);
+    h.check(setting && got == 0 && !ui::capturingKey() && !ui::phoneNavOn(), "the phone going away cancels a hotkey being set");
+    gUp = phone;
+    h.frames(3);
+    openApp();
+    ui::pickRow([&](int, int) {});
     const bool left = ui::phoneNavOn();
     for (int n = 0; n < 8 && ui::phoneNavOn(); ++n) { h.tap(VK_BACK); h.frames(3); }
     h.check(left && !ui::phoneNavOn(), "Back leaves it");

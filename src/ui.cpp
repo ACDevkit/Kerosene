@@ -18,6 +18,7 @@
 #include <xinput.h>  // 0.14.2 (#335): the pad tap thread's XINPUT_STATE (no import: looked up by ordinal)
 #endif
 #include "toast_layout.h"
+#include "phoneapp.h"
 #include <atomic>
 #include <cctype>
 #include <cstring>
@@ -1766,10 +1767,12 @@ namespace {
 bool g_keysTaken = false;        // a text box or a hotkey being set had this frame's keys, though it may be done now
 std::vector<Frame> g_otherNav;  // the way not in use: the menu's while the phone app is on, else the phone's
 bool g_phoneNav = false;
+void captureEnd(int got);
 }  // namespace
 void phoneNav(bool on) {
     if (on == g_phoneNav || (on && g_open)) return;
     if (g_phoneNav && textInputActive()) textInputStop();
+    if (g_phoneNav && capturingKey()) captureEnd(0);
     if (g_phoneNav && g_pick) {  // as closing the menu does
         g_pick = nullptr;
         util::notify("Key binding cancelled");
@@ -2612,17 +2615,21 @@ static void captureTick(double now) {
     }
     int got = g_captured;
     if (got < 0 && now - g_captureSince > 10.0) got = 0;  // nothing pressed: give up
-    if (got < 0) return;
+    if (got >= 0) captureEnd(got);
+}
+namespace {
+void captureEnd(int got) {
     g_capturing = false;
     g_captured = -1;
     g_capFirst = 0;
     g_capLone = false;
     g_padSwallow |= g_padNow;  // the buttons of the combo (or the B) don't reach the menu as they're let go
-    if (got == kCaptureClear) g_keepAllUntil = now + 0.5;  // Esc: kept from the game (its pause menu) a moment longer
+    if (got == kCaptureClear) g_keepAllUntil = util::now() + 0.5;  // Esc: kept from the game (its pause menu) a moment longer
     auto done = std::move(g_captureDone);
     g_captureDone = nullptr;
     if (done) done(got);
 }
+}  // namespace
 
 bool keyDown(int vk) { return vk > 0 && vk < 256 && g_down[vk]; }
 bool padReading(util::Pad* out) { *out = g_padRaw; return g_padRawAny; }
@@ -6818,7 +6825,7 @@ void tick(double now, float dt) {
             if (g_pressedNow[VK_PRIOR]) step = -(th::MaxVisible - 1);
             if (g_pressedNow[VK_NEXT]) step = th::MaxVisible - 1;
             if (step && n > 0) {
-                f.sel = std::max(0, std::min(n - 1, f.sel + step));
+                f.sel = g_phoneNav ? std::max(0, phoneapp::shownRow(f.menu, f.sel, step)) : std::max(0, std::min(n - 1, f.sel + step));
                 clampScroll(f, n);
             }
             const int mk = hotkey(Hotkey::Menu);

@@ -321,7 +321,6 @@ inline BOOL GetModuleHandleExW(DWORD, const wchar_t*, HMODULE* m) { *m = (HMODUL
 inline void FreeLibraryAndExitThread(HMODULE, DWORD) {}
 inline BOOL FreeLibrary(HMODULE) { return 1; }
 inline HANDLE CreateThread(void*, size_t, DWORD (*f)(void*), void* arg, DWORD, DWORD*) { std::thread([=] { f(arg); }).detach(); return (HANDLE)0x7400; }
-inline DWORD WaitForSingleObject(HANDLE, DWORD ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); return 0; }  // a painter that is told to stop has stopped by then
 inline BOOL SetThreadPriority(HANDLE, int) { return 1; }
 // Named events (phoneapp.cpp's one phone app at a time): each is there while a handle to it is open
 #define SYNCHRONIZE 0x00100000L

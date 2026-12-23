@@ -51,12 +51,12 @@ struct Shared {                          // with the painter
     std::condition_variable wake;
     Show want = Show::Nothing;
     bool fresh = false, quit = false;    // fresh: the model changed
+    bool up = false;                     // a picture of ours is on the phone
     Model model;
     std::string error;
     std::wstring folder;
 } g;
 
-HANDLE g_thread = nullptr;               // the painter's
 int g_state = 0;                         // 0 not started, 1 running, -1 can't run here
 bool g_chosen = false, g_open = false, g_linger = false;
 double g_modelAt = 0;
@@ -81,6 +81,12 @@ QuickRow g_quick[kSwitches + kButtons] = {
 };
 
 // ---- the painter's thread --------------------------------------------------------------------------------------------
+void put(int layer) {  // under the lock, so that no picture comes after stop() took it off
+    std::lock_guard<std::mutex> hold(g.lock);
+    if (g.quit) return;
+    hook.show(layer);
+    g.up = layer != 0;
+}
 void paint() {
     Screen screen(g.folder + L"banner.png", L"");
     // Two pictures in two layers, shown in turn: ViceHook paints the phone again when the layer changes.
@@ -104,7 +110,7 @@ void paint() {
             if (want == shown && !g.fresh && !again) {
                 hold.unlock();
                 if (want == Show::Name) --names;
-                if (layers[turn]) hook.show(layers[turn]);
+                if (layers[turn]) put(layers[turn]);
                 continue;
             }
             g.fresh = false;
@@ -112,7 +118,7 @@ void paint() {
         }
         again = false;
         if (want == Show::Nothing) {
-            hook.show(0);
+            put(0);
             shown = want;
             continue;
         }
@@ -120,7 +126,7 @@ void paint() {
         shown = want;
         if (want == Show::Name) names = 3;
         if (!px) {
-            hook.show(0);
+            put(0);
             std::lock_guard<std::mutex> hold(g.lock);
             if (g.error.empty()) g.error = screen.error().empty() ? "the picture could not be drawn" : screen.error();
             continue;
@@ -136,10 +142,9 @@ void paint() {
                 layers[turn] = layer;
             }
         }
-        if (layers[turn]) hook.show(layers[turn]);
+        if (layers[turn]) put(layers[turn]);
         again = want == Show::App && screen.moving();
     }
-    if (shown != Show::Nothing) hook.show(0);  // here, so that no picture comes after it
 }
 DWORD WINAPI painterMain(void* self) {
     const bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
@@ -182,8 +187,6 @@ unsigned number(const char* json, const char* key) {
 void onSelect(const char*, const char* json, void*) {
     if (json && number(json, "\"focused\":") == appId() && number(json, "\"item\":") == kChosen) g_chosen = true;
 }
-void unloadNow() { stop(); }
-
 bool start() {
     const HMODULE vh = GetModuleHandleW(L"ViceHook.dll");
     const auto find = [&](auto& f, const char* name) {
@@ -221,8 +224,8 @@ bool start() {
     if (Swap swap = nullptr; getGameVersion() == KEROSENE_GAME_BUILD && find(swap, "textureSwapAdd"))
         for (const uint32_t stored : kTileStored) swap("ttdb_ui.ttpf", kTileAt, stored, sizeof kTilePicture, kTilePicture);
     SetThreadPriority(thread, THREAD_PRIORITY_BELOW_NORMAL);
-    g_thread = thread;
-    util::onPluginUnload(&unloadNow);
+    CloseHandle(thread);
+    util::onPluginUnload(&stop);
     util::log("phone app: added to the phone's home screen");
     return true;
 }
@@ -324,6 +327,12 @@ void fill(double now) {
         }
     } else {
         m.title = page.search && !page.search->empty() ? util::toWide(*page.search) : words(page.title);
+        if (std::string none, typed; ui::textInputLiveActive()) {  // Search All: its title is the text box
+            size_t caret = 0;
+            bool all = false;
+            ui::textInputShown(&none, &typed, &caret, &all);
+            m.title = util::toWide(typed.substr(0, caret)) + L"|" + util::toWide(typed.substr(caret));
+        }
         m.up = words(ui::phoneDepth() == 2 ? std::string("Kerosene") : ui::phoneUpTitle());
         if (m.total) m.about = words(page.items[size_t(shown[size_t(m.at)])].desc);
     }
@@ -433,14 +442,14 @@ void stop() {
     ui::phoneNav(false);
     hook.remove(appId());
     shutdown();
-    WaitForSingleObject(g_thread, 300);  // it takes its picture off the phone
-    CloseHandle(g_thread);
-    g_thread = nullptr;
+    std::lock_guard<std::mutex> hold(g.lock);
+    if (g.up) hook.show(0);
+    g.up = false;
 }
-int shownRow(int menu, int index) {
+int shownRow(int menu, int index, int by) {
     int at = 0;
     const std::vector<int> rows = shownRows(menu, at, index);
-    return rows.empty() ? -1 : rows[size_t(at)];
+    return rows.empty() ? -1 : rows[size_t(std::clamp(at + by, 0, int(rows.size()) - 1))];
 }
 
 void tick(double now) {
@@ -460,22 +469,21 @@ void tick(double now) {
     }
     const bool up = hook.screenOpen() != FALSE;
     bool changed = false;
-    if (g_chosen) {
-        g_chosen = false;
-        if (up && !g_open && !ui::isOpen() && !otherInFront()) {
-            ui::phoneNav(true);
-            g_open = ui::phoneNavOn();
-            holdFront(g_open);
-            g_quickAt = 0;
-            changed = true;
-            g_linger = true;  // the press that chose the tile isn't one for the app
-            util::log("phone app: opened");
-        }
-    } else if (g_open && (!up || ui::isOpen() || !ui::phoneNavOn())) {
+    const bool chosen = g_chosen;
+    g_chosen = false;
+    if (g_open && (!up || ui::isOpen() || !ui::phoneNavOn())) {
         leave();  // the phone went away, or the menu opened over it
     } else if (g_open) {
         if (g_linger) g_linger = ui::phoneKeysHeld();
         else changed = keys(now);
+    } else if (chosen && up && !ui::isOpen() && !otherInFront()) {
+        ui::phoneNav(true);
+        g_open = ui::phoneNavOn();
+        holdFront(g_open);
+        g_quickAt = 0;
+        changed = true;
+        g_linger = true;  // the press that chose the tile isn't one for the app
+        util::log("phone app: opened");
     }
     if (g_open) {
         pads::block((ui::textInputActive() || ui::capturingKey() ? VH_BLOCK_KEYBOARD : pads::kBlockMenuKeys) | VH_BLOCK_PAD_NAV);
