@@ -2,6 +2,7 @@
 // waits; the worker fiber (jobs.cpp) runs anything that has to wait for the game. Only one copy of Kerosene runs a
 // game (instance.cpp): any other copy's UI fiber waits in instance::waitForTurn and does nothing.
 #include "kerosene.h"
+#include "phoneapp.h"
 #include "drivetrain.h"
 
 #include <chrono>
@@ -250,6 +251,7 @@ void uiMain() {
                 if (!ui::vhReload())
                     util::notify("This ViceHook.dll can't reload on a pad combo: install Kerosene 0.11.0's ViceHook.dll (update.bat)");
             }
+            PERF("phoneapp::tick", phoneapp::tick(now));  // the phone app: after the menu read this frame's keys
             PERF("input::tick", input::tick(now));        // 0.13.5: addons' input and hotkeys (addon API 1.3), after the menu
             PERF("keybinds::tick", keybinds::tick(now));  // Key Bindings (0.11.0): after the menu, which had this frame's keys first
             PERF("search::tick", search::tick(now));        // Search All and Favorites' hotkeys (0.13.0)
@@ -337,6 +339,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         firstperson::shutdown();  // puts the game's camera call and view request back (no natives)
         wmods::shutdown();        // No Spread / No Recoil (Gamen0ut's #242): the game's values back (no natives)
         vpreview::shutdown();     // the vehicle pictures' thread stops (no natives)
+        phoneapp::shutdown();     // the phone app's painter stops (no natives)
         workshop::shutdown();     // the Workshop's download thread is told to stop (no natives)
         keyboardHandlerUnregister(ui::onKeyboard);
         scriptUnregister(module);

@@ -1737,6 +1737,7 @@ void refresh() {
     clampScroll(g_nav.back(), int(get(g_nav.back().menu).items.size()));
 }
 void open() {
+    phoneNav(false);  // the menu takes over from the phone app
     if (g_nav.empty()) push(0);
     else refresh();
     g_open = true;
@@ -1757,6 +1758,29 @@ void close() {
     }
 }
 bool isOpen() { return g_open; }
+
+// ---- the phone app (phoneapp.cpp) -----------------------------------------------------------------------------------
+// It walks the same pages with a way of its own: while it's on, its way stands in for the menu's, so a page that opens
+// another, refreshes itself or looks at the row you're on works there as it does here. The menu opening ends it.
+namespace {
+std::vector<Frame> g_otherNav;  // the way not in use: the menu's while the phone app is on, else the phone's
+bool g_phoneNav = false;
+}  // namespace
+void phoneNav(bool on) {
+    if (on == g_phoneNav || (on && g_open)) return;
+    if (g_phoneNav && textInputActive()) textInputStop();
+    g_nav.swap(g_otherNav);
+    g_phoneNav = on;
+    g_fade = 0.f;  // a menu still fading out would show the phone's page
+    g_snap = true;
+    if (!on) return;
+    g_nav.clear();  // always from the start: the pages between may have changed
+    push(0);
+}
+bool phoneNavOn() { return g_phoneNav; }
+bool showing() { return g_open || g_phoneNav; }
+int phoneDepth() { return g_phoneNav ? int(g_nav.size()) : 0; }
+std::string phoneUpTitle() { return g_phoneNav && g_nav.size() > 1 ? get(g_nav[g_nav.size() - 2].menu).title : std::string(); }
 std::vector<std::string> testSounds() { auto v = g_sfxPlayed; g_sfxPlayed.clear(); return v; }
 bool hidden() { return settings.cleanMode && !g_open; }
 
@@ -3616,6 +3640,11 @@ void textInputLive(const std::string& initial, std::function<void(const std::str
     g_text.onEnd = std::move(onEnd);
 }
 bool textInputActive() { return g_text.active; }
+bool textInputShown(std::string* prompt, std::string* value) {
+    if (!g_text.active) return false;
+    *prompt = g_text.prompt, *value = g_text.value;
+    return true;
+}
 std::string testTextValue() { return g_text.value; }
 bool textInputLiveActive() { return g_text.active && g_text.live; }
 void textInputStop() { if (g_text.active) endTyping(); }
@@ -4789,8 +4818,32 @@ void navigate() {
     if (g_btn[B_BACK].pressed) pop();
 }
 std::string valueText(const Item& it);  // Rendering, below
+float fraction(const Item& it);
 
 }  // namespace
+
+// The phone app's keys: the menu's own, read whether it's open or not.
+bool phoneKey(PhoneKey k, bool repeats) {
+    static const Btn kKeys[] = {B_UP, B_DOWN, B_LEFT, B_RIGHT, B_SELECT, B_BACK};
+    const BtnState& s = g_btn[kKeys[size_t(k)]];
+    return !g_text.active && !g_capturing && (repeats ? s.fired : s.pressed);
+}
+bool phoneKeysHeld() { return anyMenuKeyHeld(); }
+void keyClick() { playSfx(SfxNav); }
+// What the menu does on a row of the page shown: Enter / A (dir 0), Left (-1), Right (+1). The row may be gone after.
+void phoneUse(int menu, int index, int dir) {
+    if (menu < 0 || menu >= menuCount() || index < 0 || index >= int(get(menu).items.size())) return;
+    Item& it = get(menu).items[size_t(index)];
+    if (!dir) return activate(it);
+    if (dir > 0 && it.onRight) {
+        if (gateExperimental(it)) {
+            auto action = it.onRight;  // a copy, as in navigate()
+            action();
+        }
+    } else if (it.adjustable()) adjust(it, dir);
+}
+std::string rowValue(const Item& it) { return valueText(it); }
+float rowPart(const Item& it) { return std::max(0.f, std::min(1.f, fraction(it))); }
 
 // Key Bindings (0.11.0): a row run from outside the menu, the way the menu would run it. An action runs, a switch flips,
 // a list steps to its next option (or does what Enter does on it), a number steps up (back to its lowest past its
@@ -6742,7 +6795,7 @@ void tick(double now, float dt) {
     updateInput(now);
     captureTick(now);
 
-    if (g_text.active && g_text.live && (!g_open || g_nav.empty() || !get(g_nav.back().menu).search))
+    if (g_text.active && g_text.live && ((!g_open && !g_phoneNav) || g_nav.empty() || !get(g_nav.back().menu).search))
         textInputStop();  // a live text box belongs to its page: the menu closed or moved on
     if (g_text.active) {
         const bool live = g_text.live;  // Search All

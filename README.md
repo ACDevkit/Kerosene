@@ -193,6 +193,7 @@ notes: [docs/DEVELOPING.md](docs/DEVELOPING.md).
 - [VIper Manual Transmission](https://github.com/viper-mods/mod-manual-transmission) by viper-community
   (GPL-3.0-or-later): the research Drivetrain & Sound's gearbox, clutch, truck equipment and exhaust build on (none of
   its code is in Kerosene); it credits bobinson for the request, tuning and playtesting.
+- [Lucide](https://lucide.dev) (ISC, some icons from Feather, MIT): the phone app's icons.
 - Everyone who sent code, research, translations and reports: **[docs/CREDITS.md](docs/CREDITS.md)**. Thank you.
 
 `release\THIRD-PARTY.txt` has the details and licences. Kerosene is not affiliated with Rockstar Games or Take-Two. It

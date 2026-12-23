@@ -1128,7 +1128,7 @@ void tick(double now) {
         if (g_classifyAt >= g_catalog.size()) {
             g_catalogState = 2;
             util::log("mod shop: catalog read by the slot native: %zu slots", g_bySlot.size());
-            if (ui::isOpen() && ui::currentMenu() == g_everyPart) ui::refresh();
+            if (ui::showing() && ui::currentMenu() == g_everyPart) ui::refresh();
         }
     }
     bool reread = false;  // the car's part list read again once a frame for the checks due (it changed since)

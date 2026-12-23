@@ -2095,7 +2095,7 @@ void tick(double now) {
     if (g_cfg.consent && g_cfg.enabled && !g_cacheLoaded && !g_cacheLoading) loadCache();
     pump();
     // Opening the Workshop with an old list: ask again (a 304 most of the time).
-    if (g_cfg.consent && g_cfg.enabled && g_cacheLoaded && ui::isOpen() && ui::currentMenu() == g_main && !g_busy && g_jobs.empty() &&
+    if (g_cfg.consent && g_cfg.enabled && g_cacheLoaded && ui::showing() && ui::currentMenu() == g_main && !g_busy && g_jobs.empty() &&
         (g_checkedAt < 0 ? g_startupChecked : now - g_checkedAt > kStale) && !g_catState.size()) {
         g_checkedAt = now;  // once per stale period, whatever the answer
         refreshNow(true);
@@ -2119,7 +2119,7 @@ void tick(double now) {
     }
     // A preview lasts while its page is open.
     if (g_preview.on && !(g_busy && g_current.op == Op::Preview) &&
-        (!ui::isOpen() || ui::currentMenu() != g_item || g_itemId != g_preview.id))
+        (!ui::showing() || ui::currentMenu() != g_item || g_itemId != g_preview.id))
         endPreview(true);
 }
 
@@ -2214,7 +2214,7 @@ bool addonInfo(const std::string& asiFile, AddonInfo* out) {
 }
 bool active() { return g_cfg.consent && g_cfg.enabled; }
 void openMain() {
-    if (!ui::isOpen()) ui::open();
+    if (!ui::showing()) ui::open();
     ui::push(g_main);
 }
 // (API 1.3) An addon another one needs, by its addon id: is it in the catalog (its name and item there)?
@@ -2228,7 +2228,7 @@ bool lists(const std::string& addonId, std::string* name, std::string* item) {
 bool openItem(const std::string& id) {
     if (!findItem(id) && !findRecord(id)) return false;
     g_itemId = id;
-    if (!ui::isOpen()) ui::open();
+    if (!ui::showing()) ui::open();
     ui::push(g_item);
     return true;
 }

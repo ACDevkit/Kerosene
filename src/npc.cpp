@@ -270,7 +270,7 @@ void tick(double now) {
     if (g_scan && now >= g_nextScan) {
         g_nextScan = now + 1.0;
         rescan();
-        if (!g_sel.valid() && !g_list.empty() && ui::isOpen() && ui::currentMenu() >= 0 &&
+        if (!g_sel.valid() && !g_list.empty() && ui::showing() && ui::currentMenu() >= 0 &&
             ui::get(ui::currentMenu()).title == "NPC Inspector")
             g_sel = g_list.front();  // auto-select the nearest while you're in the inspector
     }

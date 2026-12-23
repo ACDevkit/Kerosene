@@ -352,12 +352,12 @@ void addSource(const char* name, std::function<void(ui::Menu&, const std::string
     g_sources.push_back({name, std::move(rows), std::move(full), inEverything});
 }
 
-bool onPage() { return ui::isOpen() && g_menu >= 0 && ui::currentMenu() == g_menu; }
+bool onPage() { return ui::showing() && g_menu >= 0 && ui::currentMenu() == g_menu; }
 void invalidate() { g_indexedAt = -1; }
 void beginTyping() { g_wantTyping = true; }
 
 void open(bool typing) {
-    if (!ui::isOpen()) ui::open();
+    if (!ui::showing()) ui::open();
     if (ui::currentMenu() != g_menu) {
         ui::textInputStop();
         ui::push(g_menu);

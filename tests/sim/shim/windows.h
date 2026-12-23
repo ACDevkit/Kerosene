@@ -311,3 +311,15 @@ inline LONG RegSetValueExA(HKEY, const char* name, DWORD, DWORD, const BYTE* dat
     return ERROR_SUCCESS;
 }
 inline LONG RegCloseKey(HKEY) { return ERROR_SUCCESS; }
+
+// A thread (phoneapp.cpp's painter). FreeLibraryAndExitThread only returns: the thread's function ends after it.
+#include <thread>
+typedef void* LPVOID;
+#define GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS 4
+#define THREAD_PRIORITY_BELOW_NORMAL (-1)
+inline BOOL GetModuleHandleExW(DWORD, const wchar_t*, HMODULE* m) { *m = (HMODULE)0x5000; return 1; }
+inline void FreeLibraryAndExitThread(HMODULE, DWORD) {}
+inline BOOL FreeLibrary(HMODULE) { return 1; }
+inline HANDLE CreateThread(void*, size_t, DWORD (*f)(void*), void* arg, DWORD, DWORD*) { std::thread([=] { f(arg); }).detach(); return (HANDLE)0x7400; }
+inline BOOL SetThreadPriority(HANDLE, int) { return 1; }
+inline BOOL CloseHandle(HANDLE) { return 1; }
