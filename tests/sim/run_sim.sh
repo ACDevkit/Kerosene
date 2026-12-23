@@ -46,6 +46,12 @@ axis_test=$(mktemp)
 trap 'rm -f -- "$axis_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../dpad_axis_test.cpp -o "$axis_test" && "$axis_test"
 )
+# Steal Cars runs on Windows. Exercise the entry logic with a fake scene on Linux too.
+(
+entry_test=$(mktemp)
+trap 'rm -f -- "$entry_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../steal_cars_test.cpp -o "$entry_test" && "$entry_test"
+)
 # Auto Repair's hit watch (0.14.5, #384): a crash on an indestructible car is repaired once, nothing else is.
 (
 hit_test=$(mktemp)
