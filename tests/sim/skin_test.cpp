@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+namespace skin { extern std::map<uint32_t, int> simStrengths; void simReload(); }
 namespace metaped { extern bool simOn; extern std::vector<uint32_t> simLook; extern std::vector<uint64_t> simDefs; }
 void simPiece(uint32_t item, uint32_t cat);  // sim.cpp: the category a piece goes on in
 float simSweat();                            // sim.cpp: what SET_PED_SWEAT was last given
@@ -218,8 +219,6 @@ void skinTest(int& pass, int& fail, void (*frames)(int)) {
     CHECK(wears(toneOn) == 1 && wears(first(0x7900BAE7u, 1)) == 1 && wears(first(0x6BAA89F8u, 2)) == 1 && wears(ownFreckle) == 1, "the preset brings the tone and every layer back");
 
     // A preset of a bare skin takes everything off.
-    const std::vector<uint32_t> fullLook = metaped::simLook;
-    const std::vector<uint64_t> fullDefs = metaped::simDefs;
     util::writeFile(util::dataDir() + L"skin_preset_2.txt", "# Kerosene Skin Preset\n");
     ui::refresh();
     frames(5);
@@ -237,6 +236,24 @@ void skinTest(int& pass, int& fail, void (*frames)(int)) {
         return f.get(key) + f.get(std::string(key == std::string("own") ? "own.0" : "skin.0")) + f.get(std::string(key == std::string("own") ? "own.1" : "skin.1"));
     };
     CHECK(ini("skin").find("7900BAE7") != std::string::npos && ini("own").find("977963DF") != std::string::npos, "skin.ini keeps the changes and the character's own skin");
+    // A reload of the plugin: the strengths the game itself had come from skin.ini, not from what Skin left in the game.
+    const uint32_t strong = first(kFreckBody, 3);
+    skin::simStrengths[strong] = 20;
+    ui::push(target(root, "Pigmentation")), ui::push(freckles);
+    pick(freckles, "Upper Body", 4), slide(freckles, "Upper Body Strength", 90);
+    frames(500);
+    CHECK(wears(strong) == 1 && skin::simStrengths[strong] == 90, "a style at 90%% (the game had 20%%, now %d%%)", skin::simStrengths[strong]);
+    ui::pop(), ui::pop();
+    skin::simReload();
+    frames(300);
+    CHECK(wears(strong) == 1 && skin::simStrengths[strong] == 90, "after a reload it stays on at 90%%");
+    CHECK(run(root, "Restore Original"), "Restore Original after the reload");
+    frames(900);
+    CHECK(skin::simStrengths[strong] == 20, "the game's own strength is back after a reload (%d%%)", skin::simStrengths[strong]);
+    ui::push(presets);
+    CHECK(run(presets, "Wear Preset 1"), "Wear Preset 1 for the reset");
+    frames(900);
+    ui::pop();
     // Reset while a pick goes on: the reset's job comes after it, so the pick can't bring a change back.
     ui::push(target(root, "Pigmentation")), ui::push(freckles);
     pick(freckles, "Upper Body", 1);

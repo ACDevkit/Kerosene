@@ -24,6 +24,10 @@
 #endif
 
 namespace skin {
+#if !defined(_MSC_VER)
+std::map<uint32_t, int> simStrengths;  // tests only: item definitions, item -> strength
+#endif
+
 namespace {
 
 // A text put together here, from its translated wording (a row's own label and description are translated by the menu).
@@ -353,6 +357,13 @@ int strengthIn(uint64_t base, uint8_t table, uint32_t item, int want) {
 }
 
 int strengthRaw(uint32_t item, int want) {
+#if !defined(_MSC_VER)
+    if (const auto s = simStrengths.find(item); s != simStrengths.end()) {  // tests only
+        const int v = s->second;
+        if (want >= 0) s->second = std::clamp(want, 0, 100);
+        return v;
+    }
+#endif
     uint64_t base = 0;
     const uint8_t sig[10] = {0x0F, 0xB6, 0xC1, 0x48, 0x8D, 0x0C, 0x40, 0xC1, 0xE1, 0x04};
     uint8_t b[10] = {};
@@ -367,7 +378,20 @@ int strengthRaw(uint32_t item, int want) {
 }
 
 // A strength lives in the item's definition, shared by every body: the first value is kept, Restore Original puts it back.
+// skin.ini has it too, for this run of the game: a reload of the plugin leaves the definitions changed.
 std::map<uint32_t, int> g_strOrig;
+void saveIni();
+
+// This run of the game: when its process started. "": not known.
+std::string gameRun() {
+#if defined(_MSC_VER)
+    FILETIME made{}, gone{}, kernel{}, user{};
+    if (!GetProcessTimes(GetCurrentProcess(), &made, &gone, &kernel, &user)) return "";
+    return util::fmt("%08X%08X", unsigned(made.dwHighDateTime), unsigned(made.dwLowDateTime));
+#else
+    return "sim";
+#endif
+}
 
 bool g_off = false;  // Unload Kerosene: a job still at work changes nothing shared any more
 
@@ -375,7 +399,7 @@ int strengthOf(uint32_t item, int want = -1) {
     if (g_off) want = -1;
     if (want >= 0 && !g_strOrig.count(item)) {
         const int v = strengthRaw(item, -1);
-        if (v >= 0) g_strOrig[item] = v;
+        if (v >= 0) g_strOrig[item] = v, saveIni();
     }
     return strengthRaw(item, want);
 }
@@ -1660,6 +1684,10 @@ void saveIni() {
         ini.set(util::fmt("skin.%d", l), piecesText(v));
         ini.set(util::fmt("own.%d", l), g_ownSaved[l]);
     }
+    std::string orig;
+    for (const auto& s : g_strOrig) orig += util::fmt("%s%08X:%d", orig.empty() ? "" : ",", s.first, s.second);
+    ini.set("strength.run", orig.empty() ? "" : gameRun());
+    ini.set("strength.orig", orig);
     ini.saveSoon(path(L"skin.ini"), "# Kerosene Skin: 0 Lucia, 1 Jason; skin: what Skin changed, own: what was there before\n");
 }
 
@@ -1677,6 +1705,14 @@ void load() {
     g_sweat = std::clamp(float(std::atof(ini.get("sweat.value", "0").c_str())), 0.0f, 100.0f);
     if (g_wetLock || g_sweatLock) g_wetLogAt = util::now() + 3.0;
     g_presetSlots = std::clamp(std::atoi(ini.get("preset.slots", "15").c_str()), kPresetSlots, kPresetMost);
+    if (const std::string run = ini.get("strength.run", ""); !run.empty() && run == gameRun()) {
+        for (const std::string& e : util::split(ini.get("strength.orig", ""), ',')) {
+            const std::vector<std::string> f = util::split(e, ':');
+            const uint32_t item = f.size() == 2 ? uint32_t(strtoul(f[0].c_str(), nullptr, 16)) : 0;
+            if (item) g_strOrig.emplace(item, std::clamp(std::atoi(f[1].c_str()), 0, 100));
+        }
+        if (!g_strOrig.empty()) util::log("skin: %zu strengths as the game had them, from before the reload", g_strOrig.size());
+    }
     for (int l = 0; l < 2; ++l) {
         g_ownSaved[l] = ini.get(util::fmt("own.%d", l), "");
         for (const Piece& p : piecesFrom(ini.get(util::fmt("skin.%d", l), ""), false, piecesFrom(g_ownSaved[l], true))) {
@@ -2962,6 +2998,7 @@ void off() {
     hookOff();
     g_pending.clear();
     strengthsBack();
+    saveIni();
     sweatRelease();
 }
 
@@ -3056,5 +3093,17 @@ void shutdown(bool processExit) {
     if (!processExit) hookOff();
     g_skinPins.clear();
 }
+
+
+#if !defined(_MSC_VER)
+void simReload() {  // tests only: the plugin loaded again, the game still as Skin left it
+    g_strOrig.clear(), g_pending.clear(), g_offRows.clear(), g_own.clear();
+    for (auto& w : g_want) w.clear();
+    for (auto& o : g_ownSaved) o.clear();
+    g_ownPed = Ped(), g_ownModel = 0;
+    g_loaded = false;
+    load();
+}
+#endif
 
 }  // namespace skin
