@@ -3854,20 +3854,76 @@ void rect(float x, float y, float w, float h, uint32_t c) {
     drawRect(x0, y0, x1 - x0, y1 - y0, c);
 }
 
+namespace {
+// ViceHook's drawText uses a left-to-right paragraph by default. Keep locale
+// strings logical for search, formatting and width/wrapping; direct each final
+// Arabic display line only when sending it to the overlay.
+bool arabicDisplayText(const std::string& s) {
+    if (i18n::language() != "ar-SA") return false;
+    for (size_t i = 0; i < s.size();) {
+        const auto lead = static_cast<unsigned char>(s[i++]);
+        uint32_t cp = lead;
+        size_t more = (lead & 0xE0) == 0xC0 ? 1 : (lead & 0xF0) == 0xE0 ? 2 : (lead & 0xF8) == 0xF0 ? 3 : 0;
+        if (more) {
+            cp = lead & (0x7Fu >> (more + 1));
+            if (i + more > s.size()) break;
+            while (more--) cp = (cp << 6) | (static_cast<unsigned char>(s[i++]) & 0x3F);
+        }
+        if ((cp >= 0x0620 && cp <= 0x063F) || (cp >= 0x0641 && cp <= 0x064A) ||
+            (cp >= 0x066E && cp <= 0x06D3) || (cp >= 0x0750 && cp <= 0x077F) ||
+            (cp >= 0x08A0 && cp <= 0x08C8) || (cp >= 0xFB50 && cp <= 0xFDFF) ||
+            (cp >= 0xFE70 && cp <= 0xFEFC)) return true;
+    }
+    return false;
+}
+bool asciiLtrToken(unsigned char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+           (c >= '0' && c <= '9') || c == '=' || c == '/' || c == '+' || c == '\\' ||
+           c == '_' || c == ':' || c == '-' || c == '.' || c == '%' || c == '#';
+}
+std::string arabicDirectedLine(const std::string& s) {
+    // RLE/PDF set the final line's embedding direction; LRE/PDF preserve
+    // shortcut glyph order (Shift+=, Ctrl+V, paths and model codes).
+    constexpr const char* rle = "\xE2\x80\xAB";
+    constexpr const char* lre = "\xE2\x80\xAA";
+    constexpr const char* pdf = "\xE2\x80\xAC";
+    std::string out = rle;
+    out.reserve(s.size() + 24);
+    for (size_t i = 0; i < s.size();) {
+        const auto ch = static_cast<unsigned char>(s[i]);
+        if (!asciiLtrToken(ch)) { out += s[i++]; continue; }
+        const size_t start = i;
+        bool ltr = false;
+        while (i < s.size() && asciiLtrToken(static_cast<unsigned char>(s[i]))) {
+            const auto c = static_cast<unsigned char>(s[i++]);
+            ltr = ltr || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                         (c >= '0' && c <= '9') || c == '=' || c == '/' || c == '+';
+        }
+        if (ltr) out += lre;
+        out.append(s, start, i - start);
+        if (ltr) out += pdf;
+    }
+    out += pdf;
+    return out;
+}
+}  // namespace
+
 void text(const std::string& s, float x, float cy, float size, uint32_t c, int align) {
     c = Faded(c);
     if ((c & 0xFFu) == 0 || s.empty()) return;
     g_drew = true;
+    const std::string directed = arabicDisplayText(s) ? arabicDirectedLine(s) : std::string();
+    const char* display = directed.empty() ? s.c_str() : directed.c_str();
     // 0.13.5: in the part's font (TextScope), where ViceHook has drawTextFont
     if (g_font > 0 && size_t(g_font) < g_fonts.size() && g_fonts[size_t(g_font)].vh > 0) {
         resolveText();
         const FontSlot& f = g_fonts[size_t(g_font)];
         if (g_vt.textFont) {
-            g_vt.textFont(s.c_str(), x, cy + g_textDy - size * (f.cap - settings.textNudge), size, c, align, f.vh);
+            g_vt.textFont(display, x, cy + g_textDy - size * (f.cap - settings.textNudge), size, c, align, f.vh);
             return;
         }
     }
-    drawText(s.c_str(), x, cy + g_textDy - size * (th::CapCentre - settings.textNudge), size, c, align);
+    drawText(display, x, cy + g_textDy - size * (th::CapCentre - settings.textNudge), size, c, align);
 }
 
 namespace {
@@ -6327,7 +6383,7 @@ void drawMenu() {
         drawPicture(sDesc, x, y, w, descH);
         hgrad(x, y, w, PY(1), WithA(acc, 0xA0), WithA(acc2, 0x40));
         rect(x, y + PY(6), PX(2), descH - PY(12), acc2);
-        const int da = sDesc.align < 0 ? 0 : sDesc.align;
+        const int da = sDesc.align < 0 ? (arabicDisplayText(desc) ? 2 : 0) : sDesc.align;
         const float dx = da == 1 ? x + w * 0.5f : da == 2 ? x + w - descPadX : x + descPadX + PX(4);
         for (size_t i = 0; i < lines.size(); ++i)
             label(lines[i], dx, y + descPadY + lineH * (float(i) + 0.5f), descSize, sDesc.text, sDesc.textShadow, da);
