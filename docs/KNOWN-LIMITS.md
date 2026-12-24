@@ -224,7 +224,8 @@ marked **N/A**, and say what to use instead.
   look, a piece of a category Kerosene doesn't know is never taken off (it can be part of the body, as cs_mandy's skin
   parts were), and hair only comes off once the saved hair is on, so those can still differ: the notice says how many,
   ViceHook.log which. Body Shape isn't part of an outfit. Checked in the simulator, not yet in game.
-- Jason and Lucia: a piece the game won't add to their wardrobe (most unowned ones) is worn on the live look only, so a
+- Jason and Lucia: a piece the game won't add to their wardrobe (hairstyles, hair colours and facial hair; before 0.14.6
+  most unowned clothes too) is worn on the live look only, so a
   safe house, a respawn, a mission or Put Clothes Back takes it off again (they dress from the wardrobe). Since 0.14.2
   (#364) Keep Changes in Save writes each change into the outfit the game keeps for the save a few seconds after the
   last one, so a load brings it back; not during a mission. Writing it makes the game dress them again, so the look can

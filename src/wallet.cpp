@@ -996,10 +996,17 @@ Result credit(const Ped&, int64_t, int64_t*, int64_t*) { return Result::Unsuppor
 bool bankCreditSupported(std::string* why) { return supported(why); }
 Result creditBank(int64_t, int64_t*, int64_t*) { return Result::Unsupported; }
 Result topUpBank(int64_t, int64_t*, int64_t*) { return Result::Unsupported; }
-int addItems(const Ped&, const uint32_t*, int, int*, int*) { return -3; }
+std::function<int(const uint32_t* items, int count, int* kept)> simAddItems;  // the transaction, when a test stands in for it
+int addItems(const Ped&, const uint32_t* items, int count, int* kept, int*) { return simAddItems ? simAddItems(items, count, kept) : -3; }
 int addItemTo(const Ped&, uint32_t, const uint64_t*, uint32_t, int* offered) { if (offered) *offered = 0; return -3; }
 int addItemAt(const Ped&, uint32_t, const uint64_t*, uint32_t, int) { return -3; }
-int slotOwners(const Ped&, uint32_t, uint32_t, SlotOwner*, int) { return -1; }
+std::function<int(uint32_t item, uint64_t* guid)> simSlot;  // and its search for a place: how many fit into it; guid: whose it is
+int slotOwners(const Ped&, uint32_t item, uint32_t, SlotOwner* out, int) {
+    if (!simSlot) return -1;
+    out[0] = {};
+    out[0].fits = simSlot(item, out[0].guid);
+    return 1;
+}
 #endif
 
 }  // namespace wallet

@@ -4604,6 +4604,88 @@ static int wineRun(const std::string& mode) {
     return g_fail ? 1 : 0;
 }
 
+// A piece picked in the Wardrobe (0.14.6): one the wardrobe has room for is booked into it, as Add All does; the others as before.
+namespace wallet { extern std::function<int(const uint32_t* items, int count, int* kept)> simAddItems; }
+namespace wallet { extern std::function<int(uint32_t item, uint64_t* guid)> simSlot; }
+static int pickRun() {
+    printf("== 0.14.6 Wardrobe: a piece you pick goes into the wardrobe\n");
+    { Ent e; e.model = mkey("cs_jason_test"); e.x = 10; e.y = 20; e.z = 5; W[0x8888] = e; g_pedOk.insert(e.model); }
+    g_playerPed = 0x8888;  // Jason; his wardrobe holds the body, a T-shirt and pants, both worn
+    auto piece = [](const char* kind, uint8_t with, uint8_t without, int nth = 0) {  // a men's piece with and without these flags
+        for (const auto& c : simcat::kItems)
+            if (std::string(simcat::kCats[c.cat].name) == kind && c.gender != 2 && (c.flags & with) == with && !(c.flags & without) && nth-- == 0) return c.id;
+        return 0u;
+    };
+    constexpr uint8_t kUnsold = 4, kNever = 16;
+    const uint32_t tee = simcat::pick("T-Shirts & Tops"), pants = simcat::pick("Pants");
+    const uint32_t shirt = piece("Shirts", 0, kUnsold | kNever), shirt2 = piece("Shirts", 0, kUnsold | kNever, 1), shirt3 = piece("Shirts", 0, kUnsold | kNever, 2),
+                   hair = piece("Hairstyles", 0, kUnsold | kNever), hairUnsold = piece("Hairstyles", kUnsold, kNever);
+    uint32_t cut = 0;  // one the game never unlocks
+    for (const auto& c : simcat::kItems)
+        if (!cut && (c.flags & kNever) && c.gender != 2 && simcat::kCats[c.cat].group == 0 && c.id != shirt) cut = c.id;
+    CHECK(shirt && shirt2 && shirt3 && hair && hairUnsold && cut, "picked: shirts %08X %08X %08X, hair %08X %08X, a cut piece %08X", shirt, shirt2, shirt3, hair, hairUnsold, cut);
+    g_pieceCat = {{tee, joaat("tshirts")}, {pants, joaat("pants")}, {shirt, joaat("shirts")}, {shirt2, joaat("shirts")}, {shirt3, joaat("shirts")},
+                  {hair, joaat("hair")}, {hairUnsold, joaat("hair")}, {cut, joaat("hats")}};
+    invAdd(1, 0, 0x1u, false); invAdd(2, 1, 0x4F31C2D3u, false); invAdd(3, 2, 0x350BCC77u, false); invAdd(4, 3, 0x28B9713Fu, true);
+    invAdd(5, 3, tee, true); invAdd(6, 3, pants, true);
+    metaped::simOn = true;
+    metaped::simLook = {joaat("heads"), joaat("tshirts"), joaat("pants")};
+    metaped::simDefs = {0, tee, pants};
+    metaped::simDress = [&](const std::vector<uint32_t>& items) {  // the game's dressing: these pieces, the body stays
+        for (size_t i = metaped::simLook.size(); i-- > 0;)
+            if (metaped::simDefs[i] && !metaped::bodyPart(metaped::simLook[i])) { metaped::simLook.erase(metaped::simLook.begin() + i); metaped::simDefs.erase(metaped::simDefs.begin() + i); }
+        for (uint32_t it : items) if (g_pieceCat.count(it)) { metaped::simLook.push_back(g_pieceCat[it]); metaped::simDefs.push_back(it); }
+    };
+    uint64_t next = 100;
+    std::vector<uint32_t> sent;
+    bool shows = true;  // whether what the transaction takes is in the wardrobe afterwards
+    auto takes = [&](const uint32_t* items, int count, int* kept) {
+        for (int i = 0; i < count; ++i) { sent.push_back(items[i]); if (shows) invAdd(next++, 3, items[i], false); }
+        *kept = count;
+        return 0;
+    };
+    auto roomFor = [&](uint32_t item, uint64_t* guid) {  // the wardrobe's own place, and none for hair
+        guid[0] = 3; guid[1] = 0x5151;
+        return item == hair || item == hairUnsold ? 0 : 1;
+    };
+    wallet::simAddItems = takes;
+    wallet::simSlot = roomFor;
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    double t0 = 0;
+    auto pick = [&](uint32_t id) { sent.clear(); t0 = g_simTime; wardrobe::testWear(id); frames(900); };
+    auto has = [](const char* c) { return int(std::count(metaped::simLook.begin(), metaped::simLook.end(), joaat(c))); };
+    auto kept = [](uint32_t id) { for (const auto& [guid, r] : g_inv) if (r.item == id) return r.worn ? 2 : 1; return 0; };  // 2: worn, 1: there, 0: not there
+    auto gave = [&] { return loggedSince("wardrobe: give", t0); };
+    auto live = [&] { return loggedSince("it goes on as a live piece", t0); };
+
+    pick(shirt);
+    CHECK(sent == std::vector<uint32_t>{shirt} && kept(shirt) == 2 && kept(tee) == 1 && has("shirts") == 1 && !has("tshirts"),
+          "a shirt from a shop: booked once, in the wardrobe and on (%s)", metaped::list(metaped::simLook).c_str());
+    CHECK(gave() == 0 && live() == 0 && loggedSince("booked through the purchase transaction", t0) == 1, "without the give that never kept one, and not as a live piece");
+    pick(tee); pick(shirt);
+    CHECK(sent.empty() && kept(shirt) == 2 && has("shirts") == 1, "picked again later: it's his already, nothing is booked");
+    pick(hair);
+    CHECK(gave() == 1 && sent.empty() && live() == 1 && has("hair") == 1, "a shop's hairstyle, no room for it: given as before, never booked, on the live look");
+    pick(hairUnsold);
+    CHECK(gave() == 1 && sent == std::vector<uint32_t>{hairUnsold}, "one sold in no shop: the give first and then the transaction, as before");
+    shows = false;
+    pick(shirt2);
+    CHECK(sent == std::vector<uint32_t>{shirt2} && gave() == 1 && live() == 1 && has("shirts") == 1 && !kept(shirt2),
+          "a booking that never shows in the wardrobe: asked once, then the give, then the live look");
+    shows = true;
+    pick(cut);
+    CHECK(gave() == 1 && loggedSince("wardrobe: give", t0) && (sent.empty() || sent == std::vector<uint32_t>{cut}), "a piece the game never unlocks: the give first, as before");
+    wallet::simSlot = nullptr;
+    pick(shirt3);
+    CHECK(sent.empty() && gave() == 1 && live() == 1 && has("shirts") == 1, "a build without the slot search: everything as before");
+    wallet::simAddItems = nullptr;
+    metaped::simDress = nullptr;
+    metaped::simOn = false;
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 static int vjumpRun() {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
@@ -5445,6 +5527,7 @@ int main() {
     if (getenv("KEROSENE_SIM_THEME")) return themeRun();
     if (getenv("KEROSENE_SIM_INPUT")) return inputRun();
     if (getenv("KEROSENE_SIM_EVENTS")) return eventsRun();
+    if (getenv("KEROSENE_SIM_PICK")) return pickRun();
     if (getenv("KEROSENE_SIM_APITEST")) return apitestRun();
     if (getenv("KEROSENE_SIM_SERVICES")) return servicesRun();
     // fake game content

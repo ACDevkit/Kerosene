@@ -214,6 +214,10 @@ KEROSENE_SIM_ROOT="$outfit_run/" KEROSENE_SIM_OUTFITS=1 ./sim
 # Vehicle Pictures (0.13.0): the game's own pictures, when its store is there (KEROSENE_SIM_TTPF, else skipped).
 rm -rf run_vpic && mkdir -p run_vpic/mods/Kerosene && cp -r ../../data/* run_vpic/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_vpic/" KEROSENE_SIM_VPIC=1 ./sim
+# A piece picked in the Wardrobe goes into it (0.14.6).
+rm -rf run_pick && mkdir -p run_pick/mods/Kerosene && cp -r ../../data/* run_pick/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_pick/" KEROSENE_SIM_PICK=1 ./sim
+rm -rf run_pick
 # ScooterBros (0.14.2, Daniel210191's #257): the phone card and its settings, on a fresh folder (the same store).
 rm -rf run_vpic && mkdir -p run_vpic/mods/Kerosene && cp -r ../../data/* run_vpic/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_vpic/" KEROSENE_SIM_VPIC=1 KEROSENE_SIM_SCOOTER=1 ./sim

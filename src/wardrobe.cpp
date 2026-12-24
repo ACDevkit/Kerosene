@@ -4,7 +4,7 @@
 //   root ─ character (item 0x4F31C2D3, one per story character) ─ wardrobe (0x350BCC77 in slot 0x3DABBFA7)
 //        ─ every clothing / cosmetic item the character owns, in its category slot, flag byte +0x28 = worn.
 // Reading that tree tells exactly what the character has on; _INVENTORY_EQUIP_ITEM_WITH_GUID puts an owned item
-// on, and VI_GIVE_ITEM_TO_PED_ASYNC adds one the character doesn't own yet.
+// on; one the character doesn't own yet is booked into the wardrobe first, as a shop does it (ensureOwned).
 //
 // Clothing for any ped (0.10.0, NPC Inspector > Clothing): the CMetaPed load-and-equip path by nvianin
 // (github.com/nvianin, GitHub issue #1); see metaped.cpp.
@@ -930,10 +930,42 @@ void clearStoryOutfit() {
     vh::invoke<void>(kSetOutfit, charHash(), 0u);
     util::log("wardrobe: %s's outfit override %08X cleared (Restore Story Outfit puts it back)", whoName(), cur);
 }
+// Whether the wardrobe has room for a piece: only then one booked through a transaction shows there. Hairstyles, hair colours
+// and facial hair have none (see Add All to Wardrobe). false too when this build has no slot search.
+bool wardrobeRoom(uint32_t id) {
+    wallet::SlotOwner so[8];
+    const int offers = wallet::slotOwners(storyPed(), id, 0, so, 8);
+    for (int j = 0; j < offers && j < 8; ++j)
+        if (so[j].fits > 0 && so[j].guid[0] == g_c.wardrobe[0] && so[j].guid[1] == g_c.wardrobe[1]) return true;
+    return false;
+}
+// One piece through the game's purchase transaction without a price (wallet::addItems, no cash change), and waited for only
+// when the transaction took it.
+bool booked(uint32_t id) {
+    int kept = 0, refused = 0;
+    const int r = wallet::addItems(storyPed(), &id, 1, &kept, &refused);
+    if (r == 0 && kept > 0) {
+        for (int i = 0; i < 20; ++i) {
+            WAIT(i ? 50 : 0);
+            reload();
+            if (owned(id)) {
+                util::log("wardrobe: %08X booked through the purchase transaction", id);
+                return true;
+            }
+        }
+    }
+    util::log("wardrobe: %08X: the purchase transaction answered %d (%d taken): not in the wardrobe", id, r, kept);
+    return false;
+}
 bool ensureOwned(uint32_t id) {
     if (owned(id)) return true;
     std::string why;
     g_given.insert(id);
+    // 0.14.6: a piece the wardrobe has room for is booked, as Add All does it: the give below never kept one of those (100 of
+    // 100, see there), so what you picked was on the live look only. Not the ones Add All leaves out.
+    const CatItem* c = catalog(id);
+    const bool asShop = c && !(c->flags & kFlagNever) && genderFits(*c, whoMale() == 1, g_storyKey) && wardrobeRoom(id);
+    if (asShop && booked(id)) return true;
     const bool ok = vspawn::giveItem(storyPed(), id, 1, &why);
     for (int i = 0; i < 20; ++i) {
         WAIT(i ? 50 : 0);
@@ -941,27 +973,10 @@ bool ensureOwned(uint32_t id) {
         if (owned(id)) return true;
     }
     util::log("wardrobe: give %08X -> %d %s", id, ok ? 1 : 0, why.c_str());
-    // 0.14.2 (D-E-N-U's #350): a piece sold in no shop, which the give task refuses, through the game's purchase
-    // transaction without a price (wallet::addItems, no cash change), and waited for only when the transaction took it.
+    // 0.14.2 (D-E-N-U's #350): a piece sold in no shop, which the give task refuses, through the purchase transaction.
     // After the give, not before it: tried first for every piece, a shop hairstyle (Beachy Waves, 935C3E48) was
     // "committed" but never showed in the wardrobe, and the give after it was refused too (in game, 2026-12-20).
-    const CatItem* c = catalog(id);
-    if (c && (c->flags & 4)) {
-        int kept = 0, refused = 0;
-        const int r = wallet::addItems(storyPed(), &id, 1, &kept, &refused);
-        if (r == 0 && kept > 0) {
-            for (int i = 0; i < 20; ++i) {
-                WAIT(i ? 50 : 0);
-                reload();
-                if (owned(id)) {
-                    util::log("wardrobe: %08X booked through the purchase transaction", id);
-                    return true;
-                }
-            }
-        }
-        util::log("wardrobe: %08X: the purchase transaction answered %d (%d taken): not in the wardrobe", id, r, kept);
-    }
-    return false;
+    return !asShop && c && (c->flags & kFlagUnsold) && booked(id);
 }
 bool waitWorn(uint32_t id, bool on) {
     for (int i = 0; i < 30; ++i) {
