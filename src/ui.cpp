@@ -4921,7 +4921,7 @@ bool runRow(int menu, int index) {
         const int target = it.target;
         if (target < 0 || target >= menuCount()) return false;
         if (it.fn) { auto before = it.fn; before(); }
-        if (!g_open) open();
+        if (!showing()) open();  // on the phone the page opens there
         if (currentMenu() != target) push(target);
         break;
     }
@@ -4929,7 +4929,7 @@ bool runRow(int menu, int index) {
     }
     // A row that asks for a name or a key (the menu opens on the row), or opens a page of its own (on that page).
     const bool opened = g_nav.size() > navBefore;  // the row pushed a page
-    if (!g_open && (textInputActive() || g_capturing || g_pick || opened)) {
+    if (!showing() && (textInputActive() || g_capturing || g_pick || opened)) {  // the phone app shows them itself
         if (!opened && currentMenu() != menu) push(menu);
         if (g_nav.empty()) push(0);
         if (currentMenu() == menu && index < int(get(menu).items.size())) {
@@ -6832,7 +6832,8 @@ void tick(double now, float dt) {
             if ((mk > 0 && mk < 256 && g_pressedNow[mk] && !charFor(mk, false) && !(mk >= 'A' && mk <= 'Z')) ||
                 g_btn[B_TOGGLE].pressed) {
                 textInputStop();
-                close();
+                if (g_phoneNav) phoneNav(false);
+                else close();
             }
         }
         if (g_text.active) textInputFrame(now);

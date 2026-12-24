@@ -10,6 +10,7 @@
 
 #include <objbase.h>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
@@ -45,17 +46,20 @@ struct Hook {
     void (*image)(int, float, float, float, float, float) = nullptr;
 } hook;
 
-enum class Show : uint8_t { Nothing, Name, App };
+enum class Show : uint8_t { Nothing, Yield, Name, App };  // Yield: another mod's app has the phone, so nothing is put there or taken off
 struct Shared {                          // with the painter
     std::mutex lock;
     std::condition_variable wake;
     Show want = Show::Nothing;
-    bool fresh = false, quit = false;    // fresh: the model changed
-    bool up = false;                     // a picture of ours is on the phone
+    bool fresh = false;                  // the model changed
     Model model;
     std::string error;
     std::wstring folder;
 } g;
+// Not under the lock: stop() runs in ViceHook's unload handler, which must not wait for the painter.
+std::atomic<bool> g_quit{false}, g_up{false};  // g_up: a picture of ours is on the phone
+enum Putting { Idle, Busy, Over };
+std::atomic<int> g_putting{Idle};        // whether the painter is in phoneScreenShow; Over: nothing more of ours goes there
 
 int g_state = 0;                         // 0 not started, 1 running, -1 can't run here
 bool g_chosen = false, g_open = false, g_linger = false;
@@ -81,11 +85,13 @@ QuickRow g_quick[kSwitches + kButtons] = {
 };
 
 // ---- the painter's thread --------------------------------------------------------------------------------------------
-void put(int layer) {  // under the lock, so that no picture comes after stop() took it off
-    std::lock_guard<std::mutex> hold(g.lock);
-    if (g.quit) return;
+void put(int layer) {
+    int idle = Idle;
+    if (!g_putting.compare_exchange_strong(idle, Busy)) return;
     hook.show(layer);
-    g.up = layer != 0;
+    g_up = layer != 0;
+    int busy = Busy;
+    if (!g_putting.compare_exchange_strong(busy, Idle) && layer) hook.show(0);  // stop() came meanwhile and left taking it off to this
 }
 void paint() {
     Screen screen(g.folder + L"banner.png", L"");
@@ -99,13 +105,15 @@ void paint() {
         Model model;
         {
             std::unique_lock<std::mutex> hold(g.lock);
-            const auto ready = [&] { return g.quit || g.fresh || g.want != shown; };
+            const auto ready = [&] { return g_quit || g.fresh || g.want != shown; };
+            const auto changed = [&] { return g_quit || g.want != shown; };
+            constexpr std::chrono::milliseconds kLook{500};  // g_quit is set without the lock, so its wake can be missed
             // The app is shown again now and then even when nothing changed, the name a few times: another mod's app may have
             // cleared the phone's screen.
-            if (shown == Show::Name && names <= 0) g.wake.wait(hold, ready);
-            else if (shown == Show::Nothing) g.wake.wait(hold, [&] { return g.quit || g.want != shown; });
+            if (shown == Show::Name && names <= 0) while (!g.wake.wait_for(hold, kLook, ready)) {}
+            else if (shown == Show::Nothing || shown == Show::Yield) while (!g.wake.wait_for(hold, kLook, changed)) {}
             else g.wake.wait_for(hold, std::chrono::milliseconds(again ? 16 : 200), ready);
-            if (g.quit) break;
+            if (g_quit) break;
             want = g.want;
             if (want == shown && !g.fresh && !again) {
                 hold.unlock();
@@ -117,8 +125,8 @@ void paint() {
             model = g.model;
         }
         again = false;
-        if (want == Show::Nothing) {
-            put(0);
+        if (want == Show::Nothing || want == Show::Yield) {
+            if (want == Show::Nothing) put(0);
             shown = want;
             continue;
         }
@@ -428,10 +436,7 @@ bool keys(double now) {  // true: something changed
 }  // namespace
 
 void shutdown() {
-    {
-        std::lock_guard<std::mutex> hold(g.lock);
-        g.quit = true;
-    }
+    g_quit = true;
     g.wake.notify_all();
 }
 void stop() {
@@ -442,9 +447,7 @@ void stop() {
     ui::phoneNav(false);
     hook.remove(appId());
     shutdown();
-    std::lock_guard<std::mutex> hold(g.lock);
-    if (g.up) hook.show(0);
-    g.up = false;
+    if (g_putting.exchange(Over) == Idle && g_up.exchange(false) && !otherInFront()) hook.show(0);  // else the painter takes it off itself
 }
 int shownRow(int menu, int index, int by) {
     int at = 0;
@@ -495,14 +498,16 @@ void tick(double now) {
     static bool closing = false;
     if (changed) closing = true;
     if (closing && (closing = ui::phoneKeysHeld())) pads::block(pads::kBlockMenuKeys | VH_BLOCK_PAD_NAV);
-    const bool named = up && !ui::isOpen() && hook.focused() == appId() && !otherInFront();
+    const bool other = up && otherInFront();
+    const bool named = up && !ui::isOpen() && !ui::hidden() && !other && hook.focused() == appId();
     if (named) {
         std::lock_guard<std::mutex> hold(g.lock);
         Colours c;
         colours(c);
         if (!(g.model.colours == c)) g.model.colours = c, g.fresh = true;
     }
-    want(named ? Show::Name : Show::Nothing);
+    // phoneScreenShow(0) takes off whatever is on the phone, so not while it's another app's: that one covers ours.
+    want(named ? Show::Name : other ? Show::Yield : Show::Nothing);
 }
 
 }  // namespace phoneapp

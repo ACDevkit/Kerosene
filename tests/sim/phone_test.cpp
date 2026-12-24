@@ -6,6 +6,7 @@
 #include "phoneapp_ui.h"
 #include "workshop_harness.h"
 
+#include <atomic>
 #include <chrono>
 #include <map>
 #include <mutex>
@@ -20,12 +21,13 @@ phoneapp::Model gModel;          // the last one drawn
 uint32_t gTile = 0, gFocused = 0;
 BOOL gUp = FALSE;
 void (*gSelect)(const char*, const char*, void*) = nullptr;
+std::atomic<int> gShowTakes{0};       // ms a phoneScreenShow takes
 int gShown = 0, gShows = 0, gNames = 0;  // the layer on the phone, how often one was put there, names drawn
 
 BOOL vhAdd(uint32_t id, uint64_t) { gTile = id; return TRUE; }
 BOOL vhRemove(uint32_t) { gTile = 0; return TRUE; }
 uint32_t vhFocused() { return gFocused; }
-BOOL vhShow(int layer) { std::lock_guard<std::mutex> hold(gLock); gShown = layer; ++gShows; return TRUE; }
+BOOL vhShow(int layer) { std::this_thread::sleep_for(std::chrono::milliseconds(gShowTakes)); std::lock_guard<std::mutex> hold(gLock); gShown = layer; ++gShows; return TRUE; }
 BOOL vhScreenOpen() { return gUp; }
 int vhSubscribe(HMODULE, const char* event, void (*fn)(const char*, const char*, void*), void*) { if (std::string(event) == "phone_select") gSelect = fn; return 1; }
 int vhLayerBegin(int) { static int n = 40; return ++n; }
@@ -310,9 +312,16 @@ bool phoneTest(WsHarness& h) {
         gFocused = 1;
         h.frames(5);
         std::this_thread::sleep_for(milliseconds(50));
-        const HANDLE other = CreateEventW(nullptr, TRUE, TRUE, (L"Local\\ViceHook.PhoneApp.Open." + std::to_wstring(GetCurrentProcessId())).c_str());
-        const int names = count(gNames);
+        // Another mod's app opens while our name is up: its screen isn't taken off with ours.
         gFocused = gTile;
+        h.frames(5);
+        std::this_thread::sleep_for(milliseconds(1200));
+        const int before = count(gShows), ours = count(gShown);
+        const HANDLE other = CreateEventW(nullptr, TRUE, TRUE, (L"Local\\ViceHook.PhoneApp.Open." + std::to_wstring(GetCurrentProcessId())).c_str());
+        h.frames(10);
+        std::this_thread::sleep_for(milliseconds(700));
+        h.check(ours != 0 && count(gShows) == before, "another mod's app opening over our name keeps its screen");
+        const int names = count(gNames);
         h.frames(10);
         std::this_thread::sleep_for(milliseconds(300));
         h.check(count(gNames) == names, "with another mod's app open the focus on our tile shows no name");
@@ -324,6 +333,58 @@ bool phoneTest(WsHarness& h) {
         CloseHandle(seen);
         h.tap(VK_BACK), h.frames(5);
         h.check(!ui::phoneNavOn() && simEvents().empty(), "and closed again");
+
+        ui::settings.cleanMode = true;
+        h.frames(5);
+        std::this_thread::sleep_for(milliseconds(50));
+        h.check(count(gShown) == 0, "Clean Recording Mode: no name");
+        ui::settings.cleanMode = false;
+        h.frames(5);
+        std::this_thread::sleep_for(milliseconds(50));
+        h.check(count(gShown) != 0, "and it's back after it");
+
+        // A key binding on a key the phone app uses.
+        const std::wstring ini = util::dataDir() + L"settings.ini";
+        std::string was;
+        for (const std::string& line : util::readLines(ini)) was += line + "\n";
+        util::writeFile(ini, "keybind.1=G|none|0|1|Player|God Mode\n");
+        keybinds::load();
+        int player = -1;
+        for (int id = 0; id < ui::menuCount(); ++id) if (ui::get(id).title == "Player" && indexOf(id, "God Mode", ui::Type::Toggle) >= 0) player = id;
+        bool* god = ui::get(player).items[size_t(indexOf(player, "God Mode", ui::Type::Toggle))].b;
+        const bool start = *god;
+        h.tap('G'), h.frames(3);
+        const bool ran = *god != start;
+        *god = start;
+        openApp();
+        h.tap('G'), h.frames(3);
+        h.check(ran && *god == start && ui::phoneNavOn(), "key bindings wait while the phone app is open, as with the menu");
+        util::writeFile(ini, was);
+        keybinds::load();
+
+        // Rows run by something else (Key Bindings > Try It) stay on the phone when they need a page or a text box.
+        ui::Menu& page = ui::get(player);
+        page.items.emplace_back();
+        page.items.back().type = ui::Type::Action, page.items.back().key = page.items.back().label = "Ask";
+        page.items.back().fn = [] { ui::textInput("Name", "", [](const std::string&) {}); };
+        ui::runRow(player, int(page.items.size()) - 1);
+        h.frames(3);
+        h.check(ui::textInputActive() && ui::phoneNavOn() && !ui::isOpen(), "a row that asks for a name asks on the phone");
+        ui::textInputStop();
+        page.items.pop_back();
+        const int link = indexOf(0, "Player", ui::Type::Link);
+        ui::runRow(0, link);
+        h.frames(3);
+        h.check(ui::phoneNavOn() && !ui::isOpen() && ui::currentMenu() == ui::get(0).items[size_t(link)].target, "and a link opens its page there");
+
+        int search = -1;
+        for (int id = 0; id < ui::menuCount(); ++id) if (ui::get(id).search) search = id;
+        ui::push(search);
+        h.frames(5);
+        if (!ui::textInputLiveActive()) ui::select(0), h.tap(VK_RETURN), h.frames(3);
+        const bool typing = ui::textInputLiveActive();
+        h.tap(ui::hotkey(ui::Hotkey::Menu)), h.frames(5);
+        h.check(typing && !ui::phoneNavOn() && !ui::isOpen(), "the menu key closes Search All on the phone at the first press");
     }
     gUp = FALSE, gFocused = 0;
     h.frames(120);
@@ -350,7 +411,19 @@ bool phoneTest(WsHarness& h) {
     printf("    %d switches: %d changed, %d asked something of the game at once\n", int(gPhone.size()), flipped, acted);
     h.check(same == int(gPhone.size()), util::fmt("each does the same as in the menu (%d of %d)", same, int(gPhone.size())));
     openApp();
-    phoneapp::stop();
+    // The unload handler may not wait: not even for a picture on its way to the phone.
+    gShowTakes = 400;
+    std::this_thread::sleep_for(std::chrono::milliseconds(450));
+    double took = 0;
+    {
+        using namespace std::chrono;
+        const auto t = steady_clock::now();
+        phoneapp::stop();
+        took = duration<double>(steady_clock::now() - t).count();
+    }
+    gShowTakes = 0;
+    std::this_thread::sleep_for(std::chrono::milliseconds(900));
+    h.check(took < 0.1, util::fmt("unloading doesn't wait for the painter (%.0f ms)", took * 1000));
     { std::lock_guard<std::mutex> hold(gLock); h.check(!gTile && gShown == 0 && !ui::phoneNavOn() && simEvents().empty(), "Unload Kerosene: the tile, the picture and the keys go"); }
     return true;
 }
