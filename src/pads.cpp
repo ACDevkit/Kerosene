@@ -1850,7 +1850,7 @@ bool g_probeSeen = false;
 int g_probeProofs = 0;
 Kind g_probeKind = kOther;
 bool probeNative(ULONGLONG now) {
-    const WORD nav = g_hidButtons & kXiNav;
+    const WORD nav = g_hidButtons & WORD(~emuMenuKeep());
     const WORD rising = WORD(nav & ~g_probePrev);
     g_probePrev = nav;
     if (now - g_lastKeep > 100) {  // the menu is closed

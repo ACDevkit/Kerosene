@@ -588,7 +588,7 @@ std::string loadoutContents(const Loadout& lo) {
     std::string weapons, kits;
     for (size_t i = 0; i < lo.weapons.size(); ++i) weapons += util::fmt("%s%08X", i ? "," : "", lo.weapons[i]);
     for (size_t i = 0; i < lo.kits.size(); ++i) kits += (i ? ";" : "") + wmods::encodeKit(lo.kits[i]);
-    return util::fmt("%08X|%s|%s", lo.hand, weapons.c_str(), kits.c_str());
+    return util::fmt("%08X|", lo.hand) + weapons + "|" + kits;
 }
 std::string encodeLoadout(const Loadout& lo) { return lo.name + "|" + loadoutContents(lo); }
 void saveSaved() {

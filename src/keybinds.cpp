@@ -469,9 +469,9 @@ void openRowActions(int menu, int index) {
                                         (existing.expectedKey == target.expectedKey ||
                                          (existing.expectedKey.empty() && existing.title == clean(target.title)));
                 const bool originalRow = (existing.page == uiPage || existing.page == uiTitle) && existing.row == uiRow;
-                const bool legacyEquipment = isEquipment(target) && existing.needsRebind &&
-                                             existing.page == target.page && existing.row == target.row;
-                if (!sameTarget && !originalRow && !legacyEquipment) continue;
+                const bool sameEquipmentSlot = isEquipment(target) &&
+                                               existing.page == target.page && existing.row == target.row;
+                if (!sameTarget && !originalRow && !sameEquipmentSlot) continue;
                 hasBinding = true;
                 if (isEquipment(target) && !sameTarget) {
                     m.action("Rebind Shortcut", details, [i, target] {

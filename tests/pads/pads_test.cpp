@@ -468,6 +468,23 @@ int main(int argc, char** argv) {
             Sleep(450);
             CHECK(!pads::rowActionPadKept(), "Row Actions cannot use Y once the menu filter lease expires");
             CHECK(lGet(0, &got) == ERROR_SUCCESS && got.Gamepad.wButtons == (0x2000 | 0x0002 | 0x4000 | 0x8000), "menu closed: every button");
+            // With pad_game_filter=0, the emulated pad passes Y through while the menu is open, so a layer seeing Y
+            // is not proof of a native HID reader.
+            pads::g_filterEnabled = false;
+            g_layerButtons = 0x20;  // GameInput Y
+            for (int press = 0; press < 2; ++press) {
+                pads::keepFromGame();
+                pads::g_hidButtons = 0;
+                pads::emuTick();
+                pads::keepFromGame();
+                pads::g_hidButtons = 0x8000;
+                pads::emuTick();
+                Sleep(320);
+            }
+            CHECK(pads::g_emuMode == pads::kEmuOn && pads::emulable(pads::kDualSense),
+                  "filter disabled: Y passed by the emulated pad does not stop emulation");
+            pads::g_filterEnabled = true;
+            g_layerButtons = 0;
             // A layer that reads the pad itself too (larp-dilih reads PlayStation pads beside an XInput pad): with the
             // menu open the emulated pad holds A back, so an A that still reaches the game came from the layer's own
             // reading. Two such presses: emulation off, and that kind is the layer's for the run.
