@@ -4,6 +4,7 @@
 // revs. Nothing is written to a sound bank or model.
 #include "kerosene.h"
 #include "drivetrain_wheelbrake.h"
+#include "drivetrain_difflock.h"
 #include "version.h"
 #include "drivetrain_car.h"
 #include "drivetrain_routes.h"
@@ -87,23 +88,55 @@ bool brakeLayout() {
                !memcmp((void*)(base + 0x518eb90), "\x48\xc7\x41\x0c\x00\x00\x00\x00\xc3",9);
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
-void brakeFrame(SafetyHookContext& v) {
+// Returns the ESC wheel this step corrected, so the diff lock leaves its group open.
+unsigned escFrame(SafetyHookContext& v, uint64_t now) {
     auto& ch = wheelbrake::channel;
-    if (!ch.enabled.load(std::memory_order_relaxed) || stopping || !wheelReady || ch.failed) return;
+    if (!ch.enabled.load(std::memory_order_relaxed) || ch.failed) return 0;
     wheelbrake::Request r;
-    if (!ch.take(r) || wheelFeed.wanted.load() != r.box) return;
-    const auto now = GetTickCount64();
+    if (!ch.take(r) || wheelFeed.wanted.load() != r.box) return 0;
     __try {
         bool reduced=false;
         if (wheelbrake::intervene(v.rsi,r,now,&reduced)) {
             if (reduced) ch.clipped.store(r.bits);
             ch.seen.store(r.bits);
             ch.last.store(now);
+            return r.bits;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         ch.failed.store(true);
         ch.cancel();
     }
+    return 0;
+}
+// Each writer keeps its own fault latch: its own reads and writes are guarded
+// separately, so a fault in the lock's path leaves ESC working, and the reverse.
+void lockStep(SafetyHookContext& v, uint64_t now, unsigned esc, difflock::Mailbox& ch) {
+    difflock::Request r;
+    if (!ch.current(r) || wheelFeed.wanted.load() != r.box) return;
+    __try {
+        // Other vehicles pass through this hook too: only the requested car's
+        // own step updates the feedback, including when it can't lock.
+        if (!difflock::matches(v.rsi,r)) return;
+        const unsigned done = difflock::apply(v.rsi,r,now,esc);
+        ch.seen.store(done);
+        if (done) ch.last.store(now);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ch.failed.store(true);
+        ch.stopHeld();
+    }
+}
+void lockFrame(SafetyHookContext& v, uint64_t now, unsigned esc) {
+    auto& ch = difflock::channel;
+    if (!ch.enabled.load(std::memory_order_relaxed) || ch.failed) return;
+    // Held from reading the request to the acknowledgement: see difflock::Mailbox.
+    if (!ch.tryLock()) return;
+    lockStep(v, now, esc, ch);
+    ch.unlock();
+}
+void brakeFrame(SafetyHookContext& v) {
+    if (stopping || !wheelReady) return;
+    const auto now = GetTickCount64();
+    lockFrame(v, now, escFrame(v, now));
 }
 
 // At the final dashboard publish site the game's
@@ -337,17 +370,27 @@ void lifetime() {
         Sleep(30);
         const auto now = GetTickCount64(), last = heartbeat.load();
         if (stopping || instance::otherCopyOwns() || !last || (now > last && now - last > 5000)) break;
-        // Don't install an extra physics listener until ESC needs a wheel correction.
-        if (!attemptedBrake && wheelReady && wheelbrake::channel.enabled && !wheelbrake::channel.failed) {
-            attemptedBrake = true;
-            if (brakeLayout()) brake = safetyhook::create_mid(base + brakeSite, brakeFrame);
-            if (!brake) wheelbrake::channel.failed = true;
+        // Don't install an extra physics listener until ESC or the diff lock needs the wheels.
+        // If installing fails, each feature learns it only once it asks for the hook itself,
+        // so a failed attempt made for the diff lock doesn't switch off an ESC that was off.
+        const bool escWants = wheelbrake::channel.enabled && !wheelbrake::channel.failed;
+        const bool lockWants = difflock::channel.enabled && !difflock::channel.failed;
+        if (wheelReady && !brake && (escWants || lockWants)) {
+            if (!attemptedBrake) {
+                attemptedBrake = true;
+                if (brakeLayout()) brake = safetyhook::create_mid(base + brakeSite, brakeFrame);
+            }
+            if (!brake) {
+                if (escWants) wheelbrake::channel.failed = true;
+                if (lockWants) difflock::channel.failed = true;
+            }
         }
     }
     ready = false;
     instrumentReady = false;
     wheelReady = false;
     wheelbrake::channel.cancel();
+    difflock::channel.cancel();
     brake.reset();
     wheelFeed.wanted = 0;
     wheels.reset();
