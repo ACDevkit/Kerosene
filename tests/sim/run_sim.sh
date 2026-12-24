@@ -64,6 +64,8 @@ pic_test=$(mktemp)
 trap 'rm -f -- "$pic_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../picture_keys_test.cpp ../../src/ttpf.cpp -o "$pic_test" && "$pic_test"
 )
+# Safe Codes preserves original digits, including leading zeroes.
+g++ -std=c++17 -O1 -I../../src safe_codes_keypad_test.cpp -o safe_codes_keypad_test && ./safe_codes_keypad_test
 rm -rf run && mkdir -p run/mods/Kerosene && cp -r ../../data/* run/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run/" ./sim
 # Two sessions in a fresh trainer folder, including saved per-character lock targets.
