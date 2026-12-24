@@ -4829,6 +4829,20 @@ std::string valueText(const Item& it);  // Rendering, below
 // highest), a link opens the menu on its page. Info rows can't be run. Something the row starts that needs the menu (a
 // name to type, a key to press, a page it opens) opens the menu.
 bool runnable(const Item& it) { return it.type != Type::Info; }
+bool runShortcutLink(const Item& item) {
+    const int target = item.target;
+    if (target < 0 || target >= menuCount()) return false;
+    if (item.badge == Badge::NA) {
+        gateExperimental(item);
+        return true;
+    }
+    if (auto before = item.fn) before();
+    if (!g_open) open();
+    else if (currentMenu() == target) refresh();
+    if (currentMenu() != target) push(target);
+    return true;
+}
+
 bool runRow(int menu, int index) {
     if (menu < 0 || menu >= menuCount()) return false;
     std::vector<Item>& items = get(menu).items;
@@ -4881,15 +4895,7 @@ bool runRow(int menu, int index) {
         say();
         break;
     }
-    case Type::Link: {
-        if (it.badge == Badge::NA) { gateExperimental(it); break; }
-        const int target = it.target;
-        if (target < 0 || target >= menuCount()) return false;
-        if (it.fn) { auto before = it.fn; before(); }
-        if (!g_open) open();
-        if (currentMenu() != target) push(target);
-        break;
-    }
+    case Type::Link: return runShortcutLink(it);
     default: return false;
     }
     // A row that asks for a name or a key (the menu opens on the row), or opens a page of its own (on that page).

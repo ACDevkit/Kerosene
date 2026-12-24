@@ -185,7 +185,7 @@ namespace looks {
 extern std::function<void(const Ped&, int)> simDress;
 }
 namespace npc { void select(const Ped& p); }
-namespace ui { void open(); void close(); void pop(); void refresh(); bool isOpen(); std::vector<std::string> testToasts(); void testWarnings(bool on); }
+namespace ui { void open(); void close(); void pop(); void refresh(); void select(int index); bool isOpen(); std::vector<std::string> testToasts(); void testWarnings(bool on); }
 namespace util { void notify(const char* f, ...); bool isWarning(const char* english); }
 namespace util {  // util.cpp (Reset Kerosene's tests, 0.12.0; the Spooner's, 0.12.0)
 std::string trim(const std::string& s); uint64_t modelKey(const std::string& name);
@@ -4700,6 +4700,7 @@ static int vjumpRun() {
 // ------------------------------------------------------------------ pad combos for every hotkey (0.11.0)
 namespace noclip { bool active(); }
 namespace ui { bool isOpen(); }
+namespace keybinds { void load(); bool keyUsed(int vk, int mods, std::string* who); }
 static bool g_simInView = false;  // ViceHook's gameInView: the game in plain view with another program in front
 static BOOL simGameInViewFn() { return g_simInView ? TRUE : FALSE; }
 // ------------------------------------------------------------------ 0.11.0: Key Bindings (KEROSENE_SIM_KEYBINDS=1, 2)
@@ -4761,17 +4762,25 @@ static int keybindsRun(int phase) {
         {
             // A rollback can add 30 ordinary bindings while preserving an ignored thingbind record.
             const std::wstring path = util::dataDir() + L"settings.ini";
-            util::Ini fixture;
-            fixture.set("thingbind.1", "none|none|0|1|thing:vehicle|30307c|Banshee|");
-            for (int i = 1; i <= 30; ++i)
-                fixture.set("keybind." + std::to_string(i), "none|none|0|1|player|God Mode|Player");
-            CHECK(fixture.save(path, ""), "write a rollback fixture with more than 30 bindings");
+            std::string fixture = "thingbind.1=Ctrl+G|LB+Y|0|1|thing:vehicle|30307c|Banshee|\n"
+                                  "keybind.1=Ctrl+G|LB+Y|0|1|player|God Mode|Player\n";
+            for (int i = 2; i <= 30; ++i)
+                fixture += "keybind." + std::to_string(i) + "=none|none|0|1|player|God Mode|Player\n";
+            CHECK(util::writeFile(path, fixture), "write a rollback fixture with more than 30 bindings");
             keybinds::load();
             home();
             CHECK(open("Settings") && open("Key Bindings"), "open the combined binding list after re-upgrade");
             const auto rows = ui::testRowLabels();
-            CHECK(rowValue("Add Binding") == "31 / 30" && std::find(rows.begin(), rows.end(), "-  Banshee") != rows.end(),
-                  "the retained thing binding is still editable above the creation limit");
+            CHECK(rowValue("Add Binding") == "31 / 30" &&
+                  std::find(rows.begin(), rows.end(), "Ctrl+G (in use) / LB + Y (in use)  Banshee") != rows.end(),
+                  "the retained thing binding keeps its blocked inputs above the creation limit");
+            std::string owner;
+            CHECK(keybinds::keyUsed('G', -1, &owner) && owner.find("God Mode") != std::string::npos,
+                  "the ordinary binding owns the key during the conflict");
+            CHECK(open("Ctrl+G (in use)") && selectRow("Keep From Game", 20), "edit the blocked binding");
+            tap(VK_RETURN); frames(3);
+            CHECK(readIni().find("=Ctrl+G|LB+Y|0|0|thing:vehicle|") != std::string::npos,
+                  "saving a setting preserves both inactive assignments");
             home();
         }
         {   // Reset Kerosene with a ViceHook that reloads plugins (0.12.0, #101): the settings files moved aside, then the reload

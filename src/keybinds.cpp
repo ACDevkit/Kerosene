@@ -35,6 +35,9 @@ struct Binding {
     int pad = 0;    // two pad buttons (ui::padComboName); 0: none
     int when = Always;
     bool keep = true;
+    bool keyBlocked = false, padBlocked = false;
+    int activeKey() const { return keyBlocked ? 0 : vk; }
+    int activePad() const { return padBlocked ? 0 : pad; }
     std::string expectedKey;  // named rows in reusable slots
     std::string page, row, title;  // ui::pageName of its page, the row's English label, the page's English title
 };
@@ -49,12 +52,15 @@ bool valid(int i) { return i >= 0 && i < int(g_binds.size()); }
 
 std::string keyText(const Binding& b) { return b.vk ? ui::modsName(b.mods) + ui::bindKeyName(b.vk) : std::string(); }
 std::string padText(const Binding& b) { return b.pad ? ui::padComboName(b.pad) : std::string(); }
+std::string inputStatus(std::string text, bool blocked) {
+    if (blocked) return util::fmt(i18n::tr("%s (in use)").c_str(), text.c_str());
+    return text.empty() ? "-" : text;
+}
 // "Alt+E / RB + Y", "Alt+E", "RB + Y", "-"
 std::string inputText(const Binding& b) {
     const std::string k = keyText(b), p = padText(b);
-    if (!k.empty() && !p.empty()) return k + " / " + p;
-    if (!k.empty()) return k;
-    return p.empty() ? std::string("-") : p;
+    if (!k.empty() && !p.empty()) return inputStatus(k, b.keyBlocked) + " / " + inputStatus(p, b.padBlocked);
+    return k.empty() ? inputStatus(p, b.padBlocked) : inputStatus(k, b.keyBlocked);
 }
 std::string describe(const Binding& b) {
     if (b.page.rfind(kThingPage, 0) == 0) return b.title;
@@ -177,7 +183,7 @@ bool keyTaken(int vk, int mods, int except, std::string* why) {
     if (settingsm::hotkeyUses(vk, why)) return true;
     if (input::keyUsed(vk, mods, why)) return true;  // an addon's hotkey (0.13.5)
     for (size_t i = 0; i < g_binds.size(); ++i)
-        if (int(i) != except && g_binds[i].vk == vk && g_binds[i].mods == mods) {
+        if (int(i) != except && g_binds[i].activeKey() == vk && g_binds[i].mods == mods) {
             *why = util::fmt(i18n::tr("%s already runs %s").c_str(), keyText(g_binds[i]).c_str(), describe(g_binds[i]).c_str());
             return true;
         }
@@ -191,7 +197,7 @@ bool padTaken(int combo, int except, std::string* why) {
     if (settingsm::hotkeyUsesPad(combo, why)) return true;
     if (input::padUsed(combo, why)) return true;  // an addon's hotkey (0.13.5)
     for (size_t i = 0; i < g_binds.size(); ++i)
-        if (int(i) != except && g_binds[i].pad == combo) {
+        if (int(i) != except && g_binds[i].activePad() == combo) {
             *why = util::fmt(i18n::tr("%s already runs %s").c_str(), padText(g_binds[i]).c_str(), describe(g_binds[i]).c_str());
             return true;
         }
@@ -213,7 +219,7 @@ bool runBinding(const Binding& b) {
             if (!item.onRight) return false;
             item.fn = item.onRight;
         }
-        if (item.type == ui::Type::Link && !ui::isOpen()) ui::open();
+        if (item.type == ui::Type::Link) return ui::runShortcutLink(item);
         return ui::runItem(item);
     }
     const auto at = locate(b);
@@ -238,8 +244,8 @@ void askKey(int index, int row, Binding fresh, bool retry = false) {
         Binding& b = index < 0 ? fresh : g_binds[size_t(index)];
         std::string why;
         if (got == ui::kCaptureClear) {  // Esc: this row's input goes
-            if (row == 1) b.pad = 0;
-            else b.vk = 0, b.mods = 0;
+            if (row == 1) b.pad = 0, b.padBlocked = false;
+            else b.vk = 0, b.mods = 0, b.keyBlocked = false;
             save();
             util::notify(b.vk || b.pad ? "%s: now %s" : "%s: no key or pad combo (it does nothing until you give it one)",
                          describe(b).c_str(), inputText(b).c_str());
@@ -253,6 +259,7 @@ void askKey(int index, int row, Binding fresh, bool retry = false) {
                 return ui::refresh();
             }
             b.pad = combo;
+            b.padBlocked = false;
         } else {
             const int mods = ui::capturedMods();
             if (keyTaken(got, mods, index, &why)) {
@@ -262,6 +269,7 @@ void askKey(int index, int row, Binding fresh, bool retry = false) {
             }
             b.vk = got;
             b.mods = mods;
+            b.keyBlocked = false;
         }
         if (index < 0) {
             g_binds.push_back(fresh);
@@ -303,7 +311,7 @@ bool inVehicle() { return game::vehicle().valid(); }
 bool keyUsed(int vk, int mods, std::string* who) {
     if (vk <= 0) return false;
     for (const Binding& b : g_binds)
-        if (b.vk == vk && (mods < 0 || b.mods == mods)) {
+        if (b.activeKey() == vk && (mods < 0 || b.mods == mods)) {
             if (who) *who = util::fmt(i18n::tr("%s runs %s").c_str(), keyText(b).c_str(), describe(b).c_str());
             return true;
         }
@@ -312,13 +320,13 @@ bool keyUsed(int vk, int mods, std::string* who) {
 int padCombos(int* out, int max) {
     int n = 0;
     for (const Binding& b : g_binds)
-        if (b.pad && n < max) out[n++] = b.pad;
+        if (b.activePad() && n < max) out[n++] = b.activePad();
     return n;
 }
 bool padUsed(int combo, std::string* who) {
     if (combo <= 0) return false;
     for (const Binding& b : g_binds)
-        if (b.pad == combo) {
+        if (b.activePad() == combo) {
             if (who) *who = util::fmt(i18n::tr("%s runs %s").c_str(), padText(b).c_str(), describe(b).c_str());
             return true;
         }
@@ -364,17 +372,19 @@ void load() {
                         !decodeField(f[5], b.row) || !decodeField(f[7], b.expectedKey)))
             continue;
         if (b.page.empty() || b.row.empty()) continue;
-        // A key or combo something else took since (an edited file, ViceHook's reload moved onto it): this binding
-        // gives it up, said once, so the two never both run.
+        // A thing shortcut may have been hidden during a downgrade. Preserve its assignment, but do not let it
+        // reserve or trigger the input while a visible binding owns it. A later reload can restore it if free.
         std::string why;
         if (b.vk && keyTaken(b.vk, b.mods, int(g_binds.size()), &why)) {
-            util::log("keybinds: %s: %s; the binding keeps no key", kv.first.c_str(), why.c_str());
+            util::log("keybinds: %s: %s; the binding has no active key", kv.first.c_str(), why.c_str());
             util::toast("Key binding %s: %s", describe(b).c_str(), why.c_str());
-            b.vk = b.mods = 0;
+            if (isThing(b)) b.keyBlocked = true;
+            else b.vk = b.mods = 0;
         }
         if (b.pad && padTaken(b.pad, int(g_binds.size()), &why)) {
-            util::log("keybinds: %s: %s; the binding keeps no pad combo", kv.first.c_str(), why.c_str());
-            b.pad = 0;
+            util::log("keybinds: %s: %s; the binding has no active pad combo", kv.first.c_str(), why.c_str());
+            if (isThing(b)) b.padBlocked = true;
+            else b.pad = 0;
         }
         g_binds.push_back(b);
     }
@@ -519,13 +529,14 @@ int buildMenu() {
             .val([] {
                 if (g_waitRow == 0 && ui::capturingKey()) return i18n::tr("Key or 2 pad buttons...");
                 if (!valid(g_edit)) return std::string();
-                const std::string k = keyText(g_binds[size_t(g_edit)]);
-                return k.empty() ? std::string("-") : k;
+                const Binding& x = g_binds[size_t(g_edit)];
+                return inputStatus(keyText(x), x.keyBlocked);
             })
             .right([] {
                 if (!valid(g_edit)) return;
                 Binding& x = g_binds[size_t(g_edit)];
                 x.vk = x.mods = 0;
+                x.keyBlocked = false;
                 save();
                 util::notify("%s: no key", describe(x).c_str());
                 ui::refresh();
@@ -543,6 +554,7 @@ int buildMenu() {
                        return;
                    }
                    x.mods = x.vk ? mods : 0;
+                   x.keyBlocked = false;
                    if (!x.vk) mods = 0;
                    save();
                })
@@ -554,13 +566,14 @@ int buildMenu() {
                 if (g_waitRow == 1 && ui::capturingKey())
                     return i18n::tr(ui::captureLonePad() ? "Hold one, press another" : "Key or 2 pad buttons...");
                 if (!valid(g_edit)) return std::string();
-                const std::string p = padText(g_binds[size_t(g_edit)]);
-                return p.empty() ? std::string("-") : p;
+                const Binding& x = g_binds[size_t(g_edit)];
+                return inputStatus(padText(x), x.padBlocked);
             })
             .right([] {
                 if (!valid(g_edit)) return;
                 Binding& x = g_binds[size_t(g_edit)];
                 x.pad = 0;
+                x.padBlocked = false;
                 save();
                 util::notify("%s: no pad combo", describe(x).c_str());
                 ui::refresh();
@@ -613,7 +626,7 @@ void tick(double) {
     auto canRun = [&](const Binding& b) { return !((b.when == OnFoot && vehicle) || (b.when == InVehicle && !vehicle)); };
     for (const Binding& b : g_binds) {
         // Keep From Game: a plain key whenever the binding can run, a combination while its modifiers are held.
-        if (!b.vk || !b.keep || !canRun(b) || (b.mods != 0 && modsNow != b.mods)) continue;
+        if (!b.activeKey() || !b.keep || !canRun(b) || (b.mods != 0 && modsNow != b.mods)) continue;
         if (!pads::blockKey(b.vk) && !g_keepWarned) {
             g_keepWarned = true;
             util::log("keybinds: no keyboard filter in this layer: Keep From Game can't keep %s from the game",
@@ -627,14 +640,15 @@ void tick(double) {
     for (size_t i = 0; i < g_binds.size() && run < 0; ++i) {
         const Binding& b = g_binds[i];
         if (!canRun(b)) continue;
-        if ((b.vk && ui::keyPressed(b.vk) && ui::keyMods(b.vk) == b.mods) || (b.pad && ui::padComboPressed(b.pad))) run = int(i);
+        if ((b.activeKey() && ui::keyPressed(b.vk) && ui::keyMods(b.vk) == b.mods) ||
+            (b.activePad() && ui::padComboPressed(b.pad))) run = int(i);
     }
     for (size_t i = 0; i < g_binds.size() && run < 0; ++i) {
         const Binding& b = g_binds[i];
-        if (!canRun(b) || !b.vk || b.mods || !ui::keyPressed(b.vk)) continue;
+        if (!canRun(b) || !b.activeKey() || b.mods || !ui::keyPressed(b.vk)) continue;
         const int held = ui::keyMods(b.vk);
         bool other = false;  // a binding for exactly the modifiers held (not runnable now): that press is its, not this one's
-        for (const Binding& o : g_binds) other = other || (o.vk == b.vk && o.mods == held);
+        for (const Binding& o : g_binds) other = other || (o.activeKey() == b.vk && o.mods == held);
         if (!other) run = int(i);
     }
     if (run < 0) return;

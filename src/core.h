@@ -544,6 +544,7 @@ bool pickingRow();
 void cancelPick();
 bool runnable(const Item& it);
 bool runRow(int menu, int index);
+bool runShortcutLink(const Item& item);
 std::string pageName(int id);                 // a page's name for settings.ini: its image name, else its title
 // Pad combos (0.11.0): a hotkey on a pad is two buttons held together (one held, the other pressed), as the menu's
 // RB + d-pad left: every single button already does something in the game. Buttons are XInput's bits, from every pad
