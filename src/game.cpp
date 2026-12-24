@@ -1302,7 +1302,7 @@ bool streetEntity(const Entity& e) {
     return pop >= 1 && pop <= 5;
 }
 
-bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
+bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, bool tellAddons) {
     std::string why;
     if (!vspawn::vehicle(key, pos, heading, out, &why)) {
         // 0.13.1: one the game is still making isn't asked for again (it would land too: a second one later).
@@ -1315,7 +1315,7 @@ bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
     }
     show(*out);
     remember(*out);
-    addons::entitySpawned(KEROSENE_ENTITY_VEHICLE, key, *out);
+    if (tellAddons) addons::entitySpawned(KEROSENE_ENTITY_VEHICLE, key, *out);
     return true;
 }
 // An object (a prop, Spawn by Hash, 0.12.0; the same create as Kyuhl's Spooner, #106): Kerosene's own slot first, then

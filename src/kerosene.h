@@ -117,7 +117,7 @@ void transformTick(double now);               // UI fiber, every frame: visibili
 bool deleteEntity(Entity& e);                 // mission entity + DELETE_*; true if it is gone
 bool spawnedByKerosene(const Entity& e);      // made by createPed / createVehicle this session (World's Clear Area clears these)
 bool streetEntity(const Entity& e);           // the street's own (population types 1-5) or Kerosene's: not a mission's or a scene's
-bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // worker fiber only (waits)
+bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, bool tellAddons = true);  // worker fiber only (waits); tellAddons false: a preview (CodeRabbit, #376)
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out);          // worker fiber only (waits)
 bool createHelperPed(uint64_t key, Vector3 pos, float heading, Ped* out);    // the same, addons not told (a ped Kerosene uses and deletes)
 bool createObject(uint64_t key, Vector3 pos, Object* out, bool dynamic = false);  // worker fiber only (waits); 0.12.0, Spawn by Hash; dynamic: 0.14.1, vspawn::object
@@ -300,6 +300,7 @@ void tick(double now);
 namespace vshop {
 int buildMenu();   // Vehicle > Mod Shop
 int wheelsMenu();  // Vehicle > Wheels & Tires
+void previewEnd(); // Garage Edition ending: a part rested on and not selected goes back to what the slot had
 void tick(double now);
 std::string slotName(uint32_t slot);
 std::string partName(uint32_t item);
@@ -309,8 +310,8 @@ std::vector<uint32_t> knownSlots();                        // every slot vehicle
 int64_t readSlot(const Vehicle& v, uint32_t slot);         // the item in a slot (0 empty, -1 unknown)
 // The mod shop's fit: what's in the slot off, the item on (0: just off), checked 0.4 s later; anyPart: the game's add
 // routine first (no kit check), as a part the car's kit doesn't list needs. Fits between beginBatch and endBatch are
-// counted together ("Full Upgrade: 9 of 9 parts on").
-void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart);
+// counted together ("Full Upgrade: 9 of 9 parts on"). force: fitted even when the slot reads it already.
+void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, bool force = false);
 void beginBatch(const std::string& what);
 void endBatch();
 void forgetCar();  // read the car's mod component again (after a preset changed its kit)
@@ -320,6 +321,15 @@ bool named(uint32_t item);       // vehicle_parts.txt names it
 int fitByHash(uint32_t item);    // onto the vehicle you're in: 1 fitted (checked 0.4 s later), 0 not a part, -1 not in a vehicle
 std::vector<std::pair<uint32_t, std::string>> findParts(const std::string& text, size_t most);  // by name: every word
 }  // namespace vshop
+// Garage Edition (garage.cpp): a custom car creator on a spot you choose, the car held there, a camera round it
+namespace garage {
+int buildMenu();
+void tick(double now);
+bool active();
+Vehicle arrivalCar();  // the car you came in while the garage is open (the Spawner doesn't despawn it)
+Vehicle parkedCar();   // the car on the garage's spot
+void unload();         // Unload Kerosene, Turn Everything Off, Reset Kerosene: the car let go, the camera off, a previewed part back
+}  // namespace garage
 // Saved Vehicles (vehsaved.cpp, 0.11.1): the vehicle you're in, 1:1 (model, kit, every slot's part, every part fitted),
 // in Kerosene\vehicles_saved.ini; 10 slots, 10 more at a time up to 200.
 namespace vsaved {
@@ -425,8 +435,20 @@ void toggle();
 bool active();
 void tick(double now);  // UI fiber, every frame: the hotkey, and stops it on arrival or when you take over
 }  // namespace vautodrive
+// Spawner previews (stage.cpp): 1 vehicle, 2 ped; watch() a list page so leaving it ends the preview
+namespace stage {
+void show(int kind, uint64_t key);
+void showLook(uint64_t key, int look);  // look `look` of a ped model on the preview (the Looks page)
+int lookCount(uint64_t key);            // the ped model's looks, -1 until its preview has read them
+void allow(uint64_t key);               // Right on a row just picked: its preview may come back (the Looks page)
+bool showing();                         // its camera is up
+void end(uint64_t picked = 0, int look = -1);  // picked: the row selected (its preview stays off until another row)
+void watch(int menu, bool shared = false);  // shared: a page with other rows too, only the row that asked keeps the preview
+void tick(double now);
+}  // namespace stage
 namespace vehicles {
 int buildSpawner();
+int modsMenu();      // Vehicle Modifications (paint, nitrous, presets), -1 before buildOptions
 int buildOptions();
 void tick(double now);
 void reset();  // Turn Everything Off, Reset Kerosene, Unload Kerosene (0.14.1): Indestructible, Auto Repair, Engine Power and Top Speed Boost off, the car given back

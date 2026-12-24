@@ -601,8 +601,11 @@ void spawnNow(uint64_t key, const std::string& label0, const std::string& setup,
     prune();
     const Footprint fp = footprint(key);
     const Vehicle cur = game::vehicle();
-    const bool inOld = g_despawnPrev && ours(cur);  // the car you sit in is one that has to go
-    const bool seat = g_spawnInside || inOld;
+    // Garage Edition (CodeRabbit, #377): the car you arrived in stays (it waits beside the spot), and a car chosen there
+    // always seats you, so it takes the spot whatever Spawn Inside and Despawn Previous say
+    const Vehicle arrived = garage::arrivalCar();
+    const bool inOld = g_despawnPrev && ours(cur) && !(arrived.valid() && cur == arrived);  // the car you sit in is one that has to go
+    const bool seat = g_spawnInside || inOld || garage::active();
     const float speed = cur.valid() ? ENTITY::GET_ENTITY_SPEED(cur) : 0.f;
 
     // 1. Room first: spawned vehicles you aren't in.
@@ -614,8 +617,9 @@ void spawnNow(uint64_t key, const std::string& label0, const std::string& setup,
         } else if (int(g_spawned.size()) >= g_limit) {  // the oldest ones you aren't sitting in
             size_t keep = g_spawned.size();
             for (const Vehicle& v : g_spawned)
-                if (int(keep) >= g_limit && v != cur) { drop.push_back(v); --keep; }
+                if (int(keep) >= g_limit && v != cur && v != arrived) { drop.push_back(v); --keep; }  // nor the garage's arrival car (CodeRabbit, #377)
         }
+        if (arrived.valid()) drop.erase(std::remove(drop.begin(), drop.end(), arrived), drop.end());
         const std::vector<Vehicle> left = removeNow(drop);
         g_spawned.erase(std::remove_if(g_spawned.begin(), g_spawned.end(), [&](const Vehicle& v) {
             const bool gone = std::find(drop.begin(), drop.end(), v) != drop.end() && std::find(left.begin(), left.end(), v) == left.end();
@@ -669,7 +673,8 @@ void spawnNow(uint64_t key, const std::string& label0, const std::string& setup,
         for (int i = 0; i < 20 && game::vehicle() != v; ++i) WAIT(0);
     }
     bool oldGone = false;
-    if (inOld && game::exists(cur) && game::vehicle() != cur) {
+    // the garage may have opened while the new car spawned: its arrival car is checked again here (CodeRabbit, #377)
+    if (inOld && game::exists(cur) && game::vehicle() != cur && cur != garage::arrivalCar()) {
         Vehicle d = cur;
         oldGone = game::deleteEntity(d);
         if (oldGone) g_spawned.erase(std::remove(g_spawned.begin(), g_spawned.end(), cur), g_spawned.end());
@@ -793,6 +798,8 @@ void captureCurrent() {
     });
 }
 
+// The row last picked: another version row of the same model still previews (stage::end keeps the model off). CodeRabbit, #376.
+std::string g_pickedRow;
 void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::string& filter) {
     auto& all = models::list(models::VEHICLES);
     std::string f = util::lower(filter);
@@ -814,7 +821,9 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
             const vpresets::Setup s = vpresets::decode(setup);
             pretty = !s.name.empty() && m.category != "Captured" ? variantName(m.name, s, s.name) : s.name.empty() ? util::fmt("%s (captured version)", pretty.c_str()) : s.name;
         }
-        menu.action(pretty, modelDesc(m) + "  " + i18n::tr("Right: every version of it."), [key, pretty, setup] { spawn(key, pretty, setup); })
+        menu.action(pretty, modelDesc(m) + "  " + i18n::tr("Right: every version of it. Q / E turn the preview, Z / X zoom."),
+                    [key, pretty, setup, id] { stage::end(key); g_pickedRow = id; spawn(key, pretty, setup); })
+            .onHover([key, id] { if (id != g_pickedRow) stage::allow(key); stage::show(1, key); })
             .right([key] {
                 g_versionsKey = key;
                 ui::push(g_versionsMenu);
@@ -953,9 +962,15 @@ void bodyBounds(const Vehicle& v, Vector3& lo, Vector3& hi) {
 }
 
 int buildSpawner() {
-    int id = ui::create("Vehicle Spawner", "vehicle_spawner");
+    static int s_id = -1;  // built once: Garage Edition links it too
+    if (s_id >= 0) return s_id;
+    const int id = s_id = ui::create("Vehicle Spawner", "vehicle_spawner");
     g_catMenu = ui::create("Category", "vehicle_category");
     g_searchMenu = ui::create("Search Vehicles", "vehicle_search");
+    for (int pg : {g_catMenu, g_searchMenu}) {  // a 3D preview of the vehicle on hover (stage.cpp)
+        stage::watch(pg);
+        ui::get(pg).leave = [] { stage::end(); };
+    }
     vpreview::init();  // the selected vehicle's picture beside the menu (0.13.0)
     // Favorites (0.13.0): = on a vehicle or a version of it anywhere (a category, a search, Search All) puts it on
     // Favorites > Vehicles: Enter spawns it as from its category, Right lists every version of it.
@@ -1107,6 +1122,8 @@ void reset() {
     performance.clear();
 }
 
+int g_modsMenu = -1;
+int modsMenu() { return g_modsMenu; }
 int buildOptions() {
     static const bool s_unloadHandler = util::onPluginUnload(&unloadNow);  // 0.14.1: see unguard (#275)
     (void)s_unloadHandler;
@@ -1126,7 +1143,8 @@ int buildOptions() {
     const int protM = ui::create("Protection & Repair", "vehicle_protection");
     const int fuelM = ui::create("Fuel & Keys", "vehicle_fuel");
     for (int sub : {perfM, jumpM, protM, fuelM}) ui::get(sub).rememberAs = "vehicle_options";
-    const int mods = vcustom::buildMenu([](ui::Menu& m) {
+    const int garagePage = garage::buildMenu();
+    const int mods = g_modsMenu = vcustom::buildMenu([](ui::Menu& m) {
         m
         .action(i18n::tr("Next Preset"), i18n::tr("Puts the game's next preset on your car: paint and trim, or "
                 "department and livery on police cars. Add Current Vehicle to List keeps the one you like."), [] { cycleVersion(+1); })
@@ -1166,6 +1184,9 @@ int buildOptions() {
             Vector3 r = ENTITY::GET_ENTITY_ROTATION(v, 2);
             ENTITY::SET_ENTITY_ROTATION(v, game::vec(0, 0, r.z), 2, TRUE);
         })
+        .link("Garage Edition", garagePage, "The custom car creator: your car on a spot you choose with a camera around it, every "
+              "car, part, paint, wrap and version with a live view, saved builds, drive it off.")
+        .exp()
         .link("Mod Shop", shop, "Every slot and part the game lists for the vehicle you're in: engine, brakes, body "
               "kit, rims, liveries, lights... Full Upgrade, Random Look and Back to Stock too.")
         .markNew("0.11.1")
@@ -1282,6 +1303,7 @@ int buildOptions() {
 }
 
 void tick(double now) {
+    garage::tick(now);  // Garage Edition: the car held on its spot, the camera around it
     vtrackers::tick(now);
     vnokey::tick(now);
     vfuel::tick(now);
@@ -1291,7 +1313,8 @@ void tick(double now) {
     // A vehicle that sinks through the ground in its first second is put back where it was made, once.
     for (size_t i = 0; i < g_watch.size();) {
         Watch& w = g_watch[i];
-        bool done = now > w.until || !game::exists(w.v);
+        // the garage moved it to its spot, maybe lower than where it was made: not sinking (CodeRabbit, #377)
+        bool done = now > w.until || !game::exists(w.v) || w.v == garage::parkedCar();
         if (!done) {
             const Vector3 at = game::coords(w.v);
             if (at.z < w.spot.ground - 3.f) {

@@ -688,12 +688,94 @@ bool g_bulletproof = false;
 std::string countText(size_t n) { return n ? util::fmt("%zu", n) : std::string(); }
 
 int g_unnamedOnPage = 0;  // the unnamed parts numbered on the page being built
+// Garage Edition: in the garage, resting on a part fits it to show it on the car; leaving the page (or resting on a part
+// of another slot) puts back what the slot had; select keeps it.
+struct Preview { Vehicle v; uint32_t slot = 0; int64_t orig = -1; uint32_t shown = 0; bool on = false; };
+Preview g_prev;
+// A hover that came while the slot's last fit still waited for its check: shown once that's done, if its row is still the
+// one selected (CodeRabbit, #377)
+struct PrevWait { Vehicle v; uint32_t slot = 0, item = 0; bool anyPart = false, on = false; int menu = -1, sel = -1; };
+PrevWait g_prevWait;
+bool fitPending(const Vehicle& v, uint32_t slot) {
+    return std::any_of(g_pending.begin(), g_pending.end(), [&](const Pending& p) { return !p.batch && p.v == v && p.slot == slot; });
+}
+// A previewed fit's pending check ("didn't show: the game's add instead") for that car and slot, dropped when the
+// preview moves on or is put back: left queued, it put a cancelled part back on (CodeRabbit, #377). Batch checks stay.
+void dropPending(const Vehicle& v, uint32_t slot) {
+    g_pending.erase(std::remove_if(g_pending.begin(), g_pending.end(), [&](const Pending& p) { return !p.batch && p.v == v && p.slot == slot; }),
+                    g_pending.end());
+}
+// Without ViceHook's parts a shown part can sit beside the slot, where the next fit doesn't reach it: off by name before
+// another takes its place (CodeRabbit, #377)
+void prevShownOff(uint32_t next) {
+    if (!apiParts() && g_prev.shown && g_prev.shown != next && int64_t(g_prev.shown) != g_prev.orig) nativeRemove(g_prev.v, g_prev.shown);
+}
+// A part chosen for this slot (0: none): kept on leaving, nothing of the preview left to change it later. True when the
+// preview already shows it.
+bool prevTaken(const Vehicle& v, uint32_t slot, uint32_t item) {
+    g_prevWait.on = false;
+    if (!g_prev.on || g_prev.v != v || g_prev.slot != slot) return false;
+    g_prev.on = false;
+    dropPending(v, slot);
+    prevShownOff(item);
+    return g_prev.shown && g_prev.shown == item;
+}
+void prevPutBack() {
+    g_prevWait.on = false;
+    if (!g_prev.on) return;
+    g_prev.on = false;
+    if (game::exists(g_prev.v)) dropPending(g_prev.v, g_prev.slot);
+    if (game::exists(g_prev.v) && g_prev.orig >= 0 && g_prev.shown && int64_t(g_prev.shown) != g_prev.orig) {
+        // without ViceHook's parts the shown part can sit beside the slot (the game's add), where fitting the old one
+        // back doesn't reach it: taken off by name first (CodeRabbit, #377)
+        if (!apiParts()) nativeRemove(g_prev.v, g_prev.shown);
+        fit(g_prev.v, g_prev.slot, uint32_t(g_prev.orig), true);
+    }
+}
+void prevHover(uint32_t slot, uint32_t item, bool anyPart) {
+    g_prevWait.on = false;
+    if (!garage::active()) return;
+    // not the wheels (2026-12-20): a rim previewed on a car with its factory wheels was taken off again on leaving, and
+    // the car was left with no wheels at all (a removed rim doesn't bring the factory one back); and rim sizes and
+    // offsets scrolled quickly fought the fit's own re-check. Their parts go on when selected, as before.
+    if (groupOf(slot) == kWheels) return;
+    const Vehicle v = game::vehicle();
+    if (!game::exists(v) || !natives()) return;
+    if (!g_prev.on || g_prev.v != v || g_prev.slot != slot) {
+        prevPutBack();
+        // a selected part still waiting for its check is left to it, and a slot that can't be read isn't previewed:
+        // nothing known to put back (CodeRabbit, #377)
+        if (fitPending(v, slot)) {
+            g_prevWait = PrevWait{v, slot, item, anyPart, true, ui::currentMenu(), ui::selected()};
+            return;
+        }
+        const int64_t orig = readSlot(v, slot);
+        if (orig < 0) return;
+        g_prev = Preview{v, slot, orig, 0, true};
+    }
+    if (g_prev.shown == item || (!g_prev.shown && g_prev.orig == int64_t(item))) return;
+    dropPending(v, slot);
+    prevShownOff(item);
+    fit(v, slot, item, anyPart);
+    g_prev.shown = item;
+}
+void prevWaitTick() {
+    if (!g_prevWait.on || fitPending(g_prevWait.v, g_prevWait.slot)) return;
+    const PrevWait w = g_prevWait;
+    g_prevWait.on = false;
+    if (ui::isOpen() && ui::currentMenu() == w.menu && ui::selected() == w.sel && game::vehicle() == w.v) prevHover(w.slot, w.item, w.anyPart);
+}
 void partRow(ui::Menu& m, uint32_t slot, uint32_t item, bool anyPart, const char* desc) {
     m.action(label(slot, item, &g_unnamedOnPage), desc, [slot, item, anyPart] {
          const Vehicle v = needCar();
-         if (v.valid()) fit(v, slot, item, anyPart);
+         if (!v.valid()) return;
+         // kept: no putting back. Fitted again when the preview already shows it, so the selection gets its own fit
+         // and check (CodeRabbit, #377)
+         const bool shown = prevTaken(v, slot, item);
+         fit(v, slot, item, anyPart, shown);
      })
-        .val([slot, item] { return current(slot) == int64_t(item) ? i18n::tr("Fitted") : std::string(); });
+        .val([slot, item] { return current(slot) == int64_t(item) ? i18n::tr("Fitted") : std::string(); })
+        .onHover([slot, item, anyPart] { prevHover(slot, item, anyPart); });
 }
 
 void buildSlot(ui::Menu& m) {
@@ -709,13 +791,17 @@ void buildSlot(ui::Menu& m) {
             m.action(util::fmt(i18n::tr("Stock: %s").c_str(), itemName(own).c_str()), "What this vehicle had in this slot before "
                      "Kerosene changed it.", [own] {
                 const Vehicle v = needCar();
-                if (v.valid()) fit(v, g_slot, own, true);
+                if (!v.valid()) return;
+                prevTaken(v, g_slot, own);  // chosen: kept on leaving (CodeRabbit, #377)
+                fit(v, g_slot, own, true);
             });
         }
     m.action("Remove", "Takes the part in this slot off. Some slots (body, rims) need a part, so the game may put "
              "one back.", [] {
          const Vehicle v = needCar();
-         if (v.valid()) fit(v, g_slot, 0, false);
+         if (!v.valid()) return;
+         prevTaken(v, g_slot, 0);  // chosen: kept on leaving (CodeRabbit, #377)
+         fit(v, g_slot, 0, false);
      })
         .val([] { return current(g_slot) == 0 ? i18n::tr("Empty") : std::string(); });
     // Named parts first (in the game's order), then colours, then the model's own parts with no name in the game's files.
@@ -760,12 +846,13 @@ void buildSlot(ui::Menu& m) {
     }
     if (more)
         m.link("Parts for This Vehicle", g_moreParts, "Parts made for this model that its shop doesn't sell: from "
-               "its police, taxi and special versions (light bars, bumpers, liveries...).")
+               "its police, taxi and special versions (light bars, bumpers, liveries...).",
+               [] { prevPutBack(); })  // a part rested on goes back before the page opens over it (CodeRabbit, #377)
             .val([more] { return countText(more); })
             .exp();
     m.link("Every Part in the Game", g_everyPart, "Every part the game has for this slot, from every vehicle. Parts "
            "made for other models may not show or may sit wrong. Search to narrow it.",
-           [] { ui::get(g_everyPart).filter.clear(); })
+           [] { prevPutBack(); ui::get(g_everyPart).filter.clear(); })
         .exp();
 }
 
@@ -1053,10 +1140,10 @@ void endBatch() {
     g_openBatch = 0;
 }
 
-void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart) {
+void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, bool force) {
     if (!game::exists(v)) return;
     const int64_t cur = readSlot(v, slot);
-    if (cur == int64_t(item)) return;
+    if (cur == int64_t(item) && !force) return;
     rememberStock(v, slot, cur);
     bool added = false;
     const char* how = "removed";
@@ -1091,6 +1178,7 @@ void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart) {
     if (g_cur.v == v && g_cur.slot == slot) g_cur.at = 0;  // the page reads it again
 }
 
+void previewEnd() { prevPutBack(); }  // Garage Edition ending: an unselected part off the car before it's let go
 int buildMenu() {
     if (g_root >= 0) return g_root;
     g_root = ui::create("Mod Shop", "vehicle_shop");
@@ -1103,6 +1191,7 @@ int buildMenu() {
     g_armour = ui::create("Vehicle Armour", "vehicle_shop");
     ui::get(g_armour).rebuild = buildArmour;
     for (int id : {g_root, g_groupPage, g_slotPage, g_moreParts, g_everyPart}) ui::get(id).remember = false;
+    for (int pg : {g_slotPage, g_moreParts, g_everyPart}) ui::get(pg).leave = [] { prevPutBack(); };  // Garage Edition previews
     ui::get(g_wheels).rememberAs = "vehicle_shop";
     ui::get(g_root).rebuild = buildRoot;
     ui::get(g_groupPage).rebuild = buildGroup;
@@ -1119,6 +1208,7 @@ int wheelsMenu() {
 }
 
 void tick(double now) {
+    prevWaitTick();
     if (g_catalogState == 1) {  // the catalog by the game's slot native, a thousand a frame
         for (int k = 0; k < 1000 && g_classifyAt < g_catalog.size(); ++k, ++g_classifyAt) {
             const uint32_t h = g_catalog[g_classifyAt].hash;
