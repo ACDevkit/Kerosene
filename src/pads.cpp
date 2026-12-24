@@ -1300,7 +1300,10 @@ EmuState* emuState() {
 bool patchImport(void** slot, int kind) {
     void* cur = *slot;
     if (XiData* x = xiStubAt(cur)) {
-        if (!g_emu) g_emu = x->emu;  // an earlier copy's: share its pad block
+        if (!g_emu) {
+            g_emu = x->emu;  // an earlier copy's: share its pad block with this version's navigation mask
+            g_emu->keep = WORD(~kXiNav);
+        }
         return true;
     }
     if (!readable(cur, 1) || !emuState()) return false;

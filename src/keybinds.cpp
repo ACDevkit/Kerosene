@@ -23,6 +23,8 @@ namespace keybinds {
 namespace {
 constexpr const char* kPrefix = "keybind.";
 constexpr const char* kThingPage = "thing:";
+constexpr const char* kThingPrefix = "thingbind.";
+constexpr const char* kPedAppearance = "thing:ped_appearance";
 constexpr int kMax = 30;
 enum When { Always, OnFoot, InVehicle, WhenCount };
 const char* const kWhenNames[] = {"Always", "On Foot", "In a Vehicle"};
@@ -33,6 +35,7 @@ struct Binding {
     int pad = 0;    // two pad buttons (ui::padComboName); 0: none
     int when = Always;
     bool keep = true;
+    std::string expectedKey;  // named rows in reusable slots
     std::string page, row, title;  // ui::pageName of its page, the row's English label, the page's English title
 };
 std::vector<Binding> g_binds;
@@ -96,19 +99,51 @@ std::string clean(std::string s) {
     return s;
 }
 
+bool isThing(const Binding& b) { return b.page.rfind(kThingPage, 0) == 0; }
+
+std::string encodeField(const std::string& field) {
+    constexpr char digits[] = "0123456789abcdef";
+    std::string encoded;
+    encoded.reserve(field.size() * 2);
+    for (unsigned char c : field) {
+        encoded += digits[c >> 4];
+        encoded += digits[c & 15];
+    }
+    return encoded;
+}
+
+bool decodeField(const std::string& encoded, std::string& field) {
+    if (encoded.size() % 2 != 0) return false;
+    field.clear();
+    field.reserve(encoded.size() / 2);
+    const auto nibble = [](char c) {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        return -1;
+    };
+    for (size_t i = 0; i < encoded.size(); i += 2) {
+        const int hi = nibble(encoded[i]), lo = nibble(encoded[i + 1]);
+        if (hi < 0 || lo < 0) return false;
+        field += char(hi * 16 + lo);
+    }
+    return true;
+}
+
 void save() {
     util::Ini ini;
     ini.load(path());
     std::vector<std::pair<std::string, std::string>> kept;
     for (auto& kv : ini.kv)
-        if (kv.first.rfind(kPrefix, 0) != 0) kept.push_back(kv);
+        if (kv.first.rfind(kPrefix, 0) != 0 && kv.first.rfind(kThingPrefix, 0) != 0) kept.push_back(kv);
     ini.kv = std::move(kept);
     for (size_t i = 0; i < g_binds.size(); ++i) {
         const Binding& b = g_binds[i];
-        ini.set(kPrefix + std::to_string(i + 1),
+        const bool thing = isThing(b);
+        const std::string row = thing ? encodeField(b.row) : clean(b.row);
+        ini.set((thing ? kThingPrefix : kPrefix) + std::to_string(i + 1),
                 (b.vk ? keyText(b) : std::string("none")) + "|" + (b.pad ? ui::padComboName(b.pad, true) : std::string("none")) +
-                    "|" + std::to_string(b.when) + "|" + (b.keep ? "1" : "0") + "|" + clean(b.page) + "|" + clean(b.row) +
-                    "|" + clean(b.title));
+                    "|" + std::to_string(b.when) + "|" + (b.keep ? "1" : "0") + "|" + clean(b.page) + "|" + row +
+                    "|" + clean(b.title) + (thing ? "|" + encodeField(b.expectedKey) : ""));
     }
     ini.save(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n");
     settingsm::save();  // rewrites the file with its full header, keeping the keybind.* keys (it keeps keys it doesn't own)
@@ -164,12 +199,20 @@ bool padTaken(int combo, int except, std::string* why) {
 }
 
 bool runBinding(const Binding& b) {
-    if (b.page.rfind(kThingPage, 0) == 0) {
+    if (isThing(b)) {
         ui::Menu row;
-        if (!favorites::makeThingRow(row, {b.page.substr(strlen(kThingPage)), b.row}) || row.items.size() != 1)
-            return false;
+        const bool appearance = b.page == kPedAppearance;
+        const std::string kind = appearance ? "ped" : b.page.substr(strlen(kThingPage));
+        if (!favorites::makeThingRow(row, {kind, b.row}) || row.items.size() != 1) return false;
         ui::Item& item = row.items.front();
         if (item.badge == ui::Badge::NA || (item.type != ui::Type::Action && item.type != ui::Type::Link)) return false;
+        if ((kind == "loadout" || kind == "weapon_setup") &&
+            (b.expectedKey.empty() ? clean(item.label) != b.title : item.key != b.expectedKey))
+            return false;
+        if (appearance) {
+            if (!item.onRight) return false;
+            item.fn = item.onRight;
+        }
         if (item.type == ui::Type::Link && !ui::isOpen()) ui::open();
         return ui::runItem(item);
     }
@@ -244,7 +287,6 @@ void startAdd() {
         if (!ui::runnable(it) || it.key.empty())
             return util::notify("%s can't be bound: it only shows something", it.label.c_str());
         if (it.badge == ui::Badge::NA) return util::notify("%s: not available in this game build", it.label.c_str());
-        if (it.shortcut != ui::Hotkey::Count) return settingsm::rebindHotkey(it.shortcut);
         Binding b;
         b.page = ui::pageName(menu);
         b.title = m.title;
@@ -288,7 +330,8 @@ void load() {
     ini.load(path());
     g_binds.clear();
     for (const auto& kv : ini.kv) {
-        if (kv.first.rfind(kPrefix, 0) != 0) continue;
+        const bool encoded = kv.first.rfind(kThingPrefix, 0) == 0;
+        if (!encoded && kv.first.rfind(kPrefix, 0) != 0) continue;
         const std::vector<std::string> f = util::split(kv.second, '|');
         Binding b;
         size_t at = 0;
@@ -311,6 +354,9 @@ void load() {
         b.when = std::max(0, std::min(int(WhenCount) - 1, atoi(f[at].c_str())));
         b.keep = util::trim(f[at + 1]) != "0";
         b.row = util::trim(f[f.size() == 5 ? 4 : 5]);
+        if (encoded && (!isThing(b) || f.size() != 8 ||
+                        !decodeField(f[5], b.row) || !decodeField(f[7], b.expectedKey)))
+            continue;
         if (b.page.empty() || b.row.empty()) continue;
         if (int(g_binds.size()) >= kMax) {
             util::log("keybinds: more than %d bindings in settings.ini; the rest are skipped", kMax);
@@ -359,11 +405,14 @@ void openRowActions(int menu, int index) {
         ui::Menu canonical;
         const bool sameThing = favorites::makeThingRow(canonical, *item.thing) && canonical.items.size() == 1 &&
                                canonical.items.front().type == item.type && canonical.items.front().key == item.key &&
-                               (item.type == ui::Type::Action || item.type == ui::Type::Link);
+                               (item.type == ui::Type::Action || item.type == ui::Type::Link) &&
+                               (!item.shortcutUsesThingRight || bool(canonical.items.front().onRight));
         if (sameThing) {
-            target.page = kThingPage + item.thing->kind;
+            target.page = item.shortcutUsesThingRight ? kPedAppearance : kThingPage + item.thing->kind;
             target.row = item.thing->id;
             target.title = item.label;
+            if (item.thing->kind == "loadout" || item.thing->kind == "weapon_setup")
+                target.expectedKey = item.key;
         } else if (!selected.ref && source.copies) {
             util::notify("Open that row's own page to set its shortcut");
             return;
@@ -386,7 +435,9 @@ void openRowActions(int menu, int index) {
             bool hasBinding = false;
             for (size_t i = 0; i < g_binds.size(); ++i) {
                 const Binding& existing = g_binds[i];
-                const bool sameTarget = existing.page == target.page && existing.row == target.row;
+                const bool sameTarget = existing.page == target.page && existing.row == target.row &&
+                                        (existing.expectedKey == target.expectedKey ||
+                                         (existing.expectedKey.empty() && existing.title == clean(target.title)));
                 const bool originalRow = (existing.page == uiPage || existing.page == uiTitle) && existing.row == uiRow;
                 if (!sameTarget && !originalRow) continue;
                 hasBinding = true;

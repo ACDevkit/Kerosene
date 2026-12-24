@@ -506,6 +506,7 @@ int main(int argc, char** argv) {
             CHECK(lGet(0, &got) == ERROR_DEVICE_NOT_CONNECTED, "a second after the reader stops: disconnected");
             // A second copy (hot reload) finds the stubs and the pad block, and shares them.
             pads::EmuState* before = pads::g_emu;
+            before->keep = WORD(~0x300F);  // a retained pad from before Row Actions used Y
             pads::g_emu = nullptr;
             pads::g_xiPatched = 0;
             pads::g_xiNextScan = 0;
@@ -514,6 +515,7 @@ int main(int argc, char** argv) {
             before->slot = 0;
             pads::scanTick();
             CHECK(pads::g_emu == before && pads::g_emuMode == pads::kEmuOn, "a second copy shares the stubs and carries the pad on");
+            CHECK(before->keep == WORD(~0xB00F), "a retained pad adopts the new menu mask, including Y");
         } else {
             CHECK(pads::g_emuMode != pads::kEmuOn, "with an XInput pad connected nothing is emulated");
         }
