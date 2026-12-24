@@ -1241,6 +1241,7 @@ int buildOptions() {
                 [] { settingsm::rebindHotkey(ui::Hotkey::VehicleJump); })
         .val([] { return settingsm::hotkeyValue(ui::Hotkey::VehicleJump); })
         .right([] { settingsm::clearHotkey(ui::Hotkey::VehicleJump); }, "Clear Hotkey")
+        .usesHotkey(ui::Hotkey::VehicleJump)
         .markNew("0.11.0");
     ui::get(protM)
         .toggle("Indestructible", &g_god, "Your vehicle can't be damaged and its tyres can't burst.", [] {

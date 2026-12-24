@@ -595,7 +595,7 @@ constexpr size_t kStubV3DataSize = 80;  // 0.13.0's ends before gUntil
 // stops Kerosene's frames) reaches it.
 constexpr ULONGLONG kGuardLapseMs = 250;
 constexpr uint32_t kMagic = 0x4E53524B;  // "KRSN"
-constexpr uint32_t kGiNav = 0x4 | 0x8 | 0x40 | 0x80 | 0x100 | 0x200;  // A, B, d-pad
+constexpr uint32_t kGiNav = 0x4 | 0x8 | 0x20 | 0x40 | 0x80 | 0x100 | 0x200;  // A, B, Y, d-pad
 constexpr uint32_t kKindKeyboard = 0x10, kKindGamepad = 0x40000;
 constexpr int kSlotGamepadState = 22;
 
@@ -882,7 +882,7 @@ bool hookReadingKeys(void** vtbl) {
 
 // The keys the open menu uses (VISE-PORT.md step 5), or every key but the mouse buttons.
 void addMenuKeys(BYTE* bits) {
-    static const int kKeys[] = {VK_UP,      VK_DOWN,    VK_LEFT,    VK_RIGHT,   VK_RETURN,  VK_BACK,
+    static const int kKeys[] = {VK_UP,      VK_DOWN,    VK_LEFT,    VK_RIGHT,   VK_RETURN,  VK_BACK, VK_TAB,
                                 VK_NUMPAD0, VK_NUMPAD2, VK_NUMPAD4, VK_NUMPAD5, VK_NUMPAD6, VK_NUMPAD8,
                                 VK_OEM_MINUS,   // - : Back too (0.11.0)
                                 VK_OEM_2,    VK_DIVIDE,  VK_OEM_PLUS, VK_ADD};  // / Search All, = Favorites (0.13.0)
@@ -1233,7 +1233,7 @@ const size_t kXiHereImm[3] = {10, 33, 56};  // kXiHere
 constexpr uint32_t kNoSlot = 0xFFFFFFFFu;
 constexpr uint32_t kEmuMagic = 0x55454B52;  // "RKEU"
 constexpr uint32_t kXiMagic = 0x58494B52;   // "RKIX"
-constexpr WORD kXiNav = 0x0001 | 0x0002 | 0x0004 | 0x0008 | 0x1000 | 0x2000;  // d-pad, A, B
+constexpr WORD kXiNav = 0x0001 | 0x0002 | 0x0004 | 0x0008 | 0x1000 | 0x2000 | 0x8000;  // d-pad, A, B, Y
 struct EmuState {
     volatile uint32_t slot;       // +0  the XInput slot the pad answers in, kNoSlot: none
     uint32_t magic;               // +4

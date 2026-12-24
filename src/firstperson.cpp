@@ -420,7 +420,8 @@ void rows(ui::Menu& m) {
                                        "on, this one can't turn it off.")
                       : std::string())
                 : util::fmt("Not available: %s.", i18n::tr(why).c_str()),
-             [] { const bool want = g_on; g_on = !want; set(want); });
+             [] { const bool want = g_on; g_on = !want; set(want); })
+        .usesHotkey(ui::Hotkey::FirstPerson);
     if (!ok) m.na();
     m.toggle("First Person In Vehicles", &g_inVehicles,
              "Stay in first person while driving or riding. Off: the normal camera in vehicles, first person again "

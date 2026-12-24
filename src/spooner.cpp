@@ -2623,7 +2623,8 @@ int buildMenu() {
         .toggle("Spooner Mode", &g_want,
                 "A free camera with a crosshair. WASD fly, Space / Q up and down. Left click selects (hold to drag), "
                 "the wheel moves it nearer or farther, right click deselects.",
-                [] { if (g_want) ui::close(); })  // turned on here: close the menu so the camera, mouse and keys are the Spooner's at once
+                [] { if (g_want) ui::close(); })
+        .usesHotkey(ui::Hotkey::Spooner)  // turned on here: close the menu so the camera, mouse and keys are the Spooner's at once
         .info("Status", "Spooner Mode's hotkey is in brackets.", [] { return status() + " (" + modeKey() + ")"; })
         .link("Controls", g_controlsM, "Every key Spooner Mode uses.");
     settingsm::hotkeyRow(ui::get(g_mainM), ui::Hotkey::Spooner, "Spooner Mode Hotkey");

@@ -22,6 +22,7 @@
 namespace keybinds {
 namespace {
 constexpr const char* kPrefix = "keybind.";
+constexpr const char* kThingPage = "thing:";
 constexpr int kMax = 30;
 enum When { Always, OnFoot, InVehicle, WhenCount };
 const char* const kWhenNames[] = {"Always", "On Foot", "In a Vehicle"};
@@ -35,7 +36,7 @@ struct Binding {
     std::string page, row, title;  // ui::pageName of its page, the row's English label, the page's English title
 };
 std::vector<Binding> g_binds;
-int g_menu = -1, g_editMenu = -1;
+int g_menu = -1, g_editMenu = -1, g_rowActions = -1;
 int g_edit = -1;          // the binding its page shows
 int g_waitRow = -1;       // a key is being captured: 0 for the Key row (or a new binding), 1 for the Pad Combo row
 bool g_keepWarned = false;
@@ -53,6 +54,7 @@ std::string inputText(const Binding& b) {
     return p.empty() ? std::string("-") : p;
 }
 std::string describe(const Binding& b) {
+    if (b.page.rfind(kThingPage, 0) == 0) return b.title;
     return i18n::tr(b.title.empty() ? b.page : b.title) + " > " + i18n::tr(b.row);
 }
 
@@ -161,15 +163,29 @@ bool padTaken(int combo, int except, std::string* why) {
     return false;
 }
 
+bool runBinding(const Binding& b) {
+    if (b.page.rfind(kThingPage, 0) == 0) {
+        ui::Menu row;
+        if (!favorites::makeThingRow(row, {b.page.substr(strlen(kThingPage)), b.row}) || row.items.size() != 1)
+            return false;
+        ui::Item& item = row.items.front();
+        if (item.badge == ui::Badge::NA || (item.type != ui::Type::Action && item.type != ui::Type::Link)) return false;
+        if (item.type == ui::Type::Link && !ui::isOpen()) ui::open();
+        return ui::runItem(item);
+    }
+    const auto at = locate(b);
+    return at.first >= 0 && ui::runRow(at.first, at.second);
+}
+
 // Captures a key or two pad buttons for binding `index` (-1: the new binding `fresh`), then saves it. `row`: 0 the Key
 // row, 1 the Pad Combo row (what Esc clears). Esc on a new binding, Backspace or B alone: nothing changes.
-void askKey(int index, int row, Binding fresh) {
+void askKey(int index, int row, Binding fresh, bool retry = false) {
     g_waitRow = row;
     g_edit = index;
     util::notify("Press the key for %s (Ctrl, Alt or Shift too), or hold one pad button and press another. Esc: no key, "
                  "Backspace: cancel",
                  describe(index < 0 ? fresh : g_binds[size_t(index)]).c_str());
-    ui::captureAnyKey([index, row, fresh](int got) mutable {
+    ui::captureAnyKey([index, row, fresh, retry](int got) mutable {
         g_waitRow = -1;
         if (index >= 0 && !valid(index)) return ui::refresh();  // deleted meanwhile
         if (!got || (got == ui::kCaptureClear && index < 0)) {
@@ -190,6 +206,7 @@ void askKey(int index, int row, Binding fresh) {
             const int combo = got & 0xFFFF;
             if (padTaken(combo, index, &why)) {
                 util::notify("%s: pick another", why.c_str());
+                if (retry) return askKey(index, row, fresh, retry);
                 return ui::refresh();
             }
             b.pad = combo;
@@ -197,6 +214,7 @@ void askKey(int index, int row, Binding fresh) {
             const int mods = ui::capturedMods();
             if (keyTaken(got, mods, index, &why)) {
                 util::notify("%s: pick another key", why.c_str());
+                if (retry) return askKey(index, row, fresh, retry);
                 return ui::refresh();
             }
             b.vk = got;
@@ -226,6 +244,7 @@ void startAdd() {
         if (!ui::runnable(it) || it.key.empty())
             return util::notify("%s can't be bound: it only shows something", it.label.c_str());
         if (it.badge == ui::Badge::NA) return util::notify("%s: not available in this game build", it.label.c_str());
+        if (it.shortcut != ui::Hotkey::Count) return settingsm::rebindHotkey(it.shortcut);
         Binding b;
         b.page = ui::pageName(menu);
         b.title = m.title;
@@ -314,9 +333,93 @@ void load() {
     if (!g_binds.empty()) util::log("keybinds: %zu binding(s) loaded", g_binds.size());
 }
 
+void openRowActions(int menu, int index) {
+    if (menu == g_menu || menu == g_editMenu || menu == g_rowActions) return;
+    const ui::Item selected = ui::get(menu).items[size_t(index)];
+    if (!ui::runnable(selected) || selected.badge == ui::Badge::NA) return;
+
+    if (selected.ref) {
+        menu = ui::findRef(*selected.ref, &index, nullptr);
+        if (menu < 0 || index < 0) {
+            util::notify("Open that row's own page to set its shortcut");
+            return;
+        }
+    }
+    const ui::Menu& source = ui::get(menu);
+    if (source.copies && !selected.ref && !selected.thing) return;
+    const ui::Item& item = source.items[size_t(index)];
+    if (menu == g_menu || menu == g_editMenu || menu == g_rowActions ||
+        !ui::runnable(item) || item.key.empty() || item.badge == ui::Badge::NA) return;
+
+    Binding target;
+    target.page = ui::pageName(menu);
+    target.title = source.title;
+    target.row = item.key;
+    if (item.thing) {
+        ui::Menu canonical;
+        const bool sameThing = favorites::makeThingRow(canonical, *item.thing) && canonical.items.size() == 1 &&
+                               canonical.items.front().type == item.type && canonical.items.front().key == item.key &&
+                               (item.type == ui::Type::Action || item.type == ui::Type::Link);
+        if (sameThing) {
+            target.page = kThingPage + item.thing->kind;
+            target.row = item.thing->id;
+            target.title = item.label;
+        } else if (!selected.ref && source.copies) {
+            util::notify("Open that row's own page to set its shortcut");
+            return;
+        }
+    }
+    const ui::Hotkey hotkey = item.shortcut;
+    const bool opensPage = item.type == ui::Type::Link;
+    const char* effect = opensPage ? "Opens this page." : item.type == ui::Type::Toggle ? "Toggles this option." :
+                         item.adjustable() && !item.enter ? "Steps to the next value." : "Runs this action.";
+    const std::string details = describe(target) + " — " + i18n::tr(effect);
+    ui::get(g_rowActions).rebuild = [target, hotkey, opensPage, details,
+                                    uiPage = ui::pageName(menu), uiTitle = source.title, uiRow = item.key](ui::Menu& m) {
+        if (hotkey != ui::Hotkey::Count) {
+            const bool assigned = ui::hotkey(hotkey) > 0 || ui::padCombo(hotkey) > 0;
+            m.action(assigned ? "Edit Shortcut" : "Set Shortcut", describe(target), [hotkey] {
+                ui::pop();
+                settingsm::rebindHotkey(hotkey);
+            }).val([hotkey] { return settingsm::hotkeyValue(hotkey); });
+        } else {
+            bool hasBinding = false;
+            for (size_t i = 0; i < g_binds.size(); ++i) {
+                const Binding& existing = g_binds[i];
+                const bool sameTarget = existing.page == target.page && existing.row == target.row;
+                const bool originalRow = (existing.page == uiPage || existing.page == uiTitle) && existing.row == uiRow;
+                if (!sameTarget && !originalRow) continue;
+                hasBinding = true;
+                m.action("Edit Shortcut", details, [i] {
+                    ui::pop();
+                    g_edit = int(i);
+                    ui::push(g_editMenu);
+                }).val([i] { return valid(int(i)) ? inputText(g_binds[i]) : std::string(); });
+            }
+            if (!hasBinding) {
+                m.action(opensPage ? "Set Shortcut to Open Page" : "Set Shortcut", details, [target] {
+                    if (int(g_binds.size()) >= kMax) {
+                        util::notify("At most %d key bindings: delete one first", kMax);
+                        return;
+                    }
+                    ui::pop();
+                    askKey(-1, 0, target, true);
+                });
+            }
+        }
+        m.action("Add / Remove Favorite", "Toggle this row in Favorites.", [] {
+            ui::pop();
+            favorites::toggleSelected();
+        });
+    };
+    ui::push(g_rowActions);
+}
+
 int buildMenu() {
     g_menu = ui::create("Key Bindings", "key_bindings");
     g_editMenu = ui::create("Key Binding", "key_binding");
+    g_rowActions = ui::create("Row Actions", "row_actions");
+    ui::get(g_rowActions).remember = false;
     ui::get(g_menu).remember = false;  // saved by save() itself
     ui::get(g_editMenu).remember = false;
     ui::get(g_menu).newIn = "0.11.0";
@@ -427,8 +530,7 @@ int buildMenu() {
         m.action("Try It", "Runs the row now, as the binding would.", [] {
             if (!valid(g_edit)) return;
             const Binding b = g_binds[size_t(g_edit)];
-            const auto at = locate(b);
-            if (at.first < 0 || !ui::runRow(at.first, at.second))
+            if (!runBinding(b))
                 util::notify("%s isn't in the menu now", describe(b).c_str());
         });
         m.action("Delete Binding", "Removes this key binding.", [] {
@@ -483,10 +585,8 @@ void tick(double) {
     }
     if (run < 0) return;
     const Binding b = g_binds[size_t(run)];  // a copy: running the row can change the bindings
-    const auto at = locate(b);
-    util::log("keybinds: %s -> %s%s", inputText(b).c_str(), describe(b).c_str(), at.first < 0 ? " (not in the menu now)" : "");
-    if (at.first < 0) return util::notify("%s: %s isn't in the menu now", inputText(b).c_str(), describe(b).c_str());
-    ui::runRow(at.first, at.second);
+    util::log("keybinds: %s -> %s", inputText(b).c_str(), describe(b).c_str());
+    if (!runBinding(b)) util::notify("%s: %s isn't in the menu now", inputText(b).c_str(), describe(b).c_str());
 }
 
 }  // namespace keybinds

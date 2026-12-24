@@ -202,6 +202,7 @@ void toggleRow(ui::Menu& m) {
              "Fly through anything, on foot or in a vehicle. WASD moves where you look, Space / Ctrl up and down, "
              "Shift fast. Turn it off to drop where you are.",
              [] { setActive(g_want); })
+        .usesHotkey(ui::Hotkey::Noclip)
         .noSave()  // never switched on by itself at a game start (Remember Options)
         .real("Noclip Speed", &g_speed, 0.1f, 10.0f, 0.1f, "%.1fx", "Base speed 10 m/s times this. Shift x4, Alt x0.25.", [] { savePrefs(); })
         .integer("Noclip Transparency", &g_transp, 0, 100, 10, "%d%%", "How see-through you and your vehicle are while flying. 0: solid.", [] {

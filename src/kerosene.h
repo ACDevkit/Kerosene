@@ -679,6 +679,7 @@ void flush();             // writes a change still waiting (Unload Kerosene)
 namespace keybinds {
 void load();
 int buildMenu();          // Settings > Key Bindings
+void openRowActions(int menu, int index);
 void tick(double now);    // after ui::tick: this frame's keys and pad
 // A binding has this key (with these modifiers; -1: with any) or this pad combo: who names it ("Alt+E runs God Mode").
 // For the hotkeys and ViceHook's reload key, which can't share a key with a binding.

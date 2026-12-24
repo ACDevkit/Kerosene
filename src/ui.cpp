@@ -4713,6 +4713,18 @@ bool menuKey(int vk1, int vk2) {
     return (g_pressedNow[vk1] && !hotkeyUsesKey(vk1)) || (g_pressedNow[vk2] && !hotkeyUsesKey(vk2));
 }
 
+bool rowActionsPressed() {
+    constexpr WORD kRowActionsPad = 0x8000;  // Xbox Y / PlayStation Triangle / Nintendo X
+    return (menuKey(VK_TAB, VK_TAB) && !g_keyStale[VK_TAB]) ||
+           (g_pressedNow[VK_GAMEPAD_Y] && !g_keyStale[VK_GAMEPAD_Y] &&
+            g_padNow == kRowActionsPad && !(g_padSwallow & kRowActionsPad));
+}
+
+void openSelectedRowActions() {
+    const Frame& f = g_nav.back();
+    if (f.sel >= 0 && f.sel < int(get(f.menu).items.size())) keybinds::openRowActions(f.menu, f.sel);
+}
+
 void navigate() {
     if (g_nav.empty()) return;
     if (!g_pick && !g_capturing && menuKey(VK_OEM_2, VK_DIVIDE)) {  // / : Search All, typing
@@ -4723,6 +4735,10 @@ void navigate() {
     if (!g_pick && !g_capturing && (hotkeyPressed(Hotkey::FavoriteRow) || menuKey(VK_ADD, VK_ADD))) {
         if (g_down[VK_SHIFT] || g_down[VK_LSHIFT] || g_down[VK_RSHIFT]) favorites::toggleCurrentPage();  // Shift+= : this page
         else favorites::toggleSelected();
+        return;
+    }
+    if (!g_pick && !g_capturing && rowActionsPressed()) {
+        openSelectedRowActions();
         return;
     }
     Frame& f = g_nav.back();
@@ -5882,7 +5898,7 @@ void drawMenu() {
     const int vis = std::min(n, th::MaxVisible);
     const float listH = float(std::max(vis, 1)) * th::RowH;
     const bool scroll = n > th::MaxVisible;
-    const bool hints = settings.showHints && sFooter.visible;
+    const bool hints = g_capturing || (settings.showHints && sFooter.visible);
     float yDesc = menuTop;
     if (showBanner) yDesc += th::BannerH;
     if (showTitle) yDesc += th::TitleH;
@@ -5909,7 +5925,7 @@ void drawMenu() {
     desc = cased(desc, sDesc.textCase);
     const float descPadX = sDesc.padX >= 0.f ? sDesc.padX : th::PadX, descPadY = sDesc.padY >= 0.f ? sDesc.padY : PY(6);
     const float descW = w - descPadX * 2.f - PX(6);
-    const float footerH = settings.showHints && sFooter.visible ? th::FooterRowH * 2.f + PY(4) : 0.f;
+    const float footerH = hints ? th::FooterRowH * 2.f + PY(4) : 0.f;
     const float room = 1.f - PY(6) - footerH - yDesc;
     // The page: its text size and the most lines any of its rows' descriptions take. Its rows are hashed every frame (a
     // page can rebuild with new text), and only a change wraps them again.
@@ -6340,6 +6356,11 @@ void drawMenu() {
         PartAlpha pa(sFooter);
         TextScope ts(sFooter);
         bool adj = cur && cur->adjustable();
+        const bool rowActions = !g_pick && cur && runnable(*cur) && cur->badge != Badge::NA &&
+                                (!m.copies || cur->ref || cur->thing) && m.title != "Row Actions" && m.title != "Key Binding" && m.title != "Key Bindings";
+        const int padFamily = util::padFamily();
+        const char* rowActionsHint = g_usingPad ? (padFamily == 1 ? "Triangle: Row Actions" : padFamily == 2 ?
+                                                   "X: Row Actions" : "Y: Row Actions") : "Tab: Row Actions";
         const bool pickLink = g_pick && cur && cur->type == Type::Link;  // Key Bindings: Right binds the page
         const bool alternate = cur && (bool(cur->onRight) || pickLink);
         const std::string rightHint = pickLink ? std::string("Bind This Page") : cur ? cur->rightHint : std::string();
@@ -6349,21 +6370,24 @@ void drawMenu() {
         drawPicture(sFooter, x, y, w, fh * 2.f + PY(4));
         hgrad(x, y + fh * 2.f + PY(2), w, PY(2), acc, acc2);
         float r1 = y + PY(2) + fh * 0.5f, r2 = r1 + fh;
-        if (g_text.active && g_text.live) {  // 0.13.0: typing in Search All
+        if (g_capturing) {
+            footerCell(i18n::tr("Press a key or hold one pad button and press another").c_str(), x, w, r1, true);
+            footerCell(i18n::tr("Backspace or Back button: Cancel").c_str(), x, w, r2, true);
+        } else if (g_text.active && g_text.live) {  // 0.13.0: typing in Search All
             footerCell(i18n::tr("Type: Search").c_str(), x, w * 0.5f, r1, true);
             footerCell(i18n::tr("Up/Down: Results").c_str(), x + w * 0.5f, w * 0.5f, r1, true);
             footerCell(i18n::tr("Enter: Use").c_str(), x, w / 3.f, r2, true);
             footerCell(i18n::tr("Esc: Stop Typing").c_str(), x + w / 3.f, w / 3.f, r2, true);
-            footerCell(i18n::tr("Ctrl+Backspace: Word").c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
+            footerCell(i18n::tr(rowActions ? rowActionsHint : "Ctrl+Backspace: Word").c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
         } else if (!g_usingPad) {
-            footerCell(i18n::tr("Up/Down: Navigate").c_str(), x, w * 0.5f, r1, true);
+            footerCell(i18n::tr(rowActions ? rowActionsHint : "Up/Down: Navigate").c_str(), x, w * 0.5f, r1, true);
             footerCell((alternate ? i18n::tr("Right") + ": " + i18n::tr(rightHint) : i18n::tr(page ? "Left/Right: Page" : "Left/Right: Adjust")).c_str(),
                        x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
             footerCell(i18n::tr(g_pick ? "Enter: Bind This Row" : "Enter: Select").c_str(), x, w / 3.f, r2, true);
             footerCell(i18n::tr("Backspace / -: Back").c_str(), x + w / 3.f, w / 3.f, r2, true);
             footerCell((keyName(hotkey(Hotkey::Menu)) + ": " + i18n::tr("Close")).c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
         } else {
-            footerCell(i18n::tr("D-Pad: Navigate").c_str(), x, w * 0.5f, r1, true);
+            footerCell(i18n::tr(rowActions ? rowActionsHint : "D-Pad: Navigate").c_str(), x, w * 0.5f, r1, true);
             footerCell((alternate ? i18n::tr("D-Pad Right") + ": " + i18n::tr(rightHint) : i18n::tr(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust")).c_str(),
                        x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
             // The labels of the pad in use: Xbox A / B / RB, PlayStation cross / circle / R1, Nintendo B / A / R (by
@@ -6759,6 +6783,10 @@ void tick(double now, float dt) {
             if (step && n > 0) {
                 f.sel = std::max(0, std::min(n - 1, f.sel + step));
                 clampScroll(f, n);
+            }
+            if (!g_pick && n > 0 && rowActionsPressed()) {
+                textInputStop();
+                openSelectedRowActions();
             }
             const int mk = hotkey(Hotkey::Menu);
             if ((mk > 0 && mk < 256 && g_pressedNow[mk] && !charFor(mk, false) && !(mk >= 'A' && mk <= 'Z')) ||

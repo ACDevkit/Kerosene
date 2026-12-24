@@ -152,7 +152,7 @@ int main(int argc, char** argv) {
     CHECK(g_readingVtbl[22] != (void*)&fGamepadState, "slot 22 now points at the stub");
     CHECK(padNow() == 0xFFFF, "menu closed: the game still reads every button");
     pads::keepFromGame();
-    CHECK(padNow() == (0xFFFFu & ~0x3CCu), "menu open: d-pad, A and B left out, the rest kept");
+    CHECK(padNow() == (0xFFFFu & ~0x3ECu), "menu open: d-pad, A, B and Y left out, the rest kept");
     Sleep(450);
     CHECK(padNow() == 0xFFFF, "0.4 s after the last frame: every button again (Kerosene stopped)");
 
@@ -184,7 +184,7 @@ int main(int argc, char** argv) {
     // ---- Drivetrain & Sound's buttons (#211): pads::drivingMask beside the menu and the camera modes ------------
     printf("-- drivetrain buttons\n");
     {
-        const uint32_t rb = 0x800, lb = 0x400, nav = 0x3CC;  // GameInput's RB, LB; the menu's d-pad, A and B
+        const uint32_t rb = 0x800, lb = 0x400, nav = 0x3EC;  // GameInput's RB, LB; the menu's d-pad, A, B and Y
         CHECK(pads::drivingMask(rb) && padNow() == (0xFFFFu & ~rb), "drivetrain: RB kept from the game while it holds it");
         Sleep(130);
         CHECK(padNow() == 0xFFFF, "drivetrain: RB back by itself 95 ms after it stops asking (pause menu, Kerosene gone)");
@@ -195,7 +195,7 @@ int main(int argc, char** argv) {
               "menu open: the menu's buttons only, the drivetrain gets none (it doesn't shift from the pad)");
         Sleep(150);  // the menu closed 0.15 s ago: its keep lasts 0.4 s
         CHECK(pads::drivingMask(lb) && padNow() == (0xFFFFu & ~(nav | lb)),
-              "0.15 s after the menu closed: its d-pad, A and B still kept, beside the drivetrain's LB");
+              "0.15 s after the menu closed: its d-pad, A, B and Y still kept, beside the drivetrain's LB");
         Sleep(300);
         pads::drivingMask(lb);
         CHECK(padNow() == (0xFFFFu & ~lb), "past the menu's 0.4 s: only the drivetrain's LB");
@@ -214,7 +214,7 @@ int main(int argc, char** argv) {
     CHECK(pads::hookReadingTable((void**)g_readingVtbl) && g_readingVtbl[22] == before && pads::g_stubs.size() == 1,
           "a second copy takes over the stub already there (no second layer)");
     pads::keepFromGame();
-    CHECK(padNow() == (0xFFFFu & ~0x3CCu), "and blocks through it");
+    CHECK(padNow() == (0xFFFFu & ~0x3ECu), "and blocks through it");
     pads::shutdown();
     CHECK(padNow() == 0xFFFF, "shutdown: every button at once, the stub passing through");
 
@@ -454,12 +454,12 @@ int main(int argc, char** argv) {
             CHECK(lCaps(0, &caps) == ERROR_SUCCESS && caps.Type == XINPUT_DEVTYPE_GAMEPAD && caps.SubType == XINPUT_DEVSUBTYPE_GAMEPAD,
                   "XInputGetCapabilities: an Xbox gamepad");
             CHECK(lSet(0) == ERROR_SUCCESS && lSet(1) == ERROR_DEVICE_NOT_CONNECTED, "XInputSetState (rumble) accepted for slot 1");
-            pads::g_latest[0].state.buttons = 0x2000 | 0x0002 | 0x4000;
+            pads::g_latest[0].state.buttons = 0x2000 | 0x0002 | 0x4000 | 0x8000;
             pads::emuWrite(GetTickCount64());
             pads::keepFromGame();
-            CHECK(lGet(0, &got) == ERROR_SUCCESS && got.Gamepad.wButtons == 0x4000, "menu open: d-pad, A and B left out, X kept");
+            CHECK(lGet(0, &got) == ERROR_SUCCESS && got.Gamepad.wButtons == 0x4000, "menu open: d-pad, A, B and Y left out, X kept");
             Sleep(450);
-            CHECK(lGet(0, &got) == ERROR_SUCCESS && got.Gamepad.wButtons == (0x2000 | 0x0002 | 0x4000), "menu closed: every button");
+            CHECK(lGet(0, &got) == ERROR_SUCCESS && got.Gamepad.wButtons == (0x2000 | 0x0002 | 0x4000 | 0x8000), "menu closed: every button");
             // A layer that reads the pad itself too (larp-dilih reads PlayStation pads beside an XInput pad): with the
             // menu open the emulated pad holds A back, so an A that still reaches the game came from the layer's own
             // reading. Two such presses: emulation off, and that kind is the layer's for the run.

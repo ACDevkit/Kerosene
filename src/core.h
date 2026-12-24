@@ -257,7 +257,11 @@ struct Thing {
     std::string id;    // the module's own id for it (a model key, a hash, a location's id)
 };
 
+enum class Hotkey : uint8_t { Menu, CleanMode, Ghost, Noclip, FirstPerson, Waypoint, UndoTeleport, AutoDrive, VehicleJump,
+                              RestoreCharacter, Spooner, ReloadPlugins, Search, Favorites, FavoriteRow, Count };
+
 struct Item {
+    Hotkey shortcut = Hotkey::Count;
     Type type = Type::Action;
     std::string label, desc;
     std::function<void()> fn;  // Action: on select. Toggle/Int/Float/List: after a change. Link: before entering.
@@ -324,6 +328,7 @@ struct Menu {
     Menu& right(std::function<void()> fn, std::string hint = "Action");  // a second action for the last item, on Right
     Menu& noWrap();                              // the last item (a list) stops at its first and last option
     Menu& onEnter(std::function<void()> fn);     // the last item (a list): run fn on select, not on each change
+    Menu& usesHotkey(Hotkey hotkey) { items.back().shortcut = hotkey; return *this; }
     Menu& noSave();                              // the last item isn't remembered between sessions (Remember Options)
     Menu& quietRestore();                        // the last item comes back without its change code running (Remember Options)
     Menu& keyNames();                            // the last List's options are key names: shown as on the key ("None" translated)
@@ -496,8 +501,6 @@ extern Settings settings;
 // beside ViceHook.dll, which a ViceHook from 0.11.0 on lets Kerosene change: OptiScaler's overlay is on Insert too), its
 // pad combo Kerosene's (settings.ini reload_plugins_pad).
 // Search and Favorites (0.13.0): open the menu on Search All (typing) and on Favorites; no automatic key.
-enum class Hotkey : uint8_t { Menu, CleanMode, Ghost, Noclip, FirstPerson, Waypoint, UndoTeleport, AutoDrive, VehicleJump,
-                              RestoreCharacter, Spooner, ReloadPlugins, Search, Favorites, FavoriteRow, Count };
 // FavoriteRow (0.13.0): the menu's own key for adding the selected row to Favorites (= until you pick another; with
 // Shift, the page you're on), only while the menu is open; a pad combo can be set for it too.
 int hotkey(Hotkey h);                       // the key in effect
@@ -604,6 +607,7 @@ int thingTotal();                      // things of every kind
 // A kind of thing rows can stand for (ui::Thing): its page title, its description, and the module's own code that makes
 // the row for an id again (false: not found). Modules register theirs when they build their menus.
 void addKind(const char* kind, const char* title, const char* desc, std::function<bool(ui::Menu&, const std::string&)> row);
+bool makeThingRow(ui::Menu& menu, const ui::Thing& thing);
 bool has(const ui::RowRef& r);
 bool marked(int menu, const ui::Item& it);  // the menu marks a row that's a favorite
 void toggleSelected();                 // = on a row: adds it (a link: its page), or takes it off
