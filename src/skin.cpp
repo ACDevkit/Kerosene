@@ -223,7 +223,9 @@ uint64_t g_keepWorn = 0, g_keepDress = 0;  // everything worn at the last look; 
 double g_keepWornAt = 0, g_keepLook = 0;   // when what's worn last changed; when the slow check is due
 double g_keepBodyAt = 0;                   // when this body was first seen: a new one gets a moment to be built
 bool g_keepChanged = false;                // what's worn changed and hasn't been checked since
-double g_redoAt = 0;           // a new tone went on: the layers go on again then (0: nothing to do)
+// A new tone went on: that body's layers go on again then, or once it's played again.
+struct Redo { Ped who; uint64_t model; double at; };
+std::vector<Redo> g_redo;
 
 // Tan and tone pages.
 int g_tanIdx[3] = {};
@@ -254,6 +256,7 @@ uint64_t g_ownModel = 0;
 uint32_t g_ownLook = 0;
 std::vector<Piece> g_own;
 std::string g_ownSaved[2];
+std::string g_ownNpc, g_ownNpcOf;  // another ped's, and which one: kept over a plugin reload, for this run of the game
 
 // Kit pins (maintained in tick).
 struct SkinPin { uint64_t model; double when; };
@@ -690,10 +693,11 @@ bool hookReady() {
     return true;
 }
 
-// Our code out of the game before the plugin unloads (the stub stays and calls the game's routine).
+// Our code out of the game before the plugin unloads (the stub stays and calls the game's routine). Only our own: on a
+// reload the old copy goes a moment after the new one has started, which may have put its own in already.
 void hookOff() {
     if (!g_hook) return;
-    InterlockedExchangePointer(&g_hook->cb, nullptr);
+    InterlockedCompareExchangePointer(&g_hook->cb, nullptr, reinterpret_cast<void*>(&hashesHook));
     for (int i = 0; i < 2000 && g_hook->busy > 0; ++i) Sleep(1);
     Sleep(1);  // the last one is out of our code by now, on its way back through the stub
     g_hook = nullptr, g_hookState = 0;
@@ -1241,6 +1245,21 @@ void setWant(uint32_t cat, uint32_t item, int strength, bool own = false) {
     g_keepWait = 4.0, g_keepNotBefore = 0, g_missing = 0;
 }
 
+void redoDone(const Ped& who) {
+    g_redo.erase(std::remove_if(g_redo.begin(), g_redo.end(), [&who](const Redo& r) { return r.who == who; }), g_redo.end());
+}
+
+void redoSoon(const Ped& who) {
+    redoDone(who);
+    g_redo.push_back({who, game::modelOf(who), util::now() + kRedoAfterTone});
+}
+
+const Redo* redoOf(const Ped& me) {
+    for (const Redo& r : g_redo)
+        if (r.who == me && r.model == game::modelOf(me)) return &r;
+    return nullptr;
+}
+
 // A new body, model or look: what belonged to the last one goes. Another model starts with nothing changed; Jason and
 // Lucia keep their own changes, and so does the same model made again.
 void bodySync(const Ped& me) {
@@ -1265,6 +1284,11 @@ void bodySync(const Ped& me) {
     }
 }
 
+// Which ped it is, in which look: a ped's own skin is only good for that one.
+std::string npcKey(const Ped& me, uint32_t look) {
+    return util::fmt("%016llX:%016llX:%016llX:%08X", (unsigned long long)me.a, (unsigned long long)me.b, (unsigned long long)game::modelOf(me), look);
+}
+
 // The skin a body had before Skin first changed it: what Restore puts back. Jason's and Lucia's is kept in skin.ini for
 // as long as a change is on, so a restart, or a switch between them, doesn't take the changed skin for their own.
 void rememberOwn(const Ped& me) {
@@ -1279,6 +1303,11 @@ void rememberOwn(const Ped& me) {
     if (lead < 2 && changedNow(lead) && !g_ownSaved[lead].empty()) {
         g_own = piecesFrom(g_ownSaved[lead], true);
         util::log("skin: own skin of %s from skin.ini: %zu layers", lead ? "Jason" : "Lucia", g_own.size());
+        return;
+    }
+    if (lead == 2 && !g_ownNpc.empty() && g_ownNpcOf == npcKey(me, look)) {
+        g_own = piecesFrom(g_ownNpc, true);
+        util::log("skin: own skin of this ped from before the reload: %zu layers", g_own.size());
         return;
     }
     std::vector<Piece> own;
@@ -1301,17 +1330,19 @@ void rememberOwn(const Ped& me) {
         }
     if (lead < 2) {
         g_ownSaved[lead] = piecesText(own);
-        saveIni();
+    } else {
+        g_ownNpc = piecesText(own), g_ownNpcOf = npcKey(me, look);
     }
+    saveIni();
     g_own = own;
     util::log("skin: own skin kept: %s", piecesText(own).c_str());
 }
 
-void keepAsOwn() {
-    const Ped me = game::me();
-    if (!storyLead(me) || wearlook::active()) return;
+// After a job: for the character it began on, also when the game has switched to the other one since.
+void keepAsOwn(const Ped& who) {
+    if (g_jobLead < 0 || g_jobLead > 1 || !game::exists(who) || wearlook::active()) return;
     std::vector<metaped::Worn> w;
-    if (metaped::worn(me, &w)) wearlook::adopt(game::lead(), w);
+    if (metaped::worn(who, &w)) wearlook::adopt(g_jobLead, w);
 }
 
 void sweatClear();
@@ -1370,7 +1401,7 @@ bool skinJob(bool quiet, std::function<void(const Ped&)> fn) {
             if (!quiet) failsafe::beforeChange("Skin");
             fn(who);
             saveIni();
-            if (game::me() == who) keepAsOwn();
+            keepAsOwn(who);
         }
         g_jobLead = -1;
         g_missing = 0;
@@ -1558,7 +1589,7 @@ void layerApply(uint32_t cat, uint32_t item, int str) {
         if (cat == kToneCat && item == kNone) {
             const uint32_t was = toneWorn(me);
             if (!toneBare(me)) { util::notify("Skin: the game didn't take the tone off"); return; }
-            if (was) g_redoAt = util::now() + kRedoAfterTone;
+            if (was) redoSoon(me);
             return;
         }
         if (g_full && !hasItem(me, item)) { util::notify("Skin: the game takes no more pieces: Restore Original first"); return; }
@@ -1574,7 +1605,7 @@ void layerApply(uint32_t cat, uint32_t item, int str) {
         g_offRows.erase(cat);
         if (cat == kToneCat) {
             g_toneActive = item;
-            if (toneWas != item) g_redoAt = util::now() + kRedoAfterTone;
+            if (toneWas != item) redoSoon(me);
         }
     });
 }
@@ -1663,10 +1694,10 @@ void restoreSkin(const std::set<uint32_t>& only, const char* what) {
             if (fresh.count(p.item)) { if (p.look) setWant(p.cat, p.item, p.strength, true); }
             else if (!p.look) setWant(p.cat, p.item, p.strength);  // keepTick tries on, and skin.ini keeps what's the body's own
         g_toneActive = toneWorn(me);
-        if (g_toneActive != toneWas) layersAgain(me, fresh), g_redoAt = 0;
+        if (g_toneActive != toneWas) layersAgain(me, fresh), redoDone(me);
         util::log("skin: %s: %d off, %d of %d back (records %d -> %d)", label.c_str(), off, ok, todo, records, recordCount(me));
         // Keep Changes in Save (0.14.2) may have written the changed skin into the save with their clothes: written again.
-        if (storyLead(me)) wardrobe::skinRestored();
+        if (g_jobLead < 2) wardrobe::skinRestored(g_jobLead);
         if (ok < todo) util::notify("Skin: some own layers didn't come back");
         else util::toast("Skin: %s", tr(label.c_str()).c_str());
         ui::refresh();
@@ -1709,6 +1740,9 @@ void saveIni() {
     for (const auto& s : g_strOrig) orig += util::fmt("%s%08X:%d", orig.empty() ? "" : ",", s.first, s.second);
     ini.set("strength.run", orig.empty() ? "" : gameRun());
     ini.set("strength.orig", orig);
+    ini.set("ped.run", g_ownNpc.empty() ? "" : gameRun());
+    ini.set("ped.of", g_ownNpcOf);
+    ini.set("ped.own", g_ownNpc);
     ini.set("sweat.run", g_sweatHeld ? gameRun() : "");
     ini.set("sweat.ped", g_sweatHeld ? util::fmt("%016llX:%016llX", (unsigned long long)g_sweatPed.a, (unsigned long long)g_sweatPed.b) : "");
     ini.saveSoon(path(L"skin.ini"), "# Kerosene Skin: 0 Lucia, 1 Jason; skin: what Skin changed, own: what was there before\n");
@@ -1736,6 +1770,8 @@ void load() {
         }
         if (!g_strOrig.empty()) util::log("skin: %zu strengths as the game had them, from before the reload", g_strOrig.size());
     }
+    if (const std::string run = ini.get("ped.run", ""); !run.empty() && run == gameRun())
+        g_ownNpc = ini.get("ped.own", ""), g_ownNpcOf = ini.get("ped.of", "");
     if (const std::string run = ini.get("sweat.run", ""); !run.empty() && run == gameRun()) {  // held before a reload
         const std::vector<std::string> f = util::split(ini.get("sweat.ped", ""), ':');
         if (f.size() == 2) {
@@ -1824,7 +1860,7 @@ void keepPut(const Ped& me, const std::vector<uint32_t>& cats) {
         ok += on ? 1 : 0;
         done(p.cat, on);
     }
-    if (tone) layersAgain(me, fresh), g_redoAt = 0;
+    if (tone) layersAgain(me, fresh), redoDone(me);
     std::string names;
     for (uint32_t c : cats) names += " " + catName(c) + ",";
     util::log("skin: kept on: %d of %zu put right:%s", ok, cats.size(), names.c_str());
@@ -1996,7 +2032,7 @@ void twinTick(double now) {
     next = now + (g_twin.ped.valid() ? 0.03 : 0.25);
     const Ped me = game::me();
     const int lead = tanLead();
-    if (!g_loaded || lead > 1 || g_want[lead].empty() || g_busy || !safeNow() || !g_pending.empty() || g_redoAt ||
+    if (!g_loaded || lead > 1 || g_want[lead].empty() || g_busy || !safeNow() || !g_pending.empty() || redoOf(me) ||
         !game::exists(me)) return;
     const Ped twin = twinOf(me, now);
     if (!twin.valid()) { g_twin = Twin(); return; }
@@ -2029,7 +2065,7 @@ void keepTick(double now) {
     if (now < g_keepNext) return;
     g_keepNext = now + 0.25;
     const Ped me = game::me();
-    if (!g_loaded || !game::exists(me) || !eligible(me) || g_busy || !safeNow() || !g_pending.empty() || g_redoAt) {
+    if (!g_loaded || !game::exists(me) || !eligible(me) || g_busy || !safeNow() || !g_pending.empty() || redoOf(me)) {
         g_missing = 0, g_keepWorn = 0;
         return;
     }
@@ -2110,10 +2146,10 @@ void pendingTick(double now) {
         if (g_busy) g_applying = p;  // until its job is done
         return;
     }
-    if (g_redoAt && now >= g_redoAt && !g_pending.count(kToneCat)) {
-        g_redoAt = 0;
-        skinJob(true, [](const Ped& me) { layersAgain(me); });
-    }
+    if (g_redo.empty()) return;
+    g_redo.erase(std::remove_if(g_redo.begin(), g_redo.end(), [](const Redo& r) { return !game::exists(r.who) || game::modelOf(r.who) != r.model; }), g_redo.end());
+    const Redo* r = redoOf(game::me());
+    if (r && now >= r->at && !g_pending.count(kToneCat)) skinJob(true, [](const Ped& me) { redoDone(me), layersAgain(me); });
 }
 
 // ---- tan patterns ------------------------------------------------------------------------------
@@ -2258,8 +2294,8 @@ void wetTick() {
     if (g_wetLock) wetApply(false);
     const double now = util::now();
     if (g_sweatLock) sweatApply();
-    else if (g_sweatClearUntil > now) sweatApply();
-    else if (g_sweatClearUntil > 0) sweatRelease();  // held at 0 long enough
+    else if (g_sweatClearUntil > now && g_sweatPed == game::me()) sweatApply();
+    else if (g_sweatClearUntil > 0) sweatRelease();  // held at 0 long enough, or another character is played now
     if (g_wetLogAt > 0 && now > g_wetLogAt) g_wetLogAt = 0, wetLog();
 }
 
@@ -2932,7 +2968,7 @@ void presetLoad(int slot) {
         for (const Piece& p : put)
             if (on.count(p.item)) ++ok, setWant(p.cat, p.item, p.strength);
         if (toneWorn(me) != toneWas) layersAgain(me, on);
-        g_redoAt = 0;
+        redoDone(me);
         g_toneActive = toneWorn(me);
         util::log("skin: preset: %d of %zu layers on, %zu kinds off (records %d -> %d, %.2f s)", ok, entries.size(), had.size(), records, recordCount(me),
                   util::now() - t0);
@@ -3067,7 +3103,7 @@ void resetAll() {
     strengthsBack();
     g_pending.clear(), g_offRows.clear();
     for (auto& w : g_want) w.clear();
-    g_redoAt = 0;
+    g_redo.clear();
     g_wetHeight = 0, g_wetAmount = 0, g_wetLock = false;
     if (g_sweatLock || g_sweat > 0) sweatClear();
     saveIni();
@@ -3148,11 +3184,12 @@ void simReload() {  // tests only: the plugin loaded again, the game still as Sk
     g_strOrig.clear(), g_pending.clear(), g_offRows.clear(), g_own.clear();
     for (auto& w : g_want) w.clear();
     for (auto& o : g_ownSaved) o.clear();
+    g_ownNpc.clear(), g_ownNpcOf.clear();
     g_ownPed = Ped(), g_ownModel = 0;
     g_wantPed = Ped(), g_wantModel = 0, g_wantLook = 0, g_fails.clear(), g_missing = 0;
     g_applying = {}, g_take = LookTake(), g_twin = Twin(), g_room = RoomMark(), g_packed.clear();
     g_off = g_full = g_noRoom = g_packBad = g_twinPackBad = g_sweatHeld = false;
-    g_sweatPed = Ped(), g_sweatClearUntil = g_redoAt = g_wetLogAt = 0;
+    g_sweatPed = Ped(), g_sweatClearUntil = g_wetLogAt = 0, g_redo.clear();
     g_loaded = false;
     load();
 }

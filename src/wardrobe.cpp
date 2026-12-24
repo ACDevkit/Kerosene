@@ -192,13 +192,15 @@ bool g_savePending[2] = {false, false}; // a Kerosene change to that lead not wr
 double g_saveDue[2] = {0, 0};           // when it's written, if it has settled by then
 bool g_saveWriting = false;             // the write runs (a job): a save waits for it
 constexpr double kSaveSettle = 4.0;     // seconds after the last change
-void beforeStoryChange(const char* what) {
-    failsafe::beforeChange(what);       // the restore point, before the first change of the session (0.12.0)
-    const int w = game::lead();
+void noteStoryChange(int w, const char* what) {
     if (w < 0 || w > 1 || !g_saveChanges) return;
     if (!g_savePending[w]) keepLog("%s changed (%s): kept for the save once it settles", w == 1 ? "Jason" : "Lucia", what);
     g_savePending[w] = true;
     g_saveDue[w] = util::now() + kSaveSettle;
+}
+void beforeStoryChange(const char* what) {
+    failsafe::beforeChange(what);       // the restore point, before the first change of the session (0.12.0)
+    noteStoryChange(game::lead(), what);
 }
 void startSaveWrite(int w, const char* why);  // below, with keepInSave
 const char* g_saveWait[2] = {nullptr, nullptr};  // why the write waits, said once each time it changes
@@ -5710,7 +5712,7 @@ bool keepInSave(const Ped& p, uint32_t character, std::string* why) {
 // For Skin (skin.cpp): a layer Body Layers keeps off isn't put back, and their own skin back is a change to keep too (a
 // changed skin may be in the save already).
 bool skinLayerOff(const Ped& p, uint32_t item) { return layerKeptOff(p, item); }
-void skinRestored() { beforeStoryChange("Skin restored"); }
+void skinRestored(int lead) { noteStoryChange(lead, "Skin restored"); }  // the character may have been switched since
 // The failsafe holds the game's saves while this is true, and asks for writeForSave when one waits.
 bool saveWritePending(int w) { return w >= 0 && w < 2 && (g_saveWriting || (g_saveChanges && g_savePending[w])); }
 // Kerosene\keep_changes.log: Keep Changes in Save's steps, and when the game saves, kept across restarts (ViceHook.log

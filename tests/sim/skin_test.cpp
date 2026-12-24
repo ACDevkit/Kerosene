@@ -186,6 +186,13 @@ void skinTest(int& pass, int& fail, void (*frames)(int)) {
     run(wet, "Clear Sweat");
     frames(5);
     CHECK(simSweat() == 0.0f, "Clear Sweat holds it at 0 for a moment (%.2f)", simSweat());
+    simPlayer(0x8899);  // Lucia
+    frames(10);
+    CHECK(simSweatOf(was) == -1.0f && simSweatOf(0x8899) == -99.0f, "switched in that moment: the one before is let go (%.2f), the new one's sweat isn't touched (%.2f)", simSweatOf(was), simSweatOf(0x8899));
+    simPlayer(was);
+    frames(10);
+    run(wet, "Clear Sweat");
+    frames(5);
     skin::simReload();
     frames(30);
     CHECK(simSweat() == -1.0f, "a reload in that moment: the game's own sweat works again (%.2f)", simSweat());
@@ -229,6 +236,23 @@ void skinTest(int& pass, int& fail, void (*frames)(int)) {
     CHECK(pick(tone, "Group", 1), "Skin Tone has another group");
     frames(5);
     CHECK(*ui::get(tone).items[size_t(row(tone, "Group"))].i == 1, "the group picked after a tone stays");
+    // A switch of character right after a tone: the layers over it go on again on the body that got it, once it's played again.
+    auto over = [&] {  // the scar went on after the tone
+        const auto& d = metaped::simDefs;
+        const auto cat = std::find(metaped::simLook.begin(), metaped::simLook.end(), kTone) - metaped::simLook.begin();
+        return std::find(d.begin(), d.end(), uint64_t(first(0x7900BAE7u, 1))) - d.begin() > cat;
+    };
+    CHECK(over(), "the layers went on again over the tone");
+    pick(tone, "Tone", 3);
+    for (int i = 0; i < 300 && (jobs::busy() || over()); ++i) frames(1);
+    CHECK(!over(), "another tone goes on, the layers are still under it");
+    const uint64_t jason = simPlayer(0x8899);
+    frames(300);
+    CHECK(!over(), "switched meanwhile: nothing is put on again on the new character");
+    simPlayer(jason);
+    frames(300);
+    CHECK(over(), "back on the first one: the layers go on again over the tone");
+    for (size_t i = 0; i < metaped::simLook.size(); ++i) if (metaped::simLook[i] == kTone) toneOn = uint32_t(metaped::simDefs[i]);
     ui::pop();
     const int presets = target(root, "Presets");
     ui::push(presets);
@@ -279,6 +303,24 @@ void skinTest(int& pass, int& fail, void (*frames)(int)) {
     CHECK(run(root, "Restore Original"), "Restore Original after the reload");
     frames(900);
     CHECK(skin::simStrengths[strong] == 20, "the game's own strength is back after a reload (%d%%)", skin::simStrengths[strong]);
+    // The same as another ped: what it had before Skin changed it, not what Skin left on it.
+    simPlayer(0x9999);
+    drop(freckle), wear(strong, kFreckBody);
+    ui::push(target(root, "Pigmentation")), ui::push(freckles);
+    pick(freckles, "Upper Body", 1);
+    frames(500);
+    ui::pop(), ui::pop();
+    CHECK(wears(freckle) == 1 && !wears(strong), "a ped's own freckles changed");
+    skin::simReload();
+    frames(300);
+    ui::push(target(root, "Pigmentation")), ui::push(freckles);
+    CHECK(run(freckles, "Restore Own"), "Restore Own after the reload");
+    frames(900);
+    CHECK(!wears(freckle) && wears(strong) == 1 && skin::simStrengths[strong] == 20, "a ped gets its own layer back after a reload (at %d%%)", skin::simStrengths[strong]);
+    ui::pop(), ui::pop();
+    drop(strong);
+    simPlayer(was);
+    frames(300);
     // A layer the game refuses: the strength it was asked at doesn't stay on the bodies that wear it.
     const uint32_t refused = first(kFreckBody, 4);
     skin::simStrengths[refused] = 30;
@@ -292,9 +334,29 @@ void skinTest(int& pass, int& fail, void (*frames)(int)) {
     pick(freckles, "Upper Body", 1);
     for (int i = 0; i < 120 && !jobs::busy(); ++i) frames(1);
     CHECK(jobs::busy(), "a style is going on");
-    const uint64_t before = simPlayer(0x9998);
+    const uint64_t before = simPlayer(0x8899);  // Jason to Lucia
     frames(400);
-    CHECK(ini("skin").find(util::fmt("%08X", freckle)) != std::string::npos, "switched meanwhile: skin.ini has it for the first character");
+    auto has = [&](const char* key) {
+        util::Ini f;
+        f.load(util::dataDir() + L"skin.ini");
+        return f.get(key).find(util::fmt("%08X", freckle)) != std::string::npos;
+    };
+    CHECK(has("skin.1") && !has("skin.0"), "switched meanwhile: skin.ini has it for Jason, not for Lucia");
+    simPlayer(before);
+    frames(900);
+    // The same during Restore Original: the game's save is written again for the character that got their own skin back.
+    auto restored = [](const char* who) {
+        int n = 0;
+        for (const std::string& l : util::readLines(util::dataDir() + L"keep_changes.log")) n += l.find(std::string(who) + " changed (Skin restored)") != std::string::npos ? 1 : 0;
+        return n;
+    };
+    const int jasons = restored("Jason"), lucias = restored("Lucia");
+    CHECK(wears(freckle) && run(root, "Restore Original"), "Restore Original");
+    for (int i = 0; i < 120 && wears(freckle); ++i) frames(1);
+    CHECK(!wears(freckle) && jobs::busy(), "a switch while it's at work");
+    simPlayer(0x8899);
+    frames(400);
+    CHECK(restored("Jason") == jasons + 1 && restored("Lucia") == lucias, "the save is written again for Jason (%d), not for Lucia (%d)", restored("Jason") - jasons, restored("Lucia") - lucias);
     simPlayer(before);
     frames(400);
     ui::pop(), ui::pop();

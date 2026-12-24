@@ -838,7 +838,7 @@ int inventoryOf(const Ped& p);                                        // -1: not
 bool dressFromWardrobe(bool keepStory = true);
 std::vector<uint32_t> wornItems(bool* ok = nullptr);  // what the wardrobe of the lead you are says they wear (items); *ok: it could be read
 bool skinLayerOff(const Ped& p, uint32_t item);  // Body Layers: a layer taken off there and kept off (Skin doesn't put it back)
-void skinRestored();                // Skin put their own layers back: Keep Changes in Save writes the look again
+void skinRestored(int lead);        // Skin put a lead's own layers back (1 Jason, 0 Lucia): Keep Changes in Save writes the look again
 uint32_t heldOutfit();              // the outfit the game holds for the lead you are now (0 none)
 void clearHeldOutfit();             // the outfit the game holds for the lead you are cleared (kept for Restore Story Outfit)
 // 0.13.1: what p shows now kept as the outfits the game holds for story character `character` (Jason 0x072B3FF4, Lucia
