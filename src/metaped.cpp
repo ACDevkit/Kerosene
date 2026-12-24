@@ -21,7 +21,7 @@
 // categories, 211 named by matching hashes; research\wardrobe\NOTES.md). The body is two layers, basetops and
 // basebottoms (a story model's bodyuppers and bodylowers, 0.10.0): never removed, and a ped without both (some models
 // wear their skin in their clothes) only loses its accessories. Underwear and swimwear come off too; hair, face, eyes, teeth, nails and every category not listed here stay.
-// Same build only (PE timestamp and image size), every routine's first bytes checked, every call and read under SEH.
+// Same build only (PE timestamp), every routine's first bytes checked, every call and read under SEH.
 //
 // 0.10.0: one piece onto any ped (NPCs, peds you spawned or became; GitHub issue #1). nvianin's path from issue #1
 // (github.com/nvianin, tested by them under larp),
@@ -166,7 +166,6 @@ std::string name(uint32_t h) {
 
 #if defined(_WIN32) && defined(_MSC_VER)
 namespace {
-constexpr uint32_t kImageSize = 0x0B06D000u;
 constexpr uint64_t kResolveRva = 0x0526E340, kMetaRva = 0x00FE83B0, kRemoveRva = 0x027AB720;
 // Dressing a ped from its inventory, the way the game does it at 0x0384FA70 (it dresses peds there; the wardrobe is
 // read by 0x02772770):
@@ -192,9 +191,9 @@ const uint8_t kBuiltSig[] = {0x56, 0x57, 0x48, 0x83, 0xEC, 0x78, 0x44, 0x8B, 0x0
 const uint8_t kCopy20Sig[] = {0x48, 0x85, 0xC9, 0x74, 0x0E, 0x8B, 0x02, 0x89, 0x01};
 const uint8_t kFailedSig[] = {0x8B, 0x09, 0xE9, 0x99, 0x92, 0xFD, 0xFF};
 const uint8_t kCopy4Sig[] = {0x48, 0x85, 0xC9, 0x74, 0x04, 0x8B, 0x02, 0x89, 0x01, 0xC3};
-const uint8_t kNopSig[] = {0xC3};
+const uint8_t kNopSig[] = {0xC3, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC};
 // The first bytes of each routine in 1.0.2.1 (a moved or patched routine is never called).
-const uint8_t kResolveSig[] = {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8};
+const uint8_t kResolveSig[] = {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8, 0x86, 0x8F, 0x1C, 0xFB, 0x48, 0x85};
 // One piece onto any ped (0.10.0): see the top of the file.
 constexpr uint64_t kKeyRva = 0x01A67930, kResidentRva = 0x019E4DD0, kRequestRva = 0x007A0E80;
 constexpr uint32_t kModelInfoOff = 0x20, kGenderOff = 0x264, kGenderOther = 0xF6A70676u;
@@ -316,13 +315,12 @@ bool check() {
     if (g_state) return g_state > 0;
     g_state = -1;
     g_base = reinterpret_cast<uint64_t>(getGameBase());
-    uint32_t pe = 0, stamp = 0, size = 0;
+    uint32_t pe = 0, stamp = 0;
     if (!g_base || !readable(g_base, 0x400)) { g_why = "game image not found"; return false; }
     memcpy(&pe, reinterpret_cast<const void*>(g_base + 0x3C), 4);
     if (pe < 0x40 || pe > 0x1000 || !readable(g_base + pe, 0x60)) { g_why = "game image unreadable"; return false; }
     memcpy(&stamp, reinterpret_cast<const void*>(g_base + pe + 8), 4);
-    memcpy(&size, reinterpret_cast<const void*>(g_base + pe + 0x18 + 0x38), 4);
-    if (stamp != KEROSENE_GAME_BUILD || size != kImageSize) { g_why = "needs game build 1.0.2.1"; return false; }
+    if (stamp != KEROSENE_GAME_BUILD) { g_why = "needs game build 1.0.2.1"; return false; }
     const bool okResolve = sameLogged("resolve", kResolveRva, kResolveSig, sizeof kResolveSig);
     const bool okMeta = sameLogged("meta", kMetaRva, kMetaSig, sizeof kMetaSig);
     const bool okRemove = sameOrDetoured("remove", kRemoveRva, kRemoveSig, sizeof kRemoveSig, 10);
@@ -651,6 +649,11 @@ bool read(const Ped& p, std::vector<uint32_t>* out, std::string* why) {
     return true;
 }
 
+// An instruction that reads the ped pool: its address, the slot mask and the flags at +0x28, as guardedDress uses them.
+constexpr uint64_t kPedPoolUseRva = 0x00077C55;
+const uint8_t kPedPoolUseSig[] = {0x4C, 0x8B, 0x05, 0xBC, 0xEC, 0xB3, 0x0A, 0x44, 0x89, 0xCA,
+                                  0x81, 0xE2, 0xFF, 0xFF, 0x01, 0x00, 0x4D, 0x8B, 0x50, 0x28};
+
 bool canDress(std::string* why) {
     if (!check()) { if (why) *why = g_why; return false; }
     static int ok = 0;  // the routines' first bytes, checked once
@@ -659,7 +662,8 @@ bool canDress(std::string* why) {
                      same(kFillRva, kFillSig, sizeof kFillSig) && same(kBuildRva, kBuildSig, sizeof kBuildSig) &&
                      same(kBuiltRva, kBuiltSig, sizeof kBuiltSig) && same(kCopy20Rva, kCopy20Sig, sizeof kCopy20Sig) &&
                      same(kFailedRva, kFailedSig, sizeof kFailedSig) && same(kCopy4Rva, kCopy4Sig, sizeof kCopy4Sig) &&
-                     same(kNopRva, kNopSig, sizeof kNopSig) && readable(g_base + kPedPoolRva, 8)
+                     same(kNopRva, kNopSig, sizeof kNopSig) &&
+                     same(kPedPoolUseRva, kPedPoolUseSig, sizeof kPedPoolUseSig) && readable(g_base + kPedPoolRva, 8)
                  ? 1 : -1;
     if (ok < 0) {
         if (why) *why = "the game's dressing routines aren't where 1.0.2.1 has them";

@@ -41,7 +41,7 @@
 // What keeps it safe:
 //   - Jason and Lucia only, never a model you became in Model Changer: adult bodies only. Size never goes below the character's
 //     own, head and eye growth are capped, the game's head-scale control is never offered.
-//   - game build 1.0.2.1 only (build stamp, image size, every routine's first bytes); a routine another mod already
+//   - game build 1.0.2.1 only (build stamp, every routine's first bytes); a routine another mod already
 //     changed is left alone, and only what needs it is switched off;
 //   - every read and write of game memory and every game call is under SEH; a fault switches that part off for the
 //     session and says so;
@@ -331,7 +331,7 @@ std::string g_poseWhy;         // why face / fit / bounce / standing can't run
 int g_state = 0;               // 0 not checked, 1 usable, -1 not usable
 
 #if defined(_WIN32) && defined(_MSC_VER)
-constexpr uint32_t kImageSize = 0x0B06D000u;
+constexpr uint32_t kImageSize = 0x0B06D000u;  // only a range for pointers (inImage), not a check of the build
 constexpr uint32_t kEntityFromId = 0x04D9FA40, kSetParam = 0x04F95310;
 constexpr uint32_t kBoneIndex = 0x000746E0, kSkelUpdate = 0x04DA4DB0, kSkelPose = 0x04DA5740;
 constexpr uint32_t kWorldPos = 0x04FB4F10, kWorldRot = 0x05129280;
@@ -343,6 +343,10 @@ struct Sig { uint32_t rva; uint8_t n; uint8_t b[24]; };
 const Sig kCoreSigs[] = {
     {kEntityFromId, 16, {0x48, 0x83, 0xEC, 0x28, 0xE8, 0x17, 0x00, 0x00, 0x00, 0x48, 0x85, 0xC0, 0x74, 0x09, 0x48, 0x8B}},
     {kSetParam, 16, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x58}},
+    // the three component types, each where the game reads it: movzx ecx,[type] and the lookup component() / storeOf() copy
+    {0x0006D6C5, 20, {0x0F, 0xB6, 0x0D, 0x4C, 0x64, 0xB5, 0x0A, 0x01, 0xC9, 0x48, 0x8D, 0x0C, 0x49, 0x8A, 0x54, 0x08, 0x18, 0x80, 0xFA, 0x1E}},
+    {0x0046EF37, 20, {0x0F, 0xB6, 0x0D, 0xAA, 0xB0, 0x53, 0x09, 0x01, 0xC9, 0x48, 0x8D, 0x0C, 0x49, 0x8A, 0x54, 0x08, 0x18, 0x80, 0xFA, 0x1E}},
+    {0x00B496BD, 20, {0x0F, 0xB6, 0x0D, 0x6C, 0x48, 0xE1, 0x09, 0x0F, 0xB6, 0x8C, 0x08, 0xC0, 0x00, 0x00, 0x00, 0x48, 0x81, 0xF9, 0xFF, 0x00}},
 };
 const Sig kPoseSigs[] = {
     {kBoneIndex, 16, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x38}},
@@ -392,12 +396,12 @@ bool check() {
     if (g_state) return g_state > 0;
     g_state = -1;
     g_base = reinterpret_cast<uintptr_t>(getGameBase());
-    uint32_t pe = 0, stamp = 0, size = 0;
-    if (!g_base || !rd(g_base + 0x3C, pe) || pe < 0x40 || pe > 0x1000 || !rd(g_base + pe + 8, stamp) || !rd(g_base + pe + 0x18 + 0x38, size)) {
+    uint32_t pe = 0, stamp = 0;
+    if (!g_base || !rd(g_base + 0x3C, pe) || pe < 0x40 || pe > 0x1000 || !rd(g_base + pe + 8, stamp)) {
         g_why = "the game image can't be read";
         return false;
     }
-    if (stamp != KEROSENE_GAME_BUILD || size != kImageSize) {
+    if (stamp != KEROSENE_GAME_BUILD) {
         g_why = "needs game build 1.0.2.1";
         return false;
     }

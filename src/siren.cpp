@@ -32,7 +32,7 @@ constexpr uint64_t kTagAt8 = 0xFFFF;  // the low 16 bits of +0x08 of every item 
 constexpr size_t kChunk = 0x10000, kPerFrame = size_t(8) << 20;
 constexpr uintptr_t kNear = uintptr_t(128) << 20;  // read this far around the car's own definitions first
 constexpr size_t kMaxBlock = size_t(4) << 30;
-constexpr uint64_t kImageSize = 0x0B06D000;  // 1.0.2.1's image (vehmods.cpp checks it)
+constexpr uint64_t kImageSize = 0x0B06D000;  // 1.0.2.1's image: only a range for pointers
 
 uint64_t g_defs[kCount] = {};
 uint64_t g_imageLo = 0, g_imageHi = 0;  // the game's image: a definition's type points into it
