@@ -38,7 +38,7 @@ struct Binding {
     bool keyBlocked = false, padBlocked = false;
     int activeKey() const { return keyBlocked ? 0 : vk; }
     int activePad() const { return padBlocked ? 0 : pad; }
-    std::string expectedKey;  // named rows in reusable slots
+    std::string expectedKey;  // selected equipment contents in reusable slots
     std::string page, row, title;  // ui::pageName of its page, the row's English label, the page's English title
 };
 std::vector<Binding> g_binds;
@@ -213,7 +213,7 @@ bool runBinding(const Binding& b) {
         ui::Item& item = row.items.front();
         if (item.badge == ui::Badge::NA || (item.type != ui::Type::Action && item.type != ui::Type::Link)) return false;
         if ((kind == "loadout" || kind == "weapon_setup") &&
-            (b.expectedKey.empty() ? clean(item.label) != b.title : item.key != b.expectedKey))
+            (b.expectedKey.empty() || item.shortcutIdentity != b.expectedKey))
             return false;
         if (appearance) {
             if (!item.onRight) return false;
@@ -423,8 +423,7 @@ void openRowActions(int menu, int index) {
             target.page = item.shortcutUsesThingRight ? kPedAppearance : kThingPage + item.thing->kind;
             target.row = item.thing->id;
             target.title = item.label;
-            if (item.thing->kind == "loadout" || item.thing->kind == "weapon_setup")
-                target.expectedKey = item.key;
+            target.expectedKey = item.shortcutIdentity;
         } else if (!selected.ref && source.copies) {
             util::notify("Open that row's own page to set its shortcut");
             return;
@@ -623,10 +622,17 @@ void tick(double) {
     for (const Binding& b : g_binds) anyWhen = anyWhen || b.when != Always;
     const bool vehicle = anyWhen && inVehicle();
     const int modsNow = ui::modsNow();
+    int8_t keyAvailable[256] = {};
+    auto keyCanRun = [&](int vk) {
+        if (vk <= 0 || vk >= int(std::size(keyAvailable))) return false;
+        if (!keyAvailable[vk]) keyAvailable[vk] = settingsm::hotkeyUses(vk, nullptr) ? -1 : 1;
+        return keyAvailable[vk] > 0;
+    };
     auto canRun = [&](const Binding& b) { return !((b.when == OnFoot && vehicle) || (b.when == InVehicle && !vehicle)); };
     for (const Binding& b : g_binds) {
         // Keep From Game: a plain key whenever the binding can run, a combination while its modifiers are held.
-        if (!b.activeKey() || !b.keep || !canRun(b) || (b.mods != 0 && modsNow != b.mods)) continue;
+        if (!b.activeKey() || !b.keep || !canRun(b) || (b.mods != 0 && modsNow != b.mods) ||
+            !keyCanRun(b.vk)) continue;
         if (!pads::blockKey(b.vk) && !g_keepWarned) {
             g_keepWarned = true;
             util::log("keybinds: no keyboard filter in this layer: Keep From Game can't keep %s from the game",
@@ -640,12 +646,12 @@ void tick(double) {
     for (size_t i = 0; i < g_binds.size() && run < 0; ++i) {
         const Binding& b = g_binds[i];
         if (!canRun(b)) continue;
-        if ((b.activeKey() && ui::keyPressed(b.vk) && ui::keyMods(b.vk) == b.mods) ||
-            (b.activePad() && ui::padComboPressed(b.pad))) run = int(i);
+        if ((b.activeKey() && ui::keyPressed(b.vk) && ui::keyMods(b.vk) == b.mods && keyCanRun(b.vk)) ||
+            (b.activePad() && ui::padComboPressed(b.pad) && !settingsm::hotkeyUsesPad(b.pad, nullptr))) run = int(i);
     }
     for (size_t i = 0; i < g_binds.size() && run < 0; ++i) {
         const Binding& b = g_binds[i];
-        if (!canRun(b) || !b.activeKey() || b.mods || !ui::keyPressed(b.vk)) continue;
+        if (!canRun(b) || !b.activeKey() || b.mods || !ui::keyPressed(b.vk) || !keyCanRun(b.vk)) continue;
         const int held = ui::keyMods(b.vk);
         bool other = false;  // a binding for exactly the modifiers held (not runnable now): that press is its, not this one's
         for (const Binding& o : g_binds) other = other || (o.activeKey() == b.vk && o.mods == held);

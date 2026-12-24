@@ -2082,7 +2082,8 @@ bool g_capLone = false;     // capturing: a single button was pressed and let go
 constexpr WORD kMenuPadAuto = 0x0200 | 0x0004;  // RB + d-pad left
 // Keep the standalone press if it is released before the next menu frame.
 bool g_rowActionsPadPending = false, g_rowActionsPadPressed = false;
-constexpr WORD kRowActionsPad = 0x8000;  // Xbox Y / PlayStation Triangle / Nintendo X
+constexpr int kRowActionsPadIndex = 15;
+constexpr WORD kRowActionsPad = 1u << kRowActionsPadIndex;  // Xbox Y / PlayStation Triangle / Nintendo X
 constexpr WORD kPadNav = 0x0001 | 0x0002 | 0x0004 | 0x0008 | 0x1000 | 0x2000;  // what the open menu moves with
 }  // namespace
 
@@ -2987,8 +2988,15 @@ static void updateInput(double now) {
     overlayWatch(now, isOpen());
     pollPad();
     rescueTaps();
-    g_rowActionsPadPressed = g_rowActionsPadPending;
-    g_rowActionsPadPending = false;
+    const uint8_t yGuard = g_guard[kRowActionsPadIndex].state;
+    if (!isOpen() || g_capturing || !pads::gamePadFiltered() || (g_comboFresh & kRowActionsPad) || yGuard == kGChord)
+        g_rowActionsPadPending = false;
+    // If Y starts a combo, wait for the combo guard. With no window, the second button can arrive
+    // at any point while Y stays held, so only its release confirms a solo press.
+    const bool waiting = settings.padWindow > 0 ? yGuard == kGPending
+                                                : (g_padNow & kRowActionsPad) && yGuard != kGIdle;
+    g_rowActionsPadPressed = g_rowActionsPadPending && !waiting;
+    if (g_rowActionsPadPressed) g_rowActionsPadPending = false;
     for (int k = 0; k < 256; ++k) {
         g_pressedNow[k] = g_presses[k] > 0;
         g_presses[k] = 0;
@@ -6381,7 +6389,7 @@ void drawMenu() {
         const bool rowActions = !g_pick && cur && runnable(*cur) && cur->badge != Badge::NA &&
                                 (!m.copies || cur->ref || cur->thing) && m.title != "Row Actions" && m.title != "Key Binding" && m.title != "Key Bindings";
         const int padFamily = util::padFamily();
-        const char* rowActionsHint = g_usingPad ? (padFamily == 1 ? "Triangle: Row Actions" : padFamily == 2 ?
+        const char* rowActionsHint = g_usingPad && pads::gamePadFiltered() ? (padFamily == 1 ? "Triangle: Row Actions" : padFamily == 2 ?
                                                    "X: Row Actions" : "Y: Row Actions") : "Tab: Row Actions";
         const bool pickLink = g_pick && cur && cur->type == Type::Link;  // Key Bindings: Right binds the page
         const bool alternate = cur && (bool(cur->onRight) || pickLink);

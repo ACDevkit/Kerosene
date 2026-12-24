@@ -2196,7 +2196,8 @@ void keepCameraPad(bool rightStick) {
     g_camEmuUntil.store(until);
 }
 
-bool cameraPadKept() { return g_padInput && g_filterEnabled && !g_stubs.empty(); }
+bool gamePadFiltered() { return g_padInput && g_filterEnabled && !g_stubs.empty(); }
+bool cameraPadKept() { return gamePadFiltered(); }
 
 // 0.13.0, the pad combo guard (ui.cpp, every frame): XInput bits to GameInput's, and back (layerButtons).
 const struct { uint32_t x, gi; } kGiMap[] = {
@@ -2342,6 +2343,7 @@ bool guardPad(uint32_t hide, uint32_t pass, uint32_t passMs) { g_simGuardHide = 
 uint32_t g_simLayerButtons = 0;  // 0.13.1: what the simulated layer hands the game beyond the pad (its stand-in pad)
 bool g_simLayerPad = false;      // ... and whether it has a gamepad reading at all
 bool layerButtons(uint32_t* xinput) { *xinput = g_simLayerPad ? g_simLayerButtons : 0; return g_simLayerPad; }
+bool gamePadFiltered() { return true; }
 bool cameraPadKept() { return true; }  // the simulated game reads no pad of its own: nothing turns twice
 void tick() {}
 void block(uint32_t what) {  // the simulator: ViceHook's flags (no keyboard filter here, so the menu's keys are every key)

@@ -5162,7 +5162,14 @@ static int padKeysRun(int phase) {
     CHECK(open("Vehicle") && open("Vehicle Jump") && selectRow("Vehicle Jump Key", 80), "Vehicle > Vehicle Jump > Vehicle Jump Key");
     n0 = g_notes.size(); tap(VK_RETURN); combo(kRB, kY);
     CHECK(notedSince("Vehicle Jump: RB + Y on a pad", n0), "Vehicle Jump on RB + Y");
-    { double t = g_simTime; combo(kRB, kY); frames(3); CHECK(countCalls("APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS", t) >= 1, "RB + Y with the menu open (no menu button in it): the vehicle hops"); }
+    {
+        const double t = g_simTime;
+        hold(kY);
+        CHECK(ui::testCurrentTitle() == "Vehicle Jump", "Y waits for a possible combo before opening Row Actions");
+        hold(kRB | kY); hold(kY); hold(0); frames(3);
+        CHECK(ui::testCurrentTitle() == "Vehicle Jump" && countCalls("APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS", t) >= 1,
+              "Y then RB jumps without opening Row Actions");
+    }
     hold(kY); frames(15);
     CHECK(!(pads::g_simGuardPass & kY), "menu open: the combo guard cannot replay Y");
     hold(0); frames(20);

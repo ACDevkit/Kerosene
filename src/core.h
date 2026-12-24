@@ -147,6 +147,7 @@ void keepFromGame();    // this frame: the game's GameInput reading leaves out t
 // triggers and no left stick, and with rightStick no right stick either, so a frozen character doesn't walk on the spot;
 // Kerosene still reads them all (util::padState). Lapses 0.4 s after the last frame it's asked for.
 void keepCameraPad(bool rightStick);
+bool gamePadFiltered();  // the menu can keep its own buttons out of gameplay
 bool cameraPadKept();   // keepCameraPad reaches the game's pad reading (its stub is in): else the game still turns its camera
 // 0.13.0, the pad combo guard (ui.cpp, every frame): the game's pad reading leaves out `hide` (XInput bits) until the
 // next call, and gets `pass` for passMs from now (a button that turned out not to be a combo, handed on). False where
@@ -288,6 +289,7 @@ struct Item {
     // 0.13.0: a copy of a row that lives on another page (Favorites, Search All): where the original is. Favoriting it,
     // binding it to a key or opening it (a link) goes by the original.
     std::shared_ptr<const RowRef> ref;
+    std::string shortcutIdentity;  // saved equipment contents, for shortcuts to reusable slots
     bool shortcutUsesThingRight = false;  // the selected operation is the canonical thing row's Right action
     std::shared_ptr<const Thing> thing;  // 0.13.0: the thing this row stands for (Menu::thing), if any
     std::function<uint32_t()> swatch;    // 0.13.5: a colour drawn as a small chip before its value (the Theme Studio)
