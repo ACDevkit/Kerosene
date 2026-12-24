@@ -414,6 +414,15 @@ namespace siren {
 bool supported();
 void add(const Vehicle& v);  // posts a worker job: finds the parts once a session, adds the missing ones, tells you
 }  // namespace siren
+// Radio (radio.cpp, 0.11.x, from akarakalp; main menu): your own music while you play. The songs in Kerosene\music
+// through Media Foundation, or Spotify / a browser through Windows' media session; in vehicles (heard from outside the
+// car too) or everywhere, the car radio kept quiet.
+namespace radio {
+int buildMenu();
+void tick(double now);  // UI fiber, every frame
+void reset();           // Turn Everything Off: the Radio switched off
+void off();             // Unload Kerosene, a plugin reload: the vehicle's own radio back, the player ends for good
+}  // namespace radio
 // Auto Drive (autodrive.cpp, 0.11.0, from akarakalp's #94): the vehicle you drive takes you to the waypoint, a saved
 // location or a named place, or cruises around (Vehicle > Auto Drive).
 namespace vautodrive {

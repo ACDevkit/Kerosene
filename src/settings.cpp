@@ -529,6 +529,7 @@ int buildMenu() {
             vehicles::reset();  // 0.14.1: nothing left indestructible or boosted (#275, #320)
             aimassist::off();
             bodyshape::off();
+            radio::off();
             addons::shutdown();
             studio::flush();
             ui::close();
@@ -587,6 +588,7 @@ int buildMenu() {
             vautodrive::reset();
             vehicles::reset();  // 0.14.1: Indestructible, Auto Repair (#266, #275), Engine Power and Top Speed Boost (#320)
             aimassist::off();
+            radio::reset();
             util::notify("All Kerosene effects off");
             addons::event(KEROSENE_EVENT_EFFECTS_OFF);
         })

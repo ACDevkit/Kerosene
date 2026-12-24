@@ -89,6 +89,7 @@ void buildMenus() {
     const int playerM = player::buildMenu(wardrobeM, modelChangerM, animsM);
     const int weaponsM = weapons::buildMenu();
     const int vehicleM = vehicles::buildOptions();
+    const int radioM = radio::buildMenu();
     const int locs = locations::buildMenu();
     const int teleportM = bookmarks::buildMenu();
     const int vspawner = vehicles::buildSpawner();
@@ -145,6 +146,7 @@ void buildMenus() {
             .link("Weapons", weaponsM, "Every weapon by name, loadouts, infinite ammo, explosive rounds and gun modes.")
             .link("Vehicle", vehicleM, "Repair and flip, Auto Drive, mods (paint, presets, siren, nitrous), "
                   "performance, grip, vehicle jump, fuel and the speedometer.")
+            .link("Radio", radioM, "Play music from Kerosene\\music, Spotify or your browser, in vehicles or everywhere.")
             .link("Teleport", teleportM, "The waypoint, Undo Last Teleport, 1,400+ named places, your saved locations, coordinates.")
             .link("Spawner", spawnerM, "Vehicles, peds and bodyguards, and anything by its hash.")
             .link("World", worldM, "Time and weather, clear the area, freeze traffic, riot mode, traffic and peds, gravity, "
@@ -269,6 +271,7 @@ void uiMain() {
             PERF("weapons::tick", weapons::tick(now));
             PERF("aimassist::tick", aimassist::tick(now));  // Aim Assist (0.12.1, selebate's #29): after the menu read this frame's keys
             PERF("vehicles::tick", vehicles::tick(now));
+            PERF("radio::tick", radio::tick(now));
             PERF("wardrobe::tick", wardrobe::tick(now));
             PERF("teleport::tick", teleport::tick(now));
             PERF("drive::tick", drive::tick(now));

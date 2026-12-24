@@ -101,6 +101,9 @@ $(OUT)/obj/%.obj: src/%.cpp $(STAMP) | $(OUT)/obj
 	@echo "  $<"
 	@"$(CLANG_CL)" $(CXXFLAGS) /clang:-MMD /clang:-MF$(OUT)/obj/$*.d /clang:-MT$@ /c "$<" /Fo"$@"
 
+# radio.cpp uses C++/WinRT: its headers are in the SDK's cppwinrt folder, and with clang they need C++20's <coroutine>.
+$(OUT)/obj/radio.obj: CXXFLAGS := $(subst /std:c++17,/std:c++20,$(CXXFLAGS)) -imsvc "$(SDK_INC)/cppwinrt"
+
 $(OUT)/ViceHook.lib: $(VICEHOOK_SDK)/ViceHook.def | $(OUT)/obj
 	@test -n "$(LLVM_LIB)" || { echo "llvm-lib not found: install llvm, or set LLVM_LIB."; exit 1; }
 	@"$(LLVM_LIB)" /nologo /machine:x64 /def:"$<" /out:"$@"
