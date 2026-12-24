@@ -52,6 +52,12 @@ hit_test=$(mktemp)
 trap 'rm -f -- "$hit_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../hit_watch_test.cpp -o "$hit_test" && "$hit_test"
 )
+# Body Shape's held controls (#415): left to the game while a save loads, they're tried again by themselves.
+(
+hold_test=$(mktemp)
+trap 'rm -f -- "$hold_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../body_hold_test.cpp -o "$hold_test" && "$hold_test"
+)
 # Body Armor by part of the body (0.14.5): torso, arm and leg pieces are worn together.
 (
 parts_test=$(mktemp)
