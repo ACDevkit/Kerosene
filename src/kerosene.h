@@ -117,7 +117,7 @@ void transformTick(double now);               // UI fiber, every frame: visibili
 bool deleteEntity(Entity& e);                 // mission entity + DELETE_*; true if it is gone
 bool spawnedByKerosene(const Entity& e);      // made by createPed / createVehicle this session (World's Clear Area clears these)
 bool streetEntity(const Entity& e);           // the street's own (population types 1-5) or Kerosene's: not a mission's or a scene's
-bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // worker fiber only (waits)
+bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, bool tellAddons = true);  // worker fiber only (waits); tellAddons false: a preview (CodeRabbit, #376)
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out);          // worker fiber only (waits)
 bool createHelperPed(uint64_t key, Vector3 pos, float heading, Ped* out);    // the same, addons not told (a ped Kerosene uses and deletes)
 bool createObject(uint64_t key, Vector3 pos, Object* out, bool dynamic = false);  // worker fiber only (waits); 0.12.0, Spawn by Hash; dynamic: 0.14.1, vspawn::object
@@ -425,6 +425,17 @@ void toggle();
 bool active();
 void tick(double now);  // UI fiber, every frame: the hotkey, and stops it on arrival or when you take over
 }  // namespace vautodrive
+// Spawner previews (stage.cpp): 1 vehicle, 2 ped; watch() a list page so leaving it ends the preview
+namespace stage {
+void show(int kind, uint64_t key);
+void showLook(uint64_t key, int look);  // look `look` of a ped model on the preview (the Looks page)
+int lookCount(uint64_t key);            // the ped model's looks, -1 until its preview has read them
+void allow(uint64_t key);               // Right on a row just picked: its preview may come back (the Looks page)
+bool showing();                         // its camera is up
+void end(uint64_t picked = 0, int look = -1);  // picked: the row selected (its preview stays off until another row)
+void watch(int menu, bool shared = false);  // shared: a page with other rows too, only the row that asked keeps the preview
+void tick(double now);
+}  // namespace stage
 namespace vehicles {
 int buildSpawner();
 int buildOptions();
