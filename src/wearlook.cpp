@@ -1517,6 +1517,25 @@ bool anyWorn() {
 // switched off (neither comes back after a load or a swap) and the lead you are goes back to themselves with nothing of
 // the look left and nothing added (restoreLead). 0: nothing to do (no look ever worn, or nothing of it on you); 1: done;
 // -1: a piece of the look stayed (said). `whoOut` gets the lead you are ("" when neither).
+// Worker fiber (2026-12-18): p's head / body / hair were changed on purpose (Face, Hair Colour & Skin):
+// what it shows now is the look the watcher keeps, so Keep It On doesn't put the old face back.
+void adopt(const Ped& p) {
+    load();
+    const int w = who(p);
+    if (w < 0 || !g_watching[w]) return;
+    g_expect[w].clear();  // nothing to tell the look by while its new pieces are learned (a rebuild changes them all): not put back meanwhile
+    {  // the change lands a moment after it's asked for: wait for it (2 s at most), so the new pieces are the ones learned
+        std::vector<metaped::Component> was, now;
+        metaped::look(p, &was, nullptr);
+        for (int i = 0; i < 20; ++i) {
+            WAIT(100);
+            if (!game::exists(p) || !metaped::look(p, &now, nullptr)) continue;
+            if (metaped::differs(was, now)) break;
+        }
+    }
+    remember(w, p, {});
+    util::log("wear look: %s's changed face / skin kept as the look (%zu pieces watched)", whoName(w), g_expect[w].size());
+}
 // An outfit went on you (the wardrobe's outfits, 0.11.0): its clothes, accessories and hair are yours, so the guard never
 // takes one off as the last look's (a jacket the look had too). Not while a look is on (the outfit is worn in it).
 void chose(const Ped& p) {

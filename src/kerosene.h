@@ -117,7 +117,7 @@ void transformTick(double now);               // UI fiber, every frame: visibili
 bool deleteEntity(Entity& e);                 // mission entity + DELETE_*; true if it is gone
 bool spawnedByKerosene(const Entity& e);      // made by createPed / createVehicle this session (World's Clear Area clears these)
 bool streetEntity(const Entity& e);           // the street's own (population types 1-5) or Kerosene's: not a mission's or a scene's
-bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // worker fiber only (waits)
+bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, bool tellAddons = true);  // worker fiber only (waits); tellAddons false: a preview (CodeRabbit, #376)
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out);          // worker fiber only (waits)
 bool createHelperPed(uint64_t key, Vector3 pos, float heading, Ped* out);    // the same, addons not told (a ped Kerosene uses and deletes)
 bool createObject(uint64_t key, Vector3 pos, Object* out, bool dynamic = false);  // worker fiber only (waits); 0.12.0, Spawn by Hash; dynamic: 0.14.1, vspawn::object
@@ -425,6 +425,17 @@ void toggle();
 bool active();
 void tick(double now);  // UI fiber, every frame: the hotkey, and stops it on arrival or when you take over
 }  // namespace vautodrive
+// Spawner previews (stage.cpp): 1 vehicle, 2 ped; watch() a list page so leaving it ends the preview
+namespace stage {
+void show(int kind, uint64_t key);
+void showLook(uint64_t key, int look);  // look `look` of a ped model on the preview (the Looks page)
+int lookCount(uint64_t key);            // the ped model's looks, -1 until its preview has read them
+void allow(uint64_t key);               // Right on a row just picked: its preview may come back (the Looks page)
+bool showing();                         // its camera is up
+void end(uint64_t picked = 0, int look = -1);  // picked: the row selected (its preview stays off until another row)
+void watch(int menu, bool shared = false);  // shared: a page with other rows too, only the row that asked keeps the preview
+void tick(double now);
+}  // namespace stage
 namespace vehicles {
 int buildSpawner();
 int buildOptions();
@@ -505,6 +516,7 @@ int lookLeft(const Ped& p);                           // 1: a look (or a piece o
 void standDown();                                     // both leads' looks off and the guard's pause and counts cleared (a restore runs)
 int onMask();                                         // 0.13.1: the leads with a look saved on: bit 0 Lucia, bit 1 Jason
 void resume(int mask);                                // 0.13.1: those looks on again after a repair (the watcher puts them back)
+void adopt(const Ped& p);                                    // worker: p's face / skin changed on purpose: the watcher keeps it now
 void adopt(int w, const std::vector<metaped::Worn>& pieces);  // lead w (1 Jason, 0 Lucia) is this now: their clean state (_before, _self)
 // 0.13.1: the Wardrobe changes a look (worker fiber): kept with it and put back on whenever it goes on again.
 void pieceOn(const Ped& p, const metaped::Worn& piece);       // a piece put on p over their look (item: the one picked; key: as it went on)
@@ -530,6 +542,7 @@ void becameAnimal(const Ped& me); // worker fiber, after a model change: its ani
 void rows(ui::Menu& m);           // the Animal Controls rows
 }  // namespace animals
 namespace npc       { int buildMenu(); void tick(double now); void drawHud(); void reset(); void select(const Ped& p); Ped selected(); void reloadScenarios(); }  // select / selected: the inspector's ped; reloadScenarios: addons came or went
+namespace wetness { int build(); void tick(double now); void reset(); void off(); }  // Wardrobe > Hair & Body > Wet & Sweat (wetness.cpp)
 // Weather (weather.cpp, 0.9.2): forced now and persistent; Keep also stops the game's weather update.
 namespace weather   { void addItems(int menu); void apply(int i); bool applyName(const std::string& name); void logState(const char* tag); void snowLab(float v); void snowLevelLab(float v); void dumpTypes();
                       void backToNormal(); void reset(); void tick(double now);
@@ -895,6 +908,8 @@ void dressSavedNpc(const Ped& p, int slot);                // worker fiber: p (o
 void becomeSavedNpc(int slot);                             // worker fiber: you become the slot's model, in its outfit
 bool clearSavedNpc(int slot);                              // empties the slot (false: saved_npcs.ini couldn't be written)
 void wearCharacterLook(const Ped& p, int index);  // worker fiber: look `index` of p's model on p (Character Looks)
+bool resetUncKeep(const std::wstring& backupTo);  // Reset Kerosene: Keep My Uncensored Skin off (the saved body skins stay); false: uncensored.ini not changed
+void uncKeepOff();                                // Turn Everything Off: Keep My Uncensored Skin off until the game restarts
 void becomeInLook(uint64_t model, int index);     // worker fiber: you become `model`, in its look `index`
 void becomeCopyOf(const Ped p);                            // worker fiber: you become a copy of p (its model and outfit); p stays
 int testPedLastLook(const Ped& p);          // the look Kerosene last put on it (-1 none since)
@@ -975,7 +990,7 @@ void testArmReset();  // the simulator: forget a first press and a running reset
 }  // namespace resetkero
 namespace failsafe {
 void tick(double now);                    // UI fiber, every frame: a look every few seconds until each lead's point is taken, then nothing
-void beforeChange(const char* what);      // any fiber: a change to the lead you play is about to happen (the first one is kept before)
+void beforeChange(const char* what, bool keepNow = true);  // keepNow false: no new point from what's worn now (a preview); any fiber: a change to the lead you play is about to happen (the first one is kept before)
 int health(const Ped& p, int w);          // lead w (1 Jason, 0 Lucia) on p: 1 head and body there, 0 missing, -1 can't tell now
 bool broken();                            // the lead you play has no head or no body
 void repair(int w, const Ped& p);         // worker: the head and body back on (by key, else their own look 0), bounded

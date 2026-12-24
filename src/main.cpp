@@ -275,10 +275,12 @@ void uiMain() {
             PERF("speedometer::tick", speedometer::tick(now));
             PERF("visuals::tick", visuals::tick(now));
             PERF("peds::tick", peds::tick(now));
+            PERF("stage::tick", stage::tick(now));
             PERF("wearlook::tick", wearlook::tick(now));  // Wear Their Look: the look put back when the game dresses Jason or Lucia again (0.11.0)
             PERF("failsafe::tick", failsafe::tick(now));  // Restore Character (Failsafe): each lead's restore point, once a session (0.12.0)
             PERF("game::transformTick", game::transformTick(now));
             PERF("npc::tick", npc::tick(now));
+            PERF("wetness::tick", wetness::tick(now));
             PERF("bodyguards::tick", bodyguards::tick(now));
             PERF("world::tick", world::tick(now));
             PERF("restricted::tick", restricted::tick(now));  // No Restricted Areas

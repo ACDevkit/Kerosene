@@ -593,6 +593,8 @@ int buildMenu() {
     ui::get(g_orgMenu).rebuild = buildOrganize;
     ui::get(g_itemMenu).rebuild = buildItem;
     ui::get(g_kindMenu).rebuild = buildKind;
+    stage::watch(g_kindMenu, true);  // favorite vehicles and peds preview as in the Spawner (CodeRabbit, #376)
+    ui::get(g_kindMenu).leave = [] { stage::end(); };
     ui::get(g_kindMenu).reorder = [](int from, int to) {
         if (!moveThing(from, to)) return false;
         ui::refresh();

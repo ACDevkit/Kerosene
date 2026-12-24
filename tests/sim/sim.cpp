@@ -7830,7 +7830,8 @@ int main() {
                   tac2.size(), pol.size());
             std::vector<std::string> armorCat;
             wardrobe::testExtraRows("Body Armor", false, &armorCat, "");
-            CHECK(hasRow(armorCat, "SWAT Torso Armor 1 (style 3)") && hasRow(armorCat, "Military Torso Armor 1 (style 1)"),
+            // Styles (wardrobe.cpp Grouper): a category page lists each piece once, its styles on Right
+            CHECK(hasRow(armorCat, "SWAT Torso Armor 1") && hasRow(armorCat, "Military Torso Armor 1"),
                   "extras: and they stay in their own category (Body Armor: %zu rows)", armorCat.size());
             {   // 0.12.0 (Vodka: "extremely laggy"): Extra Pieces' long pages. Their lists are worked out once per body and Both
                 // Genders setting (a page opened again goes through none of the 11,379 pieces), and long pages have a search.
@@ -7848,7 +7849,8 @@ int main() {
                 }
                 printf("  PERF  Extra Pieces, Both Genders, average of %d opens: top page %.2f ms (%zu rows), Footwear %.2f ms (%zu rows), Tactical & Military Gear %.2f ms (%zu rows); a name search finding nothing %.2f ms\n",
                        kRuns, top / kRuns, topN, shoes / kRuns, shoesN, tacg / kRuns, tacN, find / kRuns);
-                CHECK(wardrobe::testExtraScans() - scans0 <= 1 && shoesN > 2000 && shoes / kRuns < 50,
+                // one row per piece (Styles): 2,000+ styles in ~240 rows; under 1,000, so the old one-row-per-style list fails
+                CHECK(wardrobe::testExtraScans() - scans0 <= 1 && shoesN > 200 && shoesN < 1000 && shoes / kRuns < 50,
                       "extras: Footwear (%zu rows) opened %d times, the lists worked out %d time(s) (at most once per body and setting)",
                       shoesN, kRuns, wardrobe::testExtraScans() - scans0);
                 CHECK(!r.empty() && r[0] == "Search in Tactical & Military Gear", "extras: a long Extra Pieces page starts with a search (%s)", r.empty() ? "" : r[0].c_str());

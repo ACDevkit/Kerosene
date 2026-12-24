@@ -772,12 +772,13 @@ void tick(double now) {
     keep(w, s, false);
 }
 
-void beforeChange(const char* what) {
+void beforeChange(const char* what, bool keepNow) {
     if (g_restoring) return;
     load();
     const int w = game::lead();
     if (w < 0 || (g_changed[w] && g_taken[w])) return;  // only before the first change (or until a point is taken this session)
     g_changed[w] = true;
+    if (!keepNow) return;  // what they wear now is a preview: the point kept before stays the latest (CodeRabbit, #378)
     const Ped me = game::me();
     std::string why;
     Snap s;

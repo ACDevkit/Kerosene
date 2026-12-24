@@ -417,6 +417,8 @@ int buildMenu() {
     m.copies = true;
     m.search = &g_query;
     m.rebuild = buildPage;
+    stage::watch(g_menu, true);  // its vehicles and peds preview as in the Spawner (CodeRabbit, #376)
+    m.leave = [] { stage::end(); };
     util::Ini ini;
     ini.load(util::dataDir() + L"settings.ini");
     for (const std::string& r : util::split(ini.get("search_recent"), '|'))
