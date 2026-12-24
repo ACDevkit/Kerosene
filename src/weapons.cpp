@@ -598,7 +598,7 @@ void saveSaved() {
     for (size_t i = 0; i < g_saved.size(); ++i) {
         const Loadout& lo = g_saved[i];
         if (lo.empty()) continue;
-        out += util::fmt("slot.%zu=%s\n", i + 1, encodeLoadout(lo).c_str());
+        out += util::fmt("slot.%zu=", i + 1) + encodeLoadout(lo) + "\n";
     }
     if (!util::writeFile(slotsPath(), out)) util::notify("Couldn't save loadouts_saved.ini");
 }
