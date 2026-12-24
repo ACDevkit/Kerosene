@@ -148,6 +148,7 @@ struct Spawner {
     uint64_t veh[2] = {}, ped[2] = {}, obj[2] = {}, lz[2] = {}, extra[2] = {};
     int32_t rv = -1, rp = -1, ro = -1, rl = -1, rBad = -1, rNan = -1, rWrong = -1, rExtra = -1;
     double wrongTook = -1;
+    bool railRefused = false;
     int told = 0, jobsDone = 0, tickTries = 0, tickRefused = 0, inits = 0;
     bool tickTry = false, badZeroed = false;
 };
@@ -185,6 +186,11 @@ static void KEROSENE_CALL spAll(void*) {
     const double t0 = g_simTime;
     gP.rWrong = a->spawn_vehicle(a->context, gP.pkey, 1.f, 2.f, 3.f, 0.f, h);  // a ped model
     gP.wrongTook = g_simTime - t0;
+    h[0] = h[1] = 7;
+    const auto rail = a->model_key(a->context, "metrotrain2");
+    const double beforeRail = g_simTime;
+    gP.railRefused = a->spawn_vehicle(a->context, rail, 1.f, 2.f, 3.f, 0.f, h) == KEROSENE_UNSUPPORTED_MODEL &&
+                      !h[0] && !h[1] && g_simTime == beforeRail;
     ++gP.jobsDone;
 }
 static void KEROSENE_CALL spExtra(void*) {
@@ -612,6 +618,11 @@ void addonsTest(int& pass, int& fail, void (*frames)(int), const std::vector<std
             CHECK(!over || a->model_key(c, over->name.c_str()) == over->key, "model_key: a key Kerosene's lists give a model (a 0x column) wins over the hash (%s)",
                   over ? over->name.c_str() : "none listed");
             CHECK(a->model_key(c, "") == 0 && a->model_key(c, nullptr) == 0 && a->model_key(c, std::string(100, 'x').c_str()) == 0, "model_key: empty, null or over-long: 0");
+            CHECK(KEROSENE_API_HAS(a, vehicle_spawn_support) && a->vehicle_spawn_support &&
+                  a->vehicle_spawn_support(c, gP.vkey) == KEROSENE_OK &&
+                  a->vehicle_spawn_support(c, gP.pkey) == KEROSENE_BAD_ARG &&
+                  a->vehicle_spawn_support(c, a->model_key(c, "metrotrain2")) == KEROSENE_UNSUPPORTED_MODEL,
+                  "addon can discover rail restrictions before posting a spawn job");
             CHECK(a->model_kind(c, gP.vkey) == KEROSENE_ENTITY_VEHICLE && a->model_kind(c, gP.pkey) == KEROSENE_ENTITY_PED &&
                   a->model_kind(c, gP.okey) == KEROSENE_ENTITY_OBJECT && a->model_kind(c, 0x1234ull) == -1, "model_kind: vehicle, ped, object, none");
             float at[4] = {};
@@ -637,6 +648,7 @@ void addonsTest(int& pass, int& fail, void (*frames)(int), const std::vector<std
                   game::heading(p), game::heading(o));
             CHECK(gP.rl == KEROSENE_OK && game::exists(l), "a ped model the game only knows once requested is loaded and made (%d)", gP.rl);
             CHECK(gP.rBad == KEROSENE_BAD_ARG && gP.badZeroed && gP.rNan == KEROSENE_BAD_ARG, "a model key of 0 or a coordinate that isn't a number: BAD_ARG");
+            CHECK(gP.railRefused, "rail request from an owned job returns UNSUPPORTED_MODEL, zero handle and no retry");
             CHECK(gP.rWrong == KEROSENE_BAD_ARG && gP.wrongTook < 0.05, "a ped model to spawn_vehicle: BAD_ARG at once, nothing loaded (%.2f s)", gP.wrongTook);
             CHECK(gP.tickTries > 0 && gP.tickRefused == gP.tickTries, "while the job waits for the game, the addon's tick still can't spawn (%d of %d refused)", gP.tickRefused, gP.tickTries);
             CHECK(gA.spawned == others0 + 3 && gP.told == 0, "other addons are told of the vehicle and both peds, not the object; the one that spawned is not (%d, %d)",

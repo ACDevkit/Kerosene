@@ -1302,7 +1302,7 @@ bool streetEntity(const Entity& e) {
     return pop >= 1 && pop <= 5;
 }
 
-bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
+static bool makeVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, bool parked) {
     std::string why;
     if (!vspawn::vehicle(key, pos, heading, out, &why)) {
         // 0.13.1: one the game is still making isn't asked for again (it would land too: a second one later).
@@ -1313,10 +1313,34 @@ bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
         util::log("create vehicle 0x%016llX: %s; trying ViceHook's spawnVehicle", (unsigned long long)key, why.c_str());
         if (!spawnVehicle(key, pos, heading, out) || !out->valid()) return false;
     }
+    if (parked) {
+        if (!exists(*out) || modelOf(*out) != key) return false;
+        ENTITY::FREEZE_ENTITY_POSITION(*out, TRUE);
+        ENTITY::SET_ENTITY_VELOCITY(*out, vec(0.f, 0.f, 0.f));
+        teleport(*out, pos);
+        ENTITY::SET_ENTITY_HEADING(*out, heading);
+    }
     show(*out);
     remember(*out);
     addons::entitySpawned(KEROSENE_ENTITY_VEHICLE, key, *out);
     return true;
+}
+
+bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
+    // Generic callers, including addons and Spooner, cannot create rail vehicles.
+    if (railspawn::isRail(key)) {
+        if (out) *out = {};
+        util::log("create vehicle 0x%016llX refused: rail vehicles require track placement", (unsigned long long)key);
+        return false;
+    }
+    return makeVehicle(key, pos, heading, out, false);
+}
+
+bool createParkedRail(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
+    if (!out) return false;
+    *out = {};
+    if (!railspawn::catalogRail(key)) return false;
+    return makeVehicle(key, pos, heading, out, true);
 }
 // An object (a prop, Spawn by Hash, 0.12.0; the same create as Kyuhl's Spooner, #106): Kerosene's own slot first, then
 // ViceHook's spawnObject. Kept as Kerosene's
@@ -1569,28 +1593,32 @@ std::vector<Vehicle> nearbyVehicles(float radius, int max) {
 // The game's nearby list of any ped (what its AI knows is around it): the same managed array nearbyPeds reads for
 // you. Every ped has one, so starting from yours and reading the lists of the peds found reaches past the
 // player's own list (often about 16 entries). No radius here: callers filter by distance.
-std::vector<Ped> pedsNear(const Ped& who, int max) {
+std::vector<Ped> pedsNear(const Ped& who, int max, bool* scanned) {
+    if (scanned) *scanned = false;
     std::vector<Ped> out;
     if (!exists(who) || !nativeOk(id::GET_PED_NEARBY_PEDS)) return out;
     Ped self = me();
-    scanManaged([&](Any buf) { PED::GET_PED_NEARBY_PEDS(who, buf, -1); }, [&](const Entity& e) {
+    const bool ok = scanManaged([&](Any buf) { PED::GET_PED_NEARBY_PEDS(who, buf, -1); }, [&](const Entity& e) {
         if ((int)out.size() >= max || e == self || e == who) return false;
         if (!ENTITY::DOES_ENTITY_EXIST(e) || !ENTITY::IS_ENTITY_A_PED(e) || PED::IS_PED_A_PLAYER(e)) return false;
         out.push_back(e);
         return true;
     });
+    if (scanned) *scanned = ok;
     return out;
 }
-std::vector<Vehicle> vehiclesNear(const Ped& who, int max) {
+std::vector<Vehicle> vehiclesNear(const Ped& who, int max, bool* scanned) {
+    if (scanned) *scanned = false;
     std::vector<Vehicle> out;
     if (!exists(who) || !nativeOk(id::GET_PED_NEARBY_VEHICLES)) return out;
     Vehicle mine = vehicle();
-    scanManaged([&](Any buf) { PED::GET_PED_NEARBY_VEHICLES(who, buf); }, [&](const Entity& e) {
+    const bool ok = scanManaged([&](Any buf) { PED::GET_PED_NEARBY_VEHICLES(who, buf); }, [&](const Entity& e) {
         if ((int)out.size() >= max || e == mine) return false;
         if (!ENTITY::DOES_ENTITY_EXIST(e) || !ENTITY::IS_ENTITY_A_VEHICLE(e)) return false;
         out.push_back(e);
         return true;
     });
+    if (scanned) *scanned = ok;
     return out;
 }
 // ---- camera rotation units ---------------------------------------------------------------------------

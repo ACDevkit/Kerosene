@@ -118,6 +118,7 @@ bool deleteEntity(Entity& e);                 // mission entity + DELETE_*; true
 bool spawnedByKerosene(const Entity& e);      // made by createPed / createVehicle this session (World's Clear Area clears these)
 bool streetEntity(const Entity& e);           // the street's own (population types 1-5) or Kerosene's: not a mission's or a scene's
 bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // worker fiber only (waits)
+bool createParkedRail(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // single display model only
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out);          // worker fiber only (waits)
 bool createHelperPed(uint64_t key, Vector3 pos, float heading, Ped* out);    // the same, addons not told (a ped Kerosene uses and deletes)
 bool createObject(uint64_t key, Vector3 pos, Object* out, bool dynamic = false);  // worker fiber only (waits); 0.12.0, Spawn by Hash; dynamic: 0.14.1, vspawn::object
@@ -143,8 +144,8 @@ void trackAim(double now);                     // every frame: remembers the las
 Ped recentAimedPed(double maxAge);             // the ped you're aiming at, or aimed at within maxAge seconds
 std::vector<Ped> nearbyPeds(float radius, int max);
 std::vector<Vehicle> nearbyVehicles(float radius, int max);
-std::vector<Ped> pedsNear(const Ped& who, int max);           // that ped's own nearby list (not you, no players)
-std::vector<Vehicle> vehiclesNear(const Ped& who, int max);   // the vehicles in that ped's nearby list (not yours)
+std::vector<Ped> pedsNear(const Ped& who, int max, bool* scanned = nullptr);           // that ped's own nearby list (not you, no players)
+std::vector<Vehicle> vehiclesNear(const Ped& who, int max, bool* scanned = nullptr);   // the vehicles in that ped's nearby list (not yours)
 
 // Camera maths. Rotation units of the camera natives are found out in game (see game.cpp).
 bool worldToScreen(Vector3 w, float* sx, float* sy);
@@ -295,24 +296,150 @@ namespace vcustom {
 int buildMenu(const std::function<void(ui::Menu&)>& afterPaint = {});  // Vehicle Modifications; afterPaint adds rows after Paint
 void tick(double now);
 }  // namespace vcustom
+// Vehicle pages compiled into the host. No addon registration or separate ASI required.
+namespace vengine {
+int build();
+void tick();
+void reset();
+void setRunning(Vehicle v, bool on);
+void repairOnly(Vehicle v);
+}
+namespace vwindows {
+int build();
+void tick();
+void reset();
+}
+namespace vseats {
+bool ridingCar(Ped person, Vehicle car);
+Vehicle metroInterior();
+WORD roadPad(WORD down, WORD fresh, WORD blocked, double now, bool enabled, bool pedals, WORD& hide, WORD& pass);
+bool drivingRail(Vehicle v);
+int build();
+int kickMenu();
+int railKickMenu();
+void tick();
+void draw();
+void reset();
+void logMarker();
+Vehicle currentRail();  // occupied cab, native seat or verified bench owner
+Vehicle railTarget();
+bool onBench();
+void takeDriver(Vehicle v);
+void board(Vehicle v);
+void sitOnBench(Vehicle v);
+void standUp();
+int& railExitSide();
+void railStop();
+}
+namespace vdoors {
+int build();
+int buildLights();
+int railMenu();
+void tick();
+void reset();
+void recoverAfterReload();
+void logMarker();
+void yieldMetroDoor(Vehicle car, int side, int index);
+bool canToggleRailSide();
+void toggleRailSide(Vehicle cab, int side);
+// Side in the carriage's local frame: -1 left, +1 right, 0 all.
+bool openPanel(Vehicle car, int side);
+bool canOpenMetroDoor(Vehicle car, int side, int door);
+bool openMetroDoor(Vehicle car, int side, int door, unsigned receipt);
+bool mapped(Vehicle car, int side);
+bool closed(Vehicle car, int side);
+void group(Vehicle car, int side, bool open);
+}
+namespace vfinish {
+int build();
+int wheelsMenu();
+void tick();
+void reset();
+}
+namespace railtrial {
+bool formationReceipt(Vehicle car, Vehicle& lead, std::vector<Vehicle>& settled);
+unsigned metroReceipt(Vehicle car, bool cabOnly = false, bool requireStop = false);
+void late(Vehicle v);
+int build();
+void tick();
+void reset();
+void despawn();
+}
+namespace railspawn {
+int stationsMenu();
+void despawn();
+void reset();
+void tick();
+bool isRail(uint64_t model);
+bool catalogRail(uint64_t model);
+bool isLead(uint64_t model);
+bool station(Vehicle v, int& side);
+}
+namespace railway {
+bool manualDoorControl();
+void triggers(unsigned lt, unsigned rt, double now);
+bool targeting();
+bool train(Vehicle v);
+bool stopped(Vehicle v);
+std::vector<Vehicle> orderedCars();
+std::vector<Vehicle> formation(Vehicle aboard);
+int build();
+void tick(double now);
+void reset();
+Vehicle selected();
+std::vector<Vehicle> carriages();
+std::vector<Vehicle> targets();
+std::vector<Vehicle> doorTargets();
+void doorScopeRow(ui::Menu& m);
+}
+namespace vehicleTools {
+void tick(double now);
+void reset();
+}
+
+namespace trailers {
+Vehicle attachedTrailer();
+bool canSpawn(Vehicle cab);
+void rememberSpawn(const Vehicle& trailer, uint64_t model);
+void manualRelease(Vehicle cab, Vehicle trailer, double now);
+bool menuRelease(bool enabled, WORD down, WORD blocked, bool pedals, double now);
+int doorMenu();
+int buildMenu();  // Vehicle > Trailer Management
+void selectHitch();
+void logMarker();
+void tick(double now);
+void reset();
+}  // namespace trailers
+
 // Mod Shop and Wheels & Tires (vehshop.cpp, 0.11.1, from Gamen0ut's #133): every slot of the vehicle you're in, every part
 // the game lists for it, its other kits' parts and every part in the game; names from data\vehicle_parts.txt.
 namespace vshop {
 int buildMenu();   // Vehicle > Mod Shop
 int wheelsMenu();  // Vehicle > Wheels & Tires
 void tick(double now);
+std::string slotGroup(uint32_t slot);  // untranslated Mod Shop group
 std::string slotName(uint32_t slot);
 std::string partName(uint32_t item);
 struct Kit { uint32_t kit = 0; std::string name; std::vector<uint32_t> presets; };
 const std::vector<Kit>& kitsOf(const std::string& model);  // a model's mod kits (its own first) and their presets
 std::vector<uint32_t> knownSlots();                        // every slot vehicle_parts.txt names
+std::vector<uint32_t> wheelSlots();
+const std::vector<uint32_t>& modelWheelParts(uint64_t model, uint32_t slot);
+bool trailerKitHas(uint64_t model, uint32_t slot, uint32_t item);
+const std::vector<uint32_t>& wheelParts(uint32_t slot, int page = -1);
+bool wheelCatalogLoading();
 int64_t readSlot(const Vehicle& v, uint32_t slot);         // the item in a slot (0 empty, -1 unknown)
 // The mod shop's fit: what's in the slot off, the item on (0: just off), checked 0.4 s later; anyPart: the game's add
 // routine first (no kit check), as a part the car's kit doesn't list needs. Fits between beginBatch and endBatch are
 // counted together ("Full Upgrade: 9 of 9 parts on").
-void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart);
+// A trailer can detach before the delayed check. Keep the readback, skip the second write.
+void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, bool allowRetry = true);
+// Request a kit restore without first stripping an occupied slot. Verify once, never retry.
+bool restoreOverStyle(const Vehicle& v, uint32_t slot, uint32_t style, uint32_t item);
 void beginBatch(const std::string& what);
 void endBatch();
+// onVerified runs only when every requested change passed readback and no original was unavailable.
+void endRepairBatch(int unavailable, std::function<void()> onVerified = {});
 void forgetCar();  // read the car's mod component again (after a preset changed its kit)
 // Spawn by Hash (0.12.0): a part by its item hash.
 uint32_t slotOf(uint32_t item);  // the slot the game puts it in (0: not a mod part, or unknown off build 1.0.2.1)
@@ -392,6 +519,7 @@ bool presetHasTracker(uint32_t preset);
 // No Key Needed (nokey.cpp, 0.10.1, Gamen0ut #54): spawned cars start without the Key Cloner (lock state 1, immobilizer
 // bits cleared). UI fiber only (vehicles::tick, menu actions).
 namespace vnokey {
+void cancelAutoUnlock(Vehicle v);
 bool supported();
 bool unlock(const Vehicle& v);      // the car you're in, now (Vehicle > Fuel & Keys > Unlock (No Key))
 void watch(const Vehicle& v);       // a new spawn: unlocked on the next tick, again 1 s and 4 s later
@@ -427,6 +555,11 @@ void tick(double now);  // UI fiber, every frame: the hotkey, and stops it on ar
 }  // namespace vautodrive
 namespace vehicles {
 int buildSpawner();
+void spawnTrailer(uint64_t key, const std::string& label);
+bool choosingRail();
+void rememberTrack(Vehicle car, double now);
+bool parkedRail(Entity entity);
+bool parkedRailInWay(Vector3 center, float heading, float halfLength);
 int buildOptions();
 void tick(double now);
 void reset();  // Turn Everything Off, Reset Kerosene, Unload Kerosene (0.14.1): Indestructible, Auto Repair, Engine Power and Top Speed Boost off, the car given back
@@ -1100,6 +1233,7 @@ size_t testRecent();
 size_t testObjects();
 }  // namespace hashspawn
 namespace vspawn {
+bool missionTrain(uint32_t config, Vector3 pos, float heading, Vehicle* out, std::string* why);
 bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, std::string* why);
 bool ped(uint64_t key, Vector3 pos, float heading, Ped* out, std::string* why);
 // dynamic (0.14.1): the create's cell 6, GTA V's CREATE_OBJECT "dynamic": off, the game makes a fixed prop with no physics

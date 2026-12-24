@@ -18,6 +18,7 @@
 #include <xinput.h>  // 0.14.2 (#335): the pad tap thread's XINPUT_STATE (no import: looked up by ordinal)
 #endif
 #include "toast_layout.h"
+#include "vehicle_input.h"
 #include <atomic>
 #include <cctype>
 #include <cstring>
@@ -2730,7 +2731,7 @@ void layerOnlyReset() {
     for (LayerBit& lb : g_layerOnly) lb = LayerBit{};
     g_layerPrev = 0;
 }
-void padGuard(bool reading, double now) {
+void padGuard(bool reading, double now, const util::Pad& pad) {
     g_comboFresh = 0;
     const double win = settings.padWindow / 1000.0;
     int combos[int(Hotkey::Count) + 128];
@@ -2793,15 +2794,12 @@ void padGuard(bool reading, double now) {
             if (freshAny & WORD(~(bit | partners))) gb.state = kGPassed;
         }
     }
-    if (win <= 0 || !reading || !all) {  // no guard: the game reads the buttons as it always did
-        if (g_guardOn) pads::guardPad(0, 0, 0), g_guardOn = false;
-        layerOnlyReset();
-        return;
-    }
-    layerOnly(all, down, now);
+    const bool combosEnabled = win > 0 && reading && all;
+    if (combosEnabled) layerOnly(all, down, now);
+    else layerOnlyReset();
     WORD pass = 0;
     double passFor = 0;
-    for (int x = 0; x < 16; ++x) {
+    for (int x = 0; combosEnabled && x < 16; ++x) {
         const GuardBit& gb = g_guard[x];
         const LayerBit& lb = g_layerOnly[x];
         if (gb.state == kGPassed || lb.passed) pass |= WORD(1u << x), passFor = std::max(passFor, 0.15);
@@ -2809,7 +2807,36 @@ void padGuard(bool reading, double now) {
         else if (lb.replayUntil > now) pass |= WORD(1u << x), passFor = std::max(passFor, lb.replayUntil - now);
     }
     if (isOpen()) pass &= WORD(~kPadNav);  // the open menu's own buttons stay the menu's
-    const WORD hide = WORD(all & ~(kPadLT | kPadRT));  // the triggers are analog to the game: never kept
+    WORD hide = combosEnabled ? WORD(all & ~(kPadLT | kPadRT)) : 0;
+    WORD blocked = g_padSwallow;
+    for (int i = 0; i < n; ++i)
+        if ((down & combos[i]) == combos[i]) blocked |= WORD(combos[i]);
+    const bool vehiclePad = reading && gameInFront() && !g_capturing && !textInputActive() &&
+                            !spooner::active() && !freecam::active() && !noclip::active();
+    const bool driving = vehiclePad && !isOpen();
+    // Combine vehicle actions with the existing combo guard in a single pad update.
+    const bool pedals = vehicleInput::pressure(pad.leftTrigger) > 0 || vehicleInput::pressure(pad.rightTrigger) > 0;
+    const WORD railTap = vseats::roadPad(down, fresh, blocked, now, driving, pedals, hide, pass);
+    // A consumed door tap must not be replayed on the next frame as a solo game command.
+    if (railTap) for (int i = 0; i < 16; ++i) if (railTap & (1u << i)) {
+        g_guard[i].replayUntil = 0;
+        g_layerOnly[i].replayUntil = 0;
+    }
+    railway::triggers(driving && !(blocked & kPadLT) ? pad.leftTrigger : 0,
+                      driving && !(blocked & kPadRT) ? pad.rightTrigger : 0, now);
+    // GameInput applies the guard after the menu mask. Keep physical navigation
+    // filtered and send only the requested unhitch pulse to the game. The menu
+    // still reads the real pad, so the pulse cannot move the selection.
+    if (trailers::menuRelease(vehiclePad && isOpen() && pads::cameraPadKept(), down, blocked, pedals, now)) {
+        hide |= kPadNav;
+        pass = vehicleInput::right;
+        passFor = .06;
+    }
+    if (!hide && !pass) {
+        if (g_guardOn) pads::guardPad(0, 0, 0), g_guardOn = false;
+        return;
+    }
+    if (pass) passFor = std::max(passFor, .06);
     g_guardOn = pads::guardPad(hide, pass, uint32_t(passFor * 1000.0 + 0.5)) || g_guardOn;
 }
 }  // namespace
@@ -2829,7 +2856,7 @@ static void pollPad() {
     g_padPrev = g_padNow;
     g_padNow = front ? padBits(pad, any) : 0;
     g_padSwallow &= g_padNow;  // a swallowed button counts again once it's been let go
-    padGuard(front && any, util::now());
+    padGuard(front && any, util::now(), pad);
     // #386: each new press ViceHook shows (swallowed or not) marks the pad thread's press of it as seen.
     static WORD s_rawLast = 0;
     const WORD raw = any ? pad.buttons : 0;

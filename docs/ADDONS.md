@@ -479,6 +479,13 @@ static void onDeleteCar(void*) { g_api->delete_spawned(g_api->context, g_car); }
   unit: facing heading `h`, ahead is `(-sin h, cos h)`. A ped or prop is placed exactly where you say (find the ground
   yourself if you need to), and faces the heading. A key that isn't a model of that kind is refused with
   `KEROSENE_BAD_ARG` (see the log for why); `model_kind` tells you a key's kind first.
+- Rail vehicles need dedicated placement. Model kind alone does not guarantee spawn support.
+  Check `KEROSENE_API_HAS(api, vehicle_spawn_support)` before calling
+  `api->vehicle_spawn_support(api->context, key)`. It never loads a model or creates a vehicle.
+  `KEROSENE_OK` means you can try. An unrecognised key may need streaming before classification.
+  Both the check and `spawn_vehicle` return `KEROSENE_UNSUPPORTED_MODEL` for identified rail stock.
+  The spawn leaves the handle zeroed. Do not retry that result. Older hosts without this optional
+  field may report a generic failure. The player menus do not transfer a handle to an addon.
 - **What you get:** the game's 16-byte entity reference in `out_handle` (`{a, b}`, the same as in
   `KeroEntitySpawnedV1`), zeroed when the call fails. Pass it to the game's natives if you build with the ViceHook SDK.
 - **It's yours:** the entity is a mission entity, so the game doesn't despawn it. Kerosene's World > Clear Area removes
@@ -1197,6 +1204,7 @@ its lines) and `kerosene.services` (every service and whose it is), from your ad
 | 8 | `KEROSENE_NOT_ACTIVE` | Your addon is off, faulted or going away (`open_workshop_page`: the Workshop is off) |
 | 9 | `KEROSENE_NOT_IN_JOB` | (1.2) A spawn call made outside one of your jobs |
 | 10 | `KEROSENE_NOT_FOUND` | (1.3) No running addon offers that service, or no such addon is installed |
+| 11 | `KEROSENE_UNSUPPORTED_MODEL` | A rail vehicle requires dedicated placement. The generic addon spawner cannot own it. |
 | 100+ | (yours) | (1.3) A service's own answer: anything from 100 up is the service's to mean (its header says what) |
 
 ### Types, flags and constants
