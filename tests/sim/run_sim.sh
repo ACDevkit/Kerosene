@@ -15,6 +15,12 @@ trap 'rm -f -- "$toast_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../toast_layout_test.cpp -o "$toast_test"
 "$toast_test"
 )
+# Body Shape's arithmetic: what the sliders show, their ends, and Body Fat and Body Muscle moving every part.
+(
+body_test=$(mktemp)
+trap 'rm -f -- "$body_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../bodyshape_values_test.cpp -o "$body_test" && "$body_test"
+)
 # Vehicle Pictures: the game's own store, not a pack's patch layer (#308).
 (
 store_test=$(mktemp)
@@ -115,6 +121,11 @@ KEROSENE_SIM_ROOT="$PWD/run_heat/" KEROSENE_SIM_HEAT=1 ./sim
 # Fast Health Regeneration and Armour Vest (0.10.3).
 rm -rf run_health && mkdir -p run_health/mods/Kerosene && cp -r ../../data/* run_health/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_health/" KEROSENE_SIM_HEALTH=1 ./sim
+# Body Shape: values shown, moved and put back, then a restart on the same folder.
+rm -rf run_body && mkdir -p run_body/mods/Kerosene && cp -r ../../data/* run_body/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_body/" KEROSENE_SIM_BODY=1 ./sim
+KEROSENE_SIM_ROOT="$PWD/run_body/" KEROSENE_SIM_BODY=2 ./sim
+rm -rf run_body
 # Super Jump (0.10.3).
 rm -rf run_jump && mkdir -p run_jump/mods/Kerosene && cp -r ../../data/* run_jump/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_jump/" KEROSENE_SIM_JUMP=1 ./sim

@@ -1003,6 +1003,7 @@ void off();                            // Unload Kerosene: the character's own b
 void resetAll();                       // Reset Kerosene: both characters' own body, size, face, fit and bounce (saved)
 void shutdown(bool processExit);       // DllMain detach: our pose callbacks off (no game calls; waits unless the game is exiting)
 void simSet(bool on, int who);         // the simulator only: the menu acts as if the game were there (who 0 Jason, 1 Lucia)
+void simOwn(int who, float size, const std::map<std::string, float>& v);  // the simulator only: their own body ("butt_fat", "butt_fat-" the less input; the rest 0); size 0: not read yet
 }  // namespace bodyshape
 // Character looks (looks.cpp, 0.10.0, pull request #26 by dschmidt10): any ped in one of its own model's looks
 // (outfit:<model>#look=N), including looks the game never picks at random (cs_mandy's look 1). Build 1.0.2.1 only:

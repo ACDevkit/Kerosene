@@ -1870,6 +1870,21 @@ static int heatRun() {
     return g_fail ? 1 : 0;
 }
 
+// Body Shape on its own (KEROSENE_SIM_BODY=1, then =2 on the same folder: a restart).
+void bodyshapeKeep(int& pass, int& fail, void (*frames)(int), int phase);
+static int bodyRun(int phase) {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.5f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    printf("== Body Shape (session %d)\n", phase);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    tap(VK_F7); frames(10);
+    if (phase == 1) bodyshapeTest(g_pass, g_fail, frames);
+    bodyshapeKeep(g_pass, g_fail, frames, phase);
+    printf("body shape session %d: %d passed, %d failed\n", phase, g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 // ------------------------------------------------------------------ 0.11.0: Fast Health Regeneration, Armour Vest (KEROSENE_SIM_HEALTH=1)
 // Health and the vitals kept per ped (above). Regeneration: waits after a hit, then 1/25 of max health a half second,
 // never while dead, stops at max. Armour Vest: wearing one already (a refill), the vest going on (a wait, then a fill),
@@ -5427,6 +5442,7 @@ int main() {
     if (getenv("KEROSENE_SIM_HEAT")) return heatRun();
     if (getenv("KEROSENE_SIM_HEALTH")) return healthRun();
     if (getenv("KEROSENE_SIM_JUMP")) return jumpRun();
+    if (const char* b = getenv("KEROSENE_SIM_BODY")) return bodyRun(atoi(b));
     if (getenv("KEROSENE_SIM_AMMO")) return ammoRun();
     if (const char* e = getenv("KEROSENE_SIM_EJECTION")) return ejectionRun(atoi(e));
     if (getenv("KEROSENE_SIM_INDOOR")) return indoorRun();  // 0.14.0: #296 and #290

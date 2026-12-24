@@ -119,7 +119,8 @@ Options keeps, and the cleanup after a hot reload (only with this run's process 
 ped kit files) and then `tools/re/gen_wardrobe2.py` (README in tools/re). `KEROSENE_SIM_HASH=1`, then `=2` (0.12.0), runs Spawn by Hash: parsing, every kind, the page's actions,
 objects through ViceHook's `spawnObject` and Recent across a restart; `KEROSENE_SIM_TRAINING=1`, then `=2`, Training Levels
 against a fake story arena. `KEROSENE_SIM_AMMO=1` (0.12.1, #120) runs Remove All Ammo against a weapon pool and ammo
-records laid out in test memory as the game has them (`ammo::setTestMemory`). `KEROSENE_SIM_DELETE=1` runs Delete Current Vehicle against a
+records laid out in test memory as the game has them (`ammo::setTestMemory`). `KEROSENE_SIM_BODY=1`, then `=2`, runs Body Shape on its own and after a
+restart (`bodyshape_test.cpp`; what its sliders show is worked out in `src/bodyshape_values.h`, `tests/bodyshape_values_test.cpp`). `KEROSENE_SIM_DELETE=1` runs Delete Current Vehicle against a
 game that lets you out of the car late, or never (0.11.1, #112). Controllers (`src/pads.cpp`) are tested
 without the game on Windows by `tests\pads\run-pads-test.cmd` (`live` shows what Kerosene reads from your pads);
 `tools\get_sdl3.cmd` puts the pinned SDL 3 in `build\sdl3\` for the larp zip. `KEROSENE_SIM_TP=1` runs the teleports (`teleport.cpp`) against simulated
