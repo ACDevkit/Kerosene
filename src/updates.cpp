@@ -15,6 +15,8 @@
 // holds a reference to Kerosene's own module while it runs, so a ViceHook reload can't unmap the code under it, and
 // gives it back with FreeLibraryAndExitThread. Every network step has a timeout (4 s to connect, 6 s for the answer),
 // so it ends within about half a minute at worst; the game never waits for it.
+//
+// Install Update (Settings > Advanced, only when you press it) lives in selfupdate.cpp: it downloads the release.
 #include "kerosene.h"
 
 #include <atomic>
@@ -210,8 +212,10 @@ void finish() {
               c > 0 ? "an update is out" : c == 0 ? "up to date" : "this build is newer");
     if (g_state == State::Outdated && !g_told) {
         g_told = true;
-        // Under Wine the Kerosene folder has update.sh for Linux beside update.bat (0.12.1).
-        util::notify(wine::scripts(i18n::tr("Kerosene %s is out (you have v%s): kerosene.gg/download, or update.bat in the Kerosene folder")).c_str(),
+        // Under Wine there's no Install Update: the Kerosene folder has update.sh for Linux beside update.bat (0.12.1).
+        util::notify(wine::detected()
+                         ? wine::scripts(i18n::tr("Kerosene %s is out (you have v%s): kerosene.gg/download, or update.bat in the Kerosene folder")).c_str()
+                         : i18n::tr("Kerosene %s is out (you have v%s): Settings > Advanced > Install Update, or kerosene.gg/download").c_str(),
                      latestText().c_str(), KEROSENE_VERSION_STRING);
     }
 }
@@ -250,6 +254,7 @@ void tick(double now) {
         finish();
     }
     ui::settings.versionState = g_enabled ? int(g_state) : 0;
+    installTick(now);
 }
 
 void checkNow() {

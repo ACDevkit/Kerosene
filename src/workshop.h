@@ -117,6 +117,7 @@ std::string itemForFile(const std::string& asiFile);    // the Workshop item an 
 bool addonInfo(const std::string& asiFile, AddonInfo* out);  // by the addon's .asi; false: the Workshop has never heard of it
 bool openItem(const std::string& id);                    // opens the menu on its page; false: not in the catalog
 bool lists(const std::string& addonId, std::string* name = nullptr, std::string* item = nullptr);  // (API 1.3) an addon the catalog lists, by its addon id: its name and item id
+bool working();                                          // something is being downloaded, installed or removed, or waits to be
 bool active();                                           // the player turned the Workshop on, and it's on
 void openMain();                                         // opens the menu on the Workshop's first page
 }  // namespace workshop

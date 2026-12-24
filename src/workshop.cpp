@@ -1709,7 +1709,7 @@ void buildBrowsePage(ui::Menu& m) {
 
 // ViceHook's reload, once nothing is being written (a reload in the middle of an install would cut it short).
 void reloadPlugins() {
-    if (g_busy || !g_jobs.empty()) return util::notify("Workshop: wait until it's done, then reload");
+    if (working()) return util::notify("Workshop: wait until it's done, then reload");
     if (!ui::vhReload()) util::notify("Press ViceHook's reload key (Insert unless you changed it)");
 }
 
@@ -2083,6 +2083,7 @@ int buildMenu() {
     return g_main;
 }
 int settingsMenu() { return g_settingsM; }
+bool working() { return g_busy || !g_jobs.empty(); }
 
 void tick(double now) {
     if (g_startAt < 0) {
