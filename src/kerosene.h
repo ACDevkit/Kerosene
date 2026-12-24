@@ -84,6 +84,7 @@ uint64_t modelOf(const Entity& e);            // full 64-bit key (the SDK wrappe
 bool modelIsPed(uint64_t key);
 bool modelIsVehicle(uint64_t key);
 bool modelIsBoat(uint64_t key);
+bool modelIsAircraft(uint64_t key);           // a plane or a helicopter
 bool modelValid(uint64_t key);
 bool loadModel(uint64_t key, int timeoutMs);  // waits: worker fiber only
 void releaseModel(uint64_t key);

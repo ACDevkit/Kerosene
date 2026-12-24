@@ -57,6 +57,7 @@ bool g_spawnJob = false;
 bool g_god = false, g_autoRepair = false;
 int g_power = 0;       // index into kPower
 int g_topSpeed = 0;    // percent added (MODIFY_VEHICLE_TOP_SPEED)
+bool g_boostAircraft = false;  // Boost Aircraft Too (0.14.6): the two above on planes and helicopters as well
 double g_nextSlow = 0;
 const float kPower[] = {1.0f, 1.5f, 2.0f, 3.0f, 5.0f, 10.0f, 25.0f, 50.0f};
 const char* const kPowerNames[] = {"x1 (stock)", "x1.5", "x2", "x3", "x5", "x10", "x25", "x50"};
@@ -65,6 +66,7 @@ const char* const kPowerNames[] = {"x1 (stock)", "x1.5", "x2", "x3", "x5", "x10"
 // changes made by profiles and bindings just like changing the menu rows.
 struct PerformanceOverrides {
     Vehicle vehicle{};
+    bool aircraft = false;
     bool power = false;
     int speed = 0;
 
@@ -79,13 +81,17 @@ struct PerformanceOverrides {
     void update(const Vehicle& v) {
         if (vehicle != v) clear();
         if (!v.valid()) return;
+        if (vehicle != v) aircraft = game::modelIsAircraft(game::modelOf(v));
         vehicle = v;
+        // 0.14.6 (#353, #404): an aircraft's thrust comes from its engine. With either boost on it, a plane kept flying fast
+        // with the brake held and couldn't be slowed down to land: it keeps its own engine unless Boost Aircraft Too is on.
+        const bool boost = !aircraft || g_boostAircraft;
         // The game adds the cheat value to 1. Stock means no addition.
-        const bool active = g_power > 0 && g_power < int(std::size(kPower));
+        const bool active = boost && g_power > 0 && g_power < int(std::size(kPower));
         if (active || power)
             VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE(v, active ? kPower[g_power] - 1.f : 0.f);
         power = active;
-        const int requested = std::clamp(g_topSpeed, 0, 100);
+        const int requested = boost ? std::clamp(g_topSpeed, 0, 100) : 0;
         if (speed != requested) {
             VEHICLE::MODIFY_VEHICLE_TOP_SPEED(v, float(requested));
             speed = requested;
@@ -1104,6 +1110,7 @@ void reset() {
     g_autoRepair = false;
     unguard();
     g_power = g_topSpeed = 0;
+    g_boostAircraft = false;
     performance.clear();
 }
 
@@ -1202,6 +1209,9 @@ int buildOptions() {
         .list("Engine Power", &g_power, powers, "Engine power multiplier, held every frame while you drive.")
         .integer("Top Speed Boost", &g_topSpeed, 0, 100, 5, "+%d%%",
                  "Raises top speed by this percentage in every vehicle you drive.")
+        .toggle("Boost Aircraft Too", &g_boostAircraft, "Engine Power and Top Speed Boost on planes and helicopters too. "
+                "Off: they keep their own engine, so they can slow down and land.")
+        .markNew("0.14.6")
         .list("Brake Power", &g_brake, std::vector<std::string>(std::begin(kBrakeNames), std::end(kBrakeNames)),
               "Stronger brakes for the vehicle you drive: 2x to 10x, or Instant (a dead stop). Reversing isn't "
               "affected. Not on boats, aircraft or trailers.")

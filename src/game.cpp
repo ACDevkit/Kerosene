@@ -20,6 +20,8 @@ constexpr uint64_t IS_MODEL_A_PED               = 0x292E82253C0F6216ull;
 constexpr uint64_t IS_MODEL_A_VEHICLE           = 0xD21824F5CAB09D98ull;
 constexpr uint64_t IS_MODEL_VALID               = 0xF848F103C6D37271ull;
 constexpr uint64_t IS_THIS_MODEL_A_BOAT         = 0xA48BC4EA86630383ull;
+constexpr uint64_t IS_THIS_MODEL_A_PLANE        = 0x535078529427C5E3ull;
+constexpr uint64_t IS_THIS_MODEL_A_HELI         = 0x6241EB3F464A92E9ull;
 constexpr uint64_t REQUEST_MODEL                = 0x9DB903CF05D701C5ull;
 constexpr uint64_t HAS_MODEL_LOADED             = 0x622A2E49ED7C4747ull;
 constexpr uint64_t SET_MODEL_AS_NO_LONGER_NEEDED = 0xD742B065B5269106ull;
@@ -84,6 +86,9 @@ uint64_t modelOf(const Entity& e) { return e.valid() ? vh::invoke<uint64_t>(id::
 bool modelIsPed(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_MODEL_A_PED, k)); }
 bool modelIsVehicle(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_MODEL_A_VEHICLE, k)); }
 bool modelIsBoat(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_THIS_MODEL_A_BOAT, k)); }
+bool modelIsAircraft(uint64_t k) {
+    return k && (bool8(vh::invoke<uint64_t>(id::IS_THIS_MODEL_A_PLANE, k)) || bool8(vh::invoke<uint64_t>(id::IS_THIS_MODEL_A_HELI, k)));
+}
 bool modelValid(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_MODEL_VALID, k)); }
 
 bool loadModel(uint64_t k, int timeoutMs) {

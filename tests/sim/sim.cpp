@@ -76,7 +76,7 @@ struct Ent { int kind = 0; uint64_t model = 0; float x = 0, y = 0, z = 0, h = 0,
 static std::map<uint64_t, Ent> W;
 static uint64_t g_nextId = 0x3000;
 static const uint64_t PLAYER = 0x1000, PLAYER_KEY = 0x6B13B6B43F959856ull;
-static std::set<uint64_t> g_vehKeys, g_pedOk, g_boats;
+static std::set<uint64_t> g_vehKeys, g_pedOk, g_boats, g_planes, g_helis;
 static std::set<uint64_t> g_objKeys;   // Spawn by Hash (0.12.0): object models the game has (empty: none, as before)
 static std::set<uint32_t> g_weaponOk;  // and weapons IS_WEAPON_VALID accepts (empty: the default answer, as before)
 static std::set<uint32_t> g_simCarried;  // IS_PED_CARRYING_WEAPON says yes for these (the weapon catalog run)
@@ -645,6 +645,8 @@ uint64_t* nativeCall() {
     else if (n == "IS_MODEL_A_VEHICLE") g_ret[0] = g_vehKeys.count(E(0));
     else if (n == "IS_MODEL_A_PED") g_ret[0] = g_pedOk.count(E(0)) || (g_lazyPeds.count(E(0)) && g_requested.count(E(0)));
     else if (n == "IS_THIS_MODEL_A_BOAT") g_ret[0] = g_boats.count(E(0));
+    else if (n == "IS_THIS_MODEL_A_PLANE") g_ret[0] = g_planes.count(E(0));
+    else if (n == "IS_THIS_MODEL_A_HELI") g_ret[0] = g_helis.count(E(0));
     else if (n == "IS_MODEL_VALID") g_ret[0] = g_vehKeys.count(E(0)) || g_pedOk.count(E(0)) || g_objKeys.count(E(0)) ||
                                               (g_lazyPeds.count(E(0)) && g_requested.count(E(0)));
     else if (n == "REQUEST_MODEL") g_requested.insert(E(0));
@@ -2330,6 +2332,26 @@ static int shopRun() {
         g_playerVeh = other; frames(35);
         CHECK(sent(speed, made, 0.f) && sent(power, made, 0.f), "switching cars clears both overrides on the previous car");
         CHECK(sent(speed, other, 5.f) && sent(power, other, 0.5f), "the new car gets both settings");
+        {   // 0.14.6 (#353, #404): planes and helicopters keep their own engine until Boost Aircraft Too is on
+            auto touched = [&](uint64_t vehicle) {
+                int k = 0;
+                for (const auto& c : g_calls) k += (c.name == power || c.name == speed) && c.cells.size() == 3 && c.cells[0] == vehicle;
+                return k;
+            };
+            g_planes.insert(mkey("dodo")); g_helis.insert(mkey("maverick"));
+            const auto plane = newEnt(1, mkey("dodo"), 130.f, 200.f, 30.f, 0.f), heli = newEnt(1, mkey("maverick"), 150.f, 200.f, 30.f, 0.f);
+            g_playerVeh = plane; frames(35);
+            CHECK(touched(plane) == 0 && sent(speed, other, 0.f) && sent(power, other, 0.f), "a plane gets neither, and the car left behind gives both back");
+            g_playerVeh = heli; frames(35);
+            CHECK(touched(heli) == 0, "nor does a helicopter");
+            CHECK(selectRow("Boost Aircraft Too", 40), "Boost Aircraft Too");
+            tap(VK_RETURN); frames(3);
+            CHECK(sent(speed, heli, 5.f) && sent(power, heli, 0.5f), "on: the helicopter you're in gets both");
+            tap(VK_RETURN); frames(3);
+            CHECK(sent(speed, heli, 0.f) && sent(power, heli, 0.f), "off again: both are taken off it in the air");
+            g_playerVeh = other; frames(35);
+            CHECK(sent(speed, other, 5.f) && sent(power, other, 0.5f) && selectRow("Top Speed Boost", 40), "back in the car: both settings again");
+        }
         g_playerVeh = 0; frames(3);
         CHECK(sent(speed, other, 0.f) && sent(power, other, 0.f), "getting out clears the second car");
         tap(VK_LEFT);  // boost off on foot
