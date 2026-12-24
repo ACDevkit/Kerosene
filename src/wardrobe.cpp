@@ -3739,6 +3739,9 @@ void liveRows(ui::Menu& m) {
         ;
     m.link("Clothing", g_liveClothing, "Every top, jacket, pair of pants, shoes, hat, glasses, jewellery... Select any piece to put it on.");
     m.link("Hair & Body", g_liveBody, "Hairstyles, hair colour, facial hair, makeup, nails, tattoos, piercings, grills. Select any one to put it on.");
+    if (g_liveMode == Live::Self)
+        m.link("Body Shape", bodyshape::menuId(), "Reshape the ped you play: fat and muscle per body part, chest, hips, butt, size, face, "
+               "clothes fit and bounce. Save the body to a slot to keep it.").exp();
     m.link("Outfits", g_liveOutfits, i18n::tr("Saved outfits of any model, every piece exact. Wear one and a ped of "
                                               "another model becomes that model in it. 15 slots, more at the bottom."));
     if (g_liveMode == Live::Npc) {

@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <map>
 #include <vector>
 
 namespace bodyvalues {
@@ -101,6 +103,72 @@ private:
     }
     std::vector<double> start_;  // the values the shift counts from
     std::vector<Part> last_;     // as this left them
+};
+
+// Another body's inputs for one part, put on a body whose own are `own`: what goes in the game, and how far the part's
+// value ends up from their own. A part without a "less" input takes the other body's value as one.
+struct Pasted { float more = 0.f, less = 0.f, delta = 0.f; };
+inline Pasted paste(const Own& own, float more, float less, const Limits& l) {
+    const Range r{l.min, l.max};
+    Pasted p;
+    p.more = clampTo(own.pair ? more : more - less, r);
+    p.less = own.pair ? clampTo(less, r) : 0.f;
+    p.delta = value({p.more, p.less, own.pair}) - value(own);
+    return p;
+}
+
+// The body of a ped that isn't a story character comes with the look it's in, so its own values are what the game put
+// there last. Controls by id: `now` in the game, `own` as known, `ours` what Kerosene wrote (and hasn't taken back).
+using Values = std::map<uint32_t, float>;
+inline bool sameValue(float a, float b) { return std::fabs(a - b) <= 1e-4f; }
+// The game put a body of its own on since: a control isn't as it was left.
+inline bool gameChanged(const Values& now, const Values& own, const Values& ours) {
+    for (const auto& n : now) {
+        const auto o = ours.find(n.first), b = own.find(n.first);
+        if (o != ours.end() ? !sameValue(o->second, n.second) : b == own.end() || !sameValue(b->second, n.second)) return true;
+    }
+    return false;
+}
+// That body is their own from now on. A control that still holds what Kerosene wrote keeps the own value known for it.
+inline void takeOver(const Values& now, Values& own, Values& ours) {
+    for (const auto& n : now) {
+        const auto o = ours.find(n.first);
+        if (o != ours.end() && sameValue(o->second, n.second) && own.count(n.first)) continue;
+        own[n.first] = n.second;
+        ours.erase(n.first);
+    }
+    for (auto it = own.begin(); it != own.end();) {
+        if (now.count(it->first)) { ++it; continue; }
+        ours.erase(it->first);
+        it = own.erase(it);
+    }
+}
+// After a reload of Kerosene: what is on the body and isn't their own is what it had put there.
+inline Values leftOn(const Values& now, const Values& own) {
+    Values out;
+    for (const auto& n : now)
+        if (const auto b = own.find(n.first); b != own.end() && !sameValue(b->second, n.second)) out[n.first] = n.second;
+    return out;
+}
+// The game builds a body over several frames: it's read once it has been still for half a second.
+class Settle {
+public:
+    void reset() { *this = Settle{}; }  // another ped, or the body is known
+    // now: the controls as they are. notBefore: not read before that. moving: gets those that never rest (an animation has them).
+    template <class Ids> bool still(const Values& now, double t, double notBefore, Ids& moving) {
+        if (since_ < 0 || t < notBefore) since_ = t;
+        if (at_ < 0 || now != seen_) {
+            if (t - since_ > 4.0)
+                for (const auto& n : now)
+                    if (const auto p = seen_.find(n.first); p != seen_.end() && p->second != n.second) moving.insert(n.first);
+            seen_ = now, at_ = t;
+        }
+        return t >= notBefore && t - at_ >= 0.5;
+    }
+
+private:
+    Values seen_;
+    double at_ = -1, since_ = -1;
 };
 
 }  // namespace bodyvalues

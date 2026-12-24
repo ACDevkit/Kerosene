@@ -389,6 +389,7 @@ static std::vector<Call> g_calls;
 static std::map<std::string, std::pair<int, int>> g_argMismatch;  // name -> (pushed, expected)
 static std::map<uint64_t, const NDB*> g_ndb;
 static std::vector<std::string> g_notes, g_logs;
+std::string lastNote() { return g_notes.empty() ? std::string() : g_notes.back(); }  // bodyshape_test.cpp
 static int g_simKeptOutfits = 0;  // 0.13.1: the outfits kept for a story character (_0xFE3B247C095DE5E5) written
 static uint32_t g_simHeld = 0, g_simHeldOnSpawn = 0;  // the outfit the game holds for Jason (_GET/_SET_PERSCHAR_OUTFIT); set again on each respawn
 static int g_camsMade = 0;                     // script cameras made (the view held during a rebuild, 0.11.0)

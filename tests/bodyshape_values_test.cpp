@@ -3,6 +3,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <set>
 
 using namespace bodyvalues;
 
@@ -109,6 +110,57 @@ static void run(const Limits& l) {
     Together z;
     z.moveTo(zero, 0.f);
     check(near_(average(zero), 0.f) && near_(shown(zero[0]) - shown(zero[1]), 50.f), "0% is a value like any other");
+
+    // Another body's part put on: exactly its inputs, inside the limits, and the difference from their own
+    const Own her{0.3f, 0.1f, true}, his{0.75f, 0.f, false};
+    Pasted p = paste(her, 0.8f, 0.2f, l);
+    check(near_(p.more, 0.8f) && near_(p.less, 0.2f) && near_(p.delta, 40.f), "a body put on: both inputs exact");
+    p = paste(her, 0.3f, 0.1f, l);
+    check(p.more == her.more && p.less == her.less && p.delta == 0.f, "the same body put on changes nothing");
+    p = paste(his, 0.8f, 0.2f, l);
+    check(near_(p.more, 0.6f) && p.less == 0.f && near_(p.delta, -15.f), "a part without a less input takes the value");
+    p = paste(her, 9.f, -9.f, l);
+    check(near_(p.more, l.max) && near_(p.less, l.min), "a value out of the limits stops at them");
+    p = paste(her, 0.f, 0.f, l);
+    check(p.more == 0.f && p.less == 0.f && near_(p.delta, -20.f), "0 is a value to put on too");
+
+    // A ped's own body, when the game gives it another look
+    const Values theirs = {{1, 0.3f}, {2, 0.f}, {3, 0.5f}};
+    const Values ours = {{1, 0.7f}};
+    Values now = {{1, 0.7f}, {2, 0.f}, {3, 0.5f}};
+    check(!gameChanged(now, theirs, ours) && !gameChanged({}, theirs, ours), "as it was left: not the game's doing");
+    check(gameChanged(now, theirs, {}) && gameChanged({{4, 0.f}}, theirs, ours), "a value nobody here wrote is");
+    now[1] = 0.4f, now[3] = 0.6f;
+    check(gameChanged(now, theirs, ours), "the game's own over a changed control");
+    Values o = theirs, w = ours;
+    takeOver(now, o, w);
+    check(o == now && w.empty() && !gameChanged(now, o, w), "the new look's body is their own now");
+    now = {{1, 0.7f}, {3, 0.2f}};
+    o = theirs, w = ours;
+    takeOver(now, o, w);
+    check(sameValue(o[1], 0.3f) && w.size() == 1 && sameValue(o[3], 0.2f) && !o.count(2) && !gameChanged(now, o, w),
+          "a control that still holds what was set keeps the own value known for it, one that's gone is forgotten");
+
+    // A reload: what is on the body and isn't its own was put there before it
+    now = {{1, 0.7f}, {2, 0.f}, {3, 0.50005f}, {9, 1.f}};
+    w = leftOn(now, theirs);
+    check(w.size() == 1 && sameValue(w[1], 0.7f), "after a reload only what differs from its own is ours, never a control nothing is known of");
+
+    // A body the game is still building
+    {
+        Settle s;
+        std::set<uint32_t> moving;
+        check(!s.still({{1, 0.1f}}, 10.0, 0, moving) && !s.still({{1, 0.2f}}, 10.4, 0, moving), "not at first sight, nor while it changes");
+        check(!s.still({{1, 0.2f}}, 10.8, 0, moving) && s.still({{1, 0.2f}}, 10.95, 0, moving) && moving.empty(), "still for half a second: read");
+        check(!s.still({{1, 0.2f}}, 11.0, 12.0, moving) && s.still({{1, 0.2f}}, 12.0, 12.0, moving), "never before the time it was told to wait for");
+        s.reset();
+        for (int i = 0; i < 50; ++i) check(!s.still({{1, float(i)}, {2, 0.3f}}, 20.0 + i * 0.1, 0, moving), "a control that never rests keeps it waiting");
+        check(moving.count(1) && !moving.count(2), "and is found out, that one only");
+        moving.clear();
+        s.reset();  // another ped, right after
+        check(!s.still({{1, 0.5f}, {2, 0.3f}}, 25.1, 0, moving) && !s.still({{1, 0.6f}, {2, 0.4f}}, 25.2, 0, moving) && moving.empty(),
+              "another ped starts afresh: nothing of the one before counts against it");
+    }
 
     // Random bodies
     std::srand(7);

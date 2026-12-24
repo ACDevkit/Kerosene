@@ -997,14 +997,17 @@ void testReset();                         // the simulator: a new session
 // KLVS and Z-ROX; the body controls' names from SixNG by holdmysocks. Build 1.0.2.1 only, every call guarded.
 namespace bodyshape {
 int buildMenu();                       // the Body Shape page (linked from the Wardrobe)
+int menuId();                          // that page, once built
 bool supported(std::string* why = nullptr);
 void tick(double now);                 // UI fiber, every frame: holds what is set (nothing when nothing is)
 void off();                            // Unload Kerosene: the character's own body back, settings saved
-void resetAll();                       // Reset Kerosene: both characters' own body, size, face, fit and bounce (saved)
+void resetAll();                       // Reset Kerosene: Jason's, Lucia's and the played ped's own body, size, face, fit and bounce (saved)
 void shutdown(bool processExit);       // DllMain detach: our pose callbacks off (no game calls; waits unless the game is exiting)
-void simSet(bool on, int who);         // the simulator only: the menu acts as if the game were there (who 0 Jason, 1 Lucia)
-void simOwn(int who, float size, const std::map<std::string, float>& v);  // the simulator only: their own body ("butt_fat", "butt_fat-" the less input; the rest 0); size 0: not read yet; "butt_fat?": on the body, their own not known
+void simSet(bool on, int who);         // the simulator only: the menu acts as if the game were there (who 0 Jason, 1 Lucia, 2 another ped)
+void simOwn(int who, float size, const std::map<std::string, float>& v);  // the simulator only: their own body ("butt_fat", "butt_fat-" the less input; the rest 0); size 0: not read yet; "butt_fat?": on the body, their own not known; who 2: a new ped each time
 void simLetGo(const std::string& key); // the simulator only: the game keeps setting this control back ("": none)
+void simReload();                      // the simulator only: Kerosene reloaded (Insert): only what bodyshape.ini has is known
+void simAim(const char* name, bool adult, float size, const std::map<std::string, float>& v);  // the simulator only: who you aim at ("": nobody)
 }  // namespace bodyshape
 // Character looks (looks.cpp, 0.10.0, pull request #26 by dschmidt10): any ped in one of its own model's looks
 // (outfit:<model>#look=N), including looks the game never picks at random (cs_mandy's look 1). Build 1.0.2.1 only:

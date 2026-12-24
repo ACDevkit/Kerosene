@@ -21,6 +21,8 @@ static std::string readIni() {
     return std::string((std::istreambuf_iterator<char>(in)), {});
 }
 
+std::string lastNote();  // sim.cpp: the last notification
+
 void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
 #define CHECK(cond, ...) do { if (cond) { ++pass; printf("  PASS  "); } else { ++fail; printf("  FAIL  "); } printf(__VA_ARGS__); printf("\n"); } while (0)
     auto row = [](int menu, const char* label) -> int {
@@ -206,6 +208,183 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
     { int moved = 0; ui::push(chest); for (auto& it : ui::get(chest).items) if (it.f && *it.f != 0.f) ++moved; ui::pop();
       CHECK(moved >= 3, "Random Body moves the sliders (%d on the chest page)", moved); }
     ui::get(root).items[row(root, "Reset Everything")].fn();
+
+    // Copy & Paste Body: saved from Lucia, put on another ped and on Jason
+    auto press = [&](int menu, const char* label) { const ui::Item it = at(menu, label); if (it.fn) it.fn(); ui::refresh(); };
+    auto shows = [&](const char* page, const char* label) {  // what a slider shows now
+        ui::push(at(root, page).target);
+        const float v = *at(ui::currentMenu(), label).f;
+        ui::pop();
+        return v;
+    };
+    auto setTo = [&](const char* page, const char* label, float v) {
+        ui::push(at(root, page).target);
+        ui::Item it = at(ui::currentMenu(), label);
+        *it.f = v; it.fn();
+        ui::pop();
+        ui::refresh();
+    };
+    auto slots = [] {
+        std::string path = util::toUtf8(util::dataDir()) + "bodycopies.ini", out;
+        for (char& c : path) if (c == '\\') c = '/';
+        if (FILE* f = fopen(path.c_str(), "rb")) { char buf[16000]; size_t n = fread(buf, 1, sizeof buf - 1, f); buf[n] = 0; out = buf; fclose(f); }
+        return out;
+    };
+    CHECK(at(root, "Changes Are Kept").value() == "Always", "Jason and Lucia: the page says their changes are always kept");
+    setTo("Hips & Butt", "Butt Fat", 80.f);
+    { auto& sz = at(root, "Body Size"); *sz.f = 1.0f; sz.fn(); }
+    const int copy = at(root, "Copy & Paste Body").target;
+    ui::push(copy);
+    const int saveAs = at(copy, "Save Body As...").target, del = at(copy, "Delete a Saved Body...").target;
+    bool ten = row(copy, "Paste Body 11") < 0;
+    for (int i = 1; i <= 10; ++i) ten = ten && row(copy, util::fmt("Paste Body %d", i).c_str()) >= 0;
+    CHECK(ten && at(copy, "Paste Body 1").value() == "empty", "ten slots, empty at first");
+    ui::push(saveAs); press(saveAs, "Slot 3"); ui::pop();
+    CHECK(at(copy, "Paste Body 3").value() == "Lucia", "saved: the slot has her name");
+    { const std::string f = slots();
+      CHECK(f.find("slot.3.size=1\n") != std::string::npos && f.find("slot.3.v.B65F7951=0.8") != std::string::npos && f.find("slot.3.v.EFC4DBFF=0.2") != std::string::npos,
+            "bodycopies.ini has the values the game has, changed or not, and the size"); }
+    press(copy, "Paste Body 5");
+    ui::pop();
+    CHECK(near_(shows("Hips & Butt", "Butt Fat"), 80.f), "an empty slot changes nothing");
+
+    // Another adult ped
+    bodyshape::simOwn(2, 1.029f, {{"butt_fat", 0.6f}, {"butt_fat-", 0.1f}, {"belly_fat", 0.4f}, {"back_muscle", 0.2f}});
+    bodyshape::simSet(true, 2);
+    ui::refresh();
+    CHECK(at(root, "Character").value() == "Tourist" && at(root, "Changes Are Kept").value() == "Until you change character" && near_(shows("Hips & Butt", "Butt Fat"), 50.f),
+          "another ped: its name, its own values, and that its changes aren't kept");
+    setTo("Belly & Waist", "Belly Fat", 100.f);
+    ui::push(copy); press(copy, "Paste Body 3"); ui::pop();
+    CHECK(near_(shows("Hips & Butt", "Butt Fat"), 80.f) && near_(shows("Belly & Waist", "Belly Fat"), 10.f) && near_(shows("Back & Neck", "Back Muscle"), 0.f) &&
+          near_(shows("Back & Neck", "Neck Fat"), -20.f), "her body on it: every part is hers, what was changed before is gone");
+    CHECK(std::fabs(*at(root, "Body Size").f - 1.029f) < 1e-4f, "smaller than its own size: the size stays its own");
+    ui::push(at(root, "Hips & Butt").target);
+    CHECK(at(ui::currentMenu(), "Butt Fat").desc.find("50%") != std::string::npos && at(ui::currentMenu(), "Butt Fat").desc.find("80%") == std::string::npos,
+          "its own is still named as its own, not what was put on");
+    ui::pop();
+    ui::push(values);
+    CHECK(at(values, "Butt Fat").value() == "80%, own 50%, +30%", "Body Values too (%s)", at(values, "Butt Fat").value().c_str());
+    ui::pop();
+    { const float fat = *at(root, "Body Fat").f;
+      setTo("Hips & Butt", "Butt Fat", 90.f);
+      CHECK(near_(shows("Back & Neck", "Neck Fat"), -20.f) && near_(*at(root, "Body Fat").f, fat + 10.f / 12), "a slider moved after: only that part changes"); }
+    frames(150);
+    { const std::string f = readIni();
+      CHECK(f.find("other.run=") != std::string::npos && f.find("other.base.B65F7951=0.6") != std::string::npos && f.find("other.paste.EFC4DBFF=0.2") != std::string::npos &&
+            f.find("other.paste.B65F7951") == std::string::npos, "its own body and what was put on are written for a reload of Kerosene"); }
+    bodyshape::simReload();
+    CHECK(near_(shows("Hips & Butt", "Butt Fat"), 90.f) && near_(shows("Back & Neck", "Neck Fat"), -20.f) && near_(shows("Belly & Waist", "Belly Fat"), 10.f),
+          "after a reload it has what was set and put on");
+    ui::push(values);
+    CHECK(at(values, "Butt Fat").value() == "90%, own 50%, +40%", "and its own is still its own (%s)", at(values, "Butt Fat").value().c_str());
+    ui::pop();
+    ui::push(at(root, "Hips & Butt").target); press(ui::currentMenu(), "Reset This Page"); ui::pop();
+    CHECK(near_(shows("Hips & Butt", "Butt Fat"), 50.f) && near_(shows("Belly & Waist", "Belly Fat"), 10.f), "Reset This Page: that page's own, the rest stays put on");
+    press(root, "Reset Body");
+    CHECK(near_(shows("Hips & Butt", "Butt Fat"), 50.f) && near_(shows("Belly & Waist", "Belly Fat"), 40.f) && near_(shows("Back & Neck", "Back Muscle"), 20.f) &&
+          *at(root, "Body Size").f == 1.029f, "Reset Body: all of its own body back");
+
+    // Someone you aim at
+    ui::push(copy);
+    bodyshape::simAim("", false, 0.f, {});
+    press(copy, "Copy Aimed Ped's Body");
+    bodyshape::simAim("Kid", false, 0.8f, {{"butt_fat", 1.f}});
+    press(copy, "Copy Aimed Ped's Body");
+    ui::pop();
+    CHECK(near_(shows("Hips & Butt", "Butt Fat"), 50.f) && *at(root, "Body Size").f == 1.029f, "nobody aimed at, or not an adult: nothing is copied");
+    setTo("Belly & Waist", "Belly Fat", 100.f);
+    bodyshape::simAim("Bodybuilder", true, 1.1f, {{"butt_fat", 0.2f}, {"back_muscle", 1.4f}});
+    ui::push(copy);
+    press(copy, "Copy Aimed Ped's Body");
+    ui::push(saveAs); press(saveAs, "Slot 10"); ui::pop();
+    ui::pop();
+    CHECK(near_(shows("Hips & Butt", "Butt Fat"), 20.f) && near_(shows("Back & Neck", "Back Muscle"), 140.f) && std::fabs(*at(root, "Body Size").f - 1.1f) < 1e-4f,
+          "an adult aimed at: their body and size");
+    CHECK(near_(shows("Belly & Waist", "Belly Fat"), 40.f), "a part they don't have goes back to its own, not to what was set before");
+    { bodyshape::simAim("Shadow", true, 0.f, {{"butt_fat", 0.2f}, {"back_muscle", 1.4f}});
+      const float had = *at(root, "Body Size").f;
+      ui::push(copy); press(copy, "Copy Aimed Ped's Body"); ui::pop();
+      CHECK(lastNote().find("size isn't known") != std::string::npos && *at(root, "Body Size").f == 1.029f && had > 1.029f,
+            "a size that couldn't be read: your own, and it says so (%s)", lastNote().c_str()); }
+    CHECK(slots().find("slot.10.v.083E8443=1.4") != std::string::npos && slots().find("slot.10.size=1.1") != std::string::npos,
+          "a body saved right after it was put on is that body");
+
+    // A control the game keeps setting itself
+    { setTo("Hips & Butt", "Butt Fat", 90.f);
+      bodyshape::simLetGo("butt_fat");
+      ui::push(copy); ui::push(saveAs); press(saveAs, "Slot 9"); ui::pop(); ui::pop();
+      bodyshape::simLetGo("");
+      CHECK(slots().find("slot.9.v.B65F7951=0.6\n") != std::string::npos,
+            "a control the game keeps for itself is saved as the game has it, not as the slider has it"); }
+
+    // A slots file that can't be read is never written over
+    { const std::string kept = slots();
+      const std::filesystem::path file = dataPath("bodycopies.ini");
+      auto put = [&](const std::string& text) { std::ofstream(file, std::ios::binary | std::ios::trunc) << text; };
+      put("\x01\x02 not a list of bodies \x03\n");
+      bodyshape::simReload();
+      ui::push(copy);
+      const bool said = row(copy, "Saved Bodies") >= 0;
+      ui::push(saveAs); press(saveAs, "Slot 4"); ui::pop();
+      ui::pop();
+      CHECK(said && slots().find("not a list") != std::string::npos, "a damaged bodycopies.ini: the page says so and nothing is saved over it");
+      put(kept);
+      ui::push(copy);
+      CHECK(row(copy, "Saved Bodies") < 0 && at(copy, "Paste Body 3").value() == "Lucia" && at(copy, "Paste Body 10").value() != "empty", "readable again: the bodies are back");
+      ui::pop(); }
+
+    // Sliders that don't count from the own body: pressed for the ped before
+    { ui::push(at(root, "Clothes Fit").target);
+      const ui::Item fit = ui::get(ui::currentMenu()).items[0];
+      ui::pop();
+      const ui::Item stand = at(root, "Stand Straight When Taller");
+      bodyshape::simOwn(2, 1.f, {{"butt_fat", 0.45f}});
+      *fit.f = 2.f; fit.fn();
+      ui::push(at(root, "Clothes Fit").target);
+      const bool own = *ui::get(ui::currentMenu()).items[0].f == 0.f;
+      ui::pop();
+      ui::refresh();
+      bodyshape::simOwn(2, 1.f, {{"butt_fat", 0.45f}});
+      *stand.b = false; stand.fn();
+      ui::refresh();
+      CHECK(own && *at(root, "Stand Straight When Taller").b, "clothes fit and standing moved too late don't land on the next ped"); }
+
+    // Pages built for one ped and pressed as another
+    ui::push(copy);
+    { const ui::Item paste = at(copy, "Paste Body 3"), aim = at(copy, "Copy Aimed Ped's Body");
+      ui::push(saveAs);
+      const ui::Item save = at(saveAs, "Slot 7");
+      ui::pop();
+      const std::string was = slots();
+      bodyshape::simOwn(2, 1.f, {{"butt_fat", 0.45f}});  // another ped of the same kind
+      paste.fn(); ui::refresh();
+      ui::pop();
+      CHECK(near_(shows("Hips & Butt", "Butt Fat"), 45.f), "a new ped: nothing of the one before, and a paste pressed too late does nothing");
+      ui::push(copy);
+      bodyshape::simSet(true, 0);
+      paste.fn(); aim.fn(); save.fn(); ui::refresh();
+      ui::pop();
+      CHECK(near_(shows("Back & Neck", "Back Muscle"), 75.f) && slots() == was, "nor paste, copy and save pressed as Jason"); }
+    ui::push(copy); press(copy, "Paste Body 3"); ui::pop();
+    CHECK(near_(shows("Hips & Butt", "Butt Fat"), 80.f) && near_(shows("Back & Neck", "Back Muscle"), 0.f) && std::fabs(*at(root, "Body Size").f - 1.027f) < 1e-4f,
+          "Lucia's body on Jason: 0%% is put on too, and he isn't made smaller");
+    bodyshape::simSet(true, 1);
+    ui::refresh();
+    CHECK(near_(shows("Hips & Butt", "Butt Fat"), 80.f) && near_(*at(root, "Body Size").f, 1.f), "Lucia has what she had");
+    press(root, "Reset Everything");
+    bodyshape::simSet(true, 0);
+    ui::refresh();
+    press(root, "Reset Everything");
+    CHECK(near_(shows("Back & Neck", "Back Muscle"), 75.f), "Reset Everything takes a body put on off again");
+    ui::push(copy);
+    ui::push(del);
+    CHECK(row(del, "Delete Body 3") >= 0 && row(del, "Delete Body 5") < 0, "only full slots can be emptied");
+    press(del, "Delete Body 3"); press(del, "Delete Body 9"); press(del, "Delete Body 10");
+    ui::pop();
+    CHECK(at(copy, "Paste Body 3").value() == "empty" && slots().find("slot.") == std::string::npos, "and they are");
+    ui::push(saveAs); press(saveAs, "Slot 2"); ui::pop();  // for the next session
+    ui::pop();
     frames(150);
     bodyshape::simSet(false, 1);
     ui::pop(); ui::pop();
@@ -273,5 +452,12 @@ void bodyshapeKeep(int& pass, int& fail, void (*frames)(int), int phase) {
     const std::string later = readIni();
     CHECK(later.find("lucia.body.") == std::string::npos && later.find("jason.back.butt_fat=1") != std::string::npos,
           "after a restart Jason's body is still to be put back: he wasn't played yet");
+    ui::pop();
+    ui::push(ui::get(ui::currentMenu()).items[size_t(find("Copy & Paste Body"))].target);
+    CHECK(ui::get(ui::currentMenu()).items[size_t(find("Paste Body 2"))].value() == "Jason", "the saved bodies are still there");
+    ui::get(ui::currentMenu()).items[size_t(find("Paste Body 2"))].fn();
+    ui::pop();
+    ui::push(hips);
+    CHECK(std::fabs(*ui::get(hips).items[size_t(row)].f) < 0.06f, "and can be put on");
 #undef CHECK
 }
