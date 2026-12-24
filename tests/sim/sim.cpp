@@ -2389,7 +2389,7 @@ static int shopRun() {
     printf("== 0.12.1 Remove Police Siren\n");
     {
         const uint32_t kSiren[4] = {0x4FD248B1u, 0xE98F6CA0u, 0xECEABCD5u, 0x8B99F1D5u};
-        const uint32_t kSirenSlot[4] = {0xA0000001u, 0xA0000002u, 0xA0000003u, 0xA0000004u};  // made-up slots: the sim only lists items
+        const uint32_t kSirenSlot[4] = {0xA0000001u, 0xA0000002u, 0xA0000003u, 0xA0000004u};  // made-up slots: the sim only lists items; the 4th, Plate 6, stands for the car's own plate
         auto sirenOn = [&] { int k = 0; for (int i = 0; i < 3; ++i) if (g_simFitted[g_playerVeh][kSirenSlot[i]] == kSiren[i]) ++k; return k; };
         auto plateOn = [&] { return g_simFitted[g_playerVeh][kSirenSlot[3]] == kSiren[3]; };  // Plate 6: stays
         auto fitSiren = [&] { for (int i = 0; i < 4; ++i) g_simFitted[g_playerVeh][kSirenSlot[i]] = kSiren[i]; };
@@ -2405,13 +2405,13 @@ static int shopRun() {
         g_simFitted[g_playerVeh][kSirenSlot[3]] = kSiren[3];  // only the plate
         n0 = g_notes.size();
         tap(VK_RETURN); frames(10);
-        CHECK(notedSince("This vehicle has no siren to remove", n0) && plateOn(), "a car with only Plate 6 has no siren to remove, and keeps its plate");
+        CHECK(notedSince("This vehicle has no siren to remove", n0) && plateOn(), "a car with only a plate has no siren to remove, and keeps it");
         fitSiren();
-        CHECK(sirenOn() == 3 && plateOn(), "the four parts on (the siren, its sound, its lights and Plate 6)");
+        CHECK(sirenOn() == 3 && plateOn(), "the siren, its sound and its lights on, and a plate (Plate 6, standing for the car's own)");
         n0 = g_notes.size();
         tap(VK_RETURN); frames(60);
         CHECK(sirenOn() == 0 && notedSince("Police siren removed", n0), "the three siren parts off, and it says so (%d left)", sirenOn());
-        CHECK(plateOn(), "the licence plate (Plate 6) is still on");
+        CHECK(plateOn(), "the car's plate is still on");
         fitSiren(); g_simStubbornItem = kSiren[2]; g_simStubbornSkips = 1;
         n0 = g_notes.size();
         tap(VK_RETURN); frames(120);

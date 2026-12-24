@@ -4,8 +4,9 @@
 // How the game does it (found in game on 1.0.2.1 under larp, 2026-12-10, research\vehicles\NOTES.md):
 //   - a police car is the plain model with a police preset; its siren isn't a native (none in this build sets it, and the
 //     horn turning a police car's siren on and off calls no script native: traced), it comes with its parts;
-//   - four parts every police preset shares (4FD248B1, E98F6CA0, ECEABCD5, 8B99F1D5, no known names) are the siren: put
-//     on a plain off-road car with the game's own add routine (vmods::addPart, no kit check), its horn ran a siren, and
+//   - parts every police preset shares (4FD248B1, E98F6CA0, ECEABCD5, and 8B99F1D5, Plate 6, a licence plate that 0.12.1
+//     leaves alone) are the siren: put on a plain off-road car with the game's own add routine (vmods::addPart, no kit
+//     check), its horn ran a siren, and
 //     its look didn't change (the lightbar, livery and the rest are other parts). Also on a sedan and a motorbike.
 // addPart takes the game's item definition, not the hash. Changes from #70:
 //   - the definitions are taken from the game's mod item catalog first (vmods::findItems: the one the paint list reads,
@@ -24,12 +25,11 @@
 namespace siren {
 
 namespace {
-// The four parts every police preset shares. By data\vehicle_parts.txt: Radio 1 (the siren's sound), Police 1 (the siren),
-// Light 1 (its lights) and Plate 6, a licence plate. Add puts all four on. Remove takes off only the first three: the
-// plate isn't part of the siren, and taking it off left the car without a plate (tested in game, 2026-12-16).
-constexpr uint32_t kParts[] = {0x4FD248B1u, 0xE98F6CA0u, 0xECEABCD5u, 0x8B99F1D5u};
+// The siren: three of the four parts every police preset shares. By data\vehicle_parts.txt: Radio 1 (the siren's sound),
+// Police 1 (the siren) and Light 1 (its lights). The fourth, Plate 6 (8B99F1D5), is a licence plate: Police Siren no
+// longer puts it on and Remove Police Siren leaves it, so neither changes the car's plate (found in game, 2026-12-16).
+constexpr uint32_t kParts[] = {0x4FD248B1u, 0xE98F6CA0u, 0xECEABCD5u};
 constexpr int kCount = int(sizeof kParts / sizeof kParts[0]);
-constexpr int kSirenOnly = 3;  // kParts[0 .. kSirenOnly): the siren, its sound and its lights
 }  // namespace
 
 namespace {
@@ -119,7 +119,7 @@ bool fromCatalog(const std::vector<vmods::Part>& car) {
     return true;
 }
 
-// Looks for the four in [lo, hi), committed readable memory only. Worker fiber: waits a frame every 8 MB.
+// Looks for the three in [lo, hi), committed readable memory only. Worker fiber: waits a frame every 8 MB.
 void scanRange(uintptr_t lo, uintptr_t hi, std::vector<uint8_t>& buf, size_t& frame, size_t& total) {
     const DWORD readable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE |
                            PAGE_EXECUTE_WRITECOPY;
@@ -222,7 +222,7 @@ void addTo(Vehicle v, unsigned op) {
         if (has) continue;
         if (!vmods::addPart(in, g_defs[i])) {
             util::log("siren: the game refused %08X after %d added", kParts[i], added);
-            return util::notify(i18n::tr("Police Siren: the game refused a part (%d of 4 on)").c_str(), had + added);
+            return util::notify(i18n::tr("Police Siren: the game refused a part (%d of 3 on)").c_str(), had + added);
         }
         ++added;
     }
@@ -247,23 +247,22 @@ void add(const Vehicle&) { util::notify("Police Siren: needs game build 1.0.2.1"
 #endif
 
 // ---- Remove Police Siren (0.12.1) -----------------------------------------------------------------------------------
-// The other way round: the siren, its sound and its lights (the first three of Police Siren's four parts; the fourth is a
-// licence plate and stays) taken off with the game's own remove-part native (the one Remove Tracker and the Mod Shop
-// use; it takes the item's hash, so no definitions to find and no memory search). Nothing here needs the game's memory
+// The other way round: the siren, its sound and its lights (the parts Police Siren puts on) taken off with the game's
+// own remove-part native (the one Remove Tracker and the Mod Shop use; it takes the item's hash, so no definitions to find and no memory search). Nothing here needs the game's memory
 // beyond vmods::parts, so it runs in the simulator too. A police car's own siren, sound and lights are these same parts,
 // so they come off a real police car as well (its lightbar, livery, plate and the rest are other parts and stay).
 namespace {
 constexpr uint64_t kRemovePart = 0xBAF45734DD937C4Eull;  // (vehicle, item)
 constexpr double kCheckAfter = 0.4;                        // the Mod Shop checks a removal this long after it
 
-// Which of the siren parts the car has now (bit i: kParts[i], i < kSirenOnly); false: its parts can't be read.
+// Which of the siren parts the car has now (bit i: kParts[i]); false: its parts can't be read.
 bool onCar(const Vehicle& v, unsigned* mask) {
     *mask = 0;
     vmods::Info in;
     std::vector<vmods::Part> now;
     if (!game::exists(v) || !vmods::inspect(v, &in) || !in.compC1E || !vmods::parts(in, &now)) return false;
     for (const auto& p : now)
-        for (int i = 0; i < kSirenOnly; ++i)
+        for (int i = 0; i < kCount; ++i)
             if (p.hash == kParts[i]) *mask |= 1u << i;
     return true;
 }
@@ -275,7 +274,7 @@ int bits(unsigned m) {
 }
 
 void takeOff(const Vehicle& v, unsigned mask) {
-    for (int i = 0; i < kSirenOnly; ++i)
+    for (int i = 0; i < kCount; ++i)
         if (mask & (1u << i)) vh::invoke<void>(kRemovePart, v, uint64_t(kParts[i]));
 }
 }  // namespace
@@ -314,7 +313,7 @@ void tick(double now) {
         if (!mask) {
             const bool retried = g_takes[i].retried;
             g_takes.erase(g_takes.begin() + i);
-            util::log("siren: all %d part(s) off%s", kSirenOnly, retried ? " (after a second try)" : "");
+            util::log("siren: all %d part(s) off%s", kCount, retried ? " (after a second try)" : "");
             util::notify("Police siren removed: the horn is just a horn again");
             continue;
         }

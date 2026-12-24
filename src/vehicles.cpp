@@ -1153,7 +1153,7 @@ int buildOptions() {
             if (v.valid()) siren::add(v);
         })
         .markNew("0.11.0")  // works in game (2026-12-11): no EXP
-        // 0.12.1: the other way round, the same four parts off (also a police car's own siren and lights).
+        // 0.12.1: the other way round, the same parts off (also a police car's own siren and lights).
         .action("Remove Police Siren", "Takes the police siren, lights and sound off the vehicle you're in, with the game's own "
                 "remove call, then checks it. It works on a police car's own siren too; its plate, lightbar, livery and the "
                 "rest stay as they are. Game build 1.0.2.1 only.", [] {

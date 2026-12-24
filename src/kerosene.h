@@ -407,14 +407,14 @@ bool refuel(const Vehicle& v);
 bool& infinite();                      // Vehicle > Fuel & Keys > Infinite Fuel
 void tick(double now);
 }  // namespace vfuel
-// Police Siren (siren.cpp, 0.11.0, from Gamen0ut's #70; Vehicle > Vehicle Modifications): the four parts every police
-// car's siren comes with, put on any car or motorbike with the game's own add routine; the horn then runs it, as in a
+// Police Siren (siren.cpp, 0.11.0, from Gamen0ut's #70; Vehicle > Vehicle Modifications): the three parts every police
+// car's siren, sound and lights come with, put on any car or motorbike with the game's own add routine; the horn then runs it, as in a
 // police car. Build 1.0.2.1 only.
 namespace siren {
 bool supported();
 void add(const Vehicle& v);  // posts a worker job: finds the parts once a session, adds the missing ones, tells you
-// Remove Police Siren (0.12.1): the siren, its sound and its lights off again (a police car's own too; the fourth part,
-// a licence plate, stays), with the game's own remove-part native, then checked 0.4 s later (tick; one more try if a part stayed). UI fiber, no worker job.
+// Remove Police Siren (0.12.1): the siren, its sound and its lights off again (a police car's own too). Neither it nor
+// Police Siren touches the licence plate, with the game's own remove-part native, then checked 0.4 s later (tick; one more try if a part stayed). UI fiber, no worker job.
 void remove(const Vehicle& v);
 void tick(double now);
 }  // namespace siren
