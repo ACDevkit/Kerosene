@@ -3989,7 +3989,14 @@ static int quickRun(int phase) {
         chord(VK_CONTROL, 'A'); type("airport");
         { auto l = labels(); CHECK(hasLabel(l, "Locations"), "\"airport\": Locations"); }
         chord(VK_CONTROL, 'A'); type("xqzv");
-        { auto l = labels(); CHECK(hasLabel(l, "No matches"), "nothing by that name: No matches"); }
+        {
+            const auto rows = labels();
+            const auto noMatches = std::find(rows.begin(), rows.end(), "No matches");
+            CHECK(noMatches != rows.end(), "nothing by that name: No matches");
+            if (noMatches != rows.end()) ui::select(int(noMatches - rows.begin()));
+        }
+        tap(VK_TAB); frames(2);
+        CHECK(ui::textInputLiveActive(), "Tab on an Info result leaves live search active");
         chord(VK_CONTROL, 'A'); type("abc");
         hold(VK_BACK, 2.0);
         CHECK(ui::textInputLiveActive() && ui::testTextValue().empty() && ui::testCurrentTitle() == "Search All",
@@ -4751,6 +4758,22 @@ static int keybindsRun(int phase) {
         CHECK(noteAfter(n0, "Run Speed: 1.25x"), "Alt+G still steps Run Speed");
         n0 = g_notes.size(); combo(kLB, kY); frames(3);
         CHECK(noteAfter(n0, "Super Jump: on"), "LB + Y still switches Super Jump");
+        {
+            // A rollback can add 30 ordinary bindings while preserving an ignored thingbind record.
+            const std::wstring path = util::dataDir() + L"settings.ini";
+            util::Ini fixture;
+            fixture.set("thingbind.1", "none|none|0|1|thing:vehicle|30307c|Banshee|");
+            for (int i = 1; i <= 30; ++i)
+                fixture.set("keybind." + std::to_string(i), "none|none|0|1|player|God Mode|Player");
+            CHECK(fixture.save(path, ""), "write a rollback fixture with more than 30 bindings");
+            keybinds::load();
+            home();
+            CHECK(open("Settings") && open("Key Bindings"), "open the combined binding list after re-upgrade");
+            const auto rows = ui::testRowLabels();
+            CHECK(rowValue("Add Binding") == "31 / 30" && std::find(rows.begin(), rows.end(), "-  Banshee") != rows.end(),
+                  "the retained thing binding is still editable above the creation limit");
+            home();
+        }
         {   // Reset Kerosene with a ViceHook that reloads plugins (0.12.0, #101): the settings files moved aside, then the reload
         resetkero::testArmReset();
         const std::wstring dir = util::dataDir();
@@ -4772,6 +4795,19 @@ static int keybindsRun(int phase) {
         return g_fail ? 1 : 0;
     }
     printf("== 0.11.0 Key Bindings: any key, a combination or two pad buttons run a menu row\n");
+    home();
+    CHECK(open("Player") && selectRow("God Mode", 80), "highlight a feature for a quick controller tap");
+    g_pending.push_back({VK_GAMEPAD_Y, true});
+    g_pending.push_back({VK_GAMEPAD_Y, false});
+    frame();
+    CHECK(ui::testCurrentTitle() == "Row Actions", "Y released between frames still opens Row Actions");
+    if (ui::testCurrentTitle() == "Row Actions") ui::pop();
+    g_pending.push_back({VK_GAMEPAD_Y, true});
+    g_pending.push_back({VK_GAMEPAD_RIGHT_SHOULDER, true});
+    g_pending.push_back({VK_GAMEPAD_Y, false});
+    g_pending.push_back({VK_GAMEPAD_RIGHT_SHOULDER, false});
+    frame();
+    CHECK(ui::testCurrentTitle() == "Player", "a controller chord released between frames does not open Row Actions");
     home();
     CHECK(open("Settings") && open("Key Bindings"), "Settings > Key Bindings");
     CHECK(rowValue("Add Binding") == "0 / 30", "none yet (%s)", rowValue("Add Binding").c_str());

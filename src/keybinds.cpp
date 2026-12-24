@@ -331,6 +331,7 @@ void load() {
     g_binds.clear();
     // Older builds can assign an input while leaving an ignored thing binding in the file.
     // Load their ordinary bindings first so the hidden binding cannot reclaim that input.
+    // Keep every saved record even when the combined list exceeds the creation limit.
     std::stable_partition(ini.kv.begin(), ini.kv.end(), [](const auto& kv) {
         return kv.first.rfind(kPrefix, 0) == 0;
     });
@@ -363,10 +364,6 @@ void load() {
                         !decodeField(f[5], b.row) || !decodeField(f[7], b.expectedKey)))
             continue;
         if (b.page.empty() || b.row.empty()) continue;
-        if (int(g_binds.size()) >= kMax) {
-            util::log("keybinds: more than %d bindings in settings.ini; the rest are skipped", kMax);
-            break;
-        }
         // A key or combo something else took since (an edited file, ViceHook's reload moved onto it): this binding
         // gives it up, said once, so the two never both run.
         std::string why;
@@ -468,6 +465,7 @@ void openRowActions(int menu, int index) {
             favorites::toggleSelected();
         });
     };
+    ui::textInputStop();
     ui::push(g_rowActions);
 }
 

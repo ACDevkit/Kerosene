@@ -2080,6 +2080,8 @@ WORD g_padNow = 0, g_padPrev = 0, g_padSwallow = 0;
 WORD g_capFirst = 0;        // capturing: the first pad button held (a combo is it and the next one pressed)
 bool g_capLone = false;     // capturing: a single button was pressed and let go (the row says to hold it)
 constexpr WORD kMenuPadAuto = 0x0200 | 0x0004;  // RB + d-pad left
+// Keep the standalone press if it is released before the next menu frame.
+bool g_rowActionsPadPending = false, g_rowActionsPadPressed = false;
 constexpr WORD kRowActionsPad = 0x8000;  // Xbox Y / PlayStation Triangle / Nintendo X
 constexpr WORD kPadNav = 0x0001 | 0x0002 | 0x0004 | 0x0008 | 0x1000 | 0x2000;  // what the open menu moves with
 }  // namespace
@@ -2513,6 +2515,8 @@ static void noteTyped(int vk, BOOL alt) {
     std::lock_guard<std::mutex> lock(g_typedMx);
     if (g_typedBuf.size() + size_t(n) <= 1024) g_typedBuf.append(buf, size_t(n));  // nobody took it: a cap, not a backlog
 }
+static WORD heldPadKeys();
+
 void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL alt, BOOL wasDown, BOOL isUp) {
     if (key >= 256) return;
     if (isPadKey(int(key)) && !pads::enabled()) return;  // settings.ini pad_input=0: the pad buttons ViceHook passes here too
@@ -2552,9 +2556,12 @@ void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL alt, BOOL wasDown, BOOL isUp) 
     if (isUp) g_keyStale[key] = false;  // let go: the menu's again
     if (!isUp) {
         if (isPadKey(int(key))) {
+            if (key != VK_GAMEPAD_Y && g_down[VK_GAMEPAD_Y]) g_rowActionsPadPending = false;
             const DWORD t = GetTickCount();
             if (t - g_pollPressAt[key] < 300) return;  // the poll already counted this press
             g_handlerPressAt[key] = t;
+            if (key == VK_GAMEPAD_Y && heldPadKeys() == kRowActionsPad && !(g_padSwallow & kRowActionsPad))
+                g_rowActionsPadPending = true;
         }
         ++g_presses[key];
         g_pressMods[key] = modsFrom(alt);
@@ -2650,6 +2657,18 @@ static bool padReachesMenu() {
     return inView && inView() != FALSE;
 }
 
+static WORD heldPadKeys() {
+    WORD b = 0;
+    static const struct { int vk; WORD bit; } kKeys[] = {
+        {VK_GAMEPAD_A, 0x1000}, {VK_GAMEPAD_B, 0x2000}, {VK_GAMEPAD_X, 0x4000}, {VK_GAMEPAD_Y, 0x8000},
+        {VK_GAMEPAD_LEFT_SHOULDER, 0x0100}, {VK_GAMEPAD_RIGHT_SHOULDER, 0x0200}, {VK_GAMEPAD_LEFT_TRIGGER, kPadLT},
+        {VK_GAMEPAD_RIGHT_TRIGGER, kPadRT}, {VK_GAMEPAD_DPAD_UP, 0x0001}, {VK_GAMEPAD_DPAD_DOWN, 0x0002},
+        {VK_GAMEPAD_DPAD_LEFT, 0x0004}, {VK_GAMEPAD_DPAD_RIGHT, 0x0008}, {VK_GAMEPAD_MENU, 0x0010},
+        {VK_GAMEPAD_VIEW, 0x0020}, {VK_GAMEPAD_LEFT_THUMBSTICK_BUTTON, 0x0040}, {VK_GAMEPAD_RIGHT_THUMBSTICK_BUTTON, 0x0080}};
+    for (const auto& k : kKeys) if (g_down[k.vk]) b |= k.bit;
+    return b;
+}
+
 // Every button of every pad (0.11.0, for pad combos): util::padState (XInput, the layer's SDL through ViceHook, HID
 // pads), the triggers as LT / RT (on past half way, off under a quarter, so a resting finger doesn't flicker), and,
 // when padState has no pad at all, the pad buttons ViceHook passed to the keyboard handler.
@@ -2660,15 +2679,7 @@ static WORD padBits(const util::Pad& pad, bool any) {
     WORD b = WORD((any ? pad.buttons : 0) & ~(kPadLT | kPadRT));
     if (lt) b |= kPadLT;
     if (rt) b |= kPadRT;
-    if (!any) {
-        static const struct { int vk; WORD bit; } kKeys[] = {
-            {VK_GAMEPAD_A, 0x1000}, {VK_GAMEPAD_B, 0x2000}, {VK_GAMEPAD_X, 0x4000}, {VK_GAMEPAD_Y, 0x8000},
-            {VK_GAMEPAD_LEFT_SHOULDER, 0x0100}, {VK_GAMEPAD_RIGHT_SHOULDER, 0x0200}, {VK_GAMEPAD_LEFT_TRIGGER, kPadLT},
-            {VK_GAMEPAD_RIGHT_TRIGGER, kPadRT}, {VK_GAMEPAD_DPAD_UP, 0x0001}, {VK_GAMEPAD_DPAD_DOWN, 0x0002},
-            {VK_GAMEPAD_DPAD_LEFT, 0x0004}, {VK_GAMEPAD_DPAD_RIGHT, 0x0008}, {VK_GAMEPAD_MENU, 0x0010},
-            {VK_GAMEPAD_VIEW, 0x0020}, {VK_GAMEPAD_LEFT_THUMBSTICK_BUTTON, 0x0040}, {VK_GAMEPAD_RIGHT_THUMBSTICK_BUTTON, 0x0080}};
-        for (const auto& k : kKeys) if (g_down[k.vk]) b |= k.bit;
-    }
+    if (!any) b |= heldPadKeys();
     return b;
 }
 
@@ -2734,14 +2745,15 @@ void layerOnlyReset() {
 void padGuard(bool reading, double now) {
     g_comboFresh = 0;
     const double win = settings.padWindow / 1000.0;
-    int combos[int(Hotkey::Count) + 128];
+    constexpr int possiblePadCombos = 16 * 15 / 2;
+    int combos[int(Hotkey::Count) + possiblePadCombos + 64];
     int n = 0;
     WORD all = 0;
     for (int h = 0; h < int(Hotkey::Count); ++h) {
         const int c = padCombo(Hotkey(h));
         if (validCombo(c)) combos[n++] = c;
     }
-    n += keybinds::padCombos(combos + n, 64);  // Key Bindings' pad combos too
+    n += keybinds::padCombos(combos + n, possiblePadCombos);  // Key Bindings' pad combos too
     n += input::padCombos(combos + n, 64);     // and addons' hotkeys' (0.13.5)
     {
         int k = 0;
@@ -2829,6 +2841,7 @@ static void pollPad() {
     g_padRawAny = any;
     g_padPrev = g_padNow;
     g_padNow = front ? padBits(pad, any) : 0;
+    if ((g_padNow & kRowActionsPad) && g_padNow != kRowActionsPad) g_rowActionsPadPending = false;
     g_padSwallow &= g_padNow;  // a swallowed button counts again once it's been let go
     padGuard(front && any, util::now());
     // #386: each new press ViceHook shows (swallowed or not) marks the pad thread's press of it as seen.
@@ -2846,6 +2859,7 @@ static void pollPad() {
             g_rescue.seen(m.vk, uint32_t(t));  // 0.14.2 (#335): a press the menu got (a tap the poll saw is no tap to add)
             if (t - g_handlerPressAt[m.vk] >= 300) {  // not already counted by the handler: one press, one step
                 ++g_presses[m.vk];
+                if (m.vk == VK_GAMEPAD_Y && g_padNow == kRowActionsPad) g_rowActionsPadPending = true;
                 g_usingPad = true;
                 g_pollPressAt[m.vk] = t;
             }
@@ -2973,6 +2987,8 @@ static void updateInput(double now) {
     overlayWatch(now, isOpen());
     pollPad();
     rescueTaps();
+    g_rowActionsPadPressed = g_rowActionsPadPending;
+    g_rowActionsPadPending = false;
     for (int k = 0; k < 256; ++k) {
         g_pressedNow[k] = g_presses[k] > 0;
         g_presses[k] = 0;
@@ -4716,8 +4732,8 @@ bool menuKey(int vk1, int vk2) {
 
 bool rowActionsPressed() {
     return (menuKey(VK_TAB, VK_TAB) && !g_keyStale[VK_TAB]) ||
-           (g_pressedNow[VK_GAMEPAD_Y] && !g_keyStale[VK_GAMEPAD_Y] &&
-            g_padNow == kRowActionsPad && !(g_padSwallow & kRowActionsPad));
+           (g_rowActionsPadPressed && !g_keyStale[VK_GAMEPAD_Y] &&
+            !(g_padSwallow & kRowActionsPad));
 }
 
 void openSelectedRowActions() {
@@ -6784,10 +6800,7 @@ void tick(double now, float dt) {
                 f.sel = std::max(0, std::min(n - 1, f.sel + step));
                 clampScroll(f, n);
             }
-            if (!g_pick && n > 0 && rowActionsPressed()) {
-                textInputStop();
-                openSelectedRowActions();
-            }
+            if (!g_pick && n > 0 && rowActionsPressed()) openSelectedRowActions();
             const int mk = hotkey(Hotkey::Menu);
             if ((mk > 0 && mk < 256 && g_pressedNow[mk] && !charFor(mk, false) && !(mk >= 'A' && mk <= 'Z')) ||
                 g_btn[B_TOGGLE].pressed) {
