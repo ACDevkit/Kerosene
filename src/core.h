@@ -667,11 +667,14 @@ namespace freecam { bool active(); }
 namespace noclip { bool active(); }
 namespace spooner { bool active(); }
 // Speedometer: the speed of the vehicle you're in, on screen (speedometer.cpp).
+namespace settingsm { void save(); }
 namespace speedometer {
+void writeSettings(util::Ini& ini);
+void reset();
 void load();       // settings.ini: speedo_on, speedo_units, speedo_pos
 int buildMenu();   // linked from Vehicle
 void tick(double now);
-void draw();
+void draw(bool show);  // every frame; false: the tachometer stands in its place
 bool enabled();
 }  // namespace speedometer
 // Visuals: ped and vehicle ESP, waypoint marker, crosshair, radar, info panel (visuals.cpp).

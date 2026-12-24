@@ -938,6 +938,19 @@ bool redraw(void* owner, Handle h) {
     w->want = true;
     return true;
 }
+// Kerosene's own widgets (the Speedometer's dial has its own Position and Size rows): put there, as where Reset puts it.
+bool place(void* owner, Handle h, int anchor, float x, float y, float scale) {
+    Widget* w = get(h);
+    if (!w || w->owner != owner) return false;
+    w->def.anchor = std::clamp(anchor, 0, 8);
+    w->def.x = int(std::lround(std::clamp(x, -4000.f, 4000.f)));
+    w->def.y = int(std::lround(std::clamp(y, -4000.f, 4000.f)));
+    w->def.scale = std::clamp(int(std::lround(scale * 100.f)), 25, 400);
+    w->lay.anchor = w->def.anchor, w->lay.x = w->def.x, w->lay.y = w->def.y, w->lay.scale = w->def.scale;
+    persist(*w);
+    return true;
+}
+bool shapes() { return g_vh.poly && g_vh.line; }
 bool info(void* owner, Handle h, KeroHudInfoV1* out) {
     Widget* w = get(h);
     if (!w || w->owner != owner) return false;

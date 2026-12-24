@@ -5310,6 +5310,26 @@ static int inputRun() {
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
+// The Speedometer (KEROSENE_SIM_SPEEDO=1): speedometer_test.cpp
+void speedometerTest(WsHarness& h);
+void simCarSpeed(float mps) { g_simSeat = true; g_simCarSpeed = mps; }
+std::vector<std::string> simDraws() {  // what one frame draws, a line each
+    char* buf = nullptr; size_t len = 0;
+    g_drawOut = open_memstream(&buf, &len); frame(); fclose(g_drawOut); g_drawOut = nullptr;
+    std::istringstream in(std::string(buf, len)); free(buf);
+    std::vector<std::string> out; std::string l;
+    while (std::getline(in, l)) out.push_back(l);
+    return out;
+}
+static int speedometerRun() {
+    WsHarness h;
+    fillHarness(h);
+    speedometerTest(h);
+    for (auto& [name, pe] : g_argMismatch) printf("    %s: pushed %d, expected %d\n", name.c_str(), pe.first, pe.second);
+    CHECK(g_argMismatch.empty(), "every native call pushes the cell count the NativeDB lists");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
 // 0.13.5: HUD widgets (KEROSENE_SIM_HUD=1): hud_test.cpp
 bool hudTest(WsHarness& h);
 bool hudFileTest(WsHarness& h);  // KEROSENE_SIM_HUD=2: pictures from pixels through files
@@ -5414,6 +5434,7 @@ int main() {
     if (getenv("KEROSENE_SIM_OUTFITS")) return outfitNamesRun();
     if (const char* pk = getenv("KEROSENE_SIM_PADKEYS")) return padKeysRun(atoi(pk));
     if (const char* kb = getenv("KEROSENE_SIM_KEYBINDS")) return keybindsRun(atoi(kb));
+    if (getenv("KEROSENE_SIM_SPEEDO")) return speedometerRun();
     if (const char* w = getenv("KEROSENE_SIM_WINE_RUN")) return wineRun(w);
     if (const char* a = getenv("KEROSENE_SIM_AIM")) return aimRun(atoi(a));
     if (getenv("KEROSENE_SIM_VJUMP")) return vjumpRun();

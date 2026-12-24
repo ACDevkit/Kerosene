@@ -1140,6 +1140,8 @@ int count(void* owner);
 bool setVisible(void* owner, Handle h, bool visible);
 bool setSize(void* owner, Handle h, float w, float hgt);
 bool redraw(void* owner, Handle h);
+bool place(void* owner, Handle h, int anchor, float x, float y, float scale);  // puts it there, as its new default
+bool shapes();                        // this ViceHook draws shapes and lines (0.11.0 and later)
 bool info(void* owner, Handle h, KeroHudInfoV1* out);
 // Drawing, in units: only while one of owner's widgets draws (recording(owner)); elsewhere they do nothing.
 bool recording(void* owner);
