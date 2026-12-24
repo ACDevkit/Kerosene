@@ -4806,15 +4806,16 @@ static int keybindsRun(int phase) {
     printf("== 0.11.0 Key Bindings: any key, a combination or two pad buttons run a menu row\n");
     home();
     CHECK(open("Player") && selectRow("God Mode", 80), "highlight a feature for a quick controller tap");
-    g_pending.push_back({VK_GAMEPAD_Y, true});
-    g_pending.push_back({VK_GAMEPAD_Y, false});
+    constexpr int yKey = 0xC6, rightShoulderKey = 0xC7;  // ViceHook pad virtual keys
+    g_pending.push_back({yKey, true});
+    g_pending.push_back({yKey, false});
     frame();
     CHECK(ui::testCurrentTitle() == "Row Actions", "Y released between frames still opens Row Actions");
     if (ui::testCurrentTitle() == "Row Actions") ui::pop();
-    g_pending.push_back({VK_GAMEPAD_Y, true});
-    g_pending.push_back({VK_GAMEPAD_RIGHT_SHOULDER, true});
-    g_pending.push_back({VK_GAMEPAD_Y, false});
-    g_pending.push_back({VK_GAMEPAD_RIGHT_SHOULDER, false});
+    g_pending.push_back({yKey, true});
+    g_pending.push_back({rightShoulderKey, true});
+    g_pending.push_back({yKey, false});
+    g_pending.push_back({rightShoulderKey, false});
     frame();
     CHECK(ui::testCurrentTitle() == "Player", "a controller chord released between frames does not open Row Actions");
     home();
