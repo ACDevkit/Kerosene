@@ -662,8 +662,8 @@ bool canDress(std::string* why) {
                      same(kFillRva, kFillSig, sizeof kFillSig) && same(kBuildRva, kBuildSig, sizeof kBuildSig) &&
                      same(kBuiltRva, kBuiltSig, sizeof kBuiltSig) && same(kCopy20Rva, kCopy20Sig, sizeof kCopy20Sig) &&
                      same(kFailedRva, kFailedSig, sizeof kFailedSig) && same(kCopy4Rva, kCopy4Sig, sizeof kCopy4Sig) &&
-                     same(kNopRva, kNopSig, sizeof kNopSig) &&
-                     same(kPedPoolUseRva, kPedPoolUseSig, sizeof kPedPoolUseSig) && readable(g_base + kPedPoolRva, 8)
+                     sameLogged("nop", kNopRva, kNopSig, sizeof kNopSig) &&
+                     sameLogged("ped pool use", kPedPoolUseRva, kPedPoolUseSig, sizeof kPedPoolUseSig) && readable(g_base + kPedPoolRva, 8)
                  ? 1 : -1;
     if (ok < 0) {
         if (why) *why = "the game's dressing routines aren't where 1.0.2.1 has them";
