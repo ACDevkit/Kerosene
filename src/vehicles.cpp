@@ -1152,7 +1152,15 @@ int buildOptions() {
             Vehicle v = needVehicle();
             if (v.valid()) siren::add(v);
         })
-        .markNew("0.11.0");  // works in game (2026-12-11): no EXP
+        .markNew("0.11.0")  // works in game (2026-12-11): no EXP
+        // 0.12.1: the other way round, the same four parts off (also a police car's own siren and lights).
+        .action("Remove Police Siren", "Takes the police siren, lights and sound off the vehicle you're in, with the game's own "
+                "remove call, then checks it. It works on a police car's own siren too; its plate, lightbar, livery and the "
+                "rest stay as they are. Game build 1.0.2.1 only.", [] {
+            Vehicle v = needVehicle();
+            if (v.valid()) siren::remove(v);
+        })
+        .markNew("0.14.5");  // works in game (2026-12-23): on 0.14.5, build 1.0.2.1
     });
     std::vector<std::string> powers(std::begin(kPowerNames), std::end(kPowerNames));
     ui::get(id)
@@ -1288,6 +1296,7 @@ void tick(double now) {
     vautodrive::tick(now);
     vcustom::tick(now);
     vshop::tick(now);
+    siren::tick(now);
     // A vehicle that sinks through the ground in its first second is put back where it was made, once.
     for (size_t i = 0; i < g_watch.size();) {
         Watch& w = g_watch[i];

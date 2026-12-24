@@ -538,6 +538,7 @@ static BYTE g_simPadRT = 0, g_simPadLT = 0;
 // part, the car's ground speed, its health.
 static bool g_simShop = false, g_simCarMove = false;
 static std::map<uint64_t, std::map<uint32_t, uint32_t>> g_simFitted;
+static uint32_t g_simStubbornItem = 0; static int g_simStubbornSkips = 0;  // Remove Police Siren: a part the first call(s) leave on
 static std::map<uint32_t, uint32_t> g_simItemSlot;
 static float g_simCarVx = 0.f, g_simCarVy = 0.f, g_simCarHealth = 1.f;
 // Grip (KEROSENE_SIM_GRIP): the car's own state, and a game timer that stands while paused.
@@ -719,7 +720,9 @@ uint64_t* nativeCall() {
         g_ret[0] = f.count(s) ? f[s] : 0; }
     else if (g_simShop && n == "_0xF8D9720AB9633C40") { const uint32_t it = uint32_t(E(2));  // the fit: only a part the car's kit lists
         if (vmods::simListed(it) && g_simItemSlot.count(it)) g_simFitted[E(0)][g_simItemSlot[it]] = it; }
-    else if (g_simShop && n == "_0xBAF45734DD937C4E") { for (auto& [s, it] : g_simFitted[E(0)]) if (it == uint32_t(E(2))) it = 0; }
+    else if (g_simShop && n == "_0xBAF45734DD937C4E") {
+        if (g_simStubbornItem && uint32_t(E(2)) == g_simStubbornItem && g_simStubbornSkips > 0) --g_simStubbornSkips;  // a part that stays
+        else for (auto& [s, it] : g_simFitted[E(0)]) if (it == uint32_t(E(2))) it = 0; }
     else if ((g_simShop || !g_simItemSlot.empty()) && n == "_0xAC7E989CA0303B7A") g_ret[0] = g_simItemSlot.count(uint32_t(E(0))) ? g_simItemSlot[uint32_t(E(0))] : 0;
     else if (n == "APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS" && g_simCarPhys && E(0) == g_playerVeh && c.size() >= 9 && c[2] == 1 && c[6] == 0 && c[7] != 0)
         g_simCarPend += fcell(c[4]) * g_simKickTake;  // world directions, relative to the mass
@@ -2219,6 +2222,8 @@ static int ammoRun() {
 namespace vautodrive { bool active(); }
 namespace world { void reset(); }  // Turn Everything Off, Unload (0.11.1: the density sweep's trains back on)
 // ------------------------------------------------------------------ 0.11.1: Mod Shop, Saved Vehicles, Brake Power (KEROSENE_SIM_SHOP=1)
+static std::vector<std::string> simTexts();
+static int simCount(const std::vector<std::string>& t, const std::string& s);
 static int shopRun() {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
@@ -2378,6 +2383,47 @@ static int shopRun() {
     CHECK(countCalls("SET_VEHICLE_FIXED", t) > 0, "real damage on a car standing still is fixed at once");
     g_simCarHealth = 1.f;
     back(); back();
+
+    // Remove Police Siren (0.12.1): the siren, its sound and its lights off (Plate 6 stays); nothing to remove; a part that needs a
+    // second try; a part that never comes off.
+    printf("== 0.12.1 Remove Police Siren\n");
+    {
+        const uint32_t kSiren[4] = {0x4FD248B1u, 0xE98F6CA0u, 0xECEABCD5u, 0x8B99F1D5u};
+        const uint32_t kSirenSlot[4] = {0xA0000001u, 0xA0000002u, 0xA0000003u, 0xA0000004u};  // made-up slots: the sim only lists items
+        auto sirenOn = [&] { int k = 0; for (int i = 0; i < 3; ++i) if (g_simFitted[g_playerVeh][kSirenSlot[i]] == kSiren[i]) ++k; return k; };
+        auto plateOn = [&] { return g_simFitted[g_playerVeh][kSirenSlot[3]] == kSiren[3]; };  // Plate 6: stays
+        auto fitSiren = [&] { for (int i = 0; i < 4; ++i) g_simFitted[g_playerVeh][kSirenSlot[i]] = kSiren[i]; };
+        auto shown = [] { for (auto& x : simTexts()) if (x.rfind("HOME", 0) == 0) return true; return false; };
+        if (!shown()) { tap(VK_F7); frames(5); }
+        for (int i = 0; i < 8 && shown(); ++i) { tap(VK_BACK); frames(2); }
+        tap(VK_F7); frames(5);
+        CHECK(open("Vehicle") && open("Vehicle Modifications") && selectRow("Remove Police Siren", 40), "Vehicle > Vehicle Modifications > Remove Police Siren");
+        { auto t = simTexts(); CHECK(simCount(t, "NEW") >= 1, "NEW"); }
+        size_t n0 = g_notes.size();
+        tap(VK_RETURN); frames(10);
+        CHECK(notedSince("This vehicle has no siren to remove", n0), "no siren parts on the car: it says so");
+        g_simFitted[g_playerVeh][kSirenSlot[3]] = kSiren[3];  // only the plate
+        n0 = g_notes.size();
+        tap(VK_RETURN); frames(10);
+        CHECK(notedSince("This vehicle has no siren to remove", n0) && plateOn(), "a car with only Plate 6 has no siren to remove, and keeps its plate");
+        fitSiren();
+        CHECK(sirenOn() == 3 && plateOn(), "the four parts on (the siren, its sound, its lights and Plate 6)");
+        n0 = g_notes.size();
+        tap(VK_RETURN); frames(60);
+        CHECK(sirenOn() == 0 && notedSince("Police siren removed", n0), "the three siren parts off, and it says so (%d left)", sirenOn());
+        CHECK(plateOn(), "the licence plate (Plate 6) is still on");
+        fitSiren(); g_simStubbornItem = kSiren[2]; g_simStubbornSkips = 1;
+        n0 = g_notes.size();
+        tap(VK_RETURN); frames(120);
+        CHECK(sirenOn() == 0 && plateOn() && notedSince("Police siren removed", n0), "a part the first call leaves comes off at the second try, the plate stays (%d left)", sirenOn());
+        fitSiren(); g_simStubbornItem = kSiren[2]; g_simStubbornSkips = 99;
+        n0 = g_notes.size();
+        tap(VK_RETURN); frames(120);
+        CHECK(sirenOn() == 1 && notedSince("Remove Police Siren: 1 of 3 parts wouldn't come off", n0), "a part that never comes off: it says 1 of 3 (%d left)", sirenOn());
+        g_simStubbornItem = 0; g_simStubbornSkips = 0;
+        for (int i = 0; i < 4; ++i) g_simFitted[g_playerVeh][kSirenSlot[i]] = 0;
+        back(); back();
+    }
 
     printf("== 0.11.1 Every vehicle and every version\n");
     CHECK(open("Spawner") && open("Vehicle Spawner") && open("Sports"), "Spawner > Vehicle Spawner > Sports");

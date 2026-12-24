@@ -413,6 +413,10 @@ void tick(double now);
 namespace siren {
 bool supported();
 void add(const Vehicle& v);  // posts a worker job: finds the parts once a session, adds the missing ones, tells you
+// Remove Police Siren (0.12.1): the siren, its sound and its lights off again (a police car's own too; the fourth part,
+// a licence plate, stays), with the game's own remove-part native, then checked 0.4 s later (tick; one more try if a part stayed). UI fiber, no worker job.
+void remove(const Vehicle& v);
+void tick(double now);
 }  // namespace siren
 // Auto Drive (autodrive.cpp, 0.11.0, from akarakalp's #94): the vehicle you drive takes you to the waypoint, a saved
 // location or a named place, or cruises around (Vehicle > Auto Drive).
