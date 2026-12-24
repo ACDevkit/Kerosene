@@ -940,7 +940,7 @@ void savedRow(ui::Menu& m, int i) {
             ui::push(g_savedPage);
         }, "Open")
         .thing("weapon_setup", std::to_string(i + 1));
-    m.items.back().shortcutIdentity = s.name + "|" + encodeKit(s.kit);
+    m.items.back().shortcutIdentity = encodeKit(s.kit);
 }
 
 // ---- the game's own builds (kWmBuilds: its loadout presets and mod sets, 0.13.0) and the weapon's facts (kWmInfo)

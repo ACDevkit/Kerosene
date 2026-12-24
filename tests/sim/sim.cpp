@@ -4763,6 +4763,7 @@ static int keybindsRun(int phase) {
             // A rollback can add 30 ordinary bindings while preserving an ignored thingbind record.
             const std::wstring path = util::dataDir() + L"settings.ini";
             std::string fixture = "thingbind.1=Ctrl+G|LB+Y|0|1|thing:vehicle|30307c|Banshee|\n"
+                                  "thingbind.2=Ctrl+U|none|0|1|thing:loadout|31|Old loadout|312e204f6c64\n"
                                   "keybind.1=Ctrl+G|LB+Y|0|1|player|God Mode|Player\n";
             for (int i = 2; i <= 30; ++i)
                 fixture += "keybind." + std::to_string(i) + "=none|none|0|1|player|God Mode|Player\n";
@@ -4771,12 +4772,14 @@ static int keybindsRun(int phase) {
             home();
             CHECK(open("Settings") && open("Key Bindings"), "open the combined binding list after re-upgrade");
             const auto rows = ui::testRowLabels();
-            CHECK(rowValue("Add Binding") == "31 / 30" &&
+            CHECK(rowValue("Add Binding") == "32 / 30" &&
                   std::find(rows.begin(), rows.end(), "Ctrl+G (in use) / LB + Y (in use)  Banshee") != rows.end(),
                   "the retained thing binding keeps its blocked inputs above the creation limit");
             std::string owner;
             CHECK(keybinds::keyUsed('G', -1, &owner) && owner.find("God Mode") != std::string::npos,
                   "the ordinary binding owns the key during the conflict");
+            CHECK(std::find(rows.begin(), rows.end(), "Rebind Shortcut  Old loadout") != rows.end() &&
+                  !keybinds::keyUsed('U', -1, nullptr), "a label-only equipment shortcut asks to rebind and releases its input");
             CHECK(open("Ctrl+G (in use)") && selectRow("Keep From Game", 20), "edit the blocked binding");
             tap(VK_RETURN); frames(3);
             CHECK(readIni().find("=Ctrl+G|LB+Y|0|0|thing:vehicle|") != std::string::npos,

@@ -25,6 +25,7 @@ constexpr const char* kPrefix = "keybind.";
 constexpr const char* kThingPage = "thing:";
 constexpr const char* kThingPrefix = "thingbind.";
 constexpr const char* kPedAppearance = "thing:ped_appearance";
+constexpr const char* kEquipmentIdentity = "|equipment|";
 constexpr int kMax = 30;
 enum When { Always, OnFoot, InVehicle, WhenCount };
 const char* const kWhenNames[] = {"Always", "On Foot", "In a Vehicle"};
@@ -35,9 +36,9 @@ struct Binding {
     int pad = 0;    // two pad buttons (ui::padComboName); 0: none
     int when = Always;
     bool keep = true;
-    bool keyBlocked = false, padBlocked = false;
-    int activeKey() const { return keyBlocked ? 0 : vk; }
-    int activePad() const { return padBlocked ? 0 : pad; }
+    bool keyBlocked = false, padBlocked = false, needsRebind = false;
+    int activeKey() const { return keyBlocked || needsRebind ? 0 : vk; }
+    int activePad() const { return padBlocked || needsRebind ? 0 : pad; }
     std::string expectedKey;  // selected equipment contents in reusable slots
     std::string page, row, title;  // ui::pageName of its page, the row's English label, the page's English title
 };
@@ -58,6 +59,7 @@ std::string inputStatus(std::string text, bool blocked) {
 }
 // "Alt+E / RB + Y", "Alt+E", "RB + Y", "-"
 std::string inputText(const Binding& b) {
+    if (b.needsRebind) return i18n::tr("Rebind Shortcut");
     const std::string k = keyText(b), p = padText(b);
     if (!k.empty() && !p.empty()) return inputStatus(k, b.keyBlocked) + " / " + inputStatus(p, b.padBlocked);
     return k.empty() ? inputStatus(p, b.padBlocked) : inputStatus(k, b.keyBlocked);
@@ -106,6 +108,14 @@ std::string clean(std::string s) {
 }
 
 bool isThing(const Binding& b) { return b.page.rfind(kThingPage, 0) == 0; }
+bool isEquipment(const Binding& b) { return b.page == "thing:loadout" || b.page == "thing:weapon_setup"; }
+
+void setEquipmentTarget(Binding& b, const ui::Item& item) {
+    b.page = kThingPage + item.thing->kind;
+    b.row = item.thing->id;
+    b.title = item.label;
+    b.expectedKey = kEquipmentIdentity + item.shortcutIdentity;
+}
 
 std::string encodeField(const std::string& field) {
     constexpr char digits[] = "0123456789abcdef";
@@ -212,8 +222,8 @@ bool runBinding(const Binding& b) {
         if (!favorites::makeThingRow(row, {kind, b.row}) || row.items.size() != 1) return false;
         ui::Item& item = row.items.front();
         if (item.badge == ui::Badge::NA || (item.type != ui::Type::Action && item.type != ui::Type::Link)) return false;
-        if ((kind == "loadout" || kind == "weapon_setup") &&
-            (b.expectedKey.empty() || item.shortcutIdentity != b.expectedKey))
+        if (isEquipment(b) && (b.needsRebind || item.shortcutIdentity.empty() ||
+                               kEquipmentIdentity + item.shortcutIdentity != b.expectedKey))
             return false;
         if (appearance) {
             if (!item.onRight) return false;
@@ -229,6 +239,8 @@ bool runBinding(const Binding& b) {
 // Captures a key or two pad buttons for binding `index` (-1: the new binding `fresh`), then saves it. `row`: 0 the Key
 // row, 1 the Pad Combo row (what Esc clears). Esc on a new binding, Backspace or B alone: nothing changes.
 void askKey(int index, int row, Binding fresh, bool retry = false) {
+    if (valid(index) && g_binds[size_t(index)].needsRebind)
+        return util::notify("Open that row's own page to set its shortcut");
     g_waitRow = row;
     g_edit = index;
     util::notify("Press the key for %s (Ctrl, Alt or Shift too), or hold one pad button and press another. Esc: no key, "
@@ -299,6 +311,7 @@ void startAdd() {
         b.page = ui::pageName(menu);
         b.title = m.title;
         b.row = it.key;
+        if (it.thing && !it.shortcutIdentity.empty()) setEquipmentTarget(b, it);
         ui::push(g_menu);
         askKey(-1, 0, b);
     });
@@ -372,16 +385,22 @@ void load() {
                         !decodeField(f[5], b.row) || !decodeField(f[7], b.expectedKey)))
             continue;
         if (b.page.empty() || b.row.empty()) continue;
+        if (isEquipment(b) && b.expectedKey.rfind(kEquipmentIdentity, 0) != 0) {
+            const size_t bar = b.expectedKey.find('|');
+            // The previous content format included the name. Label-only records cannot prove which equipment was selected.
+            if (bar != std::string::npos) b.expectedKey = kEquipmentIdentity + b.expectedKey.substr(bar + 1);
+            else b.needsRebind = true;
+        }
         // A thing shortcut may have been hidden during a downgrade. Preserve its assignment, but do not let it
         // reserve or trigger the input while a visible binding owns it. A later reload can restore it if free.
         std::string why;
-        if (b.vk && keyTaken(b.vk, b.mods, int(g_binds.size()), &why)) {
+        if (b.activeKey() && keyTaken(b.vk, b.mods, int(g_binds.size()), &why)) {
             util::log("keybinds: %s: %s; the binding has no active key", kv.first.c_str(), why.c_str());
             util::toast("Key binding %s: %s", describe(b).c_str(), why.c_str());
             if (isThing(b)) b.keyBlocked = true;
             else b.vk = b.mods = 0;
         }
-        if (b.pad && padTaken(b.pad, int(g_binds.size()), &why)) {
+        if (b.activePad() && padTaken(b.pad, int(g_binds.size()), &why)) {
             util::log("keybinds: %s: %s; the binding has no active pad combo", kv.first.c_str(), why.c_str());
             if (isThing(b)) b.padBlocked = true;
             else b.pad = 0;
@@ -423,7 +442,7 @@ void openRowActions(int menu, int index) {
             target.page = item.shortcutUsesThingRight ? kPedAppearance : kThingPage + item.thing->kind;
             target.row = item.thing->id;
             target.title = item.label;
-            target.expectedKey = item.shortcutIdentity;
+            if (!item.shortcutIdentity.empty()) setEquipmentTarget(target, item);
         } else if (!selected.ref && source.copies) {
             util::notify("Open that row's own page to set its shortcut");
             return;
@@ -446,12 +465,33 @@ void openRowActions(int menu, int index) {
             bool hasBinding = false;
             for (size_t i = 0; i < g_binds.size(); ++i) {
                 const Binding& existing = g_binds[i];
-                const bool sameTarget = existing.page == target.page && existing.row == target.row &&
+                const bool sameTarget = !existing.needsRebind && existing.page == target.page && existing.row == target.row &&
                                         (existing.expectedKey == target.expectedKey ||
                                          (existing.expectedKey.empty() && existing.title == clean(target.title)));
                 const bool originalRow = (existing.page == uiPage || existing.page == uiTitle) && existing.row == uiRow;
-                if (!sameTarget && !originalRow) continue;
+                const bool legacyEquipment = isEquipment(target) && existing.needsRebind &&
+                                             existing.page == target.page && existing.row == target.row;
+                if (!sameTarget && !originalRow && !legacyEquipment) continue;
                 hasBinding = true;
+                if (isEquipment(target) && !sameTarget) {
+                    m.action("Rebind Shortcut", details, [i, target] {
+                        if (!valid(int(i))) return;
+                        Binding& b = g_binds[i];
+                        b.page = target.page;
+                        b.row = target.row;
+                        b.title = target.title;
+                        b.expectedKey = target.expectedKey;
+                        b.needsRebind = false;
+                        std::string why;
+                        b.keyBlocked = b.vk && keyTaken(b.vk, b.mods, int(i), &why);
+                        b.padBlocked = b.pad && padTaken(b.pad, int(i), &why);
+                        save();
+                        ui::pop();
+                        g_edit = int(i);
+                        ui::push(g_editMenu);
+                    }).val([i] { return valid(int(i)) ? inputText(g_binds[i]) : std::string(); });
+                    continue;
+                }
                 m.action("Edit Shortcut", details, [i] {
                     ui::pop();
                     g_edit = int(i);
@@ -529,7 +569,7 @@ int buildMenu() {
                 if (g_waitRow == 0 && ui::capturingKey()) return i18n::tr("Key or 2 pad buttons...");
                 if (!valid(g_edit)) return std::string();
                 const Binding& x = g_binds[size_t(g_edit)];
-                return inputStatus(keyText(x), x.keyBlocked);
+                return x.needsRebind ? i18n::tr("Rebind Shortcut") : inputStatus(keyText(x), x.keyBlocked);
             })
             .right([] {
                 if (!valid(g_edit)) return;
@@ -566,7 +606,7 @@ int buildMenu() {
                     return i18n::tr(ui::captureLonePad() ? "Hold one, press another" : "Key or 2 pad buttons...");
                 if (!valid(g_edit)) return std::string();
                 const Binding& x = g_binds[size_t(g_edit)];
-                return inputStatus(padText(x), x.padBlocked);
+                return x.needsRebind ? i18n::tr("Rebind Shortcut") : inputStatus(padText(x), x.padBlocked);
             })
             .right([] {
                 if (!valid(g_edit)) return;

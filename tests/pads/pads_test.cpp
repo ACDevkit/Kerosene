@@ -458,7 +458,15 @@ int main(int argc, char** argv) {
             pads::emuWrite(GetTickCount64());
             pads::keepFromGame();
             CHECK(lGet(0, &got) == ERROR_SUCCESS && got.Gamepad.wButtons == 0x4000, "menu open: d-pad, A, B and Y left out, X kept");
+            CHECK(pads::rowActionPadKept(), "Row Actions can use Y while the filter lease is active");
+            pads::g_filterEnabled = false;
+            pads::keepFromGame();
+            CHECK(!pads::rowActionPadKept() && lGet(0, &got) == ERROR_SUCCESS && got.Gamepad.wButtons == 0xC000,
+                  "filter disabled: emulation leaves Y for the game");
+            pads::g_filterEnabled = true;
+            pads::keepFromGame();
             Sleep(450);
+            CHECK(!pads::rowActionPadKept(), "Row Actions cannot use Y once the menu filter lease expires");
             CHECK(lGet(0, &got) == ERROR_SUCCESS && got.Gamepad.wButtons == (0x2000 | 0x0002 | 0x4000 | 0x8000), "menu closed: every button");
             // A layer that reads the pad itself too (larp-dilih reads PlayStation pads beside an XInput pad): with the
             // menu open the emulated pad holds A back, so an A that still reaches the game came from the layer's own

@@ -613,6 +613,7 @@ bool g_giKeysDone = false;       // the keyboard reading's table has the key fil
 ULONGLONG g_giNext = 0;
 char g_giWhy[256] = "";
 bool g_padSeen = false;
+std::atomic<ULONGLONG> g_rowActionPadUntil{0};
 ULONGLONG g_lastKeep = 0;        // the last frame keepFromGame was asked for (the menu is open)
 // 0.12.0: the camera modes (Spooner Mode, the Detached Freecam, Ghost Observer, Noclip) keep the whole pad from the game
 // (keepCameraPad): every button, the triggers and the left stick (and the right stick), so a frozen character doesn't
@@ -1234,6 +1235,7 @@ constexpr uint32_t kNoSlot = 0xFFFFFFFFu;
 constexpr uint32_t kEmuMagic = 0x55454B52;  // "RKEU"
 constexpr uint32_t kXiMagic = 0x58494B52;   // "RKIX"
 constexpr WORD kXiNav = 0x0001 | 0x0002 | 0x0004 | 0x0008 | 0x1000 | 0x2000 | 0x8000;  // d-pad, A, B, Y
+WORD emuMenuKeep() { return WORD(~(gamePadFiltered() ? kXiNav : kXiNav & ~0x8000)); }
 struct EmuState {
     volatile uint32_t slot;       // +0  the XInput slot the pad answers in, kNoSlot: none
     uint32_t magic;               // +4
@@ -1288,7 +1290,7 @@ EmuState* emuState() {
     if (!e) return nullptr;
     e->slot = kNoSlot;
     e->magic = kEmuMagic;
-    e->keep = WORD(~kXiNav);
+    e->keep = emuMenuKeep();
     // XINPUT_CAPABILITIES: a wired Xbox gamepad (type 1, subtype 1), every button and axis, no rumble motors reported.
     const BYTE caps[20] = {1, 1, 0, 0, 0xFF, 0xF3, 0xFF, 0xFF, 0xC0, 0xFF, 0xC0, 0xFF, 0xC0, 0xFF, 0xC0, 0xFF, 0, 0, 0, 0};
     std::memcpy(e->caps, caps, sizeof(caps));
@@ -1302,7 +1304,7 @@ bool patchImport(void** slot, int kind) {
     if (XiData* x = xiStubAt(cur)) {
         if (!g_emu) {
             g_emu = x->emu;  // an earlier copy's: share its pad block with this version's navigation mask
-            g_emu->keep = WORD(~kXiNav);
+            g_emu->keep = emuMenuKeep();
         }
         return true;
     }
@@ -2178,7 +2180,11 @@ void keepFromGame() {
             if (!g_camKeepAt) d->keep = ~kGiNav;  // #211: the menu's buttons, not a driving mask left from before it opened
             d->until = until;
         }
-    if (g_emu) g_emu->block = until;  // the emulated Xbox pad too
+    if (g_emu) {
+        g_emu->keep = emuMenuKeep();
+        g_emu->block = until;
+    }
+    g_rowActionPadUntil.store(gamePadFiltered() ? until : 0);
 }
 
 void keepCameraPad(bool rightStick) {
@@ -2197,6 +2203,9 @@ void keepCameraPad(bool rightStick) {
 }
 
 bool gamePadFiltered() { return g_padInput && g_filterEnabled && !g_stubs.empty(); }
+bool rowActionPadKept() {
+    return GetTickCount64() < g_rowActionPadUntil.load();
+}
 bool cameraPadKept() { return gamePadFiltered(); }
 
 // 0.13.0, the pad combo guard (ui.cpp, every frame): XInput bits to GameInput's, and back (layerButtons).
@@ -2315,6 +2324,7 @@ bool blockKey(int vk) {
 }
 
 void shutdown() {
+    g_rowActionPadUntil.store(0);
     g_stop.store(true);  // the reader ends at its next wake-up (it holds its own reference to Kerosene.asi)
     for (StubData* d : g_stubs) d->until = 0, d->injUntil = 0, d->zeroUntil = 0, d->zeroRUntil = 0, d->gUntil = 0, d->gkeep = ~0u, d->orUntil = 0;  // the game's own buttons and triggers again at once; the
                                                                    // stubs stay, passing through
@@ -2344,6 +2354,7 @@ uint32_t g_simLayerButtons = 0;  // 0.13.1: what the simulated layer hands the g
 bool g_simLayerPad = false;      // ... and whether it has a gamepad reading at all
 bool layerButtons(uint32_t* xinput) { *xinput = g_simLayerPad ? g_simLayerButtons : 0; return g_simLayerPad; }
 bool gamePadFiltered() { return true; }
+bool rowActionPadKept() { return true; }
 bool cameraPadKept() { return true; }  // the simulated game reads no pad of its own: nothing turns twice
 void tick() {}
 void block(uint32_t what) {  // the simulator: ViceHook's flags (no keyboard filter here, so the menu's keys are every key)

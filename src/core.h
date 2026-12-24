@@ -148,6 +148,7 @@ void keepFromGame();    // this frame: the game's GameInput reading leaves out t
 // Kerosene still reads them all (util::padState). Lapses 0.4 s after the last frame it's asked for.
 void keepCameraPad(bool rightStick);
 bool gamePadFiltered();  // the menu can keep its own buttons out of gameplay
+bool rowActionPadKept(); // the menu's gamepad filter lease is currently active
 bool cameraPadKept();   // keepCameraPad reaches the game's pad reading (its stub is in): else the game still turns its camera
 // 0.13.0, the pad combo guard (ui.cpp, every frame): the game's pad reading leaves out `hide` (XInput bits) until the
 // next call, and gets `pass` for passMs from now (a button that turned out not to be a combo, handed on). False where

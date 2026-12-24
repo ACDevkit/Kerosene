@@ -2561,7 +2561,8 @@ void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL alt, BOOL wasDown, BOOL isUp) 
             const DWORD t = GetTickCount();
             if (t - g_pollPressAt[key] < 300) return;  // the poll already counted this press
             g_handlerPressAt[key] = t;
-            if (key == VK_GAMEPAD_Y && heldPadKeys() == kRowActionsPad && !(g_padSwallow & kRowActionsPad))
+            if (key == VK_GAMEPAD_Y && heldPadKeys() == kRowActionsPad &&
+                !(g_padSwallow & kRowActionsPad) && pads::rowActionPadKept())
                 g_rowActionsPadPending = true;
         }
         ++g_presses[key];
@@ -2860,7 +2861,8 @@ static void pollPad() {
             g_rescue.seen(m.vk, uint32_t(t));  // 0.14.2 (#335): a press the menu got (a tap the poll saw is no tap to add)
             if (t - g_handlerPressAt[m.vk] >= 300) {  // not already counted by the handler: one press, one step
                 ++g_presses[m.vk];
-                if (m.vk == VK_GAMEPAD_Y && g_padNow == kRowActionsPad) g_rowActionsPadPending = true;
+                if (m.vk == VK_GAMEPAD_Y && g_padNow == kRowActionsPad && pads::rowActionPadKept())
+                    g_rowActionsPadPending = true;
                 g_usingPad = true;
                 g_pollPressAt[m.vk] = t;
             }
@@ -2989,7 +2991,7 @@ static void updateInput(double now) {
     pollPad();
     rescueTaps();
     const uint8_t yGuard = g_guard[kRowActionsPadIndex].state;
-    if (!isOpen() || g_capturing || !pads::gamePadFiltered() || (g_comboFresh & kRowActionsPad) || yGuard == kGChord)
+    if (!isOpen() || g_capturing || !pads::rowActionPadKept() || (g_comboFresh & kRowActionsPad) || yGuard == kGChord)
         g_rowActionsPadPending = false;
     // If Y starts a combo, wait for the combo guard. With no window, the second button can arrive
     // at any point while Y stays held, so only its release confirms a solo press.
