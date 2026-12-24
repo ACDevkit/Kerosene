@@ -2353,7 +2353,7 @@ void logEsp() {
 // wherever they are.
 void spawnSquadRow(ui::Menu& m) {
     m.action("Spawn Squad", "Hire the squad above. They spawn in formation around you, or in your vehicle's free seats.",
-             [] { spawn(g_count); });
+             [] { spawn(g_count); }).usingPreset("Squad Size");
 }
 
 void squadSizeRow(ui::Menu& m) {

@@ -28,6 +28,7 @@ int root = -1, pages[] = {-1, -1};
 unsigned located = 0;
 bool loaded = false;
 double nextCheck = 0;
+double bindingUntil[2]{};  // Only an explicit device interaction requests discovery for a closed page.
 constexpr double kReadoutEvery = 0.5;  // the Health & Fitness rows read the game at most this often
 struct Readout {
     double at = -1;
@@ -232,7 +233,7 @@ void addSkill(ui::Menu &m, int who, training::Skill skill, training::Value curre
         m.integer(skill == training::Strength ? "Strength Workouts" : "Cardio Workouts", &s.sessions, 0, 3, 1, "%d",
                   "Completed workouts within this level. Adjust these without changing level.", [=] { change(who, skill, false); });
     m.action(pointLabels[skill], "Points earned in this level. Enter a whole number. The game decides when you level up.",
-             [=] { editPoints(who, skill); })
+             [=] { editPoints(who, skill); }).withInputPreset(ui::Item::InputPreset::WholeNumber)
         .val([=] {
             training::Value v;
             return training::read(who, skill, v) ? std::to_string(v.points) : std::string();
@@ -250,6 +251,11 @@ int buildMenu() {
         pages[who] = ui::create(names[who], who ? "training_lucia" : "training_jason");
         auto &page = ui::get(pages[who]);
         page.remember = false;
+        page.prepareBinding = [who] {
+            const double now = util::now();
+            bindingUntil[who] = now + 5.0;
+            tick(now);
+        };
         page.rebuild = [who](ui::Menu &m) {
             training::Value str, card, focus;
             if ((located & (1u << who)) && training::read(who, training::Strength, str) &&
@@ -296,7 +302,7 @@ void tick(double now) {
     }
     unsigned wanted = 0;
     for (int who = 0; who < 2; ++who) {
-        if (onPage() && (ui::currentMenu() == root || ui::currentMenu() == pages[who]))
+        if (now < bindingUntil[who] || (onPage() && (ui::currentMenu() == root || ui::currentMenu() == pages[who])))
             wanted |= 1u << who;
         for (auto skill : skills)
             if (settings[who][skill].locked)
@@ -343,6 +349,7 @@ void reset() {
         save();
     located = 0;
     nextCheck = 0;
+    bindingUntil[0] = bindingUntil[1] = 0;
     training::forgetLocation();
 }
 } // namespace trainingMenu

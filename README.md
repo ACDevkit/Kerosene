@@ -156,6 +156,11 @@ your emulator's own. The full list, and the Spooner's controls: the [hotkey docs
 Xbox, PlayStation and Switch Pro pads work over USB or Bluetooth with nothing extra to install, and WASD still drives
 while the menu is open.
 
+**Elgato Stream Deck.** Use the [companion plugin](https://github.com/Daniel210191/Kerosene-Stream-Deck/releases/latest)
+to search the trainer menu and assign actions to keys. Set a fixed value, cycle through selected options or put several
+actions on one key. Switch keys show their live state. The saved or bundled catalog also works with the game closed.
+Keys work while the menu is open or another window has focus. Finish text entry or key binding first.
+
 ## Workshop, themes and addons
 
 - **Workshop:** Main Menu > Workshop installs and updates themes and addons from
