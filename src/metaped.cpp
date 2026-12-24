@@ -146,6 +146,82 @@ const Named kHair[] = {
     {0x864B03AEu, "hair"}, {0x7C3689DCu, "althair"}, {0xDCEE8C18u, "proxyhair"},
     {0x44D2709Fu, "beard"}, {0xB84DB493u, "altbeard"}, {0x85DC8364u, "proxybeard"},
 };
+// Slot names for display only: nothing decides by this table (0.14.x). Read from the per-model character kit files
+// (character_kits_streamed.rpf, one file per ped model), whose kit records give each kit's slot, and named by joaat:
+// the tattoo slots follow one pattern (tattoo + part + upr/lwr/ctr/full + lt/rt + frt/bck/out), in left and right
+// pairs. Slots whose names hold "hair" or "beard" are left out, as the own-hair check of Hair Color reads names.
+const Named kNamesOnly[] = {
+    {0xABB2213Bu, "tattooarmelbowlt"}, {0xFD51EE81u, "tattooarmelbowrt"}, {0x69057228u, "tattooarmlwrlt"},
+    {0xBBA335B4u, "tattooarmlwrltout"}, {0x7FEA21F5u, "tattooarmlwrrt"}, {0x5C4ADAC3u, "tattooarmlwrrtlt"},
+    {0x86CC072Bu, "tattooarmlwrrtout"}, {0x822A4D8Cu, "tattooarmshoulderlt"}, {0xB249C93Bu, "tattooarmshoulderrt"},
+    {0x2E3FF261u, "tattooarmsleevelt"}, {0x089B9D09u, "tattooarmsleevert"}, {0xC14BD9A6u, "tattooarmsleevertlt"},
+    {0x9AB1C4DEu, "tattooarmuprlt"}, {0x764D8A26u, "tattooarmuprltbck"}, {0xB9339A05u, "tattooarmuprltout"},
+    {0xF3A56B84u, "tattooarmuprrt"}, {0x6B3970A2u, "tattooarmuprrtlt"}, {0x0D9B4BC4u, "tattoobackctr"},
+    {0x0D1F1B4Du, "tattoobackfull"}, {0x8EC4F0AAu, "tattoobacklt"}, {0x0C401BC2u, "tattoobacklwr"},
+    {0x25C3FBE2u, "tattoobacklwrctr"}, {0x78925E45u, "tattoobackmidlt"}, {0xDB2820CBu, "tattoobackmidrt"},
+    {0xE85F0996u, "tattoobackrt"}, {0x13090C0Cu, "tattoobackupr"}, {0x980C20E1u, "tattoobackuprctr"},
+    {0x2EFC9CDCu, "tattoobackuprlt"}, {0x7054A1BBu, "tattoobackuprrt"}, {0xB7E33546u, "tattoobodyfull"},
+    {0x34E67252u, "tattoobodyrt"}, {0x9F28E232u, "tattoobuttrt"}, {0x28286D14u, "tattoochestctr"},
+    {0x69DABB8Bu, "tattoochestfull"}, {0x16AF092Eu, "tattoochestlt"}, {0x68A2BD50u, "tattoochestrt"},
+    {0x3E31B83Cu, "tattoocollarctr"}, {0x42266C96u, "tattoocollarfull"}, {0x5969339Cu, "tattoocollarlt"},
+    {0x0FE62D1Bu, "tattoocollarrt"}, {0x61CBF41Fu, "tattooface"}, {0xEDA11C9Au, "tattoofacebrowctr"},
+    {0xEC45046Eu, "tattoofacebrowlt"}, {0xA34E73FAu, "tattoofacebrowrt"}, {0x60DB1BB0u, "tattoofacecheeklt"},
+    {0x76A6DA77u, "tattoofacecheekrt"}, {0x38E8FA91u, "tattoofacecheekrtlt"}, {0xD9BEBEF6u, "tattoofacechin"},
+    {0x24F902A2u, "tattoofaceearltfrt"}, {0x8CF610FCu, "tattoofaceearrtfrt"}, {0x419601B4u, "tattoofaceforehead"},
+    {0x81454A90u, "tattoofaceforeheadlt"}, {0xF969C61Bu, "tattoofaceforeheadrt"}, {0x9D7FC81Cu, "tattoofacefull"},
+    {0x88276B28u, "tattoofacejawlt"}, {0x3C24A7CBu, "tattoofacejawrt"}, {0x675A069Fu, "tattoofacejawrtlt"},
+    {0x87CC5B32u, "tattoofacelt"}, {0xEB0BACEEu, "tattoofacelwr"}, {0x44DDCA4Au, "tattoofacert"},
+    {0x5718FEDFu, "tattoofacetemplelt"}, {0x7BB43CD5u, "tattoofacetemplert"}, {0xD094F77Eu, "tattoofacetemplertlt"},
+    {0xF13CC158u, "tattoofeetlt"}, {0xB9AA0034u, "tattoofeetrt"}, {0xF97FA983u, "tattooforehead"},
+    {0x8111ACBDu, "tattoohandfingerslt"}, {0xD75A045Fu, "tattoohandfingersrt"}, {0x1509EAFFu, "tattoohandlt"},
+    {0xB28D1F1Au, "tattoohandrt"}, {0x25FB1905u, "tattoohandrtlt"}, {0xBEFEC37Cu, "tattooheadbck"},
+    {0xEB4099EEu, "tattooheadfull"}, {0x1F5890A9u, "tattoohiplt"}, {0x413DA039u, "tattooleglwrlt"},
+    {0x6594D21Du, "tattooleglwrltbck"}, {0x509345D4u, "tattooleglwrrt"}, {0xBEF4A1E0u, "tattooleglwrrtbck"},
+    {0x5939FFE0u, "tattooleglwrrtout"}, {0x75EB5122u, "tattoolegsleevelt"}, {0x012A53DEu, "tattoolegsleevert"},
+    {0x66DFDB06u, "tattooleguprlt"}, {0x63E686B7u, "tattooleguprltfrt"}, {0xED13B364u, "tattooleguprrt"},
+    {0xB0EA2A38u, "tattooleguprrtfrt"}, {0x18C93ACDu, "tattooleguprrtltbck"}, {0x9410E79Cu, "tattooleguprrtout"},
+    {0xD24982FDu, "tattooneckbck"}, {0x12926679u, "tattooneckctr"}, {0xF1BA7686u, "tattooneckfull"},
+    {0x44EB5200u, "tattoonecklt"}, {0x399FB475u, "tattooneckrt"}, {0xA87A2E0Fu, "tattooribslt"},
+    {0x302A6AD5u, "tattooribsrt"}, {0x399A9C28u, "tattoostomach"}, {0x5CFB929Bu, "tattoostomachctr"},
+    {0x1F1E163Bu, "tattoostomachlt"}, {0xFDE1C3B3u, "tattoostomachrt"}, {0xD37F7931u, "tattootorsoctr"},
+    {0xCDD20C03u, "tattootorsofrt"}, {0xE9E4A2EBu, "tattootorsofull"}, {0xC7950F0Fu, "tattootorsolt"},
+    {0xD5CF893Bu, "tattootorsort"}, {0x97D58B97u, "tattoowristlt"}, {0xFD866D63u, "tattoowristltout"},
+    {0xB3024C9Fu, "tattoowristrt"}, {0xC612EE21u, "anklets"}, {0x30A19102u, "bodychains"},
+    {0x2A7A13A4u, "bodygenitals"}, {0xC8BC4E01u, "bodygenitals2"}, {0x560BFB65u, "bodynipples"},
+    {0xDC6B933Bu, "bodynipples2"},
+    {0x800930D2u, "bodypiercings"}, {0x908852AFu, "bodysuit"}, {0x192E2C0Bu, "braceletleft"}, {0xF693CF81u, "chops"},
+    {0x670E0AE9u, "chopscolor"}, {0xE80110B6u, "collars"}, {0x5C61768Fu, "dirtapron"}, {0xB2E7C4A5u, "genitals"},
+    {0x0BEFAAF4u, "holsterswaist"}, {0x83973CBAu, "makeupblush"}, {0x0242A48Fu, "makeupbrows"},
+    {0xD45CC3CEu, "makeupfacefull"}, {0x637BC818u, "makeuplashes"}, {0xB451C220u, "makeuplashescolor"},
+    {0x1A19EE85u, "mustache"}, {0x9B1A6338u, "mustachecolor"}, {0xB1B19590u, "teethaccs"}, {0xC9469A2Bu, "toenails"},
+    // The "?" entries of research/wardrobe/metaped_categories.txt (settings.zmt's category table): the alt and proxy of
+    // a slot named, and slots named by their NPC pieces' drawables (specssquare, beltattachmentpolice, tapepasties), each
+    // family whole (plain, alt, proxy). armorloadout (and its alt and proxy) is left out: Body Armor's part matching
+    // (wear_parts.h) reads slot names, so naming it would change which pieces replace one another.
+    {0x2E012B8Eu, "altholsterswaist"}, {0xD20D04A5u, "proxyholsterswaist"}, {0xDBD1BC65u, "altanklets"},
+    {0x70D18ACEu, "proxyanklets"}, {0xFEF08772u, "altteethaccs"}, {0xE01B6F85u, "proxyteethaccs"},
+    {0xAA762282u, "specs"}, {0x429C8851u, "altspecs"}, {0xC783FBDCu, "proxyspecs"}, {0xCB9390D3u, "beltattachments"},
+    {0xB4D1B198u, "altbeltattachments"}, {0x499877B7u, "proxybeltattachments"}, {0xB4489362u, "tapes"},
+    {0xD274D9B8u, "alttapes"}, {0x9B85576Fu, "proxytapes"},
+    // Body shape: each slot one body-shape control, its pieces the control's settings. Named "bodyshape" + the
+    // control, checked in game on Lucia
+    // (weightthigh, weightcalf, upperthighwidth, breastchestheight, breastchestvolume).
+    {0x3CB669D0u, "bodyshapebicepvolume"}, {0xE740422Fu, "bodyshapebreastchestheight"},
+    {0xE52A2D00u, "bodyshapebreastchestvolume"}, {0x7BEA1930u, "bodyshapebreastlift"},
+    {0xE6DDD8D7u, "bodyshapebreastspacing"}, {0xFC5DB08Du, "bodyshapehipheight"}, {0x0FB7213Cu, "bodyshapemuscle"},
+    {0x89082BAEu, "bodyshapemusclearmupper"}, {0xFABD7980u, "bodyshapemuscleback"},
+    {0x8B6ED8A8u, "bodyshapemusclebelly"}, {0xF40F8855u, "bodyshapemusclebreastchest"},
+    {0x127BFC6Au, "bodyshapemusclebutt"}, {0x3D021A99u, "bodyshapemusclecalf"}, {0x209F6D73u, "bodyshapemuscleforearm"},
+    {0x19E080D1u, "bodyshapemusclehipwidth"}, {0x0D1E1E17u, "bodyshapemuscleneck"},
+    {0xFEC9C3CDu, "bodyshapemuscleobliques"}, {0x4267DD15u, "bodyshapemuscleshoulder"},
+    {0x90DCC65Au, "bodyshapemusclethigh"}, {0x1BF7ABF8u, "bodyshapeupperthighwidth"}, {0x2F4A4518u, "bodyshapeweight"},
+    {0x6A110F78u, "bodyshapeweightarmupper"}, {0x472D14AFu, "bodyshapeweightback"},
+    {0x79E3B7FCu, "bodyshapeweightbelly"}, {0xA0247E2Du, "bodyshapeweightbreastchest"},
+    {0x767601EEu, "bodyshapeweightbutt"}, {0xB9CB66E9u, "bodyshapeweightcalf"}, {0x06ACE83Bu, "bodyshapeweightforearm"},
+    {0x6DD0C267u, "bodyshapeweighthipwidth"}, {0x455C2057u, "bodyshapeweightneck"},
+    {0xAF401FA6u, "bodyshapeweightobliques"}, {0xBD8B3095u, "bodyshapeweightshoulder"},
+    {0x5CD3731Au, "bodyshapeweightthigh"},
+};
 
 const Named* find(const Named* b, const Named* e, uint32_t h) {
     for (const Named* p = b; p != e; ++p) if (p->hash == h) return p;
@@ -161,6 +237,7 @@ std::string name(uint32_t h) {
     if (const Named* n = find(std::begin(kAccessories), std::end(kAccessories), h)) return n->name;
     if (const Named* n = find(std::begin(kBody), std::end(kBody), h)) return n->name;
     if (const Named* n = find(std::begin(kHair), std::end(kHair), h)) return n->name;
+    if (const Named* n = find(std::begin(kNamesOnly), std::end(kNamesOnly), h)) return n->name;
     return util::fmt("%08X", h);
 }
 
