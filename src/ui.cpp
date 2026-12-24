@@ -2080,6 +2080,7 @@ WORD g_padNow = 0, g_padPrev = 0, g_padSwallow = 0;
 WORD g_capFirst = 0;        // capturing: the first pad button held (a combo is it and the next one pressed)
 bool g_capLone = false;     // capturing: a single button was pressed and let go (the row says to hold it)
 constexpr WORD kMenuPadAuto = 0x0200 | 0x0004;  // RB + d-pad left
+constexpr WORD kRowActionsPad = 0x8000;  // Xbox Y / PlayStation Triangle / Nintendo X
 constexpr WORD kPadNav = 0x0001 | 0x0002 | 0x0004 | 0x0008 | 0x1000 | 0x2000;  // what the open menu moves with
 }  // namespace
 
@@ -2808,7 +2809,7 @@ void padGuard(bool reading, double now) {
         else if (gb.replayUntil > now) pass |= WORD(1u << x), passFor = std::max(passFor, gb.replayUntil - now);
         else if (lb.replayUntil > now) pass |= WORD(1u << x), passFor = std::max(passFor, lb.replayUntil - now);
     }
-    if (isOpen()) pass &= WORD(~kPadNav);  // the open menu's own buttons stay the menu's
+    if (isOpen()) pass &= WORD(~(kPadNav | kRowActionsPad));  // the open menu's own buttons stay the menu's
     const WORD hide = WORD(all & ~(kPadLT | kPadRT));  // the triggers are analog to the game: never kept
     g_guardOn = pads::guardPad(hide, pass, uint32_t(passFor * 1000.0 + 0.5)) || g_guardOn;
 }
@@ -4714,7 +4715,6 @@ bool menuKey(int vk1, int vk2) {
 }
 
 bool rowActionsPressed() {
-    constexpr WORD kRowActionsPad = 0x8000;  // Xbox Y / PlayStation Triangle / Nintendo X
     return (menuKey(VK_TAB, VK_TAB) && !g_keyStale[VK_TAB]) ||
            (g_pressedNow[VK_GAMEPAD_Y] && !g_keyStale[VK_GAMEPAD_Y] &&
             g_padNow == kRowActionsPad && !(g_padSwallow & kRowActionsPad));

@@ -329,6 +329,11 @@ void load() {
     util::Ini ini;
     ini.load(path());
     g_binds.clear();
+    // Older builds can assign an input while leaving an ignored thing binding in the file.
+    // Load their ordinary bindings first so the hidden binding cannot reclaim that input.
+    std::stable_partition(ini.kv.begin(), ini.kv.end(), [](const auto& kv) {
+        return kv.first.rfind(kPrefix, 0) == 0;
+    });
     for (const auto& kv : ini.kv) {
         const bool encoded = kv.first.rfind(kThingPrefix, 0) == 0;
         if (!encoded && kv.first.rfind(kPrefix, 0) != 0) continue;
