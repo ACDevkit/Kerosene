@@ -10,6 +10,17 @@
 #include <iterator>
 #include <string>
 
+// A file in the Kerosene folder for the standard library, which (unlike the Win32 shim) takes no '\' on Linux.
+static std::filesystem::path dataPath(const char* name) {
+    std::string path = util::toUtf8(util::dataDir()) + name;
+    for (char& c : path) if (c == '\\') c = '/';
+    return path;
+}
+static std::string readIni() {
+    std::ifstream in(dataPath("bodyshape.ini"), std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(in)), {});
+}
+
 void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
 #define CHECK(cond, ...) do { if (cond) { ++pass; printf("  PASS  "); } else { ++fail; printf("  FAIL  "); } printf(__VA_ARGS__); printf("\n"); } while (0)
     auto row = [](int menu, const char* label) -> int {
@@ -39,12 +50,6 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
 
     auto at = [&](int menu, const char* label) -> ui::Item& { return ui::get(menu).items[size_t(row(menu, label))]; };
     auto near_ = [](float a, float b) { return std::fabs(a - b) < 0.06f; };
-    auto readIni = [] {
-        std::string path = util::toUtf8(util::dataDir()) + "bodyshape.ini", out;
-        for (char& c : path) if (c == '\\') c = '/';
-        if (FILE* f = fopen(path.c_str(), "rb")) { char buf[16000]; size_t n = fread(buf, 1, sizeof buf - 1, f); buf[n] = 0; out = buf; fclose(f); }
-        return out;
-    };
 
     // Before the character's own values are read: no slider that would show or set a wrong value.
     bodyshape::simSet(true, 1);
@@ -96,7 +101,7 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
     at(values, "Export").fn();
     ui::pop();
     { std::string text;
-      for (const auto& e : std::filesystem::directory_iterator(util::dataDir() + L"exports"))
+      for (const auto& e : std::filesystem::directory_iterator(dataPath("exports")))
           if (e.path().filename().string().rfind("body_", 0) == 0) { std::ifstream in(e.path(), std::ios::binary); text.assign(std::istreambuf_iterator<char>(in), {}); }
       const size_t from = text.find("calf_muscle ");
       const std::string line = from == std::string::npos ? "" : text.substr(from, text.find('\r', from) - from);
@@ -221,15 +226,34 @@ void bodyshapeKeep(int& pass, int& fail, void (*frames)(int), int phase) {
     bodyshape::simSet(true, 1);
     if (phase == 1) {
         std::error_code gone;
-        std::filesystem::remove(std::filesystem::path(util::dataDir() + L"bodyshape.ini"), gone);  // the test before wrote it
+        std::filesystem::remove(dataPath("bodyshape.ini"), gone);  // the test before wrote it
         bodyshape::simOwn(1, 0.942f, {{"butt_fat", 0.3f}});
     }
-    for (const char* p : {"Player", "Wardrobe", "Body Shape", "Hips & Butt"}) {
-        link = find(p);
-        if (link < 0) break;
-        hips = ui::get(ui::currentMenu()).items[size_t(link)].target;
-        ui::push(hips);
+    auto openHips = [&] {
+        for (const char* p : {"Player", "Wardrobe", "Body Shape", "Hips & Butt"}) {
+            link = find(p);
+            if (link < 0) break;
+            hips = ui::get(ui::currentMenu()).items[size_t(link)].target;
+            ui::push(hips);
+        }
+    };
+    if (phase == 1) {  // Jason changed, then Reset Kerosene while Lucia is played: his body is put back when he is played next
+        bodyshape::simOwn(0, 1.027f, {});
+        bodyshape::simSet(true, 0);
+        const int start = ui::currentMenu();
+        openHips();
+        const int his = find("Butt Fat");
+        if (his >= 0) { auto& it = ui::get(hips).items[size_t(his)]; *it.f += 40.f; it.fn(); }
+        while (ui::currentMenu() != start && ui::currentMenu() >= 0) ui::pop();
+        bodyshape::simSet(true, 1);
+        bodyshape::resetAll();
+        frames(3);
+        const std::string now = readIni();
+        CHECK(now.find("jason.back.butt_fat=1") != std::string::npos && now.find("jason.back.hip_fat") == std::string::npos &&
+              now.find("jason.body.") == std::string::npos && now.find("lucia.back.") == std::string::npos,
+              "Reset Kerosene: what the other character's body still has on is in bodyshape.ini");
     }
+    openHips();
     const int row = find("Butt Fat");
     CHECK(link >= 0 && row >= 0, "Hips & Butt has Butt Fat");
     if (link < 0 || row < 0) return;
@@ -237,8 +261,7 @@ void bodyshapeKeep(int& pass, int& fail, void (*frames)(int), int phase) {
         auto& it = ui::get(hips).items[size_t(row)];
         *it.f += 25.f; it.fn();
         frames(3);
-        std::ifstream in(std::filesystem::path(util::dataDir() + L"bodyshape.ini"), std::ios::binary);
-        const std::string now((std::istreambuf_iterator<char>(in)), {});
+        const std::string now = readIni();
         CHECK(now.find("lucia.base.") != std::string::npos, "own values just read are written at once, even when a slider moves right after");
         frames(150);
         return;
@@ -246,5 +269,9 @@ void bodyshapeKeep(int& pass, int& fail, void (*frames)(int), int phase) {
     CHECK(std::fabs(*ui::get(hips).items[size_t(row)].f - 55.f) < 0.06f, "after a restart: 55%% (her own 30%% and the 25%% set)");
     ui::get(hips).items[size_t(find("Reset This Page"))].fn();
     CHECK(std::fabs(*ui::get(hips).items[size_t(row)].f - 30.f) < 0.06f, "and Reset This Page goes back to her own 30%%");
+    frames(150);
+    const std::string later = readIni();
+    CHECK(later.find("lucia.body.") == std::string::npos && later.find("jason.back.butt_fat=1") != std::string::npos,
+          "after a restart Jason's body is still to be put back: he wasn't played yet");
 #undef CHECK
 }

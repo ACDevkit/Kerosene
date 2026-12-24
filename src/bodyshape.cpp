@@ -266,7 +266,8 @@ float g_macro[2] = {};         // the Body Fat and Body Muscle rows (an average,
 float g_shown[NC] = {};        // what the body sliders show: the value now (the character's own + body[]), when a page opens
 float g_shownSize = 1.f;       // the same for Body Size
 bodyvalues::Together g_together[2][2];  // per character: Body Fat, Body Muscle
-// Reset Kerosene while the other character is played: what theirs still has on, put back when they are played again.
+// Reset Kerosene while the other character is played: what theirs still has on, put back when they are played again. Kept in
+// bodyshape.ini (back.*) until then: an Insert reload in between would leave the changed body on, with every slider at their own.
 std::set<uint32_t> g_owed[2];
 std::set<uint32_t> g_letGo;  // controls of the ped played that the game keeps setting back: not held
 bool g_owedSize[2] = {};
@@ -291,6 +292,12 @@ void load() {
         for (int i = 0; i < NFIT; ++i) s.fit[i] = std::min(kFitHi, std::max(kFit[i].lo, ini.getf(p + "fit." + kFit[i].key, 0.f)));
         for (int i = 0; i < 4; ++i) s.bounce[i] = std::min(kBounce[i].hi, std::max(0.f, ini.getf(p + "bounce." + kBounce[i].key, kBounce[i].def)));
         s.stand = ini.geti(p + "stand", 1) != 0;
+        for (const Control& c : kControls)
+            if (ini.geti(p + "back." + c.key, 0) != 0) {
+                g_owed[w].insert(c.more);
+                if (c.less) g_owed[w].insert(c.less);
+            }
+        g_owedSize[w] = ini.geti(p + "back.size", 0) != 0;
         const float own = ini.getf(p + "own_size", 0.f);
         s.own = std::isfinite(own) && own > kMinOwnSize && own < kMaxOwnSize ? own : 0.f;
         const std::string bp = p + "base.";
@@ -315,12 +322,15 @@ void save() {
         for (int i = 0; i < NFIT; ++i) if (s.fit[i] != 0) ini.set(p + "fit." + kFit[i].key, num(s.fit[i]));
         for (int i = 0; i < 4; ++i) if (s.bounce[i] != kBounce[i].def) ini.set(p + "bounce." + kBounce[i].key, num(s.bounce[i]));
         if (!s.stand) ini.seti(p + "stand", 0);
+        for (const Control& c : kControls) if (g_owed[w].count(c.more)) ini.seti(p + "back." + c.key, 1);
+        if (g_owedSize[w]) ini.seti(p + "back.size", 1);
         if (s.own > 0) ini.set(p + "own_size", num(s.own));
         for (const auto& b : s.base) { char k[16]; snprintf(k, sizeof k, "%08X", b.first); ini.set(p + "base." + k, num(b.second)); }
     }
     if (!ini.save(iniPath(), "# Kerosene Body Shape (Wardrobe > Body Shape): what you set for Jason and Lucia.\n"
                              "# body.* and size are percent: body.* the difference from the character's own value, size a share of their own.\n"
-                             "# base.* are the character's own body values, read before anything was changed: delete this file to start over.\n"))
+                             "# base.* are the character's own body values, read before anything was changed: delete this file to start over.\n"
+                             "# back.*: reset while the other character was played, put back to their own when they are played next.\n"))
         util::log("bodyshape: could not write bodyshape.ini");
 }
 void touch() {
@@ -487,21 +497,23 @@ uintptr_t storeOf(uintptr_t ped) {
     return s;
 }
 struct Dof { uint32_t id; float value; bool has; };
-void dofsOf(uintptr_t s, std::vector<Dof>& out) {
+// False: the list couldn't be read to its end, so out can lack controls the body has.
+bool dofsOf(uintptr_t s, std::vector<Dof>& out) {
     out.clear();
     uintptr_t list = 0, frame = 0;
     uint32_t n = 0;
-    if (!s || !rd(s + 0x20, list) || !rd(s + 0x50, n) || n == 0 || n > 50000) return;
+    if (!s || !rd(s + 0x20, list) || !rd(s + 0x50, n) || n == 0 || n > 50000) return false;
     rd(s + 0x68, frame);
     for (uint32_t k = 0; k < n; ++k) {
         uint32_t id = 0, ty = 0;
         uint16_t slot = 0;
-        if (!rd(list + k * 12, id) || !rd(list + k * 12 + 4, ty) || !rd(list + k * 12 + 0xA, slot)) break;
+        if (!rd(list + k * 12, id) || !rd(list + k * 12 + 4, ty) || !rd(list + k * 12 + 0xA, slot)) return false;
         if (ty != kBodyDof) continue;
         Dof d{id, 0.f, false};
         if (frame) d.has = rd(frame + size_t(slot) * 4, d.value) && std::isfinite(d.value);
         out.push_back(d);
     }
+    return true;
 }
 
 // ---- size ---------------------------------------------------------------------------------
@@ -1718,8 +1730,15 @@ void simOwn(int who, float size, const std::map<std::string, float>& v) {
     }
 }
 
-void simLetGo(const std::string& key) {
+// Something was picked: controls the game took back are tried again, and the open page stops saying they aren't held.
+void holdAgain() {
+    const bool said = !g_letGo.empty() && pageOpen();
     g_letGo.clear();
+    if (said) ui::refresh();  // after the clear: it rebuilds the page at once
+}
+void simLetGo(const std::string& key) {
+    holdAgain();
+    if (key.empty()) return;
     for (const Control& c : kControls) if (key == c.key) g_letGo.insert(c.more);
     ui::refresh();
 }
@@ -1812,13 +1831,13 @@ void tick(double now) {
         read = read || (first && g_baseRead);
     }
     if (read && pageOpen()) ui::refresh();  // the page can show them now
+    if (!g_owed[who].empty() || g_owedSize[who]) keepOwn();  // put back just below: the file needn't keep it any more
     for (const uint32_t id : g_owed[who])
         if (const auto b = sh.base.find(id); b != sh.base.end()) g_written.emplace(id, b->second);
     g_owed[who].clear();
     if (g_owedSize[who]) g_owedSize[who] = false, g_sizeWritten = true;
-    if (g_bodyDirty) {  // a slider moved: controls the game took back are tried again
-        if (!g_letGo.empty() && pageOpen()) ui::refresh();
-        g_letGo.clear();
+    if (g_bodyDirty) {  // a slider moved
+        holdAgain();
         g_fights.clear();
     }
     if ((anyBody(sh) && !sh.base.empty()) || !g_written.empty()) applyBody(ped, sh, now);
@@ -1873,7 +1892,7 @@ bool leadBack(int w) {
         }
         int n = 0;
         std::vector<Dof> has;
-        dofsOf(store, has);
+        if (!dofsOf(store, has) && !ids.empty()) ++failed;  // what the list lacks can't be put back
         for (const Dof& d : has) {
             const auto b = s.base.find(d.id);
             if (!ids.count(d.id) || b == s.base.end()) continue;
@@ -1894,11 +1913,17 @@ void off() {
 #if defined(_WIN32) && defined(_MSC_VER)
     const int played = g_state > 0 && !g_coreFault.load() ? playedWho() : -1;
     if (g_state > 0 && !g_coreFault.load())
-        for (const int w : {JASON, LUCIA})
-            if (w != played && !leadBack(w)) {
+        for (const int w : {JASON, LUCIA}) {
+            if (w == played) continue;
+            if (!leadBack(w)) {
                 util::log("bodyshape: %s's own body couldn't be put back", whoName(w));
                 util::toast(i18n::tr("Body Shape: %s's own body couldn't be put back. Restart the game to get it back").c_str(), whoName(w));
+            } else if (!g_owed[w].empty() || g_owedSize[w]) {
+                g_owed[w].clear();
+                g_owedSize[w] = false;
+                g_dirtySave = true;  // done: the file needn't keep it any more
             }
+        }
     // g_ped can be a story character left for another ped: leadBack had that one
     if (g_state > 0 && g_ped && g_pedWho >= 0 && g_pedWho == played && g_ped == uintptr_t(pedObject())) {
         if (const uintptr_t store = storeOf(g_ped))
