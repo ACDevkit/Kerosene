@@ -268,6 +268,7 @@ float g_shownSize = 1.f;       // the same for Body Size
 bodyvalues::Together g_together[2][2];  // per character: Body Fat, Body Muscle
 // Reset Kerosene while the other character is played: what theirs still has on, put back when they are played again.
 std::set<uint32_t> g_owed[2];
+std::set<uint32_t> g_letGo;  // controls of the ped played that the game keeps setting back: not held
 bool g_owedSize[2] = {};
 int g_pageWho = -1;            // whose values the open page was built with
 int g_lastPage = -1, g_valuesMenu = -1;
@@ -324,8 +325,8 @@ void save() {
 }
 void touch() {
     failsafe::beforeChange("Body Shape");  // 0.12.0: the lead's restore point, before their first change (a flag check after that)
+    if (!g_dirtySave || g_saveAt > 0) g_saveAt = util::now() + 1.0;  // own values just read (0) aren't put off
     g_dirtySave = true;
-    g_saveAt = util::now() + 1.0;
 }
 // The character's own values were just read: written on the next frame. An Insert reload forgets everything that isn't in
 // the file, and what is on the body by then would pass for their own.
@@ -550,11 +551,11 @@ struct Hook {
     uint8_t stub[0x60];
     uint8_t trampCode[0x40];
 };
-struct HookSite { const char* what; const char* env; uint64_t magic; const Sig* sig; Hook* h; };
+struct HookSite { const char* what; const char* env; uint64_t magic; const Sig* sig; Hook* h; void* cb; };  // cb: this copy's callback, once attached
 HookSite g_sites[3] = {
-    {"pose", "KEROSENE_POSE_HOOK", kPoseMagic, &kPoseRoutine, nullptr},
-    {"copy job", "KEROSENE_COPY_HOOK", kCopyMagic, &kCopyRoutine, nullptr},
-    {"pose job", "KEROSENE_POSEJOB_HOOK", kPoseJobMagic, &kPoseJobRoutine, nullptr},
+    {"pose", "KEROSENE_POSE_HOOK", kPoseMagic, &kPoseRoutine, nullptr, nullptr},
+    {"copy job", "KEROSENE_COPY_HOOK", kCopyMagic, &kCopyRoutine, nullptr, nullptr},
+    {"pose job", "KEROSENE_POSEJOB_HOOK", kPoseJobMagic, &kPoseJobRoutine, nullptr, nullptr},
 };
 enum { H_POSE, H_COPY, H_POSEJOB };
 
@@ -693,12 +694,16 @@ std::string installHook(int which) {
 }
 void attach(int which, void (*cb)(uintptr_t)) {
     Hook* h = g_sites[which].h;
-    if (h && h->installed) InterlockedExchangePointer(&h->cb, reinterpret_cast<void*>(cb));
+    if (!h || !h->installed) return;
+    g_sites[which].cb = reinterpret_cast<void*>(cb);
+    InterlockedExchangePointer(&h->cb, g_sites[which].cb);
 }
+// Only this copy's callbacks: at an Insert reload this DLL is let go after the new one has attached its own, and taking
+// those off left standing straight, face, fit and bounce off until the next start of the game.
 void detachAll(bool wait) {
     for (HookSite& s : g_sites) {
         if (!s.h) s.h = findHook(s);
-        if (s.h) InterlockedExchangePointer(&s.h->cb, nullptr);
+        if (s.h && s.cb) InterlockedCompareExchangePointer(&s.h->cb, nullptr, s.cb);
     }
     if (!wait) return;
     for (HookSite& s : g_sites)
@@ -1468,7 +1473,6 @@ uintptr_t g_ped = 0;            // the ped the values were last written to
 int g_pedWho = -1;
 std::map<uint32_t, float> g_written;  // body controls we wrote, and what
 std::map<uint32_t, std::pair<int, double>> g_fights;
-std::set<uint32_t> g_letGo;
 bool g_sizeWritten = false;
 bool g_poseOk = false;          // the pose hook is in place and the callbacks attached
 int g_poseTries = 0;
@@ -1597,6 +1601,7 @@ void applyBody(uintptr_t ped, const Shape& sh, double now) {
         if (++f.first > 45) {
             g_letGo.insert(w.first);
             util::log("bodyshape: the game keeps setting control %08X back (%d times in %.1f s): left to the game", w.first, f.first, now - f.second);
+            if (pageOpen()) ui::refresh();  // its row says so
             continue;
         }
         if (guardedSet(store, w.first, w.second)) g_written[w.first] = w.second;
@@ -1689,6 +1694,7 @@ bool supported(std::string* why) {
     return false;
 #endif
 }
+std::map<uint32_t, float> g_simMore;  // the simulator: controls on the body whose own value isn't known
 void simSet(bool on, int who) {
     g_simOn = on;
     g_simWho = who == JASON ? JASON : LUCIA;
@@ -1698,13 +1704,24 @@ void simOwn(int who, float size, const std::map<std::string, float>& v) {
     Shape& s = g_s[who == JASON ? JASON : LUCIA];
     s.own = size;
     s.base.clear();
-    if (size <= 0) return;
+    if (size <= 0) {
+        g_simMore.clear();
+        return;
+    }
+    keepOwn();
     for (const Control& c : kControls) {
         const std::string key = c.key;
         auto at = [&](const std::string& k) { auto it = v.find(k); return it != v.end() ? it->second : 0.f; };
+        if (const auto it = v.find(key + "?"); it != v.end()) { g_simMore[c.more] = it->second; continue; }
         s.base[c.more] = at(key);
         if (c.less) s.base[c.less] = at(key + "-");
     }
+}
+
+void simLetGo(const std::string& key) {
+    g_letGo.clear();
+    for (const Control& c : kControls) if (key == c.key) g_letGo.insert(c.more);
+    ui::refresh();
 }
 
 void tick(double now) {
@@ -1751,8 +1768,10 @@ void tick(double now) {
     Shape& sh = g_s[who];
     const uintptr_t ped = uintptr_t(pedObject());
     if (!ped) return;
+    // The game's own switch hands over the other character seconds before it ends: their own body is read after it.
+    if (STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || CAM::IS_SCREEN_FADED_OUT()) g_ownAt = std::max(g_ownAt, now + 1.0);
     if (ped != g_ped || who != g_pedWho) {
-        if (ped == g_ped && g_pedWho >= 0) g_ownAt = std::max(g_ownAt, now + 1.0);
+        if (g_ped) g_ownAt = std::max(g_ownAt, now + 1.0);
         // Jason and Lucia can share one ped: what was written for the one played before goes back to that one's own
         if (ped == g_ped && g_pedWho >= 0 && !g_written.empty()) {
             const uintptr_t store = storeOf(ped);
@@ -1798,6 +1817,7 @@ void tick(double now) {
     g_owed[who].clear();
     if (g_owedSize[who]) g_owedSize[who] = false, g_sizeWritten = true;
     if (g_bodyDirty) {  // a slider moved: controls the game took back are tried again
+        if (!g_letGo.empty() && pageOpen()) ui::refresh();
         g_letGo.clear();
         g_fights.clear();
     }
@@ -1822,31 +1842,65 @@ void tick(double now) {
 }
 
 #if defined(_WIN32) && defined(_MSC_VER)
-// The other story character, while they stand by: their own body back on their ped too. Nobody would do it later, and once
-// bodyshape.ini is gone (Reset Settings to Defaults) the changed body would be read as their own.
-void otherBack() {
-    const Ped p = PLAYER::VI_GET_SECONDARY_PLAYER_PED();
-    const int w = game::exists(p) ? whoOf(p) : -1;
-    if (w < 0 || p == game::me()) return;
+// A story character you aren't playing now (the other one, or both while you play another ped): their own body back on
+// their ped too. Nobody would do it later, and once bodyshape.ini is gone (Reset Settings to Defaults) the changed body
+// would be read as their own. False: something of ours stayed on them.
+bool leadBack(int w) {
     const Shape& s = g_s[w];
-    const uintptr_t ped = uintptr_t(metaped::pedObject(p));
-    if (!ped || ped == g_ped) return;
     std::set<uint32_t> ids = g_owed[w];
     for (int i = 0; i < NC; ++i)
         if (s.body[i] != 0) ids.insert(kControls[i].more), ids.insert(kControls[i].less);
-    int n = 0;
-    if (const uintptr_t store = ids.empty() ? 0 : storeOf(ped))
-        for (const uint32_t id : ids)
-            if (const auto b = s.base.find(id); b != s.base.end() && guardedSet(store, id, b->second)) ++n;
-    const bool size = (s.size > 100.f || g_owedSize[w]) && s.own > 0 && sizeSet(ped, s.own - 1.f);
-    if (n || size) util::log("bodyshape: %s's own body put back too (%d controls%s)", whoName(w), n, size ? ", size" : "");
+    if (g_pedWho == w) for (const auto& x : g_written) ids.insert(x.first);
+    const bool sized = (s.size > 100.f || g_owedSize[w] || (g_pedWho == w && g_sizeWritten)) && s.own > 0;
+    if ((ids.empty() || s.base.empty()) && !sized) return true;
+    // Every ped they can be: the one the game has for them, the other story character's, and the one Kerosene keeps hidden
+    // while you play another ped (the game doesn't name that one any more).
+    const uint32_t hash = w == JASON ? kJasonHash : kLuciaHash;
+    const Entity pc = PERSCHAR::_CREATE_PERSISTENT_CHARACTER(hash);
+    std::vector<Ped> peds;
+    auto add = [&](const Ped& p) {
+        if (game::exists(p) && p != game::me() && std::find(peds.begin(), peds.end(), p) == peds.end()) peds.push_back(p);
+    };
+    if (pc.valid()) add(Ped(PERSCHAR::_GET_PERSCHAR_PED_INDEX(pc)));
+    if (const Ped other = PLAYER::VI_GET_SECONDARY_PLAYER_PED(); game::exists(other) && whoOf(other) == w) add(other);
+    if (game::originalCharacter() == hash) add(game::basePed());
+    int failed = 0;
+    for (const Ped& p : peds) {
+        const uintptr_t ped = uintptr_t(metaped::pedObject(p)), store = storeOf(ped);
+        if (!ped || (!ids.empty() && !store)) {
+            ++failed;
+            continue;
+        }
+        int n = 0;
+        std::vector<Dof> has;
+        dofsOf(store, has);
+        for (const Dof& d : has) {
+            const auto b = s.base.find(d.id);
+            if (!ids.count(d.id) || b == s.base.end()) continue;
+            ++(guardedSet(store, d.id, b->second) ? n : failed);
+        }
+        if (sized) {
+            sizeSet(ped, s.own - 1.f);
+            if (std::fabs(sizeNow(ped) - s.own) > 1e-3f) ++failed;
+        }
+        util::log("bodyshape: %s's own body put back too (%d controls%s, %d failed)", whoName(w), n, sized ? ", size" : "", failed);
+    }
+    if (peds.empty()) util::log("bodyshape: %s isn't in the world: no body to put back", whoName(w));
+    return failed == 0;
 }
 #endif
 
 void off() {
 #if defined(_WIN32) && defined(_MSC_VER)
-    if (g_state > 0 && !g_coreFault.load()) otherBack();
-    if (g_state > 0 && g_ped && g_pedWho >= 0) {
+    const int played = g_state > 0 && !g_coreFault.load() ? playedWho() : -1;
+    if (g_state > 0 && !g_coreFault.load())
+        for (const int w : {JASON, LUCIA})
+            if (w != played && !leadBack(w)) {
+                util::log("bodyshape: %s's own body couldn't be put back", whoName(w));
+                util::toast(i18n::tr("Body Shape: %s's own body couldn't be put back. Restart the game to get it back").c_str(), whoName(w));
+            }
+    // g_ped can be a story character left for another ped: leadBack had that one
+    if (g_state > 0 && g_ped && g_pedWho >= 0 && g_pedWho == played && g_ped == uintptr_t(pedObject())) {
         if (const uintptr_t store = storeOf(g_ped))
             for (const auto& w : g_written) {
                 auto b = g_s[g_pedWho].base.find(w.first);
@@ -1975,6 +2029,10 @@ std::vector<bodyvalues::Part> partsOf(const Shape& s, int kind, std::vector<int>
     return out;
 }
 std::string ownText(const char* f, float own) { return " " + util::fmt(i18n::tr(f).c_str(), double(own)); }
+// Control i is set, but the game keeps its own value there: the row shows what was picked, so it says that too.
+bool leftToGame(const Shape& s, int i) {
+    return s.body[i] != 0 && (g_letGo.count(kControls[i].more) || (kControls[i].less && g_letGo.count(kControls[i].less)));
+}
 void notRead(ui::Menu& m) {
     m.info("Own Values", "The character's own body is read from the game before anything is changed. It takes a moment after a load, and "
                          "waits while they wear someone else's look (Model Changer > Wear Their Look > Revert to Yourself).",
@@ -1982,8 +2040,11 @@ void notRead(ui::Menu& m) {
 }
 // Body Fat / Body Muscle: the average of the parts; moving it moves them all by the same amount.
 void togetherRow(ui::Menu& m, int kind) {
-    const std::vector<bodyvalues::Part> parts = partsOf(cur(), kind);
+    std::vector<int> which;
+    const std::vector<bodyvalues::Part> parts = partsOf(cur(), kind, &which);
     if (parts.empty()) return;
+    bool left = false;
+    for (const int i : which) left = left || leftToGame(cur(), i);
     const bodyvalues::Range r = bodyvalues::averageRange(parts);
     g_macro[kind - 1] = bodyvalues::average(parts);
     m.real(kind == 1 ? "Body Fat" : "Body Muscle", &g_macro[kind - 1], r.lo, r.hi, bodyvalues::kStep, "%.0f%%",
@@ -1991,7 +2052,8 @@ void togetherRow(ui::Menu& m, int kind) {
                                 "waits there. The pages below fine-tune each part."
                               : "The average of every part's muscle. Moving it moves them all by the same amount; a part at the end of its "
                                 "scale waits there. The pages below fine-tune each part.") +
-               ownText("The character's own: %.0f%%.", bodyvalues::averageOwn(parts)),
+               ownText("The character's own: %.0f%%.", bodyvalues::averageOwn(parts)) +
+               (left ? " " + i18n::tr("The game keeps setting some of the parts itself, so those aren't held (Body Values shows what they are). Move it to try again.") : std::string()),
            [kind, who = g_who] {
                if (!stillOn(who)) return;
                Shape& s = g_s[who];
@@ -2035,7 +2097,8 @@ void groupPage(ui::Menu& m, int g) {
                          : pair ? "Right is more, left is less than the character's own."
                                 : "Right is more than the character's own.";
         g_shown[i] = bodyvalues::shown(p);
-        m.real(c.label, &g_shown[i], p.r.lo, p.r.hi, bodyvalues::kStep, "%.0f%%", i18n::tr(desc) + ownText("The character's own: %.0f%%.", p.own),
+        m.real(c.label, &g_shown[i], p.r.lo, p.r.hi, bodyvalues::kStep, "%.0f%%", i18n::tr(desc) + ownText("The character's own: %.0f%%.", p.own) +
+                   (leftToGame(s, i) ? " " + i18n::tr("The game keeps setting this one itself, so it isn't held (Body Values shows what it is). Move it to try again.") : std::string()),
                [i, who = g_who] {
                    bodyvalues::Part p;
                    if (!stillOn(who) || !partOf(g_s[who], i, p)) return;
@@ -2086,6 +2149,7 @@ const BodyNow& bodyNow(bool again = false) {
     std::map<uint32_t, float> want;
     wanted(s, present, want);
     n.v = s.base;
+    n.v.insert(g_simMore.begin(), g_simMore.end());
     for (const auto& w : want) n.v[w.first] = w.second;
     n.size = s.own * s.size / 100.f;
 #endif
@@ -2127,8 +2191,10 @@ void exportValues() {
     for (const Control& c : kControls)
         for (const uint32_t id : {c.more, c.less}) {
             const auto now = n.v.find(id), own = s.base.find(id);
-            if (id && now != n.v.end() && own != s.base.end())
-                line(std::string(c.key) + (id == c.more ? "" : " (less)"), util::fmt("%08X", id), now->second, own->second);
+            const std::string name = std::string(c.key) + (id == c.more ? "" : " (less)");
+            if (!id || now == n.v.end()) continue;
+            if (own != s.base.end()) line(name, util::fmt("%08X", id), now->second, own->second);
+            else out += util::fmt("%-24s %08X   %9.4f %9s %9s\r\n", name.c_str(), id, double(now->second), "?", "?");  // their own isn't known
         }
     std::string rest;
     for (const auto& v : n.v) {

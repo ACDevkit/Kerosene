@@ -5,6 +5,9 @@
 
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
@@ -54,7 +57,7 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
     ui::pop(); ui::pop();
 
     // Lucia
-    bodyshape::simOwn(1, 0.942f, {{"butt_fat", 0.3f}, {"belly_fat", 0.1f}, {"neck_fat-", 0.2f}});
+    bodyshape::simOwn(1, 0.942f, {{"butt_fat", 0.3f}, {"belly_fat", 0.1f}, {"neck_fat-", 0.2f}, {"calf_muscle?", 0.4f}});
     bodyshape::simOwn(0, 1.027f, {{"back_muscle", 0.75f}, {"neck_muscle", 0.6f}, {"biceps", 0.86f}});
     ui::push(root);
     CHECK(ui::get(root).items[row(root, "Character")].value() == "Lucia", "the page names the character played (Lucia)");
@@ -92,6 +95,25 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
           "and for the size and the averages (%s; %s)", at(values, "Body Size").value().c_str(), at(values, "Body Fat").value().c_str());
     at(values, "Export").fn();
     ui::pop();
+    { std::string text;
+      for (const auto& e : std::filesystem::directory_iterator(util::dataDir() + L"exports"))
+          if (e.path().filename().string().rfind("body_", 0) == 0) { std::ifstream in(e.path(), std::ios::binary); text.assign(std::istreambuf_iterator<char>(in), {}); }
+      const size_t from = text.find("calf_muscle ");
+      const std::string line = from == std::string::npos ? "" : text.substr(from, text.find('\r', from) - from);
+      CHECK(line.find("0.4000") != std::string::npos && line.find('?') != std::string::npos, "Export lists a control whose own value isn't known (%s)", line.c_str()); }
+
+    // A control the game keeps setting back: the slider keeps what was picked and says it isn't held
+    { const int hips = at(root, "Hips & Butt").target;
+      auto says = [&](int page, const char* label) { return at(page, label).desc.find("The game keeps setting") != std::string::npos; };
+      ui::push(hips);
+      const bool before = says(hips, "Butt Fat");
+      bodyshape::simLetGo("butt_fat");
+      const bool one = says(hips, "Butt Fat"), other = says(hips, "Hip Fat"), unset = says(hips, "Butt Muscle");
+      ui::pop();
+      ui::refresh();
+      const bool fat = says(root, "Body Fat"), muscle = says(root, "Body Muscle");
+      bodyshape::simLetGo("");
+      CHECK(!before && one && !other && !unset && fat && !muscle && !says(root, "Body Fat"), "a control left to the game: its row and its average say so, the others don't"); }
 
     const int face = ui::get(root).items[row(root, "Face Shape")].target;
     ui::push(face);
@@ -197,7 +219,11 @@ void bodyshapeKeep(int& pass, int& fail, void (*frames)(int), int phase) {
         return -1;
     };
     bodyshape::simSet(true, 1);
-    if (phase == 1) bodyshape::simOwn(1, 0.942f, {{"butt_fat", 0.3f}});
+    if (phase == 1) {
+        std::error_code gone;
+        std::filesystem::remove(std::filesystem::path(util::dataDir() + L"bodyshape.ini"), gone);  // the test before wrote it
+        bodyshape::simOwn(1, 0.942f, {{"butt_fat", 0.3f}});
+    }
     for (const char* p : {"Player", "Wardrobe", "Body Shape", "Hips & Butt"}) {
         link = find(p);
         if (link < 0) break;
@@ -210,6 +236,10 @@ void bodyshapeKeep(int& pass, int& fail, void (*frames)(int), int phase) {
     if (phase == 1) {
         auto& it = ui::get(hips).items[size_t(row)];
         *it.f += 25.f; it.fn();
+        frames(3);
+        std::ifstream in(std::filesystem::path(util::dataDir() + L"bodyshape.ini"), std::ios::binary);
+        const std::string now((std::istreambuf_iterator<char>(in)), {});
+        CHECK(now.find("lucia.base.") != std::string::npos, "own values just read are written at once, even when a slider moves right after");
         frames(150);
         return;
     }

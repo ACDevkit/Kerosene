@@ -209,10 +209,11 @@ marked **N/A**, and say what to use instead.
   been seen in game yet. See [research/heat/NOTES.md](../research/heat/NOTES.md).
 - Body Shape (0.10.0, EXP, build 1.0.2.1 only): Jason and Lucia only, never a model you became (those keep the game's
   body). The body sliders and the size are checked in game (Vodka 0.9.1). A body control the game keeps setting itself (one an animation drives) is left to the
-  game: the slider stops holding it until you move it again. Size goes from the character's own up to 125%, never
+  game: the slider stops holding it until you move it again, and its description says so. Size goes from the character's own up to 125%, never
   smaller. The sliders show the value the body has, its own included, so they need the character's own values: read when
   a page is opened, not while they wear someone else's look (the page says so until then). Body Fat and Body Muscle
-  remember what a part had when it stops at the end of its scale until that part is changed or the game is restarted.
+  remember what a part had when it stops at the end of its scale. Changing any one part, or restarting the game, forgets
+  that for all of them.
   Face, fit, bounce and standing need the game's skeleton-posing routine untouched: with another mod that
   hooks it (the Modmee Character Editor itself), they stay off and the page says why; body sliders and size still work.
   After a fault in a game call that part is off until the game restarts (ViceHook.log says which).
