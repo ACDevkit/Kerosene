@@ -67,6 +67,7 @@ void effectsOff() {
     noclip::off();
     spooner::off();
     firstperson::off();
+    damage::reset();
     player::reset();
     world::reset();
     sandbox::reset();

@@ -7,6 +7,7 @@
 //   models.cpp     vehicle / ped model lists (data\vehicles.txt, data\peds.txt), validated in game
 //   ui.cpp         theme, drawing, menu engine, input, text entry
 //   player.cpp     Player
+//   damagetypes.cpp Damage Types: protection from one kind of damage at a time (0.15.1)
 //   vehicles.cpp   Vehicle spawner + Vehicle options
 //   metaped.cpp    The live look of a ped (MetaPed): clothes off the ped you control (issue #13)
 //   looks.cpp      Character looks: a ped in one of its own model's looks (pull request #26)
@@ -219,6 +220,12 @@ int hasRider(const Ped& p);  // No Vehicle Ejection
 int swapTo(int want, std::string* why = nullptr);
 void swapNotify(int want, int result, const std::string& why);  // what that swap says: done, already, or why not
 }  // namespace player
+// Damage Types (damagetypes.cpp, 0.15.1): protection from one kind of damage at a time (Player > Damage Types). UI fiber.
+namespace damage {
+int buildMenu();
+void tick(double now);
+void reset();  // every row off and your own flags back (Turn Everything Off, Reset Kerosene, Unload Kerosene)
+}  // namespace damage
 // Story-mode cash through the game's own inventory code (wallet.cpp). Build 1.0.2.1 only: every call is
 // signature-checked and guarded, and a fault switches it off for the session.
 namespace wallet {

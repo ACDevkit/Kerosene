@@ -139,6 +139,11 @@ Character Looks method (GPL-3.0-or-later) - Sweet-Victory/protagonist-swap-mod (
   exe; no code of the mod is included. Kerosene's code (src/looks.cpp) is its own.
   https://github.com/Sweet-Victory/protagonist-swap-mod
 
+Damage Types (MIT) - menyoo-dx12 4.3.1, Copyright (c) 2026 joeplenty (src/menu/player.rs, SubmenuId::PlayerProofs;
+  src/hook.rs, eDamageProofFlags and LOOP_NEVER_DROWN)
+  Damage Types (0.15.1) offers the kinds of damage menyoo-dx12 lists for its player proofs, and Never Drown switches off
+  the two ped flags it does (211 and 213). Kerosene's code (src/damagetypes.cpp) is its own.
+
 Body Shape method (GPL-3.0-or-later) - Modmee Character Editor by Modmee, built on the research of KLVS and Z-ROX
   https://github.com/Modmee/modmee-character-editor
   Wardrobe > Body Shape follows its method, used with its author's permission, for game build 1.0.2.1: the body-control
