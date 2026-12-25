@@ -683,15 +683,18 @@ std::vector<std::string> buckLabels() {
     for (int64_t a : kBuckSteps) v.push_back(money(a));
     return v;
 }
-// Player > BuckMe: your bank balance as the game counts it (every bank account), at most once a second while on screen.
-std::string buckText() {
+// Player > Cash & Bank: a balance as the game counts it, asked for at most once a second while on screen. which: 1 the bank
+// (every bank account), 2 the stash, 3 cash, bank and stash together.
+std::string balanceText(int which) {
     static double s_next = 0;
-    static std::string s_text;
+    static int64_t s_all[4];
+    static bool s_ok = false;
     const double t = util::now();
-    if (t < s_next) return s_text;
-    s_next = t + 1.0;
-    int64_t all[4] = {};
-    return s_text = wallet::balances(all) == wallet::Result::Ok ? money(all[1]) : i18n::tr("n/a");
+    if (t >= s_next) {
+        s_next = t + 1.0;
+        s_ok = wallet::balances(s_all) == wallet::Result::Ok;
+    }
+    return s_ok ? money(s_all[which]) : i18n::tr("n/a");
 }
 // Add / Set BuckMe (0.12.0, issue #53): paid in through the game's own transaction, as a deposit, so the money can be spent,
 // withdrawn and moved to family savings (realKarasu's #98, with Storm's #125). A job: it waits for the game to book it. Set
@@ -1558,7 +1561,7 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
         const char* buckTail = "Booked as a deposit, so you can spend it, withdraw it and move it to savings. Bank "
                                "screens update when you open them. Build 1.0.2.1 only.";
         ui::get(cashM)
-            .info("BuckMe", "Your bank balance as the game counts it (BuckMe plus savings), updated every second.", buckText).exp()
+            .info("BuckMe", "Your bank balance as the game counts it (BuckMe plus savings), updated every second.", [] { return balanceText(1); }).exp()
             .list("BuckMe Amount", &g_buckIdx, buckLabels(), "The amount Add BuckMe adds to your BuckMe balance.").exp()
             .action("Add BuckMe", buckOk ? i18n::tr("Pays the BuckMe Amount into your story character's BuckMe account.") + " " + i18n::tr(buckTail)
                                          : util::fmt("Not available: %s.", i18n::tr(buckWhy).c_str()), [] { buckChange(false); });
@@ -1576,6 +1579,11 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
                                                     "lowers it.") + " " + i18n::tr(buckTail)
                                          : util::fmt("Not available: %s.", i18n::tr(buckWhy).c_str()), [] { buckChange(true); });
         if (buckOk) ui::get(cashM).exp(); else ui::get(cashM).na();
+        ui::get(cashM)
+            .info("Stash", "The cash in your stash, as the game counts it, updated every second. To look at only: nothing "
+                  "here changes it.", [] { return balanceText(2); }).exp().markNew("0.15.1")
+            .info("Total Money", "Cash, bank and stash together, as the game counts it, updated every second.",
+                  [] { return balanceText(3); }).exp().markNew("0.15.1");
     }
     return id;
 }

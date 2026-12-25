@@ -4387,6 +4387,32 @@ static int quickRun(int phase) {
     return g_fail ? 1 : 0;
 }
 
+// ------------------------------------------------------------------ 0.15.1: Cash & Bank > Stash and Total Money
+// KEROSENE_SIM_STASH=1: the rows that show a balance, with the game's four balances made up.
+namespace wallet { extern std::vector<int64_t> simBalances; }
+static int stashRun() {
+    printf("== 0.15.1 Stash and Total Money\n");
+    W[PLAYER].model = PLAYER_KEY; g_pedOk.insert(PLAYER_KEY);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    const int page = ui::testPageByTitle("Cash & Bank");
+    auto value = [page](const char* row) { return ui::testRowValue(page, row); };
+    CHECK(value("BuckMe") == "n/a" && value("Stash") == "n/a" && value("Total Money") == "n/a", "no balances (another game build): n/a on all three");
+    wallet::simBalances = {1250, 40000, 7500, 48750};
+    frames(90);
+    CHECK(value("BuckMe") == "$40,000", "BuckMe: the bank (%s)", value("BuckMe").c_str());
+    CHECK(value("Stash") == "$7,500", "Stash (%s)", value("Stash").c_str());
+    CHECK(value("Total Money") == "$48,750", "Total Money: all of it (%s)", value("Total Money").c_str());
+    wallet::simBalances = {1250, 40000, 0, 41250};
+    CHECK(value("Stash") == "$7,500", "asked for once a second, not each time it's drawn");
+    frames(90);
+    CHECK(value("Stash") == "$0" && value("Total Money") == "$41,250", "an empty stash: %s, and %s in total", value("Stash").c_str(), value("Total Money").c_str());
+    const std::vector<std::string> kept = [] { std::vector<std::string> k; for (auto& [name, v] : simRemembered()) k.push_back(name); return k; }();
+    CHECK(std::none_of(kept.begin(), kept.end(), [](const std::string& k) { return k.find("Stash") != std::string::npos || k.find("Total Money") != std::string::npos; }), "neither is written to the settings");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 // ------------------------------------------------------------------ Grip (0.11.0, from #71)
 // Isolate the per-contact decision from the Windows listener. Place the
 // three profiles in a different order than the menu and use two owners.
@@ -5719,6 +5745,7 @@ int main() {
         printf("Spawn by Hash natives: every call pushed the cell count the NativeDB lists\n");
         return 0;
     }
+    if (getenv("KEROSENE_SIM_STASH")) return stashRun();
     if (getenv("KEROSENE_SIM_DUMP")) return dumpRun();
     if (getenv("KEROSENE_SIM_OUTFITS")) return outfitNamesRun();
     if (const char* pk = getenv("KEROSENE_SIM_PADKEYS")) return padKeysRun(atoi(pk));

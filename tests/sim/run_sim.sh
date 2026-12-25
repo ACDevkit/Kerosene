@@ -155,6 +155,9 @@ cp -r ../../data/. "$training_run/mods/Kerosene/"
 KEROSENE_SIM_ROOT="$training_run/" KEROSENE_SIM_TRAINING=1 ./sim
 KEROSENE_SIM_ROOT="$training_run/" KEROSENE_SIM_LAYER=minixs KEROSENE_SIM_TRAINING=2 ./sim
 )
+# Cash & Bank > Stash and Total Money (0.15.1).
+rm -rf run_stash && mkdir -p run_stash/mods/Kerosene && cp -r ../../data/* run_stash/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_stash/" KEROSENE_SIM_STASH=1 ./sim
 # Spawn by Hash (0.12.0): every kind, the page's actions, and Recent across two sessions.
 (
 hash_run=$(mktemp -d)
