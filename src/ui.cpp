@@ -2698,6 +2698,11 @@ bool g_guardOn = false;
 struct LayerBit { int frames = 0; double since = 0, padAt = -1e9, replayUntil = 0; bool passed = false; };
 LayerBit g_layerOnly[16];
 WORD g_layerPrev = 0;
+// The menu's own buttons (kPadNav) that went down for the open menu: the menu's until they're let go, also once it has
+// closed. Without this, B in a combo (RB + B) and pressed to close the menu was a combo's button that didn't become the
+// combo, and the game got it as a tap right after. Only presses that begin while it's open: a button held for the game
+// since before is the game's again when the menu closes.
+WORD g_menuTook = 0, g_heldPrev = 0;
 constexpr int kLayerFrames = 3;
 constexpr double kLayerSecs = 0.05, kLayerQuiet = 0.1;
 void layerOnly(WORD all, WORD down, double now) {
@@ -2796,9 +2801,19 @@ void padGuard(bool reading, double now) {
     if (win <= 0 || !reading || !all) {  // no guard: the game reads the buttons as it always did
         if (g_guardOn) pads::guardPad(0, 0, 0), g_guardOn = false;
         layerOnlyReset();
+        g_heldPrev = down;
         return;
     }
     layerOnly(all, down, now);
+    const WORD heldNow = WORD(down | g_layerPrev);
+    if (isOpen()) g_menuTook |= WORD(heldNow & ~g_heldPrev & kPadNav);
+    g_heldPrev = heldNow;
+    for (int x = 0; x < 16; ++x) {
+        const WORD bit = WORD(1u << x);
+        if (!(g_menuTook & bit)) continue;
+        g_guard[x].replayUntil = 0, g_layerOnly[x].replayUntil = 0;  // let go: no tap for the game
+        if (!(heldNow & bit)) g_menuTook &= WORD(~bit);
+    }
     WORD pass = 0;
     double passFor = 0;
     for (int x = 0; x < 16; ++x) {
@@ -2809,6 +2824,7 @@ void padGuard(bool reading, double now) {
         else if (lb.replayUntil > now) pass |= WORD(1u << x), passFor = std::max(passFor, lb.replayUntil - now);
     }
     if (isOpen()) pass &= WORD(~kPadNav);  // the open menu's own buttons stay the menu's
+    pass &= WORD(~g_menuTook);             // and the one that closed it, until it's let go
     const WORD hide = WORD(all & ~(kPadLT | kPadRT));  // the triggers are analog to the game: never kept
     g_guardOn = pads::guardPad(hide, pass, uint32_t(passFor * 1000.0 + 0.5)) || g_guardOn;
 }

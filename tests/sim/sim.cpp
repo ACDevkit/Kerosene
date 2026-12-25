@@ -4972,7 +4972,14 @@ static int padKeysRun(int phase) {
         return g_fail ? 1 : 0;
     }
     printf("== 0.11.0 pad combos: every hotkey can be two pad buttons\n");
-    combo(kRB, kLeft); frames(5);
+    {
+        bool got = false;
+        for (WORD b : {kRB, WORD(kRB | kLeft), kLeft, WORD(0)}) {
+            g_simPadButtons = b;
+            for (int i = 0; i < 20; ++i) { frames(1); got = got || (ui::isOpen() && (pads::g_simGuardPass & (kRB | kLeft))); if (b == kRB && i == 2) break; }
+        }
+        CHECK(!got, "RB + Left, held on after it opened the menu: the game gets neither");
+    }
     CHECK(ui::isOpen(), "RB + Left opens the menu (automatic)");
     { auto t = simTexts(); CHECK(simCount(t, "RB+Left: Close") == 1, "the footer: RB+Left: Close"); }
     CHECK(open("Settings") && open("Hotkeys") && selectRow("Noclip", 40), "Settings > Hotkeys > Noclip");
@@ -5104,6 +5111,65 @@ static int padKeysRun(int phase) {
     CHECK(pads::g_simGuardPass & kLB, "X pressed while LB waits: LB is the game's now (pass %X)", pads::g_simGuardPass);
     g_simPadButtons = 0; frames(10);
     CHECK(noclip::active(), "and neither ran a combo");
+    // A menu button that is half of a combo too (RB + B): the B that closes the menu is never handed to the game.
+    {
+        combo(kLB, kRB); frames(5);
+        CHECK(selectRow("Teleport to Waypoint", 40), "Teleport to Waypoint");
+        n0 = g_notes.size(); tap(VK_RETURN); combo(kRB, kB);
+        CHECK(notedSince("Teleport to Waypoint: RB + B", n0), "picked RB + B");
+        combo(kLB, kRB); frames(20);
+        auto press = [&](WORD b, bool layer) { g_simPadButtons = b; if (layer) pads::g_simLayerButtons = b; };
+        for (int mode = 0; mode < 6; ++mode) {  // a tap and a hold; the layer sees no pad, the same, or lets go later
+            const bool held = mode & 1, layer = mode >= 2, late = mode >= 4;
+            const char* how = held ? "held" : "tapped";
+            pads::g_simLayerPad = layer; pads::g_simLayerButtons = 0;
+            combo(kLB, kRB); frames(30);
+            CHECK(ui::isOpen(), "the menu is open (%d)", mode);
+            bool got = false, kept = true;
+            auto run = [&](int n) { for (int i = 0; i < n; ++i) { frames(1); got = got || (pads::g_simGuardPass & kB); } };
+            for (int page = 0; page < 8 && ui::isOpen(); ++page) {  // back to the first page, and out
+                press(kB, layer);
+                run(held ? 40 : 4);
+                kept = kept && (pads::g_simGuardHide & kB);
+                g_simPadButtons = 0;
+                if (late) run(2);
+                pads::g_simLayerButtons = 0;
+                run(30);
+            }
+            CHECK(!ui::isOpen(), "B back to the first page closes the menu (%d)", mode);
+            CHECK(!got && kept, "B %s to close it (%d): the game never gets that B", how, mode);
+        }
+        pads::g_simLayerPad = false; pads::g_simLayerButtons = 0;
+        g_simPadButtons = kB; frames(3); g_simPadButtons = 0; frames(1);
+        CHECK(pads::g_simGuardPass & kB, "the next B, with the menu closed, is the game's as before");
+        frames(20);
+        g_simPadButtons = kB; frames(15);
+        CHECK(pads::g_simGuardPass & kB, "and so is one held");
+        g_simPadButtons = 0; frames(20);
+        for (int layer = 0; layer < 2; ++layer) {  // held for the game since before the menu opened (on the keyboard)
+            pads::g_simLayerPad = layer; pads::g_simLayerButtons = layer ? kB : 0;
+            g_simPadButtons = kB; frames(15);
+            tap(VK_F7); frames(10);
+            CHECK(ui::isOpen() && !(pads::g_simGuardPass & kB), "B held, then the menu opened with F7: kept while it's open (%d)", layer);
+            tap(VK_F7); frames(10);
+            CHECK(!ui::isOpen() && (pads::g_simGuardPass & kB), "and the game's again once it closes, still held (%d)", layer);
+            tap(VK_F7); frames(10);
+            press(0, layer); frames(5); press(kB, layer); frames(5);
+            for (int i = 0; i < 8 && ui::isOpen(); ++i) { press(0, layer); frames(5); press(kB, layer); frames(5); }
+            frames(20);
+            CHECK(!ui::isOpen() && !(pads::g_simGuardPass & kB), "let go and pressed again for the menu: that one stays the menu's (%d)", layer);
+            g_simPadButtons = 0; pads::g_simLayerButtons = 0; frames(20);
+        }
+        pads::g_simLayerPad = false;
+        n0 = g_notes.size();
+        combo(kRB, kB);
+        CHECK(!(pads::g_simGuardPass & kB), "RB + B with the menu closed: the game doesn't get the combo's B");
+        frames(300);
+        CHECK(notedSince("Teleported to the waypoint", n0), "and it still runs its hotkey");
+        combo(kLB, kRB); frames(5);
+        CHECK(open("Settings") && open("Hotkeys"), "back to Settings > Hotkeys");
+        combo(kLB, kRB); frames(20);
+    }
     pads::g_simLayerPad = false; pads::g_simLayerButtons = 0;
     combo(kLB, kDown); frames(5);
     { const std::string ini = readIni();
