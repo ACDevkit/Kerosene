@@ -451,6 +451,8 @@ static float g_simProbe[6];
 static int g_simInventory = -1;
 static std::function<void(uint32_t)> g_simOnWear;  // called after a piece is put on (0.13.1)
 static int g_simInvId = 0;  // 0.13.0: an inventory id as the game gives it (Jason's was negative); 0: the usual 7
+static uint64_t g_simGun = 0;                 // 0.15.1: the gun in your hand as an object
+static std::set<uint64_t> g_simHeadshots;     // who died by a headshot
 static bool g_simProfileArmour = false;  // the health test: the armour profile native gives vital 1 a max  // the health test: an inventory id for the player (a story character), -1 as before
 static std::map<uint64_t, int> g_hp;
 static std::map<uint64_t, int> g_simMaxHp;
@@ -721,6 +723,8 @@ uint64_t* nativeCall() {
         retVec(dx * co + dy * sn, -dx * sn + dy * co, dz); } }
     else if (n == "IS_PED_SHOOTING") g_ret[0] = g_shooting.count(E(0));
     else if (n == "GET_PED_RELATIONSHIP_GROUP_HASH") g_ret[0] = g_rel.count(E(0)) ? g_rel[E(0)] : joaat(E(0) == g_playerPed ? "PLAYER" : "CIVMALE");
+    else if (n == "GET_CURRENT_PED_WEAPON_ENTITY_INDEX") retEnt(E(0) == g_playerPed ? g_simGun : 0);
+    else if (n == "_PED_WAS_KILLED_BY_HEADSHOT") g_ret[0] = g_simHeadshots.count(E(0));
     else if (n == "SET_PED_RELATIONSHIP_GROUP_HASH") g_rel[E(0)] = uint32_t(E(2));
     else if (n == "SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH") g_relHome[E(0)] = uint32_t(E(2));
     else if (n == "GET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH") g_ret[0] = g_relHome.count(E(0)) ? g_relHome[E(0)] : 0;
@@ -3550,6 +3554,135 @@ static int newRun(int phase) {
     return g_fail ? 1 : 0;
 }
 
+// ------------------------------------------------------------------ 0.15.1: Hits & Tracers (KEROSENE_SIM_HITS=1, then =2 on the same folder)
+// Session 1: when the X shows and how a hit, a kill and a headshot look; where a tracer starts and ends, how it fades and
+// how many there are; both switched off. Session 2: both still on, a ViceHook without drawLine and a game build without the
+// headshot native.
+namespace ui { int testRowToggle(int menu, const char* key); float PX(float px); float PY(float py); }
+struct SimLine { float x0, y0, x1, y1, width; uint32_t color; };
+static std::vector<SimLine> g_simLines;  // ViceHook's drawLine
+static void simDrawLine(float x0, float y0, float x1, float y1, float w, uint32_t c) { g_simLines.push_back({x0, y0, x1, y1, w, c}); }
+static int hitsRun(int phase) {
+    printf("== 0.15.1 Hits & Tracers, session %d\n", phase);
+    if (phase == 2) g_ndb.erase(0xCA87839BF9056B37ull);
+    else simVhExports()["drawLine"] = reinterpret_cast<FARPROC>(&simDrawLine);
+    W[PLAYER].model = PLAYER_KEY; W[PLAYER].x = 100.f; W[PLAYER].y = 200.f; W[PLAYER].z = 30.f;  // the camera: 4 m behind you, looking north
+    g_pedOk.insert(PLAYER_KEY);
+    g_simAim = true; g_healthModel = true; g_camYaw = 0.f; g_camPitch = 0.f;
+    g_simGun = newEnt(2, mkey("w_pi_pistol"), 100.3f, 200.5f, 30.2f, 0.f);
+    auto ped = [](float x, float y) { const uint64_t id = newEnt(0, mkey("a_m_y_beach_01"), x, y, 30.f, 0.f); g_hp[id] = 200; return id; };
+    const uint64_t a = ped(100.f, 220.f), b = ped(103.f, 225.f);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60 * 11);  // visuals start 10 s after the first one is on
+    const int page = ui::testPageByTitle("Hits & Tracers");
+    auto on = [&](const char* row) { return ui::testRowToggle(page, row) == 1; };
+    // One frame in which you shoot; `hurt` loses that much health, by your doing or not.
+    auto shoot = [](uint64_t hurt = 0, int damage = 0, bool yours = true) {
+        g_shooting.insert(PLAYER);
+        if (hurt) g_hp[hurt] -= damage;
+        if (hurt && yours) g_hurtBy[hurt].insert(PLAYER);
+        g_simLines.clear(); frame(); g_shooting.erase(PLAYER); };
+    auto drawn = [] { g_simLines.clear(); frame(); return g_simLines; };
+    auto lines = [](uint32_t rgb) { std::vector<SimLine> v; for (const SimLine& l : g_simLines) if ((l.color >> 8) == rgb) v.push_back(l); return v; };
+    auto reach = [](const std::vector<SimLine>& v) { float r = 0; for (const SimLine& l : v) r = std::max(r, std::hypot((l.x1 - 0.5f) / ui::PX(1), (l.y1 - 0.5f) / ui::PY(1))); return r; };
+    auto says = [](const char* text) {  // the next frame has this text
+        const std::string tmp = g_root + "_hits.txt";
+        g_drawOut = fopen(tmp.c_str(), "w"); frame(); fclose(g_drawOut); g_drawOut = nullptr;
+        FILE* f = fopen(tmp.c_str(), "r"); char line[2048]; bool found = false; const std::string end = std::string(" ") + text + "\n";
+        while (fgets(line, sizeof line, f)) found = found || strstr(line, end.c_str());
+        fclose(f); return found; };
+    const uint32_t white = 0xFFFFFF, red = 0xFF4848, yellow = 0xFFE14A;
+    if (phase == 2) {
+        CHECK(on("Hit Markers") && on("Bullet Tracers"), "the next start: both still on");
+        const int before = drawsThisFrame();
+        shoot(a, 50);
+        CHECK(g_drawCount > before + 8 && g_simLines.empty(), "a ViceHook without drawLine: the X and the tracer in dots (%d drawn, %d before)", g_drawCount, before);
+        shoot(a, 200);
+        CHECK(!says("Headshot"), "no headshot native: a kill without the label");
+        tap(VK_F7); frames(10);
+        CHECK(open("Visuals") && open("Hits & Tracers") && selectRow("Headshot Label", 20), "the Headshot Label row");
+        const size_t n = g_notes.size();
+        tap(VK_RETURN); tap(VK_RETURN); frames(3);
+        CHECK(!on("Headshot Label") && notedSince("Headshot Label: not available in this game build", n), "switched on: it says so and stays off");
+        printf("\n%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+    CHECK(!on("Hit Markers") && !on("Bullet Tracers"), "both off by default");
+    { const double t = g_simTime; shoot(a, 50);
+      CHECK(g_simLines.empty() && countCalls("START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE", t) == 0, "off: a hit draws nothing and asks nothing"); }
+    tap(VK_F7); frames(10);
+    CHECK(open("Visuals") && open("Hits & Tracers") && selectRow("Hit Markers", 20), "Visuals > Hits & Tracers > Hit Markers");
+    tap(VK_RETURN); frames(60 * 11);
+
+    shoot(a, 50);
+    { auto x = lines(white);
+      CHECK(on("Hit Markers") && x.size() == 4 && g_simLines.size() == 8 && std::fabs(reach(x) - 14.f) < 0.6f, "a hit: a white X on the crosshair, its dark edge under it (%d lines, %.1f px)", int(x.size()), reach(x)); }
+    frames(9); drawn();
+    CHECK(lines(white).size() == 4 && (lines(white)[0].color & 0xFF) < 0xC0, "fading a sixth of a second later");
+    frames(12);
+    CHECK(drawn().empty(), "gone after 0.3 s");
+    shoot(a, 20, false);
+    CHECK(lines(white).size() == 4, "someone you hurt before loses health while you shoot: counted as yours, the game keeps its record");
+    frames(30); shoot(b, 20, false);
+    CHECK(g_simLines.empty(), "someone hurt by others while you shoot: none");
+    shoot(); frames(20); shoot(); frames(90); g_hp[a] -= 10; frames(1);
+    CHECK(drawn().empty(), "health lost 1.5 s after your last shot: none");
+    { const double t = g_simTime; shoot(a, 200);
+      auto x = lines(red);
+      CHECK(x.size() == 4 && std::fabs(reach(x) - 19.f) < 0.6f && !says("Headshot") && countCalls("_PED_WAS_KILLED_BY_HEADSHOT", t) == 1,
+            "a kill: a bigger red X (%.1f px); the game is asked once and says no headshot", reach(x)); }
+    frames(60); shoot(a, 10);
+    CHECK(g_simLines.empty(), "a shot into the dead: none");
+    g_simHeadshots.insert(b); shoot(b, 300);
+    CHECK(lines(red).size() == 4 && says("Headshot"), "a headshot kill: the label under the X");
+    frames(60);
+    selectRow("Headshot Label", 20); tap(VK_RETURN);
+    { const uint64_t c = ped(98.f, 215.f); g_simHeadshots.insert(c); frames(30); const double t = g_simTime; shoot(c, 300);
+      CHECK(lines(red).size() == 4 && !says("Headshot") && countCalls("_PED_WAS_KILLED_BY_HEADSHOT", t) == 0, "the label switched off: the X alone"); }
+    selectRow("Headshot Label", 20); tap(VK_RETURN); frames(60);
+    { const uint64_t far = ped(100.f, 440.f); g_simAimPed = far; frames(20); shoot(far, 50);
+      CHECK(lines(white).size() == 4, "someone 240 m away you aim at: a hit too"); g_simAimPed = 0; W[far].deleted = true; }
+    frames(60);
+
+    selectRow("Bullet Tracers", 20); tap(VK_RETURN); frames(10);
+    auto near2 = [](float x, float y) { return std::fabs(x - y) < 0.002f; };
+    shoot();
+    { auto l = lines(yellow);
+      CHECK(on("Bullet Tracers") && l.size() == 1 && g_simLines.size() == 1 && near2(l[0].x0, 0.5402f) && near2(l[0].y0, 0.5477f) && near2(l[0].x1, 0.5f) && near2(l[0].y1, 0.5f),
+            "a shot: one line from the gun to the crosshair (%d)", int(l.size())); }
+    frames(45); drawn();
+    { const uint32_t a45 = g_simLines.empty() ? 0 : g_simLines[0].color & 0xFF; CHECK(a45 > 0x60 && a45 < 0xA0, "half faded half its time later (%X)", a45); }
+    frames(50); CHECK(drawn().empty(), "gone after 1.5 s");
+    auto projected = [](float y, double since) {  // a point at that y was put on the screen
+        for (const Call& c : g_calls) if (c.t >= since && c.name == "GET_SCREEN_COORD_FROM_WORLD_COORD" && std::fabs(fcell(c.cells[0], 1) - y) < 0.05f) return true;
+        return false; };
+    { double t = g_simTime; shoot(); const bool sky = projected(596.f, t); frames(100);
+      const uint64_t wall = ped(100.f, 596.f); g_simBehindWall.insert(wall); t = g_simTime; shoot();
+      CHECK(sky && projected(594.f, t) && !projected(596.f, t), "nothing in the way: 400 m; a wall there: the line ends at it"); W[wall].deleted = true; frames(100); }
+    W[g_simGun].y = 190.f; shoot();
+    { auto l = lines(yellow);
+      CHECK(l.size() == 1 && l[0].y0 > 0.52f && l[0].y0 <= 1.f && near2(l[0].x1, 0.5f) && near2(l[0].y1, 0.5f), "the gun off the screen: the part of the line that's on it"); }
+    frames(100); W[g_simGun].y = 200.5f; { const uint64_t gun = g_simGun; g_simGun = 0; const double t = g_simTime; shoot();
+      CHECK(lines(yellow).size() == 1 && projected(200.3f, t), "no gun in your hand: from your shoulder"); g_simGun = gun; }
+    frames(100);
+    for (int i = 0; i < 60; ++i) shoot();
+    { const size_t n = lines(yellow).size(); CHECK(n >= 10 && n <= 15, "holding the trigger for a second: at most 14 or so (%d)", int(n)); }
+    selectRow("Tracer Time", 20); for (int i = 0; i < 3; ++i) tap(VK_RIGHT);
+    CHECK(ui::testRowValue(page, "Tracer Time") == "5 s", "Tracer Time 5 s");
+    for (int i = 0; i < 180; ++i) shoot();
+    CHECK(lines(yellow).size() == 24, "never more than 24 at once (%d)", int(lines(yellow).size()));
+
+    tap(VK_BACK); frames(3);
+    CHECK(selectRow("Turn All Visuals Off", 20), "Visuals > Turn All Visuals Off"); tap(VK_RETURN); frames(2);
+    { const uint64_t c = ped(98.f, 215.f); frames(30); shoot(c, 50);
+      CHECK(!on("Hit Markers") && !on("Bullet Tracers") && g_simLines.empty(), "both off, nothing drawn"); }
+    CHECK(open("Hits & Tracers") && selectRow("Hit Markers", 20), "both on again, for the next start");
+    tap(VK_RETURN); selectRow("Bullet Tracers", 20); tap(VK_RETURN); frames(30);
+    CHECK(g_argMismatch.empty(), "native cell counts match NativeDB");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 // Drivetrain menu and settings, without the game-specific gearbox or audio.
 static int drivetrainRun(int phase) {
     Ent pl; pl.model = PLAYER_KEY; pl.h = 0.f; W[PLAYER] = pl;
@@ -5751,6 +5884,7 @@ int main() {
     if (getenv("KEROSENE_SIM_WMODS")) return wmodsRun();
     if (getenv("KEROSENE_SIM_VPIC")) return vpicRun();
     if (const char* ws = getenv("KEROSENE_SIM_WORKSHOP")) return workshopRun(atoi(ws));
+    if (const char* h = getenv("KEROSENE_SIM_HITS")) return hitsRun(atoi(h));
     if (getenv("KEROSENE_SIM_HUD")) return hudRun();
     if (getenv("KEROSENE_SIM_THEME")) return themeRun();
     if (getenv("KEROSENE_SIM_INPUT")) return inputRun();
