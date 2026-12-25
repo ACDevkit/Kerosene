@@ -580,6 +580,29 @@ static float g_simCarVx = 0.f, g_simCarVy = 0.f, g_simCarHealth = 1.f;
 static bool g_simCarAir = false, g_simCarWater = false, g_simPaused = false;
 static float g_simUpright = 1.f;
 static double g_simStep = 1.0 / 60.0, g_simGameMs = 500000.0;
+// Ped ESP > Skeleton (0.15.1): people with bones, standing, in metres from their middle.
+struct EspBone { const char* name; float side, up; };
+static const EspBone kEspBones[] = {
+    {"skel_head", 0.f, .7f}, {"skel_neck1", 0.f, .5f}, {"skel_spine2", 0.f, .25f}, {"skel_pelvis", 0.f, -.05f},
+    {"skel_l_upperarm", -.2f, .45f}, {"skel_l_forearm", -.25f, .15f}, {"skel_l_hand", -.3f, -.1f},
+    {"skel_r_upperarm", .2f, .45f}, {"skel_r_forearm", .25f, .15f}, {"skel_r_hand", .3f, -.1f},
+    {"skel_l_thigh", -.1f, -.1f}, {"skel_l_calf", -.12f, -.5f}, {"skel_l_foot", -.15f, -.9f},
+    {"skel_r_thigh", .1f, -.1f}, {"skel_r_calf", .12f, -.5f}, {"skel_r_foot", .15f, -.9f}};
+static bool g_espBonesOn = false;
+static int g_espBonesGone = 0;                                    // asked about somebody who isn't there any more
+static std::map<uint64_t, std::set<std::string>> g_espBonesLack;  // bones somebody doesn't have
+static bool simEspBonesNative(const std::string& n, const std::vector<uint64_t>& c) {
+    if (n != "GET_ENTITY_BONE_INDEX_BY_NAME" && n != "GET_WORLD_POSITION_OF_ENTITY_BONE") return false;
+    if (!alive(c[0])) { ++g_espBonesGone; return true; }
+    if (n == "GET_WORLD_POSITION_OF_ENTITY_BONE") {
+        retVec(W[c[0]].x + kEspBones[c[2]].side, W[c[0]].y, W[c[0]].z + kEspBones[c[2]].up);
+        return true;
+    }
+    g_ret[0] = uint64_t(-1);
+    for (const EspBone& b : kEspBones)
+        if (uint32_t(c[2]) == joaat(b.name) && !g_espBonesLack[c[0]].count(b.name)) g_ret[0] = uint64_t(&b - kEspBones);
+    return true;
+}
 // Vehicle Jump (KEROSENE_SIM_VJUMP): the car's height and vertical speed; an upward kick lands in the next frame, and the
 // game takes only part of it (g_simKickTake; #71/#72 read 2.0 m/s from a kick of 3 on a standing Gauntlet).
 static bool g_simCarPhys = false;
@@ -644,6 +667,7 @@ uint64_t* nativeCall() {
     auto E = [&](size_t i) { return c.size() > i ? c[i] : 0; };
     auto ent = [&](size_t i) -> Ent* { auto f = W.find(E(i)); return f == W.end() ? nullptr : &f->second; };
     if (g_tpWorld && tpNative(n, c, g_ret)) return g_ret;
+    if (g_espBonesOn && simEspBonesNative(n, c)) return g_ret;
     if (g_simWanted && simWantedNative(n, c)) return g_ret;
     if (n == "PLAYER_PED_ID") retEnt(g_playerPed);
     else if (n == "_GET_PERSCHAR_OUTFIT") g_ret[0] = E(0) == joaat("player_jason") ? g_simHeld : 0;
@@ -5174,6 +5198,106 @@ static int keybindsRun(int phase) {
     return g_fail ? 1 : 0;
 }
 
+// Ped ESP > Skeleton (0.15.1, visuals.cpp). KEROSENE_SIM_ESP_BONES: off by default, lines from bone to bone, only for the
+// nearest five on screen, bones that aren't there or can't be seen, what it costs, an older ViceHook, off again.
+// KEROSENE_SIM_ESP_BONES_LESS: a game build without the bone natives.
+struct EspBonesLine { float x0, y0, x1, y1, w; uint32_t c; };
+static std::vector<EspBonesLine> g_espBonesLines;
+static void espBonesLine(float x0, float y0, float x1, float y1, float w, uint32_t c) { g_espBonesLines.push_back({x0, y0, x1, y1, w, c}); }
+static int espBonesRun(bool less) {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; W[PLAYER] = pl; g_pedOk.insert(PLAYER_KEY);
+    g_simAim = g_healthModel = g_espBonesOn = true; g_camYaw = g_camPitch = 0.f;
+    printf("== 0.15.1 Ped ESP: skeletons%s\n", less ? ", no bone natives" : "");
+    if (less) for (auto it = g_ndb.begin(); it != g_ndb.end();) it = strstr(it->second->name, "ENTITY_BONE") ? g_ndb.erase(it) : std::next(it);
+    auto ped = [](float x, float y) {
+        const uint64_t id = newEnt(0, mkey("a_m_m_aa_corporate_formal_mixed_high_00"), x, y, 30.f, 0.f);
+        g_simHuman.insert(id);
+        return id; };
+    ped(100.f, 192.f);  // behind you, nearer than most of the others
+    std::vector<uint64_t> who;
+    for (int i = 0; i < 6; ++i) who.push_back(ped(97.f + 2.f * i, 206.f + 2.f * i));
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    auto row = [](const char* label) {
+        tap(VK_F7); frames(5);
+        static bool there = false;  // the menu opens again where it was closed
+        const bool ok = (there || (open("Visuals") && open("Ped ESP"))) && selectRow(label, 60);
+        there = true;
+        tap(VK_RETURN); tap(VK_F7); frames(30);
+        return ok; };
+    auto saved = [] {
+        std::string s; char b[4096]; size_t n;
+        if (FILE* f = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "rb")) { while ((n = fread(b, 1, sizeof b, f)) > 0) s.append(b, n); fclose(f); }
+        return s.find("vis_ped_skeleton=1") != std::string::npos; };
+    auto asked = [](double since) { return countCalls("GET_ENTITY_BONE_INDEX_BY_NAME", since) + countCalls("GET_WORLD_POSITION_OF_ENTITY_BONE", since); };
+    CHECK(row("Show Peds"), "Visuals > Ped ESP > Show Peds");
+    frames(60 * 11);  // Visuals starts 10 s after it's switched on
+    CHECK(asked(0) == 0, "off by default: no bone is asked for");
+    if (less) {
+        const size_t n0 = g_notes.size();
+        CHECK(row("Skeleton") && notedSince("Skeleton needs natives this game build doesn't have", n0), "switched on: it says this game build can't");
+        const double t = g_simTime; frames(60);
+        CHECK(!saved() && countCalls("<unknown>", t) == 0, "and it's off again, nothing asked");
+        printf("\n%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+    int dots = g_drawCount; frame(); dots = g_drawCount - dots;
+    size_t calls = g_calls.size(); frames(240); calls = g_calls.size() - calls;
+    CHECK(row("Skeleton") && saved(), "Skeleton on, and saved");
+    { int n = g_drawCount; frame(); n = g_drawCount - n;
+      CHECK(n - dots > 5 * 15 * 3 && n - dots < 5 * 15 * 50, "a ViceHook without lines: dots instead (%d)", n - dots); }
+    simVhExports()["drawLine"] = reinterpret_cast<FARPROC>(&espBonesLine);
+    frames(60 * 6);  // looked for every 5 s
+    // The last frame's lines: a bone's place on screen (the camera is 4 m behind you and 0.4 m up), one between two bones,
+    // and all that start on somebody.
+    auto now = [] { g_espBonesLines.clear(); frame(); };
+    auto at = [](uint64_t id, const EspBone& b, float x, float y) {
+        const float d = W[id].y - 196.f;
+        return std::fabs(0.5f + (W[id].x + b.side - 100.f) / d / (2.f * 0.4663f * 16.f / 9.f) - x) < 1e-4f &&
+               std::fabs(0.5f - (W[id].z + b.up - 30.4f) / d / (2.f * 0.4663f) - y) < 1e-4f; };
+    auto bone = [](const char* n) -> const EspBone& { for (const EspBone& b : kEspBones) if (!strcmp(b.name, n)) return b; return kEspBones[0]; };
+    auto has = [&](uint64_t id, const char* a, const char* b) {
+        for (const EspBonesLine& l : g_espBonesLines) if (l.c >> 8 && at(id, bone(a), l.x0, l.y0) && at(id, bone(b), l.x1, l.y1)) return true;
+        return false; };
+    auto count = [&](uint64_t id) {
+        int n = 0;
+        for (const EspBonesLine& l : g_espBonesLines) for (const EspBone& b : kEspBones) if (l.c >> 8 && at(id, b, l.x0, l.y0)) { ++n; break; }
+        return n; };
+    now();
+    CHECK(g_espBonesLines.size() == 5 * 15 * 2, "five people: 15 lines each, with a dark edge (%d)", int(g_espBonesLines.size()));
+    { bool all = true; for (int i = 0; i < 5; ++i) all = all && count(who[i]) == 15;
+      CHECK(all && count(who[5]) == 0, "the nearest five on screen, whoever stands behind you: not the sixth"); }
+    CHECK(has(who[0], "skel_head", "skel_neck1") && has(who[0], "skel_neck1", "skel_spine2") && has(who[0], "skel_spine2", "skel_pelvis"), "head, neck, back and pelvis are joined");
+    CHECK(has(who[0], "skel_neck1", "skel_l_upperarm") && has(who[0], "skel_r_forearm", "skel_r_hand") && has(who[0], "skel_pelvis", "skel_l_thigh") && has(who[0], "skel_r_calf", "skel_r_foot"),
+          "arms from the neck to the hands, legs from the pelvis to the feet");
+    W[who[0]].x += 0.5f; now(); CHECK(count(who[0]) == 15, "they move with them in the same frame");
+    // Bones that aren't there.
+    g_espBonesLack[who[0]] = {"skel_spine2", "skel_l_hand"}; now();
+    CHECK(count(who[0]) == 13 && has(who[0], "skel_neck1", "skel_pelvis") && has(who[0], "skel_l_upperarm", "skel_l_forearm"), "no back bone, no left hand: straight on to the pelvis, the arm ends at the elbow (%d)", count(who[0]));
+    g_espBonesLack[who[0]] = {"skel_neck1", "skel_pelvis"}; now();
+    CHECK(count(who[0]) == 9 && has(who[0], "skel_head", "skel_spine2") && has(who[0], "skel_l_thigh", "skel_l_calf"), "no neck, no pelvis: arms and legs on their own (%d)", count(who[0]));
+    for (const EspBone& b : kEspBones) g_espBonesLack[who[0]].insert(b.name);
+    now(); CHECK(count(who[0]) == 0 && count(who[1]) == 15, "no bones at all: no lines, the others as before");
+    g_espBonesLack.clear();
+    // One hand past the edge of the screen: only its line is missing.
+    W[who[1]].x = 109.67f; frames(30); now();
+    CHECK(count(who[1]) == 14 && !has(who[1], "skel_r_forearm", "skel_r_hand"), "a hand out of the picture: no line to it, all the others (%d)", count(who[1]));
+    W[who[1]].x = 99.f; frames(30);
+    // Gone, and far away.
+    W[who[0]].deleted = true; now();
+    CHECK(!g_espBonesGone && count(who[5]) == 15, "somebody removed by the game: never asked about again, and the sixth gets theirs at once");
+    W[who[5]].y = 290.f; frames(30); now();
+    CHECK(count(who[5]) == 0 && g_espBonesLines.size() == 4 * 15 * 2, "94 m away, too small to make anything out: none");
+    // What it costs, and that nothing goes on once it's off.
+    W[who[0]].deleted = false; W[who[5]].y = 216.f; frames(30);
+    { size_t on = g_calls.size(); frames(240); on = g_calls.size() - on;
+      CHECK(on > calls && on - calls <= 240 * 5 * 48, "%.0f natives a frame for five people", double(on - calls) / 240.0); }
+    CHECK(row("Skeleton") && !saved(), "off, and saved");
+    { const double t = g_simTime; now(); frames(30); CHECK(g_espBonesLines.empty() && asked(t) == 0, "no lines, nothing asked"); }
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 namespace pads { extern uint32_t g_simGuardHide, g_simGuardPass, g_simLayerButtons; extern bool g_simLayerPad; }
 static int padKeysRun(int phase) {
     simGameInView() = reinterpret_cast<FARPROC>(&simGameInViewFn);
@@ -5727,6 +5851,8 @@ int main() {
     if (const char* w = getenv("KEROSENE_SIM_WINE_RUN")) return wineRun(w);
     if (const char* a = getenv("KEROSENE_SIM_AIM")) return aimRun(atoi(a));
     if (getenv("KEROSENE_SIM_VJUMP")) return vjumpRun();
+    if (getenv("KEROSENE_SIM_ESP_BONES")) return espBonesRun(false);
+    if (getenv("KEROSENE_SIM_ESP_BONES_LESS")) return espBonesRun(true);
     if (const char* u = getenv("KEROSENE_SIM_UPDATE")) return updateRun(u);
     if (const char* phase = getenv("KEROSENE_SIM_DRIVETRAIN")) return drivetrainRun(atoi(phase));
     if (getenv("KEROSENE_SIM_GRIP")) return gripRun();

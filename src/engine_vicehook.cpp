@@ -248,6 +248,15 @@ void setHeading(H e, float h) { ENTITY::SET_ENTITY_HEADING(E(e), h); }
 Vec3 offset(H e, float r, float f, float u) { return toVec3(game::offset(E(e), r, f, u)); }
 float speed(H e) { return ENTITY::GET_ENTITY_SPEED(E(e)); }
 bool inAir(H e) { return ENTITY::IS_ENTITY_IN_AIR(E(e)) != FALSE; }
+bool bone(H e, const char* name, Vec3* at) {
+    if (!game::nativeOk(0x3893EDB145357016ull) || !game::nativeOk(0xCB97E35A7D305AF1ull)) return false;
+    const int i = ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME(E(e), int(util::joaat(name)));
+    if (i < 0) return false;
+    const Vec3 p = toVec3(ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE(E(e), i));
+    if (p.x == 0.f && p.y == 0.f && p.z == 0.f) return false;  // no skeleton loaded
+    *at = p;
+    return true;
+}
 int health(H e) { return ENTITY::GET_ENTITY_HEALTH(E(e)); }
 int maxHealth(H e) { return ENTITY::GET_ENTITY_MAX_HEALTH(E(e), FALSE); }
 void setHealth(H e, int v) {
@@ -289,6 +298,7 @@ bool remove(H& e) {
     return gone;
 }
 uint64_t model(H e) { return game::modelOf(E(e)); }
+bool canReadBones() { return game::nativeOk(0x3893EDB145357016ull) && game::nativeOk(0xCB97E35A7D305AF1ull); }
 bool damagedByAnyPed(H e) { return ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ANY_PED(E(e)) != FALSE; }
 bool damagedBy(H v, H a) { return ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(E(v), E(a), TRUE, FALSE) != FALSE; }
 void clearDamage(H e) { ENTITY::CLEAR_ENTITY_LAST_DAMAGE_ENTITY(E(e)); }
