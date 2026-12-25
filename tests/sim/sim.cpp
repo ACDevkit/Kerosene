@@ -4626,6 +4626,131 @@ static int updateRun(const std::string& mode) {
     return g_fail ? 1 : 0;
 }
 
+// 0.15.1 (#250): Add All to Wardrobe asks on a page of its own, takes one kind of clothing as well, and can be stopped.
+namespace wallet { extern std::function<int(const uint32_t* items, int count, int* kept)> simAddItems; }
+static int addAllRun() {
+    printf("== 0.15.1 Add All to Wardrobe: a page with Yes and Stop, one kind of clothing or everything (#250)\n");
+    { Ent e; e.model = mkey("cs_jason_test"); e.x = 10; e.y = 20; e.z = 5; W[0x8888] = e; g_pedOk.insert(e.model); }
+    g_playerPed = 0x8888;  // Jason; his wardrobe holds the body, a T-shirt he wears and one shirt
+    invAdd(1, 0, 0x1u, false); invAdd(2, 1, 0x4F31C2D3u, false); invAdd(3, 2, 0x350BCC77u, false); invAdd(4, 3, 0x28B9713Fu, true);
+    invAdd(5, 3, simcat::pick("T-Shirts & Tops"), true); invAdd(6, 3, simcat::pick("Shirts"), false);
+    uint64_t next = 100;
+    size_t batches = 0, most = 0;
+    std::vector<uint32_t> sent;
+    const auto takes = [&](const uint32_t* items, int count, int* kept) {  // the game's transaction: it takes all of them
+        ++batches, most = std::max(most, size_t(count)), *kept = count;
+        for (int i = 0; i < count; ++i) { sent.push_back(items[i]); invAdd(next++, 3, items[i], false); }
+        return 0;
+    };
+    wallet::simAddItems = takes;
+    auto missing = [](const char* kind) {  // men's pieces of that kind of clothing the game unlocks and he doesn't own
+        std::set<uint32_t> v;
+        for (const auto& c : simcat::kItems)
+            if (std::string(simcat::kCats[c.cat].name) == kind && simcat::kCats[c.cat].group == 0 && c.gender != 2 && !(c.flags & 16)) v.insert(c.id);
+        for (auto& [id, r] : g_inv) v.erase(r.item);
+        return v;
+    };
+    const std::set<uint32_t> others = missing("Other");
+    auto lose = [&] {  // those out of his wardrobe again
+        for (auto it = g_inv.begin(); it != g_inv.end();) {
+            if (!others.count(it->second.item)) { ++it; continue; }
+            auto& kids = g_inv[3].kids;
+            kids.erase(std::remove(kids.begin(), kids.end(), it->first), kids.end());
+            it = g_inv.erase(it);
+        }
+    };
+    auto back = [] { tap(VK_BACK); frames(3); };
+    auto status = [] { return ui::testRowValue(ui::testPageByTitle(ui::testCurrentTitle().c_str()), "Status"); };
+    auto drawn = [](const std::string& what) {  // on screen this frame (a row's help is drawn while it's selected)
+        char* buf = nullptr; size_t len = 0;
+        g_drawOut = open_memstream(&buf, &len); frame(); fclose(g_drawOut); g_drawOut = nullptr;
+        const bool found = std::string(buf, len).find(what) != std::string::npos; free(buf);
+        return found;
+    };
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    tap(VK_F7); frames(8);
+    CHECK(open("Player") && open("Wardrobe") && selectRow("Add All to Wardrobe"), "Player > Wardrobe > Add All to Wardrobe");
+    tap(VK_RETURN); tap(VK_RETURN); frames(60);
+    CHECK(ui::testCurrentTitle() == "Add All to Wardrobe" && ui::testRowLabels() == std::vector<std::string>({"Status", "Yes, Add Them Now", "Stop Adding"}) &&
+          !batches && status() == "-", "Enter pressed twice: its page, and nothing is added");
+    back();
+    for (const char* kind : {"Shirts", "Other"}) {  // seven transactions, and less than one
+        const std::set<uint32_t> want = missing(kind);
+        const size_t had = g_inv.size() - 3;
+        sent.clear(); batches = 0;
+        CHECK(open("Clothing") && open(kind) && open("Add All Here to My Wardrobe") && ui::testCurrentTitle() == std::string("Add All: ") + kind,
+              "Clothing > %s > Add All Here to My Wardrobe: the page says which kind", kind);
+        size_t n = g_notes.size();
+        CHECK(open("Yes, Add Them Now"), "Yes");
+        frames(int(60 * (3 + want.size() / 25)));
+        CHECK(!want.empty() && sent.size() == want.size() && std::set<uint32_t>(sent.begin(), sent.end()) == want && batches == (want.size() + 24) / 25 && most <= 25,
+              "every one of them he didn't own, once, nothing else, 25 at a time (%zu of %zu, %zu times)", sent.size(), want.size(), batches);
+        const std::string how = "Add All: wardrobe " + std::to_string(had) + " -> " + std::to_string(had + want.size()) + " (+" + std::to_string(want.size()) + ")";
+        CHECK(notedSince(how, n) && status() == "-" && selectRow("Status") && drawn(how), "it says so, and Status keeps it (%s)", how.c_str());
+        n = g_notes.size();
+        CHECK(open("Yes, Add Them Now"), "Yes again"); frames(90);
+        CHECK(notedSince("nothing to add, every listed piece is owned", n) && sent.size() == want.size(), "nothing left to add");
+        back(); back(); back();
+    }
+    CHECK(open("Add All to Wardrobe") && ui::testCurrentTitle() == "Add All to Wardrobe", "back on the page for everything");
+    sent.clear(); batches = 0;
+    size_t n = g_notes.size();
+    CHECK(open("Yes, Add Them Now"), "Yes"); frames(60 * 5);
+    CHECK(batches > 2 && status().rfind(std::to_string(sent.size()) + " / ", 0) == 0, "Status counts what's in so far (%s, %zu sent)", status().c_str(), sent.size());
+    CHECK(open("Yes, Add Them Now") && notedSince("already adding", n), "a second Yes meanwhile only says so");
+    CHECK(open("Stop Adding"), "Stop Adding");
+    const size_t at = batches; frames(60 * 3);
+    CHECK(batches == at && status() == "-" && notedSince("Add All: stopped, wardrobe", n) && notedSince("(+" + std::to_string(sent.size()) + ")", n) &&
+          selectRow("Status") && drawn("Add All: stopped, wardrobe"), "it stops, and says so with what went in (%zu)", sent.size());
+    n = g_notes.size();
+    CHECK(open("Stop Adding") && notedSince("nothing is being added", n), "Stop Adding again: nothing to stop");
+    const size_t first = sent.size();
+    CHECK(open("Yes, Add Them Now"), "Yes once more"); frames(60 * 4);
+    CHECK(sent.size() > first && std::set<uint32_t>(sent.begin(), sent.end()).size() == sent.size(), "it goes on with the rest, no piece twice");
+    { Ent e; e.model = mkey("cs_lucia_test"); e.x = 12; e.y = 20; e.z = 5; W[0x8899] = e; g_pedOk.insert(e.model); }
+    n = g_notes.size();
+    g_playerPed = 0x8899; frames(60 * 2);  // you're Lucia now
+    const size_t jasons = batches; frames(60 * 2);
+    CHECK(batches == jasons && notedSince("stopped, the character changed", n) && !notedSince("Add All: wardrobe", n), "another character: it stops, and says why");
+    g_playerPed = 0x8888; frames(30);
+    // One kind that fits into one transaction, right after that one was sent.
+    back();
+    CHECK(open("Clothing") && open("Other") && open("Add All Here to My Wardrobe") && !others.empty() && others.size() <= 25, "Clothing > Other: one transaction (%zu)", others.size());
+    auto yes = [&] {
+        lose(); n = g_notes.size();
+        const size_t was = batches;
+        const bool on = open("Yes, Add Them Now");
+        for (int i = 0; i < 600 && batches == was; ++i) frame();
+        return on && batches == was + 1;
+    };
+    const bool one = yes(); frames(6);
+    g_playerPed = 0x8899; frames(90);
+    CHECK(one && notedSince("stopped, the character changed", n) && !notedSince("wardrobe 1", n) && !notedSince("Add All: wardrobe", n),
+          "another character while the last one is on its way: no count of the other wardrobe");
+    g_playerPed = 0x8888; frames(30);
+    wallet::simAddItems = [&](const uint32_t* items, int count, int* kept) {  // the game has a place for one of them only
+        ++batches; *kept = 1; invAdd(next++, 3, items[0], false);
+        return 0;
+    };
+    const bool some = yes(); frames(6);
+    const std::string live = status(); frames(90);
+    CHECK(some && live == "1 / " + std::to_string(others.size()) && notedSince("(+1)", n), "Status counts what the game took, not what was sent (%s)", live.c_str());
+    wallet::simAddItems = [&](const uint32_t*, int count, int* kept) { ++batches; *kept = count; return 3; };
+    const bool none = yes(); frames(6);
+    const std::string stuck = status(); frames(90);
+    CHECK(none && stuck == "0 / " + std::to_string(others.size()) && notedSince("(+0). The game didn't take 1 of 1 transactions", n) && selectRow("Status") &&
+          drawn("(+0)"), "a transaction the game doesn't take: it says so, and Status keeps it (%s)", stuck.c_str());
+    back(); back(); back();
+    CHECK(open("Add All to Wardrobe"), "the page for everything again");
+    wallet::simAddItems = nullptr;
+    n = g_notes.size();
+    CHECK(open("Yes, Add Them Now"), "Yes on a game build without the transaction code"); frames(90);
+    CHECK(notedSince("transaction code isn't available", n) && status() == "-" && selectRow("Status") && drawn("transaction code isn't available"), "it says so, and stops");
+    printf("%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 // Linux (0.12.1, wine.cpp): Wine noticed, the log line, Gamescope's UseTakeFocus and its last overlay picture, the
 // Wayland tip once. KEROSENE_SIM_WINE_RUN: windows, gamescope, gamescope-set, wayland (twice on one folder), driver.
 namespace wine { bool detected(); bool gamescope(); std::string scripts(std::string s); }
@@ -5721,6 +5846,7 @@ int main() {
     }
     if (getenv("KEROSENE_SIM_DUMP")) return dumpRun();
     if (getenv("KEROSENE_SIM_OUTFITS")) return outfitNamesRun();
+    if (getenv("KEROSENE_SIM_ADDALL")) return addAllRun();
     if (const char* pk = getenv("KEROSENE_SIM_PADKEYS")) return padKeysRun(atoi(pk));
     if (const char* kb = getenv("KEROSENE_SIM_KEYBINDS")) return keybindsRun(atoi(kb));
     if (getenv("KEROSENE_SIM_NOCLIP")) return noclipRun();

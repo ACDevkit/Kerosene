@@ -42,7 +42,9 @@ marked **N/A**, and say what to use instead.
 - Add All to Wardrobe (0.14.2, EXP, #223): about 3,000 pieces through the game's own transaction, 25 to a commit,
   600 ms apart (about a minute, while Kerosene's other jobs wait); what it adds stays in the save. Hairstyles, hair
   colours, facial hair and brow colours are left out: the game offers them only slots with no room (`fits = 0`), where
-  a booked change never shows in the wardrobe. The simulator has no transaction code: the row says so there.
+  a booked change never shows in the wardrobe. The simulator has no transaction code: the row says so there. Since 0.15.1
+  one kind of clothing at a time too (Clothing > the kind > Add All Here to My Wardrobe), and Stop Adding ends a run;
+  nothing in Kerosene takes the pieces out of the wardrobe again.
 - NPC gear in Extra Pieces (0.12.0, EXP): the pieces come from the NPCs' kits and are made for their bodies. One marked
   "big body" is cut for a larger model and may not show, or show oddly, on Jason or Lucia; the game decides. A piece
   that still shows nothing after its other keys are tried says so ("nothing changed on screen"). Some show nothing on
