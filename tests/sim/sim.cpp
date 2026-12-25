@@ -666,6 +666,7 @@ uint64_t* nativeCall() {
     // game made with DisableMelee (25) set
     else if (n == "_GET_PED_BRAWLING_STYLE") g_ret[0] = g_brawl.count(E(0)) ? g_brawl[E(0)] : E(0) == PLAYER ? 0x5EEDB0B0u : 0x802C604Du;
     else if (n == "_SET_PED_BRAWLING_STYLE") g_brawl[E(0)] = uint32_t(E(2));
+    else if (n == "SET_RAGDOLL_BLOCKING_FLAGS" || n == "CLEAR_RAGDOLL_BLOCKING_FLAGS") { if (E(2) & 2) g_pflags[{E(0), 14}] = n[0] == 'S'; }  // bit 1 is ped flag 14
     else if (n == "GET_PED_CONFIG_FLAG") g_ret[0] = g_pflags.count({E(0), int(E(2))}) ? g_pflags[{E(0), int(E(2))}] : (E(2) == 25 && E(0) != PLAYER);
     else if (n == "SET_PED_CONFIG_FLAG") g_pflags[{E(0), int(E(2))}] = E(3) != 0;
     else if (n == "GET_INTERIOR_FROM_ENTITY") g_ret[0] = E(0) == g_playerPed ? g_simInterior : 0;  // 0.14.0: Sprint Indoors (#296)
@@ -2067,6 +2068,7 @@ static int healthRun() {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.5f; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
     printf("== 0.11.0 Fast Health Regeneration and Armour Vest\n");
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
     frames(60);
     auto flip = [](const char* label) { bool ok = selectRow(label, 60); tap(VK_RETURN); frames(3); return ok; };
@@ -2121,6 +2123,42 @@ static int healthRun() {
     CHECK(notedSince("No armour: the vest didn't give any within 15 s", n0), "says so after 15 s");
     { int logged = 0; for (auto& l : g_logs) logged += l.find("armour: no armour after the vest, vitals") != std::string::npos; CHECK(logged == 1, "and logs the vitals"); }
     testHealBodyguards();
+
+    printf("== 0.15.1 Nobody Drags You Out (ped flag 3) and No Knockdown by Cars (14)\n");
+    {
+        for (int i = 0; i < 4; ++i) { tap(VK_BACK); frames(2); }  // from Your Guards
+        tap(VK_F7); frames(10);
+        CHECK(open("Player") && open("Health & Abilities"), "Player > Health & Abilities again");
+        auto has = [](uint64_t ped, int flag) { auto it = g_pflags.find({ped, flag}); return it != g_pflags.end() && it->second; };
+        auto both = [&](uint64_t ped) { return has(ped, 3) && has(ped, 14); };
+        auto none = [&](uint64_t ped) { return !has(ped, 3) && !has(ped, 14); };
+        CHECK(none(PLAYER) && countCalls("SET_PED_CONFIG_FLAG") == 0, "both off by default, no flag touched");
+        CHECK(flip("Nobody Drags You Out") && has(PLAYER, 3) && !has(PLAYER, 14), "Nobody Drags You Out: flag 3 alone");
+        CHECK(flip("No Knockdown by Cars") && both(PLAYER), "No Knockdown by Cars: flag 14 as well");
+        g_pflags[{PLAYER, 3}] = false; frames(35);
+        CHECK(has(PLAYER, 3), "a mission clears it: back within half a second");
+        const uint64_t other = newEnt(0, PLAYER_KEY, 0, 0, 0, 0);
+        g_playerPed = other; frames(35);
+        CHECK(none(PLAYER) && both(other), "a character switch: the one left behind has neither, the new one both");
+        g_playerPed = PLAYER; frames(35);
+        CHECK(both(PLAYER) && none(other), "and back again");
+        for (auto h : g_simUnloadHandlers) h();
+        CHECK(none(PLAYER), "ViceHook's unload handler (a reload) gives both back at once");
+        frames(35);
+        CHECK(flip("No Ragdoll") && flip("No Ragdoll"), "No Ragdoll on and off, which blocks and clears flag 14 too");
+        frames(35);
+        CHECK(both(PLAYER), "both still held after it");
+        CHECK(flip("Nobody Drags You Out") && !has(PLAYER, 3) && has(PLAYER, 14), "the first off: its flag alone goes");
+        CHECK(flip("No Knockdown by Cars") && none(PLAYER), "the second off: the game's own again");
+        g_pflags[{PLAYER, 3}] = true;  // a mission's own
+        CHECK(flip("Nobody Drags You Out") && flip("Nobody Drags You Out") && has(PLAYER, 3), "one the game had on already is never cleared");
+        g_pflags[{PLAYER, 3}] = false;
+        flip("Nobody Drags You Out"); flip("No Knockdown by Cars");
+        const bool on = both(PLAYER);
+        for (int i = 0; i < 4; ++i) { tap(VK_BACK); frames(2); }
+        tap(VK_F7); frames(10);
+        CHECK(on && open("Settings") && flip("Turn Everything Off") && none(PLAYER), "Turn Everything Off: both given back");
+    }
     printf("== native argument counts vs NativeDB\n");
     CHECK(g_argMismatch.empty(), "every native call pushed the cell count the NativeDB lists");
     for (auto& [name, pe] : g_argMismatch) printf("    %s: pushed %d, expected %d\n", name.c_str(), pe.first, pe.second);

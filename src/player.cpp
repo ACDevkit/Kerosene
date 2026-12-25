@@ -870,6 +870,35 @@ float g_lastZ = 0.f;      // the last height seen, to tell a teleport from a fal
 bool g_haveLastZ = false;
 Ped g_heldPed;            // the ped No Ragdoll is held on (a character switch moves it)
 
+// Nobody Drags You Out and No Knockdown by Cars (0.15.1): two of the flags the game keeps on every ped.
+//   3   DontAllowToBeDraggedOutOfVehicle (number and name from Menyoo's list, menyoo-dx12, MIT). In 1.0.2.1 the code that
+//       decides whether a ped can take a seat asks it of whoever sits there.
+//   14  no ragdoll from a vehicle's hit: what bit 1 << 1 of SET_RAGDOLL_BLOCKING_FLAGS (GTA V's RBF_VEHICLE_IMPACT) sets in
+//       this build. No Ragdoll sets it too, with all the others; here it's the only one.
+// Held on the ped you play, twice a second, since missions set such flags too. One that's on already is the game's (or No
+// Ragdoll's) and is left alone; one Kerosene set is cleared when the row goes off, on a character switch and before a reload.
+struct HeldFlag { int flag; Ped ped; };
+HeldFlag g_noDragOut{3, {}}, g_noCarFall{14, {}};
+
+bool pedFlagsSupported() {  // the numbers are this build's
+    static const bool ok = getGameVersion() == KEROSENE_GAME_BUILD && game::nativeOk(0x376D4AEC811ACEE7ull) && game::nativeOk(0x40BE3B9CE6EC01B3ull);
+    return ok;
+}
+// on: held on `p`. Off, or another ped than the one held: that one gets its own back first.
+void holdFlag(HeldFlag& h, const Ped& p, bool on) {
+    if (h.ped.valid() && (!on || h.ped != p)) {
+        if (game::exists(h.ped)) PED::SET_PED_CONFIG_FLAG(h.ped, h.flag, FALSE);
+        h.ped = Ped{};
+    }
+    if (!on || !game::exists(p) || PED::GET_PED_CONFIG_FLAG(p, h.flag)) return;
+    PED::SET_PED_CONFIG_FLAG(p, h.flag, TRUE);
+    h.ped = p;
+}
+void releaseFlags() {  // ViceHook's unload handler: a flag left on would look like the game's own after the reload
+    holdFlag(g_noDragOut, Ped{}, false);
+    holdFlag(g_noCarFall, Ped{}, false);
+}
+
 // More than this between two frames is a teleport (ours, the game's or a mission's), not a fall: even at 15 fps a
 // falling ped covers about 4 m a frame.
 constexpr float kTeleportStep = 15.f;
@@ -1177,6 +1206,8 @@ int hasRider(const Ped& p) { return p.valid() && p == g_protectedRider ? 2 : S.n
 void applyOffs(const State& b) {
     if (b.indoorSprint && !S.indoorSprint) indoorSprint::release();
     if (b.noVehicleEjection && !S.noVehicleEjection) protectRider(Ped{});  // whoever was held: the game's default again
+    if (b.noDragOut && !S.noDragOut) holdFlag(g_noDragOut, Ped{}, false);
+    if (b.noCarFall && !S.noCarFall) holdFlag(g_noCarFall, Ped{}, false);
     Ped p = game::me();
     if (!p.valid()) return;
     if (b.god && !S.god) { ENTITY::SET_ENTITY_INVINCIBLE(p, FALSE); ENTITY::SET_ENTITY_CAN_BE_DAMAGED(p, TRUE); }
@@ -1390,6 +1421,18 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
                 changed(&State::noVehicleEjection))
         .markNew("0.12.1");
     if (!ejectionSupported()) ui::get(abilitiesM).na();
+    static const bool s_flagsHandler = util::onPluginUnload(&releaseFlags);  // 0.15.1
+    (void)s_flagsHandler;
+    ui::get(abilitiesM)
+        .toggle("Nobody Drags You Out", &S.noDragOut, "People and police can't pull you out of a vehicle you're in. "
+                "You can still get out yourself.", changed(&State::noDragOut))
+        .markNew("0.15.1");
+    if (pedFlagsSupported()) ui::get(abilitiesM).exp(); else ui::get(abilitiesM).na();
+    ui::get(abilitiesM)
+        .toggle("No Knockdown by Cars", &S.noCarFall, "A vehicle that hits you doesn't throw you to the ground. "
+                "It still hurts you.", changed(&State::noCarFall))
+        .markNew("0.15.1");
+    if (pedFlagsSupported()) ui::get(abilitiesM).exp(); else ui::get(abilitiesM).na();
     ui::get(abilitiesM)
         .toggle("Never Hungry", &S.neverHungry,
                 "Keep the current story character fed and prevent weight gain from excess calories. "
@@ -1622,6 +1665,10 @@ void tick(double now) {
     }
     if (now < g_nextSlow) return;
     g_nextSlow = now + 0.5;
+    if (pedFlagsSupported()) {
+        holdFlag(g_noDragOut, p, S.noDragOut);
+        holdFlag(g_noCarFall, p, S.noCarFall);
+    }
     if (S.god) { ENTITY::SET_ENTITY_INVINCIBLE(p, TRUE); ENTITY::SET_ENTITY_CAN_BE_DAMAGED(p, FALSE); }
     if (S.invisible) ENTITY::SET_ENTITY_VISIBLE(p, FALSE);
     if (S.freeze) ENTITY::FREEZE_ENTITY_POSITION(p, TRUE);
