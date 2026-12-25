@@ -460,9 +460,12 @@ static bool g_simMelee = false;
 static uint64_t g_simMeleeTarget = 0;
 static std::set<uint64_t> g_simGrapple, g_simRagdoll;
 static std::map<uint64_t, double> g_simKoAt;
+// 0.15.1: the damage a ped deals, by (ped, kind), 1 without an entry.
+static std::map<std::pair<uint64_t, int>, float> g_simDealt;
 struct SimDims { float lo[3], hi[3]; };
 static std::map<uint64_t, SimDims> g_simDims;
 static std::map<uint64_t, float> g_simBody;
+static std::map<uint64_t, uint32_t> g_simProofs;  // each ped's proofs (GET_ENTITY_PROOFS, SET_ENTITY_PROOFS; 0.15.1)
 static std::map<std::pair<uint64_t, int>, float> g_vital, g_vitalMax;
 // Character attributes (Training Levels, 0.12.0): a lead's id from its character hash, then base ranks per id, and the
 // player ped's own ranks once something sets one (unset ped ranks read 0, as before).
@@ -668,7 +671,11 @@ uint64_t* nativeCall() {
     else if (n == "_SET_PED_BRAWLING_STYLE") g_brawl[E(0)] = uint32_t(E(2));
     else if (n == "GET_PED_CONFIG_FLAG") g_ret[0] = g_pflags.count({E(0), int(E(2))}) ? g_pflags[{E(0), int(E(2))}] : (E(2) == 25 && E(0) != PLAYER);
     else if (n == "SET_PED_CONFIG_FLAG") g_pflags[{E(0), int(E(2))}] = E(3) != 0;
+    else if (n == "_0xF5F81D30CBD8EC18") { auto f = g_simDealt.find({E(0), int(E(2))}); const float v = f == g_simDealt.end() ? 1.f : f->second; memcpy(g_ret, &v, 4); }
+    else if (n == "_0x382010F8E2E729CB") g_simDealt[{E(0), int(E(2))}] = fcell(c[3]);
     else if (n == "GET_INTERIOR_FROM_ENTITY") g_ret[0] = E(0) == g_playerPed ? g_simInterior : 0;  // 0.14.0: Sprint Indoors (#296)
+    else if (n == "GET_ENTITY_PROOFS") g_ret[0] = g_simProofs[E(0)];
+    else if (n == "SET_ENTITY_PROOFS") g_simProofs[E(0)] = uint32_t(E(2));
     else if (n == "GET_ENTITY_COORDS") { Ent* e = ent(0); if (E(0) == PLAYER && alive(g_playerVeh)) e = &W[g_playerVeh]; if (e) retVec(e->x, e->y, e->z); }
     else if (n == "GET_ENTITY_HEADING") { Ent* e = ent(0); if (e) { float h = e->h; memcpy(&g_ret[0], &h, 4); } }
     else if (n == "GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS") { Ent* e = ent(0); if (e) { float ox = fcell(c[2]), oy = fcell(c[2], 1), oz = fcell(c[3]);
@@ -3073,6 +3080,118 @@ static int vpicRun() {
     }
     tap(VK_F7); frames(5);
     simVhExports().clear();
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
+namespace ui { int testRowToggle(int menu, const char* key); }
+// ------------------------------------------------------------------ 0.15.1: Explosive Melee and Your Melee Damage (KEROSENE_SIM_MELEE=1, then =2)
+// Session 1: where the blast goes and what never sets one off, your explosion proof set and taken off again, the number
+// for the melee damage you deal and the game's own back every way out. Session 2: a game build without the natives.
+static int meleeRun(int phase) {
+    printf("== 0.15.1 Explosive Melee and Your Melee Damage, session %d\n", phase);
+    if (phase == 2) { g_ndb.erase(0x9076F4470511F663ull); g_ndb.erase(0xF5F81D30CBD8EC18ull); }
+    W[PLAYER].model = PLAYER_KEY; W[PLAYER].x = 100.f; W[PLAYER].y = 200.f; W[PLAYER].z = 30.f;
+    g_pedOk.insert(PLAYER_KEY);
+    g_healthModel = true;
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    tap(VK_F7); frames(10);
+    CHECK(open("Sandbox") && selectRow("Explosive Melee", 80), "Sandbox > Explosive Melee");
+    const int page = ui::testPageByTitle("Sandbox");
+    auto blastOn = [&] { return ui::testRowToggle(page, "Explosive Melee") == 1; };
+    auto by = [&] { return ui::testRowValue(page, "Your Melee Damage"); };
+    CHECK(!blastOn() && by() == "1.0x", "off, and Your Melee Damage at the game's own 1.0x (%s)", by().c_str());
+    if (phase == 2) {
+        size_t n = g_notes.size();
+        tap(VK_RETURN); frames(5);
+        CHECK(!blastOn() && notedSince("Explosive Melee: not available in this game build", n), "no proofs native: Explosive Melee says so and stays off");
+        n = g_notes.size();
+        CHECK(selectRow("Your Melee Damage", 80), "the Your Melee Damage row");
+        tap(VK_RIGHT); frames(60);
+        CHECK(by() == "1.0x" && notedSince("Your Melee Damage: not available in this game build", n) && countCalls("_0x382010F8E2E729CB") == 0,
+              "no damage native: Your Melee Damage says so and stays at 1.0x");
+        printf("\n%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+    struct Boom { float x, y; int type; float size; };
+    auto booms = [](double t) {
+        std::vector<Boom> v;
+        for (auto& k : g_calls) if (k.t >= t && k.name == "ADD_EXPLOSION") v.push_back({fcell(k.cells[0]), fcell(k.cells[0], 1), int(k.cells[2]), fcell(k.cells[3])});
+        return v; };
+    auto ped = [](float dx, float dy, const char* model = "a_m_y_beach_01") {
+        const uint64_t id = newEnt(0, mkey(model), 100.f + dx, 200.f + dy, 30.f, 0.f); W[id].pop = 5; g_hp[id] = 200; return id; };
+    auto hit = [](uint64_t e, uint64_t target) {  // your hit takes 20 of its health; how long ago the last one was doesn't matter to the game
+        g_hp[e] -= 20; g_hurtBy[e].insert(g_playerPed); g_simMelee = true; g_simMeleeTarget = target; frames(1); g_simMelee = false; frames(2); };
+    auto gone = [](uint64_t e) { W[e].deleted = true; frames(120); };
+    const uint64_t a = ped(0.f, 1.f), b = ped(1.f, 1.f);
+    g_simProofs[PLAYER] = 0x10;
+    frames(3);
+    double t = g_simTime;
+    hit(a, a);
+    CHECK(booms(t).empty(), "off: a hit is the game's own"); frames(60);
+    selectRow("Explosive Melee", 80); tap(VK_RETURN); frames(10);
+    t = g_simTime;
+    hit(a, a);
+    { auto v = booms(t);
+      CHECK(v.size() == 1 && std::fabs(v[0].x - 100.f) < 0.1f && std::fabs(v[0].y - 201.f) < 0.1f && v[0].type == 2 && v[0].size == 1.f, "on: one small blast where the hit landed (%d)", int(v.size())); }
+    CHECK(countCalls("SET_ENTITY_VELOCITY", t) == 0 && countCalls("TASK_KNOCKED_OUT", t) == 0, "with Super Punch off nobody is thrown or knocked down");
+    { int proof = -1, boom = -1, i = 0;
+      for (auto& k : g_calls) { if (k.t >= t && k.name == "SET_ENTITY_PROOFS" && proof < 0) proof = i; if (k.t >= t && k.name == "ADD_EXPLOSION") boom = i; ++i; }
+      CHECK(g_simProofs[PLAYER] == 0x14 && proof >= 0 && proof < boom, "you're explosion-proof before it goes off, your other proofs as they were (%X)", g_simProofs[PLAYER]); }
+    t = g_simTime;
+    hit(b, a);
+    CHECK(booms(t).empty(), "someone else hurt beside it right after (the blast's own damage): no second blast");
+    frames(200);
+    CHECK(g_simProofs[PLAYER] == 0x10, "3 seconds later: your own proofs again");
+    g_simProofs[PLAYER] = 0x04; t = g_simTime;
+    hit(a, a); frames(220);
+    CHECK(booms(t).size() == 1 && g_simProofs[PLAYER] == 0x04, "a proof the game gave you isn't taken off");
+    g_simProofs[PLAYER] = 0; gone(a); gone(b);
+    for (const char* who : {"cs_tomas_kid", "cs_kat_baby"}) {
+        const uint64_t k = ped(0.f, 1.f, who); frames(3); t = g_simTime;
+        hit(k, k); CHECK(booms(t).empty(), "never on a child (%s)", who); gone(k);
+    }
+    { const uint64_t k = ped(0.f, 1.f); W[k].model = 0xFBF1DAE41545B75Dull; frames(3); t = g_simTime;
+      hit(k, k); CHECK(booms(t).empty(), "never on your partner"); gone(k); }
+    { const uint64_t model = 0xB05B05B0ull; g_simDims[model] = {{-1.3f, -6.5f, -1.f}, {1.3f, 6.5f, 2.5f}};
+      const uint64_t bus = newEnt(1, model, 100.f, 207.5f, 30.f, 0.f); frames(20); t = g_simTime;
+      g_hurtBy[bus].insert(PLAYER); g_simBody[bus] = 0.97f; frames(3);
+      auto v = booms(t);
+      CHECK(v.size() == 1 && v[0].y > 201.f && v[0].y < 202.f, "a hit at a bus's end: the blast is there, not in its middle (%.1f)", v.empty() ? 0.f : v[0].y); gone(bus); }
+
+    auto dealt = [](uint64_t p) { return g_simDealt.count({p, 2}) ? g_simDealt[{p, 2}] : 1.f; };
+    auto near3 = [](float x, float y) { return std::fabs(x - y) < 1e-4f; };
+    CHECK(selectRow("Your Melee Damage", 80), "the Your Melee Damage row");
+    for (int i = 0; i < 5; ++i) tap(VK_RIGHT);
+    frames(40);
+    CHECK(by() == "1.5x" && near3(dealt(PLAYER), 1.5f) && g_simDealt.size() == 1, "1.5x: the melee damage you deal, and no other kind (%.2f)", dealt(PLAYER));
+    tap(VK_RIGHT); frames(40);
+    CHECK(near3(dealt(PLAYER), 1.6f), "1.6x of the game's own, not of the last (%.2f)", dealt(PLAYER));
+    g_simDealt[{PLAYER, 2}] = 0.5f; frames(40);
+    CHECK(near3(dealt(PLAYER), 0.8f), "a number the game writes meanwhile is its own from then on (%.2f)", dealt(PLAYER));
+    const uint64_t other = newEnt(0, PLAYER_KEY, 100.f, 200.f, 30.f, 0.f);
+    g_playerPed = other; frames(40);
+    CHECK(dealt(PLAYER) == 0.5f && near3(dealt(other), 1.6f), "a character change: the one you left has their own back, you have it now");
+    g_playerPed = PLAYER; frames(40);
+    CHECK(dealt(other) == 1.f && near3(dealt(PLAYER), 0.8f), "and back");
+    for (auto h : g_simUnloadHandlers) h();
+    CHECK(dealt(PLAYER) == 0.5f, "ViceHook's unload handler (a reload) gives it back at once"); frames(40);
+    for (int i = 0; i < 6; ++i) tap(VK_LEFT);
+    frames(40);
+    CHECK(by() == "1.0x" && dealt(PLAYER) == 0.5f, "1.0x: exactly the game's own again");
+    tap(VK_RIGHT); frames(40);
+    CHECK(blastOn() && near3(dealt(PLAYER), 0.55f), "both on");
+    const uint64_t d = ped(0.f, 1.f); frames(3); hit(d, d);
+    CHECK((g_simProofs[PLAYER] & 4) != 0, "and a blast just now");
+    tap(VK_BACK); frames(3);
+    CHECK(open("Settings") && selectRow("Turn Everything Off", 80), "Settings > Turn Everything Off");
+    tap(VK_RETURN); frames(5);
+    CHECK(!blastOn() && by() == "1.0x" && dealt(PLAYER) == 0.5f && (g_simProofs[PLAYER] & 4) == 0, "both off, your damage and your proofs the game's own");
+    t = g_simTime; frames(60); hit(d, d);
+    CHECK(booms(t).empty(), "and a hit is the game's own");
+    CHECK(g_argMismatch.empty(), "native cell counts match NativeDB");
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
@@ -5750,6 +5869,7 @@ int main() {
     if (getenv("KEROSENE_SIM_ITEMS")) return itemsRun();
     if (getenv("KEROSENE_SIM_WMODS")) return wmodsRun();
     if (getenv("KEROSENE_SIM_VPIC")) return vpicRun();
+    if (const char* m = getenv("KEROSENE_SIM_MELEE")) return meleeRun(atoi(m));
     if (const char* ws = getenv("KEROSENE_SIM_WORKSHOP")) return workshopRun(atoi(ws));
     if (getenv("KEROSENE_SIM_HUD")) return hudRun();
     if (getenv("KEROSENE_SIM_THEME")) return themeRun();

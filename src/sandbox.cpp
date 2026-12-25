@@ -13,6 +13,7 @@
 //   - Telekinesis: the ped, vehicle or prop you look at floats in front of you, follows your aim, and is thrown.
 //   - Fire Trail: fires behind you as you run or drive, put out after a while.
 //   - Super Punch: a punch that lands throws what it hit (and, with Punch Shockwave, what's around it).
+//   - Explosive Melee: a small blast where a hit of yours lands. Your Melee Damage: how hard your hits are.
 //   - Dash: a short jump forward (the way you look, or your vehicle faces), stopped before walls.
 //   - Ignition Touch: peds you touch (or hit with your vehicle) catch fire.
 //   - Chain Explosions: a wrecked vehicle sets off the ones next to it.
@@ -1714,18 +1715,56 @@ bool throwFrom(const Entity& e, Vector3 from, double now, float speed, float up,
     return true;
 }
 
+// ---- Explosive Melee (0.15.1) ----
+// A small blast where your hit lands, with you explosion-proof around it: Menyoo's idea and its blast (MIT, see
+// release/THIRD-PARTY.txt). The hits are the ones Super Punch goes by, so a grapple, a takedown or a crash isn't one. On
+// foot only. SET_ENTITY_PROOFS takes a mask in this game (0x04: explosions). Only a bit that was off is set, and it's
+// taken off again 3 s after the last blast.
+bool g_meleeBlast = false;
+double g_lastBlast = -10;
+Ped g_blastProof;  // who has the bit from Kerosene
+constexpr uint32_t kBlastProof = 0x04;
+
+void blastProofBack() {
+    const uint32_t mask = game::exists(g_blastProof) ? ENTITY::GET_ENTITY_PROOFS(g_blastProof) : 0;
+    if (mask & kBlastProof) ENTITY::SET_ENTITY_PROOFS(g_blastProof, int(mask & ~kBlastProof), FALSE);
+    g_blastProof = Ped{};
+}
+bool blastProof(const Ped& me) {  // false: the game didn't take it
+    if (g_blastProof.valid() && g_blastProof != me) blastProofBack();
+    const uint32_t mask = ENTITY::GET_ENTITY_PROOFS(me);
+    if (mask & kBlastProof) return true;  // Kerosene's from the last one, or the game's own
+    ENTITY::SET_ENTITY_PROOFS(me, int(mask | kBlastProof), FALSE);
+    g_blastProof = me;
+    return (ENTITY::GET_ENTITY_PROOFS(me) & kBlastProof) != 0;
+}
+// Your hit landed on e: `at` is its middle, `gap` how far its near side is from you.
+void meleeBlast(const Ped& me, const Entity& e, Vector3 from, Vector3 at, float gap, bool target, double now) {
+    // The blast hurts what's around it too: right after one, only who you're fighting sets off the next.
+    if (now - g_lastBlast < (target ? 0.3 : 1.5)) return;
+    const uint64_t model = game::modelOf(e);
+    const char body = wearlook::bodyOf(model);
+    if (game::leadOfModel(model) >= 0 || body == 'k' || body == 'i' || !blastProof(me)) return;  // your partner, a child: never
+    const float k = std::min(1.f, (gap + 0.5f) / std::max(game::dist(at, from), 0.1f));  // a bus's middle can be 7 m away
+    g_lastBlast = now;
+    FIRE::ADD_EXPLOSION(game::vec(from.x + (at.x - from.x) * k, from.y + (at.y - from.y) * k, from.z + (at.z - from.z) * k),
+                        2, 1.f, TRUE, FALSE, 0.5f);
+}
+
 void punchTick(double now) {
     const Ped by = game::me();
+    if (g_blastProof.valid() && now - g_lastBlast > 3.0) blastProofBack();
     if (PED::IS_PED_SHOOTING(by)) g_lastShot = now;
     if (by != g_punchOwner) {
         g_punchOwner = by;
         g_punchHistory.clear();
     }
-    const bool busy = (g_punch || !g_punchFalls.empty() || !g_punched.empty()) && grappling(by);
+    const bool hits = g_punch || g_meleeBlast;
+    const bool busy = (hits || !g_punchFalls.empty() || !g_punched.empty()) && grappling(by);
     finishPunchFalls(now, by, busy);
-    const Vehicle mine = g_punch || !g_punched.empty() ? game::vehicle() : Vehicle{};
+    const Vehicle mine = hits || !g_punched.empty() ? game::vehicle() : Vehicle{};
     const bool validRide = mine.valid() && game::exists(mine);
-    const bool mounted = validRide || (g_punch && PED::IS_PED_IN_ANY_VEHICLE(by, FALSE, FALSE, FALSE));
+    const bool mounted = validRide || (hits && PED::IS_PED_IN_ANY_VEHICLE(by, FALSE, FALSE, FALSE));
     const bool riding = validRide && player::isRidingBike(by);
     const auto travel = !mounted ? punch::Travel::Foot : riding ? punch::Travel::Bike : punch::Travel::Vehicle;
     // An impact can report damage again while the player is getting out. Start a new baseline on exit.
@@ -1756,7 +1795,7 @@ void punchTick(double now) {
             g_punched.pop_back();
         } else ++i;
     }
-    if (!g_punch || travel == punch::Travel::Vehicle) {
+    if (!hits || travel == punch::Travel::Vehicle) {
         g_punchHistory.clear();
         g_punchPeds.clear();
         g_punchCars.clear();
@@ -1822,7 +1861,8 @@ void punchTick(double now) {
         if (!punch::landed(previous, current, vehicle, melee, target == e, nearBody, now - g_lastShot <= 0.5, now, travel)) return;
         current.fired = now;
         if (v.player) ENTITY::CLEAR_ENTITY_LAST_DAMAGE_ENTITY(e);
-        if (!throwFrom(e, c, now, g_punchSpeed, g_punchUp, true)) return;
+        if (g_meleeBlast && !mounted) meleeBlast(by, e, c, at, vehicle ? surface : d, target == e, now);
+        if (!g_punch || !throwFrom(e, c, now, g_punchSpeed, g_punchUp, true)) return;
         util::log("sandbox: super punch %s at %.1f m (melee %d, target %d)", ENTITY::IS_ENTITY_A_PED(e) ? "ped" : "vehicle", d,
                   melee ? 1 : 0, target == e ? 1 : 0);
         if (g_punchWave && !busy)
@@ -1851,6 +1891,50 @@ void punchTick(double now) {
     for (const Vehicle& v : g_punchCars) look(v, true);
     if (by != game::me()) look(game::me(), false);
     g_punchHistory.swap(seen);
+}
+
+// ---- Your Melee Damage (0.15.1) ----
+// A person has a number for each kind of damage they deal, 1.0 at first, and the game multiplies their hits by it. Kind 2
+// is a melee hit: hand, foot, melee weapon or a gun's butt. The SDK has no names for the two natives that read and set it.
+// Tried in game: at 1.5 one hit took a person from 100 health to 10.
+constexpr uint64_t kGetDealt = 0xF5F81D30CBD8EC18ull, kSetDealt = 0x382010F8E2E729CBull;  // (ped, kind), (ped, kind, number)
+constexpr int kMeleeKind = 2;
+float g_meleeBy = 1.f;                     // 1: the game's own
+Ped g_meleePed;                            // whose number Kerosene holds
+float g_meleeOwn = 1.f, g_meleeSet = 1.f;  // the game's own number, and Kerosene's
+double g_nextMelee = 0;
+
+float meleeDealt(const Ped& p) { return vh::invoke<float>(kGetDealt, p, kMeleeKind); }
+bool sameDealt(float a, float b) { return std::fabs(a - b) < 0.001f; }
+void meleeDamageBack() {  // unless the game wrote its own since
+    if (game::exists(g_meleePed) && sameDealt(meleeDealt(g_meleePed), g_meleeSet))
+        vh::invoke<void>(kSetDealt, g_meleePed, kMeleeKind, g_meleeOwn);
+    g_meleePed = Ped{};
+}
+void meleeDamageTick(double now) {
+    if (now < g_nextMelee) return;
+    g_nextMelee = now + 0.5;
+    const Ped me = game::me();
+    if (g_meleePed.valid() && (g_meleeBy <= 1.f || g_meleePed != me)) meleeDamageBack();
+    if (g_meleeBy <= 1.f) return;
+    const float cur = meleeDealt(me);
+    if (!(cur > 0.f && cur < 1000.f)) return;
+    if (!g_meleePed.valid() || !sameDealt(cur, g_meleeSet)) g_meleeOwn = cur;  // the game's own, now or anew (a mission's)
+    const float want = g_meleeOwn * g_meleeBy;
+    if (!sameDealt(cur, want)) vh::invoke<void>(kSetDealt, me, kMeleeKind, want);
+    g_meleePed = me;
+    g_meleeSet = meleeDealt(me);
+}
+// What both rows need, checked when they're changed. Without it a row says so and goes back.
+template <typename T>
+void needNatives(T* row, T off, const char* name, uint64_t get, uint64_t set) {
+    if (*row == off || (game::nativeOk(get) && game::nativeOk(set))) return;
+    *row = off;
+    util::notify("%s: not available in this game build", i18n::tr(name).c_str());
+}
+void meleeBack() {
+    blastProofBack();
+    meleeDamageBack();
 }
 
 // ---- Dash ----
@@ -2373,7 +2457,9 @@ void reset() {
     clearFires();
     g_chain = false;
     g_fuses.clear();
-    g_punch = g_punchWave = false;
+    g_punch = g_punchWave = g_meleeBlast = false;
+    g_meleeBy = 1.f;
+    meleeBack();
     g_ignite = false;
     dimAll();
     g_punched.clear();
@@ -2436,6 +2522,7 @@ void tick(double now) {
     gunsTick(now);
     chainTick(now);
     punchTick(now);
+    meleeDamageTick(now);
     igniteTick(now);
     ragTick(now);
     quakeTick(now);
@@ -2453,6 +2540,8 @@ void tick(double now) {
 int buildMenu() {
     const int id = ui::create("Sandbox", "sandbox");
     ui::get(id).newIn = "0.12.0";  // NEW on the Sandbox link until it's opened
+    static const bool s_unloadHandler = util::onPluginUnload(&meleeBack);  // 0.15.1: a reload gives you your own numbers back
+    (void)s_unloadHandler;
     const int waveM = ui::create("Shockwave", "sandbox_shockwave");
     const int fieldM = ui::create("Force Field", "sandbox_field");
     const int invM = ui::create("Gravity Inverter", "sandbox_inverter");
@@ -2519,6 +2608,15 @@ int buildMenu() {
         .link("Freeze & Gravity Gun Settings", gunsM, "Unfreeze everything, the float's lift and time.")
         .toggle("Super Punch", &g_punch, "Punches and melee hits send peds and vehicles flying. Shots don't count.")
         .link("Super Punch Settings", punchM, "How far they fly, and a shockwave around each hit.")
+        .toggle("Explosive Melee", &g_meleeBlast, "On foot, every hit of yours that lands (punch, kick, melee weapon) sets "
+                "off a small blast there. Blasts can't hurt you for 3 seconds after each one.",
+                [] { needNatives(&g_meleeBlast, false, "Explosive Melee", 0x05EF7715930F2528ull, 0x9076F4470511F663ull); })
+        .exp()
+        .markNew("0.15.1")
+        .real("Your Melee Damage", &g_meleeBy, 1.f, 5.f, 0.1f, "%.1fx", "How hard your own punches, kicks and melee "
+              "weapons hit. 1.0x is the game's own. How hard others hit you stays the same.",
+              [] { needNatives(&g_meleeBy, 1.f, "Your Melee Damage", kGetDealt, kSetDealt); })
+        .markNew("0.15.1")
         .toggle("Chain Explosions", &g_chain, "A wrecked vehicle near you sets off the ones next to it, and so on. "
                 "Never your own.").noSave()
         .link("Chain Explosions Settings", chainM, "How close a vehicle must be to catch, and how quickly.")

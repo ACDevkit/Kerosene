@@ -89,6 +89,11 @@ MurmurHash3 (public domain) - Austin Appleby: the name hash of the game's textur
 
 No Spread / No Recoil - Gamen0ut, pull request #242 (Kerosene's own contributor; README, Credits).
 
+Explosive Melee (MIT) - menyoo-dx12 4.3.1, Copyright (c) 2026 joeplenty (src/hook.rs: step_explosive_melee,
+  sync_explosive_melee_self_proof)
+  Explosive Melee (0.15.1) sets off the same small explosion, with you explosion-proof around it. Kerosene's code
+  (src/sandbox.cpp) is its own, on Super Punch's hits.
+
 Weapon types, checked against (no data included) - DurtyFree/gta-vi-data-dumps (weapons.json, build 1.0.2.1)
   The 112 weapon types the game's weapon archive holds match that dump's list (research/weapons/CATALOG.md). Nothing
   from it is part of Kerosene.

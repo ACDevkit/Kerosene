@@ -232,6 +232,12 @@ rm -rf run_weapons
 rm -rf run_items && mkdir -p run_items/mods/Kerosene && cp -r ../../data/* run_items/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_items/" KEROSENE_SIM_ITEMS=1 ./sim
 rm -rf run_items
+# Explosive Melee and Your Melee Damage (0.15.1): with the natives, then without.
+for m in 1 2; do
+  rm -rf run_melee && mkdir -p run_melee/mods/Kerosene && cp -r ../../data/* run_melee/mods/Kerosene/
+  KEROSENE_SIM_ROOT="$PWD/run_melee/" KEROSENE_SIM_MELEE=$m ./sim
+done
+rm -rf run_melee
 # Weapons > Customize Weapons (0.13.0, #195): parts fitted under the base part, needs, finishes, setups saved and put back.
 rm -rf run_wmods && mkdir -p run_wmods/mods/Kerosene && cp -r ../../data/* run_wmods/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_wmods/" KEROSENE_SIM_WMODS=1 ./sim
