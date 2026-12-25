@@ -784,6 +784,7 @@ int buildMenu() {
             spooner::off();
             firstperson::off();
             player::reset();
+            weapons::reset();
             world::reset();
             sandbox::reset();
             visuals::reset();
@@ -849,6 +850,7 @@ int buildMenu() {
             firstperson::off();
             player::reset();
             world::reset();
+            weapons::reset();
             sandbox::reset();
             visuals::reset();
             npc::reset();

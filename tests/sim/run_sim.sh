@@ -215,6 +215,10 @@ KEROSENE_SIM_ROOT="$PWD/run_delete/" KEROSENE_SIM_DELETE=1 ./sim
 rm -rf run_quick && mkdir -p run_quick/mods/Kerosene && cp -r ../../data/* run_quick/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_quick/" KEROSENE_SIM_QUICK=1 ./sim
 KEROSENE_SIM_ROOT="$PWD/run_quick/" KEROSENE_SIM_QUICK=2 ./sim
+# Airstrike Gun and Heal Gun (0.15.1): the blasts and the healing after a shot, and both switched off.
+rm -rf run_gunmodes && mkdir -p run_gunmodes/mods/Kerosene && cp -r ../../data/* run_gunmodes/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_gunmodes/" KEROSENE_SIM_GUNMODES=1 ./sim
+rm -rf run_gunmodes
 # Fix Game Weather (0.13.0): a stand-in game image (season, locks, holds, the patch); a release build has no Snow on the
 # Ground. Then the same with Snow on the Ground built in, as a lab build has it (-DKEROSENE_SNOW_GROUND: the snow cover settings).
 rm -rf run_wfix && mkdir -p run_wfix/mods/Kerosene && cp -r ../../data/* run_wfix/mods/Kerosene/

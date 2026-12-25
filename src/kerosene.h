@@ -799,6 +799,7 @@ bool longGun(uint32_t weapon);                     // carried as a long gun (rif
 bool equip(const Ped& p, uint32_t weapon);         // worker fiber: into p's hands, waiting until it's there (false: it isn't)
 bool clearGuns(const Ped& p);                      // worker fiber: every gun on p's body taken off (no drops); false: some stayed
 void tick(double now);
+void reset();                                       // 0.15.1: Airstrike Gun and Heal Gun off, nothing of theirs still to come
 std::string inventory(const Ped& p);
 void testImpact(int mode);
 std::string giveWithFit(uint32_t weapon, int mode);  // lab wfit: one give with an explicit landing mode (0 keep, 1 swap, 2 store)

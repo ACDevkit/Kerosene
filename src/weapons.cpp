@@ -74,6 +74,7 @@ const std::vector<std::string> kImpactNames = {"Off", "Explosive", "Incendiary",
 int g_explosionType = 0;
 float g_explosionSize = 1.0f;
 bool g_explosionSound = true;
+bool g_airstrike = false, g_healGun = false;
 double g_nextImpact = 0, g_nextAmmo = 0;
 
 constexpr uint32_t kUnarmed = 0x5595784Fu;
@@ -952,12 +953,43 @@ bool aimHit(Vector3* at, Entity* hitEnt) {
     return true;
 }
 
+// Airstrike Gun and Heal Gun (0.15.1): both ideas are Menyoo's fun guns (MIT, release/THIRD-PARTY.txt). What a shot sets off
+// comes a moment later: four blasts around the spot, as Explosive rounds make them, and the healing once the bullet has
+// done its damage. A blast that would be near you by then is left out.
+struct Later { double when; Vector3 at; Entity who; };  // who: heal them; nobody: a blast there
+std::vector<Later> g_later;
+double g_nextStrike = 0;
+
+void setOff(const Vector3& at, const Entity& who) {
+    const double now = util::now();
+    const bool waiting = std::any_of(g_later.begin(), g_later.end(), [&](const Later& l) { return who.valid() && l.who == who; });
+    if (g_healGun && game::isPed(who) && who != game::me() && !waiting) g_later.push_back({now + 0.2, at, who});
+    if (!g_airstrike || now < g_nextStrike) return;
+    g_nextStrike = now + 0.8;
+    const float off[4][2] = {{0.f, 0.f}, {3.5f, 1.5f}, {-2.5f, 3.f}, {1.f, -3.5f}};
+    for (int k = 0; k < 4; ++k) g_later.push_back({now + 0.6 + 0.35 * k, game::vec(at.x + off[k][0], at.y + off[k][1], at.z), Entity{}});
+}
+void laterTick(double now, const Ped& me) {
+    for (size_t i = 0; i < g_later.size();) {
+        const Later l = g_later[i];
+        if (now < l.when) { ++i; continue; }
+        g_later.erase(g_later.begin() + long(i));
+        if (l.who.valid()) {  // not someone the shot killed: those are often left with a little health and not flagged dead
+            if (game::exists(l.who) && !engine::ped::isKilled(toHandle(l.who)))
+                ENTITY::SET_ENTITY_HEALTH(l.who, ENTITY::GET_ENTITY_MAX_HEALTH(l.who, FALSE), Entity{}, FALSE, FALSE);
+        } else if (game::dist(game::coords(me), l.at) >= std::max(12.f, 3.f * g_explosionSize)) {
+            FIRE::ADD_EXPLOSION(l.at, g_explosionType, g_explosionSize, g_explosionSound ? TRUE : FALSE, FALSE, 1.0f);
+        }
+    }
+}
+
 void onShotImpl();
 void onShot() { onShotImpl(); }
 void onShotImpl() {
     Vector3 at;
     Entity e;
     if (!aimHit(&at, &e)) return;
+    setOff(at, e);
     Ped me = game::me();
     if (g_oneHit && e.valid() && ENTITY::IS_ENTITY_A_PED(e) && e != me)
         ENTITY::SET_ENTITY_HEALTH(e, 0, me, FALSE, FALSE);
@@ -1358,6 +1390,14 @@ int buildMenu() {
         .integer("Explosion Type", &g_explosionType, 0, 80, 1, "%d", "The game's explosion type for Explosive rounds.")
         .real("Explosion Size", &g_explosionSize, 0.1f, 10.f, 0.1f, "%.1fx", "Explosion scale.")
         .toggle("Explosion Sound", &g_explosionSound, "Audible explosions.")
+        .toggle("Airstrike Gun", &g_airstrike, "Four blasts follow where your shot lands, with the Explosion Type, Size and "
+                "Sound above. None goes off within 12 m of you.", [] { if (!g_airstrike) g_later.clear(); })
+        .exp()
+        .markNew("0.15.1")
+        .toggle("Heal Gun", &g_healGun, "The people you shoot get their full health back a moment after the hit. A shot that "
+                "kills at once still kills.")
+        .exp()
+        .markNew("0.15.1")
         .toggle("One-Hit Kills", &g_oneHit, "Any ped you shoot dies at once.");
     wmods::gunplayRows(ui::get(gun));
     return id;
@@ -1374,10 +1414,15 @@ void tick(double now) {
         uint32_t w = currentWeapon(p);
         if (w && w != kUnarmed) fillAmmo(p, w);
     }
-    if ((g_impact || g_oneHit) && now >= g_nextImpact && PED::IS_PED_SHOOTING(p)) {
+    if ((g_impact || g_oneHit || g_airstrike || g_healGun) && now >= g_nextImpact && PED::IS_PED_SHOOTING(p)) {
         g_nextImpact = now + 0.08;
         onShot();
     }
+    laterTick(now, p);
+}
+void reset() {
+    g_airstrike = g_healGun = false;
+    g_later.clear();
 }
 
 // The ped you become (asplayer.cpp, 0.11.0): your carried weapons go with you.
