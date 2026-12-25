@@ -186,6 +186,11 @@ Ped categories (data) - DurtyFree/gta-vi-data-dumps, https://github.com/DurtyFre
   ped's personality, relationship group and loadout put mission peds with gangs, police, security, military and the
   rest; 2,164 of its unnamed records were named by matching their hashes against the name list below.
 
+Mission Picker (MIT) - menyoo-dx12 4.3.1, Copyright (c) 2026 joeplenty (config/names.json "missions"; hook.rs
+  uiapp_launch_with_deeplink24 and dispatch_ui_replay_event)
+  The list of 145 story missions (src/missions_catalog.inc: chapter, name and id) and the way a mission is started again
+  through the pause menu's Progress page (0.15.1) are from there. Kerosene's code (src/missionpick.cpp) is its own.
+
 Model names (MIT) - ViceViewerVI / OpenVI-CE public GTA VI name list.
   Kerosene\vehicles.txt and Kerosene\peds.txt; the drawable names behind the NPC gear names in Extra Pieces (0.12.0).
 

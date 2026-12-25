@@ -457,6 +457,9 @@ marked **N/A**, and say what to use instead.
 - Playing a single animation clip (1,424 scenario animations work).
 - Skip Stage, Restart Checkpoint, Restart Mission and Quit Mission (0.15.1) on another game build than 1.0.2.1: no native sends a
   mission the pause menu's choices (Force Mission Fail works on any build).
+- Mission Picker (0.15.1, EXP, build 1.0.2.1) can't start a mission by itself: it opens Progress > Missions and the game asks
+  there. The game decides which missions it takes; nothing is unlocked. Some names in its list are other starts or endings of
+  the same mission.
 - Hiding the game's own HUD (Clean Recording Mode hides everything Kerosene draws).
 - Wardrobe: since 0.9.2 pieces come off and go on in place (build 1.0.2.1; other builds still respawn the character,
   which can move you to the story character's safe house). A hairstyle, hair colour, tattoo, makeup or nails can't be
