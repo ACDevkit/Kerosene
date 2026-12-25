@@ -403,8 +403,17 @@ void skipsOff() {
 
 bool pedsFlee() { return g_flee; }  // Peds Flee From You
 
+// Everyone Nearby (nearby.cpp, 0.15.1): who and what is around you, found as Clear Area finds it, and who is yours.
+void around(float r, size_t cap, std::vector<Ped>* peds, std::vector<Vehicle>* vehs) {
+    Area a = gather(r, cap, hopsFor(r));
+    if (peds) *peds = std::move(a.peds);
+    if (vehs) *vehs = std::move(a.vehs);
+}
+bool isYours(const Ped& p) { return yours(p, game::vehicle()); }
+
 void reset() {
     skipsOff();
+    nearby::reset();
     unfreezeAll();
     stopRiot();
     g_freeze = g_riot = g_flee = g_keepClear = false;
@@ -423,6 +432,7 @@ int buildWorld(int timeM) {
     int id = ui::create("World", "world");
     const int clearM = ui::create("Clear Area", "world_clear");
     const int popM = ui::create("Traffic & Peds", "world_population");
+    const int nearbyM = nearby::buildMenu();
     ui::get(clearM).rememberAs = "world";
     ui::get(popM).rememberAs = "world";
     ui::get(clearM)
@@ -454,7 +464,9 @@ int buildWorld(int timeM) {
         .toggle("No Random Police", &g_noCops,
                 "No ambient police are created (patrols). Police sent after a wanted level still come.",
                 [] { PED::SET_CREATE_RANDOM_COPS(g_noCops ? FALSE : TRUE); })
-        .exp();
+        .exp()
+        .link("Everyone Nearby", nearbyM, "Hands up, cower, drivers out, cars blown up, how fast people walk, the cash they "
+              "carry, and restraining someone.");
     ui::get(id)
         .link("Time & Weather", timeM, "Slow motion, the time of day, every weather type of the game, rain, wind and snow.")
         .link("Clear Area", clearM, "Remove the peds and vehicles around you, how far and which, or keep the area clear.")

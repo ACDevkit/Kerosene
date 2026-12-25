@@ -602,6 +602,32 @@ static void simMove() {
     g_simPushX = g_simPushY = 0;
 }
 
+// Everyone Nearby (0.15.1), only when a test turns it on (g_simNearbyOn): what each person was told, their cash, their
+// pace (0: their own) and handcuffs, the vehicles blown up, and the car you were in last.
+struct SimPerson { std::string task; int cash = 40; float pace = 0; bool cuffed = false; };
+static bool g_simNearbyOn = false;
+static std::map<uint64_t, SimPerson> g_simPeople;
+static std::set<uint64_t> g_simBlown;
+static uint64_t g_simLastCar = 0;
+static bool simNearbyNative(const std::string& n, const std::vector<uint64_t>& c) {
+    auto who = [&]() -> SimPerson& { return g_simPeople[c[0]]; };
+    if (n == "TASK_HANDS_UP") who().task = "hands up";
+    else if (n == "TASK_COWER") who().task = "cower";
+    else if (n == "TASK_LEAVE_VEHICLE") who().task = "leave";
+    else if (n == "CLEAR_PED_TASKS") who().task.clear();
+    else if (n == "GET_PED_MONEY") g_ret[0] = uint64_t(who().cash);
+    else if (n == "SET_PED_MONEY") who().cash = int(c[2]) & 0xFFFF;
+    else if (n == "SET_PED_MOVE_RATE_OVERRIDE") { const float rate = fcell(c[2]); if (rate >= 0.f && rate <= 1.1501f) who().pace = rate; }
+    else if (n == "_0xA61F8F084BE6748A") who().pace = 0;
+    else if (n == "SET_ENABLE_HANDCUFFS") { if (c[3]) who().cuffed = c[2] != 0; }  // its last argument FALSE is never used: it checks nothing
+    else if (n == "EXPLODE_VEHICLE") g_simBlown.insert(c[0]);
+    else if (n == "IS_THIS_MODEL_A_TRAIN") g_ret[0] = c[0] == mkey("freight");
+    else if (n == "GET_PLAYERS_LAST_VEHICLE") retEnt(g_simLastCar);
+    else if (n == "IS_PED_IN_ANY_VEHICLE" && c[0] != PLAYER) { for (auto& [car, driver] : g_simDrivers) if (driver == c[0]) g_ret[0] = 1; }
+    else return false;
+    return true;
+}
+
 // The wanted level (0.12.1, Clear Wanted Level, #85), only when a test turns it on (g_simWanted): a chase keeps the crime
 // (g_wCrime), so a level cleared comes back while the cap is above 0, as in game mid-chase (research/wanted/NOTES.md);
 // the police drop it once the cap has been 0 for half a second (Never Wanted on and off got to 0), unless g_wStubborn.
@@ -643,6 +669,7 @@ uint64_t* nativeCall() {
     auto& c = g_cells;
     auto E = [&](size_t i) { return c.size() > i ? c[i] : 0; };
     auto ent = [&](size_t i) -> Ent* { auto f = W.find(E(i)); return f == W.end() ? nullptr : &f->second; };
+    if (g_simNearbyOn && simNearbyNative(n, c)) return g_ret;
     if (g_tpWorld && tpNative(n, c, g_ret)) return g_ret;
     if (g_simWanted && simWantedNative(n, c)) return g_ret;
     if (n == "PLAYER_PED_ID") retEnt(g_playerPed);
@@ -2575,6 +2602,154 @@ static int shopRun() {
     back(); back();
     CHECK(open("Police & Service") && selectRow("Police Rhode", 120) && selectRow("Lifeguard Verus", 120),
           "the kit versions the catalog sells are listed (Police Rhode, Lifeguard Verus)");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
+// ------------------------------------------------------------------ 0.15.1: Everyone Nearby (KEROSENE_SIM_NEARBY=1, =2)
+// The street's own people do as they're told; you, the other lead, your bodyguard, a mission's own, an animal, a child and
+// the dead never do; and everyone gets their own pace and cash back. 2: a game build without the natives.
+namespace world { void reset(); }  // Turn Everything Off, Unload
+static int nearbyRun(int phase) {
+    printf("== 0.15.1 Everyone Nearby%s\n", phase == 2 ? " without its natives" : "");
+    g_simNearbyOn = g_healthModel = true;
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    for (const char* m : {"s_m_x_aa_privatesecurityhighend_00", "s_m_x_aa_privatesecurityhigh_00"}) g_pedOk.insert(mkey(m));  // bodyguards
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
+    if (phase == 2)
+        for (uint64_t id : {0x797B3E4A563769F1ull, 0xA61F8F084BE6748Aull, 0x2A9ABD0520E5074Aull, 0x5B6F41FD2C24319Eull, 0x3E120E8B03F73707ull}) g_ndb.erase(id);
+    // ViceHook's list of everybody who's loaded (0.15.0); the game's own short one ends after 64 here
+    simVhExports()["worldGetAll"] = reinterpret_cast<FARPROC>(+[](int kind, Entity* out, int cap) -> int {
+        int n = 0;
+        for (const auto& [id, e] : W) if (e.kind == kind && !e.deleted) { if (n < cap) out[n] = Entity{id, 0xBEEF}; ++n; }
+        return n; });
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    auto press = [](const char* label, int key = VK_RETURN) { const bool ok = selectRow(label, 60); tap(key); frames(3); return ok; };
+    auto openPage = [] { return open("World") && open("Traffic & Peds") && open("Everyone Nearby"); };
+    if (phase == 2) {
+        tap(VK_F7); frames(10);
+        CHECK(openPage(), "World > Traffic & Peds > Everyone Nearby");
+        const double t = g_simTime;
+        for (int i = 0; i < 3; ++i) { tap(VK_DOWN); frames(3); }  // past the three rows every build has
+        for (const std::string row : {"Eject Nearby Drivers", "Blow Up Cars Nearby", "Restrain Nearest Ped", "Free Restrained Ped", "People's Walk Speed", "Rich NPC Pockets"}) {
+            const size_t n = g_notes.size();
+            tap(row == "People's Walk Speed" ? VK_RIGHT : VK_RETURN); frames(3);
+            CHECK(notedSince(row + ": not available in this game build", n), "%s says this game build doesn't have it", row.c_str());
+            tap(VK_DOWN); frames(3);
+        }
+        frames(130);
+        CHECK(!countCalls("<unknown>", t), "and nothing the game doesn't have is called");
+        printf("\n%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+    auto person = [](const char* model, float away, uint32_t pop = 5) {
+        const uint64_t id = newEnt(0, mkey(model), 100.f + away, 200.f, 30.f, 0.f);
+        W[id].pop = pop;
+        g_simHuman.insert(id);
+        return id;
+    };
+    auto car = [](const char* model, float away, uint32_t pop = 5) { const uint64_t id = newEnt(1, mkey(model), 100.f, 200.f + away, 30.f, 0.f); W[id].pop = pop; return id; };
+    // the street: a man, a woman and a driver; a man out of reach
+    const uint64_t man = person("a_m_m_aa_corporate_formal_mixed_high_00", 9.f), woman = person("a_f_m_aa_corporate_formal_mixed_high_00", 12.f), far = person("a_m_m_aa_corporate_formal_mixed_high_00", 70.f);
+    const uint64_t cab = car("banshee", 20.f), driver = person("a_m_m_aa_corporate_formal_mixed_high_00", 20.f);
+    g_simDrivers[cab] = driver;
+    // who must be left alone, all of them nearer than the man
+    const uint64_t actor = person("a_m_m_aa_corporate_formal_mixed_high_00", 5.f, 7), kid = person("cs_tomas_kid", 4.f), dead = person("a_m_m_aa_corporate_formal_mixed_high_00", 6.f);
+    const uint64_t jason = person("a_m_m_aa_corporate_formal_mixed_high_00", 3.f), dog = person("crm_armadillo_ninebanded_m_00", 7.f);
+    W[jason].model = 0xFBF1DAE41545B75Dull;
+    g_simHuman.erase(dog);
+    g_hp[dead] = 0;
+    const uint64_t before = g_nextId;
+    bodyguards::spawnSquad(1); frames(180);
+    uint64_t guard = 0;
+    for (auto& [id, e] : W) if (e.kind == 0 && !e.deleted && id >= before) guard = id;
+    g_simHuman.insert(guard);
+    CHECK(guard && std::hypot(W[guard].x - 100.f, W[guard].y - 200.f) < 30.f, "a bodyguard of yours is near you too");
+    const std::vector<uint64_t> spared = {PLAYER, actor, kid, dead, jason, dog, guard};
+    auto untouched = [&] {
+        for (uint64_t p : spared) {
+            const SimPerson& s = g_simPeople[p];
+            if (s.task == "hands up" || s.task == "cower" || s.task == "leave" || s.cash != 40 || s.pace != 0 || s.cuffed) return false;
+        }
+        for (auto& k : g_calls) if ((k.name == "GET_PED_MONEY" || k.name == "SET_PED_MONEY") && k.cells[0] == dog) return false;  // it has no record
+        return true;
+    };
+    auto task = [](uint64_t p) { return g_simPeople[p].task; };
+
+    tap(VK_F7); frames(10);
+    CHECK(openPage(), "World > Traffic & Peds > Everyone Nearby");
+    size_t n = g_notes.size();
+    CHECK(press("Everyone Nearby: Hands Up") && task(man) == "hands up" && task(woman) == "hands up" && task(far).empty() && task(driver).empty(),
+          "Hands Up: the man and the woman, not the driver or the man 70 m away");
+    CHECK(notedSince("Hands up: 2 (1 left alone: a mission's or yours)", n), "and it says who was left alone");
+    CHECK(press("Everyone Nearby: Cower") && task(man) == "cower" && task(woman) == "cower", "Cower: both");
+    for (int i = 0; i < 4; ++i) press("Nearby Reach", VK_LEFT);
+    press("Everyone Nearby: Hands Up");
+    CHECK(task(man) == "hands up" && task(woman) == "cower", "Nearby Reach 10 m: only the man, 9 m away");
+    for (int i = 0; i < 4; ++i) press("Nearby Reach", VK_RIGHT);
+    CHECK(press("Eject Nearby Drivers") && task(driver) == "leave", "Eject Nearby Drivers: the driver gets out");
+    const uint64_t scene = car("banshee", 8.f, 7), order = car("elegy", 9.f, 8), train = car("freight", 10.f), school = car("banshee", 11.f);
+    g_simLastCar = car("banshee", 12.f);
+    g_simDrivers[school] = kid;
+    n = g_notes.size();
+    CHECK(press("Blow Up Cars Nearby") && g_simBlown == std::set<uint64_t>{cab}, "Blow Up Cars Nearby: the driver's car only (%d)", int(g_simBlown.size()));
+    CHECK(!g_simBlown.count(scene) && !g_simBlown.count(order) && !g_simBlown.count(train) && !g_simBlown.count(school) && !g_simBlown.count(g_simLastCar) &&
+              notedSince("Vehicles blown up: 1 (3 left alone", n), "never a mission's, a delivery, a train, one with a child in it or your last car");
+    g_simDrivers.clear();
+
+    CHECK(press("Restrain Nearest Ped") && g_simPeople[man].cuffed && W[man].frozen && task(man) == "hands up", "Restrain Nearest Ped: the man, handcuffed and held");
+    CHECK(press("Restrain Nearest Ped") && g_simPeople[woman].cuffed && W[woman].frozen, "again: the woman, the next nearest");
+    n = g_notes.size();
+    press("Restrain Nearest Ped");
+    CHECK(notedSince("Nobody to restrain within 14 m", n), "then nobody is left, and it says so");
+    CHECK(press("Free Restrained Ped") && !g_simPeople[man].cuffed && !W[man].frozen && W[woman].frozen, "Free Restrained Ped: the nearest one goes free");
+
+    CHECK(press("People's Walk Speed", VK_LEFT), "People's Walk Speed"); frames(70);
+    auto pace = [](uint64_t p, float want) { return std::fabs(g_simPeople[p].pace - want) < 1e-3f; };
+    CHECK(pace(man, 0.95f) && pace(woman, 0.95f) && pace(driver, 0.95f) && pace(far, 0.f), "x0.95 for everyone within 60 m (%.2f)", g_simPeople[man].pace);
+    CHECK(press("Rich NPC Pockets"), "Rich NPC Pockets"); frames(70);
+    CHECK(g_simPeople[man].cash == 5000 && g_simPeople[driver].cash == 5000 && g_simPeople[far].cash == 40, "$5,000 each within 60 m (%d)", g_simPeople[man].cash);
+    W[driver].x = 300.f; frames(70);
+    CHECK(pace(driver, 0.f) && g_simPeople[driver].cash == 40, "far from you: their own pace and cash back");
+    g_playerVeh = car("banshee", 1.f); g_simInCar = true; g_simDrivers[g_playerVeh] = woman; frames(70);
+    CHECK(pace(woman, 0.f) && g_simPeople[woman].cash == 40, "riding with you: she is one of yours now, and gets hers back too");
+    g_playerVeh = 0; g_simInCar = false; g_simDrivers.clear(); frames(70);
+    CHECK(pace(woman, 0.95f) && g_simPeople[woman].cash == 5000, "and out again: like everyone else");
+    g_hp[woman] = 0; frames(70);
+    CHECK(g_simPeople[woman].cash == 5000, "killed: the cash is still on her, for you to find");
+    g_hp.erase(woman);
+    g_simPeople[man].cash = 0;  // looted
+    CHECK(press("Rich NPC Pockets") && g_simPeople[woman].cash == 40 && g_simPeople[man].cash == 0, "off: their own cash back, and a pocket emptied since stays empty");
+    CHECK(pace(woman, 0.95f), "the pace stays while its row is set");
+    CHECK(press("People's Walk Speed", VK_RIGHT) && pace(woman, 0.f) && pace(man, 0.f), "x1.00: everyone's own pace again");
+    CHECK(untouched(), "you, Jason, your bodyguard, a mission's own, the child, the dog and the dead: never touched");
+
+    press("People's Walk Speed", VK_LEFT); press("Rich NPC Pockets"); frames(70);
+    CHECK(pace(woman, 0.95f) && g_simPeople[woman].cash == 5000 && W[woman].frozen, "all three on for the woman");
+    for (auto h : g_simUnloadHandlers) h();
+    CHECK(pace(woman, 0.f) && g_simPeople[woman].cash == 40 && !W[woman].frozen && !g_simPeople[woman].cuffed, "a plugin reload gives everyone everything back first");
+    press("Restrain Nearest Ped"); frames(70);
+    CHECK(pace(man, 0.95f) && W[man].frozen, "(the options are still on)");
+    world::reset(); frames(130);
+    CHECK(pace(man, 0.f) && pace(woman, 0.f) && g_simPeople[woman].cash == 40 && !W[man].frozen && !g_simPeople[man].cuffed, "Turn Everything Off: the same, and it stays off");
+
+    // A full street: 90 more people on foot, and 60 parked cars nearer than the one with a driver in it.
+    std::vector<uint64_t> crowd;
+    for (int i = 0; i < 90; ++i) crowd.push_back(person("a_m_m_aa_corporate_formal_mixed_high_00", 1.f + 0.2f * float(i)));
+    for (int i = 0; i < 60; ++i) car("banshee", -2.f - 0.2f * float(i));
+    const uint64_t taxi = car("banshee", -22.f);
+    W[driver].x = 122.f; g_simDrivers[taxi] = driver; g_simPeople[driver].task.clear(); frames(130);
+    n = g_notes.size();
+    press("Everyone Nearby: Hands Up");
+    CHECK(std::all_of(crowd.begin(), crowd.end(), [&](uint64_t p) { return task(p) == "hands up"; }) && notedSince("Hands up: 92 (1 left alone", n), "a full street: all 90 of them, the man and the woman");
+    press("Eject Nearby Drivers");
+    CHECK(task(driver) == "leave" && untouched(), "a driver behind 60 parked cars gets out too");
+
+    printf("== native argument counts vs NativeDB\n");
+    CHECK(g_argMismatch.empty(), "every native call pushed the cell count the NativeDB lists");
+    for (auto& [name, pe] : g_argMismatch) printf("    %s: pushed %d, expected %d\n", name.c_str(), pe.first, pe.second);
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
@@ -5738,6 +5913,7 @@ int main() {
     if (getenv("KEROSENE_SIM_HEALTH")) return healthRun();
     if (getenv("KEROSENE_SIM_JUMP")) return jumpRun();
     if (getenv("KEROSENE_SIM_AMMO")) return ammoRun();
+    if (const char* nb = getenv("KEROSENE_SIM_NEARBY")) return nearbyRun(atoi(nb));
     if (const char* e = getenv("KEROSENE_SIM_EJECTION")) return ejectionRun(atoi(e));
     if (getenv("KEROSENE_SIM_INDOOR")) return indoorRun();  // 0.14.0: #296 and #290
     if (getenv("KEROSENE_SIM_DRIVE")) return driveRun();

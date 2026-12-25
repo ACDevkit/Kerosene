@@ -201,6 +201,12 @@ KEROSENE_SIM_ROOT="$PWD/run_jump/" KEROSENE_SIM_JUMP=1 ./sim
 # Remove All Ammo through the ammo records (0.12.1, #120): a fake weapon pool in memory.
 rm -rf run_ammo && mkdir -p run_ammo/mods/Kerosene && cp -r ../../data/* run_ammo/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_ammo/" KEROSENE_SIM_AMMO=1 ./sim
+# Everyone Nearby (0.15.1): who does as told, who never does, and what goes back (1), a game build without the natives (2).
+for m in 1 2; do
+  rm -rf run_nearby && mkdir -p run_nearby/mods/Kerosene && cp -r ../../data/* run_nearby/mods/Kerosene/
+  KEROSENE_SIM_ROOT="$PWD/run_nearby/" KEROSENE_SIM_NEARBY=$m ./sim
+done
+rm -rf run_nearby
 # Teleports land on the ground (0.9.2), and Locations on the street beside a building, hotels at their door (0.14.0, #84).
 rm -rf run_tp && mkdir -p run_tp/mods/Kerosene && cp -r ../../data/* run_tp/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_tp/" KEROSENE_SIM_TP=1 ./sim
