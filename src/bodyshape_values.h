@@ -65,6 +65,21 @@ inline Range averageRange(const std::vector<Part>& parts) {
     return {stepsBelow(own, float(lo) / n), float(hi) / n};
 }
 
+// A control a reset still has to put back to the character's own value, as it is on the body now.
+struct Debt {
+    bool setAgain = false;  // its slider was moved since: that holds it now
+    bool ownKnown = false;  // without their own value there's nothing to put back
+    bool onBody = false;    // the body has it (one that's still loading, or another look, can lack it for now)
+    bool isOwn = false;     // their own value is on it, or was just written
+};
+inline bool hasToWrite(const Debt& d) { return !d.setAgain && d.ownKnown && d.onBody && !d.isOwn; }
+inline bool paid(const Debt& d) { return d.setAgain || !d.ownKnown || (d.onBody && d.isOwn); }
+
+// The game gave the character another body (a new Weight Tier): a control nothing of ours is on, and which holds still.
+inline bool ownChanged(float own, float before, float now) {
+    return std::fabs(now - before) <= 1e-4f && std::fabs(now - own) > 5e-3f;
+}
+
 // Body Fat / Body Muscle: every part moves by the same amount, so what makes a body its own stays. A part at the end of
 // its scale waits there; the shape it all started from is remembered, so on the way back it falls in where it left.
 // Anything else that changes a part (its own slider, a reset, a random body, a preset) starts a new shape: seen here by
