@@ -16,6 +16,7 @@
 //   world.cpp      World, Time & Weather, Mission
 //   freecam.cpp    Detached freecam, Ghost observer
 //   noclip.cpp     Noclip (on foot and in vehicles)
+//   moves.cpp      Fast Swim, Action Mode Walk, Force Ragdoll, Unstick Me (0.15.1)
 //   firstperson.cpp First Person: the game's own first-person view (build 1.0.2.1)
 //   weapons.cpp    Weapons: loadouts (presets, your own, a builder), give one, ammo, gun modes
 //   carry.cpp      Weapon carry classes and limits (build 1.0.2.1)
@@ -637,6 +638,13 @@ void setActive(bool on);
 void off();                   // switch off at once
 void recoverAfterReload();
 }  // namespace noclip
+// Player > Movement (moves.cpp, 0.15.1): Fast Swim, Action Mode Walk, Force Ragdoll, Unstick Me. UI fiber.
+namespace moves {
+void speedRows(ui::Menu& m);  // Fast Swim, Swim Speed, Action Mode Walk: under Run Speed
+void bodyRows(ui::Menu& m);   // Force Ragdoll, Unstick Me: at the page's end
+void tick(double now);
+void reset();
+}  // namespace moves
 // First Person: the game's own first-person view (firstperson.cpp). Build 1.0.2.1 only, checked and guarded.
 namespace firstperson {
 bool supported(std::string* why = nullptr);

@@ -308,6 +308,7 @@ void uiMain() {
             PERF("restricted::tick", restricted::tick(now));  // No Restricted Areas
             PERF("sandbox::tick", sandbox::tick(now));  // Sandbox (0.12.0, Gamen0ut's #174)
             PERF("noclip::tick", noclip::tick(now, dt));
+            PERF("moves::tick", moves::tick(now));
             PERF("animals::tick", animals::tick(now));
             PERF("freecam::tick", freecam::tick(now, dt));
             PERF("spooner::tick", spooner::tick(now, dt));

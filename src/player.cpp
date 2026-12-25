@@ -1413,7 +1413,9 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
         .real("Run Speed", &S.runSpeed, 1.0f, 5.0f, 0.25f, "%.2fx", "How fast you move on foot, up to 5x (2x is a "
                                                                     "fast sprint, 5x keeps up with traffic). Jumps "
                                                                     "keep your speed but don't add to it.",
-              [] { if (std::fabs(S.runSpeed - 1.f) <= 0.001f) PED::SET_PED_MOVE_RATE_OVERRIDE(game::me(), 1.0f); })
+              [] { if (std::fabs(S.runSpeed - 1.f) <= 0.001f) PED::SET_PED_MOVE_RATE_OVERRIDE(game::me(), 1.0f); });
+    moves::speedRows(ui::get(movementM));
+    ui::get(movementM)
         .toggle("Sprint Indoors", &S.indoorSprint,
                 "Use normal outdoor movement indoors. Keep your sprint binding and stick sensitivity. Scripted actions can still restrict movement.",
                 changed(&State::indoorSprint))
@@ -1434,6 +1436,7 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
         .markNew("0.12.1")
         .toggle("Freeze Player", &S.freeze, "Locks your character in place.", changed(&State::freeze))
         .noSave();  // never frozen by itself at a game start (Remember Options)
+    moves::bodyRows(ui::get(movementM));
     // ---- First Person ----
     firstperson::rows(ui::get(firstPersonM));
     // ---- Jason & Lucia ----
