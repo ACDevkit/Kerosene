@@ -14,7 +14,20 @@
 
 FILE* simDrawFile();  // sim.cpp: the frame's drawing while h.shot records it
 std::string simTexturePath(int id);  // sim.cpp: a texture's path
-namespace ui { std::string testRowValue(int menu, const char* key); }
+namespace ui { std::string testRowValue(int menu, const char* key); int testPageByTitle(const char* title); }
+
+// A page of the tests' own on Settings, its switches off: two rows new in the version this is, whichever that is, and one of the series
+// before. The checks of the NEW tags (sim.cpp, KEROSENE_SIM_NEW) and of a theme's badge_image use it.
+int simNewPage(const char* title) {
+    static const std::string now = util::fmt("%d.%d.%d", KEROSENE_VERSION_MAJOR, KEROSENE_VERSION_MINOR, KEROSENE_VERSION_PATCH);
+    static const std::string before = util::fmt("%d.%d.0", KEROSENE_VERSION_MAJOR, KEROSENE_VERSION_MINOR - 1);
+    static bool off[3] = {};
+    const int id = ui::create(title);
+    ui::get(id).toggle("First", &off[0], "").noSave().markNew(now.c_str()).toggle("Second", &off[1], "").noSave().markNew(now.c_str())
+        .toggle("Older", &off[2], "").noSave().markNew(before.c_str());
+    ui::get(ui::testPageByTitle("Settings")).link(title, id, "");
+    return id;
+}
 
 namespace {
 
@@ -1033,15 +1046,20 @@ void fontTest(WsHarness& h) {
     ui::reloadThemes();
     ui::settings.accent = ui::themeByFile("switchpics.ini");
     h.frames(4);
+    simNewPage("New Rows");
+    if (h.open("Settings") && h.open("New Rows")) {
+        h.frames(6);
+        h.shot("font_new_rows");
+        int pics = 0;
+        for (const auto& l : drawing("font_new_rows")) pics += l.rfind("I ", 0) == 0 && l.find("themes/sw.png") != std::string::npos;
+        h.check(pics == 3 + 2, util::fmt("toggle_image and badge_image: pictures on the three switches that are off and the two tags (%d)", pics));
+    }
+    toMain();
     if (h.open("Settings") && h.open("Appearance")) {
         h.frames(6);
         h.shot("font_appearance");
-        int pics = 0, onPics = 0;
-        for (const auto& l : drawing("font_appearance")) {
-            pics += l.rfind("I ", 0) == 0 && l.find("themes/sw.png") != std::string::npos;
-            onPics += l.rfind("I ", 0) == 0 && l.find("themes/on.png") != std::string::npos;
-        }
-        h.check(pics >= 2, util::fmt("toggle_image and badge_image: pictures on the switches that are off and the tags (%d)", pics));
+        int onPics = 0;
+        for (const auto& l : drawing("font_appearance")) onPics += l.rfind("I ", 0) == 0 && l.find("themes/on.png") != std::string::npos;
         h.check(onPics >= 3, util::fmt("toggle_on_image: the whole switch for every one that's on (%d)", onPics));
     }
     toMain();
