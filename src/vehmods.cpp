@@ -6,7 +6,8 @@
 // component" rather than "the game blocks plugins". letilav0/VISE (MIT, plugins/vise-menu/src/scarlett_runtime.cpp)
 // shows the game's own functions that resolve the car, find its mod component and read a slot. Calling those
 // (read only) says which case it is. Same build only (PE timestamp 1794606036), every call under SEH, nothing
-// written, and nothing runs unless the lab file asks.
+// written, and nothing runs unless the lab file asks. (0.15.1: only the read does nothing without the component. The fit
+// and the remove fault: vpresets::unmoddable.)
 #include "kerosene.h"
 
 #include <algorithm>

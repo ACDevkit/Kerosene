@@ -920,7 +920,7 @@ void buildArmour(ui::Menu& m) {
         // 0.14.5 (#262, CodeRabbit's review): without ViceHook's part calls (a ViceHook older than 0.14.2's), an armour
         // part the game added may read 00000000 in its slot, and fit() then takes "off" as done. Each armour part comes
         // off by its item too: the remove native is a no-op for a part that isn't on the car.
-        if (!apiParts()) {
+        if (!apiParts() && !vpresets::unmoddable(v)) {
             for (uint32_t part : kBodyArmour) nativeRemove(v, part);
             nativeRemove(v, kBulletproofTyres);
         }
@@ -1065,7 +1065,9 @@ void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart) {
     rememberStock(v, slot, cur);
     bool added = false;
     const char* how = "removed";
-    if (apiParts()) {
+    if (vpresets::unmoddable(v)) {
+        how = "this vehicle can't hold parts: not fitted";  // 0.15.1: the natives below would freeze the game
+    } else if (apiParts()) {
         // 0.14.2 (#363): ViceHook's add replaces the part in its slot and takes the ones the fit native refuses, so
         // nothing is taken off first (a part that didn't go on left the slot empty) and nothing piles up.
         if (item) {
