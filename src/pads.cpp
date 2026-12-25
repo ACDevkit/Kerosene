@@ -31,6 +31,9 @@
 //   IGameInput          slot 2 Release, 4 GetCurrentReading(kind, device, IGameInputReading**)
 //   IGameInputReading   slot 2 Release, 22 GetGamepadState(GameInputGamepadState*) -> bool
 //   GameInputGamepadState.buttons (first field): A 0x4, B 0x8, d-pad up 0x40, down 0x80, left 0x100, right 0x200
+// A layer that runs the game as its own Windows program (darner's native mode) has no GameInput: it reads the pads itself
+// and writes them into the game's pad object. There the same filter sits in front of the game's four functions that take
+// a button, a trigger and the two sticks (the native pads, below).
 // settings.ini: pad_game_filter=0 turns the GameInput filter off (ViceHook's own XInput and SDL blocking stay).
 // settings.ini: pad_input=0 leaves the pads to the game altogether: Kerosene reads none (no reader thread, no XInput,
 // nothing from ViceHook), so no pad button opens or moves the menu or fires a combo, and nothing here or in ViceHook
@@ -56,6 +59,14 @@ extern "C" {
 #include <mutex>
 #include <string>
 #include <vector>
+
+// hooks/inline_hook.cpp. add: DETOUR in front of the function at TARGET, *ORIGINAL calls it as it was; null, or why not.
+// EXPECTED: SIZE bytes it has to begin with.
+// The detour must stay in memory for good: so does the hook. detourAt: the detour of a hook like that there, or null.
+namespace inlinehook {
+const char* add(void* target, void* detour, void** original, const void* expected, size_t size);
+void* detourAt(const void* target);
+}  // namespace inlinehook
 
 namespace pads {
 namespace {
@@ -622,7 +633,8 @@ ULONGLONG g_lastKeep = 0;        // the last frame keepFromGame was asked for (t
 // 0.12.0: the camera modes (Spooner Mode, the Detached Freecam, Ghost Observer, Noclip) keep the whole pad from the game
 // (keepCameraPad): every button, the triggers and the left stick (and the right stick), so a frozen character doesn't
 // walk on the spot. The emulated Xbox pad is written on the reader thread, hence the atomics.
-ULONGLONG g_camKeepAt = 0;                      // the last frame keepCameraPad was asked for (script thread)
+ULONGLONG g_camKeepAt = 0;                      // the last frame keepCameraPad was asked for (script thread); 0: given back
+bool g_camAsked = false;                        // ... since the last tick
 std::atomic<ULONGLONG> g_camEmuUntil{0};        // the emulated pad's buttons, triggers and left stick read 0 until then
 std::atomic<bool> g_camEmuRight{false};         // ... and its right stick
 
@@ -1127,6 +1139,149 @@ void readSettings() {
                   "reads that kind of pad itself (for a layer whose own reader is switched off in a way Kerosene can't see)");
 }
 
+// ---- the native pads: a layer without GameInput ----------------------------------------------------------------
+// darner's native mode replaces the game's pad update (+0x7A4150: a jump, and int3 over the rest of its first 19 bytes)
+// and hands every pad, and what its keyboard controls press on one, to these functions of the game's, once a frame each:
+//   +0x439EEB0  a button    (pad object, the game's number for it, pressed)
+//   +0x439EEF0  a trigger   (pad object, 0 left / 1 right, how far, its dead zone, its limit)
+//   +0x1FEC90   left stick  (pad object, x, y)       +0x20CD2B0  right stick
+// The detours read a StubData like the GameInput stub's, so everything that keeps the pad from the game (the open menu,
+// the combo guard, the camera modes, the drivetrain) works the same, and lapses the same when Kerosene's frames stop.
+// Like the other stubs: memory of their own, never freed, no pointer into Kerosene.asi, so a game thread still in one (its
+// input thread) is safe while Kerosene is unloaded. They stay in front of the game's functions, passing through, and the
+// next copy of Kerosene (a hot reload, or one that takes over) carries them on. Source: tests\pads\native_stub.c.
+constexpr uint32_t kNatPadUpdate = 0x7A4150, kNatButton = 0x439EEB0, kNatTrigger = 0x439EEF0, kNatLeft = 0x1FEC90,
+                   kNatRight = 0x20CD2B0;
+constexpr size_t kNatPatched = 19;           // the bytes of the pad update the layer's jump and its int3s take
+constexpr ULONGLONG kNatStaleMs = 500;       // no button written for this long: no pad there
+// The game's button numbers as GameInput's bits: LB, RB, Y, B, A, X, View, LS, RS, Menu, then the d-pad's up, right,
+// down, left. 0: not a button Kerosene knows, never kept.
+constexpr uint32_t kNatBits[16] = {0, 0, 0x400, 0x800, 0x20, 0x8, 0x4, 0x10, 0x2, 0x1000, 0x2000, 0x1, 0x40, 0x200, 0x80, 0x100};
+const unsigned char kNatButtonCode[] = {
+    0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x44, 0x89, 0xC6, 0x89, 0xD7, 0x48, 0x89, 0xCB, 0x48, 0xB8,
+    0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x48, 0x89, 0x44, 0x24, 0x28, 0x4C, 0x8B, 0x74, 0x24, 0x28, 0x83, 0xFA,
+    0x0F, 0x77, 0x7D, 0x89, 0xF8, 0x41, 0x8B, 0xAC, 0x86, 0x84, 0x00, 0x00, 0x00, 0x85, 0xED, 0x74, 0x6F, 0x41, 0xFF, 0x56,
+    0x10, 0x31, 0xC9, 0x85, 0xF6, 0x0F, 0x95, 0xC2, 0x74, 0x0A, 0xF0, 0x41, 0x09, 0xAE, 0x80, 0x00, 0x00, 0x00, 0xEB, 0x0E,
+    0x41, 0x89, 0xE8, 0x41, 0xF7, 0xD0, 0xF0, 0x45, 0x21, 0x86, 0x80, 0x00, 0x00, 0x00, 0x88, 0xD1, 0x49, 0x89, 0x46, 0x78,
+    0x4D, 0x8B, 0x46, 0x08, 0x89, 0xCA, 0x4C, 0x39, 0xC0, 0x73, 0x09, 0x41, 0x8B, 0x56, 0x18, 0x21, 0xEA, 0x0F, 0x45, 0xD1,
+    0x4D, 0x8B, 0x46, 0x50, 0x4C, 0x39, 0xC0, 0x73, 0x22, 0x45, 0x8B, 0x46, 0x40, 0x41, 0x21, 0xE8, 0x41, 0x0F, 0x44, 0xD0,
+    0x4D, 0x8B, 0x46, 0x48, 0x4C, 0x39, 0xC0, 0x73, 0x0E, 0x41, 0x8B, 0x46, 0x44, 0x85, 0xE8, 0xB8, 0x01, 0x00, 0x00, 0x00,
+    0x0F, 0x45, 0xD0, 0x39, 0xCA, 0x0F, 0x45, 0xF2, 0x49, 0x8B, 0x46, 0x58, 0x48, 0x89, 0xD9, 0x89, 0xFA, 0x41, 0x89, 0xF0,
+    0x48, 0x83, 0xC4, 0x30, 0x5B, 0x5D, 0x5F, 0x5E, 0x41, 0x5E, 0x48, 0xFF, 0xE0};
+const unsigned char kNatTriggerCode[] = {
+    0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x50, 0x0F, 0x29, 0x7C, 0x24, 0x40, 0x0F, 0x29, 0x74, 0x24, 0x30, 0x0F, 0x28, 0xF3,
+    0x0F, 0x28, 0xFA, 0x89, 0xD6, 0x48, 0x89, 0xCF, 0x48, 0xB8, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x48, 0x89,
+    0x44, 0x24, 0x28, 0x48, 0x8B, 0x5C, 0x24, 0x28, 0xFF, 0x53, 0x10, 0x48, 0x8B, 0x4B, 0x30, 0x0F, 0x57, 0xD2, 0x48, 0x39,
+    0xC8, 0x72, 0x03, 0x0F, 0x28, 0xD7, 0x48, 0x8B, 0x43, 0x60, 0x48, 0x89, 0xF9, 0x89, 0xF2, 0x0F, 0x28, 0xDE, 0x0F, 0x28,
+    0x74, 0x24, 0x30, 0x0F, 0x28, 0x7C, 0x24, 0x40, 0x48, 0x83, 0xC4, 0x50, 0x5B, 0x5F, 0x5E, 0x48, 0xFF, 0xE0};
+const unsigned char kNatLeftCode[] = {
+    0x56, 0x57, 0x48, 0x83, 0xEC, 0x58, 0x0F, 0x29, 0x7C, 0x24, 0x40, 0x0F, 0x29, 0x74, 0x24, 0x30, 0x0F, 0x28, 0xF2, 0x0F,
+    0x28, 0xF9, 0x48, 0x89, 0xCE, 0x48, 0xB8, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x48, 0x89, 0x44, 0x24, 0x28,
+    0x48, 0x8B, 0x7C, 0x24, 0x28, 0xFF, 0x57, 0x10, 0x48, 0x8B, 0x4F, 0x30, 0x0F, 0x57, 0xC9, 0x0F, 0x57, 0xD2, 0x48, 0x39,
+    0xC8, 0x72, 0x06, 0x0F, 0x28, 0xCF, 0x0F, 0x28, 0xD6, 0x48, 0x8B, 0x47, 0x68, 0x48, 0x89, 0xF1, 0x0F, 0x28, 0x74, 0x24,
+    0x30, 0x0F, 0x28, 0x7C, 0x24, 0x40, 0x48, 0x83, 0xC4, 0x58, 0x5F, 0x5E, 0x48, 0xFF, 0xE0};
+const unsigned char kNatRightCode[] = {
+    0x56, 0x57, 0x48, 0x83, 0xEC, 0x58, 0x0F, 0x29, 0x7C, 0x24, 0x40, 0x0F, 0x29, 0x74, 0x24, 0x30, 0x0F, 0x28, 0xF2, 0x0F,
+    0x28, 0xF9, 0x48, 0x89, 0xCE, 0x48, 0xB8, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x48, 0x89, 0x44, 0x24, 0x28,
+    0x48, 0x8B, 0x7C, 0x24, 0x28, 0xFF, 0x57, 0x10, 0x48, 0x8B, 0x4F, 0x38, 0x0F, 0x57, 0xC9, 0x0F, 0x57, 0xD2, 0x48, 0x39,
+    0xC8, 0x72, 0x06, 0x0F, 0x28, 0xCF, 0x0F, 0x28, 0xD6, 0x48, 0x8B, 0x47, 0x70, 0x48, 0x89, 0xF1, 0x0F, 0x28, 0x74, 0x24,
+    0x30, 0x0F, 0x28, 0x7C, 0x24, 0x40, 0x48, 0x83, 0xC4, 0x58, 0x5F, 0x5E, 0x48, 0xFF, 0xE0};
+const struct { const unsigned char* code; size_t size, imm; } kNatCode[4] = {  // imm: where its data block's address goes
+    {kNatButtonCode, sizeof(kNatButtonCode), 20},
+    {kNatTriggerCode, sizeof(kNatTriggerCode), 30},
+    {kNatLeftCode, sizeof(kNatLeftCode), 27},
+    {kNatRightCode, sizeof(kNatRightCode), 27}};
+struct NatData {
+    StubData d;                      // what keeps buttons, triggers and sticks from the game, as for the GameInput stub
+    void* orig[4];                   // +88  the game's own functions (the hooks' trampolines): button, trigger, sticks
+    volatile ULONGLONG seenAt;       // +120 when the layer last handed a button over
+    volatile LONG seen;              // +128 the buttons it holds, before the filter (GameInput's bits)
+    uint32_t bits[16];               // +132 kNatBits
+};
+static_assert(sizeof(StubData) == 88 && offsetof(NatData, orig) == 88 && offsetof(NatData, seenAt) == 120 &&
+                  offsetof(NatData, seen) == 128 && offsetof(NatData, bits) == 132,
+              "the stubs read these offsets");
+NatData* g_natData = nullptr;                // set before the hooks go in, never freed
+bool g_nativeLooked = false;                 // such a layer was found: its functions hooked, or not
+bool g_native = false;                       // the button filter is in
+bool g_nativeWhole = false;                  // ... and the triggers' and both sticks'
+
+// Has the layer put its own function in the place of the game's pad update? Only then do the addresses above get hooked.
+bool nativeLayer(const BYTE* base) {
+    if (!readable(base, 0x400)) return false;
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew < 0x40 || dos->e_lfanew > 0x300) return false;
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE || nt->FileHeader.TimeDateStamp != KEROSENE_GAME_BUILD) return false;
+    const BYTE* at = base + kNatPadUpdate;
+    if (!readable(at, kNatPatched) || at[0] != 0xE9) return false;
+    for (size_t i = 5; i < kNatPatched; ++i)
+        if (at[i] != 0xCC) return false;
+    return true;
+}
+
+// The data of an earlier copy's stub in front of the game's function at `at`; null: none there.
+NatData* nativeStubAt(const BYTE* at, int which) {
+    void* detour = inlinehook::detourAt(at);
+    auto* n = detour ? static_cast<NatData*>(stubDataOf(detour, kNatCode[which].code, kNatCode[which].size, &kNatCode[which].imm, 1)) : nullptr;
+    return n && readable(n, sizeof(NatData)) && n->d.magic == kMagic ? n : nullptr;
+}
+
+// Script thread, until it's true: such a layer, whether the filter went in (g_native) or not. False: not one (so far).
+bool nativeInstall() {
+    auto* base = static_cast<BYTE*>(getGameBase());
+    if (!base || !nativeLayer(base)) return false;
+    // The button function's start in build 1.0.2.1: mov eax,1 / shlx eax,eax,edx. ViceHook's hookInstall can't take a
+    // function that begins like that (its MinHook doesn't know the second instruction), hence Kerosene's own.
+    static const BYTE kButtonStart[] = {0xB8, 0x01, 0x00, 0x00, 0x00, 0xC4, 0xE2, 0x69, 0xF7, 0xC0};
+    NatData* const before = nativeStubAt(base + kNatButton, 0);  // an earlier copy's
+    if (before) g_natData = before;
+    if (!before && (!readable(base + kNatButton, 16) || std::memcmp(base + kNatButton, kButtonStart, sizeof(kButtonStart)) != 0)) {
+        util::log("pads: this layer hands the game its pads itself, and the game's pad button function isn't what "
+                  "1.0.2.1 has (another mod's hook?): pad combos reach the game too");
+        return true;
+    }
+    if (!g_natData) {
+        auto* n = static_cast<NatData*>(VirtualAlloc(nullptr, sizeof(NatData), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+        if (!n) return true;
+        n->d.now = tickCount64();
+        if (!n->d.now) return true;
+        n->d.keep = ~kGiNav;
+        n->d.gkeep = ~0u;
+        n->d.magic = kMagic;
+        std::memcpy(n->bits, kNatBits, sizeof(kNatBits));
+        g_natData = n;
+    }
+    auto put = [&](uint32_t rva, int which) {
+        BYTE* at = base + rva;
+        if (nativeStubAt(at, which) == g_natData) {
+            util::log("pads: native pad function +0x%X: filtered (the filter an earlier copy of Kerosene put there)", unsigned(rva));
+            return true;
+        }
+        char bytes[3 * 16 + 1] = "";
+        if (!readable(at, 32)) return false;
+        for (int i = 0; i < 16; ++i) std::snprintf(bytes + 3 * i, 4, "%02X ", at[i]);
+        void* detour = makeCode(kNatCode[which].code, kNatCode[which].size, &kNatCode[which].imm, 1, g_natData);
+        const char* why = detour ? inlinehook::add(at, detour, &g_natData->orig[which], kButtonStart, which == 0 ? sizeof(kButtonStart) : 0) : "no memory";
+        util::log("pads: native pad function +0x%X (%s): %s%s", unsigned(rva), bytes, why ? "not hooked: " : "filtered", why ? why : "");
+        return !why;
+    };
+    if (!put(kNatButton, 0)) {
+        util::log("pads: the game's pad buttons couldn't be hooked: pad combos reach the game too");
+        return true;
+    }
+    g_native = true;
+    const bool trigger = put(kNatTrigger, 1);
+    const bool left = put(kNatLeft, 2);
+    const bool right = put(kNatRight, 3);
+    g_nativeWhole = trigger && left && right;
+    useStub(&g_natData->d);
+    util::log("pads: this layer hands the game its pads itself: the d-pad, A and B are kept from the game while the "
+              "menu is open, and pad combos too, where the game takes its buttons%s",
+              g_nativeWhole ? "" : " (a trigger or a stick isn't: see above)");
+    return true;
+}
+
 // Script thread, every frame: the layer's input object (once a pad is there, or at once for the keyboard filter), then
 // the filters in its readings, every 3 s until the layer has the reading to hand out (a gamepad reading only once it
 // sees a pad).
@@ -1136,10 +1291,18 @@ void giInstall() {
     if (now < g_giNext) return;
     g_giNext = now + 3000;
     if (!g_giInput) {
+        // The native pads say nothing about GameInput: it's looked for all the same (the keyboard, or the pad where the
+        // native filter can't go in). darner's native mode has none.
+        if (g_filterEnabled && g_padInput && !g_nativeLooked) g_nativeLooked = nativeInstall();
         const int r = giCreateGuarded();
         if (r == 3) return;  // the game isn't there yet
         if (r != 0) {
             g_giUnreachable = true;
+            if (g_native) {
+                util::log("pads: no GameInput in the game (%s): not needed for the pad here",
+                          r == 1 ? "no gameinput.dll import" : r == 2 ? "GameInputCreate failed" : "a fault");
+                return;
+            }
             util::log("pads: the game's GameInput couldn't be reached (%s; %s): the d-pad of a pad the layer reads from HID "
                       "may also move the game while the menu is open, and a pad the layer doesn't read isn't emulated",
                       r == 1 ? "no gameinput.dll import" : r == 2 ? "GameInputCreate failed" : "a fault",
@@ -1163,7 +1326,7 @@ void giInstall() {
         const int r = giHookGuarded(kKindGamepad);
         if (r != 0) {
             g_giPadDone = true;
-            if (!g_stubs.empty())
+            if (r > 0 && !g_stubs.empty())
                 util::log("pads: the game's own pad input (GameInput): %zu reading table(s) hooked%s%s", g_stubs.size(),
                           g_filterEnabled ? "; keeps the d-pad, A and B from the game while the menu is open, for every pad "
                                             "and every way the layer reads it" : "",
@@ -1428,6 +1591,7 @@ int patchLayerGuarded(int* xi, int* keys) { return patchLayer(xi, keys) ? 1 : 0;
 // That file is darner_native.dll beside the game's darner.exe (checked in 2026.12.24.04), not darner.exe itself; it's
 // found by what it imports (these and hid.dll's), so a new name or everything in one file works too. While the menu
 // is open a pad's report leaves them with the d-pad, A and B let go; Kerosene's and ViceHook's own copies stay whole.
+// This is what's left for when the game's own pad functions can't be filtered (nativeInstall): it knows nothing of combos.
 // Everything else darner reads goes through untouched: only a read of exactly a connected pad's report size, with that
 // pad's report number in front, is ever changed. darner's PlayStation reader calls through the imports for every report;
 // its reader for other pads keeps ReadFile's address from when the pad came, so a Switch Pro pad there before Kerosene
@@ -1633,6 +1797,7 @@ int hidPatchGuarded(char* who, size_t cap) { return hidPatchLayer(who, cap); }
 // Script thread, every frame: puts the stubs in once it's known they're needed, and keeps the rules to the pads there.
 void hidTick() {
     if (!g_giUnreachable || !g_filterEnabled || !g_padInput || !ui::underDarner()) return;
+    if (g_native) return;  // the game's own pad functions are filtered: every pad, the combos too
     const ULONGLONG now = GetTickCount64();
     if (!g_hidDone && now >= g_hidNext) {
         g_hidNext = now + 3000;
@@ -2407,7 +2572,7 @@ bool drivingMask(unsigned int hide) {
     static bool owned = false;
     const ULONGLONG now = GetTickCount64();
     const bool menuOpen = g_lastKeep && now - g_lastKeep < 110;
-    const bool camera = g_camKeepAt && now - g_camKeepAt < 100;
+    const bool camera = g_camKeepAt != 0;
     if (!g_padInput || !g_filterEnabled || g_stubs.empty() || menuOpen || camera) {
         owned = false;
         return false;
@@ -2444,18 +2609,21 @@ void keepCameraPad(bool rightStick) {
     if (!enabled()) return;  // settings.ini pad_input=0: the pad is the game's
     const ULONGLONG now = GetTickCount64(), until = now + 400;
     g_camKeepAt = now;
+    g_camAsked = true;
     if (!g_filterEnabled) return;  // settings.ini pad_game_filter=0: the game's pad is left alone
     for (StubData* d : g_stubs) {
+        d->orUntil = 0;  // nor one the combo guard was handing on
         d->keep = 0;  // every button (the menu's own reading is Kerosene's, not the game's)
         d->until = until;
         d->zeroUntil = until;
-        if (rightStick) d->zeroRUntil = until;
+        if (rightStick && cameraPadKept()) d->zeroRUntil = until;  // else the game's camera still turns with it
     }
     g_camEmuRight.store(rightStick);
     g_camEmuUntil.store(until);
 }
 
-bool cameraPadKept() { return g_padInput && g_filterEnabled && !g_stubs.empty(); }
+// All of the pad: native pads with a trigger or a stick that couldn't be hooked keep only the rest.
+bool cameraPadKept() { return g_padInput && g_filterEnabled && !g_stubs.empty() && (!g_native || g_nativeWhole); }
 
 // 0.13.0, the pad combo guard (ui.cpp, every frame): XInput bits to GameInput's, and back (layerButtons).
 const struct { uint32_t x, gi; } kGiMap[] = {
@@ -2475,8 +2643,9 @@ uint32_t xinputBits(uint32_t gi) {
 // stop (the game's pause menu, its map and settings, a load) or Kerosene goes away; and with nothing to keep, it's off.
 bool guardPad(uint32_t hide, uint32_t pass, uint32_t passMs) {
     if (!g_padInput || !g_filterEnabled || g_stubs.empty()) return false;
-    const uint32_t keep = ~giBits(hide), bits = giBits(pass);
     const ULONGLONG now = GetTickCount64();
+    if (g_camKeepAt) pass = 0;  // a camera mode or an addon has the whole pad: nothing is handed on
+    const uint32_t keep = ~giBits(hide), bits = giBits(pass);
     const ULONGLONG until = pass && passMs ? now + passMs : 0;
     const ULONGLONG guardUntil = hide || pass ? now + kGuardLapseMs : 0;
     for (StubData* d : g_stubs) {
@@ -2496,6 +2665,13 @@ bool guardPad(uint32_t hide, uint32_t pass, uint32_t passMs) {
 bool g_layerButtonsFault = false;
 bool layerButtons(uint32_t* xinput) {
     *xinput = 0;
+    if (g_native) {  // the native pads: as the layer last wrote them, before the filter
+        if (!g_padInput || !g_filterEnabled) return false;
+        if (GetTickCount64() - g_natData->seenAt <= kNatStaleMs) {
+            *xinput = xinputBits(uint32_t(g_natData->seen));
+            return true;
+        }
+    }
     if (g_layerButtonsFault || !g_padInput || !g_filterEnabled || !g_giInput || g_stubs.empty()) return false;
     uint32_t gi = 0;
     const int r = giLayerButtonsGuarded(&gi);
@@ -2527,12 +2703,15 @@ void tick() {
     }
     for (const std::string& l : lines) util::log("%s", l.c_str());
     readSettings();
-    // 0.12.0: no camera mode asked for the pad last frame: the game's buttons are its own again but the menu's (the
-    // zeroing lapses by itself 0.4 s after the last ask, as the buttons do).
-    if (g_camKeepAt && GetTickCount64() - g_camKeepAt > 60) {
+    // 0.12.0: no camera mode asked for the pad since the last tick: the game's buttons are its own again but the menu's, and
+    // its triggers and sticks with them. By the frame, not only by the clock: a slow frame doesn't let a button through
+    // before the camera mode or the addon asks again (when frames stop altogether, all of it lapses 0.4 s after the last ask).
+    if (g_camKeepAt && !g_camAsked && GetTickCount64() - g_camKeepAt > 60) {
         g_camKeepAt = 0;
-        for (StubData* d : g_stubs) d->keep = ~kGiNav;
+        g_camEmuUntil.store(0);
+        for (StubData* d : g_stubs) d->keep = ~kGiNav, d->zeroUntil = 0, d->zeroRUntil = 0;
     }
+    g_camAsked = false;
     keyCheck(g_menuKeysAsked);  // with the menu open: where a held W, A, S or D gets to (a few log lines per run)
     g_menuKeysAsked = false;
     publishKeys();  // last frame's keyboard requests (pads::block)
@@ -2575,6 +2754,7 @@ bool blockKey(int vk) {
 
 void shutdown() {
     g_stop.store(true);  // the reader ends at its next wake-up (it holds its own reference to Kerosene.asi)
+    if (instance::otherCopyOwns()) return;  // another copy took the game over: the stubs and what they keep are its now
     for (StubData* d : g_stubs) d->until = 0, d->injUntil = 0, d->zeroUntil = 0, d->zeroRUntil = 0, d->gUntil = 0, d->gkeep = ~0u, d->orUntil = 0;  // the game's own buttons and triggers again at once; the
                                                                    // stubs stay, passing through
     if (g_hid) g_hid->until = 0;

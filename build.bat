@@ -117,7 +117,9 @@ if not exist "%SH%\safetyhook.obj" (
 )
 cl /nologo /std:c++latest /O2 /EHsc /MT /Brepro /utf-8 /c /D_CRT_SECURE_NO_WARNINGS /I"%SH%" /I"%VICEHOOK_SDK%\inc" /Isrc /Fobuild\vehicle_audio.obj src\drivetrain\vehicle_audio.cpp
 if errorlevel 1 goto fail
-cl /nologo /std:c++17 /O2 /EHsc /MT /LD /utf-8 /W3 /Brepro /D_CRT_SECURE_NO_WARNINGS %LAB_FLAG% /I"%VICEHOOK_SDK%\inc" /Isrc /Fobuild\ src\*.cpp "%SH%\safetyhook.obj" "%SH%\Zydis.obj" build\vehicle_audio.obj %RES% /link /Brepro /LIBPATH:"%VHLIBDIR%" ViceHook.lib user32.lib gdi32.lib /OUT:build\Kerosene.asi > build\cl.log 2>&1
+cl /nologo /std:c++17 /O2 /EHsc /MT /Brepro /utf-8 /c /D_CRT_SECURE_NO_WARNINGS /I"%SH%" /Fobuild\inline_hook.obj src\hooks\inline_hook.cpp
+if errorlevel 1 goto fail
+cl /nologo /std:c++17 /O2 /EHsc /MT /LD /utf-8 /W3 /Brepro /D_CRT_SECURE_NO_WARNINGS %LAB_FLAG% /I"%VICEHOOK_SDK%\inc" /Isrc /Fobuild\ src\*.cpp "%SH%\safetyhook.obj" "%SH%\Zydis.obj" build\vehicle_audio.obj build\inline_hook.obj %RES% /link /Brepro /LIBPATH:"%VHLIBDIR%" ViceHook.lib user32.lib gdi32.lib /OUT:build\Kerosene.asi > build\cl.log 2>&1
 set "CL_ERR=%errorlevel%"
 rem The compiler's output is kept in build\cl.log (what failed, for a report), and shown here as before.
 type build\cl.log

@@ -518,6 +518,10 @@ marked **N/A**, and say what to use instead.
   wins. `install.bat` moves one out when you give it darner.exe's folder. Only v2026.12.08.01 needs `DARNER_MODS=1` in
   `darner-settings.txt` (issue #60); `install.bat` still writes it, and other versions ignore it. That version and older ones
   read the picked folder's own `mods`: update darner if you use one. `DARNER_NO_MODS=1` keeps every mod off.
+- On darner's native mode the menu's buttons and pad combos are kept from the game by a filter in front of four of its own
+  pad functions. The filter stays there when Kerosene is unloaded or reloaded while the game runs: it then passes
+  everything through, and the next copy of Kerosene uses it again. Restart the game to have those functions exactly as
+  they were.
 - Keyboard with the menu open (0.10.2): only the menu's keys are kept from the game, through the layer's own keyboard
   imports (GetAsyncKeyState, GetKeyState, GetKeyboardState, GetRawInputData in its .exe, the DLLs beside it and the game
   image) and the game's GameInput keyboard reading. A layer that reads the keyboard some other way could still see the
