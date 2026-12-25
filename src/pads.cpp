@@ -2605,12 +2605,16 @@ bool g_simLayerPad = false;      // ... and whether it has a gamepad reading at 
 bool layerButtons(uint32_t* xinput) { *xinput = g_simLayerPad ? g_simLayerButtons : 0; return g_simLayerPad; }
 bool cameraPadKept() { return true; }  // the simulated game reads no pad of its own: nothing turns twice
 void tick() {}
-void block(uint32_t what) {  // the simulator: ViceHook's flags (no keyboard filter here, so the menu's keys are every key)
+bool g_simKeyFilter = false;  // a test turns the keyboard filter on (sim.cpp)
+bool g_simMenuKeys = false;   // ... and then the open menu asked for its own keys
+void block(uint32_t what) {  // the simulator: ViceHook's flags (without the filter the menu's keys are every key)
     uint32_t vh = what & (VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
-    if (what & kBlockMenuKeys) vh |= VH_BLOCK_KEYBOARD;
+    if (what & kBlockMenuKeys) {
+        if (g_simKeyFilter) g_simMenuKeys = true;
+        else vh |= VH_BLOCK_KEYBOARD;
+    }
     if (vh) blockGameInput(vh);
 }
-bool g_simKeyFilter = false;  // a test turns the keyboard filter on (sim.cpp)
 std::vector<int> g_simBlocked;  // the keys blockKey kept this frame
 bool blockKey(int vk) {
     if (!g_simKeyFilter || vk <= 0 || vk >= 256) return false;

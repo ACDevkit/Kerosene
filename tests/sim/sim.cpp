@@ -35,6 +35,10 @@ std::string simPath(const wchar_t* w) {
     for (; *w; ++w) s += (*w == L'\\') ? '/' : char(*w);
     return s;
 }
+std::string simRealPath(const wchar_t* w) {
+    std::error_code no;
+    return std::filesystem::canonical(simPath(w), no).generic_string();
+}
 // The game's program (module 0) is larp.exe when KEROSENE_SIM_LAYER is set (larp hotkeys, issue #5), MiniXS.exe when
 // it is minixs or minixs-migrate (a fork of larp, beside the game's files), Nerr's runtime\bin\larp.exe when it is nerr
 // or nerr-migrate (in the run folder, so "Nerr Launcher.exe" two folders up can be found); Kerosene's own module (the
@@ -195,7 +199,7 @@ bool fileExists(const std::wstring& p); std::vector<std::string> readLines(const
 }
 namespace resetkero { void testArmReset(); }
 namespace spooner { bool active(); bool browserShown(); bool hudHidden(); }
-namespace pads { extern int g_simCamKeep; extern bool g_simCamRight; }
+namespace pads { extern int g_simCamKeep; extern bool g_simCamRight, g_simKeyFilter, g_simMenuKeys; }
 namespace sandbox { void recoverAfterReload(); }
 namespace remember { void forget(); }
 namespace ui { extern const int kChristmasAccent; int themeCount(); }  // ui.cpp (the holiday theme)
@@ -228,6 +232,7 @@ struct Component { uint32_t cat = 0; uint64_t def = 0; };
 extern std::function<bool(const Ped&, std::vector<Component>*)> simLookOf;  // a hidden ped's own look (the way back)
 bool removeItem(const Ped& p, uint32_t item, std::string* why);
 extern int simLoadRequests; extern std::map<uint32_t, int> simRequests; extern std::set<uint32_t> simNoKey; extern int simGender; extern std::set<uint32_t> simKeyless; extern std::set<uint32_t> simUnregistered; extern std::set<uint32_t> simNoLoad; extern std::set<uint32_t> simDefaultPackOnly; extern std::set<uint32_t> simSpoiled;  // one piece onto any ped (0.10.0)
+extern std::map<uint32_t, uint32_t> simPack;  // the pack each item was last put on in
 std::string name(uint32_t category);
 std::string list(const std::vector<uint32_t>& categories);
 }
@@ -739,6 +744,7 @@ uint64_t* nativeCall() {
         const bool ok = alive(E(0)) && metaped::simOn && W[E(0)].kind == 0;
         if (ok && g_pieceCat.count(item)) { metaped::simLook.push_back(g_pieceCat[item]); metaped::simDefs.resize(metaped::simLook.size() - 1); metaped::simDefs.push_back(item); }
         if (ok && g_simOnWear) g_simOnWear(item);  // what the game does right after (0.13.1: puts its own piece in its place)
+        if (const uint32_t pack = uint32_t(E(2) >> 32); ok && pack) metaped::simPack[item] = pack; else if (ok) metaped::simPack.erase(item);
         g_ret[0] = ok; }
     else if (n == "_0xD91AA37E72B91618") {  // take an item off: ped (2 cells), item
         const uint32_t item = uint32_t(E(2));
@@ -1082,7 +1088,7 @@ static int padRun() {
         CHECK(flown > 5.f && flown < 20.f, "the left stick flies the camera (%.1f m in 1 s at 10 m/s, eased)", flown);
         g_simPadRT = 255; frames(30); g_simPadRT = 0; frames(20);
         CHECK(g_camPos[2] > z0 + 2.f, "RT flies up (%.1f m)", g_camPos[2] - z0);
-        g_simPadRX = 32767; frames(30); g_simPadRX = 0; frames(3);
+        g_simPadRX = 32767; frames(30); g_simPadRX = 0; frames(30);  // (0.15.0: the camera glides to a stop)
         CHECK(std::fabs(g_camRot[2] - h0) > 0.5f, "the right stick turns the camera (heading %.2f -> %.2f)", h0, g_camRot[2]);
         const float hx = g_camRot[2];
         g_simPadRX = 3000; frames(30); g_simPadRX = 0; frames(3);
@@ -3477,66 +3483,52 @@ static bool simHasPrefix(const std::vector<std::string>& t, const std::string& s
 namespace ui { bool testPageDot(int menu); int testPageByTitle(const char* title); std::string testRowValue(int menu, const char* key); }
 namespace i18n { bool setLanguage(const std::string& language); }
 namespace anims { int testSearchCount(const char* q); }
-static int hotkeysPage() { return ui::testPageByTitle("Hotkeys"); }
+int simNewPage(const char* title);  // theme_test.cpp: a page on Settings with two rows new in this version and one of the series before
 static int newRun(int phase) {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
     frames(60);
     auto back = [] { tap(VK_BACK); frames(3); };
+    // Tags show only in their own release series, so the menu's real ones change with every release: these pages are the test's own.
+    const int seenM = simNewPage("New Rows"), otherM = simNewPage("More New Rows");
+    const std::string series = std::to_string(KEROSENE_VERSION_MAJOR) + "." + std::to_string(KEROSENE_VERSION_MINOR) + ".";
     tap(VK_F7); frames(10);
-    // 0.13.0: the tags of this release series: Search All and Favorites on the home page (rows new in 0.13.0), and their
-    // hotkeys on Settings > Hotkeys. The 0.12.x tags (the Spooner, the Sandbox, No Vehicle Ejection...) belong to an
-    // older series and never show.
     if (phase == 1) {
-        printf("== 0.13.0 NEW tags, session 1\n");
-        auto home = simTexts();
-        CHECK(simCount(home, "NEW") == 2, "home: NEW on Search All and Favorites (%d)", simCount(home, "NEW"));
-        CHECK(simHasPrefix(home, "New in 0.13.0."), "Search All (selected) says \"New in 0.13.0.\"");
+        printf("== NEW tags, session 1\n");
+        // 0.12.1 (#172): a page has its dot from its rows, built at start.
+        CHECK(ui::testPageDot(seenM), "a page with new rows: the NEW dot before it's ever opened");
+        CHECK(open("Settings") && open("New Rows") && simCount(simTexts(), "NEW") == 2, "NEW on its two rows of this version, none on the one of the series before (%d)", simCount(simTexts(), "NEW"));
+        CHECK(simHasPrefix(simTexts(), "New in " + series), "the selected one says \"New in %s\"", series.c_str());
         frames(45);
-        CHECK(simCount(simTexts(), "NEW") == 1, "rested on Search All a moment: seen, one NEW left (Favorites)");
-        CHECK(open("Player") && simCount(simTexts(), "NEW") == 0, "Player: no NEW (the 0.12 tags don't show in 0.13)");
-        CHECK(open("Health & Abilities") && simCount(simTexts(), "NEW") == 0, "Health & Abilities: none either (0.12.1's No Vehicle Ejection)");
-        back(); back();
-        CHECK(open("Favorites"), "Favorites opened (used: seen)");
+        CHECK(simCount(simTexts(), "NEW") == 1, "rested on it a moment: seen, one NEW left");
+        CHECK(selectRow("Second", 5), "the other one");
+        tap(VK_RETURN);
+        CHECK(simCount(simTexts(), "NEW") == 0, "used: seen at once, no NEW left");
         back();
-        CHECK(simCount(simTexts(), "NEW") == 0, "home: no NEW left");
-        // 0.12.1 (#172): Settings > Hotkeys has its dot from its rows, built at start: here the 0.13.0 Search All and
-        // Favorites rows, unseen, before the page was ever opened.
-        const int hk = hotkeysPage();
-        CHECK(hk >= 0 && ui::testPageDot(hk), "Settings > Hotkeys: the NEW dot before it's ever opened (Search All and Favorites, 0.13.0)");
-        CHECK(open("Settings") && open("Hotkeys") && selectRow("Search All", 60), "Settings > Hotkeys > Search All");
-        frames(45);
-        CHECK(selectRow("Favorites", 60), "Settings > Hotkeys > Favorites");
-        frames(45);
-        CHECK(selectRow("Add / Remove Favorite", 60), "Settings > Hotkeys > Add / Remove Favorite");
-        frames(45);
-        CHECK(selectRow("Addon Hotkeys", 60), "Settings > Hotkeys > Addon Hotkeys (0.13.5)");
-        frames(45);
-        CHECK(selectRow("Pad Combo Window", 60), "Settings > Hotkeys > Pad Combo Window");
-        frames(45);
-        back(); back();
-        CHECK(!ui::testPageDot(hk), "its rows seen: no dot on the link any more");
-        CHECK(open("Settings") && open("Appearance") && selectRow("NEW Tags", 60), "Settings > Appearance > NEW Tags");
+        CHECK(!ui::testPageDot(seenM), "its rows seen: no dot on the link any more");
+        CHECK(ui::testPageDot(otherM), "a page not opened yet keeps its dot");
+        CHECK(open("Appearance") && selectRow("NEW Tags", 60), "Settings > Appearance > NEW Tags");
         tap(VK_RETURN); frames(3);
+        CHECK(!ui::testPageDot(otherM), "NEW Tags off: no dots");
+        tap(VK_RETURN); frames(3);
+        CHECK(ui::testPageDot(otherM), "on again: it's back");
         back(); back();
-        CHECK(simCount(simTexts(), "NEW") == 0, "NEW Tags off: none on the home page");
-        open("Settings"); open("Appearance"); selectRow("NEW Tags", 60); tap(VK_RETURN); frames(3); back(); back();
         tap(VK_F7); frames(10);  // closing the menu writes what's seen
         std::string seen;
         { FILE* f = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "r"); char line[1024];
           while (f && fgets(line, sizeof line, f)) if (strncmp(line, "new_seen=", 9) == 0) seen = line; if (f) fclose(f); }
         int ids = 0; for (char c : seen) ids += c == ',';
-        CHECK(seen.rfind("new_seen=0.13.0:", 0) == 0 && ids >= 1, "settings.ini: new_seen=0.13.0:<ids> (%d+ ids)", ids + 1);
+        CHECK(seen.rfind("new_seen=" + series + "0:", 0) == 0 && ids >= 1, "settings.ini: new_seen=%s0:<ids> (%d+ ids)", series.c_str(), ids + 1);
     } else if (phase == 3) {  // pictures only (tests/sim/render.py): not part of run_sim.sh
         shot("new_home");
         open("Player"); frames(1); shot("new_player");
         open("Jason & Lucia"); selectRow("Swap Character", 60); frames(1); shot("new_jason_lucia");
         back(); back(); open("Settings"); open("Appearance"); selectRow("NEW Tags", 60); frames(1); shot("new_settings");
     } else {
-        printf("== 0.13.0 NEW tags, session 2\n");
-        CHECK(!ui::testPageDot(hotkeysPage()), "after a restart, Hotkeys not opened: its dot stays away (#172)");
-        CHECK(simCount(simTexts(), "NEW") == 0, "home: what was seen last session stays quiet");
+        printf("== NEW tags, session 2\n");
+        CHECK(!ui::testPageDot(seenM), "after a restart, the page with its rows seen, not opened: its dot stays away (#172)");
+        CHECK(ui::testPageDot(otherM), "the other one's, not seen last session, is there");
         CHECK(open("Settings") && open("Appearance") && selectRow("Mark All as Seen", 60), "Settings > Appearance > Mark All as Seen");
         tap(VK_RETURN); frames(5);
         CHECK(simCount(simTexts(), "NEW") == 0, "Appearance: no NEW left");
@@ -4123,13 +4115,15 @@ static int quickRun(int phase) {
         CHECK(ui::testCurrentTitle() == "Saved Locations", "and the menu stays where it was");
         // 0.14.1 (#332): a key read as held when the text box closed, its release never seen, kept the keyboard and the
         // pad's d-pad, A and B from the game for good (until a restart). At most kTypedLingerMost (2 s) now.
+        pads::g_simKeyFilter = true;  // the open menu keeps only its own keys, as in a layer with a keyboard filter
         selectRow("Save Current Location", 20); tap(VK_RETURN); frames(2);
         key('K', true); frames(2); tap(VK_ESCAPE); frames(3);
         CHECK(!ui::textInputActive() && (g_block & VH_BLOCK_KEYBOARD), "#332: K held as the text box closes: kept from the game");
-        frames(150);
-        CHECK(!(g_block & VH_BLOCK_KEYBOARD), "#332: K never let go: the game has the keyboard again after 2 s");
+        frames(150); pads::g_simMenuKeys = false; frame();
+        CHECK(!(g_block & VH_BLOCK_KEYBOARD) && pads::g_simMenuKeys, "#332: K never let go: the game has the keyboard again after 2 s, all but the open menu's keys");
         key('K', false); frames(3);
         CHECK(ui::testCurrentTitle() == "Saved Locations" && !(g_block & VH_BLOCK_KEYBOARD), "#332: K let go later: nothing else changes");
+        pads::g_simKeyFilter = false;
         selectRow("Save Current Location", 20); tap(VK_RETURN); frames(2);
         hold(VK_BACK, 3.0);  // to nothing, held on: the menu's Back mustn't fire once the box is empty
         CHECK(ui::textInputActive() && ui::testCurrentTitle() == "Saved Locations", "a text box: Backspace held past empty stays in the box");
@@ -4426,7 +4420,13 @@ static int gripRun() {
     g_pedOk.insert(PLAYER_KEY);
     for (const char* m : {"banshee", "dinghy", "maverick", "lazer", "crake", "dodo", "freighttrailer", "bati"}) g_vehKeys.insert(mkey(m));
     g_boats.insert(mkey("dinghy"));
-    printf("== 0.11.0 Grip\n");
+    printf("== 0.11.0 Grip (0.15.0: in the Handling Tuner)\n");
+    {   // it's kept for each model now: every vehicle here but the banshee has 300% already
+        FILE* f = fopen((g_root + "mods/Kerosene/vehicle_tunes.ini").c_str(), "w");
+        for (const char* m : {"dinghy", "maverick", "lazer", "crake", "dodo", "freighttrailer", "bati"})
+            fprintf(f, "car.%016llX=%s|100,300\n", (unsigned long long)mkey(m), m);
+        fclose(f);
+    }
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
     frames(60);
     CHECK(surfaceGrip::mode == 0, "Surface Grip starts on Original");
@@ -4449,13 +4449,14 @@ static int gripRun() {
     auto oneSecond = [&](const char* what) { double t = g_simTime + 1e-6; frames(int(std::lround(1.0 / g_simStep))); Push p = pushes(t); (void)what; return p; };
     auto inCar = [](const char* model) {
         g_playerVeh = newEnt(1, mkey(model), 100.f, 200.f, 30.f, 0.f); frames(2); };
-    tap(VK_F7); frames(10);
-    CHECK(open("Vehicle") && open("Performance") && selectRow("Grip", 60), "Vehicle > Performance > Grip");
-    { auto t = simTexts(); CHECK(simCount(t, "1.0x") >= 1 && (KEROSENE_VERSION_MINOR != 11 || simCount(t, "NEW") >= 1), "Grip: 1.0x, NEW in 0.11.x (no EXP: checked in game)"); }
+    auto gripRow = [] { return ui::testRowValue(ui::testPageByTitle("Handling Tuner"), "Grip"); };
     inCar("banshee"); g_simSeat = true; g_simCarSpeed = 30.f;
+    tap(VK_F7); frames(10);
+    CHECK(open("Vehicle") && open("Performance") && open("Handling Tuner") && selectRow("Grip", 60), "Vehicle > Performance > Handling Tuner > Grip");
+    { auto t = simTexts(); CHECK(gripRow() == "100%" && (KEROSENE_VERSION_MINOR != 15 || simCount(t, "NEW") >= 1), "Grip: 100%%, NEW in 0.15.x (no EXP: checked in game)"); }
     { Push p = oneSecond("1x"); CHECK(p.n == 0, "1x (stock): nothing pushed (%d)", p.n); }
-    for (int i = 0; i < 4; ++i) { tap(VK_RIGHT); frames(2); }
-    { auto t = simTexts(); CHECK(simCount(t, "3.0x") >= 1, "Right x4: 3.0x"); }
+    for (int i = 0; i < 20; ++i) { tap(VK_RIGHT); frames(2); }
+    CHECK(gripRow() == "300%", "Right x20: 300%% (%s)", gripRow().c_str());
     tap(VK_F7); frames(5);
     { Push p = oneSecond("3x");
       CHECK(p.n >= 58 && std::fabs(p.dv - 2.f * 9.81f) < 0.6f, "3x at 108 km/h: a push every frame (%d), 2 g of extra speed a second (%.2f m/s)", p.n, p.dv);
@@ -4499,10 +4500,10 @@ static int gripRun() {
     for (const char* m : {"dinghy", "maverick", "lazer", "crake", "dodo", "freighttrailer"}) {
         inCar(m); Push p = oneSecond(m); CHECK(p.n == 0, "%s: left alone", m); }
     inCar("bati");
-    { Push p = oneSecond("bike"); CHECK(p.n >= 58, "a motorbike: held too"); }
-    // 5x (and a bad value from settings.ini is held to 5x).
+    { Push p = oneSecond("bike"); CHECK(p.n >= 58, "a motorbike: held too, with the 300%% kept for its model"); }
+    // 5x is the most.
     tap(VK_F7); frames(5);
-    for (int i = 0; i < 6; ++i) { tap(VK_RIGHT); frames(2); }
+    for (int i = 0; i < 22; ++i) { tap(VK_RIGHT); frames(2); }
     tap(VK_F7); frames(5);
     { Push p = oneSecond("5x"); CHECK(std::fabs(p.dv - 4.f * 9.81f) < 1.2f, "5x: 4 g extra (%.2f m/s)", p.dv); }
     // On foot: nothing, and the timer starts over.
@@ -5139,8 +5140,9 @@ static int keybindsRun(int phase) {
     CHECK(notedSince("Ghost Observer: Insert", n0), "Insert is free now: Ghost Observer takes it");
     selectRow("Reload Plugins", 40);
     n0 = g_notes.size(); tap(VK_RETURN); frames(2); tap(VK_F11); frames(3);
-    CHECK(g_simVhKeys[1] == VK_F11 && rowValue("Noclip") != "F11 (auto)" && rowValue("Noclip").find("(auto)") != std::string::npos,
-          "F11 (Noclip's automatic key): the reload takes it, Noclip moves to %s", rowValue("Noclip").c_str());
+    const std::string noclipKey = ui::testRowValue(ui::testPageByTitle("Hotkeys"), "Noclip");  // its row is scrolled out of the page here
+    CHECK(g_simVhKeys[1] == VK_F11 && noclipKey != "F11 (auto)" && noclipKey.find("(auto)") != std::string::npos,
+          "F11 (Noclip's automatic key): the reload takes it, Noclip moves to %s", noclipKey.c_str());
     n0 = g_notes.size(); tap(VK_RETURN); frames(2); tap(VK_ESCAPE); frames(3);
     CHECK(g_simVhKeys[1] == 0 && notedSince("Reload Plugins: no key", n0) && rowValue("Reload Plugins") == "-",
           "Esc: no key at all (for OptiScaler) (%s)", rowValue("Reload Plugins").c_str());
@@ -8674,7 +8676,8 @@ int main() {
               "the Spooner page: Spooner Mode, Controls, Spawn, Selected, Attach to Vehicle");
         {   // 0.12.1: Spooner > Controls shows its keys as on the key in every language (in Chinese the arrow key Down
             // was 倒地, "knocked down", and Delete the verb 删除)
-            CHECK(open("Controls"), "Spooner > Controls");
+            // (from the page's first row: below it, 0.14.1's Controls Panel starts with the same word)
+            CHECK(selectRow("Spooner Mode", 30) && open("Controls") && ui::testCurrentTitle() == "Controls", "Spooner > Controls");
             const int cp = ui::testPageByTitle("Controls");
             i18n::setLanguage("zh-CN");
             const std::string down = ui::testRowValue(cp, "Look Down"), del = ui::testRowValue(cp, "Delete");
@@ -8760,7 +8763,7 @@ int main() {
     printf("== super punch (0.14.0, codeApe-7's #227)\n");
     {   // the throw on the hit frame, the knockdown only for the street's own peds (IS_ENTITY_A_MISSION_ENTITY says yes for
         // all of them here, as in game), a slap, a grapple left alone, a bus hit at its far end, and the wide vehicle scan
-        // 5 times a second
+        // 5 times a second (0.15.0: the people near you come from that scan too, so they're there 15 frames before the hit)
         const bool hm = g_healthModel; g_healthModel = true;
         const uint64_t lastCar = g_playerVeh; g_playerVeh = 0;  // on foot (GET_VEHICLE_PED_IS_USING answers the last car here)
         Ent& me = W[g_playerPed];
@@ -8777,7 +8780,7 @@ int main() {
         CHECK(on, "Sandbox > Super Punch on");
         // 1. A street ped at 1 m: thrown on the frame the punch lands, knocked down, its health given back from the 10
         const uint64_t a = at(0.f, 1.f, 5);
-        frames(3);
+        frames(15);
         double t = g_simTime;
         g_hp[a] = 180; g_hurtBy[a].insert(g_playerPed); g_simMelee = true; g_simMeleeTarget = a;
         frames(1);
@@ -8793,7 +8796,7 @@ int main() {
         gone(a);
         // 2. A mission's ped: no task on it, kicked off its feet by force, still thrown
         const uint64_t m = at(0.f, 1.f, 7);
-        frames(3);
+        frames(15);
         t = g_simTime;
         g_hp[m] = 170; g_hurtBy[m].insert(g_playerPed); g_simMelee = true; g_simMeleeTarget = m;
         frames(1); g_simMelee = false; frames(30);
@@ -8802,7 +8805,7 @@ int main() {
         gone(m); frames(90);
         // 3. A slap: you're the damage's source, its health unchanged
         const uint64_t sl = at(0.f, 1.2f, 5);
-        frames(3);
+        frames(15);
         t = g_simTime;
         g_hurtBy[sl].insert(g_playerPed); g_simMelee = true; g_simMeleeTarget = sl;
         frames(1); g_simMelee = false; frames(2);
@@ -8810,7 +8813,7 @@ int main() {
         gone(sl); frames(60);
         // 4. A grapple: the game's, no throw and no shockwave
         const uint64_t gr = at(0.f, 0.7f, 5);
-        frames(3);
+        frames(15);
         t = g_simTime;
         g_simGrapple.insert(gr); g_hp[gr] = 160; g_hurtBy[gr].insert(g_playerPed); g_simMelee = true; g_simMeleeTarget = gr;
         frames(10); g_simMelee = false; g_simGrapple.clear();
@@ -8873,7 +8876,7 @@ int main() {
 
     printf("== mission fail needs a second press\n");
     tap(VK_BACK); frames(3);
-    CHECK(open("Mission"), "opened Mission");
+    CHECK(open("Mission") && selectRow("Force Mission Fail", 10), "Mission > Force Mission Fail");
     int hb = countCalls("SET_ENTITY_HEALTH"); tap(VK_RETURN); frames(2);
     CHECK(countCalls("SET_ENTITY_HEALTH") == hb, "first press only arms it");
     tap(VK_RETURN); frames(2);
