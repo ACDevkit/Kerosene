@@ -173,9 +173,10 @@ marked **N/A**, and say what to use instead.
   Have is the game's own quantity of the item. Where an item lands is the game's choice; a give that lands nowhere is
   tried two other ways and then reported (the log says where it went). Story Items (EXP) are the items missions hand you: outside their mission one may do nothing or confuse that
   mission, so save first. Hunting & Wildlife and Hidden & Unused are EXP (carcasses and nameless items may do nothing).
-  The game's collection (Mark Found in Collection, Register What I Have, EXP): the STAKS cards aren't tracked there by
-  their item hash (checked in game), so for them it does nothing; an item it doesn't track is simply given, and one it
-  does is counted found once, never more (research/items/CATALOG.md: `lab items` tells). The list is the catalog of 1.0.2.1; Spawn by Hash's Inventory Item takes any other hash.
+  The game's collection (Mark Found in Collection, Register What I Have, EXP) knows each collectable by an id of its own,
+  not by its item. Since 0.15.1 the ids are read from the game's table, on 1.0.2.1 only: on another build nothing shows as
+  found. An item it doesn't track is simply given, and one it does is counted found once, never more
+  (research/items/CATALOG.md: `lab items` tells). The list is the catalog of 1.0.2.1; Spawn by Hash's Inventory Item takes any other hash.
 - Unique Variants (0.13.0, out of EXP in 0.13.1): the gun and the variant's part go in (in game, 16 Dec), and the gun keeps showing its
   standard look: a gun's own slot holds one base part, and the standard one stays the one shown. ViceHook.log's
   `weapons: variant` line says what happened (research/weapons/MODS.md).
