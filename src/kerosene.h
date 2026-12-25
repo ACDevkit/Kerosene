@@ -8,6 +8,7 @@
 //   ui.cpp         theme, drawing, menu engine, input, text entry
 //   player.cpp     Player
 //   vehicles.cpp   Vehicle spawner + Vehicle options
+//   stations.cpp   Unlock Radio Stations (build 1.0.2.1)
 //   metaped.cpp    The live look of a ped (MetaPed): clothes off the ped you control (issue #13)
 //   looks.cpp      Character looks: a ped in one of its own model's looks (pull request #26)
 //   trackers.cpp   No trackers on spawned vehicles (0.9.2): the tracker part taken off, or a tracker-free preset
@@ -513,6 +514,13 @@ bool* enabled();                                                         // Figh
 bool* copyFlags();                                                       // Copy Flags (EXP)
 }  // namespace asplayer
 namespace metaped { struct Worn; struct PieceKey; }  // below (the restore failsafe's declarations name them first)
+// Unlock Radio Stations (stations.cpp, 0.15.1): the two stations the game keeps off your dial. Build 1.0.2.1 only.
+namespace stations {
+bool& on();       // Vehicle > Unlock Radio Stations
+void switched();  // its change code
+void tick(double now);
+void off();
+}  // namespace stations
 // Wear Their Look (wearlook.cpp, 0.11.0): Jason or Lucia in another character's look, staying themselves to the game
 // (missions, phone, shops, money); kept on by a watcher that puts it back when the game dresses them again.
 namespace wearlook {

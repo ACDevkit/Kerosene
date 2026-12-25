@@ -298,6 +298,12 @@ KEROSENE_SIM_ROOT="$outfit_run/" KEROSENE_SIM_OUTFITS=1 ./sim
 # Vehicle Pictures (0.13.0): the game's own pictures, when its store is there (KEROSENE_SIM_TTPF, else skipped).
 rm -rf run_vpic && mkdir -p run_vpic/mods/Kerosene && cp -r ../../data/* run_vpic/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_vpic/" KEROSENE_SIM_VPIC=1 ./sim
+# Unlock Radio Stations (0.15.1), then a game build without its natives, then a ViceHook without unload handlers.
+rm -rf run_stations && mkdir -p run_stations/mods/Kerosene && cp -r ../../data/* run_stations/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_stations/" KEROSENE_SIM_STATIONS=1 ./sim
+KEROSENE_SIM_ROOT="$PWD/run_stations/" KEROSENE_SIM_STATIONS=2 ./sim
+KEROSENE_SIM_ROOT="$PWD/run_stations/" KEROSENE_SIM_STATIONS=3 ./sim
+rm -rf run_stations
 # ScooterBros (0.14.2, Daniel210191's #257): the phone card and its settings, on a fresh folder (the same store).
 rm -rf run_vpic && mkdir -p run_vpic/mods/Kerosene && cp -r ../../data/* run_vpic/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_vpic/" KEROSENE_SIM_VPIC=1 KEROSENE_SIM_SCOOTER=1 ./sim
