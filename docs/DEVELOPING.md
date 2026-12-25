@@ -7,7 +7,7 @@ How Kerosene is built and where its data comes from. For install and use, see th
 | File | |
 |---|---|
 | `vehicles.txt`, `peds.txt` | `category|model name` (optional `|0xKEY`). `peds.txt` and `src/models_default.inc` are written by `tools/gen_ped_categories.py --dump peds.json --names names.txt.gz --write` (0.12.0: DurtyFree's gta-vi-data-dumps and the Vice Viewer VI name list; 27 categories). Missing files fall back to a built-in copy. A vehicle's optional 4th column is a version: `name=Police Lowline;presets=0x25A217E7,...` (the game's presets, the next one each spawn; `research/vehicles/NOTES.md`), or `title=` (0.11.1): the game's English name of a plain row, not a version |
-| `vehicle_parts.txt` | the Mod Shop's names (0.11.1, `tools/re/gen_vehicle_data.py`): `S|slot hash|group|name` (196 slots), `P|item hash|name` (13,101 parts), `K|model|kit|name|presets` (every kit of every model, its own first, and their presets) |
+| `vehicle_parts.txt` | the Mod Shop's names (0.11.1, `tools/re/gen_vehicle_data.py`): `S|slot hash|group|name` (198 slots, and 166 named by hand, 0.15.1: with a fifth field), `P|item hash|name` (13,101 parts), `K|model|kit|name|presets` (every kit of every model, its own first, and their presets) |
 | `vehicle_model_parts.txt` | `model|item,item,...`: each model's parts across all its kits' presets (Mod Shop > Parts for This Vehicle) |
 | `vehicles_saved.ini` | Saved Vehicles (0.11.1): `count=N` (10 to 200), `slot.N=name|model|key|kit|preset|dirt|slot:part,...|part,...` (hex) |
 | `vehicle_tunes.ini` | the Handling Tuner (0.15.0): `on=0/1` (Use My Handling), `car.<model key, 16 hex digits>=<name>\|weight,grip,brakes,steering,handbrake,gears` (percent) |

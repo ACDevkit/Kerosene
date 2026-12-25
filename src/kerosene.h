@@ -276,19 +276,33 @@ uint32_t preset(const Info& info);                                // the preset 
 struct Part { uint64_t def = 0; uint32_t hash = 0; };             // a fitted item: the game's item def and its hash
 bool parts(const Info& info, std::vector<Part>* out);             // the parts fitted now (false: can't be read)
 bool addPart(const Info& info, uint64_t def);                     // the game's own add, no kit check (1.0.2.1 only)
+bool addAlone(const Info& info, uint64_t def);                    // 0.15.1: that part alone, without what it brings along
+// 0.15.1, for the Mod Shop's setups (vehshop_setups.h): a car's parts as the game works on them, as item definitions: on the
+// car, waiting to go on and waiting to come off (it goes through both queues at its next update).
+struct Fitting { std::vector<uint64_t> fitted, adding, leaving; };
+bool fitting(const Info& info, Fitting* out);
+// 0.15.1: what an item's data says about it: a setup's parts, and a part's relations as (kind, item or slot).
+using Related = std::vector<std::pair<uint32_t, uint32_t>>;
+bool itemData(uint64_t def, uint32_t hash, std::vector<uint32_t>* parts, Related* related);
 // The slots a car has, and the parts it accepts in one (issue #128): the game's own lists (1.0.2.1 only; false: unreadable).
 bool slotList(const Info& info, std::vector<uint32_t>* out);
 bool slotParts(const Info& info, uint32_t slotHash, std::vector<uint32_t>* out);
 // Every mod item of the game's catalog (0.11.1, the Mod Shop's Every Part in the Game): its hash, its definition and the
 // slot its meta names (0 when it has none). Read once, under SEH; false: unreadable (off build 1.0.2.1).
-struct CatalogItem { uint32_t hash = 0, slot = 0; uint64_t def = 0; };
+// setup (0.15.1): the game takes it apart and fits its parts (vehshop_setups.h). styles: the game's marks (vehshop_styles.h);
+// paint: itemColour has a colour for it.
+struct CatalogItem { uint32_t hash = 0, slot = 0; uint64_t def = 0; bool setup = false, paint = false; uint32_t styles = 0; };
 bool catalog(std::vector<CatalogItem>* out);
+uint64_t catalogAt();  // 0.15.1: changes when the game has moved its item data, and with it every definition (0: unreadable)
 // The simulator's stand-in for a car's mod component (tests/sim; not in the game build): off until a test turns it on.
 void simReset(bool on, uint32_t kit);
 void simSlot(uint32_t slot, const std::vector<uint32_t>& parts);  // the parts the game lists for a slot
 bool simListed(uint32_t item);                                     // a part some slot lists (the fit native takes it)
 void simCatalogItem(uint32_t hash, uint32_t slot);
 void simHooks(void (*add)(uint64_t car, uint32_t item), std::vector<uint32_t> (*fitted)(uint64_t car));
+void simItemData(uint32_t hash, bool setup, const std::vector<uint32_t>& parts, const Related& related, uint32_t styles = 0);
+void simQueues(void (*addAlone)(uint64_t car, uint32_t item),
+               void (*queues)(uint64_t car, std::vector<uint32_t>* adding, std::vector<uint32_t>* leaving));
 // The item definitions with these hashes, from the game's mod item catalog (0 where none; false: unreadable).
 bool findItems(const uint32_t* hashes, int n, uint64_t* out);
 // The game's paint items (0.10.2, PR #23 by Marek-Codex): every mod item of the item database that is a paint, with

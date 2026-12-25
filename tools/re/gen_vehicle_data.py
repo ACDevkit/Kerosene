@@ -474,9 +474,16 @@ BY_SLOT = {
 parts.update(BY_SLOT)
 
 # ---- vehicle_parts.txt ---------------------------------------------------------------------------------------
+# 0.15.1 (#388): the slots nothing above finds (S lines with a fifth field) stay as the file has them
+own_named = {}
+for l in open(os.path.join(OUT, 'vehicle_parts.txt'), encoding='utf-8'):
+    if l.startswith('S|') and l.count('|') == 4:
+        own_named.setdefault(l.split('|')[2], []).append(l)
 with open(os.path.join(OUT, 'vehicle_parts.txt'), 'w', encoding='utf-8', newline='\n') as f:
     f.write('# Kerosene vehicle parts (0.11.1), from the game files (tools/re/gen_vehicle_data.py; build 1.0.2.1).\n'
             '# S|slot hash|group|name: a mod slot (the hash is joaat of its name in _common/modtypes)\n'
+            '#   with |own name (0.15.1): a slot no kit and no game file names (the hash is joaat of its own name; ?: not known yet). Full Upgrade\n'
+            '#   and Random Look leave these alone. The names: release/THIRD-PARTY.txt and issue #388\n'
             '# P|item hash|name: a part (catalog English names; wheel and tyre steps; a model\'s own part files)\n'
             '# K|model|kit|name|presets: a model\'s mod kits (the first is its own) and each kit\'s presets\n')
     order = [g for g, _ in GROUPS] + ['Advanced']
@@ -485,6 +492,7 @@ with open(os.path.join(OUT, 'vehicle_parts.txt'), 'w', encoding='utf-8', newline
     for g in order:
         for w in sorted((w for w in slots if slot_group(w) == g), key=rank):
             f.write('S|%08X|%s|%s\n' % (joaat(w), g, slot_name(w)))
+        f.writelines(own_named.get(g, []))
     for h in sorted(parts):
         f.write('P|%08X|%s\n' % (h, parts[h]))
     for m, ks in kits.items():

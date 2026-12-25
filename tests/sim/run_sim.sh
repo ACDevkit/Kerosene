@@ -34,6 +34,12 @@ shop_test=$(mktemp)
 trap 'rm -f -- "$shop_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../vehshop_stock_test.cpp -o "$shop_test" && "$shop_test"
 )
+# Mod Shop setups (0.15.1, #363): how the game takes one apart, and giving a car back what it had.
+(
+setups_test=$(mktemp)
+trap 'rm -f -- "$setups_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../vehshop_setups_test.cpp -o "$setups_test" && "$setups_test"
+)
 # Menu input (0.14.2, #335): taps between two of ViceHook's key reads reach the menu, once.
 (
 tap_test=$(mktemp)
@@ -164,6 +170,12 @@ cp -r ../../data/. "$hash_run/mods/Kerosene/"
 KEROSENE_SIM_ROOT="$hash_run/" KEROSENE_SIM_HASH=1 ./sim
 KEROSENE_SIM_ROOT="$hash_run/" KEROSENE_SIM_LAYER=minixs KEROSENE_SIM_HASH=2 ./sim
 )
+# Mod Shop styles (0.15.1): the game's marks on a part, and the words of its name.
+(
+styles_test=$(mktemp)
+trap 'rm -f -- "$styles_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../vehshop_styles_test.cpp -o "$styles_test" && "$styles_test"
+)
 # Weapons > Aim Assist (0.12.1, selebate's #29): the run, then a second start on the same folder (Remember Options).
 rm -rf run_aim && mkdir -p run_aim/mods/Kerosene && cp -r ../../data/* run_aim/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_aim/" KEROSENE_SIM_AIM=1 ./sim
@@ -287,6 +299,9 @@ done
 # Mod Shop, Saved Vehicles, Brake Power, versions (0.11.1).
 rm -rf run_shop && mkdir -p run_shop/mods/Kerosene && cp -r ../../data/* run_shop/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_shop/" KEROSENE_SIM_SHOP=1 ./sim
+# Mod Shop setups (0.15.1, #363).
+rm -rf run_setups && mkdir -p run_setups/mods/Kerosene && cp -r ../../data/* run_setups/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_setups/" KEROSENE_SIM_SETUPS=1 ./sim
 # Saved outfit names (#319). Keep all writes in a fresh profile.
 (
 outfit_run=$(mktemp -d)

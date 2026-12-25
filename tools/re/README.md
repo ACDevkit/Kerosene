@@ -95,7 +95,8 @@ itself at run time (src/ttpf.cpp, a port of bcpack-rs): nothing is extracted or 
 N" by the slot the game fits them in (and the five body armour parts, the tyre armour part and the bulletproof glass),
 and the two armour slots, which no kit lists, are added under Performance. These were hand edits of vehicle_parts.txt
 in the pull request; they're in the generator now, so a regeneration keeps them. After a game update, check them
-against vehicle_metadata.rpf's presets (#262's thread says how they were read).
+against vehicle_metadata.rpf's presets (#262's thread says how they were read). The S lines with a fifth field (0.15.1,
+#388) are slots none of the game's files name: the script keeps them as they are in the file.
 
 `src/picture_keys.h` (0.14.2, afkarxyz's #151): the animals', weapons', items' and props' picture keys in the same store,
 made by the author from the game's files (catalog_sp.zmt's item icons, the GRID_SML_L_ANML_ names). There is no
