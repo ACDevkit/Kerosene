@@ -442,6 +442,7 @@ bool hidden();                    // clean recording mode: draw nothing
 // capture (OBS display capture, screenshots, screen sharing) while you still see it. Windows 10 2004 or later.
 // Re-applied every 2 s, as ViceHook can recreate the window.
 void hideFromCapture(bool on);
+bool hidesFromCapture();          // the player asked for it, whether or not Windows did it yet
 int captureState();               // 1: hidden from capture, 0: off (or no overlay yet), -1: Windows refused (logged)
 
 // Drawing helpers for HUD elements (fade-free, pixel-snapped).

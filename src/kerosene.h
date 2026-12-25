@@ -1149,6 +1149,7 @@ void playerModelChanged(uint64_t from, uint64_t to);          // any fiber
 std::vector<std::string> dataLines(int kind);                  // lines of active addons: 0 vehicles, 1 peds, 2 scenarios, 3 locations
 std::vector<std::pair<std::string, std::string>> themeSources();  // active addons: {id, name}
 void event(uint32_t type);                                       // an event without data (KEROSENE_EVENT_*); any fiber
+bool phoneInFront();                                             // UI fiber: an addon's app is on the in-game phone (API 1.4)
 void effectsOff();                                               // UI fiber: what addons changed undone (undo.h), then KEROSENE_EVENT_EFFECTS_OFF (0.15.0)
 void teleported(Vector3 at, bool water);                         // any fiber
 void readSettings(const util::Ini& ini);   // settings.ini: addons_enabled, addon_job_cap, addon_disabled

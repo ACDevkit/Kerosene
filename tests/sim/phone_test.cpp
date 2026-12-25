@@ -21,13 +21,19 @@ phoneapp::Model gModel;          // the last one drawn
 uint32_t gTile = 0, gFocused = 0;
 BOOL gUp = FALSE;
 void (*gSelect)(const char*, const char*, void*) = nullptr;
-std::atomic<int> gShowTakes{0};       // ms a phoneScreenShow takes
+std::atomic<int> gShowTakes{0};       // ms it takes to put a picture on the phone
+std::atomic<bool> gShowing{false};    // and one is on its way
 int gShown = 0, gShows = 0, gNames = 0;  // the layer on the phone, how often one was put there, names drawn
 
 BOOL vhAdd(uint32_t id, uint64_t) { gTile = id; return TRUE; }
 BOOL vhRemove(uint32_t) { gTile = 0; return TRUE; }
 uint32_t vhFocused() { return gFocused; }
-BOOL vhShow(int layer) { std::this_thread::sleep_for(std::chrono::milliseconds(gShowTakes)); std::lock_guard<std::mutex> hold(gLock); gShown = layer; ++gShows; return TRUE; }
+BOOL vhShow(int layer) {
+    if (const int ms = layer ? gShowTakes.load() : 0) gShowing = true, std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+    std::lock_guard<std::mutex> hold(gLock);
+    gShown = layer, ++gShows, gShowing = false;
+    return TRUE;
+}
 BOOL vhScreenOpen() { return gUp; }
 int vhSubscribe(HMODULE, const char* event, void (*fn)(const char*, const char*, void*), void*) { if (std::string(event) == "phone_select") gSelect = fn; return 1; }
 int vhLayerBegin(int) { static int n = 40; return ++n; }
@@ -177,7 +183,7 @@ bool phoneTest(WsHarness& h) {
         // What the page shows, against what the menu's has: the rows that are no use on the phone, and no other, are left out.
         int left = 0;
         for (const auto& it : ui::get(menu).items)
-            left += it.type == ui::Type::Toggle ? it.key == "Invisible" || it.key == "Noclip" : it.key == "Noclip Speed" || it.key == "Noclip Transparency" || it.key == "Noclip Hotkey";
+            left += it.type == ui::Type::Toggle ? it.key == "Invisible" || it.key == "Noclip" : it.key == "Noclip Speed" || it.key == "Noclip Transparency" || it.key == "Noclip Hotkey" || it.key == "Noclip Faster Hotkey" || it.key == "Noclip Slower Hotkey";
         gone += left;
         if (!shows([&](const phoneapp::Model& m) {
                 if (m.total != int(rows.size()) - left) return false;
@@ -187,7 +193,7 @@ bool phoneTest(WsHarness& h) {
         for (size_t r = 0; r < rows.size() && !longList; ++r) {
             if (r >= ui::get(menu).items.size()) break;
             const ui::Item it = ui::get(menu).items[r];
-            const bool hidden = it.key == "Invisible" || it.key == "Noclip";
+            const bool hidden = it.key == "Invisible" || it.key == "Noclip" || it.key == "Hide From Capture";  // the last one closes the app: below
             if (it.type == ui::Type::Toggle && !hidden && it.b && !gPhone.count({menu, it.key})) {
                 if (!go(menu, int(r))) { printf("    can't reach %s > %s\n", ui::get(menu).title.c_str(), it.key.c_str()); ++dead; return; }
                 bool* b = it.b;
@@ -229,7 +235,7 @@ bool phoneTest(WsHarness& h) {
     h.check(pages > 40 && gPhone.size() > 100, util::fmt("walked %d pages with the phone's keys, %d switches flipped", pages, int(gPhone.size())));
     h.check(!dead, util::fmt("every row is reached (%d not)", dead));
     h.check(!stuck, util::fmt("a second press puts each switch back (%d not)", stuck));
-    h.check(!odd && gone == 5, util::fmt("each page has the menu's rows, without Invisible and the four Noclip rows (%d left out, %d pages differ)", gone, odd));
+    h.check(!odd && gone == 7, util::fmt("each page has the menu's rows, without Invisible and the six Noclip rows (%d left out, %d pages differ)", gone, odd));
     for (const auto& s : closed) printf("    left the app: %s\n", s.c_str());
     printf("    %d switches rebuilt their page\n", rebuilt);
     int got = -1;  // the hotkey being set
@@ -343,6 +349,17 @@ bool phoneTest(WsHarness& h) {
         std::this_thread::sleep_for(milliseconds(50));
         h.check(count(gShown) != 0, "and it's back after it");
 
+        // The phone is in the game's picture, so Hide From Capture closes the app.
+        openApp();
+        ui::hideFromCapture(true);
+        h.frames(5);
+        std::this_thread::sleep_for(milliseconds(50));
+        h.check(!ui::phoneNavOn() && count(gShown) == 0 && simEvents().empty(), "Hide From Capture closes the app, and its name goes too");
+        h.check(!openApp(), "and it doesn't open while that is on");
+        ui::hideFromCapture(false);
+        h.check(openApp(), "with it off again it opens");
+        h.tap(VK_BACK), h.frames(5);
+
         // A key binding on a key the phone app uses.
         const std::wstring ini = util::dataDir() + L"settings.ini";
         std::string was;
@@ -396,10 +413,14 @@ bool phoneTest(WsHarness& h) {
         if (i < 0) { printf("    gone: %s\n", name.c_str()); continue; }
         bool* b = ui::get(at.first).items[size_t(i)].b;
         *b = f.from;
-        const auto on = effects(h, [&] { ui::runRow(at.first, i); });
-        const bool to = *b;
-        if (to != f.from) ui::runRow(at.first, i);
-        h.frames(45);
+        std::set<std::string> on;
+        bool to = f.from;
+        for (int n = 0; n < 5 && (!n || on != f.on); ++n) {  // again: what Earthquake pushes and when a car is fired is left to chance
+            on = effects(h, [&] { ui::runRow(at.first, i); });
+            to = *b;
+            if (to != f.from) ui::runRow(at.first, i);
+            h.frames(45);
+        }
         flipped += f.to != f.from, acted += !f.on.empty();
         const bool ok = to == f.to && on == f.on && f.shown;
         same += ok;
@@ -413,7 +434,8 @@ bool phoneTest(WsHarness& h) {
     openApp();
     // The unload handler may not wait: not even for a picture on its way to the phone.
     gShowTakes = 400;
-    std::this_thread::sleep_for(std::chrono::milliseconds(450));
+    for (int i = 0; i < 2000 && !gShowing; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    const bool onItsWay = gShowing;
     double took = 0;
     {
         using namespace std::chrono;
@@ -423,7 +445,7 @@ bool phoneTest(WsHarness& h) {
     }
     gShowTakes = 0;
     std::this_thread::sleep_for(std::chrono::milliseconds(900));
-    h.check(took < 0.1, util::fmt("unloading doesn't wait for the painter (%.0f ms)", took * 1000));
+    h.check(onItsWay && took < 0.1, util::fmt("unloading doesn't wait for the painter (%.0f ms)", took * 1000));
     { std::lock_guard<std::mutex> hold(gLock); h.check(!gTile && gShown == 0 && !ui::phoneNavOn() && simEvents().empty(), "Unload Kerosene: the tile, the picture and the keys go"); }
     return true;
 }

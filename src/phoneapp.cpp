@@ -59,6 +59,7 @@ struct Shared {                          // with the painter
 // Not under the lock: stop() runs in ViceHook's unload handler, which must not wait for the painter.
 std::atomic<bool> g_quit{false}, g_up{false};  // g_up: a picture of ours is on the phone
 enum Putting { Idle, Busy, Over };
+std::atomic<unsigned> g_cleared{0};      // see cleared() in phoneapp.h
 std::atomic<int> g_putting{Idle};        // whether the painter is in phoneScreenShow; Over: nothing more of ours goes there
 
 int g_state = 0;                         // 0 not started, 1 running, -1 can't run here
@@ -85,13 +86,16 @@ QuickRow g_quick[kSwitches + kButtons] = {
 };
 
 // ---- the painter's thread --------------------------------------------------------------------------------------------
+void clear() { hook.show(0), ++g_cleared; }
+bool otherInFront();
 void put(int layer) {
     int idle = Idle;
     if (!g_putting.compare_exchange_strong(idle, Busy)) return;
-    hook.show(layer);
+    if (layer) hook.show(layer);
+    else clear();
     g_up = layer != 0;
     int busy = Busy;
-    if (!g_putting.compare_exchange_strong(busy, Idle) && layer) hook.show(0);  // stop() came meanwhile and left taking it off to this
+    if (!g_putting.compare_exchange_strong(busy, Idle) && layer && !otherInFront()) clear();  // stop() came meanwhile and left taking it off to this
 }
 void paint() {
     Screen screen(g.folder + L"banner.png", L"");
@@ -173,16 +177,15 @@ void want(Show s) {
 // One phone app at a time, whoever made it: the home screen under an open one still hears the stick, so its focus can come to
 // another app's tile. An open app holds this event of the game's process, and the others neither show a name nor open.
 const wchar_t* frontName() {
-    static wchar_t name[64];
-    if (!name[0]) swprintf(name, 64, L"Local\\ViceHook.PhoneApp.Open.%lu", static_cast<unsigned long>(GetCurrentProcessId()));
-    return name;
+    static const std::wstring name = L"Local\\ViceHook.PhoneApp.Open." + std::to_wstring(static_cast<unsigned long>(GetCurrentProcessId()));
+    return name.c_str();  // the painter asks too
 }
 void holdFront(bool open) {
     static HANDLE mine = nullptr;
     if (open && !mine) mine = CreateEventW(nullptr, TRUE, TRUE, frontName());
     else if (!open && mine) CloseHandle(mine), mine = nullptr;
 }
-bool otherInFront() {  // only asked while ours is closed
+bool otherInFront() {  // another mod's; only asked while ours is closed
     const HANDLE theirs = OpenEventW(SYNCHRONIZE, FALSE, frontName());
     if (theirs) CloseHandle(theirs);
     return theirs != nullptr;
@@ -265,7 +268,8 @@ int quickIndex(QuickRow& q) {
 // the menu keeps them, the phone leaves them out.
 bool onPhone(const ui::Item& it) {
     if (it.type == ui::Type::Toggle) return it.key != "Invisible" && it.key != "Noclip";
-    return it.key != "Noclip Speed" && it.key != "Noclip Transparency" && it.key != "Noclip Hotkey";
+    return it.key != "Noclip Speed" && it.key != "Noclip Transparency" && it.key != "Noclip Hotkey" && it.key != "Noclip Faster Hotkey" &&
+           it.key != "Noclip Slower Hotkey";
 }
 // The page's rows on the phone, as their places on the page. `at`: the selected one's place among them, or the next one's.
 std::vector<int> shownRows(int menu, int& at, int selected = ui::selected()) {
@@ -447,8 +451,10 @@ void stop() {
     ui::phoneNav(false);
     hook.remove(appId());
     shutdown();
-    if (g_putting.exchange(Over) == Idle && g_up.exchange(false) && !otherInFront()) hook.show(0);  // else the painter takes it off itself
+    if (g_putting.exchange(Over) == Idle && g_up.exchange(false) && !otherInFront() && !addons::phoneInFront()) clear();  // else the painter takes it off itself
 }
+bool inFront() { return g_open; }
+unsigned cleared() { return g_cleared; }
 int shownRow(int menu, int index, int by) {
     int at = 0;
     const std::vector<int> rows = shownRows(menu, at, index);
@@ -471,15 +477,24 @@ void tick(double now) {
         }
     }
     const bool up = hook.screenOpen() != FALSE;
+    const bool other = up && !g_open && (otherInFront() || addons::phoneInFront());
+    // Hide From Capture leaves out ViceHook's own window. The phone is in the game's picture, so what is on it would be recorded.
+    const bool unseen = ui::hidesFromCapture();
     bool changed = false;
     const bool chosen = g_chosen;
     g_chosen = false;
     if (g_open && (!up || ui::isOpen() || !ui::phoneNavOn())) {
         leave();  // the phone went away, or the menu opened over it
+    } else if (g_open && unseen) {
+        leave();
+        changed = true;
+        util::notify("The phone app is closed while Hide From Capture is on: the phone would be recorded");
     } else if (g_open) {
         if (g_linger) g_linger = ui::phoneKeysHeld();
         else changed = keys(now);
-    } else if (chosen && up && !ui::isOpen() && !otherInFront()) {
+    } else if (chosen && up && !ui::isOpen() && !other && unseen) {
+        util::notify("The phone app is closed while Hide From Capture is on: the phone would be recorded");
+    } else if (chosen && up && !ui::isOpen() && !other) {
         ui::phoneNav(true);
         g_open = ui::phoneNavOn();
         holdFront(g_open);
@@ -498,8 +513,7 @@ void tick(double now) {
     static bool closing = false;
     if (changed) closing = true;
     if (closing && (closing = ui::phoneKeysHeld())) pads::block(pads::kBlockMenuKeys | VH_BLOCK_PAD_NAV);
-    const bool other = up && otherInFront();
-    const bool named = up && !ui::isOpen() && !ui::hidden() && !other && hook.focused() == appId();
+    const bool named = up && !ui::isOpen() && !ui::hidden() && !unseen && !other && hook.focused() == appId();
     if (named) {
         std::lock_guard<std::mutex> hold(g.lock);
         Colours c;
