@@ -160,6 +160,10 @@ Body Shape method (GPL-3.0-or-later) - Modmee Character Editor by Modmee, built 
   The names of the game's body controls (the Body Shape slider labels) come from SixNG by holdmysocks
   (crates/sixng-core/src/bodyshape.rs, GPL-3.0), the library behind OpenVI by TheoBIET (GPL-3.0).
 
+Nobody Drags You Out (MIT) - menyoo-dx12 4.3.1, Copyright (c) 2026 joeplenty (src/hook.rs, COOP_PED_AI_LOCKDOWN_FLAGS)
+  The number and name of the ped flag it sets (3, DontAllowToBeDraggedOutOfVehicle). Kerosene's code (src/player.cpp) is
+  its own.
+
 Fight Like Your Character, Wear Their Look and Match Body (0.11.0; research only, no code included)
   - letilav0/VISE (MIT, https://github.com/letilav0/VISE): the ped config flag numbers of game build 1.0.2.1 (the four
     that keep a ped from fighting as the player: 25, 131, 197, 724), the brawling-style natives, and the protagonist
