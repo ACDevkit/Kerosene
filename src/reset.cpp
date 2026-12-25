@@ -70,6 +70,7 @@ void effectsOff() {
     player::reset();
     world::reset();
     sandbox::reset();
+    loot::reset();
     visuals::reset();
     npc::reset();
     drive::off();

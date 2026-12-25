@@ -189,6 +189,10 @@ KEROSENE_SIM_ROOT="$PWD/run_ejection/" KEROSENE_SIM_EJECTION=2 ./sim
 rm -rf run_indoor && mkdir -p run_indoor/mods/Kerosene && cp -r ../../data/* run_indoor/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_indoor/" KEROSENE_SIM_INDOOR=1 ./sim
 rm -rf run_indoor
+# World > Loot (0.15.1): pickups among other objects.
+rm -rf run_loot && mkdir -p run_loot/mods/Kerosene && cp -r ../../data/* run_loot/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_loot/" KEROSENE_SIM_LOOT=1 ./sim
+rm -rf run_loot
 # Heat (0.10.3): fake police records in memory.
 rm -rf run_heat && mkdir -p run_heat/mods/Kerosene && cp -r ../../data/* run_heat/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_heat/" KEROSENE_SIM_HEAT=1 ./sim

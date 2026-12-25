@@ -64,7 +64,7 @@ const std::vector<Seen>* all(int kind) {
     }
     l.at = g_lastLook = util::now();
     const double took = l.at - now;
-    // There are far more objects, and nothing of Kerosene's own needs them: ViceHook 0.31.0 takes 7 to 21 ms for them.
+    // There are far more objects, and only World > Loot needs them: ViceHook 0.31.0 takes 7 to 21 ms for them.
     const bool things = kind == VH_WORLD_OBJECTS || kind == VH_WORLD_PICKUPS;
     l.every = std::min(things ? kSeldomer : kSeldom, std::max(kEvery, took * kShare * (things ? 3 : 1)));
     if (!l.said) {

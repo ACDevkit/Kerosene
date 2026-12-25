@@ -469,6 +469,7 @@ int buildWorld(int timeM) {
         .noSave()
         .toggle("Riot Includes You", &g_riotPlayer, "Rioters may target you too.")
         .link("Traffic & Peds", popM, "How many cars and people the game creates, peds fleeing from you, no random police.")
+        .link("Loot", loot::buildMenu(), "Markers on things to pick up near you, and a vacuum that brings them to you.").markNew("0.15.1")
         .list("Gravity", &g_gravity, names(kGravity), "World gravity level. Turn Everything Off sets it back to Normal.",
               [] { MISC::SET_GRAVITY_LEVEL(g_gravity); })
         .exp()

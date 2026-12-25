@@ -574,6 +574,8 @@ static BYTE g_simPadRT = 0, g_simPadLT = 0;
 // part, the car's ground speed, its health.
 static bool g_simShop = false, g_simCarMove = false;
 static std::map<uint64_t, std::map<uint32_t, uint32_t>> g_simFitted;
+// The loot run's objects: the game's pickups, the ones with a weapon's part, held, a script's own, looted already.
+static std::set<uint64_t> g_simPickups, g_simGuns, g_simCarriedObj, g_simOwned, g_simLooted;
 static std::map<uint32_t, uint32_t> g_simItemSlot;
 static float g_simCarVx = 0.f, g_simCarVy = 0.f, g_simCarHealth = 1.f;
 // Grip (KEROSENE_SIM_GRIP): the car's own state, and a game timer that stands while paused.
@@ -843,6 +845,12 @@ uint64_t* nativeCall() {
         retEnt(g_simSeat && E(0) == g_playerVeh && alive(g_playerVeh) && int(c[2]) == g_simRiderSeat ? g_playerPed
                : int(c[2]) == -1 && g_simDrivers.count(E(0)) && alive(g_simDrivers[E(0)]) ? g_simDrivers[E(0)] : 0);
     else if (n == "SET_TIME_SCALE") { g_timeScale = fcell(E(0)); ++g_timeScaleCalls; }
+    else if (n == "_0xFC9F28BE7220A67E") g_ret[0] = alive(E(0)) && g_simPickups.count(E(0));
+    else if (n == "_0xEAD93914F4F2AE6F") g_ret[0] = alive(E(0)) && g_simGuns.count(E(0));
+    else if (n == "IS_ENTITY_ATTACHED" && !g_simPickups.empty()) g_ret[0] = g_simCarriedObj.count(E(0));
+    else if (n == "GET_ENTITY_SCRIPT" && !g_simPickups.empty()) g_ret[0] = g_simOwned.count(E(0)) ? 0x1234 : 0;
+    else if (n == "_IS_ENTITY_FULLY_LOOTED") g_ret[0] = g_simLooted.count(E(0));
+    else if (n == "SET_ENTITY_COORDS_NO_OFFSET" && g_simPickups.count(E(0))) { Ent* e = ent(0); if (e) { e->x = fcell(c[2]); e->y = fcell(c[2], 1); e->z = fcell(c[3]); } }
     else if (n == "SET_WEATHER_TYPE") {
         if (uint32_t(c[1]) && uint32_t(c[2])) g_wPrev = g_wNext = uint32_t(c[0]);
         if (g_wfImg && uint32_t(c[1])) wfSetI(0x0AB461CC, uint32_t(c[2]) ? 7 : -1);  // now + kept: forced; now: the cycle's way
@@ -1704,6 +1712,120 @@ static int rememberRun(int phase) {
         vfuel::infinite() = true; frames(90);
         CHECK(simRememberedCount() == 0, "a row set back to what it was when forgotten isn't stored");
     }
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
+// ------------------------------------------------------------------ 0.15.1: World > Loot (KEROSENE_SIM_LOOT=1)
+// What gets a marker and what doesn't, what it's called, and what the vacuum brings. ViceHook's list of objects is the world's.
+static int simWorldGetAll(int kind, Entity* out, int cap) {
+    int n = 0;
+    for (const auto& [id, e] : W)
+        if (kind == VH_WORLD_OBJECTS && e.kind == 2 && !e.deleted && n++ < cap) out[n - 1] = Entity{id, 0xBEEF};
+    return n;
+}
+static int lootRun() {
+    printf("== 0.15.1 World > Loot: Loot Markers, Go to Nearest and Loot Vacuum\n");
+    W[PLAYER].model = PLAYER_KEY;
+    g_pedOk.insert(PLAYER_KEY);
+    simVhExports()["worldGetAll"] = reinterpret_cast<FARPROC>(&simWorldGetAll);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(420);
+    auto pickup = [](const char* model, float x) { const uint64_t e = newEnt(2, mkey(model), x, 0, 0, 0); g_simPickups.insert(e); return e; };
+    const char* const kCash = "prop_am_com_cash_pile_pocket_01a";
+    const uint64_t cash = pickup(kCash, 10), gun = pickup("some_gun_model", 4);
+    g_simGuns.insert(gun);
+    const uint64_t watch = pickup("prop_am_jewel_watch_02a", 20);
+    pickup("prop_am_ammo_box_handgun_01a", 30); pickup("prop_am_card_joh_monalisa_gold_01a", 40);
+    pickup("some_other_model", 45); pickup(kCash, 60);
+    for (int i = 0; i < 900; ++i) newEnt(2, mkey("prop_am_bottle_01a"), 5, 0, 0, 0);  // scenery
+    const uint64_t held = pickup(kCash, 1.6f), theirs = pickup(kCash, 1.7f), mission = pickup(kCash, 1.8f), looted = pickup(kCash, 1.9f),
+                   hidden = pickup(kCash, 2.1f);
+    g_simCarriedObj.insert(held); g_simOwned.insert(theirs); g_simLooted.insert(looted);
+    W[mission].pop = 7; W[hidden].visible = false;
+    auto drawn = [](const char* text) {
+        shot("_loot");
+        std::ifstream f(g_root + "_loot.txt");
+        const std::string all((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        return all.find(text) != std::string::npos;
+    };
+    auto press = [](const char* label, int key = VK_RETURN) { const bool ok = selectRow(label, 60); tap(key); frames(3); return ok; };
+    auto menu = [] { tap(VK_F7); frames(60); };  // open or closed, and a round or two of the search
+    double t = g_simTime; frames(120);
+    CHECK(!countCalls("_0xFC9F28BE7220A67E", t), "off by default: no object is looked at");
+
+    menu();
+    CHECK(open("World") && open("Loot") && press("Loot Markers"), "World > Loot > Loot Markers");
+    menu();
+    CHECK(drawn("Cash  10 m") && drawn("Valuables  20 m") && drawn("Weapon  4 m") && drawn("Ammo  30 m") && drawn("Collectible  40 m") &&
+          drawn("Item  45 m"), "each has its name and distance");
+    CHECK(!drawn("  2 m") && !drawn("  5 m") && !drawn("  60 m"), "not what's held, a script's, a mission's, looted, hidden, scenery or too far away");
+    CHECK(loggedSince("loot: 912 objects, 12 of them pickups, 7 that count", 0) == 1 && loggedSince("loot: ", 0) == 1, "one log line says what it found");
+    int most = 0;
+    for (int i = 0; i < 60; ++i) { t = g_simTime; frame(); most = std::max(most, countCalls("_0xFC9F28BE7220A67E", t + 1e-6)); }
+    CHECK(most > 0 && most <= 300, "a few hundred objects a frame at most (%d)", most);
+    menu();
+    CHECK(press("Loot to Show", VK_RIGHT), "Loot to Show: Cash & Valuables");
+    menu();
+    CHECK(drawn("Cash  10 m") && drawn("Valuables  20 m") && !drawn("Weapon") && !drawn("Item  "), "only those are left");
+    menu(); press("Loot to Show", VK_LEFT); press("Loot Distance", VK_LEFT); menu();
+    CHECK(drawn("Weapon  4 m") && drawn("Collectible  40 m") && !drawn("Item  45 m"), "Loot Distance 40 m: the one at 45 m has none");
+    g_simPlayerDead = true; frames(5); g_simPlayerDead = false; frames(540);
+    CHECK(!drawn("Weapon"), "after dying: nothing for ten seconds");
+    frames(120);
+    CHECK(drawn("Weapon  4 m"), "then they're back");
+
+    // The vacuum: near enough, once each, on foot only.
+    auto near = [](uint64_t e) { return std::hypot(W[e].x, W[e].y) < 1.2f; };
+    g_playerVeh = newEnt(1, mkey("banshee"), 0, 0, 0, 0);
+    menu(); press("Loot Vacuum"); menu();
+    CHECK(W[gun].x == 4.f, "in a car: nothing comes");
+    W[g_playerVeh].deleted = true; g_playerVeh = 0; frames(60);
+    CHECK(near(gun) && countCalls("PLACE_OBJECT_ON_GROUND_PROPERLY") == 1, "on foot: the one 4 m away lies at your feet");
+    CHECK(W[cash].x == 10.f, "the one 10 m away stays");
+    CHECK(W[held].x == 1.6f && W[theirs].x == 1.7f && W[mission].x == 1.8f && W[looted].x == 1.9f && W[hidden].x == 2.1f,
+          "what isn't loot stays where it is");
+    W[gun].x = 3.f; frames(60);
+    CHECK(W[gun].x == 3.f, "each only once: it doesn't follow you");
+    W[cash].x = 4.f; frames(60);
+    CHECK(near(cash), "another one that comes within reach");
+
+    menu(); tap(VK_BACK); frames(3); tap(VK_BACK); frames(3);
+    CHECK(open("Settings") && press("Turn Everything Off"), "Settings > Turn Everything Off");
+    menu();
+    t = g_simTime; frames(120);
+    CHECK(!countCalls("_0xFC9F28BE7220A67E", t) && !drawn("Weapon  "), "Turn Everything Off: both off");
+
+    // Go to Nearest, with both off: Cash & Valuables, of which the cash lies at your feet, a watch on an upper floor 20 m away
+    // and more cash 60 m away. Seen from above, all of it is under a roof.
+    size_t notes = 0;
+    auto go = [&](int n = 120) { notes = g_notes.size(); press("Go to Nearest"); frames(n); };
+    auto me = [](float x, float z) { return std::fabs(W[PLAYER].x - x) < 1.2f && std::fabs(W[PLAYER].z - z) < 1.2f; };
+    W[watch].z = 8.f; g_simGround = 25.f;
+    menu(); tap(VK_BACK); frames(3);
+    CHECK(open("World") && open("Loot") && press("Loot to Show", VK_RIGHT), "Loot to Show: Cash & Valuables");
+    go();
+    CHECK(me(20, 9), "Go to Nearest: to the watch, on its own floor (%.0f, %.0f)", W[PLAYER].x, W[PLAYER].z);
+    CHECK(notedSince("Teleported to Valuables (it was 22 m away, 2 more loaded)", notes), "it says what it is, how far it was and how many more there are");
+    t = g_simTime; frames(120);
+    CHECK(!countCalls("_0xFC9F28BE7220A67E", t), "it looked around only once");
+    go(8); t = g_simTime; press("Go to Nearest"); frames(120);
+    CHECK(me(0, 1), "again: not to the one you're at (%.0f, %.0f)", W[PLAYER].x, W[PLAYER].z);
+    CHECK(notedSince("Still teleporting", notes) && !countCalls("_0xFC9F28BE7220A67E", t), "not while a teleport is on its way");
+    g_playerVeh = newEnt(1, mkey("banshee"), 0, 0, 0, 0); go();
+    CHECK(std::fabs(W[g_playerVeh].x - 20.f) < 1.f && W[g_playerVeh].z > 24.f, "in a car: to the ground there, not into the building (%.0f, %.0f)",
+          W[g_playerVeh].x, W[g_playerVeh].z);
+    W[g_playerVeh].deleted = true; g_playerVeh = 0; W[PLAYER].x = W[PLAYER].z = 0;
+    g_simPlayerDead = true; go(5);
+    const bool dead = notedSince("Can't teleport right now", notes);
+    press("Loot Markers"); g_simPlayerDead = false; frames(60); go(700);
+    CHECK(dead && notedSince("Can't teleport right now", notes) && me(0, 0), "dead, or just after: not at all");
+    go();
+    CHECK(me(20, 9), "ten seconds later: there, with the markers on too");
+    for (const uint64_t e : g_simPickups) g_simLooted.insert(e);
+    go();
+    CHECK(me(20, 9) && notedSince("No loot to go to is loaded", notes), "everything taken: it says so, and you stay");
+    g_simGround = NAN;
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
@@ -5739,6 +5861,7 @@ int main() {
     if (getenv("KEROSENE_SIM_JUMP")) return jumpRun();
     if (getenv("KEROSENE_SIM_AMMO")) return ammoRun();
     if (const char* e = getenv("KEROSENE_SIM_EJECTION")) return ejectionRun(atoi(e));
+    if (getenv("KEROSENE_SIM_LOOT")) return lootRun();  // 0.15.1
     if (getenv("KEROSENE_SIM_INDOOR")) return indoorRun();  // 0.14.0: #296 and #290
     if (getenv("KEROSENE_SIM_DRIVE")) return driveRun();
     if (getenv("KEROSENE_SIM_DELETE")) return deleteRun();
