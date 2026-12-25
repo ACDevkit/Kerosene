@@ -42,7 +42,7 @@ Because the game exposes direct script natives for every getter and setter, Kero
 Goal: know which actions change the criminal profile and by how much, to exempt some of them in a mod (knocking out
 a civilian who is calling the cops; hitting bikers). Builds on the sections above (score at `+0x144`, tiers) and on
 criminal/NOTES.md (the "transition" native). Static analysis of the files and the code, traced with the help of
-OpenAI's Codex and checked again against the game; **not tested in game yet**. More notes:
+OpenAI's Codex and checked again against the game; parts tagged [run] were seen in game since. More notes:
 https://github.com/DarthPotato/gta6-mod-research
 
 ### The event table [archive]
@@ -76,8 +76,18 @@ https://github.com/DarthPotato/gta6-mod-research
   ECX character key, EDX event, R8 the victim) -> `0x1428493D0`: per-victim repeat counters, then the event's record
   (falling back to `DEFAULT`), the weight adjusted by flags, tier and character, added to the score at `+0x144`
   (`0x142848A55: vaddss xmm7,xmm6,[rdi+144h]`), clamped and stored (`0x142848C04`).
-- `0x14451CE00` gets character, event and victim together: a hook there can drop chosen events for chosen victims.
-  [guess: no side effects of skipping it found yet]
+- `0x14451CE00` gets character, event and victim together: a hook there can drop chosen events for chosen victims. Done in
+  https://github.com/DarthPotato/fair-profile; no side effects of skipping it seen in play. [run]
+
+### The partner gets a copy (2026-12-23) [run]
+- When Jason and Lucia are together, an event for one is followed 0.04 to 0.16 s later by the same event for the other. It doesn't
+  come through the native above but through `0x4049F64BD9922282 (int character, int event, float amount)` -> `0x14451CE40`
+  (`56 48 83 EC 30 C5 F8 29 74 24 20 C5 F8 28 F2 89 D6`), which adds the given amount instead of the table's weight.
+- From a log of normal play, 14 copies: 12 with the first event's own weight, penalties (killing a cop, `0x28F93EFB`, -2.0 for both)
+  and rewards alike; two rewards were copied with 0.
+- So a hook on `0x14451CE00` alone misses the partner's share. Story scripts use this native too, without a first event for the
+  other character. What decides that the two are together isn't known.
+- The amount added isn't always the weight: +0.25 also came out as +0.38, +1.0 as +1.5, and a copied -2.0 as -0.5.
 
 ### Bikers [code]
 - `gamemodes.story000` `0x2DA4F9`..`0x2DA5BC`: the script gets the victim's vehicle (`GET_VEHICLE_PED_IS_USING`) and
