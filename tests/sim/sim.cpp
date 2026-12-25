@@ -152,7 +152,7 @@ namespace vmods {  // the simulator's mod component (vehmods.cpp)
 void simReset(bool on, uint32_t kit); void simSlot(uint32_t slot, const std::vector<uint32_t>& parts); bool simListed(uint32_t item);
 void simCatalogItem(uint32_t hash, uint32_t slot); void simHooks(void (*add)(uint64_t, uint32_t), std::vector<uint32_t> (*fitted)(uint64_t));
 using Related = std::vector<std::pair<uint32_t, uint32_t>>;
-void simItemData(uint32_t hash, bool setup, const std::vector<uint32_t>& parts, const Related& related);
+void simItemData(uint32_t hash, bool setup, const std::vector<uint32_t>& parts, const Related& related, uint32_t styles = 0);
 void simQueues(void (*addAlone)(uint64_t, uint32_t), void (*queues)(uint64_t, std::vector<uint32_t>*, std::vector<uint32_t>*));
 }
 namespace models {  // as in core.h (models.cpp)
@@ -583,7 +583,7 @@ static float g_simCarVx = 0.f, g_simCarVy = 0.f, g_simCarHealth = 1.f;
 // the game goes through every few frames; a setup is taken apart, its parts from the last to the first; what a part brings along
 // (kind 0, or 5 when its slot is free) goes on with it and leaves with it, and kind 2 leaves a slot empty. Two parts asked for in one
 // slot between two updates both go on.
-struct SimPartItem { uint32_t slot = 0; bool setup = false; std::vector<uint32_t> parts; std::vector<std::pair<uint32_t, uint32_t>> related; };
+struct SimPartItem { uint32_t slot = 0; bool setup = false; std::vector<uint32_t> parts; std::vector<std::pair<uint32_t, uint32_t>> related; uint32_t styles = 0; };
 struct SimPartCar { std::vector<uint32_t> fitted, adding, leaving; };
 static bool g_simPartsOn = false;
 static std::map<uint32_t, SimPartItem> g_simParts;
@@ -2817,6 +2817,7 @@ static int simVhGetParts(Vehicle v, uint32_t* out, int cap) {
 }
 static BOOL simVhAddPart(Vehicle v, uint32_t part) { if (!g_simParts.count(part)) return FALSE; simPartOn(v.a, part, true); return TRUE; }
 static BOOL simVhRemovePart(Vehicle v, uint32_t part) { if (!g_simParts.count(part)) return FALSE; simPartOff(v.a, part); return TRUE; }
+namespace ui { int currentMenu(); }
 static int setupsRun() {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
@@ -2851,11 +2852,28 @@ static int setupsRun() {
     setup(kDonk, kPrep, {susp2, tread3});                  // leaves the wheel size alone
     const uint32_t kRims = 0x5FBD8E4D, kRimSet = 0xD0000002, rim1 = part(kRims, kNew);
     setup(kRimSet, kTires, {rim1, tread1});                // a set of tires with its rims
+    // Body Kits and styles: two full builds with their Pro Builds, one of them twice, center caps of two styles, and two slots that only got a name.
+    const uint32_t kBuilds = 0x9BBFB64C, kPro = 0x46E7A30F, kCaps = 0x07BE9004, kProDonk = 0xEFCF4472, kProOffroad = 0xFFFDB5EF;
+    const uint32_t build1 = kNew + 0x1001, build2 = kNew + 0x1002, build3 = kNew + 0x1003;
+    setup(kProDonk, kPro, {tread3});
+    setup(kProOffroad, kPro, {tread1, hood1});
+    setup(build1, kBuilds, {kProDonk, susp2});
+    setup(build2, kBuilds, {kProOffroad, susp1});
+    setup(build3, kBuilds, {kProOffroad, susp1});
+    g_simParts[build1].styles = 0x0001;
+    g_simParts[build2].styles = g_simParts[build3].styles = 0x0040;
+    std::vector<uint32_t> caps;
+    for (int i = 0; i < 14; ++i) { caps.push_back(part(kCaps, kNew)); g_simParts[caps.back()].styles = i < 8 ? 0x0040 : i < 13 ? 0x0080 : 0; }
     vmods::simReset(true, 0x1234);
+    vmods::simSlot(kBuilds, {build1, build2, build3});
+    vmods::simSlot(kPro, {kProDonk, kProOffroad});
+    vmods::simSlot(kCaps, caps);
+    const uint32_t kHydraulics = 0x553ABCDC, kSplitter = 0x473DDC0C;
+    for (uint32_t slot : {kHydraulics, kSplitter}) { const uint32_t a = part(slot, kNew), b = part(slot, kNew); vmods::simSlot(slot, {a, b}); }
     const std::map<uint32_t, std::vector<uint32_t>> shop = {{kTires, {kOffroad, kRaceTires}}, {kPrep, {kLift, kDonk}}, {kLetters, {letters2, letters3}},
         {kSusp, {susp0, suspLast}}, {kBumper, {bumper0, bumper1, bumper2}}, {kHood, {hood0, hood1}}, {kEngine, {engine0, kEngine4}}};
     for (auto& [slot, items] : shop) vmods::simSlot(slot, items);
-    for (auto& [h, it] : g_simParts) { vmods::simCatalogItem(h, it.slot); vmods::simItemData(h, it.setup, it.parts, it.related); }
+    for (auto& [h, it] : g_simParts) { vmods::simCatalogItem(h, it.slot); vmods::simItemData(h, it.setup, it.parts, it.related, it.styles); }
     vmods::simHooks([](uint64_t car, uint32_t item) { simPartOn(car, item, true); }, [](uint64_t car) { return g_simPartCars[car].fitted; });
     vmods::simQueues([](uint64_t car, uint32_t item) { simPartOn(car, item, false); },
                      [](uint64_t car, std::vector<uint32_t>* adding, std::vector<uint32_t>* leaving) { *adding = g_simPartCars[car].adding; *leaving = g_simPartCars[car].leaving; });
@@ -2866,7 +2884,14 @@ static int setupsRun() {
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
     frames(60);
     auto back = [] { tap(VK_BACK); frames(3); };
-    auto press = [](const char* label, int wait) { bool ok = selectRow(label, 120); tap(VK_RETURN); frames(wait); return ok; };
+    auto press = [](const char* label, int wait) {  // the row with just this name
+        for (int i = 0; i < 120 && ui::testSelectedLabel() != label; ++i) tap(VK_DOWN);
+        const bool ok = ui::testSelectedLabel() == label;
+        if (ok) tap(VK_RETURN);
+        frames(wait);
+        return ok;
+    };
+    auto open = [&press](const char* label) { return press(label, 3); };
     g_playerVeh = newEnt(1, mkey("banshee"), 100.f, 200.f, 30.f, 0.f); g_simSeat = true;
     const uint64_t car = g_playerVeh;
     const std::vector<uint32_t> own = {susp0, tread0, wall0, size0, hood0, engine0, bracket, bumper0};
@@ -2915,16 +2940,18 @@ static int setupsRun() {
     CHECK(press("Back to Stock", 80) && is(own), "two hoods at once: Back to Stock leaves the car's own");
 
     // Random Look: one part a slot, whatever it picks, and Back to Stock after it.
-    int doubles = 0, notStock = 0, letteringLeft = 0;
+    int doubles = 0, notStock = 0, letteringLeft = 0, onlyNamed = 0;
     for (int i = 0; i < 40; ++i) {
         press("Random Look", 60);
         std::map<uint32_t, int> n;
         for (uint32_t h : g_simPartCars[car].fitted) doubles += ++n[g_simParts[h].slot] > 1;
         letteringLeft += simIn(g_simPartCars[car].fitted, letters1) && !simIn(g_simPartCars[car].fitted, tread1);
+        onlyNamed += simPartIn(car, kSplitter) != 0;
         if (i % 4 == 3) { press("Back to Stock", 80); if (!is(own)) { ++notStock; g_simPartCars[car].fitted = own; } }
     }
     CHECK(doubles == 0 && letteringLeft == 0, "40 Random Looks: never two parts in a slot (%d), no set of tires half on (%d)", doubles, letteringLeft);
     CHECK(notStock == 0, "Back to Stock after each fourth: the car's own parts (%d of 10 not)", notStock);
+    CHECK(onlyNamed == 0, "Random Look: nothing from a slot that only got a name (%d)", onlyNamed);
 
     // Anything after anything, some of it before the last one is done.
     srand(363);
@@ -2972,6 +2999,30 @@ static int setupsRun() {
     n0 = g_notes.size();
     press("Back to Stock", 30);
     CHECK(now({rim1, tread0, wall0, hood0}) && notedSince("Back to Stock: 0 of 1 parts back as they were", n0), "once more: only the rims are left, and they stay");
+
+    // 0.15.1: Body Kits, Shop by Style, the Styles row. In the first car again.
+    vmods::simSlot(kTires, shop.at(kTires));
+    g_playerVeh = car;
+    frames(5);
+    auto rows = [] { return ui::testRowLabels(); };
+    auto shown = [&rows](const char* label) { const auto r = rows(); return std::find(r.begin(), r.end(), label) != r.end(); };
+    CHECK(value("Mod Shop", "Body Kits") == "6" && open("Body Kits"), "Mod Shop > Body Kits: six looks (%s)", value("Mod Shop", "Body Kits").c_str());
+    CHECK(value("Body Kits", "Donk") == "2" && value("Body Kits", "Off-Road") == "3", "by style: Donk 2, Off-Road 3 (%s, %s)", value("Body Kits", "Donk").c_str(), value("Body Kits", "Off-Road").c_str());
+    CHECK(open("Donk") && press("Donk Build - Standard", 60), "Donk > Donk Build - Standard: named by its mark and the Pro Build in it");
+    CHECK(is({susp2, tread3, wall0, size0, hood0, engine0, bracket, bumper0}) && value("Donk", "Donk Build - Standard") == "Fitted", "its parts are on, and it says Fitted");
+    CHECK(value("Donk", "Remove") == "Donk Build - Standard" && press("Remove", 60) && is(own), "Remove names it and takes it off whole");
+    back(); open("Off-Road");
+    CHECK(shown("Off-Road Build - Advanced") && !shown("Off-Road Build - Advanced (2)") && shown("Off-Road Paint & Wheels - Advanced"),
+          "Off-Road: the full build once (its twin has the same parts) and its Pro Build");
+    back(); back();
+    CHECK(open("Shop by Style") && open("Off-Road") && ui::testRowValue(ui::currentMenu(), "Center Caps") == "8", "Shop by Style > Off-Road: 8 center caps");
+    CHECK(open("Center Caps") && shown("Center Caps 8 (factory)") && !shown("Center Caps 9 (factory)"), "the slot opens with that style's parts only");
+    selectRow("Styles", 10); tap(VK_RIGHT); frames(3);
+    CHECK(shown("Center Caps 5 (factory)") && !shown("Center Caps 6 (factory)"), "Styles, one on: the 5 racing ones");
+    CHECK(open("Every Part in the Game") && shown("Center Caps 5 (factory)") && !shown("Center Caps 6 (factory)"), "Every Part in the Game: that style's, too");
+    back(); back(); back(); back();
+    CHECK(open("Wheels & Tires") && open("Center Caps") && shown("Center Caps 14 (factory)"), "opened from its group: all 14");
+    back(); back();
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

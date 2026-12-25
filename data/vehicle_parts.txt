@@ -1,5 +1,7 @@
 # Kerosene vehicle parts (0.11.1), from the game files (tools/re/gen_vehicle_data.py; build 1.0.2.1).
 # S|slot hash|group|name: a mod slot (the hash is joaat of its name in _common/modtypes)
+#   with |own name (0.15.1): a slot no kit and no game file names (the hash is joaat of its own name; ?: not known yet). Full Upgrade
+#   and Random Look leave these alone. The names: release/THIRD-PARTY.txt and issue #388
 # P|item hash|name: a part (catalog English names; wheel and tyre steps; a model's own part files)
 # K|model|kit|name|presets: a model's mod kits (the first is its own) and each kit's presets
 S|1324C9DA|Performance|Engine
@@ -27,6 +29,9 @@ S|6D5207FA|Performance|Ignition
 S|845694EE|Performance|Intake Manifold
 S|2B3E2378|Performance|Pistons
 S|EFF9F698|Performance|Valves
+S|553ABCDC|Performance|Hydraulics|hydraulics
+S|838A90F5|Performance|Radiator|radiator
+S|BE7E6E4D|Performance|Boat Engine|engine_boat
 S|975AC445|Wheels & Tires|Rims
 S|70CC453C|Wheels & Tires|Wheel Size
 S|011A656D|Wheels & Tires|Wheel Size (Front)
@@ -70,6 +75,22 @@ S|DDB76582|Wheels & Tires|Caliper Stickers
 S|EC1EC086|Wheels & Tires|Caliper Angle (Front)
 S|13A1A102|Wheels & Tires|Caliper Angle (Rear)
 S|7280F71F|Wheels & Tires|Brake Sets
+S|BB36E0EE|Wheels & Tires|Rims (Front)|rims_front
+S|CD3C05E8|Wheels & Tires|Rims (Rear)|rims_rear
+S|85BE39BE|Wheels & Tires|Tire Type|tyres
+S|A5FD0D42|Wheels & Tires|Tire Type (Front)|tyres_front
+S|CDAD26D9|Wheels & Tires|Tire Type (Rear)|tyres_rear
+S|E8CB93ED|Wheels & Tires|Tire Sidewall (Rear)|tyres_wall_rear
+S|FB87B9B9|Wheels & Tires|Tire Tread (Rear)|tyres_tread_rear
+S|5247AAE2|Wheels & Tires|Tire Tread Stickers|tyres_tread_sticker
+S|98B9B49A|Wheels & Tires|Calipers (Front)|calipers_front
+S|C98DBEA6|Wheels & Tires|Calipers (Rear)|calipers_rear
+S|EE557CC2|Wheels & Tires|Brake Discs (Rear)|brakediscs_rear
+S|820B5719|Wheels & Tires|Wheel Kits|wheel_kits
+S|F55A8915|Wheels & Tires|Spare Wheels|spare_wheels
+S|F3BD038D|Wheels & Tires|Wheel Color|?
+S|FD903EB7|Wheels & Tires|Wheel Size (Front) 2|?
+S|9FF02482|Wheels & Tires|Wheel Size (Rear) 2|?
 S|FDB508CB|Paint & Wraps|Primary Paint
 S|96853611|Paint & Wraps|Secondary Paint
 S|5A3D8325|Paint & Wraps|Pearlescent / Third Paint
@@ -124,6 +145,7 @@ S|32E44EFB|Paint & Wraps|Aero Cover Stickers
 S|2B768E01|Paint & Wraps|Badge Stickers
 S|97B2584C|Paint & Wraps|Spoiler Stickers
 S|D1588A4A|Paint & Wraps|Sticker Pack
+S|166CA9CA|Paint & Wraps|Tailgate Wraps|stickers_tailgate
 S|659DA09B|Body|Hood
 S|B55E9119|Body|Trunk
 S|E7A4B1F5|Body|Front Bumper
@@ -152,6 +174,102 @@ S|11AF89BA|Body|Styling
 S|BF7DCC43|Body|Windows
 S|E03DFE17|Body|Factory Suspension
 S|5A6D7716|Body|Factory Truck Bed
+S|9BBFB64C|Body|Full Builds|?
+S|473DDC0C|Body|Front Splitter|splitter
+S|E646752C|Body|Diffuser|diffuser
+S|BE7EF588|Body|Roof Spoiler|roof_spoiler
+S|C56221AC|Body|Trunk Lip Spoiler|boot_lip_spoiler
+S|DB5FD3FA|Body|Spoiler Mount|spoiler_mount
+S|5A4394AB|Body|Side Skirts (Winged)|skirt_splitter
+S|F7DF3BD4|Body|Grill|grill
+S|B32AEA33|Body|Front Bumper Canards|bumper_f_canards
+S|4C083A4D|Body|Rear Bumper Canards|bumper_r_canards
+S|7029E21B|Body|Front Bumper Accessories|bumper_f_accessories
+S|050257B2|Body|Rear Bumper Accessories|?
+S|731D1927|Body|Front Skid Plate|skidplate
+S|B9C3D96F|Body|Skid Plates|?
+S|635872AA|Body|Bull Bar Extras|bullbar_extras
+S|748CD311|Body|Bug Deflector|bug_deflector
+S|8D0CF489|Body|Hood Accessories|bonnet_accessories
+S|0796D948|Body|Hood Catches|bonnet_catches
+S|A44B452A|Body|Roof Scoops|roof_scoops
+S|73807192|Body|Roof Scoop (Exterior)|?
+S|FF4FB4A6|Body|Roof Racks & Boxes|?
+S|FA5BC941|Body|Roof Racks (Exterior)|?
+S|707A6C65|Body|Roof Accessories|roof_accessories
+S|9795F416|Body|Roof Accessories (Exterior)|?
+S|DC126C27|Body|Roof Accessory Base|?
+S|6E5E9918|Body|Roof Extras|roof_extras
+S|75705483|Body|Roll Cage|interior_rollcage
+S|C08740AD|Body|Exterior Roll Bars|?
+S|170C3D78|Body|Mirrors|wing_mirrors
+S|00137DC6|Body|Front Doors|doors_front
+S|D318B641|Body|Rear Doors|doors_rear
+S|15C4CA9B|Body|Front Fender (Left)|wing_l
+S|32418394|Body|Front Fender (Right)|wing_r
+S|C62A212A|Body|Wheel Arch Covers|arch_covers
+S|AE729CC4|Body|Aero Covers|aerocovers
+S|55D7632D|Body|Wind Deflectors|wind_deflectors
+S|47F5FA25|Body|Side Steps|sidesteps
+S|112391D1|Body|Side Steps (Extra)|?
+S|139A5752|Body|Side Steps (Left)|sidestep_l
+S|F3A7176C|Body|Side Steps (Right)|sidestep_r
+S|3F347673|Body|Tool Box (Left)|toolbox_l
+S|A8C0C98E|Body|Tool Box (Right)|toolbox_r
+S|BA841972|Body|Mud Flaps (Front)|mudflaps_f
+S|74AD8E42|Body|Mud Flaps (Middle)|mudflaps_m
+S|E07D65E0|Body|Mud Flaps (Rear)|mudflaps_r
+S|D3933991|Body|Snorkel Body|snorkel_body
+S|DE13880B|Body|Trunk Mods|interior_boot
+S|18729F39|Body|Trunk Accessories|boot_accessories
+S|4D2E23EA|Body|Trunk Catches|boot_catches
+S|11E06EAD|Body|Drag Chute|drag_chute
+S|2012E970|Body|Wheelie Bar|wheelie_bar
+S|2D2F5CAB|Body|Tow Charms|towing_front
+S|B0F5BDDC|Body|Tow Hook|?
+S|254DD4A9|Body|Tow Strap|?
+S|93F5716C|Body|Crane Hook|towhook
+S|9233BA5E|Body|Aerial Mounts|aerial_mounts
+S|315B6AA8|Body|Twin Aerials|?
+S|744B961F|Body|Windscreen Wipers|wipers
+S|3E34681F|Body|Horn|horn
+S|6D7226E5|Body|Full Body Conversion|bodywork_full
+S|7570E9F7|Body|Body Shell|bodyshell
+S|D418625E|Body|Chassis Parts|chassis
+S|C183FDE2|Body|Sub Frame|subframe
+S|86795AFC|Body|Truck Bed Accessories|truckbed_accessories
+S|626A2997|Body|Truck Bed Extras|truckbed_extras
+S|2C1F40EC|Body|Truck Bed Bodywork|?
+S|3101A733|Body|Truck Bed Chassis|?
+S|6C83DBDB|Body|Truck Bed Crane|truckbed_crane_top
+S|4DB8D124|Body|Truck Bed Curtain|?
+S|2EB1F5C8|Body|Truck Bed Doors|?
+S|785EDA9F|Body|Truck Bed Floor|?
+S|428C78D4|Body|Truck Bed Footboard|?
+S|DE43A4A7|Body|Truck Bed Frame|?
+S|DB53D7FF|Body|Truck Bed Piping|?
+S|D8970CCC|Body|Truck Bed Roof|?
+S|A16C65A6|Body|Truck Bed Side Guards|?
+S|526BDF44|Body|Truck Bed Step Plate|?
+S|874C9BC2|Body|Truck Bed Tarp|?
+S|833768C3|Body|Truck Bed Trim 1|?
+S|2BDD3A10|Body|Truck Bed Trim 2|?
+S|0A36E558|Body|Truck Bed Walls|?
+S|F225A922|Body|Cargo Props|cargo
+S|F28477CE|Body|Handlebars (Bike)|bike_handlebars
+S|5B2D3E8A|Body|Handguards (Bike)|bike_handguards
+S|06DEF7CD|Body|Windshield (Bike)|bike_windshield
+S|0B6BE600|Body|Front Forks (Bike)|bike_forks
+S|1FA08033|Body|Front Fork Color (Bike)|?
+S|F8B27977|Body|Front Mudguard (Bike)|bike_mudguard_f
+S|487B1907|Body|Rear Mudguard (Bike)|bike_mudguard_r
+S|794FFFD3|Body|Front Wheel Cover (Bike)|?
+S|9E5F49F1|Body|Rear Wheel Cover (Bike)|?
+S|278DD8A3|Body|Tank Cap (Bike)|fuel_tank
+S|11480FE5|Body|Sump Guard (Bike)|bike_sumpguard
+S|F9CD9857|Body|Sprocket (Bike)|sprocket
+S|7BD41E6F|Body|Sissy Bar (Bike)|bike_sissybar
+S|983BA8FD|Body|Rear Accessories (Bike)|bike_rear_extras
 S|1E614435|Lights|Headlights
 S|439FDDAC|Lights|Rim Lights
 S|253270AB|Lights|Roof Lights
@@ -159,6 +277,18 @@ S|4149E54F|Lights|Bed Lights
 S|1EAD7C99|Lights|Headlight Tint
 S|95786AEB|Lights|Tail Light Tint
 S|A3F3538A|Lights|Searchlight
+S|29CB01DE|Lights|Fog Lights (Front)|lights_front_foglights
+S|FF8794DA|Lights|Light Bars (Front)|lights_front_lightbars
+S|481A4C23|Lights|Roof Rack Lights|lights_roof_rack
+S|89F80C8E|Lights|Roof Light Covers|lights_roof_covers
+S|4F76BD87|Lights|Headlight Covers|headlights
+S|DBA01671|Lights|Light Bulbs|?
+S|D0FABDA3|Lights|Headlight Tint 2|?
+S|D3E631B2|Lights|Tail Light Tint 2|?
+S|2BA6699F|Lights|Rim Lights (Rear)|lights_rims_rear
+S|52B492A1|Lights|Underglow (Front)|?
+S|D0A6F538|Lights|Underglow (Side)|?
+S|15CEB2AA|Lights|Underglow (Rear)|?
 S|75139CD6|Windows & Interior|Window Tint (Front)
 S|1466F110|Windows & Interior|Windscreen Tint
 S|312AAB15|Windows & Interior|Window Tint (Rear)
@@ -181,13 +311,44 @@ S|3C382D35|Windows & Interior|Engine Bay Colorway
 S|FB653F49|Windows & Interior|Engine Bay Layout
 S|7E462AEC|Windows & Interior|Interior Colorway
 S|3957BE3F|Windows & Interior|Interior Layout
+S|5BF3AA11|Windows & Interior|Front Seat (Left)|?
+S|B05E2751|Windows & Interior|Front Seat (Right)|?
+S|07E6C5F6|Windows & Interior|Interior Material|?
+S|3997FAD5|Windows & Interior|Shifter Head|interior_shifter_head
+S|CA9BF650|Windows & Interior|Shifter Knob|int_shifter_head
+S|752C1A7B|Windows & Interior|Shifter Arm|interior_shifter_arm
+S|DC4CA79D|Windows & Interior|Dash Gauges|interior_gauges
+S|4A9CE969|Windows & Interior|Dashboard Mods|interior_dashboard
+S|32B9A4E1|Windows & Interior|Door Cards|doorcard
+S|D628C6AD|Windows & Interior|Interior Accessories|interior_accessories
+S|41842DC9|Windows & Interior|Interior Extras|interior_extras
+S|BAA5084C|Windows & Interior|Bobblehead|?
+S|08C08BC7|Windows & Interior|Dashcam|interior_dashcam
+S|84FC20A8|Windows & Interior|Window Tint Color|window_tints
 S|8C570222|Police & Emergency|Tracker
 S|290F4879|Police & Emergency|Sirens
 S|89FF4ACF|Police & Emergency|Interior Sirens
 S|3DF45510|Police & Emergency|Light Bar
 S|6BB95519|Police & Emergency|Siren Sound
+S|B8ED7590|Police & Emergency|Security Level|security_level
+S|02C719AD|Police & Emergency|Alarm|alarm
+S|6FBC4A1B|Police & Emergency|Immobilizer|immobilizer
+S|EA6DA2F4|Police & Emergency|Jammer|jammer
+S|3B15E7E2|Police & Emergency|Roof Bar Siren|?
+S|C8027E7E|Police & Emergency|Grill Sirens|sirens_ext_grill
+S|1B69FD33|Police & Emergency|Front Bumper Sirens|sirens_ext_bumper_f
+S|42A54BA9|Police & Emergency|Rear Bumper Sirens|sirens_ext_bumper_r
+S|F77D2A3E|Police & Emergency|Turret|turret
+S|9A9019BC|Police & Emergency|Weapons 1|?
+S|C057654A|Police & Emergency|Weapons 2|?
+S|AE14C0C5|Police & Emergency|Weapons 3|?
+S|2FBB0D9A|Police & Emergency|Access Type|?
 S|A622A940|Plates|Plate Text
 S|5F2AC772|Plates|Plate Style
+S|A239AC32|Plates|License Plate Design|plate_front_rear
+S|E6190438|Plates|License Plate Frame|plate_base
+S|18ACF659|Plates|Front License Plate|plate_front
+S|EFB569F5|Plates|Plate Position (Bike)|plate_position
 S|DCCA0177|Advanced|Animscript Boat Radar
 S|6DA00764|Advanced|Animscript Boat Wind
 S|EEBEF1A2|Advanced|Damage Scale
@@ -200,6 +361,13 @@ S|C6475E18|Advanced|Taxi Ads Disable Slots
 S|D71712C2|Advanced|Taxi Ads Static
 S|75939B79|Advanced|Wear
 S|5F826643|Advanced|Wear Lock
+S|B4DB8520|Advanced|Restoration Level|?
+S|FDE34AD2|Advanced|Restore Bodywork|wear_bodywork
+S|2A69584D|Advanced|Restore Engine|wear_engine
+S|082BEB2B|Advanced|Restore Exhaust|wear_exhaust
+S|542B6530|Advanced|Restore Interior|wear_interior
+S|2C29EA96|Advanced|Restore Tires|?
+S|369585AA|Advanced|Restore Wheels|wear_wheels
 P|00022AE1|Poly
 P|00054D24|Cognitio Sapientia
 P|000BB0C3|Wear 80

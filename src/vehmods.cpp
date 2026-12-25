@@ -423,15 +423,15 @@ int guardedList(uint32_t ecs, uint32_t slotHash, bool slots, uint32_t* out, int 
 bool readList(const Info& info, uint32_t slotHash, bool slots, std::vector<uint32_t>* out) {
     out->clear();
     if (!info.ecs || !listOk()) return false;
-    constexpr int kCap = 512;
-    uint32_t buf[kCap];
-    const int n = guardedList(info.ecs, slotHash, slots, buf, kCap);
+    constexpr int kCap = 8192;  // 0.15.1: 512 cut the Livery / Wrap list (up to 1,774 parts on a car) and the rims (up to 539)
+    std::vector<uint32_t> buf(kCap);
+    const int n = guardedList(info.ecs, slotHash, slots, buf.data(), kCap);
     if (n < 0) {
         g_listOk = -1;
         util::log("vmods: the game's part list faulted: switched off for this session");
         return false;
     }
-    out->assign(buf, buf + n);
+    out->assign(buf.begin(), buf.begin() + n);
     return true;
 }
 }  // namespace
@@ -443,6 +443,7 @@ bool slotParts(const Info& info, uint32_t slotHash, std::vector<uint32_t>* out) 
 // names (+0x10 meta, slot hash at +0x0C; the paint catalog checks it against the game's own slot native). One guarded pass,
 // no C++ objects inside __try.
 namespace {
+bool paintSlot(uint32_t s);  // below
 int guardedCatalog(CatalogItem* out, int cap, uint32_t* total) {
     *total = 0;
     __try {
@@ -466,7 +467,10 @@ int guardedCatalog(CatalogItem* out, int cap, uint32_t* total) {
             out[n].hash = hash;
             out[n].def = db + off;
             out[n].slot = pointerLike(meta) ? *reinterpret_cast<const uint32_t*>(meta + 0x0C) : 0;
-            out[n].setup = ((*reinterpret_cast<const uint32_t*>(e + 0x58) >> kTraitSetup) & 1u) != 0;  // a bit per kind of trait
+            const uint32_t traits = *reinterpret_cast<const uint32_t*>(e + 0x58);  // a bit per kind of trait
+            out[n].setup = ((traits >> kTraitSetup) & 1u) != 0;
+            out[n].paint = ((traits >> kTraitPaint) & 1u) != 0 || paintSlot(out[n].slot);
+            out[n].styles = pointerLike(meta) ? *reinterpret_cast<const uint32_t*>(meta + 0x40) : 0;
             ++n;
         }
         return n;
@@ -655,15 +659,15 @@ bool simListed(uint32_t item) {
         if (std::find(kv.second.begin(), kv.second.end(), item) != kv.second.end()) return true;
     return false;
 }
-void simCatalogItem(uint32_t hash, uint32_t slot) { sim().catalog.push_back({hash, slot, hash, false}); }
+void simCatalogItem(uint32_t hash, uint32_t slot) { sim().catalog.push_back({hash, slot, hash, false, true, 0}); }
 void simHooks(void (*add)(uint64_t, uint32_t), std::vector<uint32_t> (*fitted)(uint64_t)) {
     sim().add = add;
     sim().fitted = fitted;
 }
 uint32_t vehicleEcs(const Entity&) { return 0; }  // no live vehicle in the simulator
-void simItemData(uint32_t hash, bool setup, const std::vector<uint32_t>& parts, const Related& related) {
+void simItemData(uint32_t hash, bool setup, const std::vector<uint32_t>& parts, const Related& related, uint32_t styles) {
     for (CatalogItem& c : sim().catalog)
-        if (c.hash == hash) c.setup = setup;
+        if (c.hash == hash) c.setup = setup, c.styles = styles;
     sim().data[hash] = {parts, related};
 }
 void simQueues(void (*addAlone)(uint64_t, uint32_t), void (*queues)(uint64_t, std::vector<uint32_t>*, std::vector<uint32_t>*)) {

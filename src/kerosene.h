@@ -289,8 +289,9 @@ bool slotList(const Info& info, std::vector<uint32_t>* out);
 bool slotParts(const Info& info, uint32_t slotHash, std::vector<uint32_t>* out);
 // Every mod item of the game's catalog (0.11.1, the Mod Shop's Every Part in the Game): its hash, its definition and the
 // slot its meta names (0 when it has none). Read once, under SEH; false: unreadable (off build 1.0.2.1).
-// setup (0.15.1): the game takes it apart and fits its parts (vehshop_setups.h).
-struct CatalogItem { uint32_t hash = 0, slot = 0; uint64_t def = 0; bool setup = false; };
+// setup (0.15.1): the game takes it apart and fits its parts (vehshop_setups.h). styles: the game's marks (vehshop_styles.h);
+// paint: itemColour has a colour for it.
+struct CatalogItem { uint32_t hash = 0, slot = 0; uint64_t def = 0; bool setup = false, paint = false; uint32_t styles = 0; };
 bool catalog(std::vector<CatalogItem>* out);
 uint64_t catalogAt();  // 0.15.1: changes when the game has moved its item data, and with it every definition (0: unreadable)
 // The simulator's stand-in for a car's mod component (tests/sim; not in the game build): off until a test turns it on.
@@ -299,7 +300,7 @@ void simSlot(uint32_t slot, const std::vector<uint32_t>& parts);  // the parts t
 bool simListed(uint32_t item);                                     // a part some slot lists (the fit native takes it)
 void simCatalogItem(uint32_t hash, uint32_t slot);
 void simHooks(void (*add)(uint64_t car, uint32_t item), std::vector<uint32_t> (*fitted)(uint64_t car));
-void simItemData(uint32_t hash, bool setup, const std::vector<uint32_t>& parts, const Related& related);
+void simItemData(uint32_t hash, bool setup, const std::vector<uint32_t>& parts, const Related& related, uint32_t styles = 0);
 void simQueues(void (*addAlone)(uint64_t car, uint32_t item),
                void (*queues)(uint64_t car, std::vector<uint32_t>* adding, std::vector<uint32_t>* leaving));
 // The item definitions with these hashes, from the game's mod item catalog (0 where none; false: unreadable).

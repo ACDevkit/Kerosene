@@ -170,6 +170,12 @@ cp -r ../../data/. "$hash_run/mods/Kerosene/"
 KEROSENE_SIM_ROOT="$hash_run/" KEROSENE_SIM_HASH=1 ./sim
 KEROSENE_SIM_ROOT="$hash_run/" KEROSENE_SIM_LAYER=minixs KEROSENE_SIM_HASH=2 ./sim
 )
+# Mod Shop styles (0.15.1): the game's marks on a part, and the words of its name.
+(
+styles_test=$(mktemp)
+trap 'rm -f -- "$styles_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../vehshop_styles_test.cpp -o "$styles_test" && "$styles_test"
+)
 # Weapons > Aim Assist (0.12.1, selebate's #29): the run, then a second start on the same folder (Remember Options).
 rm -rf run_aim && mkdir -p run_aim/mods/Kerosene && cp -r ../../data/* run_aim/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_aim/" KEROSENE_SIM_AIM=1 ./sim

@@ -94,6 +94,12 @@ Weapon types, checked against (no data included) - DurtyFree/gta-vi-data-dumps (
   from it is part of Kerosene.
   https://github.com/DurtyFree/gta-vi-data-dumps
 
+Mod Shop slot names (MIT) - menyoo-dx12 4.3.1, Copyright (c) 2026 joeplenty (veh_mod_categories)
+  About 100 slots that the game's files don't name (Rims (Front), Diffuser, Roll Cage, Bull Bar Extras...) go by the names
+  Menyoo's table has for them (0.15.1), checked against the names of the parts in those slots and, for 115 of the 166, against
+  the slot's own name, which its hash is made of (data/vehicle_parts.txt). Seven more are jonaaa20's, issue #388.
+  https://github.com/joeplenty/menyoo-dx12
+
 Mod Shop part lists (MIT) - menyoo-dx12 v3.1.x (max_out_vehicle_lsc_mods), via fraustiz's issue #128 and Gamen0ut's
   pull request #133
   The Mod Shop (0.11.1) lists a vehicle's slots and the parts each slot accepts with the game's own functions that
