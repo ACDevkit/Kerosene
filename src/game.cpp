@@ -670,6 +670,11 @@ int lead() {
     if (leadPed(kLeadLucia) == m) return 0;
     return -1;
 }
+Ped otherLead() {  // 0.15.1; as a model or an NPC you're still the lead you were
+    const int l = lead();
+    const uint32_t you = l < 0 ? originalCharacter() : l ? kLeadJason : kLeadLucia;
+    return you == kLeadJason ? leadPed(kLeadLucia) : you == kLeadLucia ? leadPed(kLeadJason) : Ped{};
+}
 
 bool switchLead(bool toJason, std::string* why) {
     const std::string name = toJason ? "Jason" : "Lucia";

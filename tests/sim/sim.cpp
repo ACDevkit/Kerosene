@@ -1708,6 +1708,81 @@ static int rememberRun(int phase) {
     return g_fail ? 1 : 0;
 }
 
+// ------------------------------------------------------------------ 0.15.1: Go to Partner, Partner Can't Die (KEROSENE_SIM_PARTNER=1)
+// Jason and Lucia as the game's persistent characters. Go to Partner: a step behind the other one, on their floor; not
+// when the game has put them away. Partner Can't Die: on the other one only, also after a swap and while you're a model,
+// beside God Mode, and given back when it goes off, before a reload and by Turn Everything Off.
+static int partnerRun() {
+    printf("== 0.15.1 Go to Partner and Partner Can't Die\n");
+    const uint64_t jason = 0x8888, lucia = 0x8899, model = newEnt(0, PLAYER_KEY, 10, 20, 5, 0);
+    for (uint64_t p : {jason, lucia}) {
+        W[p] = W[model];
+        W[p].model = mkey(p == jason ? "cs_jason_test" : "player_story000_00");
+        g_pedOk.insert(W[p].model);
+    }
+    g_pedOk.insert(PLAYER_KEY);
+    W[lucia].x = 1500; W[lucia].y = -700; W[lucia].z = 21;
+    g_playerPed = jason;
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(120);
+    auto flip = [](const char* row) { const bool ok = selectRow(row, 60); tap(VK_RETURN); frames(70); return ok; };
+    auto safe = [](uint64_t p) {  // what the last calls left them with
+        bool invincible = false, damaged = true;
+        for (auto& c : g_calls) {
+            if (c.cells.empty() || c.cells[0] != p) continue;
+            if (c.name == "SET_ENTITY_INVINCIBLE") invincible = c.cells.back() & 1;
+            if (c.name == "SET_ENTITY_CAN_BE_DAMAGED") damaged = c.cells.back() & 1;
+        }
+        return invincible && !damaged; };
+    tap(VK_F7); frames(10);
+    CHECK(open("Player") && open("Jason & Lucia"), "Player > Jason & Lucia");
+    auto at = [](float a, float b) { return std::fabs(a - b) < 0.1f; };
+    size_t n0 = g_notes.size();
+    W[lucia].visible = false;
+    CHECK(flip("Go to Partner") && notedSince("The other character is not available", n0) && W[jason].x == 10.f, "put away by the game: says so, you stay");
+    W[lucia].visible = true;
+    n0 = g_notes.size();
+    CHECK(flip("Go to Partner"), "Go to Partner");
+    frames(240);
+    CHECK(at(W[jason].x, 1500.f) && at(W[jason].y, -701.5f) && at(W[jason].z, 21.3f) && notedSince("Teleported to the other character", n0),
+          "a step behind her, on her floor (%.1f, %.1f, %.1f)", W[jason].x, W[jason].y, W[jason].z);
+
+    CHECK(!safe(lucia) && flip("Partner Can't Die") && safe(lucia) && !safe(jason), "Partner Can't Die: Lucia, not you");
+    double t = g_simTime; frames(180);
+    { const int n = countCalls("SET_ENTITY_INVINCIBLE", t); CHECK(n >= 2 && n <= 4, "set again each second (%d times in 3 s)", n); }
+    g_playerPed = lucia; frames(90);  // the game's own swap
+    CHECK(safe(jason) && !safe(lucia), "you're Lucia now: Jason, not you");
+    tap(VK_BACK); frames(3);
+    flip("God Mode");
+    CHECK(safe(lucia) && safe(jason), "God Mode on: both");
+    g_playerPed = jason; frames(90);
+    CHECK(safe(jason) && safe(lucia), "you're Jason again: God Mode has you, the row has her");
+    flip("God Mode");
+    CHECK(!safe(jason) && safe(lucia), "God Mode off: she's still safe");
+    g_playerPed = model; frames(90);
+    CHECK(!safe(lucia), "you're somebody else and Kerosene can't tell who you were: she's let go");
+    g_playerPed = jason; frames(90);
+    CHECK(safe(lucia), "Jason again: safe again");
+    bool done = false;
+    jobs::post("model", [&] { game::setPlayerModel(PLAYER_KEY); done = true; });
+    for (int i = 0; i < 900 && !done; ++i) frame();
+    frames(90);
+    CHECK(done && g_playerPed != jason && safe(lucia) && !safe(g_playerPed), "you change into a model: still the partner of who you were");
+    g_playerPed = jason; frames(90);
+    for (auto h : g_simUnloadHandlers) h();
+    CHECK(!safe(lucia), "before a reload: let go at once");
+    frames(90);
+    CHECK(safe(lucia), "(the reload didn't happen: on again)");
+    CHECK(open("Jason & Lucia") && flip("Partner Can't Die") && !safe(lucia), "off: she can be hurt again");
+    flip("Partner Can't Die");
+    tap(VK_BACK); frames(3); tap(VK_BACK); frames(3);
+    CHECK(safe(lucia) && open("Settings") && flip("Turn Everything Off") && !safe(lucia), "Turn Everything Off: let go");
+    CHECK(g_argMismatch.empty(), "every native call pushed the cell count the NativeDB lists");
+    printf("%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 // ------------------------------------------------------------------ 0.11.0: Heat (KEROSENE_SIM_HEAT=1)
 // Fake police records in memory, laid out as #62 found them in game (research/heat/NOTES.md), searched by heat.cpp
 // through the test memory it's handed. Clear Identification, the icon switches (at once, no new search), a record whose
@@ -5734,6 +5809,7 @@ int main() {
     if (getenv("KEROSENE_SIM_TP")) return tpRun();
     if (getenv("KEROSENE_SIM_PAD")) return padRun();
     if (const char* r = getenv("KEROSENE_SIM_REMEMBER")) return rememberRun(atoi(r));
+    if (getenv("KEROSENE_SIM_PARTNER")) return partnerRun();
     if (getenv("KEROSENE_SIM_HEAT")) return heatRun();
     if (getenv("KEROSENE_SIM_HEALTH")) return healthRun();
     if (getenv("KEROSENE_SIM_JUMP")) return jumpRun();

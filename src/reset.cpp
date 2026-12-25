@@ -66,6 +66,7 @@ void effectsOff() {
     freecam::setActive(false);
     noclip::off();
     spooner::off();
+    partner::reset();
     firstperson::off();
     player::reset();
     world::reset();

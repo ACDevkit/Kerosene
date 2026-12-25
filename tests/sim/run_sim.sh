@@ -204,6 +204,10 @@ KEROSENE_SIM_ROOT="$PWD/run_ammo/" KEROSENE_SIM_AMMO=1 ./sim
 # Teleports land on the ground (0.9.2), and Locations on the street beside a building, hotels at their door (0.14.0, #84).
 rm -rf run_tp && mkdir -p run_tp/mods/Kerosene && cp -r ../../data/* run_tp/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_tp/" KEROSENE_SIM_TP=1 ./sim
+# Go to Partner and Partner Can't Die (0.15.1).
+rm -rf run_partner && mkdir -p run_partner/mods/Kerosene && cp -r ../../data/* run_partner/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_partner/" KEROSENE_SIM_PARTNER=1 ./sim
+rm -rf run_partner
 command -v python3 >/dev/null 2>&1 && (cd ../.. && python3 -m unittest tests/tools/test_gen_surveyed.py)
 # Auto Drive and the 0.10.3 hotkeys.
 rm -rf run_drive && mkdir -p run_drive/mods/Kerosene && cp -r ../../data/* run_drive/mods/Kerosene/
