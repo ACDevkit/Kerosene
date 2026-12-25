@@ -560,10 +560,8 @@ int buildMission() {
                     player::state().god = false;
                     player::applyOffs(before);
                     ENTITY::SET_ENTITY_HEALTH(game::me(), 0, Entity{}, FALSE, FALSE);
-                }).exp()
-        .action("Abort Mission Directly",
-                "Not possible yet: no native to end a mission has been found. Force Mission Fail works instead.", {}).na()
-        .action("Skip to Next Checkpoint", "Not possible yet: no checkpoint native in this build.", {}).na();
+                }).exp();
+    missionev::addItems(id);  // 0.15.1
     return id;
 }
 
