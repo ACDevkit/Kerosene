@@ -213,10 +213,23 @@ marked **N/A**, and say what to use instead.
   game checks it live (a weapon in your hands in the area), so it can't be cleared. The heat level can only be ended:
   writing a higher or lower tier changed the record but not the red stars. The CCTV, cloud CCTV and couple icons haven't
   been seen in game yet. See [research/heat/NOTES.md](../research/heat/NOTES.md).
-- Body Shape (0.10.0, EXP, build 1.0.2.1 only): Jason and Lucia only, never a model you became (those keep the game's
-  body). Not yet checked in game. A body control the game keeps setting itself (one an animation drives) is left to the
-  game: the slider stops holding it until you move it again. Size goes from the character's own up to 125%, never
-  smaller. Face, fit, bounce and standing need the game's skeleton-posing routine untouched: with another mod that
+- Body Shape (0.10.0, EXP, build 1.0.2.1 only): Jason, Lucia, and any adult ped you play (a model you became, or a ped
+  whose body you took over). What you set for a ped lasts until you play someone else, change its model or restart the game;
+  an Insert reload keeps it. Its own values belong to the look it's in, so they are read again after Character Looks.
+  Children and animals are refused, to play and to copy from. Copy & Paste Body: 10 slots, and the body of a ped you aim at.
+  Only the controls that have a slider and the size are copied: the 110 to 150 others a body has change with its clothes, hair
+  and head. A smaller body never makes yours smaller than its own size, and parts the other body doesn't have stay your own.
+  While Jason or Lucia wear someone else's look, a reset gives the parts you changed their own values, not the look's.
+  The body sliders and the size are checked in game (Vodka 0.9.1). A body control the game keeps setting itself (one an animation drives) is left to the
+  game: the slider stops holding it until you move it again, and its description says so (or names another mod as the reason). Size goes from the character's own up to 125%, never
+  smaller. The sliders show the value the body has, its own included, so they need the character's own values: read when
+  a page is opened, not while they wear someone else's look (the page says so until then). When the game changes their
+  body (Weight Tier with Update Body Now), an open page takes the new values as their own. A part you have changed keeps
+  the one from before: after Reset Body, use Update Body Now once more (when the weight went down under a whole body put on,
+  set another Weight Tier and then yours again, with an update each: the game doesn't write every value twice). Body Fat and Body Muscle
+  remember what a part had when it stops at the end of its scale. Changing any one part, or restarting the game, forgets
+  that for all of them.
+  Face, fit, bounce and standing need the game's skeleton-posing routine untouched: with another mod that
   hooks it (the Modmee Character Editor itself), they stay off and the page says why; body sliders and size still work.
   After a fault in a game call that part is off until the game restarts (ViceHook.log says which).
 - Outfits (0.10.0): a story model's own clothes have no key, so its outfit is saved as its look plus the pieces put on
