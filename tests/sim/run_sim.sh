@@ -240,6 +240,11 @@ rm -rf run_wmods
 rm -rf run_new && mkdir -p run_new/mods/Kerosene && cp -r ../../data/* run_new/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_new/" KEROSENE_SIM_NEW=1 ./sim
 KEROSENE_SIM_ROOT="$PWD/run_new/" KEROSENE_SIM_NEW=2 ./sim
+# Hide Carried Guns and No Auto-Holster (0.15.1): with the native, then without.
+rm -rf run_carried && mkdir -p run_carried/mods/Kerosene && cp -r ../../data/* run_carried/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_carried/" KEROSENE_SIM_CARRIED=1 ./sim
+KEROSENE_SIM_ROOT="$PWD/run_carried/" KEROSENE_SIM_CARRIED=2 ./sim
+rm -rf run_carried
 # Drivetrain menu, persistence and a restart after restoring defaults.
 (
 drive_run=$(mktemp -d)
