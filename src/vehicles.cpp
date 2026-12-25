@@ -62,8 +62,10 @@ bool g_god = false, g_autoRepair = false, g_alwaysClean = false;
 int g_power = 0;       // index into kPower
 int g_topSpeed = 0;    // percent added (MODIFY_VEHICLE_TOP_SPEED)
 double g_nextSlow = 0;
-const float kPower[] = {1.0f, 1.5f, 2.0f, 3.0f, 5.0f, 10.0f, 25.0f, 50.0f};
-const char* const kPowerNames[] = {"x1 (stock)", "x1.5", "x2", "x3", "x5", "x10", "x25", "x50"};
+// 0.15.1: steps of 0.1 up to x3 (x1.5 was a big first step). Remember Options finds a saved step by its name ("x5"), so a
+// step can go in anywhere; one that was in a release has to stay.
+const float kPower[] = {1.0f, 1.1f, 1.2f, 1.3f, 1.4f, 1.5f, 1.6f, 1.7f, 1.8f, 1.9f, 2.0f, 2.1f, 2.2f, 2.3f, 2.4f, 2.5f, 2.6f,
+                        2.7f, 2.8f, 2.9f, 3.0f, 5.0f, 10.0f, 25.0f, 50.0f};
 
 // 0.15.0 (#404, #353): a plane, for its boosts: the game's Planes, and the one jet filed under Emergency & Military (its
 // vehicleinfo has the game's plane tag; the Crake, Cargobob, Valkyrie and Police Maverick beside it are helicopters).
@@ -1275,7 +1277,8 @@ int buildOptions() {
         })
         .markNew("0.15.0");
     });
-    std::vector<std::string> powers(std::begin(kPowerNames), std::end(kPowerNames));
+    std::vector<std::string> powers;
+    for (float x : kPower) powers.push_back(x > 1.f ? util::fmt("x%g", x) : "x1 (stock)");
     ui::get(id)
         .action("Instant Repair", "Fix engine, body and fuel tank, and wash it.", [] {
             Vehicle v = needVehicle();
@@ -1344,7 +1347,7 @@ int buildOptions() {
         .action("Max Performance", "Engine x5, +40% top speed, indestructible, repaired.", [] {
             Vehicle v = needVehicle();
             if (!v.valid()) return;
-            g_power = 4;
+            g_power = int(std::find(std::begin(kPower), std::end(kPower), 5.f) - std::begin(kPower));
             g_topSpeed = 40;
             g_god = true;
             repair(v);
