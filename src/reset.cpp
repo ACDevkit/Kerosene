@@ -68,6 +68,7 @@ void effectsOff() {
     spooner::off();
     firstperson::off();
     player::reset();
+    crime::reset();
     world::reset();
     sandbox::reset();
     visuals::reset();

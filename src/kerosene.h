@@ -193,6 +193,7 @@ struct State {
     bool noVehicleEjection = false;  // never knocked off a motorcycle or bicycle (0.12.1, #161)
     bool neverHungry = false;
     bool regen = false;  // Fast Health Regeneration (0.11.0)
+    bool noTiredness = false;          // the tiredness attribute held at 0 (0.15.1)
     bool infiniteConsumables = false;  // Zombix, Adrenaline, cigarettes, cigars and vapes put back after each use (0.14.2, #236)
     bool superJump = false, jumpForward = false;  // Super Jump, and at 45 degrees the way you're heading (0.11.0)
     float jumpHeight = 5.0f;                      // metres a super jump reaches
@@ -299,6 +300,12 @@ const PaintItem* nearestPaint(uint32_t slotHash, int r, int g, int b);  // the c
 // The colour the game gives an item (its paint RGB native, 0xCC9674C536710C5C): false when it has none (not a colour).
 bool itemColour(uint32_t item, uint8_t* r, uint8_t* g, uint8_t* b);
 }  // namespace vmods
+// Crime (crime.cpp, 0.15.1): No Civilian Panic, No Witnesses and Police Delay. UI fiber.
+namespace crime {
+void tick(double now);
+void reset();
+int buildMenu();
+}  // namespace crime
 // Vehicle Mods (vehcustom.cpp, 0.10.2): live custom paint and nitrous through the game's own mod items.
 namespace vcustom {
 int buildMenu(const std::function<void(ui::Menu&)>& afterPaint = {});  // Vehicle Modifications; afterPaint adds rows after Paint

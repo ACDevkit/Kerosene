@@ -77,6 +77,12 @@ void cleanUp(const Ped& p) {
     PED::CLEAR_PED_WETNESS(p);
 }
 
+// No Tiredness (0.15.1), as Menyoo does it (menyoo-dx12, MIT): how tired a ped is, is one of its attributes.
+constexpr int kTiredness = 10;  // the number is this build's
+bool tirednessSupported() {
+    return getGameVersion() == KEROSENE_GAME_BUILD && game::nativeOk(0xD6FBF21F5B371DC1ull) && game::nativeOk(0xA2B82B1AA25ED1FDull);
+}
+
 void heal() {
     Ped p = game::me();
     ENTITY::SET_ENTITY_HEALTH(p, ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE), Entity{}, FALSE, FALSE);
@@ -1335,6 +1341,7 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
     for (int sub : {abilitiesM, movementM, firstPersonM, storyM}) ui::get(sub).rememberAs = "player";
     ui::get(heatM).newIn = "0.11.0";  // NEW on the Heat link until it's opened
     ui::get(heatM).remember = false;  // a heat doesn't outlive the session: its switches never come back (Remember Options)
+    const int crimeM = crime::buildMenu();
     const int criminalM = criminal::buildMenu();
     const int relationM = relation::buildMenu();
     ui::get(id)
@@ -1353,6 +1360,9 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
         .link("Wanted Level", wantedM, "Clear it, set it from 0 to 6 stars, lock it, Never Wanted, the police ignoring you, or "
               "clear the heat.")
         .val(wantedText)
+        .link("Crime", crimeM, "People who don't panic at your gun, no witnesses, and how long it takes until a crime is "
+              "reported.")
+        .markNew("0.15.1")
         .link("Health & Abilities", abilitiesM, "Fast health regeneration, armour, No Ragdoll, unlimited stamina and "
               "Focus, invisibility, and being ignored.")
         .link("Movement", movementM, "Noclip, Run Speed up to 5x, Super Jump up to 50 m, and Freeze Player.")
@@ -1398,6 +1408,10 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
     if (getGameVersion() != KEROSENE_GAME_BUILD) ui::get(abilitiesM).na();  // the record it reads is 1.0.2.1's
     ui::get(abilitiesM)
         .toggle("Unlimited Stamina", &S.stamina, "Sprint forever.")
+        .toggle("No Tiredness", &S.noTiredness, "Your character stays rested, without sleeping.")
+        .markNew("0.15.1");
+    if (tirednessSupported()) ui::get(abilitiesM).exp(); else ui::get(abilitiesM).na();
+    ui::get(abilitiesM)
         .toggle("Unlimited Focus", &S.focus, "The Focus (aim slow motion) meter never runs out. Works once the story "
                 "unlocks Focus for your character.")
         .action("Refill Focus", "Fills the Focus meter now. The value is the meter as the game counts it (13 is full "
@@ -1630,6 +1644,7 @@ void tick(double now) {
     if (S.everyoneIgnore || S.policeIgnore) stopFights(p, S.everyoneIgnore);
     if (S.neverWanted) PLAYER::SET_MAX_WANTED_LEVEL(0);
     if (S.stamina) PED::_RESTORE_PED_STAMINA(p, 100.f);
+    if (S.noTiredness && ATTRIBUTE::GET_ATTRIBUTE_RANK(p, kTiredness) > 0) ATTRIBUTE::SET_ATTRIBUTE_BASE_RANK(p, kTiredness, 0);
 }
 
 }  // namespace player

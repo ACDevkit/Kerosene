@@ -287,6 +287,7 @@ void uiMain() {
             PERF("relation::tick", relation::tick(now));
             PERF("heat::tick", heat::tick(now));
             PERF("remember::tick", remember::tick(now));
+            PERF("crime::tick", crime::tick(now));
             PERF("updates::tick", updates::tick(now));
             PERF("workshop::tick", workshop::tick(now));  // the Workshop (0.13.5): its downloads' results, its start check
             PERF("weapons::tick", weapons::tick(now));

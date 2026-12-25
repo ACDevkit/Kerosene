@@ -1618,6 +1618,138 @@ static int indoorRun() {
     return g_fail ? 1 : 0;
 }
 
+// 0.15.1: the Crime page (KEROSENE_SIM_CRIME=1), with a stand-in for the game's image: the two instructions that read
+// the crime report settings, and the settings themselves (milliseconds).
+namespace crime { void setTestImage(void* p); }
+// ViceHook's list of everyone who's loaded, for a crowd: the game's own list stops at 64.
+static int simWorldPeds(int kind, Entity* out, int cap) {
+    int n = 0;
+    if (kind == VH_WORLD_PEDS)
+        for (auto& [id, e] : W)
+            if (e.kind == 0 && !e.deleted && n++ < cap) out[n - 1].a = id, out[n - 1].b = 0xBEEF;
+    return n;
+}
+static int crimeRun() {
+    printf("== 0.15.1 Crime: No Civilian Panic, No Witnesses, Police Delay; No Tiredness\n");
+    W[PLAYER].model = PLAYER_KEY;
+    g_pedOk.insert(PLAYER_KEY);
+    uint8_t* img = static_cast<uint8_t*>(calloc(1, 0x7F04000));
+    const uint8_t readsDelay[] = {0xC5, 0xFA, 0x7E, 0x05, 0x09, 0x6F, 0x32, 0x02}, readsAge[] = {0x3B, 0x05, 0xDF, 0x32, 0x5C, 0x06, 0x0F, 0x86};
+    memcpy(img + 0x5BDC37B, readsDelay, 8);
+    memcpy(img + 0x193FF9B, readsAge, 8);
+    int32_t *age = reinterpret_cast<int32_t*>(img + 0x7F03280), *shortest = reinterpret_cast<int32_t*>(img + 0x7F0328C), *longest = shortest + 1;
+    auto times = [&](int s, int l, int a) { return *shortest == s && *longest == l && *age == a; };
+    auto game = [&](int s, int l, int a) { *shortest = s; *longest = l; *age = a; };
+    crime::setTestImage(img);
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
+    simVhExports()["worldGetAll"] = reinterpret_cast<FARPROC>(&simWorldPeds);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(420);
+    auto flag = [](uint64_t who) { auto it = g_pflags.find({who, 113}); return it != g_pflags.end() && it->second; };
+    auto press = [](const char* label) { const bool ok = selectRow(label, 120); tap(VK_RETURN); frames(3); return ok; };
+    auto back = [] { tap(VK_BACK); frames(3); };
+    const uint64_t near1 = newEnt(0, PLAYER_KEY, 10, 0, 0, 0), theirs = newEnt(0, PLAYER_KEY, 12, 0, 0, 0), far1 = newEnt(0, PLAYER_KEY, 300, 0, 0, 0);
+    g_pflags[{theirs, 113}] = true;  // the game gave it to this one
+    tap(VK_F7); frames(10);
+    CHECK(open("Player") && open("Crime"), "Player > Crime");
+    double t = g_simTime;
+    frames(120);
+    CHECK(!countCalls("SUPPRESS_SHOCKING_EVENTS_NEXT_FRAME", t) && !flag(near1) && times(0, 0, 0), "off by default: nothing is touched");
+
+    // No Civilian Panic: the game's switch lasts a frame.
+    press("No Civilian Panic");
+    t = g_simTime; frames(60);
+    CHECK(countCalls("SUPPRESS_SHOCKING_EVENTS_NEXT_FRAME", t) >= 59, "No Civilian Panic: asked for every frame");
+    for (int i = 0; i < 3; ++i) back();
+    tap(VK_F7); frames(10);
+    CHECK(open("World") && open("Traffic & Peds") && press("Peds Flee From You"), "World > Traffic & Peds > Peds Flee From You");
+    t = g_simTime; frames(60);
+    CHECK(!countCalls("SUPPRESS_SHOCKING_EVENTS_NEXT_FRAME", t), "Peds Flee From You goes first");
+    press("Peds Flee From You");
+    for (int i = 0; i < 3; ++i) back();
+    tap(VK_F7); frames(10);
+    t = g_simTime; frames(60);
+    CHECK(open("Player") && open("Crime") && countCalls("SUPPRESS_SHOCKING_EVENTS_NEXT_FRAME", t) >= 59, "off: No Civilian Panic counts again");
+    press("No Civilian Panic");
+    t = g_simTime; frames(60);
+    CHECK(!countCalls("SUPPRESS_SHOCKING_EVENTS_NEXT_FRAME", t), "off: no more");
+
+    // No Witnesses.
+    press("No Witnesses"); frames(40);
+    CHECK(flag(near1) && !flag(far1), "No Witnesses: somebody 10 m away can't witness crimes; somebody 300 m away still can");
+    const uint64_t later = newEnt(0, PLAYER_KEY, 20, 0, 0, 0), gone = newEnt(0, PLAYER_KEY, 21, 0, 0, 0);
+    frames(40);
+    CHECK(flag(later) && flag(gone), "people who come later too");
+    std::vector<uint64_t> crowd;
+    for (int i = 0; i < 90; ++i) crowd.push_back(newEnt(0, PLAYER_KEY, 30.f + i * 0.5f, 0, 0, 0));
+    frames(60);
+    CHECK(std::all_of(crowd.begin(), crowd.end(), flag), "a crowd of 90: all of them, not only the nearest");
+    for (uint64_t c : crowd) W[c].deleted = true;
+    W[gone].deleted = true;
+    t = g_simTime;
+    press("No Witnesses"); frames(40);
+    CHECK(!flag(near1) && !flag(later), "off: they can again");
+    CHECK(flag(theirs) && !simCalledWith("SET_PED_CONFIG_FLAG", theirs, 0, 0), "somebody who had the flag from the game keeps it");
+    CHECK(!simCalledWith("SET_PED_CONFIG_FLAG", gone, 0, t), "somebody who's gone isn't touched");
+    press("No Witnesses"); frames(40);
+
+    // Police Delay: nothing is written before the game has read its settings.
+    auto choose = [](int key, int n) { selectRow("Police Delay", 60); for (int i = 0; i < n; ++i) tap(key); frames(40); };
+    choose(VK_RIGHT, 1);
+    CHECK(times(0, 0, 0), "Police Delay 10 s, the game's settings not read yet: nothing written");
+    game(2000, 6000, 30000); frames(40);
+    CHECK(times(10000, 12000, 30000), "read: a witness takes 10 to 12 s; the age limit was above that already");
+    choose(VK_RIGHT, 4);
+    CHECK(times(300000, 310000, 315000), "5 min: up to 10 s more, and the age limit goes up with it");
+    choose(VK_LEFT, 5);
+    CHECK(times(2000, 6000, 30000), "Game's Own: all three as they were");
+    choose(VK_RIGHT, 2);
+    CHECK(times(30000, 36000, 41000), "30 s");
+    game(1000, 3000, 20000); frames(40);
+    CHECK(times(30000, 36000, 41000), "the game reads its settings again: 30 s again");
+    frames(300);
+    CHECK(simRemembered()["remember.Crime.Police Delay"] == "2|30 s", "kept in settings.ini");
+
+    // Given back before a reload, and by Turn Everything Off.
+    for (auto h : g_simUnloadHandlers) h();
+    CHECK(times(1000, 3000, 20000) && !flag(near1) && !flag(later) && flag(theirs), "ViceHook's unload handler (a reload): times and people given back at once");
+    frames(40);
+    CHECK(times(30000, 36000, 41000) && flag(near1), "(the reload didn't happen: held again)");
+    for (int i = 0; i < 3; ++i) back();
+    tap(VK_F7); frames(10);
+    CHECK(open("Settings") && press("Turn Everything Off"), "Settings > Turn Everything Off");
+    CHECK(times(1000, 3000, 20000) && !flag(near1) && !flag(later) && flag(theirs), "Turn Everything Off: given back");
+    t = g_simTime; frames(60);
+    CHECK(times(1000, 3000, 20000) && !flag(near1) && !countCalls("SUPPRESS_SHOCKING_EVENTS_NEXT_FRAME", t), "and all three stay off");
+
+    // Another program changed the game's code there: hands off.
+    for (int i = 0; i < 3; ++i) back();
+    tap(VK_F7); frames(10);
+    CHECK(open("Player") && open("Crime"), "Player > Crime again");
+    img[0x5BDC37E] ^= 1;
+    choose(VK_RIGHT, 3);
+    CHECK(times(1000, 3000, 20000), "the code that reads the settings isn't 1.0.2.1's: nothing written");
+    img[0x5BDC37E] ^= 1; frames(40);
+    CHECK(times(60000, 70000, 75000), "1.0.2.1's code again: 1 min");
+    choose(VK_LEFT, 3);
+
+    // No Tiredness: Player > Health & Abilities.
+    for (int i = 0; i < 3; ++i) back();
+    tap(VK_F7); frames(10);
+    g_pedAttr[{PLAYER, 10}] = 40;
+    CHECK(open("Player") && open("Health & Abilities") && selectRow("No Tiredness", 60), "Player > Health & Abilities > No Tiredness");
+    frames(60);
+    CHECK((g_pedAttr[{PLAYER, 10}] == 40), "off by default: as tired as before");
+    tap(VK_RETURN); frames(40);
+    CHECK((g_pedAttr[{PLAYER, 10}] == 0), "on: rested");
+    g_pedAttr[{PLAYER, 10}] = 3; frames(40);
+    CHECK((g_pedAttr[{PLAYER, 10}] == 0), "getting tired again: rested within half a second");
+    tap(VK_RETURN); frames(3); g_pedAttr[{PLAYER, 10}] = 3; frames(60);
+    CHECK((g_pedAttr[{PLAYER, 10}] == 3), "off: the game's business again");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 static int rememberRun(int phase) {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.5f; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
@@ -5744,6 +5876,7 @@ int main() {
     if (getenv("KEROSENE_SIM_DELETE")) return deleteRun();
     if (getenv("KEROSENE_SIM_SHOP")) return shopRun();
     if (const char* nn = getenv("KEROSENE_SIM_NEW")) return newRun(atoi(nn));
+    if (getenv("KEROSENE_SIM_CRIME")) return crimeRun();  // 0.15.1
     if (const char* q = getenv("KEROSENE_SIM_QUICK")) return quickRun(atoi(q));
     if (getenv("KEROSENE_SIM_WFIX")) return wfixRun();
     if (getenv("KEROSENE_SIM_WEAPONS")) return weaponsRun();
