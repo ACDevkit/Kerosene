@@ -469,6 +469,7 @@ void bodyBounds(const Vehicle& v, Vector3& lo, Vector3& hi);  // cached model-sp
 // Handling Tuner (tuner.cpp, 0.15.0): how the car you drive handles, kept per model. UI fiber.
 namespace vtuner {
 int buildMenu();
+void heavyRows(ui::Menu& m);   // Heavy Vehicle, Mass (0.15.1): Vehicle > Performance, right under the Tuner
 void tick(double now, const Vehicle& v, bool road);  // road: a vehicle that drives on the ground
 float grip(const Vehicle& v);  // above 1: the downforce it wants (vehicles.cpp)
 std::string status();          // "Drift", "" for stock

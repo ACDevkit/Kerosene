@@ -1327,7 +1327,9 @@ int buildOptions() {
     ui::get(perfM)
         .link("Handling Tuner", vtuner::buildMenu(), "Weight, grip, brakes, steering, handbrake and gears of the vehicle you drive, with ready-made setups such as Drift. Kept for each model.")
         .val([] { return vtuner::status(); })
-        .markNew("0.15.0")
+        .markNew("0.15.0");
+    vtuner::heavyRows(ui::get(perfM));  // Heavy Vehicle, Mass (0.15.1)
+    ui::get(perfM)
         .list("Engine Power", &g_power, powers, "Engine power multiplier, held every frame while you drive.")
         .integer("Top Speed Boost", &g_topSpeed, 0, 100, 5, "+%d%%",
                  "Raises top speed by this percentage in every vehicle you drive.")
