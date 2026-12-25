@@ -192,6 +192,11 @@ rm -rf run_indoor
 # Heat (0.10.3): fake police records in memory.
 rm -rf run_heat && mkdir -p run_heat/mods/Kerosene && cp -r ../../data/* run_heat/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_heat/" KEROSENE_SIM_HEAT=1 ./sim
+# Focus When Aiming (0.15.1), then a game build without the start native.
+rm -rf run_focus && mkdir -p run_focus/mods/Kerosene && cp -r ../../data/* run_focus/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_focus/" KEROSENE_SIM_FOCUS=1 ./sim
+KEROSENE_SIM_ROOT="$PWD/run_focus/" KEROSENE_SIM_FOCUS=2 ./sim
+rm -rf run_focus
 # Fast Health Regeneration and Armour Vest (0.10.3).
 rm -rf run_health && mkdir -p run_health/mods/Kerosene && cp -r ../../data/* run_health/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_health/" KEROSENE_SIM_HEALTH=1 ./sim

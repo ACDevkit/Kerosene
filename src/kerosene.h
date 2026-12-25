@@ -190,6 +190,7 @@ namespace player {
 struct State {
     bool god = false, invisible = false, freeze = false, policeIgnore = false, everyoneIgnore = false;
     bool neverWanted = false, noRagdoll = false, stamina = false, focus = false;  // focus: Unlimited Focus (0.10.1)
+    bool focusWhenAiming = false;  // Focus starts by itself when you aim a gun (0.15.1)
     bool noVehicleEjection = false;  // never knocked off a motorcycle or bicycle (0.12.1, #161)
     bool neverHungry = false;
     bool regen = false;  // Fast Health Regeneration (0.11.0)

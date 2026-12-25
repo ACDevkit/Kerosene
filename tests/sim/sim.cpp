@@ -630,6 +630,17 @@ static bool simWantedNative(const std::string& n, const std::vector<uint64_t>& c
     return true;
 }
 
+// 0.15.1: Focus, the player's special ability, only in the run that tests its row. The game turns down `refuse` starts first.
+static struct { bool run = false, enabled = false, on = false, aiming = false; int refuse = 0; } g_simFocus;
+static bool simFocusNative(const std::string& n, const std::vector<uint64_t>& c) {
+    if (n == "IS_SPECIAL_ABILITY_ENABLED") g_ret[0] = g_simFocus.enabled;
+    else if (n == "IS_SPECIAL_ABILITY_ACTIVE") g_ret[0] = g_simFocus.on;
+    else if (n == "_SPECIAL_ABILITY_SET_ACTIVATE") { if (g_simFocus.refuse > 0) --g_simFocus.refuse; else g_simFocus.on = g_simFocus.enabled; }
+    else if (n == "_SPECIAL_ABILITY_SET_DISABLED") { g_simFocus.enabled = !(c.back() & 1); g_simFocus.on = g_simFocus.on && g_simFocus.enabled; }
+    else if (n == "IS_PLAYER_FREE_AIMING") g_ret[0] = g_simFocus.aiming;
+    else return false;
+    return true;
+}
 uint64_t* nativeCall() {
     memset(g_ret, 0, sizeof(g_ret));
     auto it = g_ndb.find(g_nid);
@@ -645,6 +656,7 @@ uint64_t* nativeCall() {
     auto ent = [&](size_t i) -> Ent* { auto f = W.find(E(i)); return f == W.end() ? nullptr : &f->second; };
     if (g_tpWorld && tpNative(n, c, g_ret)) return g_ret;
     if (g_simWanted && simWantedNative(n, c)) return g_ret;
+    if (g_simFocus.run && simFocusNative(n, c)) return g_ret;
     if (n == "PLAYER_PED_ID") retEnt(g_playerPed);
     else if (n == "_GET_PERSCHAR_OUTFIT") g_ret[0] = E(0) == joaat("player_jason") ? g_simHeld : 0;
     else if (n == "_SET_PERSCHAR_OUTFIT") { if (E(0) == joaat("player_jason")) g_simHeld = uint32_t(E(1)); }
@@ -2019,6 +2031,101 @@ static int heatRun() {
     g_simFieldMode = -1;
     g_simWanted = false;
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
+// ------------------------------------------------------------------ 0.15.1: Focus When Aiming (KEROSENE_SIM_FOCUS=1, then =2)
+// Tries every quarter second until Focus is on, on foot with a gun or shooting from a vehicle; what the game ends itself
+// or you started yourself is left alone, and what stays on is ended with the ability switched off for a moment, which is
+// never left off. Second run: a game build without the start native.
+static int focusRun(int phase) {
+    printf("== 0.15.1 Focus When Aiming, run %d\n", phase);
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    auto& f = g_simFocus;
+    f.run = true;
+    const uint32_t pistol = 0x1B06D571u, bat = 0xBA7u;
+    g_simWeaponGroup[pistol] = joaat("GROUP_PISTOL"); g_simWeaponGroup[bat] = joaat("GROUP_MELEE");
+    g_simCurrentWeapon = pistol;
+    if (phase == 2) g_ndb.erase(0xD4EA5753445EBFF9ull);
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
+    simGetPadState() = reinterpret_cast<FARPROC>(&simGetPadStateFn);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    const char* start = "_SPECIAL_ABILITY_SET_ACTIVATE";
+    const char* end = "_SPECIAL_ABILITY_SET_DISABLED";
+    auto flip = [](const char* row) { const bool ok = selectRow(row, 60); tap(VK_RETURN); frames(3); return ok; };
+    tap(VK_F7); frames(10);
+    CHECK(open("Player") && open("Health & Abilities"), "Player > Health & Abilities");
+
+    if (phase == 2) {  // a greyed row, found by its place under Refill Focus
+        const size_t n0 = g_notes.size();
+        CHECK(selectRow("Refill Focus", 60), "Refill Focus row");
+        tap(VK_DOWN); tap(VK_RETURN);
+        f.enabled = f.aiming = true; frames(60);
+        CHECK(notedSince("Focus When Aiming: not available in this game build", n0), "Focus When Aiming says it isn't in this build");
+        CHECK(countCalls("IS_PLAYER_TARGETTING_ANYTHING") == 0 && !f.on, "and does nothing");
+        printf("%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+
+    f.enabled = f.aiming = true; frames(60);
+    CHECK(countCalls(start) == 0, "Focus When Aiming off: aiming starts nothing");
+    f.enabled = f.aiming = false;
+    CHECK(flip("Focus When Aiming"), "Focus When Aiming on");
+    f.aiming = true; frames(60);
+    CHECK(countCalls(start) == 0, "a character without Focus is left alone");
+    f.enabled = true; f.aiming = false; frames(20);
+    f.refuse = 2; f.aiming = true;  // the game turns the first two tries down
+    double t = g_simTime; frames(35);
+    CHECK(f.on && countCalls(start, t) == 3, "on at the third try, half a second after you aim (%d tries)", countCalls(start, t));
+    frames(60);
+    CHECK(countCalls(start, t) == 3, "left alone while it's on");
+    f.aiming = f.on = false; frames(120);
+    CHECK(countCalls(end) == 0, "the game ended it as you stopped aiming: nothing more to do");
+
+    f.aiming = true; frames(20);
+    t = g_simTime; f.aiming = false; frames(50);
+    CHECK(f.on, "you stop aiming, the game leaves it on: 0.8 s later it still is");
+    frames(30);
+    CHECK(!f.on && f.enabled && countCalls(end, t) == 2, "a second later it's ended, and the ability is on again");
+    t = g_simTime; f.on = f.aiming = true; frames(60); f.aiming = false; frames(120);
+    CHECK(f.on && countCalls(start, t) + countCalls(end, t) == 0, "a Focus that was on before you aimed is left alone");
+    f.on = false;
+    g_simCurrentWeapon = bat; f.aiming = true; frames(60);
+    CHECK(!f.on, "not with a bat");
+    g_simCurrentWeapon = pistol; f.aiming = false; g_simPadLT = 200; frames(20);
+    CHECK(f.on, "the pad's left trigger is enough, too");
+    f.on = false; g_simPadLT = 0; frames(20);
+
+    g_playerVeh = newEnt(1, mkey("buffalo"), 0, 0, 0, 0); g_simInCar = true; f.aiming = false; frames(20);
+    CHECK(!f.on, "in a vehicle: not by itself");
+    g_shooting.insert(PLAYER); frames(20); g_shooting.erase(PLAYER);
+    CHECK(f.on, "but when you shoot");
+    frames(150);
+    CHECK(f.on, "2.5 s after the last shot: still on");
+    frames(50);
+    CHECK(!f.on && f.enabled, "3 s after: ended");
+    g_playerVeh = 0; g_simInCar = false;
+
+    f.aiming = true; frames(20); f.aiming = false;
+    for (int i = 0; i < 120 && f.enabled; ++i) frame();
+    CHECK(!f.enabled, "being ended: the ability is off for a moment");
+    for (auto h : g_simUnloadHandlers) h();
+    CHECK(f.enabled, "a reload right then: on again before it");
+    f.aiming = true; frames(20); f.aiming = false;
+    for (int i = 0; i < 120 && f.enabled; ++i) frame();
+    player::reset();
+    CHECK(f.enabled, "Turn Everything Off right then: on again too");
+    flip("Focus When Aiming");
+    f.aiming = true; frames(20);
+    CHECK(f.on && flip("Focus When Aiming"), "switched off while its Focus is on");
+    frames(80);
+    CHECK(!f.on && f.enabled, "that one is ended too, though you still aim");
+    t = g_simTime; frames(60);
+    CHECK(countCalls(start, t) == 0, "and none is started again");
+    CHECK(g_argMismatch.empty(), "every native call pushed the cell count the NativeDB lists");
+    printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
 
@@ -5735,6 +5842,7 @@ int main() {
     if (getenv("KEROSENE_SIM_PAD")) return padRun();
     if (const char* r = getenv("KEROSENE_SIM_REMEMBER")) return rememberRun(atoi(r));
     if (getenv("KEROSENE_SIM_HEAT")) return heatRun();
+    if (const char* fo = getenv("KEROSENE_SIM_FOCUS")) return focusRun(atoi(fo));
     if (getenv("KEROSENE_SIM_HEALTH")) return healthRun();
     if (getenv("KEROSENE_SIM_JUMP")) return jumpRun();
     if (getenv("KEROSENE_SIM_AMMO")) return ammoRun();
