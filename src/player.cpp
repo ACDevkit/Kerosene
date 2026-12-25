@@ -1407,6 +1407,7 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
         .val(focusText)
         .toggle("Invisible", &S.invisible, "Hides your character.", changed(&State::invisible))
         .toggle("Everyone Ignores You", &S.everyoneIgnore, "No ped reacts to you.", changed(&State::everyoneIgnore));
+    pedflags::healthRows(ui::get(abilitiesM));
     // ---- Movement ----
     noclip::toggleRow(ui::get(movementM));
     ui::get(movementM)
@@ -1419,6 +1420,7 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
                 changed(&State::indoorSprint))
         .markNew("0.14.0");  // Daniel210191's #296
     if (!indoorSprint::supported) ui::get(movementM).na();
+    pedflags::stanceRow(ui::get(movementM));
     ui::get(movementM)
         .toggle("Super Jump", &S.superJump, "Jump to the height set below and keep your run. You can't be hurt by "
                 "the jump or the landing.", changed(&State::superJump))

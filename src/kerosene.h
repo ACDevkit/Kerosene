@@ -17,6 +17,7 @@
 //   freecam.cpp    Detached freecam, Ghost observer
 //   noclip.cpp     Noclip (on foot and in vehicles)
 //   firstperson.cpp First Person: the game's own first-person view (build 1.0.2.1)
+//   pedflags.cpp   The game's own flags held on you: Unflinchable, No Melee Knockout, Never Lose Hat, Force Stealth Stance (0.15.1)
 //   weapons.cpp    Weapons: loadouts (presets, your own, a builder), give one, ammo, gun modes
 //   carry.cpp      Weapon carry classes and limits (build 1.0.2.1)
 //   bookmarks.cpp  Coordinate bookmarks, waypoint, undo last teleport
@@ -512,6 +513,14 @@ std::string compare();                                                   // the 
 bool* enabled();                                                         // Fight Like Your Character (Model Changer)
 bool* copyFlags();                                                       // Copy Flags (EXP)
 }  // namespace asplayer
+// The game's own flags held on you (pedflags.cpp, 0.15.1): Unflinchable, No Melee Knockout, Never Lose Hat, Force Stealth
+// Stance. UI fiber.
+namespace pedflags {
+void healthRows(ui::Menu& m);  // on Player > Health & Abilities
+void stanceRow(ui::Menu& m);   // on Player > Movement
+void tick(double now);
+void reset();
+}  // namespace pedflags
 namespace metaped { struct Worn; struct PieceKey; }  // below (the restore failsafe's declarations name them first)
 // Wear Their Look (wearlook.cpp, 0.11.0): Jason or Lucia in another character's look, staying themselves to the game
 // (missions, phone, shops, money); kept on by a watcher that puts it back when the game dresses them again.
