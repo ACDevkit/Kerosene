@@ -1334,7 +1334,9 @@ int buildOptions() {
         .list("Brake Power", &g_brake, std::vector<std::string>(std::begin(kBrakeNames), std::end(kBrakeNames)),
               "Stronger brakes for the vehicle you drive: 2x to 10x, or Instant (a dead stop). Reversing isn't "
               "affected. Not on boats, aircraft or trailers.")
-        .markNew("0.11.1")
+        .markNew("0.11.1");
+    nolimit::rows(ui::get(perfM));
+    ui::get(perfM)
         .list("Surface Grip", &surfaceGrip::mode, gripOptions,
               "One grip setting for every surface, only for the vehicle you drive. Original lets each wheel use the ground beneath it.",
               [] { surfaceGrip::cancel(); })

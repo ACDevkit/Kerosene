@@ -293,6 +293,7 @@ void uiMain() {
             PERF("aimassist::tick", aimassist::tick(now));  // Aim Assist (0.12.1, selebate's #29): after the menu read this frame's keys
             PERF("vehicles::tick", vehicles::tick(now));
             PERF("shots::tick", shots::tick(now));  // Take Screenshot (0.15.0)
+            PERF("nolimit::tick", nolimit::tick());  // No Speed Limit (0.15.1): after Speed Boost, from the speed it gave
             PERF("wardrobe::tick", wardrobe::tick(now));
             PERF("teleport::tick", teleport::tick(now));
             PERF("drive::tick", drive::tick(now));
