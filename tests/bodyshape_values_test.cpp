@@ -133,7 +133,34 @@ static void run(const Limits& l) {
     }
 }
 
+// What a reset still has to put back: an entry goes only once the character's own value is on the body.
+void debts() {
+    Debt d;
+    d.ownKnown = d.onBody = true;
+    check(hasToWrite(d) && !paid(d), "the changed value is still on the body: written, and kept until that worked");
+    d.isOwn = true;
+    check(!hasToWrite(d) && paid(d), "their own value is on it: done");
+    d = Debt{};
+    d.ownKnown = true;
+    check(!hasToWrite(d) && !paid(d), "the body doesn't have the control yet: waits");
+    d.setAgain = true;
+    check(!hasToWrite(d) && paid(d), "its slider was moved since: that holds it now");
+    d = Debt{};
+    d.onBody = true;
+    check(!hasToWrite(d) && paid(d), "their own value isn't known: nothing to put back");
+}
+
+void changes() {
+    check(!ownChanged(0.3f, 0.3f, 0.3f), "as it was: their own stays");
+    check(!ownChanged(0.3f, 0.3f, 0.303f), "a hair off isn't another body");
+    check(!ownChanged(0.3f, 0.3f, 0.6f), "just changed: looked at once more");
+    check(ownChanged(0.3f, 0.6f, 0.6f), "changed and holding still: another body");
+    check(ownChanged(0.3f, 0.f, 0.f), "0% is a value like any other");
+}
+
 int main() {
+    debts();
+    changes();
     run({-0.5f, 1.5f, 1.f});  // Kerosene's limits
     run({-0.5f, 3.5f, 1.f});  // wider ones: nothing here counts on 150%
     std::printf("bodyshape values: %d passed, %d failed\n", g_pass, g_fail);

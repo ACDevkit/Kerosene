@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <vector>
 
 // A file in the Kerosene folder for the standard library, which (unlike the Win32 shim) takes no '\' on Linux.
 static std::filesystem::path dataPath(const char* name) {
@@ -118,7 +119,14 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
       ui::refresh();
       const bool fat = says(root, "Body Fat"), muscle = says(root, "Body Muscle");
       bodyshape::simLetGo("");
-      CHECK(!before && one && !other && !unset && fat && !muscle && !says(root, "Body Fat"), "a control left to the game: its row and its average say so, the others don't"); }
+      CHECK(!before && one && !other && !unset && fat && !muscle && !says(root, "Body Fat"), "a control left to the game: its row and its average say so, the others don't");
+      auto names = [&](int page, const char* label) { return at(page, label).desc.find("Another mod sets this body") != std::string::npos; };
+      bodyshape::simLetGo("butt_fat", true);
+      const bool mod = names(root, "Body Fat") && !says(root, "Body Fat");
+      bodyshape::simLetGo("butt_fat");
+      const bool game = says(root, "Body Fat") && !names(root, "Body Fat");
+      bodyshape::simLetGo("");
+      CHECK(mod && game, "when another mod holds the body, the row names that and not the game"); }
 
     const int face = ui::get(root).items[row(root, "Face Shape")].target;
     ui::push(face);
@@ -166,6 +174,23 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
       ui::pop();
       CHECK(near_(*at(root, "Body Muscle").f, start + 10.f / 14), "one part 10%% up: the average follows at once (%.2f%% -> %.2f%%)", start, *at(root, "Body Muscle").f); }
 
+    // The game gives him another body (a new Weight Tier): the sliders start from that one, what's set stays.
+    { const auto muscle = [&] { return *at(back, "Back Muscle").f; };
+      const auto neck = [&] { return *at(back, "Neck Muscle").f; };
+      ui::push(back);
+      const std::map<std::string, float> heavy = {{"back_muscle", 0.2f}, {"neck_muscle", 0.5f}};
+      bodyshape::simBody(0, heavy);
+      const float once = neck();
+      bodyshape::simBody(0, heavy);
+      CHECK(near_(once, 60.f) && near_(neck(), 50.f), "another own body: taken when it holds still (%.0f%%, then %.0f%%)", once, neck());
+      CHECK(near_(muscle(), 85.f), "a part with a change of ours keeps it (%.0f%%)", muscle());
+      const std::map<std::string, float> was = {{"neck_muscle", 0.6f}};
+      bodyshape::simBody(0, was);
+      const float moving = neck();
+      bodyshape::simBody(0, was);
+      CHECK(near_(moving, 50.f) && near_(neck(), 60.f), "and back again, not from one look alone (%.0f%%, then %.0f%%)", moving, neck());
+      ui::pop(); }
+
     // A page built for Jason, and Lucia is played by the time a row is pressed: nothing is changed on either.
     ui::push(back);
     { const ui::Item slider = at(back, "Neck Muscle"), reset = at(back, "Reset This Page");
@@ -206,6 +231,100 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
     { int moved = 0; ui::push(chest); for (auto& it : ui::get(chest).items) if (it.f && *it.f != 0.f) ++moved; ui::pop();
       CHECK(moved >= 3, "Random Body moves the sliders (%d on the chest page)", moved); }
     ui::get(root).items[row(root, "Reset Everything")].fn();
+
+    // Body Presets: each one marks itself and only itself, stays inside the sliders' limits, and leaves face, fit and
+    // bounce alone; a slider moved by hand clears the mark; the other character keeps their own body.
+    const int presets = ui::get(root).items[row(root, "Body Presets")].target;
+    ui::push(face); ui::push(eyes);
+    *ui::get(eyes).items[row(eyes, "Eye Size")].f = 40.f;
+    ui::pop(); ui::pop();
+    ui::push(fit); *ui::get(fit).items[row(fit, "Clothes at the Chest")].f = 2.f; ui::pop();
+    ui::push(bounce); *ui::get(bounce).items[row(bounce, "Breast Bounce")].f = 30.f; ui::pop();
+    std::vector<std::string> names;
+    ui::push(presets);
+    for (auto& it : ui::get(presets).items) if (it.fn) names.push_back(it.label);
+    ui::pop();
+    CHECK(names.size() == 12, "Body Presets lists twelve body types (%d)", int(names.size()));
+    auto activeNow = [&] {
+        std::string out;
+        ui::push(presets);
+        for (auto& it : ui::get(presets).items) if (it.value && it.value() == "Active") out += (out.empty() ? "" : "|") + it.label;
+        ui::pop();
+        return out;
+    };
+    const int pages[] = {chest, ui::get(root).items[row(root, "Belly & Waist")].target, ui::get(root).items[row(root, "Hips & Butt")].target,
+                         ui::get(root).items[row(root, "Legs")].target, ui::get(root).items[row(root, "Arms & Shoulders")].target,
+                         ui::get(root).items[row(root, "Back & Neck")].target};
+    CHECK(activeNow().empty(), "the character's own body: no preset is marked");
+    bool marked = true, limits = true;
+    for (const std::string& n : names) {
+        ui::push(presets); ui::get(presets).items[row(presets, n.c_str())].fn(); ui::pop();
+        marked = marked && activeNow() == n;
+        for (int p : pages) {
+            ui::push(p);
+            for (auto& it : ui::get(p).items) if (it.f) limits = limits && *it.f >= it.fmin && *it.f <= it.fmax;
+            ui::pop();
+        }
+        ui::refresh();
+        auto& size = ui::get(root).items[row(root, "Body Size")];
+        limits = limits && *size.f >= size.fmin && *size.f <= size.fmax;
+    }
+    CHECK(marked, "each preset marks itself Active, and nothing else");
+    CHECK(limits, "every preset stays inside the sliders' own limits");
+    ui::push(face); ui::push(eyes);
+    const float eye = *ui::get(eyes).items[row(eyes, "Eye Size")].f;
+    ui::pop(); ui::pop();
+    ui::push(fit); const float fitNow = *ui::get(fit).items[row(fit, "Clothes at the Chest")].f; ui::pop();
+    ui::push(bounce); const float bounceNow = *ui::get(bounce).items[row(bounce, "Breast Bounce")].f; ui::pop();
+    CHECK(eye == 40.f && fitNow == 2.f && bounceNow == 30.f, "presets leave face, clothes fit and bounce alone");
+    bodyshape::simSet(true, 0);
+    ui::refresh();
+    CHECK(activeNow().empty(), "switching to Jason: his page marks nothing");
+    ui::push(presets); ui::get(presets).items[row(presets, "Slim")].fn(); ui::pop();
+    CHECK(activeNow() == "Slim", "Slim on Jason is marked for him");
+    bodyshape::simSet(true, 1);
+    ui::refresh();
+    CHECK(activeNow() == "Strongman", "and Lucia still has hers (%s)", activeNow().c_str());
+    ui::push(chest); { auto& cf = ui::get(chest).items[row(chest, "Chest Fat")]; *cf.f += 5.f; cf.fn(); } ui::pop();
+    CHECK(activeNow().empty(), "moving a slider by hand clears the mark");
+    ui::push(chest); { auto& cf = ui::get(chest).items[row(chest, "Chest Fat")]; *cf.f -= 5.f; cf.fn(); } ui::pop();
+    CHECK(activeNow() == "Strongman", "and moving it back marks the preset again");
+    // The sliders show the value the body has: her own and what the preset adds.
+    const int hipsPage = pages[2];
+    ui::push(presets); ui::get(presets).items[row(presets, "Slim")].fn(); ui::pop();
+    ui::refresh();
+    ui::push(hipsPage);
+    CHECK(near_(*at(hipsPage, "Butt Fat").f, -10.f) && near_(*at(hipsPage, "Hip Fat").f, -40.f),
+          "after a preset the sliders show the new values: butt fat, 30%% her own, at -10%% (%.0f%%)", *at(hipsPage, "Butt Fat").f);
+    ui::pop();
+    { auto& fat = at(root, "Body Fat");
+      const float was = *fat.f;
+      *fat.f += 10.f; fat.fn();
+      ui::push(hipsPage);
+      const float butt = *at(hipsPage, "Butt Fat").f;
+      ui::pop();
+      ui::refresh();
+      CHECK(near_(butt, 0.f) && near_(*at(root, "Body Fat").f, was + 10.f), "Body Fat goes on from the preset (%.2f%% to %.2f%%)", was, *at(root, "Body Fat").f); }
+    ui::push(presets);
+    { const ui::Item hers = at(presets, "Pear");
+      bodyshape::simSet(true, 0);
+      hers.fn();
+      const std::string his = activeNow();
+      bodyshape::simSet(true, 1);
+      ui::refresh();
+      CHECK(his == "Slim" && activeNow().empty(), "a preset of Lucia's page pressed as Jason: neither is changed (%s)", his.c_str()); }
+    ui::pop();
+    bodyshape::simOwn(1, 0.f, {});
+    ui::push(presets);
+    CHECK(ui::get(presets).items.size() == 1 && row(presets, "Own Values") == 0, "own values not read yet: no presets to pick");
+    ui::pop();
+    bodyshape::simOwn(1, 0.942f, {{"butt_fat", 0.3f}, {"belly_fat", 0.1f}, {"neck_fat-", 0.2f}});
+    for (const int who : {0, 1}) {  // resetAll() would leave what it owes them in bodyshape.ini, for the tests after this
+        bodyshape::simSet(true, who);
+        ui::refresh();
+        at(root, "Reset Everything").fn();
+    }
+    ui::refresh();
     frames(150);
     bodyshape::simSet(false, 1);
     ui::pop(); ui::pop();
@@ -252,6 +371,11 @@ void bodyshapeKeep(int& pass, int& fail, void (*frames)(int), int phase) {
         CHECK(now.find("jason.back.butt_fat=1") != std::string::npos && now.find("jason.back.hip_fat") == std::string::npos &&
               now.find("jason.body.") == std::string::npos && now.find("lucia.back.") == std::string::npos,
               "Reset Kerosene: what the other character's body still has on is in bodyshape.ini");
+    }
+    if (phase == 1) {  // her own values anew, and in no file yet: the reset above saved them too
+        std::error_code gone;
+        std::filesystem::remove(dataPath("bodyshape.ini"), gone);
+        bodyshape::simOwn(1, 0.942f, {{"butt_fat", 0.3f}});
     }
     openHips();
     const int row = find("Butt Fat");
