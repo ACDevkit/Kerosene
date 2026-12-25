@@ -448,6 +448,12 @@ static bool g_healthModel = false;
 static bool g_simAim = false, g_simBulletsHit = false;
 static std::set<uint64_t> g_simBehindWall;
 static float g_simProbe[6];
+// Who Can See You (0.15.1): how far a ped sees (0: no answer), the vehicle it sits in, and what every line test hits so many
+// metres before its end (0 m: nothing; 0: a wall).
+static std::map<uint64_t, float> g_simSight;
+static std::map<uint64_t, uint64_t> g_simRides;
+static float g_simLineBack = 0.f;
+static uint64_t g_simLineHit = 0;
 static int g_simInventory = -1;
 static std::function<void(uint32_t)> g_simOnWear;  // called after a piece is put on (0.13.1)
 static int g_simInvId = 0;  // 0.13.0: an inventory id as the game gives it (Jason's was negative); 0: the usual 7
@@ -656,6 +662,9 @@ uint64_t* nativeCall() {
     else if (n == "_0x0AB768C90340657C") { if (!g_simRefuseSwitch && alive(E(1)) && W[E(1)].kind == 0) { g_playerPed = E(1); g_ret[0] = 1; } }
     else if (n == "IS_PED_RUNNING_MOBILE_PHONE_TASK") g_ret[0] = g_simPhone && E(0) == g_playerPed;
     else if (n == "GET_PLAYER_INDEX") g_ret[0] = 0;
+    else if (n == "_GET_PED_SEEING_RANGE") memcpy(&g_ret[0], &g_simSight[E(0)], 4);
+    else if (n == "IS_PED_IN_ANY_VEHICLE" && g_simRides.count(E(0))) g_ret[0] = 1;
+    else if (n == "GET_VEHICLE_PED_IS_USING" && g_simRides.count(E(0))) retEnt(g_simRides[E(0)]);
     else if (n == "GET_VEHICLE_PED_IS_USING") retEnt(E(0) == PLAYER && alive(g_playerVeh) ? g_playerVeh : 0);
     else if (n == "DOES_ENTITY_EXIST") g_ret[0] = alive(E(0));
     else if (n == "IS_ENTITY_A_PED") g_ret[0] = alive(E(0)) && W[E(0)].kind == 0;
@@ -805,13 +814,14 @@ uint64_t* nativeCall() {
         g_simProbe[0] = fcell(c[0]); g_simProbe[1] = fcell(c[0], 1); g_simProbe[2] = fcell(c[1]);
         g_simProbe[3] = fcell(c[2]); g_simProbe[4] = fcell(c[2], 1); g_simProbe[5] = fcell(c[3]); g_ret[0] = 7; }
     else if (n == "GET_SHAPE_TEST_RESULT" && g_simAim) {
-        uint64_t wall = 0;  // a ped behind a wall whose aim point is where the line ends
-        for (uint64_t id : g_simBehindWall) if (alive(id) && std::hypot(W[id].x - g_simProbe[3], W[id].y - g_simProbe[4]) < 0.5f) wall = id;
-        if (wall) {  // the wall: two metres before the end
+        uint64_t wall = 0;  // a ped behind a wall: their aim point is where the line ends, or their eyes where it starts
+        for (uint64_t id : g_simBehindWall) for (int at : {3, 0}) if (alive(id) && std::hypot(W[id].x - g_simProbe[at], W[id].y - g_simProbe[at + 1]) < 0.5f) wall = id;
+        if (wall || g_simLineBack > 0.f) {  // the wall: two metres before the end
             const float lx = g_simProbe[3] - g_simProbe[0], ly = g_simProbe[4] - g_simProbe[1], lz = g_simProbe[5] - g_simProbe[2];
-            const float l = std::max(0.01f, std::sqrt(lx * lx + ly * ly + lz * lz)), s = (l - 2.f) / l;
+            const float l = std::max(0.01f, std::sqrt(lx * lx + ly * ly + lz * lz)), s = (l - (wall ? 2.f : g_simLineBack)) / l;
             ((uint64_t*)E(1))[0] = 1;
             writeFloat(E(2), g_simProbe[0] + lx * s); writeFloat(E(2) + 4, g_simProbe[1] + ly * s); writeFloat(E(2) + 8, g_simProbe[2] + lz * s);
+            if (!wall && g_simLineHit) { ((uint64_t*)E(4))[0] = g_simLineHit; ((uint64_t*)E(4))[1] = 0xBEEF; }
         }
         g_ret[0] = 2; }
     else if (n == "IS_ENTITY_DEAD" && g_simAim) g_ret[0] = g_hp.count(E(0)) && g_hp[E(0)] <= 0;
@@ -5487,6 +5497,197 @@ static int dumpRun() {
     return 0;
 }
 
+// ------------------------------------------------------------------ 0.15.1: Visuals > Who Can See You (watchers.cpp)
+// KEROSENE_SIM_WATCHERS=1; =2 is a game build that doesn't say how far people see, and then a line test without an answer.
+// You stand at (100, 200) and look north, where the people are; with a heading of pi they're turned to you.
+struct SeenFrame { std::string line; uint32_t colour = 0; struct Bar { float x, y; uint32_t c; }; std::vector<Bar> bars; };
+static SeenFrame seenFrame() {  // one frame: the line at the top, and the middles of the marks' coloured bars
+    SeenFrame s;
+    const std::string tmp = g_root + "_seen.txt";
+    g_drawOut = fopen(tmp.c_str(), "w"); frame(); fclose(g_drawOut); g_drawOut = nullptr;
+    std::ifstream f(tmp);
+    for (std::string l; std::getline(f, l);) {
+        float x, y, a, b; unsigned c; int al; char txt[256] = {0};
+        if (sscanf(l.c_str(), "T %f %f %f %x %d %255[^\n]", &x, &y, &a, &c, &al, txt) == 6) {
+            if (al == 1 && y < 0.1f && (!strncmp(txt, "Seen by ", 8) || !strcmp(txt, "Nobody can see you"))) { s.line = txt; s.colour = c; }
+        } else if (sscanf(l.c_str(), "R %f %f %f %f %x", &x, &y, &a, &b, &c) == 5 && (c == 0xFF4848FFu || c == 0xFF9A2EFFu))
+            s.bars.push_back({x + a / 2, y + b / 2, c});
+    }
+    return s;
+}
+static uint32_t seenMark(const SeenFrame& s, uint64_t id) {  // the colour of the mark over somebody, 0: none. The camera is 4 m behind you
+    const Ent& e = W[id];
+    const float d = e.y - 196.f, x = 0.5f + (e.x - 100.f) / d / (2.f * 0.4663f * 16.f / 9.f), y = 0.5f - (e.z + 1.15f - 30.4f) / d / (2.f * 0.4663f);
+    for (const auto& b : s.bars) if (std::fabs(b.x - x) < 0.002f && std::fabs(b.y - y) < 0.002f) return b.c;
+    return 0;
+}
+static int watchersRun(int phase) {
+    const char* const kLine = "START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE";
+    const char* const kCivilian = "a_m_m_aa_corporate_formal_mixed_high_00";
+    const float kToYou = 3.14159f;
+    const uint32_t red = 0xFF4848FFu, orange = 0xFF9A2EFFu, green = 0x4CE06AFFu;
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    g_simAim = true; g_healthModel = true; g_camYaw = 0.f; g_camPitch = 0.f;
+    if (phase == 2) g_ndb.erase(0x9D606DF3D4562840ull);
+    for (const char* m : {"s_m_x_aa_privatesecurityhighend_00", "s_m_x_aa_privatesecurityhigh_00"}) g_pedOk.insert(mkey(m));  // bodyguards
+    printf("== 0.15.1 Who Can See You%s\n", phase == 2 ? ", on a game build that doesn't say how far people see" : "");
+    auto ped = [](const char* model, float x, float y, float h) { const uint64_t id = newEnt(0, mkey(model), x, y, 30.f, h); g_simHuman.insert(id); return id; };
+    ped(kCivilian, 104.f, 214.f, 0.f);  // looks the other way
+    const uint64_t walled = ped(kCivilian, 96.f, 216.f, kToYou), distant = ped(kCivilian, 100.f, 255.f, kToYou);  // 55 m
+    g_simBehindWall.insert(walled);
+    const uint64_t lucia = 0x8899;  // your partner, and a dog: both look at you
+    { Ent e; e.kind = 0; e.model = mkey("cs_lucia_test"); e.x = 101.f; e.y = 203.f; e.z = 30.f; e.h = kToYou; W[lucia] = e; g_simHuman.insert(lucia); }
+    newEnt(0, mkey("a_c_shepherd"), 102.f, 206.f, 30.f, kToYou);
+    // ViceHook's list of everybody who's loaded (0.15.0); the game's own short one ends after 64 here
+    simVhExports()["worldGetAll"] = reinterpret_cast<FARPROC>(+[](int kind, Entity* out, int cap) -> int {
+        int n = 0;
+        for (const auto& [id, e] : W) if (e.kind == kind && !e.deleted) { if (n < cap) out[n] = Entity{id, 0xBEEF}; ++n; }
+        return n; });
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    auto now0 = [] { return g_simTime + 1e-6; };
+    auto says = [&](const char* text) { return seenFrame().line == text; };
+    auto quiet = [&] {  // a second without a line test or a seeing range, and who's near you asked twice, as by others all the time
+        const double t = now0(); frames(60);
+        return countCalls(kLine, t) + countCalls("_GET_PED_SEEING_RANGE", t) == 0 && countCalls("GET_PED_NEARBY_PEDS", t) <= 2; };
+    auto press = [](const char* row) { const bool found = selectRow(row, 60); tap(VK_RETURN); frames(20); return found; };
+    auto on = [](const char* row) { return ui::testRowToggle(ui::testPageByTitle("Who Can See You"), row); };
+    auto back = [] { tap(VK_BACK); frames(3); };
+    double t = 0;
+    { const bool q = quiet(); const SeenFrame s = seenFrame(); CHECK(q && s.line.empty() && s.bars.empty(), "off: nothing asked of the game, nothing drawn"); }
+    tap(VK_F7); frames(10);
+    CHECK(open("Visuals") && open("Who Can See You") && press("Count Who Sees You"), "Visuals > Who Can See You > Count Who Sees You");
+    { const SeenFrame s = seenFrame();
+      CHECK(s.line == "Nobody can see you" && s.colour == green && s.bars.empty(), "one looks away, one is behind a wall, one 55 m off, your partner and a dog: nobody (%s)", s.line.c_str()); }
+    const uint64_t front = ped(kCivilian, 100.f, 215.f, kToYou); frames(20);
+    { const SeenFrame s = seenFrame(); CHECK(s.line == "Seen by 1" && s.colour == orange, "somebody 15 m off, turned to you: 1 (%s)", s.line.c_str()); }
+    const uint64_t cop = ped("ci_up_mmcops_m_00", 97.f, 220.f, kToYou); frames(20);
+    { const SeenFrame s = seenFrame(); CHECK(s.line == "Seen by 2 (1 police)" && s.colour == red, "and a policeman: 2 (1 police), in red (%s)", s.line.c_str()); }
+    const uint64_t beside = ped(kCivilian, 101.f, 198.f, kToYou); frames(20);
+    CHECK(says("Seen by 3 (1 police)"), "somebody right behind you, back to back: noticed all the same");
+    if (phase == 2) {
+        CHECK(countCalls("<unknown>") == 0, "the missing native isn't called: everybody sees 45 m");
+        g_simAim = false;  // the line test gives no answer
+        frames(90);
+        CHECK(says("Seen by 4 (1 police)"), "a line test without an answer: the one behind the wall counts too");
+        CHECK(std::count_if(g_logs.begin(), g_logs.end(), [](const std::string& l) { return l.find("who can see you: the game gave no line-of-sight answer") != std::string::npos; }) == 1, "and the log says so, once");
+        return g_fail ? 1 : 0;
+    }
+    g_simSight[distant] = 70.f; frames(20);
+    CHECK(says("Seen by 4 (1 police)"), "the game says the one 55 m off sees 70 m: 4");
+    g_simSight[distant] = 5000.f; g_simSight[front] = 10.f; frames(60);
+    CHECK(says("Seen by 2 (1 police)"), "a number that makes no sense: 45 m again; one who sees 10 m only doesn't see you at 15");
+    g_simSight.clear(); frames(20);
+
+    CHECK(press("Mark Who Sees You"), "Mark Who Sees You");
+    { const SeenFrame s = seenFrame();
+      CHECK(seenMark(s, front) == orange && seenMark(s, cop) == red && seenMark(s, beside) == orange, "a mark over each: orange, red for the policeman");
+      CHECK(!seenMark(s, walled) && !seenMark(s, distant) && !seenMark(s, lucia) && s.bars.size() == 3 * 2, "and over nobody else (%d bars)", int(s.bars.size())); }
+    press("Count Who Sees You");
+    { const SeenFrame s = seenFrame(); CHECK(s.line.empty() && seenMark(s, front) == orange, "each row works by itself: the marks without the count"); }
+    press("Count Who Sees You");
+
+    W[front].h = 0.f; frames(15);
+    CHECK(says("Seen by 3 (1 police)"), "somebody turns away: counted a little longer");
+    frames(45);
+    CHECK(says("Seen by 2 (1 police)"), "a second later no more");
+    W[front].h = kToYou; frames(15);
+    CHECK(says("Seen by 3 (1 police)"), "turned back: at once");
+    { int other = 0; for (int i = 0; i < 40; ++i) { W[front].h = i & 1 ? kToYou : 0.f; frames(11); other += !says("Seen by 3 (1 police)"); }
+      CHECK(other == 0, "in and out of their view five times a second: the count stands still (%d of 40 differ)", other); }
+    g_simBehindWall.insert(front); frames(45);
+    CHECK(says("Seen by 2 (1 police)"), "something comes in between: gone within 0.75 s");
+    g_simBehindWall.erase(front); frames(45);
+
+    g_simLineBack = 0.2f; g_simLineHit = PLAYER; frames(60);
+    CHECK(says("Seen by 3 (1 police)"), "the line ends on you: seen");
+    g_simLineBack = 0.45f; g_simLineHit = 0; frames(60);
+    CHECK(says("Nobody can see you"), "it ends on a wall 45 cm in front of your middle: not seen");
+    const uint64_t car = newEnt(1, mkey("banshee"), 100.f, 200.f, 30.f, 0.f);
+    g_playerVeh = car; g_simInCar = true; g_simRides[beside] = car;
+    g_simLineBack = 1.2f; g_simLineHit = car; frames(60);
+    CHECK(says("Seen by 2 (1 police)"), "in your car: seen through it, and the one who rides with you doesn't count");
+    g_simLineHit = beside; frames(60);
+    CHECK(says("Seen by 2 (1 police)"), "a line that ends on your passenger: seen");
+    g_simLineHit = distant; frames(60);
+    CHECK(says("Nobody can see you"), "on somebody else: not seen");
+    g_playerVeh = 0; g_simInCar = false; g_simRides.clear(); g_simLineBack = 0.f; g_simLineHit = 0;
+
+    const uint64_t theirs = newEnt(1, mkey("banshee"), 100.f, 215.f, 30.f, kToYou);
+    g_simRides[front] = theirs; t = now0(); frames(60);
+    { bool drives = false, walks = false;  // cells: from (2), to (2), what's hit, the entity left alone (2), options
+      for (const Call& c : g_calls) if (c.t >= t && c.name == kLine) {
+          const float x = fcell(c.cells[0]), y = fcell(c.cells[0], 1), z = fcell(c.cells[1]);
+          if (c.cells[5] == theirs) drives = std::fabs(x - 100.f) < 0.01f && std::fabs(y - 214.6f) < 0.01f && z > 30.5f && z < 30.7f;
+          if (c.cells[5] == cop) walks = x == 97.f && y == 220.f && std::fabs(z - 30.62f) < 0.001f && std::fabs(fcell(c.cells[3]) - 30.3f) < 0.001f; }
+      CHECK(walks, "the line runs from their eyes to your chest and leaves them alone");
+      CHECK(drives && says("Seen by 3 (1 police)"), "a driver's leaves their car alone and starts in front of their head"); }
+    g_hp[front] = 0; frames(15);
+    CHECK(says("Seen by 2 (1 police)"), "dead: gone at the next look");
+    g_simRagdoll.insert(cop); frames(15);
+    CHECK(says("Seen by 1"), "knocked over: gone too");
+    const uint64_t guard = g_nextId; g_simHuman.insert(guard); bodyguards::spawnSquad(1); frames(60);
+    const bool hired = alive(guard) && W[guard].kind == 0;
+    W[guard].x = 103.f; W[guard].y = 206.f; W[guard].h = kToYou; frames(30);
+    CHECK(hired && says("Seen by 1"), "your bodyguard looks at you: he doesn't count");
+    bodyguards::dismissAll(); frames(60);
+
+    std::vector<uint64_t> crowd;
+    for (int i = 0; i < 40; ++i) crowd.push_back(ped(kCivilian, 90.f + float(i % 20), 222.f + float(i / 20), kToYou));
+    frames(75); t = now0(); frames(120);
+    { std::map<double, int> looks; std::map<uint64_t, int> each;
+      for (const Call& c : g_calls) if (c.t >= t && c.name == kLine) { ++looks[c.t]; ++each[c.cells[5]]; }
+      int most = 0, least = 99; for (auto& [when, k] : looks) most = std::max(most, k);
+      for (uint64_t id : crowd) least = std::min(least, each[id]);
+      CHECK(says("Seen by 41") && most == 8 && least >= 1, "a crowd of 40: all counted, 8 lines a look (%d), and everybody's turn comes (%d in 2 s)", most, least); }
+    { std::vector<uint64_t> more;  // a full street
+      for (int i = 0; i < 80; ++i) more.push_back(ped(kCivilian, 90.f + float(i % 20), 226.f + float(i / 20), kToYou));
+      frames(60 * 5); t = now0(); frames(60);
+      std::map<double, int> looks; for (const Call& c : g_calls) if (c.t >= t && c.name == kLine) ++looks[c.t];
+      int most = 0; for (auto& [when, k] : looks) most = std::max(most, k);
+      CHECK(says("Seen by 121") && most == 8, "80 more of them: 121, and still 8 lines a look (%d)", most);
+      for (uint64_t id : more) W[id].deleted = true;
+      frames(60); CHECK(says("Seen by 41"), "gone again: 41"); }
+
+    tap(VK_F7); frames(20);
+    CHECK(says("Seen by 41"), "the menu closed: still there");
+    CHECK(simRemembered()["remember.Who Can See You.Count Who Sees You"] == "1", "and kept by Remember Options");
+    tap(VK_F8); frames(20);
+    { const SeenFrame s = seenFrame(); CHECK(s.line.empty() && s.bars.empty(), "Clean Recording Mode: neither the line nor a mark"); }
+    tap(VK_F7); frames(10); back();
+    CHECK(open("Recording & Capture") && press("Show In Clean Mode"), "with Show In Clean Mode");
+    tap(VK_F7); frames(20);
+    CHECK(says("Seen by 41"), "they stay, as the other visuals do");
+    tap(VK_F8); frames(20);
+    g_renderScript = true; frames(20);
+    { const bool q = quiet(); const SeenFrame s = seenFrame(); CHECK(q && s.line.empty() && s.bars.empty(), "a cutscene's camera: nothing asked, nothing drawn"); }
+    g_renderScript = false; frames(75);
+    CHECK(says("Seen by 41"), "over: all back in a second, 8 a look");
+    g_hp[PLAYER] = 0; frames(20);
+    { const SeenFrame s = seenFrame(); CHECK(s.line.empty() && s.bars.empty(), "you die: nothing"); }
+    frames(60); g_hp[PLAYER] = 200; frames(60 * 8);
+    CHECK(quiet() && seenFrame().line.empty(), "and nothing in the first 9 s after");
+    frames(180);
+    CHECK(says("Seen by 41"), "then again");
+    g_playerPed = newEnt(0, PLAYER_KEY, 100.f, 200.f, 30.f, 0.f); frames(60 * 8);
+    CHECK(quiet() && seenFrame().line.empty(), "you become somebody else: the same wait");
+    frames(180);
+    CHECK(says("Seen by 41"), "then again");
+    g_playerPed = PLAYER; frames(60 * 12);
+
+    tap(VK_F7); frames(10); back();
+    CHECK(press("Turn All Visuals Off") && on("Count Who Sees You") == 0 && on("Mark Who Sees You") == 0, "Turn All Visuals Off: both rows off");
+    CHECK(open("Who Can See You") && press("Count Who Sees You") && press("Mark Who Sees You") && on("Count Who Sees You") == 1 && on("Mark Who Sees You") == 1, "both on again");
+    frames(75);
+    CHECK(says("Seen by 41"), "and right away, without a wait");
+    back(); back();
+    CHECK(open("Settings") && press("Turn Everything Off") && on("Count Who Sees You") == 0 && on("Mark Who Sees You") == 0, "Settings > Turn Everything Off: both rows off");
+    { const bool q = quiet(); const SeenFrame s = seenFrame(); CHECK(q && s.line.empty() && s.bars.empty(), "nothing asked any more, nothing drawn"); }
+    for (auto& [nm, ab] : g_argMismatch) CHECK(false, "%s called with %d cells, NativeDB says %d", nm.c_str(), ab.first, ab.second);
+    return g_fail ? 1 : 0;
+}
+
 int simPedAttr(int which) { auto f = g_pedAttr.find({g_playerPed, which}); return f != g_pedAttr.end() ? f->second : 0; }
 void trainingTest(int phase, void (*frames)(int));
 void hashTest(int phase, void (*frames)(int));
@@ -5724,6 +5925,7 @@ int main() {
     if (const char* pk = getenv("KEROSENE_SIM_PADKEYS")) return padKeysRun(atoi(pk));
     if (const char* kb = getenv("KEROSENE_SIM_KEYBINDS")) return keybindsRun(atoi(kb));
     if (getenv("KEROSENE_SIM_NOCLIP")) return noclipRun();
+    if (const char* w = getenv("KEROSENE_SIM_WATCHERS")) return watchersRun(atoi(w));
     if (const char* w = getenv("KEROSENE_SIM_WINE_RUN")) return wineRun(w);
     if (const char* a = getenv("KEROSENE_SIM_AIM")) return aimRun(atoi(a));
     if (getenv("KEROSENE_SIM_VJUMP")) return vjumpRun();

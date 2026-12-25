@@ -181,6 +181,12 @@ rm -rf run_remember && mkdir -p run_remember/mods/Kerosene && cp -r ../../data/*
 KEROSENE_SIM_ROOT="$PWD/run_remember/" KEROSENE_SIM_REMEMBER=1 ./sim
 KEROSENE_SIM_ROOT="$PWD/run_remember/" KEROSENE_SIM_REMEMBER=2 ./sim
 KEROSENE_SIM_ROOT="$PWD/run_remember/" KEROSENE_SIM_REMEMBER=3 ./sim
+# Visuals > Who Can See You (0.15.1), also on a game build that doesn't say how far people see.
+for phase in 1 2; do
+  rm -rf run_watch && mkdir -p run_watch/mods/Kerosene && cp -r ../../data/* run_watch/mods/Kerosene/
+  KEROSENE_SIM_ROOT="$PWD/run_watch/" KEROSENE_SIM_WATCHERS=$phase ./sim
+done
+rm -rf run_watch
 # No Vehicle Ejection (0.12.1, #161): switched on on a bike, a restart, then off while mounted.
 rm -rf run_ejection && mkdir -p run_ejection/mods/Kerosene && cp -r ../../data/* run_ejection/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_ejection/" KEROSENE_SIM_EJECTION=1 ./sim

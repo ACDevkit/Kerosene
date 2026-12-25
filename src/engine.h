@@ -91,8 +91,10 @@ struct ShapeResult {
 bool losProbe(Vec3 from, Vec3 to, ShapeResult* out, Handle ignore = {});
 bool waypoint(Vec3* out);                           // false: no waypoint set (z may be 0: not loaded yet)
 void clock(int* hours, int* minutes);               // the game's time of day
+bool ownView();                                     // your own camera is on: no cutscene, no other camera
 bool playerAiming();                                // free aiming with a weapon (corroborated, not verified)
 Handle storyCharacter();                            // Jason or Lucia, even while you're another ped (then hidden nearby)
+Handle lead(bool jason);                            // Jason's or Lucia's ped, whoever you play; none while the game has none
 // A line through the world (buildings, vehicles, peds; `ignore` isn't hit). Unknown: the game gave no answer.
 enum class Probe : uint8_t { Unknown, Clear, Hit };
 Probe probe(Vec3 from, Vec3 to, Handle ignore, Vec3* hitAt, Handle* hitEntity);
@@ -153,6 +155,7 @@ bool isDown(Handle p);                              // dead or out of a fight (t
 Handle vehicleUsing(Handle p);                      // in it, or getting in or out
 bool isKilled(Handle p);                            // dead as this build leaves them: flagged dead, or at or below down health
 bool inAnyVehicle(Handle p);                        // sitting in one now (IS_PED_IN_ANY_VEHICLE, as Freeze World uses it)
+float seeingRange(Handle p);                        // how far it sees, in metres; 0: this game build doesn't say
 
 // Behaviour
 void ignoreEvents(Handle p);                        // no reacting to fear and shock events; keep our task
