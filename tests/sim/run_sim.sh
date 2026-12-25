@@ -169,6 +169,12 @@ rm -rf run_aim && mkdir -p run_aim/mods/Kerosene && cp -r ../../data/* run_aim/m
 KEROSENE_SIM_ROOT="$PWD/run_aim/" KEROSENE_SIM_AIM=1 ./sim
 KEROSENE_SIM_ROOT="$PWD/run_aim/" KEROSENE_SIM_AIM=2 ./sim
 rm -rf run_aim
+# Who is hostile (0.15.1, hostile.cpp): the rule and everybody who asks it, then a build without most of its natives.
+for h in HOSTILE HOSTILE_LESS; do
+  rm -rf run_hostile && mkdir -p run_hostile/mods/Kerosene && cp -r ../../data/* run_hostile/mods/Kerosene/
+  env KEROSENE_SIM_ROOT="$PWD/run_hostile/" KEROSENE_SIM_$h=1 ./sim
+done
+rm -rf run_hostile
 # Linux (0.12.1, wine.cpp): Windows, Gamescope (UseTakeFocus unset and set), Wayland (two starts) and Proton's Wayland driver.
 for mode in windows gamescope gamescope-set wayland driver; do
   rm -rf run_wine && mkdir -p run_wine/mods/Kerosene && cp -r ../../data/* run_wine/mods/Kerosene/
@@ -185,6 +191,10 @@ KEROSENE_SIM_ROOT="$PWD/run_remember/" KEROSENE_SIM_REMEMBER=3 ./sim
 rm -rf run_ejection && mkdir -p run_ejection/mods/Kerosene && cp -r ../../data/* run_ejection/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_ejection/" KEROSENE_SIM_EJECTION=1 ./sim
 KEROSENE_SIM_ROOT="$PWD/run_ejection/" KEROSENE_SIM_EJECTION=2 ./sim
+# NPC Inspector > Enemies (0.15.1).
+rm -rf run_enemies && mkdir -p run_enemies/mods/Kerosene && cp -r ../../data/* run_enemies/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_enemies/" KEROSENE_SIM_ENEMIES=1 ./sim
+rm -rf run_enemies
 # Sprint Indoors (0.14.0, Daniel210191's #296) and No Restricted Areas' page (artinMirzay's #290).
 rm -rf run_indoor && mkdir -p run_indoor/mods/Kerosene && cp -r ../../data/* run_indoor/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_indoor/" KEROSENE_SIM_INDOOR=1 ./sim

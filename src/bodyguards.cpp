@@ -1656,16 +1656,18 @@ void scanFoes(double now) {
         if (g.deadAt == 0) side.push_back(g.ped);
     for (const Handle& e : side)
         if (ent::damagedByAnyPed(e)) hurt.push_back(e);
-    if (!hurt.empty() && hurt[0] == m)
+    if (!hurt.empty() && hurt[0] == m) {
+        hostile::readDamage(now);  // the record is wiped below
         for (Guard& g : g_guards)
             if (g.deadAt == 0 && ent::damagedBy(m, g.ped)) g.hurtYouAt = now;
+    }
     if (g_defend) {
         for (const Handle& p : wd::nearbyPeds(kThreatRadius, 64)) {
             if (p == m || isGuard(p) || pd::isDown(p)) continue;
-            // Hostile: fighting you, or the one who just hurt you or a guard. Shooting counts too, unless it's
-            // someone on your side shooting at someone else. That refreshes the timer. Fighting a guard only
+            // Hostile: attacking you (hostile.cpp's rule), or the one who just hurt you or a guard. Shooting counts too,
+            // unless it's someone on your side shooting at someone else. That refreshes the timer. Fighting a guard only
             // counts once, so guards shooting a corpse don't keep it.
-            bool attacks = pd::inCombatWith(p, m);
+            bool attacks = hostile::attacksYou(p);
             for (size_t i = 0; i < hurt.size() && !attacks; ++i) attacks = ent::damagedBy(hurt[i], p);
             if (attacks) {
                 if (!yours.inGroup(p)) markFoe(p, now, false, true, true);
@@ -1673,9 +1675,9 @@ void scanFoes(double now) {
             }
             bool fights = pd::isShooting(p);
             for (size_t i = 1; i < side.size() && !fights; ++i) fights = pd::inCombatWith(p, side[i]);
-            // Shooting at you specifically (not just at a guard) is also a direct threat.
-            const bool atYou = fights && pd::isShooting(p) && pd::currentTarget(p) == m;
-            if (fights && !yours.with(p)) markFoe(p, now, false, pd::isShooting(p), atYou);
+            // Who shoots at you yourself is in attacksYou already. Nobody is asked for their target here any more
+            // (GET_CURRENT_TARGET_FOR_PED): on some people that freezes the game.
+            if (fights && !yours.with(p)) markFoe(p, now, false, pd::isShooting(p));
         }
     }
     for (const Handle& e : hurt) ent::clearDamage(e);  // the flags stay set otherwise
@@ -2173,6 +2175,7 @@ void spawn(int n) {
 }  // namespace
 
 bool isBodyguard(const engine::Handle& e) { return isGuard(e); }
+bool fightsGuard(const engine::Handle& e) { return inCombatWithSquad(e); }
 
 void labTrace(bool on) {
     g_trace = on;
@@ -2606,7 +2609,7 @@ int buildMenu() {
     ui::get(targets).rebuild = [](ui::Menu& m) {
         m.toggle("Auto-attack Ped ESP Hostiles", &g_espAssault,
                  "Guards go after peds Ped ESP marks hostile, peds shooting, and peds fighting a guard, within Ped ESP's "
-                 "range. Needs Visuals > Ped ESP on.",
+                 "range. Police and mission enemies are left alone until they attack. Needs Visuals > Ped ESP on.",
                  [] { save(); })
             .info("Ped ESP Hostiles", "What Ped ESP sees for the auto-attack right now.", [] {
                 if (!visuals::pedEspOn()) return i18n::tr("Ped ESP: off");

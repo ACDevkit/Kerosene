@@ -2,7 +2,7 @@
 // ViceHook's overlay. On the engine (core.h + engine.h only, no hook code; see ENGINE.md).
 //
 // Everything is built on calls already proven in game: GET_SCREEN_COORD_FROM_WORLD_COORD (NPC Inspector marker),
-// the nearby ped / vehicle scan (World, NPC Inspector), health, position and IS_PED_IN_COMBAT (Bodyguards), the
+// the nearby ped / vehicle scan (World, NPC Inspector), health, position, who is hostile (hostile.cpp), the
 // waypoint pair (Teleport to Waypoint) and the rendered camera (freecam). The one unverified call is
 // IS_PLAYER_FREE_AIMING, behind the crosshair's "Only When Aiming" (EXP).
 //
@@ -153,7 +153,7 @@ struct MmKindInfo { const char* key; const char* title; const char* desc; bool v
 const MmKindInfo kMmKinds[MK_COUNT] = {
     {"ped", "People", "Peds that aren't police, your bodyguards or fighting you.", false},
     {"police", "Police", "Police and law peds on foot that aren't fighting you.", false},
-    {"hostile", "Hostile", "Peds fighting you, whatever their type.", false},
+    {"hostile", "Hostile", "Peds who are after you, whatever their type.", false},
     {"guard", "Bodyguards", "The guards from the Bodyguards page.", false},
     {"dead", "Dead", "Dead peds (Dead Peds on the Game Minimap page).", false},
     {"vehicles", "Vehicles", "Vehicles with no police or hostile driver.", true},  // key renamed: the grey default was saved
@@ -186,6 +186,7 @@ std::vector<BoolKey> boolKeys() {
         {"vis_info_wanted", &S.infoWanted}, {"vis_info_counts", &S.infoCounts},
         {"vis_outline", &S.outline}, {"vis_fade", &S.fade},
         {"vis_hide_capture", &S.hideCapture}, {"vis_show_in_clean", &S.showInClean},
+        {"vis_hostile_animals", &hostile::animals()}, {"vis_hostile_dislike", &hostile::dislike()},
     };
     static const char* const pc[PEDCAT_COUNT] = {"vis_ped_police", "vis_ped_gangs", "vis_ped_civilians", "vis_ped_animals",
                                                   "vis_ped_story", "vis_ped_other", "vis_ped_bodyguards"};
@@ -237,7 +238,7 @@ void save() {
 }
 
 // ---- scan (4 times a second) ------------------------------------------------------------------
-struct PedEntry { Handle h; int cat = OTHER; bool hostile = false, dead = false, inVeh = false, shooting = false; std::string name; float d = 0; };
+struct PedEntry { Handle h; int cat = OTHER; bool hostile = false, attacking = false, dead = false, inVeh = false, shooting = false; std::string name; float d = 0; };
 struct VehEntry { Handle h; int cat = CARS; std::string name; float d = 0; };
 std::vector<PedEntry> g_peds;
 std::vector<PedEntry> g_mmPeds;  // the minimap's own list: its filters, not the ESP's (dead, in vehicles, hostile only)
@@ -348,30 +349,8 @@ void discover(const Handle& me, Vec3 at, float pedR, float vehR) {
     prune(g_knownVehs, at, vehR);
 }
 
-// "Fighting you" as the minimap and ESP show it: IS_PED_IN_COMBAT flickers during a chase, so a ped stays hostile
-// for 4 s after it last said so. One entry per ped seen fighting (at most 128, oldest dropped).
-struct HostileMemo { Handle h; double lastSeen = 0; };
-std::vector<HostileMemo> g_hostileMemo;
-constexpr double kHostileHold = 4.0;
-bool hostile(const Handle& p, const Handle& me, double now) {
-    HostileMemo* m = nullptr;
-    for (HostileMemo& x : g_hostileMemo)
-        if (x.h == p) { m = &x; break; }
-    if (engine::ped::inCombatWith(p, me)) {
-        if (!m) {
-            if (g_hostileMemo.size() >= 128) g_hostileMemo.erase(g_hostileMemo.begin());
-            g_hostileMemo.push_back({p, now});
-        } else {
-            m->lastSeen = now;
-        }
-        return true;
-    }
-    return m && now - m->lastSeen < kHostileHold;
-}
-
 void scan() {
     const Handle me = engine::world::player();
-    const double now = util::now();
     g_peds.clear();
     g_vehs.clear();
     g_mmPeds.clear();
@@ -392,21 +371,25 @@ void scan() {
     const bool mmP = S.mm && S.mmPeds;
     const float mmR = kRanges[S.mmRange];
     g_mmPeds.clear();
+    const Handle story = engine::world::storyCharacter();
     for (const Handle& p : g_knownPeds) {
+        if (p == me || p == story) continue;  // 0.15.1: you, found in a seat of your own vehicle
         PedEntry e;
         e.h = p;
         e.d = engine::dist(ent::position(p), at);
         if (e.d > pedR) continue;
         const auto info = pedInfo(ent::model(p), p);
         e.cat = bodyguards::isBodyguard(p) ? GUARD : info.first;
-        if (!S.pedCat[e.cat]) continue;
+        if (!S.pedCat[e.cat] && !(e.cat == ANIMAL && hostile::is(p))) continue;  // one attacking you shows with Animals off too
         e.dead = engine::ped::isKilled(p);  // health too: killed peds often aren't flagged dead in this build
         const bool forMap = mmP && e.d <= mmR && (!e.dead || S.mmDead);
         if (!S.pedDead && e.dead && !forMap) continue;
         // IS_PED_IN_ANY_VEHICLE, not GET_VEHICLE_PED_IS_USING: the latter can still name the car after they got out.
         e.inVeh = !e.dead && engine::ped::inAnyVehicle(p);
         e.name = info.second;
-        e.hostile = !e.dead && hostile(p, me, now);
+        const hostile::Level level = e.dead ? hostile::Level::None : hostile::level(p);
+        e.hostile = level != hostile::Level::None;
+        e.attacking = level == hostile::Level::Attacking;
         if ((S.pedDead || !e.dead) && (S.pedInVehicles || !e.inVeh) && (!S.pedHostileOnly || e.hostile)) g_peds.push_back(e);
         // On the map, a ped in a vehicle is shown by the vehicle's blip (when vehicles are on).
         if (forMap && (!e.inVeh || !S.mmVehicles) && (!S.mmHostileOnly || e.hostile)) g_mmPeds.push_back(e);
@@ -867,7 +850,7 @@ int vehicleKindNow(const VehEntry& e, const Handle& me) {
     // SET_BLIP_PRIORITY made blips that never drew).
     if (driver.valid() && driver != me && engine::ped::isKilled(driver)) return MK_SKIP;
     if (driver.valid() && driver != me) {
-        if (!engine::ped::isKilled(driver) && hostile(driver, me, util::now())) return MK_VEH_HOSTILE;
+        if (!engine::ped::isKilled(driver) && hostile::is(driver)) return MK_VEH_HOSTILE;
         if (pedInfo(ent::model(driver), driver).first == POLICE) return MK_VEH_POLICE;
     }
     if (e.cat == EMERGENCY) {
@@ -1198,7 +1181,15 @@ int buildMenu() {
         .toggle("Story Characters", &S.pedCat[STORY], "Show story characters.", sv)
         .toggle("Other Peds", &S.pedCat[OTHER], "Mission peds and people not in the lists.", sv)
         .toggle("Your Bodyguards", &S.pedCat[GUARD], "Show the guards from the Bodyguards page.", sv)
-        .toggle("Only Hostile", &S.pedHostileOnly, "Only peds fighting you.", sv)
+        .toggle("Only Hostile", &S.pedHostileOnly,
+                "Only peds who are after you: whoever attacks you, your partner or a guard, police while you're wanted, "
+                "and a mission's own enemies.", sv)
+        .toggle("Hostile: Attacking Animals", &hostile::animals(),
+                "An animal that attacks you counts as hostile, for Ped ESP, the radar and Aim Assist, and shows even with "
+                "Animals off. Off: animals never count.", sv).exp().markNew("0.15.1")
+        .toggle("Hostile: Who Dislikes You", &hostile::dislike(),
+                "People whose gang or group dislikes you count as hostile before they do anything. Off: only those who "
+                "are really after you.", sv).exp().markNew("0.15.1")
         .toggle("Include Dead", &S.pedDead, "Also draw dead peds.", sv)
         .toggle("Include Peds In Vehicles", &S.pedInVehicles, "Also draw drivers and passengers.", sv)
         .list("Box", &S.pedBox, names(kBoxNames, 3), "A full box, corner brackets or none.", sv)
@@ -1290,7 +1281,7 @@ int buildMenu() {
                                            "colored by its driver.", sv)
         .toggle("Dead Peds", &S.mmDead, "Dead peds get the Dead look (an X) instead of disappearing.", sv)
         .toggle("Wrecked Vehicles", &S.mmWrecks, "Destroyed vehicles get the Wrecked Vehicles look.", sv)
-        .toggle("Only Hostile Peds", &S.mmHostileOnly, "Only peds fighting you.", sv)
+        .toggle("Only Hostile Peds", &S.mmHostileOnly, "Only peds who are after you, as Only Hostile on the Ped ESP page counts them.", sv)
         .list("Range", &S.mmRange, names(kRangeNames, 4), "How far from you blips are kept.", sv)
         .integer("Max Ped Blips", &S.mmMaxPeds, 1, 40, 1, "%d", "The nearest this many peds get a blip.", sv)
         .integer("Max Vehicle Blips", &S.mmMaxVehs, 1, 30, 1, "%d", "The nearest this many vehicles get a blip.", sv)
@@ -1397,7 +1388,7 @@ void forPeds(std::function<void(const PedFlags&)> cb) {
     int n = 0;
     for (const PedEntry& e : g_peds) {
         if (e.d > float(S.pedDist)) continue;
-        PedFlags p{e.h, e.d, e.hostile, e.shooting, e.dead, e.inVeh, e.cat};
+        PedFlags p{e.h, e.d, e.attacking, e.shooting, e.dead, e.inVeh, e.cat};
         cb(p);
         if (++n >= 64) break;
     }

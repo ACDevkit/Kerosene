@@ -290,6 +290,7 @@ void uiMain() {
             PERF("updates::tick", updates::tick(now));
             PERF("workshop::tick", workshop::tick(now));  // the Workshop (0.13.5): its downloads' results, its start check
             PERF("weapons::tick", weapons::tick(now));
+            PERF("hostile::tick", hostile::tick(now));      // who is hostile (0.15.1): before Aim Assist, Visuals and Bodyguards ask
             PERF("aimassist::tick", aimassist::tick(now));  // Aim Assist (0.12.1, selebate's #29): after the menu read this frame's keys
             PERF("vehicles::tick", vehicles::tick(now));
             PERF("shots::tick", shots::tick(now));  // Take Screenshot (0.15.0)
@@ -303,6 +304,7 @@ void uiMain() {
             PERF("failsafe::tick", failsafe::tick(now));  // Restore Character (Failsafe): each lead's restore point, once a session (0.12.0)
             PERF("game::transformTick", game::transformTick(now));
             PERF("npc::tick", npc::tick(now));
+            PERF("enemies::tick", enemies::tick(now));  // Enemy Health, Enemies Can't Aim (0.15.1)
             PERF("bodyguards::tick", bodyguards::tick(now));
             PERF("world::tick", world::tick(now));
             PERF("restricted::tick", restricted::tick(now));  // No Restricted Areas
