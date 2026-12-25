@@ -572,6 +572,7 @@ static std::map<int, std::array<float, 3>> g_simBlips;  // the map's blips by id
 static int g_simBlipMade = 0;    // the id the next blip a script makes gets
 static bool g_simLine = false;   // the map draws a line to a blip
 static float g_simCarSpeed = 0.f, g_simWpX = 500.f, g_simWpY = 600.f;
+static std::set<int> g_simBlipsOn;  // the ones on someone or something
 static BYTE g_simPadRT = 0, g_simPadLT = 0;
 // Mod Shop, Saved Vehicles, Brake Power (KEROSENE_SIM_SHOP, 0.11.1): each car's part in each slot, the game's slot of each
 // part, the car's ground speed, its health.
@@ -844,6 +845,7 @@ uint64_t* nativeCall() {
     else if (n == "_GET_WAYPOINT_COORDS") retVec(g_simWpX, g_simWpY, 0);
     else if (n == "GET_BLIP_COORDS" && g_simBlips.count(int(E(0)))) { const auto& b = g_simBlips[int(E(0))]; retVec(b[0], b[1], b[2]); }
     else if (n == "GET_GPS_BLIP_ROUTE_FOUND") g_ret[0] = g_simLine;
+    else if (n == "_IS_BLIP_ATTACHED_TO_ANY_ENTITY") g_ret[0] = g_simBlipsOn.count(int(E(0)));
     else if (n == "BLIP_ADD_FOR_COORDS") g_ret[0] = uint64_t(g_simBlipMade);
     else if (n == "DOES_BLIP_EXIST") g_ret[0] = g_simBlipMade && int(E(0)) == g_simBlipMade;
     else if (n == "GET_PED_IN_VEHICLE_SEAT" && (g_simSeat || g_simDrivers.count(E(0))))
@@ -1673,8 +1675,21 @@ static int objectiveRun() {
     auto none = [&] { frames(35); engine::Vec3 v; return !objective::find(&v); };
     auto press = [](const char* label) { const bool ok = selectRow(label, 120); tap(VK_RETURN); frames(3); return ok; };
     auto back = [] { tap(VK_BACK); frames(3); };
+    // Auto Teleport to Objective was on last time.
+    auto at = [](float x, float y) { return std::fabs(W[PLAYER].x - x) < 1.f && std::fabs(W[PLAYER].y - y) < 1.f; };
+    auto stand = [](float x, float y) { W[PLAYER].x = x; W[PLAYER].y = y; frames(5); };
+    std::ofstream(g_root + "mods/Kerosene/settings.ini") << "remember.teleport.Auto Teleport to Objective=1\n";
+    blip(2, kMain, 600, 0, 30);
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
-    frames(420);
+    frames(1200);
+    CHECK(notedSince("Restored 1 option", 0) && at(0, 0), "Auto Teleport back on at the start: the objective on the map is left to you");
+    blip(3, kMain, 0, 700, 30);
+    frames(300);
+    CHECK(at(0, 700), "the next one: taken there (%.0f, %.0f)", W[PLAYER].x, W[PLAYER].y);
+    tap(VK_F7); frames(10);
+    CHECK(open("Teleport") && press("Auto Teleport to Objective"), "Teleport > Auto Teleport to Objective, off");
+    back(); tap(VK_F7); frames(10);
+    clear(); stand(0, 0);
 
     CHECK(objective::supported() && none(), "no blips: no objective");
     blip(1, kMission, 20, 0, 30);
@@ -1755,6 +1770,71 @@ static int objectiveRun() {
     tap(VK_F7); frames(10); back(); press("Turn All Visuals Off");
     t = g_simTime; frames(120);
     CHECK(!countCalls("GET_BLIP_COORDS", t), "Turn All Visuals Off: off as well");
+
+    // Auto Teleport to Objective, switched on by hand.
+    back();
+    clear(); stand(0, 0);
+    blip(2, kMain, 700, -300, 48);
+    CHECK(open("Teleport") && press("Auto Teleport to Objective"), "Teleport > Auto Teleport to Objective, on");
+    frames(300);
+    CHECK(at(700, -300), "switched on by hand: the objective on the map counts (%.0f, %.0f)", W[PLAYER].x, W[PLAYER].y);
+    press("Undo Last Teleport"); frames(900);
+    CHECK(at(0, 0), "Undo Last Teleport: back, and left there");
+    clear(); blip(4, kSecond, 300, 0, 30); frames(300);
+    CHECK(at(0, 0), "a secondary one: nowhere to go");
+    g_renderScript = true;
+    blip(3, kMain, -900, 0, 48); frames(300);
+    CHECK(at(0, 0), "a scene: it waits");
+    g_renderScript = false; frames(300);
+    CHECK(at(-900, 0), "after the scene: there (%.0f, %.0f)", W[PLAYER].x, W[PLAYER].y);
+    std::vector<uint8_t> area(0x50);
+    put(area, 0, img.data() + 0x66247C0); put(area, 0x30, 250.f);
+    clear(); blip(5, kMain, -700, 0, 48); put(blips, 5 * kSize + 0xB0, area.data()); frames(300);
+    CHECK(at(-900, 0), "an area you're in: you're there");
+    put(area, 0, img.data() + 0x61976A0); put(area, 0x40, 400.f); put(area, 0x44, 200.f);
+    clear(); blip(5, kMain, -820, 0, 48); put(blips, 5 * kSize + 0xB0, area.data()); frames(300);
+    CHECK(at(-900, 0), "a square one too");
+    clear(); blip(5, kMain, -720, 0, 48); put(blips, 5 * kSize + 0xB0, area.data()); frames(300);
+    CHECK(at(-900, 0), "also 180 m from its middle, along its long side");
+    clear(); blip(6, kMain, -900, -300, 48); put(blips, 6 * kSize + 0xB0, area.data()); frames(300);
+    CHECK(at(-900, -300), "one you're beside: taken there (%.0f, %.0f)", W[PLAYER].x, W[PLAYER].y);
+    clear(); line({{1, 1, 30}, {0, 250, 30}, {5, 480, 30}}); frames(300);
+    CHECK(at(5, 480), "only a line: its end (%.0f, %.0f)", W[PLAYER].x, W[PLAYER].y);
+    line({});
+
+    // A job is before it, and before its turn comes it's switched off.
+    auto slowJob = [] { jobs::post("Test", [] { for (int i = 0; i < 300; ++i) scriptWait(0); }); };
+    slowJob(); blip(10, kMain, 400, 0, 48); frames(200);
+    CHECK(at(5, 480) && press("Auto Teleport to Objective"), "a teleport waits for its turn: Auto Teleport to Objective, off");
+    frames(400);
+    CHECK(at(5, 480), "switched off meanwhile: it doesn't go (%.0f, %.0f)", W[PLAYER].x, W[PLAYER].y);
+    CHECK(press("Auto Teleport to Objective"), "on again");
+    frames(300);
+    CHECK(at(400, 0), "now it does (%.0f, %.0f)", W[PLAYER].x, W[PLAYER].y);
+    clear();
+
+    // In a plane: in the air it stays there, with its speed. The Lazer isn't filed under Planes.
+    g_vehKeys.insert(mkey("lazer"));
+    g_playerVeh = newEnt(1, mkey("lazer"), 5, 480, 300, 0);
+    g_simSeat = g_simInCar = g_simCarAir = g_simCarMove = true; g_simCarVx = 0; g_simCarVy = 60;
+    blip(7, kMain, 2000, 3000, 48); frames(400);
+    const Ent& plane = W[g_playerVeh];
+    CHECK(plane.x == 2000.f && plane.y == 2920.f && plane.z == 98.f && g_simCarVy == 60.f,
+          "flying: 80 m before it, 50 m above it, and on at the same speed (%.0f, %.0f, %.0f, %.0f m/s)", plane.x, plane.y, plane.z, g_simCarVy);
+    blip(8, kMain, 2000, 3600, 48); frames(900);
+    CHECK(plane.y == 2920.f, "another one while you're near the last: that one first");
+    clear(); blip(8, kMain, 2000, 3600, 48); frames(400);
+    CHECK(plane.y == 3520.f, "done: on to it (%.0f)", plane.y);
+    const uint64_t planeId = g_playerVeh;
+    clear(); slowJob(); blip(11, kMain, -3000, 3000, 48); frames(250);
+    g_playerVeh = newEnt(1, mkey("banshee"), 2000, 3520, 30, 0); g_simCarAir = false; frames(400);
+    const Ent& car = W[g_playerVeh];
+    CHECK(car.x == -3000.f && car.y == 3000.f && car.z < 60.f && plane.y == 3520.f,
+          "a job is before it, and by its turn you're in a car on the ground: the car goes to the place itself (%.0f, %.0f, %.0f)", car.x, car.y, car.z);
+    g_playerVeh = planeId; g_simCarAir = true;
+    back(); CHECK(open("Settings") && press("Turn Everything Off"), "Turn Everything Off");
+    clear(); blip(9, kMain, -2000, 0, 48); t = g_simTime; frames(400);
+    CHECK(plane.y == 3520.f && !countCalls("GET_BLIP_COORDS", t), "and it's off");
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

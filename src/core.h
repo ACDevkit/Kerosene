@@ -692,6 +692,8 @@ bool enabled();
 namespace objective {
 bool supported();              // false: not on this game build
 bool find(engine::Vec3* out);  // false: there is none now
+struct Main { int blip; engine::Vec3 at; float radius; bool moves; };  // blip 0: the line's end; radius: of an area, else 0
+const std::vector<Main>& mains();  // looks now: every main one on the map (Auto Teleport to Objective)
 }  // namespace objective
 // Visuals: ped and vehicle ESP, waypoint and objective marker, crosshair, radar, info panel (visuals.cpp).
 namespace visuals {

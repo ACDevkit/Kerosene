@@ -669,6 +669,8 @@ int buildMenu();
 void load();
 void rememberSpot();  // call right before a teleport of the player: Undo Last Teleport comes back here
 void undo();          // Undo Last Teleport
+void tickObjective(double now);  // UI fiber, every frame: Auto Teleport to Objective (0.15.1)
+void objectiveOff();             // and it's off (Turn Everything Off, Unload and Reset Kerosene)
 void forgetLastSpot();  // the teleport didn't happen after all (you were put back): drop its undo entry
 std::vector<locations::Place> list();  // your saved spots, in order (Auto Drive)
 void tickHotkeys();   // UI fiber, every frame: the Teleport to Waypoint and Undo Last Teleport hotkeys
@@ -692,6 +694,9 @@ struct Request {
     bool onSurface = false;     // Exact: to.z is a floor (a hotel's door, #84): the mover's own height above it is added
     bool street = false;        // Ground: a roof gives way to the street beside the building (a Locations place's pin, #84)
     bool streetBelow = false;   // street: a walkable roof (the safe spot is on it) is asked again from below; not on hills
+    bool fly = false;           // Exact: an aircraft in the air arrives with the speed it had, and flies on
+    // Asked when its turn comes, which can be seconds later (a job before it): it puts the rest right. False: not any more.
+    std::function<bool(Request&)> atStart;
 };
 struct Result {
     bool ok = false;     // landed (false: nothing solid there, you were put back where you started)

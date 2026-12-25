@@ -30,7 +30,8 @@ constexpr uint32_t kBlips = 0x7BC6828, kLines = 0x7BC7E88;  // pointers in the g
 struct Code { uint32_t at; uint8_t bytes[8]; };
 constexpr Code kReaders[] = {{0xC1A91C, {0x48, 0x8B, 0x0D, 0x05, 0xBF, 0xFA, 0x06, 0x89}},   // mov rcx, [kBlips]
                              {0x936F40, {0x48, 0x8B, 0x15, 0x41, 0x0F, 0x29, 0x07, 0x48}}};  // mov rdx, [kLines]
-constexpr uint64_t kBlipCoords = 0x684259FCDFE3CE68ull, kLineFound = 0x41605FF979625534ull;
+constexpr uint32_t kCircle = 0x66247C0, kBox = 0x61976A0;  // what a blip's place object begins with when it's an area
+constexpr uint64_t kBlipCoords = 0x684259FCDFE3CE68ull, kLineFound = 0x41605FF979625534ull, kOnEntity = 0x7072A1E116098987ull;
 
 // Guarded in the game (no C++ objects in it: SEH rules); in the simulator the image is a test's.
 #if defined(_WIN32) && defined(_MSC_VER)
@@ -58,14 +59,25 @@ template <size_t N> bool in(const uint32_t (&styles)[N], uint32_t style) {
 }
 float flat(const Vector3& a, const Vector3& b) { return std::hypot(a.x - b.x, a.y - b.y); }
 
-struct Found { int blip; bool main; };
+// How far an area reaches from its middle: a circle's radius, for a box as far as its corners (which way it's turned isn't
+// known): nobody who's in it is taken anywhere. A point, or someone: 0.
+float reach(uintptr_t place) {
+    uintptr_t kind = 0;
+    float size[2] = {};
+    if (!peek(place, &kind, sizeof kind)) return 0.f;
+    if (kind == image() + kCircle && peek(place + 0x30, size, sizeof(float))) return size[0];
+    if (kind == image() + kBox && peek(place + 0x40, size, sizeof size)) return std::hypot(size[0], size[1]) / 2.f;
+    return 0.f;
+}
+
+struct Found { int blip; bool main; float radius; };
 std::vector<Found> onMap() {
     std::vector<Found> out;
     uintptr_t list = 0;
     uint8_t head[0x34];  // +0 the first blip, +8 a blip's size, +0xC how many fit, +0x28 a word for each, +0x30 its bits "in use"
     if (!peek(image() + kBlips, &list, sizeof list) || !list || !peek(list, head, sizeof head)) return out;
     const uint32_t size = field<uint32_t>(head, 8), fit = field<uint32_t>(head, 0xC), inUse = field<uint32_t>(head, 0x30);
-    uint8_t b[0x150];  // a blip: +0x88 its style, +0x114 flags, +0x140 its id, +0x14A being removed
+    uint8_t b[0x150];  // a blip: +0x88 its style, +0xB0 its place, +0x114 flags, +0x140 its id, +0x14A being removed
     if (size < sizeof b || size > 0x1000 || !fit || fit > 0x4000 || !inUse) return out;
     std::vector<uint32_t> words(fit);
     if (!peek(field<uintptr_t>(head, 0x28), words.data(), fit * sizeof(uint32_t))) return out;
@@ -74,7 +86,7 @@ std::vector<Found> onMap() {
         if (b[0x14A] || (field<uint16_t>(b, 0x114) & 0x2023) != 3) continue;  // the minimap's own test
         const uint32_t style = field<uint32_t>(b, 0x88);
         const bool main = in(kMain, style);
-        if (main || in(kSecondary, style)) out.push_back({field<int>(b, 0x140), main});
+        if (main || in(kSecondary, style)) out.push_back({field<int>(b, 0x140), main, main ? reach(field<uintptr_t>(b, 0xB0)) : 0.f});
     }
     return out;
 }
@@ -95,30 +107,41 @@ bool lineEnd(const Vector3& me, Vector3* out) {
 }
 
 struct Goal { bool there = false; int blip = 0; Vector3 at{}; };  // blip 0: the line's end
+std::vector<Main> g_mains;
 Goal look() {
     Goal g;
     const Vector3 me = game::coords(game::mover());
-    g.there = lineEnd(me, &g.at);
+    const bool line = lineEnd(me, &g.at);
+    g.there = line;
     const Vector3 from = g.there ? g.at : me;
     float best = 0.f;
     bool main = false;
     for (const Found& f : onMap()) {
         if (visuals::ownBlip(f.blip) || undo::isMarker(f.blip)) continue;
-        const float d = flat(HUD::GET_BLIP_COORDS(f.blip), from);
+        const Vector3 at = HUD::GET_BLIP_COORDS(f.blip);
+        if (f.main) g_mains.push_back({f.blip, toVec3(at), f.radius, MAP::_IS_BLIP_ATTACHED_TO_ANY_ENTITY(f.blip) != FALSE});
+        const float d = flat(at, from);
         if (g.blip && (f.main != main ? main : d >= best)) continue;
         g.there = true;
         g.blip = f.blip;
         main = f.main;
         best = d;
     }
+    if (g_mains.empty() && line) g_mains.push_back({0, toVec3(g.at), 0.f, false});
     return g;
 }
 Goal g_goal;
 double g_next = 0;
+void lookNow(double now) {
+    g_next = now + 0.5;
+    g_mains.clear();
+    g_goal = supported() ? look() : Goal{};
+}
 }  // namespace
 
 bool supported() {
-    if (getGameVersion() != KEROSENE_GAME_BUILD || !image() || !game::nativeOk(kBlipCoords) || !game::nativeOk(kLineFound)) return false;
+    if (getGameVersion() != KEROSENE_GAME_BUILD || !image() || !game::nativeOk(kBlipCoords) || !game::nativeOk(kLineFound) ||
+        !game::nativeOk(kOnEntity)) return false;
     uint8_t now[8];
     for (const Code& c : kReaders)
         if (!peek(image() + c.at, now, sizeof now) || memcmp(now, c.bytes, sizeof now)) return false;
@@ -127,14 +150,16 @@ bool supported() {
 
 bool find(engine::Vec3* out) {
     const double now = util::now();
-    if (now >= g_next) {  // twice a second; the place of the one found every time
-        g_next = now + 0.5;
-        g_goal = supported() ? look() : Goal{};
-    }
+    if (now >= g_next) lookNow(now);  // twice a second; the place of the one found every time
     if (!g_goal.there) return false;
     const Vector3 at = g_goal.blip ? HUD::GET_BLIP_COORDS(g_goal.blip) : g_goal.at;
     *out = toVec3(at);
     return at.x != 0.f || at.y != 0.f;  // 0, 0, 0: the blip is gone
+}
+
+const std::vector<Main>& mains() {
+    lookNow(util::now());
+    return g_mains;
 }
 
 #if !(defined(_WIN32) && defined(_MSC_VER))

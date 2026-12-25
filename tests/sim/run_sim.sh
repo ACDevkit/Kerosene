@@ -130,6 +130,12 @@ motion_test=$(mktemp)
 trap 'rm -f -- "$motion_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../camera_motion_test.cpp -o "$motion_test" && "$motion_test"
 )
+# Auto Teleport to Objective (0.15.1): when it goes, and to which one.
+(
+goal_test=$(mktemp)
+trap 'rm -f -- "$goal_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../goal_watch_test.cpp -o "$goal_test" && "$goal_test"
+)
 # Picture cards for animals, weapons, items and props (0.14.2, #151): the tables, and with KEROSENE_SIM_TTPF every picture.
 (
 pic_test=$(mktemp)
