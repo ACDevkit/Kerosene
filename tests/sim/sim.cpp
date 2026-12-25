@@ -113,6 +113,7 @@ static std::map<uint64_t, uint64_t> g_lawTarget;           // a police model's l
 static std::set<std::pair<uint64_t, uint64_t>> g_facing;   // (ped, other): IS_PED_FACING_PED
 // what else hostile.cpp asks about a ped (0.15.1)
 static std::set<uint64_t> g_simFightsAll, g_simFlees, g_simHandsUp, g_simCuffed, g_simOut, g_simFollows;  // FightsAll: "yes" whoever is named
+static std::map<uint64_t, int> g_simAccuracy;              // a ped's aim, percent (Enemies)
 static std::map<uint64_t, double> g_simFired;              // when it last fired
 static std::map<uint64_t, int> g_simFeels;                 // GET_RELATIONSHIP_BETWEEN_PEDS; 3 neutral
 static std::set<std::string> g_simMissing;                 // natives this game build doesn't have
@@ -877,6 +878,9 @@ uint64_t* nativeCall() {
     else if (n == "CLEAR_TIMECYCLE_MODIFIER") { g_tcMod = 0; g_tcIdx = -1; }
     else if (n == "GET_TIMECYCLE_MODIFIER_INDEX") g_ret[0] = uint64_t(int64_t(g_tcIdx));
     else if (n == "GET_ENTITY_MAX_HEALTH") g_ret[0] = g_simMaxHp.count(E(0)) ? g_simMaxHp.at(E(0)) : 200;
+    else if (n == "SET_ENTITY_MAX_HEALTH" && g_simMaxHp.count(E(0))) g_simMaxHp[E(0)] = int(c[2]);  // Enemies (0.15.1)
+    else if (n == "GET_PED_ACCURACY") g_ret[0] = g_simAccuracy.count(E(0)) ? g_simAccuracy[E(0)] : 50;
+    else if (n == "SET_PED_ACCURACY") g_simAccuracy[E(0)] = int(c[2]);
     else if (n == "GET_ENTITY_HEALTH") g_ret[0] = g_healthModel && g_hp.count(E(0)) ? uint64_t(g_hp[E(0)]) : 200;
     else if (n == "SET_ENTITY_HEALTH" && g_healthModel) g_hp[E(0)] = int(c[2]);
     else if (n == "VI_GET_PED_VITAL_MAX") { const float v = g_vitalMax[{E(0), int(c[2])}]; memcpy(&g_ret[0], &v, 4); }
@@ -5858,6 +5862,65 @@ static int shoelessRun() {
     return g_fail ? 1 : 0;
 }
 
+// ------------------------------------------------------------------ NPC Inspector > Enemies (0.15.1, KEROSENE_SIM_ENEMIES=1)
+// Enemy Health and Enemies Can't Aim: on people hostile to you only, once each, and everybody has their own back when a row
+// changes, when they aren't hostile any more (the aim), before a reload and with Turn Everything Off. Defeat Nearby Enemies.
+static int enemiesRun() {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    g_simAim = g_healthModel = true;
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
+    printf("== 0.15.1 NPC Inspector > Enemies\n");
+    auto back = [] { tap(VK_BACK); frames(3); };
+    auto ped = [](float x, float y, int most, int now, int aim) {
+        const uint64_t id = newEnt(0, mkey("a_m_m_aa_corporate_formal_mixed_high_00"), x, y, 30.f, 0.f);
+        g_simHuman.insert(id); g_simMaxHp[id] = most; g_hp[id] = now; g_simAccuracy[id] = aim;
+        return id; };
+    const uint64_t foe = ped(100.f, 224.f, 200, 200, 40), hurt = ped(110.f, 224.f, 200, 100, 25), civ = ped(104.f, 210.f, 200, 200, 30), away = ped(100.f, 500.f, 200, 200, 40);
+    for (uint64_t id : {foe, hurt, away}) g_combat.insert({id, PLAYER});
+    for (int i = 0; i < 100; ++i) ped(90.f + float(i % 20), 190.f + float(i / 20), 200, 200, 30);  // a crowd, nearer to you than they are
+    simVhExports()["worldGetAll"] = reinterpret_cast<FARPROC>(+[](int kind, Entity* out, int cap) -> int {  // everybody who's loaded (0.15.0)
+        int n = 0;
+        for (const auto& [id, e] : W) if (e.kind == kind && !e.deleted) { if (n < cap) out[n] = Entity{id, 0xBEEF}; ++n; }
+        return n; });
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(120);
+    auto is = [](uint64_t id, int most, int now, int aim) {
+        const bool ok = g_simMaxHp[id] == most && g_hp[id] == now && g_simAccuracy[id] == aim;
+        if (!ok) printf("       %d of %d health, aim %d\n", g_hp[id], g_simMaxHp[id], g_simAccuracy[id]);
+        return ok; };
+    auto own = [&] { return is(foe, 200, 200, 40) && is(hurt, 200, 100, 25); };
+    CHECK(own() && countCalls("SET_ENTITY_MAX_HEALTH") == 0 && countCalls("SET_PED_ACCURACY") == 0, "both off (the default): nothing is written");
+    tap(VK_F7); frames(10);
+    CHECK(open("NPC Inspector") && open("Enemies"), "NPC Inspector > Enemies");
+    auto row = [](const char* label, int key, int times = 1) { const bool ok = selectRow(label, 40); for (int i = 0; i < times; ++i) { tap(key); frames(2); } frames(90); return ok; };
+    CHECK(row("Enemy Health", VK_RIGHT) && is(foe, 50, 50, 40) && is(hurt, 50, 25, 25), "Enemy Health 25%%: a quarter of their most and of what they have");
+    CHECK(is(civ, 200, 200, 30) && is(away, 200, 200, 40), "not a passer-by, nor an enemy 300 m away");
+    { const double t = g_simTime; g_hp[foe] = 20; frames(300); CHECK(is(foe, 50, 20, 40) && countCalls("SET_ENTITY_MAX_HEALTH", t) == 0, "once each: somebody you've shot since isn't healed"); }
+    CHECK(row("Enemy Health", VK_RIGHT, 3) && is(foe, 800, 320, 40) && is(hurt, 800, 400, 25), "400%%: from their own, not from the 25%%");
+    CHECK(row("Enemy Health", VK_RIGHT) && is(foe, 200, 80, 40) && is(hurt, 200, 100, 25), "Normal: their own most again, and the same share of it");
+    g_hp[foe] = 200;
+    CHECK(row("Enemies Can't Aim", VK_RETURN) && is(foe, 200, 200, 0) && is(hurt, 200, 100, 0) && is(civ, 200, 200, 30), "Enemies Can't Aim: 0 for those hostile to you, a passer-by keeps theirs");
+    g_simAccuracy[foe] = 60; frames(60); CHECK(g_simAccuracy[foe] == 0, "set again by the game in a fight: 0 again");
+    dropCombat(hurt); frames(60 * 8); CHECK(is(hurt, 200, 100, 25), "somebody not hostile any more: their own aim back");
+    CHECK(row("Enemies Can't Aim", VK_RETURN) && is(foe, 200, 200, 60), "off: what the game set last is what they get back");
+    row("Enemies Can't Aim", VK_RETURN); row("Enemy Health", VK_RIGHT, 2);
+    CHECK(is(foe, 100, 100, 0), "both on (50%%)");
+    for (auto h : g_simUnloadHandlers) h();
+    CHECK(is(foe, 200, 200, 60), "a reload: their own back at once");
+    frames(90); CHECK(is(foe, 100, 100, 0), "and the rows, still on, do it again");
+    while (ui::testCurrentTitle() != "Main Menu" && ui::testCurrentTitle() != "") back();
+    if (open("Settings")) { selectRow("Turn Everything Off", 40); tap(VK_RETURN); frames(90); }
+    CHECK(is(foe, 200, 200, 60), "Turn Everything Off: their own back, and it stays");
+    while (ui::testCurrentTitle() != "Main Menu" && ui::testCurrentTitle() != "") back();
+    open("NPC Inspector"); open("Enemies"); W[away].y = 290.f; g_combat.insert({hurt, PLAYER}); frames(120);
+    { const size_t n = g_notes.size(); row("Defeat Nearby Enemies", VK_RETURN);
+      CHECK(g_hp[foe] == 0 && g_hp[hurt] == 0 && g_hp[civ] == 200 && g_hp[away] == 200 && notedSince("Enemies defeated: 2", n), "Defeat Nearby Enemies, in a crowd of 100: one press for the two near you, not the passer-by, not the one 90 m away"); }
+    { const size_t n = g_notes.size(); row("Defeat Nearby Enemies", VK_RETURN); CHECK(notedSince("Nobody hostile to you is near", n), "nobody left: it says so"); }
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 int main() {
     for (auto& n : kNDB) g_ndb[n.id] = &n;
     if (getenv("KEROSENE_SIM_SHOELESS")) return shoelessRun();
@@ -5920,6 +5983,7 @@ int main() {
     if (getenv("KEROSENE_SIM_JUMP")) return jumpRun();
     if (getenv("KEROSENE_SIM_AMMO")) return ammoRun();
     if (const char* e = getenv("KEROSENE_SIM_EJECTION")) return ejectionRun(atoi(e));
+    if (getenv("KEROSENE_SIM_ENEMIES")) return enemiesRun();
     if (getenv("KEROSENE_SIM_INDOOR")) return indoorRun();  // 0.14.0: #296 and #290
     if (getenv("KEROSENE_SIM_DRIVE")) return driveRun();
     if (getenv("KEROSENE_SIM_DELETE")) return deleteRun();

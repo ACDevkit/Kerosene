@@ -783,6 +783,7 @@ int buildMenu() {
             noclip::off();
             spooner::off();
             firstperson::off();
+            enemies::reset();
             player::reset();
             world::reset();
             sandbox::reset();
@@ -843,6 +844,7 @@ int buildMenu() {
                                        "noclip, Spooner Mode and the Sandbox.", [] {
             remember::beforeOff();
             freecam::ghost(false);
+            enemies::reset();
             freecam::setActive(false);
             noclip::off();
             spooner::off();

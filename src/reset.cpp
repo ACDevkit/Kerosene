@@ -63,6 +63,7 @@ std::wstring stamp() {
 void effectsOff() {
     remember::beforeOff();
     freecam::ghost(false);
+    enemies::reset();
     freecam::setActive(false);
     noclip::off();
     spooner::off();

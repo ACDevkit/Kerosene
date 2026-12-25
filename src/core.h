@@ -696,12 +696,19 @@ enum class Level : uint8_t { None, Enemy, Attacking };  // Enemy: police after y
 void tick(double now);
 Level level(const engine::Handle& ped);
 inline bool is(const engine::Handle& ped) { return level(ped) != Level::None; }
+bool isNow(const engine::Handle& ped);       // the same for a key press: looked at right away if nobody has asked about them yet
 bool attacksYou(const engine::Handle& ped);  // you yourself, not only your partner or a guard
 bool yours(const engine::Handle& ped);       // you, Jason and Lucia, your guards, whoever is in your vehicle: never hostile
 void readDamage(double now);                 // for Bodyguards, right before it wipes the game's record of who hurt you
 bool& animals();                             // the two choices on the Ped ESP page
 bool& dislike();
 }  // namespace hostile
+// NPC Inspector > Enemies (enemies.cpp, 0.15.1): the health and aim of everybody hostile to you. UI fiber.
+namespace enemies {
+int buildMenu();
+void tick(double now);
+void reset();  // Turn Everything Off, Unload, Reset Kerosene: everybody has their own again
+}  // namespace enemies
 // Visuals: ped and vehicle ESP, waypoint marker, crosshair, radar, info panel (visuals.cpp).
 namespace visuals {
 // Bodyguards reads the ESP's existing ped snapshot through these plain types (no link header, no hook code).

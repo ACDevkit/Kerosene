@@ -191,6 +191,10 @@ KEROSENE_SIM_ROOT="$PWD/run_remember/" KEROSENE_SIM_REMEMBER=3 ./sim
 rm -rf run_ejection && mkdir -p run_ejection/mods/Kerosene && cp -r ../../data/* run_ejection/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_ejection/" KEROSENE_SIM_EJECTION=1 ./sim
 KEROSENE_SIM_ROOT="$PWD/run_ejection/" KEROSENE_SIM_EJECTION=2 ./sim
+# NPC Inspector > Enemies (0.15.1).
+rm -rf run_enemies && mkdir -p run_enemies/mods/Kerosene && cp -r ../../data/* run_enemies/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_enemies/" KEROSENE_SIM_ENEMIES=1 ./sim
+rm -rf run_enemies
 # Sprint Indoors (0.14.0, Daniel210191's #296) and No Restricted Areas' page (artinMirzay's #290).
 rm -rf run_indoor && mkdir -p run_indoor/mods/Kerosene && cp -r ../../data/* run_indoor/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_indoor/" KEROSENE_SIM_INDOOR=1 ./sim

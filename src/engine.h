@@ -162,6 +162,8 @@ bool inAnyVehicle(Handle p);                        // sitting in one now (IS_PE
 // Behaviour
 void ignoreEvents(Handle p);                        // no reacting to fear and shock events; keep our task
 void setAim(Handle p, int accuracy, int shootRate);
+int accuracy(Handle p);  // percent; setAccuracy: only that, not the shoot rate
+void setAccuracy(Handle p, int percent);
 void setRagdoll(Handle p, bool allowed);            // from anything, the player's bumps included
 void resistKnockdown(Handle p);                     // bullet hits and bumps don't knock it over
 void giveWeaponSet(Handle p, int index);            // the game's loadouts, see weaponSetNames()

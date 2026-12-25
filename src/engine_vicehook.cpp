@@ -391,6 +391,8 @@ void ignoreEvents(H p) {
     PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(E(p), TRUE);
     PED::SET_PED_KEEP_TASK(E(p), TRUE);
 }
+int accuracy(H p) { return PED::GET_PED_ACCURACY(E(p)); }
+void setAccuracy(H p, int percent) { PED::SET_PED_ACCURACY(E(p), percent); }
 void setAim(H p, int accuracy, int shootRate) {
     PED::SET_PED_ACCURACY(E(p), accuracy);
     PED::SET_PED_SHOOT_RATE(E(p), shootRate);
