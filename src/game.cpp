@@ -866,6 +866,7 @@ static bool playAsNpcImpl(const Ped& p) {
     show(p);
     g_showUntil = util::now() + 2.0;
     asplayer::apply(p, you, true, animals::controlling());
+    AUDIO::PLAY_PAIN(p, 1, 0.f, FALSE, FALSE);  // yell on takeover
     util::log("play as npc: now %llX:%llX (model 0x%016llX), story character 0x%08X kept hidden", (unsigned long long)p.a,
               (unsigned long long)p.b, (unsigned long long)modelOf(p), g_originalChar);
     return true;
