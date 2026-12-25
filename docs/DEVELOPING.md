@@ -125,7 +125,9 @@ turns a used-up share into `KEROSENE_LIMIT` and a log line. The game's own messa
 engine can't call natives at all; `src/ENGINE.md` explains moving a feature, adding a build or swapping the hook,
 and `python tools/check_layers.py` shows how far the move has got. Slow work (spawning, model loading, ground
 probing) runs on a second fiber so the menu never freezes. `tests/sim` runs the whole plugin against a
-simulated game and checks every native call's cell count against the NativeDB (`tests/sim/run_sim.sh`); with
+simulated game and checks every native call's cell count against the NativeDB (`tests/sim/run_sim.sh`; on Windows, without
+Linux or WSL, `tests/sim/windows/run.sh` runs the same script in Git Bash with zig as its g++, and `--menu`, with
+Python too, writes `docs/menu.json`); with
 `KEROSENE_SIM_DUMP=json` it writes the whole menu as the code builds it to `docs/menu.json` (`tools/export_menu.sh`, which runs
 `tools/fix_menu_export.py` last: it puts the rows right that only work on Windows or need a real ViceHook;
 the website's menu replica and "What's in it" are built from that file, so run it before a release when the menu
