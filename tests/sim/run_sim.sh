@@ -264,6 +264,12 @@ KEROSENE_SIM_ROOT="$PWD/run_grip/" KEROSENE_SIM_GRIP=1 ./sim
 # Vehicle Jump (0.10.3).
 rm -rf run_vjump && mkdir -p run_vjump/mods/Kerosene && cp -r ../../data/* run_vjump/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_vjump/" KEROSENE_SIM_VJUMP=1 ./sim
+# Ped ESP > Skeleton (0.15.1): lines from bone to bone; then a game build without the bone natives.
+for e in ESP_BONES ESP_BONES_LESS; do
+  rm -rf run_espbones && mkdir -p run_espbones/mods/Kerosene && cp -r ../../data/* run_espbones/mods/Kerosene/
+  env KEROSENE_SIM_ROOT="$PWD/run_espbones/" KEROSENE_SIM_$e=1 ./sim
+done
+rm -rf run_espbones
 # Pad combos for every hotkey (0.11.0): two sessions.
 rm -rf run_padkeys && mkdir -p run_padkeys/mods/Kerosene && cp -r ../../data/* run_padkeys/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_padkeys/" KEROSENE_SIM_PADKEYS=1 ./sim

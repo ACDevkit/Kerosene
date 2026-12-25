@@ -117,7 +117,9 @@ void setHeading(Handle e, float h);
 Vec3 offset(Handle e, float right, float forward, float up);  // a point relative to the entity
 float speed(Handle e);                              // m/s
 bool inAir(Handle e);
+bool bone(Handle e, const char* name, Vec3* at);    // where a bone is now ("skel_head"); false: it has none of that name
 int health(Handle e);
+bool canReadBones();                                // this game build has the natives bone() asks
 int maxHealth(Handle e);
 void setHealth(Handle e, int value);                // sets the maximum too
 void setHealthBy(Handle e, int value, Handle source);  // health only, the loss counted as source's doing (a kill too)
