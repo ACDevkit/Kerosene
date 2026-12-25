@@ -992,7 +992,12 @@ bool supported(std::string* why) {
     return false;
 }
 Result readBucket(Bucket, int64_t*, int*) { return Result::Unsupported; }
-Result balances(int64_t*) { return Result::Unsupported; }
+std::vector<int64_t> simBalances;  // cash, bank, stash and total, when a test stands in for the game
+Result balances(int64_t* out) {
+    if (simBalances.size() != 4) return Result::Unsupported;
+    std::copy(simBalances.begin(), simBalances.end(), out);
+    return Result::Ok;
+}
 Result read(int64_t*) { return Result::Unsupported; }
 Result add(int64_t, int64_t*, int64_t*, Bucket) { return Result::Unsupported; }
 Result set(int64_t, int64_t*, int64_t*, Bucket) { return Result::Unsupported; }
