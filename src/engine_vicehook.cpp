@@ -213,6 +213,13 @@ void clock(int* h, int* m) {
     *m = CLOCK::GET_CLOCK_MINUTES();
 }
 bool playerAiming() { return PLAYER::IS_PLAYER_FREE_AIMING(game::player()) != FALSE; }
+float lookInput() {
+    if (!game::nativeOk(0xACD84A9C13C36472ull)) return 0.f;
+    float most = 0.f;
+    for (const char* c : {"INPUT_LOOK_LR", "INPUT_LOOK_UD"})
+        most = std::max(most, std::fabs(PAD::GET_CONTROL_NORMAL(0, util::joaat(c))));
+    return std::min(most, 1.f);
+}
 H storyCharacter() { return Hd(game::basePed()); }
 H lead(bool jason) {
     if (!game::nativeOk(0xCFF4391AEED220A9ull) || !game::nativeOk(0x9351E011CE38F58Eull)) return {};
@@ -239,9 +246,19 @@ namespace screen {
 bool project(Vec3 w, float* x, float* y) { return game::worldToScreen(toVector3(w), x, y); }
 Vec3 cameraPosition() { return toVec3(CAM::GET_FINAL_RENDERED_CAM_COORD()); }
 Vec3 gameplayCameraPosition() { return toVec3(CAM::GET_GAMEPLAY_CAM_COORD()); }
+Vec3 gameplayCameraForward() { return toVec3(game::rotToDir(CAM::GET_GAMEPLAY_CAM_ROT(2))); }  // as weapons.cpp's aimHit
 float cameraYaw() {
     const Vector3 r = CAM::GET_FINAL_RENDERED_CAM_ROT(2);
     return game::rotIsDegrees() ? r.z * 0.01745329252f : r.z;  // the units game.cpp learns in game
+}
+bool turnGameplayCamera(Vec3 f, float speed) {
+    // The native list has no name for it. Read in game 1.0.2.1: it leaves a world heading and pitch (radians) for the
+    // gameplay camera, which turns towards them the short way round, `speed` x the frame's time, and then forgets them.
+    // Without the last argument they're made relative to you first, and the speed doesn't count.
+    constexpr uint64_t kTurn = 0xE18B647351886512ull;
+    if (!game::nativeOk(kTurn)) return false;
+    vh::invoke<void>(kTurn, std::atan2(-f.x, f.y), std::asin(std::clamp(f.z, -1.f, 1.f)), speed, BOOL(TRUE));
+    return true;
 }
 }  // namespace screen
 
@@ -255,7 +272,20 @@ float heading(H e) { return game::heading(E(e)); }
 void setHeading(H e, float h) { ENTITY::SET_ENTITY_HEADING(E(e), h); }
 Vec3 offset(H e, float r, float f, float u) { return toVec3(game::offset(E(e), r, f, u)); }
 float speed(H e) { return ENTITY::GET_ENTITY_SPEED(E(e)); }
+Vec3 velocity(H e) {
+    constexpr uint64_t kVelocity = 0x95BE623A0D24F67Eull;  // GET_ENTITY_SPEED_VECTOR; the list has its entity as a Vector3
+    return game::nativeOk(kVelocity) ? toVec3(vh::invoke<Vector3>(kVelocity, E(e), BOOL(FALSE))) : Vec3{};
+}
 bool inAir(H e) { return ENTITY::IS_ENTITY_IN_AIR(E(e)) != FALSE; }
+bool bone(H e, const char* name, Vec3* at) {
+    if (!game::nativeOk(0x3893EDB145357016ull) || !game::nativeOk(0xCB97E35A7D305AF1ull)) return false;
+    const int i = ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME(E(e), int(util::joaat(name)));
+    if (i < 0) return false;
+    const Vec3 p = toVec3(ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE(E(e), i));
+    if (p.x == 0.f && p.y == 0.f && p.z == 0.f) return false;  // no skeleton loaded
+    *at = p;
+    return true;
+}
 int health(H e) { return ENTITY::GET_ENTITY_HEALTH(E(e)); }
 int maxHealth(H e) { return ENTITY::GET_ENTITY_MAX_HEALTH(E(e), FALSE); }
 void setHealth(H e, int v) {
@@ -303,6 +333,9 @@ bool damagedByAnyPed(H e) {
 bool damagedBy(H v, H a) { return ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(E(v), E(a), TRUE, FALSE) != FALSE; }
 bool hurtBy(H v, H a) {  // without the attacker's vehicle (the third argument, as in GTA V)
     return game::nativeOk(0xEEBC537984918413ull) && ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(E(v), E(a), FALSE, FALSE) != FALSE;
+}
+bool attachedTo(H e, H to) {
+    return game::nativeOk(0x6B68FAC1EAB5C3ADull) && ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY(E(e), E(to)) != FALSE;
 }
 // The population types game::streetEntity reads: 1 to 5 the streets, 7 a mission's cast, 8 the scenes the game sets up.
 bool missionCast(H e) { return game::nativeOk(0x492847A4521D779Dull) && ENTITY::GET_ENTITY_POPULATION_TYPE(E(e)) == 7; }

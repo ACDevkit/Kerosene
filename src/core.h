@@ -674,6 +674,8 @@ void tick(double now);
 void draw();
 void off();        // Turn Everything Off, Unload, Reset Kerosene: Mode back to Off
 void testSet(int mode, int part, int filter, int fov, int maxDist, int damage, bool los);  // the simulator
+void testMore(int smooth, int priority, bool keep, int lead);
+int testPlace();         // where on the body the lock is: 0 head, 1 chest, 2 stomach, 3 and 4 the legs; -1 without a lock
 uint64_t testLocked();   // the locked ped's reference (first half), 0 for none
 int testInFlight();
 }  // namespace aimassist
