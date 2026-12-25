@@ -22,6 +22,10 @@ marked **N/A**, and say what to use instead.
   frees it). It never asks for that one again, and if the game makes it later anyway, it's removed at once (ViceHook.log:
   "was made after all: removed"), so nothing you didn't ask for appears. Before 0.13.1 such a spawn could land later,
   two or three times, as people and animals nobody spawned. Vehicles and Spawn by Hash objects work the same way.
+- Children's clothes (0.15.1): Kerosene never puts a piece on a child or takes one off, on any page: no saved outfit, no other
+  Character Look and no hair colour either. A child is a ped whose model has a child's or a baby's body in the game's ped data
+  (eight story characters in 1.0.2.1), or Jason or Lucia while they wear the look of one (Wear Their Look): that look stays
+  as the game makes it.
 - Wardrobe for NPCs, spawned peds and models you became (0.10.0, EXP, build 1.0.2.1 only): NPC Inspector > Clothing, Spawner >
   Ped Spawner > Clothing and the Wardrobe while you're a model work on the ped's live look through the game's own loader.
   The catalog is Jason's and Lucia's: a piece made for another body may not show (the notification says so). The game
@@ -29,6 +33,12 @@ marked **N/A**, and say what to use instead.
   the look from before Kerosene's first change in this session; a piece whose key the game's record doesn't hold, and
   that isn't in the catalog, can't be put back. Outfits are per model name. Hair and brow colours only show on the
   catalog's hairstyles (most peds' own hair isn't one): put a hairstyle on first.
+- Everyone's Clothes (0.15.1, NPC Inspector): only for people with a grown body in the game's ped data. Never a child, a real
+  person who plays themselves (Celebrities & Cameos and every cs_tal_ model), the dead, an animal, a model the data doesn't
+  list, Jason or Lucia in someone else's look, or the two story characters with a small body (cs_zach, cs_rolo_cristobal).
+  40 people at a time, six new ones every 1.5 s; who's 50 m past Reach isn't kept undressed any more. A piece the game puts
+  back six times in a row (the straps of a bag) stays on. Dress Everyone Again takes a few seconds for each person still
+  around, with the limits of Put Clothes Back above.
 - Reset Kerosene (0.12.0, Settings): Reset Settings to Defaults reloads Kerosene through ViceHook's plugin reload (the
   same as Reload Plugins); with an older ViceHook.dll that can't, the defaults come at the next game start, and nothing is
   saved to settings.ini until then. Your old settings are in `Kerosene\backup\reset-<date>-<time>\`: copy them back with
@@ -131,9 +141,10 @@ marked **N/A**, and say what to use instead.
   closed; RB + d-pad right can't be picked (ViceMenu's key); - can't be a hotkey (it's Back). Checked in the simulator,
   not yet in game.
 - Remember Options (0.11.0): never brings back what shouldn't switch on by itself at a start (Noclip, Freecam, Ghost
-  Observer, Freeze Player, Freeze Traffic & Peds, Riot Mode, Keep Area Clear, Stay Undressed, the clock and game speed,
-  Clean Recording Mode), nor your game's own progress (Criminal Profile, Relationship) or the Heat switches. Options come
-  back once you've been in control for 5 s. The 0.11.0 menu reorganization keeps every remembered option's key.
+  Observer, Freeze Player, Freeze Traffic & Peds, Riot Mode, Keep Area Clear, Stay Undressed, Keep Everyone Undressed, the
+  clock and game speed, Clean Recording Mode), nor your game's own progress (Criminal Profile, Relationship) or the Heat
+  switches. Options come back once you've been in control for 5 s. The 0.11.0 menu reorganization keeps every remembered
+  option's key.
 - Update check (0.11.0): it needs the internet once a start; offline, behind a firewall that blocks Kerosene, or with
   both servers down, the version just keeps its usual colour (ViceHook.log's `updates:` line says what happened). It
   reads the latest *release*, so a release that's only a draft or a pre-release on the servers isn't offered.

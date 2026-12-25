@@ -170,6 +170,16 @@ bool accessory(uint32_t h) { return find(std::begin(kAccessories), std::end(kAcc
 bool has(const std::vector<uint32_t>& v, uint32_t h) { return std::find(v.begin(), v.end(), h) != v.end(); }
 }  // namespace
 
+// 0.15.1: a child's clothes are never changed. Whatever page, hotkey or addon puts a piece on anyone or takes one off, it
+// ends in dress, rebuild, remove, removeItem, wearPiece or removePiece below, so those check it themselves. A child is a ped
+// whose model has a child's or a baby's body in the game's ped data (ped_bodies.inc: eight story characters in 1.0.2.1), or
+// Jason or Lucia while they wear the look of one.
+bool child(const Ped& p, std::string* why) {
+    const char body = game::exists(p) ? wearlook::bodyShown(p) : 0;
+    if (body != 'k' && body != 'i') return false;
+    if (why) *why = "a child's clothes are never changed";
+    return true;
+}
 std::string name(uint32_t h) {
     if (const Named* n = find(std::begin(kCovering), std::end(kCovering), h)) return n->name;
     if (const Named* n = find(std::begin(kAccessories), std::end(kAccessories), h)) return n->name;
@@ -695,7 +705,7 @@ bool canDress(std::string* why) {
 }
 
 bool dress(const Ped& p, const std::vector<uint32_t>& items, std::string* why) {
-    if (!canDress(why)) return false;
+    if (!canDress(why) || child(p, why)) return false;
     note(p);
     uint64_t ped = 0, meta = 0;
     if (!objects(p, &ped, &meta, why)) return false;
@@ -719,7 +729,7 @@ bool dress(const Ped& p, const std::vector<uint32_t>& items, std::string* why) {
 
 // 0.13.1: p's look built again as a whole from what it wears now (see guardedRebuild); asynchronous.
 bool rebuild(const Ped& p, std::string* why) {
-    if (!canDress(why)) return false;
+    if (!canDress(why) || child(p, why)) return false;
     uint64_t ped = 0, meta = 0;
     if (!objects(p, &ped, &meta, why)) return false;
     int step = 0;
@@ -753,6 +763,7 @@ bool look(const Ped& p, std::vector<Component>* out, std::string* why) {
 
 bool remove(const Ped& p, const std::vector<uint32_t>& categories, std::string* why) {
     if (categories.empty()) return true;
+    if (child(p, why)) return false;
     uint64_t ped = 0, meta = 0;
     if (!objects(p, &ped, &meta, why)) return false;
     const Slice s{categories.data(), uint32_t(categories.size()), 0};
@@ -858,7 +869,7 @@ int bodyGender(const Ped& p) {
 }
 
 bool removeItem(const Ped& p, uint32_t item, std::string* why) {
-    if (!canWear(why)) return false;
+    if (!canWear(why) || child(p, why)) return false;
     note(p);
     uint64_t ped = 0, meta = 0;
     if (!objects(p, &ped, &meta, why)) return false;
@@ -879,24 +890,26 @@ std::vector<uint32_t> simLook;
 int simRemoves = 0;
 bool supported(std::string* why) { if (simOn) return true; if (why) *why = "needs game build 1.0.2.1"; return false; }
 uint64_t pedObject(const Ped&) { return 0; }
-bool read(const Ped&, std::vector<uint32_t>* out, std::string* why) {
+std::map<uint64_t, std::vector<Component>> simWorn;  // peds with a look of their own, by handle (0.15.1); the others share simLook
+bool read(const Ped& p, std::vector<uint32_t>* out, std::string* why) {
     out->clear();
     if (!simOn) { if (why) *why = "needs game build 1.0.2.1"; return false; }
-    *out = simLook;
+    const auto own = simWorn.find(p.a);
+    *out = own == simWorn.end() ? simLook : cats(own->second);
     return true;
 }
 std::vector<uint64_t> simDefs;  // per simLook entry; 0 = the category hash stands in for the definition
 std::function<void(const std::vector<uint32_t>&)> simDress;  // what the game's dressing does in the simulator (tests set it)
 bool canDress(std::string* why) { return supported(why); }
-bool dress(const Ped&, const std::vector<uint32_t>& items, std::string* why) {
-    if (!supported(why)) return false;
+bool dress(const Ped& p, const std::vector<uint32_t>& items, std::string* why) {
+    if (!supported(why) || child(p, why)) return false;
     if (simDress) simDress(items);
     return true;
 }
 int simRebuilds = 0;
 std::function<bool(const Ped&)> simRebuild;  // what the game's rebuild does in the simulator (a test can refuse or change the look)
 bool rebuild(const Ped& p, std::string* why) {
-    if (!supported(why)) return false;
+    if (!supported(why) || child(p, why)) return false;
     ++simRebuilds;
     if (simRebuild && !simRebuild(p)) { if (why) *why = "the game didn't start the build"; return false; }
     return true;
@@ -908,12 +921,18 @@ bool look(const Ped& p, std::vector<Component>* out, std::string* why) {
     out->clear();
     if (simOn && simLookOf && simLookOf(p, out)) return true;
     if (!read(p, &cats, why)) return false;
+    if (const auto own = simWorn.find(p.a); own != simWorn.end()) return *out = own->second, true;
     for (size_t i = 0; i < cats.size(); ++i) out->push_back({cats[i], i < simDefs.size() && simDefs[i] ? simDefs[i] : cats[i]});
     return true;
 }
-bool remove(const Ped&, const std::vector<uint32_t>& cats, std::string* why) {
+bool remove(const Ped& p, const std::vector<uint32_t>& cats, std::string* why) {
     if (!simOn) { if (why) *why = "needs game build 1.0.2.1"; return false; }
+    if (child(p, why)) return false;
     ++simRemoves;
+    if (const auto own = simWorn.find(p.a); own != simWorn.end()) {
+        auto& v = own->second;
+        return v.erase(std::remove_if(v.begin(), v.end(), [&](const Component& c) { return has(cats, c.cat); }), v.end()), true;
+    }
     for (uint32_t c : cats)
         for (size_t i = simLook.size(); i-- > 0;)
             if (simLook[i] == c) {
@@ -948,8 +967,12 @@ int simGender = 1;
 int bodyGender(const Ped&) { return simOn ? simGender : -1; }
 std::set<uint32_t> simUnregistered;  // items no registered kit defines (0.12.0): no key, never loaded, until the test registers them
 int itemFits(uint32_t item, int gender) { return !simOn || gender < 0 ? -1 : simNoKey.count(item) || simUnregistered.count(item) ? 0 : 1; }
-bool removeItem(const Ped&, uint32_t item, std::string* why) {
-    if (!supported(why)) return false;
+bool removeItem(const Ped& p, uint32_t item, std::string* why) {
+    if (!supported(why) || child(p, why)) return false;
+    if (const auto own = simWorn.find(p.a); own != simWorn.end()) {
+        auto& v = own->second;
+        return v.erase(std::remove_if(v.begin(), v.end(), [item](const Component& c) { return c.def == item; }), v.end()), true;
+    }
     for (size_t i = simDefs.size(); i-- > 0;)
         if (simDefs[i] == item) { simDefs.erase(simDefs.begin() + i); if (i < simLook.size()) simLook.erase(simLook.begin() + i); }
     return true;
@@ -985,12 +1008,12 @@ bool requestPiece(const PieceKey& k, std::string* why) {
 #endif
 
 bool wearPiece(const Ped& p, const PieceKey& k) {
-    if (!k.lo || !game::exists(p)) return false;
+    if (!k.lo || !game::exists(p) || child(p, nullptr)) return false;
     note(p);
     return vh::invoke<BOOL>(kWearNative, p, k.lo, k.hi, TRUE) != FALSE;
 }
 void removePiece(const Ped& p, uint32_t item) {
-    if (item && game::exists(p)) note(p), vh::invoke<void>(kTakeOffNative, p, item);
+    if (item && game::exists(p) && !child(p, nullptr)) note(p), vh::invoke<void>(kTakeOffNative, p, item);
 }
 bool covers(uint32_t c) { return covering(c); }
 bool bodyPart(uint32_t c) { return find(std::begin(kBody), std::end(kBody), c) != nullptr; }

@@ -525,6 +525,8 @@ uint64_t model();                                     // the model whose look yo
 int look();
 bool* match();                                        // Match Body: a woman's look on Lucia, a man's on Jason (switching first)
 char bodyOf(uint64_t model);                          // the model's body: m, f, M / F (XXL), b (bodybuilder), k, i (child); 0 unknown
+char bodyShown(const Ped& p);                         // 0.15.1: the body p shows: a child's while Jason or Lucia look like one, else its model's
+char bodyListed(uint64_t model);                      // 0.15.1: the body the game's data lists for the model, never a guess; 0 when it doesn't
 int start(uint64_t model, int index, std::string* why);   // worker fiber; 1 worn, 0 can't be worn (why: become it instead),
                                                           // -1 refused and said why (the switch to the right lead failed)
 void nextLook(int dir);
@@ -568,6 +570,8 @@ void becameAnimal(const Ped& me); // worker fiber, after a model change: its ani
 void rows(ui::Menu& m);           // the Animal Controls rows
 }  // namespace animals
 namespace npc       { int buildMenu(); void tick(double now); void drawHud(); void reset(); void select(const Ped& p); Ped selected(); void reloadScenarios(); }  // select / selected: the inspector's ped; reloadScenarios: addons came or went
+// Everyone's Clothes (undress.cpp, 0.15.1): NPC Inspector's page. allowed: whether p's clothes may come off there: 1 a woman, 2 a man, 0 never
+namespace undress   { int buildMenu(); void tick(double now); void off(); int allowed(const Ped& p); }
 // Weather (weather.cpp, 0.9.2): forced now and persistent; Keep also stops the game's weather update.
 namespace weather   { void addItems(int menu); void apply(int i); bool applyName(const std::string& name); void logState(const char* tag); void snowLab(float v); void snowLevelLab(float v); void dumpTypes();
                       void backToNormal(); void reset(); void tick(double now);
@@ -934,6 +938,12 @@ uint32_t heldOutfitOf(uint32_t character);                   // _GET_PERSCHAR_OU
 void setHeldOutfitOf(uint32_t character, uint32_t outfit);   // _SET_PERSCHAR_OUTFIT
 void alwaysShoelessOff();               // Turn Everything Off
 void stayUndressedOff(const char* why);  // Stay Undressed off (Restore dresses them as they were)
+// Everyone's Clothes (0.15.1): Take Off Everything, Stay Undressed and Put Clothes Back for one of the people it's for, you included.
+std::vector<uint32_t> comesOff(const Ped& p);  // the categories on p that come off now
+bool undressQuiet(const Ped& p);         // worker fiber (waits only for you); false: left alone, or nothing to take off
+bool dressQuiet(const Ped& p);           // worker fiber (waits); false: not, or not all of it
+void keepUndressed(const Ped& p, bool on);  // off: only what this turned on
+bool keptUndressed(const Ped& p);        // Stay Undressed is on for p, turned on by this
 void recordHeld(bool on);           // off while a look comes off: the outfit the game holds then isn't kept as a story outfit
 bool load(const Ped& p, Contents* out, std::string* why, int who = -1); // what a story character owns and wears (who: 1 Jason, 0 Lucia)
 int equip(int inv, const uint64_t guid[2], bool on, uint32_t reason = 0);                  // put on / take off an owned item
@@ -1025,6 +1035,7 @@ StripResult strip(const Ped& p, bool bodyKnown = false);              // worker 
 // One piece onto any ped (0.10.0, GitHub issue #1): the game's 12-byte item key for that ped's body, loaded, then put on.
 struct PieceKey { uint64_t lo = 0; uint32_t hi = 0; int gender = -1; };
 bool canWear(std::string* why = nullptr);
+bool child(const Ped& p, std::string* why = nullptr);  // 0.15.1: p has a child's or a baby's body: every call here leaves its clothes alone
 // pack 0: the item's default pack (0x44E21C90); another pack keeps a piece from the game's own packs.
 bool pieceKey(const Ped& p, uint32_t item, PieceKey* out, std::string* why = nullptr, uint32_t pack = 0);  // false: no such piece for this body
 // Every piece on the ped: its item and category, and its key when the game's record of it holds a valid one (keyAt >= 0).

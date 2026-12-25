@@ -146,6 +146,10 @@ mkdir -p "$shoeless_run/mods/Kerosene"
 cp -r ../../data/. "$shoeless_run/mods/Kerosene/"
 KEROSENE_SIM_ROOT="$shoeless_run/" KEROSENE_SIM_SHOELESS=1 ./sim
 )
+# Everyone's Clothes (0.15.1): everyone around undressed, kept undressed and dressed again, and who is never touched.
+rm -rf run_undress && mkdir -p run_undress/mods/Kerosene && cp -r ../../data/* run_undress/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_undress/" KEROSENE_SIM_UNDRESS=1 ./sim
+rm -rf run_undress
 # Two sessions in a fresh trainer folder, including saved per-character lock targets.
 (
 training_run=$(mktemp -d)
