@@ -23,6 +23,7 @@ bool g_spawnInside = true, g_despawnPrev = true, g_showRejected = false;
 int g_place = 0;        // 0 Beside You (Kerosene's own clearance search), 1 On the Road (the game's road nodes, EXP)
 int g_limit = 20;       // Despawn Previous off: the most spawned vehicles kept (the oldest goes first)
 Vehicle g_last;
+std::vector<Vehicle> g_driven;  // the vehicles you drove, newest last (Bring Last Vehicle, 0.15.1)
 std::vector<Vehicle> g_spawned;  // what this spawner made that may still exist, oldest first
 int g_catMenu = -1, g_searchMenu = -1, g_versionsMenu = -1;
 uint64_t g_versionsKey = 0;  // the model the Versions page lists
@@ -810,6 +811,63 @@ void deleteAllSpawned() {
     else util::notify(n == 1 ? "Deleted %d spawned vehicle" : "Deleted %d spawned vehicles", n);
 }
 
+// Bring Last Vehicle, Go to Last Vehicle (0.15.1): the last one you drove that the game still has, never the one you're in or
+// a wreck. Older ones are kept too: Despawn Previous takes the spawned ones away, and your own car is the last again.
+constexpr const char* kNoLast = "No last vehicle: it's gone or wrecked, or you haven't driven one yet";
+
+Vehicle lastDriven() {
+    const Vehicle cur = game::vehicle();
+    for (auto it = g_driven.rbegin(); it != g_driven.rend(); ++it)
+        if (*it != cur && game::exists(*it) && !ENTITY::IS_ENTITY_DEAD(*it)) return *it;
+    return Vehicle();
+}
+
+std::string lastName(const Vehicle& v) {
+    const std::string name = models::vehicleName(game::modelOf(v));
+    return name.empty() ? i18n::tr("the vehicle") : name;
+}
+
+void bringLast() {
+    const Vehicle v = lastDriven();
+    if (!v.valid()) return util::notify(kNoLast);
+    for (int seat = -1; seat < 8; ++seat)
+        if (game::exists(VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, seat))) return util::notify("Someone is in it: it stays where it is");
+    const std::string name = lastName(v);
+    const Vehicle cur = game::vehicle();
+    const bool moving = cur.valid() && ENTITY::GET_ENTITY_SPEED(cur) > 3.f;  // then beside you, not in your way (as the Spawner)
+    Spot s;
+    if (!findSpot(footprint(game::modelOf(v)), moving, &s))
+        return util::notify("No clear spot near you for %s: move somewhere more open", name.c_str());
+    game::teleport(v, s.pos);
+    const Vector3 r = ENTITY::GET_ENTITY_ROTATION(v, 2);
+    ENTITY::SET_ENTITY_ROTATION(v, game::vec(0.f, 0.f, r.z), 2, TRUE);  // on its wheels, as Flip Upright does it
+    ENTITY::SET_ENTITY_HEADING(v, s.heading);
+    ENTITY::SET_ENTITY_VELOCITY(v, game::vec(0.f, 0.f, 0.f));
+    g_watch.push_back({v, s, name, util::now() + 1.0, false});  // as one just spawned: put back if it sinks
+    util::notify("Brought %s", name.c_str());
+}
+
+void goToLast() {
+    const Vehicle v = lastDriven();
+    if (!v.valid()) return util::notify(kNoLast);
+    if (game::exists(VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, -1))) return util::notify("Someone else is driving it");
+    if (freecam::active()) return util::notify("Turn the freecam off first");
+    if (teleport::busy()) return util::notify("Still teleporting");
+    jobs::post("Teleporting", [v] {
+        if (!game::exists(v)) return util::notify(kNoLast);
+        teleport::Request r;
+        r.to = game::coords(v);
+        r.mode = teleport::Mode::Exact;  // it can be far away: held where it stands until the ground there has loaded
+        r.label = lastName(v);
+        r.remember = false;
+        bookmarks::rememberSpot();  // before you're in it: Undo Last Teleport comes back here
+        PED::SET_PED_INTO_VEHICLE(game::me(), v, -1);
+        for (int i = 0; i < 20 && game::vehicle() != v; ++i) WAIT(0);
+        if (game::vehicle() == v) teleport::land(r);
+        else bookmarks::forgetLastSpot();
+    });
+}
+
 // Puts the model of the vehicle you're in, with its exact key and version, in vehicles_captured.txt under "Captured".
 void captureCurrent() {
     Vehicle v = game::vehicle();
@@ -1298,6 +1356,15 @@ int buildOptions() {
               "spawn it again any time. 10 slots, up to 200.")
         .val([] { return vsaved::usedText(); })
         .markNew("0.11.1")
+        .action("Bring Last Vehicle", "Puts the last vehicle you drove on a clear spot near you (while you're in it: the one before "
+                "it). Not while someone is in it.", [] { bringLast(); })
+        .val([] { const Vehicle v = lastDriven(); return v.valid() ? lastName(v) : std::string(); })
+        .exp()
+        .markNew("0.15.1")
+        .action("Go to Last Vehicle", "Puts you behind the wheel of the last vehicle you drove, wherever you left it. Undo Last "
+                "Teleport brings you back.", [] { goToLast(); })
+        .exp()
+        .markNew("0.15.1")
         .link("Auto Drive", autoDrive, "Your vehicle drives itself to the waypoint, a saved spot or a named place, "
               "or cruises around.")
         .val([] { return vautodrive::active() ? i18n::tr("Driving") : std::string(); })
@@ -1476,6 +1543,11 @@ void tick(double now) {
         if (game::exists(c)) clean(c);
     }
     if (!v.valid()) { g_gripMs = g_brakeMs = -1; return; }
+    if ((g_driven.empty() || g_driven.back() != v) && game::driverSeat()) {
+        g_driven.erase(std::remove_if(g_driven.begin(), g_driven.end(), [v](const Vehicle& d) { return d == v || !game::exists(d); }),
+                       g_driven.end());
+        g_driven.push_back(v);
+    }
     downforce(v);
     brakes(v);
     if (g_autoRepair && g_god && s_hitCar == v && s_hits.frame(ENTITY::GET_ENTITY_SPEED(v), now)) {
