@@ -1547,6 +1547,7 @@ static int ejectionRun(int phase) {
 // 1.0.2.1's Windows code (here) it says it isn't available and stays off.
 static std::vector<void (*)()> g_simUnloadHandlers;  // ViceHook runs every one, in the order registered
 static void simUnloadRegister(HMODULE, void (*h)()) { if (h) g_simUnloadHandlers.push_back(h); }
+static std::vector<std::string> simTexts();
 static int indoorRun() {
     printf("== 0.14.0 Sprint Indoors (#296) and No Restricted Areas (#290)\n");
     W[PLAYER].model = PLAYER_KEY;
@@ -1558,6 +1559,21 @@ static int indoorRun() {
     auto press = [](const char* label) { const bool ok = selectRow(label, 120); tap(VK_RETURN); frames(3); return ok; };
     auto back = [] { tap(VK_BACK); frames(3); };
     CHECK(g_simUnloadHandlers.size() >= 2, "unload handlers registered: Sprint Indoors and the drivetrain (%d)", int(g_simUnloadHandlers.size()));
+    tap(VK_F7); frames(10);
+    // 0.15.1: Vehicle Pictures' thread holds Kerosene.asi, so a reload ends it through the unload handlers too. Without the
+    // picture file the thread says so on every card it's asked for, and a card nobody works on goes on loading.
+    unsetenv("KEROSENE_SIM_TTPF");
+    auto answered = [](const char* row) {
+        bool said = false;
+        for (int i = selectRow(row, 60) ? 0 : 200; i < 200 && !said; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            for (const std::string& t : simTexts()) said |= t.rfind("The game's picture", 0) == 0;
+        }
+        return said;
+    };
+    CHECK(open("Spawner") && open("Vehicle Spawner") && open("Super") && answered("Emerus") && answered("Furia"),
+          "Vehicle Pictures: its thread answers the cards");
+    for (int i = 0; i < 4; ++i) back();
     tap(VK_F7); frames(10);
     CHECK(open("Player") && open("Movement") && selectRow("Sprint Indoors", 60), "Player > Movement > Sprint Indoors");
     g_simInterior = 7; frames(30);
@@ -1613,6 +1629,10 @@ static int indoorRun() {
           "outside the 1.0.2.1 Windows code: says it isn't available");
     CHECK(!simRemembered().count("remember.world.No Restricted Areas") || simRemembered()["remember.world.No Restricted Areas"] != "1",
           "and stays off (not saved on)");
+    for (int i = 0; i < 4; ++i) back();
+    tap(VK_F7); frames(10);
+    CHECK(open("Spawner") && open("Vehicle Spawner") && open("Super") && selectRow("Thrax", 60) && !answered("Thrax"),
+          "Vehicle Pictures: the unload handler above ended its thread");
     CHECK(g_argMismatch.empty(), "native cell counts match NativeDB");
     printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

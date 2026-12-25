@@ -258,8 +258,8 @@ std::wstring findStore(std::string* tried) {
 }
 
 // The thread: opens the store once, then decodes what's asked, newest first. It holds its own reference to
-// Kerosene.asi and ends by itself after kIdle seconds with nothing asked, or when Kerosene unloads, so a plugin
-// reload never waits on it and the DLL is never unmapped under it (pads.cpp's reader does the same).
+// Kerosene.asi and ends by itself after kIdle seconds with nothing asked, or when Kerosene unloads (unloadNow), so a
+// plugin reload never waits on it and the DLL is never unmapped under it (pads.cpp's reader does the same).
 std::atomic<double> g_lookedAt{-1e9};  // when the store was last looked for (not found: looked for again after kLookAgain)
 constexpr double kLookAgain = 30.0;
 // The texture key of a cache entry: "#<hex>" names one directly (0.14.2, #151), else it's a vehicle's model name.
@@ -573,8 +573,18 @@ void drawPhone(double now) {
 #endif
 }
 
+// 0.15.1: ViceHook's unload handler. While the thread holds Kerosene.asi a reload's DLL_PROCESS_DETACH doesn't come, so
+// shutdown() can't end it: the old copy stayed until kIdle was over and put the game's own values back only then, under
+// the new copy. Nothing may wait here, g_lock included (held while a picture goes to ViceHook); a notify missed just as
+// the thread falls asleep costs kIdle, as before.
+void unloadNow() {
+    g_stop = true;
+    g_cv.notify_all();
+}
+
 bool* enabled() { return &ui::settings.pictures; }  // Settings > Appearance > Picture Previews (saved there)
 void init() {
+    util::onPluginUnload(&unloadNow);
     ui::cardFor("vehicle", fill);
     // 0.14.2 (#151): Model Changer's and the Ped Spawner's animals, Give Weapons, the unique variants (their gun's icon,
     // as the game has none of its own for them), the Item Spawner, the Spooner's props
