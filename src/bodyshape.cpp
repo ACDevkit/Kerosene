@@ -49,10 +49,12 @@
 #include "kerosene.h"
 #include "body_parts.h"
 #include "bodyshape.h"
+#include "bodyshape_values.h"
 #include "undo.h"
 
 #include <atomic>
 #include <cstring>
+#include <ctime>
 #include <map>
 #include <set>
 
@@ -77,6 +79,7 @@ const char* const kGroupDesc[G_COUNT] = {
     "Shoulder, upper arm and forearm fat and muscle, biceps, triceps.",
     "Back fat and muscle, neck fat and muscle."};
 
+constexpr bodyvalues::Limits kLimits{kCtlMin, kCtlMax, 1.f};  // what the sliders' ends are worked out from
 constexpr float kMaxSize = 1.25f;                   // the largest body size (the floor is the character's own)
 
 // Face shape: head bones moved or scaled. Kinds: scale along the head's side / up / forward / all axes, move sideways
@@ -199,9 +202,11 @@ const char* const kBounceBone[2][2] = {{"sec_l_full_breast", "sec_r_full_breast"
 //  Each character's choices (Kerosene\bodyshape.ini)
 // ============================================================================================
 enum Who { JASON = 0, LUCIA = 1 };
+constexpr float kDeltaMax = (kCtlMax - kCtlMin) * 100.f;  // no slider can be further than this from the character's own
+constexpr float kMinOwnSize = 0.8f, kMaxOwnSize = 1.25f;  // a character's own size read outside this isn't one
 constexpr uint32_t kJasonHash = 0x072B3FF4u, kLuciaHash = 0xD058819Fu;
 struct Shape {
-    float body[NC] = {};       // percent: + the "more" input, - the "less" input
+    float body[NC] = {};       // percent from the character's own: + the "more" input, - the "less" input
     float size = 100.f;        // percent of the character's own size (never below 100)
     float face[NF] = {};       // percent of the control's range, -100 .. 100
     float fit[NFIT] = {};      // centimetres
@@ -218,7 +223,16 @@ const char* whoName(int w) { return w == JASON ? "Jason" : "Lucia"; }
 bool g_loaded = false, g_dirtySave = false;
 double g_saveAt = 0;
 float g_macro[2] = {};         // the Body Fat and Body Muscle rows (an average, set from the controls when a page opens)
-int g_presetMenu = -1;
+float g_shown[NC] = {};        // what the body sliders show: the value now (the character's own + body[]), when a page opens
+float g_shownSize = 1.f;       // the same for Body Size
+bodyvalues::Together g_together[2][2];  // per character: Body Fat, Body Muscle
+// Reset Kerosene while the other character is played: what theirs still has on, put back when they are played again. Kept in
+// bodyshape.ini (back.*) until then: an Insert reload in between would leave the changed body on, with every slider at their own.
+std::set<uint32_t> g_owed[2];
+std::set<uint32_t> g_letGo;  // controls of the ped played that the game keeps setting back: not held
+bool g_otherMod = false;     // it isn't the game that does it but another mod (sayHeld)
+bool g_owedSize[2] = {};
+int g_lastPage = -1, g_valuesMenu = -1, g_presetMenu = -1;
 int g_root = -1, g_groupMenu[G_COUNT] = {}, g_faceMenu = -1, g_faceSect[S_COUNT] = {}, g_fitMenu = -1, g_bounceMenu = -1;
 bool g_faceDirty = true, g_fitDirty = true, g_bounceDirty = true, g_bodyDirty = true;
 
@@ -232,14 +246,20 @@ void load() {
     for (int w = 0; w < 2; ++w) {
         Shape& s = g_s[w];
         const std::string p = std::string(whoKey(w)) + ".";
-        for (int i = 0; i < NC; ++i) s.body[i] = std::min(150.f, std::max(-100.f, ini.getf(p + "body." + kControls[i].key, 0.f)));
-        s.size = std::min(200.f, std::max(100.f, ini.getf(p + "size", 100.f)));
+        for (int i = 0; i < NC; ++i) s.body[i] = std::min(kDeltaMax, std::max(-kDeltaMax, ini.getf(p + "body." + kControls[i].key, 0.f)));
+        s.size = std::min(kMaxSize / kMinOwnSize * 100.f, std::max(100.f, ini.getf(p + "size", 100.f)));
         for (int i = 0; i < NF; ++i) s.face[i] = std::min(100.f, std::max(-100.f, ini.getf(p + "face." + kFace[i].key, 0.f)));
         for (int i = 0; i < NFIT; ++i) s.fit[i] = std::min(kFitHi, std::max(kFit[i].lo, ini.getf(p + "fit." + kFit[i].key, 0.f)));
         for (int i = 0; i < 4; ++i) s.bounce[i] = std::min(kBounce[i].hi, std::max(0.f, ini.getf(p + "bounce." + kBounce[i].key, kBounce[i].def)));
         s.stand = ini.geti(p + "stand", 1) != 0;
+        for (const Control& c : kControls)
+            if (ini.geti(p + "back." + c.key, 0) != 0) {
+                g_owed[w].insert(c.more);
+                if (c.less) g_owed[w].insert(c.less);
+            }
+        g_owedSize[w] = ini.geti(p + "back.size", 0) != 0;
         const float own = ini.getf(p + "own_size", 0.f);
-        s.own = std::isfinite(own) && own > 0.8f && own < 1.25f ? own : 0.f;
+        s.own = std::isfinite(own) && own > kMinOwnSize && own < kMaxOwnSize ? own : 0.f;
         const std::string bp = p + "base.";
         for (const auto& kv : ini.kv) {
             if (kv.first.compare(0, bp.size(), bp) != 0) continue;
@@ -262,17 +282,27 @@ void save() {
         for (int i = 0; i < NFIT; ++i) if (s.fit[i] != 0) ini.set(p + "fit." + kFit[i].key, num(s.fit[i]));
         for (int i = 0; i < 4; ++i) if (s.bounce[i] != kBounce[i].def) ini.set(p + "bounce." + kBounce[i].key, num(s.bounce[i]));
         if (!s.stand) ini.seti(p + "stand", 0);
+        for (const Control& c : kControls) if (g_owed[w].count(c.more)) ini.seti(p + "back." + c.key, 1);
+        if (g_owedSize[w]) ini.seti(p + "back.size", 1);
         if (s.own > 0) ini.set(p + "own_size", num(s.own));
         for (const auto& b : s.base) { char k[16]; snprintf(k, sizeof k, "%08X", b.first); ini.set(p + "base." + k, num(b.second)); }
     }
     if (!ini.save(iniPath(), "# Kerosene Body Shape (Wardrobe > Body Shape): what you set for Jason and Lucia.\n"
-                             "# base.* are the character's own body values, read before anything was changed: delete this file to start over.\n"))
+                             "# body.* and size are percent: body.* the difference from the character's own value, size a share of their own.\n"
+                             "# base.* are the character's own body values, read before anything was changed: delete this file to start over.\n"
+                             "# back.*: reset while the other character was played, put back to their own when they are played next.\n"))
         util::log("bodyshape: could not write bodyshape.ini");
 }
 void touch() {
     failsafe::beforeChange("Body Shape");  // 0.12.0: the lead's restore point, before their first change (a flag check after that)
+    if (!g_dirtySave || g_saveAt > 0) g_saveAt = util::now() + 1.0;  // own values just read (0) aren't put off
     g_dirtySave = true;
-    g_saveAt = util::now() + 1.0;
+}
+// The character's own values were just read: written on the next frame. An Insert reload forgets everything that isn't in
+// the file, and what is on the body by then would pass for their own.
+void keepOwn() {
+    g_dirtySave = true;
+    g_saveAt = 0;
 }
 
 bool anyBody(const Shape& s) { for (float v : s.body) if (v != 0) return true; return false; }
@@ -431,21 +461,23 @@ uintptr_t storeOf(uintptr_t ped) {
     return s;
 }
 struct Dof { uint32_t id; float value; bool has; };
-void dofsOf(uintptr_t s, std::vector<Dof>& out) {
+// False: the list couldn't be read to its end, so out can lack controls the body has.
+bool dofsOf(uintptr_t s, std::vector<Dof>& out) {
     out.clear();
     uintptr_t list = 0, frame = 0;
     uint32_t n = 0;
-    if (!s || !rd(s + 0x20, list) || !rd(s + 0x50, n) || n == 0 || n > 50000) return;
+    if (!s || !rd(s + 0x20, list) || !rd(s + 0x50, n) || n == 0 || n > 50000) return false;
     rd(s + 0x68, frame);
     for (uint32_t k = 0; k < n; ++k) {
         uint32_t id = 0, ty = 0;
         uint16_t slot = 0;
-        if (!rd(list + k * 12, id) || !rd(list + k * 12 + 4, ty) || !rd(list + k * 12 + 0xA, slot)) break;
+        if (!rd(list + k * 12, id) || !rd(list + k * 12 + 4, ty) || !rd(list + k * 12 + 0xA, slot)) return false;
         if (ty != kBodyDof) continue;
         Dof d{id, 0.f, false};
         if (frame) d.has = rd(frame + size_t(slot) * 4, d.value) && std::isfinite(d.value);
         out.push_back(d);
     }
+    return true;
 }
 
 // ---- size ---------------------------------------------------------------------------------
@@ -495,11 +527,11 @@ struct Hook {
     uint8_t stub[0x60];
     uint8_t trampCode[0x40];
 };
-struct HookSite { const char* what; const char* env; uint64_t magic; const Sig* sig; Hook* h; };
+struct HookSite { const char* what; const char* env; uint64_t magic; const Sig* sig; Hook* h; void* cb; };  // cb: this copy's callback, once attached
 HookSite g_sites[3] = {
-    {"pose", "KEROSENE_POSE_HOOK", kPoseMagic, &kPoseRoutine, nullptr},
-    {"copy job", "KEROSENE_COPY_HOOK", kCopyMagic, &kCopyRoutine, nullptr},
-    {"pose job", "KEROSENE_POSEJOB_HOOK", kPoseJobMagic, &kPoseJobRoutine, nullptr},
+    {"pose", "KEROSENE_POSE_HOOK", kPoseMagic, &kPoseRoutine, nullptr, nullptr},
+    {"copy job", "KEROSENE_COPY_HOOK", kCopyMagic, &kCopyRoutine, nullptr, nullptr},
+    {"pose job", "KEROSENE_POSEJOB_HOOK", kPoseJobMagic, &kPoseJobRoutine, nullptr, nullptr},
 };
 enum { H_POSE, H_COPY, H_POSEJOB };
 
@@ -639,12 +671,16 @@ std::string installHook(int which) {
 }
 void attach(int which, void (*cb)(uintptr_t)) {
     Hook* h = g_sites[which].h;
-    if (h && h->installed) InterlockedExchangePointer(&h->cb, reinterpret_cast<void*>(cb));
+    if (!h || !h->installed) return;
+    g_sites[which].cb = reinterpret_cast<void*>(cb);
+    InterlockedExchangePointer(&h->cb, g_sites[which].cb);
 }
+// Only this copy's callbacks: at an Insert reload this DLL is let go after the new one has attached its own, and taking
+// those off left standing straight, face, fit and bounce off until the next start of the game.
 void detachAll(bool wait) {
     for (HookSite& s : g_sites) {
         if (!s.h) s.h = findHook(s);
-        if (s.h) InterlockedExchangePointer(&s.h->cb, nullptr);
+        if (s.h && s.cb) InterlockedCompareExchangePointer(&s.h->cb, nullptr, s.cb);
     }
     if (!wait) return;
     for (HookSite& s : g_sites)
@@ -1402,7 +1438,6 @@ uintptr_t g_ped = 0;            // the ped the values were last written to
 int g_pedWho = -1;
 std::map<uint32_t, float> g_written;  // body controls we wrote, and what
 std::map<uint32_t, std::pair<int, double>> g_fights;
-std::set<uint32_t> g_letGo;
 bool g_sizeWritten = false;
 bool g_poseOk = false;          // the pose hook is in place and the callbacks attached
 int g_poseTries = 0;
@@ -1414,6 +1449,15 @@ int g_boundSlots = 0;
 bool g_said = false;
 bool g_baseRead = false;        // this character's own body was read on this ped
 double g_heldSaid = -100;       // another mod sets the body too: said at most every 10 s
+double g_ownAt = 0;             // not read before this: the ped was someone else a moment ago
+
+std::map<uint32_t, float> g_seen;  // the body a moment ago, while a page is open (followOwn)
+
+// One of Body Shape's pages is on screen.
+bool pageOpen() {
+    const int m = ui::isOpen() ? ui::currentMenu() : -1;
+    return g_root >= 0 && m >= g_root && m <= g_lastPage;
+}
 
 // The values each control should have for this character: base + the slider (more / less), clamped.
 void wanted(const Shape& sh, const std::vector<std::pair<uint32_t, bool>>& present, std::map<uint32_t, float>& out) {
@@ -1425,12 +1469,36 @@ void wanted(const Shape& sh, const std::vector<std::pair<uint32_t, bool>>& prese
     auto baseOf = [&](uint32_t id) { auto it = sh.base.find(id); return it != sh.base.end() ? it->second : 0.f; };
     for (int i = 0; i < NC; ++i) {
         const Control& c = kControls[i];
-        if (!has(c.more) || sh.body[i] == 0) continue;
+        // without the character's own value there's nothing to count from, nor to go back to (a look can have more controls)
+        if (!has(c.more) || !sh.base.count(c.more) || sh.body[i] == 0) continue;
         const float s = sh.body[i] / 100.f;
-        const bool pair = c.less && has(c.less);
+        const bool pair = c.less && has(c.less) && sh.base.count(c.less);
         out[c.more] = std::min(kCtlMax, std::max(kCtlMin, baseOf(c.more) + (pair ? std::max(s, 0.f) : s)));
         if (pair) out[c.less] = std::min(kCtlMax, std::max(kCtlMin, baseOf(c.less) + std::max(-s, 0.f)));
     }
+}
+
+// The body as the game has it (an addon's values taken off). Two looks alike, so one that's still being put on isn't taken.
+void followOwn(int who, const std::map<uint32_t, float>& body) {
+    Shape& s = g_s[who];
+    int n = 0;
+    for (const auto& b : body) {
+        const auto own = s.base.find(b.first), before = g_seen.find(b.first);
+        if (own == s.base.end() || before == g_seen.end() || g_written.count(b.first) || g_owed[who].count(b.first)) continue;
+        bool set = false;
+        for (int i = 0; i < NC; ++i)
+            if (s.body[i] != 0 && (kControls[i].more == b.first || kControls[i].less == b.first)) set = true;
+        const float now = std::min(kCtlMax, std::max(kCtlMin, b.second));
+        if (set || !bodyvalues::ownChanged(own->second, before->second, now)) continue;
+        own->second = now;
+        ++n;
+    }
+    g_seen.clear();
+    for (const auto& b : body) g_seen[b.first] = std::min(kCtlMax, std::max(kCtlMin, b.second));
+    if (!n) return;
+    util::log("bodyshape: %s's own body is another one now: %d control values", whoName(who), n);
+    keepOwn();
+    if (pageOpen()) ui::refresh();
 }
 
 #if defined(_WIN32) && defined(_MSC_VER)
@@ -1472,20 +1540,47 @@ bool ours(uint32_t id) {
         if (c.more == id || (c.less && c.less == id)) return true;
     return false;
 }
-void readBase(uintptr_t store, Shape& sh, int who) {
+// False: the game had no values for this body yet (still loading), asked again next frame.
+bool readBase(uintptr_t store, Shape& sh, int who) {
     dofsOf(store, g_dofs);
     int added = 0;
-    for (const Dof& d : g_dofs)
-        if (d.has && ours(d.id) && !sh.base.count(d.id)) {
+    bool any = false;
+    for (const Dof& d : g_dofs) {
+        if (!d.has || !ours(d.id)) continue;
+        any = true;
+        if (!sh.base.count(d.id)) {
             float own = d.value;
             undo::bodyOwn(game::me(), d.id, &own);  // an addon's value on it now isn't the character's: this is saved
             sh.base[d.id] = std::min(kCtlMax, std::max(kCtlMin, own));
             ++added;
         }
+    }
     if (added) {
         util::log("bodyshape: %s's own body read: %d control values kept as the base", whoName(who), added);
-        touch();
+        keepOwn();
     }
+    return any;
+}
+
+bool setterHooked();
+// While a page is open: how they are now, for the controls that nothing of ours is on. The game changes their own body
+// later too (Weight Tier), and the sliders start from it. Asked twice a second; the size stays as it was first read.
+void followBody(uintptr_t ped, int who, double now) {
+    static double next = 0;
+    if (g_seen.empty()) next = 0;
+    if (now < next) return;
+    next = now + 0.5;
+    if (setterHooked()) return g_seen.clear();  // another mod's values, maybe: not theirs
+    std::vector<Dof> has;
+    if (!dofsOf(storeOf(ped), has)) return;
+    std::map<uint32_t, float> body;
+    for (const Dof& d : has) {
+        if (!d.has || !ours(d.id)) continue;
+        float own = d.value;
+        undo::bodyOwn(game::me(), d.id, &own);
+        body[d.id] = own;
+    }
+    followOwn(who, body);
 }
 
 // Whose code runs when the game's body setter is called: its first jumps followed to a module's file name, without .asi.
@@ -1524,12 +1619,69 @@ std::string setterOwner() {
 
 bool setterHooked() { return !sigOk(kCoreSigs[1]); }  // it wasn't when check() ran
 void sayHeld(size_t values, double now) {
+    g_otherMod = true;
+    if (pageOpen()) ui::refresh();  // the rows say so
     if (now - g_heldSaid < 10.0) return;
     g_heldSaid = now;
     std::string who = setterOwner();
     if (who.empty()) who = i18n::tr("another mod");
     util::log("bodyshape: %d values were replaced, by %s, which has the game's body setter: left to it", int(values), who.c_str());
     util::notify("Body Shape: %s sets this body, so only the size changes. Turn that mod off to use the sliders and presets", who.c_str());
+}
+
+// The controls that can still have something of ours on them, on character w's body; sized: the size too.
+std::set<uint32_t> changedOn(int w, bool& sized) {
+    const Shape& s = g_s[w];
+    std::set<uint32_t> ids = g_owed[w];
+    for (int i = 0; i < NC; ++i)
+        if (s.body[i] != 0) ids.insert(kControls[i].more), ids.insert(kControls[i].less);
+    if (g_pedWho == w) for (const auto& x : g_written) ids.insert(x.first);
+    sized = (s.size > 100.f || g_owedSize[w] || (g_pedWho == w && g_sizeWritten)) && s.own > 0;
+    return ids;
+}
+// The character's own values back on that ped, for these controls. How many; failed counts what couldn't be put back.
+int ownBack(uintptr_t ped, const Shape& s, const std::set<uint32_t>& ids, bool sized, int& failed) {
+    const uintptr_t store = storeOf(ped);
+    if (!ped || (!ids.empty() && !store)) return ++failed, 0;
+    int n = 0;
+    std::vector<Dof> has;
+    if (!dofsOf(store, has) && !ids.empty()) ++failed;  // what the list lacks can't be put back
+    for (const Dof& d : has) {
+        const auto b = s.base.find(d.id);
+        if (!ids.count(d.id) || b == s.base.end()) continue;
+        ++(guardedSet(store, d.id, b->second) ? n : failed);
+    }
+    if (sized) {
+        sizeSet(ped, s.own - 1.f);
+        if (std::fabs(sizeNow(ped) - s.own) > 1e-3f) ++failed;
+    }
+    return n;
+}
+// What a reset still has to put back on the character played now. An entry goes only once it's done: the body can still
+// be loading, and what isn't in bodyshape.ini any more is lost with the next reload.
+void payOwed(uintptr_t ped, const Shape& sh, int who) {
+    const size_t before = g_owed[who].size();
+    const bool sizeBefore = g_owedSize[who];
+    if (before) {
+        dofsOf(storeOf(ped), g_dofs);
+        for (auto it = g_owed[who].begin(); it != g_owed[who].end();) {
+            bodyvalues::Debt debt;
+            for (int i = 0; i < NC; ++i)
+                if (sh.body[i] != 0 && (kControls[i].more == *it || kControls[i].less == *it)) debt.setAgain = true;
+            const auto b = sh.base.find(*it);
+            debt.ownKnown = b != sh.base.end();
+            for (const Dof& d : g_dofs)
+                if (d.id == *it && d.has) debt.onBody = true, debt.isOwn = debt.ownKnown && std::fabs(d.value - b->second) <= 1e-4f;
+            if (bodyvalues::hasToWrite(debt)) debt.isOwn = guardedSet(storeOf(ped), *it, b->second);
+            if (bodyvalues::paid(debt)) it = g_owed[who].erase(it);
+            else ++it;
+        }
+    }
+    if (g_owedSize[who]) {
+        if (sh.own > 0 && sh.size <= 100.f) sizeSet(ped, sh.own - 1.f);
+        if (sh.own <= 0 || sh.size > 100.f || std::fabs(sizeNow(ped) - sh.own) <= 1e-3f) g_owedSize[who] = false;
+    }
+    if (g_owed[who].size() != before || g_owedSize[who] != sizeBefore) keepOwn();  // the file needn't keep those any more
 }
 
 // Every frame while there's something to hold: the body controls, put back when the game resets them.
@@ -1556,7 +1708,10 @@ void applyBody(uintptr_t ped, const Shape& sh, double now) {
         const Dof* d = nullptr;
         for (const Dof& x : g_dofs) if (x.id == w.first) { d = &x; break; }
         if (!d) continue;
-        if (d->has && std::fabs(d->value - w.second) <= 1e-4f) continue;
+        if (d->has && std::fabs(d->value - w.second) <= 1e-4f) {
+            g_written[w.first] = w.second;  // ours from before a reload or a change of character: a reset has to put it back
+            continue;
+        }
         // a control the game sets back again and again is one its animation drives: holding it makes the body twitch
         auto& f = g_fights[w.first];
         if (now - f.second > 3.0) f = {0, now};
@@ -1564,6 +1719,7 @@ void applyBody(uintptr_t ped, const Shape& sh, double now) {
             g_letGo.insert(w.first);
             ++lost;
             util::log("bodyshape: the game keeps setting control %08X back (%d times in %.1f s): left to the game", w.first, f.first, now - f.second);
+            if (pageOpen()) ui::refresh();  // its row says so
             continue;
         }
         if (guardedSet(store, w.first, w.second)) {
@@ -1695,8 +1851,8 @@ bool holdsControl(Ped ped, uint32_t control) {
         const Control& c = kControls[i];
         if (c.more != control && (!c.less || c.less != control)) continue;
         if ((g_written.count(c.more) || g_written.count(c.less)) && g_ped == uintptr_t(pedObject())) return true;
-        const int who = playedWho();
-        return who >= 0 && g_s[who].body[i] != 0;
+        const int who = playedWho();  // still to be put back after a reset: what's on it now isn't their own either
+        return who >= 0 && (g_s[who].body[i] != 0 || g_owed[who].count(control));
     }
 #else
     (void)ped, (void)control;
@@ -1732,9 +1888,49 @@ bool holdsBone(Ped ped, int tag) {
 #endif
     return false;
 }
+void simBody(int who, const std::map<std::string, float>& v) {
+    std::map<uint32_t, float> body;
+    for (const Control& c : kControls)
+        if (const auto it = v.find(c.key); it != v.end()) body[c.more] = it->second;
+    followOwn(who == JASON ? JASON : LUCIA, body);
+}
+std::map<uint32_t, float> g_simMore;  // the simulator: controls on the body whose own value isn't known
 void simSet(bool on, int who) {
     g_simOn = on;
     g_simWho = who == JASON ? JASON : LUCIA;
+}
+void simOwn(int who, float size, const std::map<std::string, float>& v) {
+    load();
+    Shape& s = g_s[who == JASON ? JASON : LUCIA];
+    s.own = size;
+    s.base.clear();
+    if (size <= 0) {
+        g_simMore.clear();
+        return;
+    }
+    keepOwn();
+    for (const Control& c : kControls) {
+        const std::string key = c.key;
+        auto at = [&](const std::string& k) { auto it = v.find(k); return it != v.end() ? it->second : 0.f; };
+        if (const auto it = v.find(key + "?"); it != v.end()) { g_simMore[c.more] = it->second; continue; }
+        s.base[c.more] = at(key);
+        if (c.less) s.base[c.less] = at(key + "-");
+    }
+}
+
+// Something was picked: controls the game took back are tried again, and the open page stops saying they aren't held.
+void holdAgain() {
+    const bool said = !g_letGo.empty() && pageOpen();
+    g_letGo.clear();
+    g_otherMod = false;
+    if (said) ui::refresh();  // after the clear: it rebuilds the page at once
+}
+void simLetGo(const std::string& key, bool otherMod) {
+    holdAgain();
+    if (key.empty()) return;
+    g_otherMod = otherMod;
+    for (const Control& c : kControls) if (key == c.key) g_letGo.insert(c.more);
+    ui::refresh();
 }
 
 void tick(double now) {
@@ -1759,22 +1955,18 @@ void tick(double now) {
         util::log("bodyshape: a fault inside the game's pose: face, fit, bounce and standing are off until you restart");
         util::toast("Body Shape: face, fit and bounce switched off after a fault (ViceHook.log)");
     }
+    // A job can be dressing them, in someone else's look or back out of it (the look's flag changes before the body does).
+    if (jobs::busy()) g_ownAt = std::max(g_ownAt, now + 1.0);
     // One of our pages is open: who is played is followed even with nothing set, so a page opened before the character
     // was there doesn't stay on "Not Available".
-    bool ours = false;
-    if (g_root >= 0 && ui::isOpen()) {
-        const int m = ui::currentMenu();
-        ours = m == g_root || m == g_presetMenu || m == g_faceMenu || m == g_fitMenu || m == g_bounceMenu;
-        for (int g : g_groupMenu) ours = ours || m == g;
-        for (int g : g_faceSect) ours = ours || m == g;
-    }
+    const bool ours = pageOpen();
     // The character the open page shows. Only this function sets it: g_who also moves when a row's text is drawn, or when
     // the search index or Key Bindings builds one of these pages.
     static int shown = -2;  // -2: none of our pages is open
     if (!ours) shown = -2;
     // Nothing set for either character and nothing of ours on the game: nothing to do (not even asking who is played).
     if (!ours && !anyActive(g_s[0]) && !anyActive(g_s[1]) && g_written.empty() && !g_sizeWritten && !g_face.live.load() && !g_bounce.live.load() &&
-        !g_fit.live.load() && g_hlOff.load() == 0)
+        !g_fit.live.load() && g_hlOff.load() == 0 && g_owed[0].empty() && g_owed[1].empty() && !g_owedSize[0] && !g_owedSize[1])
         return;
     const int who = playedWho();
     g_who = who;
@@ -1794,7 +1986,10 @@ void tick(double now) {
     Shape& sh = g_s[who];
     const uintptr_t ped = uintptr_t(pedObject());
     if (!ped) return;
+    // The game's own switch hands over the other character seconds before it ends: their own body is read after it.
+    if (STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || CAM::IS_SCREEN_FADED_OUT()) g_ownAt = std::max(g_ownAt, now + 1.0);
     if (ped != g_ped || who != g_pedWho) {
+        if (g_ped) g_ownAt = std::max(g_ownAt, now + 1.0);
         // Jason and Lucia can share one ped: what was written for the one played before goes back to that one's own
         if (ped == g_ped && g_pedWho >= 0 && !g_written.empty()) {
             const uintptr_t store = storeOf(ped);
@@ -1807,33 +2002,43 @@ void tick(double now) {
         g_written.clear();
         g_fights.clear();
         g_letGo.clear();
+        g_otherMod = false;
         g_sizeWritten = false;
         g_ped = ped, g_pedWho = who;
         g_boundSkel = 0;
         g_bodyDirty = true;
         g_baseRead = false;
     }
-    // the character's own size and body, read the first time something is set, before anything of ours is on them
-    // (kept in bodyshape.ini, so later starts and an Insert reload use the same)
-    if (sh.own <= 0 && anyActive(sh)) {
+    // the character's own size and body, read when a page is opened or the first time something is set, before anything
+    // of ours is on them (kept in bodyshape.ini, so later starts and an Insert reload use the same). Never while they
+    // wear someone else's look: that body isn't theirs, and what is read is kept.
+    const bool looking = pageOpen();
+    const bool wants = (sh.own <= 0 && (anyActive(sh) || looking)) || (!g_baseRead && (anyBody(sh) || looking));
+    const bool themselves = wants && now >= g_ownAt && !wearlook::active();
+    bool read = false;
+    if (themselves && sh.own <= 0) {
         const float s = sizeNow(ped);
-        if (s > 0.8f && s < 1.25f) {
+        if (s > kMinOwnSize && s < kMaxOwnSize) {
             sh.own = s;
             util::log("bodyshape: %s's own size is %.3f", whoName(who), s);
-            touch();
+            keepOwn();
+            read = true;
         }
     }
-    if (!g_baseRead && anyBody(sh)) {
-        if (const uintptr_t store = storeOf(ped)) {
-            readBase(store, sh, who);
-            g_baseRead = true;
-        }
+    if (themselves && !g_baseRead) {
+        const bool first = sh.base.empty();
+        if (const uintptr_t store = storeOf(ped)) g_baseRead = readBase(store, sh, who);
+        read = read || (first && g_baseRead);
     }
-    if (g_bodyDirty) {  // a slider moved: controls the game took back are tried again
-        g_letGo.clear();
+    if (read && pageOpen()) ui::refresh();  // the page can show them now
+    if (looking && g_baseRead && now >= g_ownAt && !wearlook::active()) followBody(ped, who, now);
+    else g_seen.clear();
+    if (!g_owed[who].empty() || g_owedSize[who]) payOwed(ped, sh, who);
+    if (g_bodyDirty) {  // a slider moved
+        holdAgain();
         g_fights.clear();
     }
-    if ((anyBody(sh) && g_baseRead) || !g_written.empty()) applyBody(ped, sh, now);
+    if ((anyBody(sh) && !sh.base.empty()) || !g_written.empty()) applyBody(ped, sh, now);
     // size: held every frame (the game puts its own back); back to the character's own once. Not before the
     // character's own size is known (it's the floor).
     const float own = sh.own > 0 ? sh.own : 1.f;
@@ -1853,17 +2058,63 @@ void tick(double now) {
 #endif
 }
 
+#if defined(_WIN32) && defined(_MSC_VER)
+// A story character you aren't playing now (the other one, or both while you play another ped): their own body back on
+// their ped too. Nobody would do it later, and once bodyshape.ini is gone (Reset Settings to Defaults) the changed body
+// would be read as their own. False: something of ours stayed on them.
+bool leadBack(int w) {
+    const Shape& s = g_s[w];
+    bool sized = false;
+    const std::set<uint32_t> ids = changedOn(w, sized);
+    if ((ids.empty() || s.base.empty()) && !sized) return true;
+    // Every ped they can be: the one the game has for them, the other story character's, and the one Kerosene keeps hidden
+    // while you play another ped (the game doesn't name that one any more).
+    const uint32_t hash = w == JASON ? kJasonHash : kLuciaHash;
+    const Entity pc = PERSCHAR::_CREATE_PERSISTENT_CHARACTER(hash);
+    std::vector<Ped> peds;
+    auto add = [&](const Ped& p) {
+        if (game::exists(p) && p != game::me() && std::find(peds.begin(), peds.end(), p) == peds.end()) peds.push_back(p);
+    };
+    if (pc.valid()) add(Ped(PERSCHAR::_GET_PERSCHAR_PED_INDEX(pc)));
+    if (const Ped other = PLAYER::VI_GET_SECONDARY_PLAYER_PED(); game::exists(other) && whoOf(other) == w) add(other);
+    if (game::originalCharacter() == hash) add(game::basePed());
+    int failed = 0;
+    for (const Ped& p : peds) {
+        const int n = ownBack(uintptr_t(metaped::pedObject(p)), s, ids, sized, failed);
+        util::log("bodyshape: %s's own body put back too (%d controls%s, %d failed)", whoName(w), n, sized ? ", size" : "", failed);
+    }
+    if (peds.empty()) util::log("bodyshape: %s isn't in the world: no body to put back", whoName(w));
+    return failed == 0;
+}
+#endif
+
 void off() {
 #if defined(_WIN32) && defined(_MSC_VER)
-    if (g_state > 0 && g_ped && g_pedWho >= 0) {
-        if (const uintptr_t store = storeOf(g_ped))
-            for (const auto& w : g_written) {
-                auto b = g_s[g_pedWho].base.find(w.first);
-                if (b != g_s[g_pedWho].base.end()) guardedSet(store, w.first, b->second);
+    const int played = g_state > 0 && !g_coreFault.load() ? playedWho() : -1;
+    if (g_state > 0 && !g_coreFault.load())
+        for (const int w : {JASON, LUCIA}) {
+            bool back = true;
+            if (w == played) {  // also when the ped changed since the last frame, and nothing was held on this one yet
+                bool sized = false;
+                const std::set<uint32_t> ids = changedOn(w, sized);
+                int failed = 0;
+                if ((!ids.empty() && !g_s[w].base.empty()) || sized) {
+                    const int n = ownBack(uintptr_t(pedObject()), g_s[w], ids, sized, failed);
+                    util::log("bodyshape: the character's own body put back (%d controls%s, %d failed)", n, sized ? ", size" : "", failed);
+                }
+                back = failed == 0;
+            } else {
+                back = leadBack(w);
             }
-        if (g_sizeWritten && g_s[g_pedWho].own > 0) sizeSet(g_ped, g_s[g_pedWho].own - 1.f);
-        util::log("bodyshape: the character's own body put back");
-    }
+            if (!back) {
+                util::log("bodyshape: %s's own body couldn't be put back", whoName(w));
+                util::toast(i18n::tr("Body Shape: %s's own body couldn't be put back. Restart the game to get it back").c_str(), whoName(w));
+            } else if (!g_owed[w].empty() || g_owedSize[w]) {
+                g_owed[w].clear();
+                g_owedSize[w] = false;
+                g_dirtySave = true;  // done: the file needn't keep it any more
+            }
+        }
     g_written.clear();
     g_sizeWritten = false;
     g_face.live.store(nullptr);
@@ -1876,6 +2127,14 @@ void off() {
     if (g_dirtySave) {
         g_dirtySave = false;
         save();
+    }
+    // In memory nothing is set any more (bodyshape.ini keeps it): a frame before the reload would put it on again.
+    for (int w = 0; w < 2; ++w) {
+        Shape s;
+        s.base = g_s[w].base, s.own = g_s[w].own;
+        g_s[w] = s;
+        g_owed[w].clear();
+        g_owedSize[w] = false;
     }
 }
 
@@ -1929,17 +2188,14 @@ bool header(ui::Menu& m) {
     m.info("Not Available", why, [why] { return i18n::tr(why); });
     return false;
 }
-float avgOf(const Shape& s, int kind) {
-    float sum = 0;
-    int n = 0;
-    for (int i = 0; i < NC; ++i)
-        if (kControls[i].kind == kind) sum += s.body[i], ++n;
-    return n ? sum / n : 0.f;
+// A row does something only for the character its page was built for: another one can be played by the time it's pressed.
+bool stillOn(int who) {
+    refreshWho(true);
+    if (g_who == who) return true;
+    ui::refresh();
+    return false;
 }
-void setAll(Shape& s, int kind, float v) {
-    for (int i = 0; i < NC; ++i)
-        if (kControls[i].kind == kind) s.body[i] = v;
-}
+void bodyChanged() { g_bodyDirty = true; touch(); }
 // The body controls the character's body has (a man's body has no breast controls, say).
 std::set<uint32_t> presentControls() {
     std::set<uint32_t> out;
@@ -1951,6 +2207,69 @@ std::set<uint32_t> presentControls() {
     }
 #endif
     return out;
+}
+// Control i's part of the character's body; false when their own value isn't known.
+bool ownOf(const Shape& s, int i, bodyvalues::Own& o) {
+    const Control& c = kControls[i];
+    const auto more = s.base.find(c.more), less = c.less ? s.base.find(c.less) : s.base.end();
+    if (more == s.base.end()) return false;
+    o.more = more->second, o.pair = less != s.base.end(), o.less = o.pair ? less->second : 0.f;
+    return true;
+}
+bool partOf(const Shape& s, int i, bodyvalues::Part& p) {
+    bodyvalues::Own o;
+    if (!ownOf(s, i, o)) return false;
+    p.own = bodyvalues::value(o), p.r = bodyvalues::range(o, kLimits), p.delta = s.body[i];
+    return true;
+}
+// The parts Body Fat (kind 1) or Body Muscle (kind 2) moves: those this body has. at: which controls they are.
+std::vector<bodyvalues::Part> partsOf(const Shape& s, int kind, std::vector<int>* at = nullptr) {
+    std::vector<bodyvalues::Part> out;
+    const std::set<uint32_t> have = presentControls();
+    for (int i = 0; i < NC; ++i) {
+        bodyvalues::Part p;
+        if (kControls[i].kind != kind || (!have.empty() && !have.count(kControls[i].more)) || !partOf(s, i, p)) continue;
+        out.push_back(p);
+        if (at) at->push_back(i);
+    }
+    return out;
+}
+std::string ownText(const char* f, float own) { return " " + util::fmt(i18n::tr(f).c_str(), double(own)); }
+// Control i is set, but the game keeps its own value there: the row shows what was picked, so it says that too.
+bool leftToGame(const Shape& s, int i) {
+    return s.body[i] != 0 && (g_letGo.count(kControls[i].more) || (kControls[i].less && g_letGo.count(kControls[i].less)));
+}
+constexpr const char* kOtherMod = "Another mod sets this body, so the sliders aren't held (Body Values shows what it is). Turn that mod off, then move one to try again.";
+void notRead(ui::Menu& m) {
+    m.info("Own Values", "The character's own body is read from the game before anything is changed. It takes a moment after a load, and "
+                         "waits while they wear someone else's look (Model Changer > Wear Their Look > Revert to Yourself).",
+           [] { return i18n::tr("Not read yet"); });
+}
+// Body Fat / Body Muscle: the average of the parts; moving it moves them all by the same amount.
+void togetherRow(ui::Menu& m, int kind) {
+    std::vector<int> which;
+    const std::vector<bodyvalues::Part> parts = partsOf(cur(), kind, &which);
+    if (parts.empty()) return;
+    bool left = false;
+    for (const int i : which) left = left || leftToGame(cur(), i);
+    const bodyvalues::Range r = bodyvalues::averageRange(parts);
+    g_macro[kind - 1] = bodyvalues::average(parts);
+    m.real(kind == 1 ? "Body Fat" : "Body Muscle", &g_macro[kind - 1], r.lo, r.hi, bodyvalues::kStep, "%.0f%%",
+           i18n::tr(kind == 1 ? "The average of every part's fat. Moving it moves them all by the same amount; a part at the end of its scale "
+                                "waits there. The pages below fine-tune each part."
+                              : "The average of every part's muscle. Moving it moves them all by the same amount; a part at the end of its "
+                                "scale waits there. The pages below fine-tune each part.") +
+               ownText("The character's own: %.0f%%.", bodyvalues::averageOwn(parts)) +
+               (left ? " " + i18n::tr(g_otherMod ? kOtherMod : "The game keeps setting some of the parts itself, so those aren't held (Body Values shows what they are). Move it to try again.") : std::string()),
+           [kind, who = g_who] {
+               if (!stillOn(who)) return;
+               Shape& s = g_s[who];
+               std::vector<int> at;
+               std::vector<bodyvalues::Part> parts = partsOf(s, kind, &at);
+               g_together[who][kind - 1].moveTo(parts, g_macro[kind - 1]);
+               for (size_t k = 0; k < at.size(); ++k) s.body[at[k]] = parts[k].delta;
+               bodyChanged();
+           }).exp();
 }
 float rnd(float lo, float hi) { return lo + (hi - lo) * float(rand() % 10001) / 10000.f; }
 float snap(float v, float step) { return std::round(v / step) * step; }
@@ -2014,7 +2333,7 @@ void applyBodyPreset(Shape& s, const BodyPreset& p) {
         float v = c.kind == 1 ? p.fat : c.kind == 2 ? p.muscle : 0.f;
         for (const PresetVal& pv : p.vals)
             if (std::strcmp(pv.key, c.key) == 0) v = pv.v;
-        s.body[i] = std::min(150.f, std::max(c.less ? -100.f : -50.f, v));
+        s.body[i] = std::min(kLimits.max * 100.f, std::max((c.less ? -kLimits.less : kLimits.min) * 100.f, v));
     }
     const float own = s.own > 0 ? s.own : 1.f;
     s.size = std::min(std::floor(kMaxSize / own * 100.f), std::max(100.f, p.size));
@@ -2027,19 +2346,31 @@ void randomFace(Shape& s) {
 void groupPage(ui::Menu& m, int g) {
     if (!header(m)) return;
     Shape& s = cur();
+    if (s.base.empty()) return notRead(m);
     const std::set<uint32_t> have = presentControls();  // empty: not known (no game, loading): every row shows
     for (int i = 0; i < NC; ++i) {
         const Control& c = kControls[i];
         if (c.group != g || (!have.empty() && !have.count(c.more))) continue;
+        bodyvalues::Part p;
+        if (!partOf(s, i, p)) continue;
         const bool pair = c.less != 0;
-        std::string desc = c.kind == 1 ? "More (right) or less (left) fat here than the character has. Body Fat "
+        const char* desc = c.kind == 1 ? "More (right) or less (left) fat here than the character has. Body Fat "
                                          "moves this with the rest."
                          : c.kind == 2 ? "Muscle here: right is more. Body Muscle moves it with the rest."
                          : pair ? "Right is more, left is less than the character's own."
                                 : "Right is more than the character's own.";
-        m.real(c.label, &s.body[i], pair ? -100.f : -50.f, 150.f, 5.f, "%+.0f%%", desc, [] { g_bodyDirty = true; touch(); }).exp();
+        g_shown[i] = bodyvalues::shown(p);
+        m.real(c.label, &g_shown[i], p.r.lo, p.r.hi, bodyvalues::kStep, "%.0f%%", i18n::tr(desc) + ownText("The character's own: %.0f%%.", p.own) +
+                   (leftToGame(s, i) ? " " + i18n::tr(g_otherMod ? kOtherMod : "The game keeps setting this one itself, so it isn't held (Body Values shows what it is). Move it to try again.") : std::string()),
+               [i, who = g_who] {
+                   bodyvalues::Part p;
+                   if (!stillOn(who) || !partOf(g_s[who], i, p)) return;
+                   g_s[who].body[i] = bodyvalues::deltaFor(p, g_shown[i]);
+                   bodyChanged();
+               }).exp();
     }
-    m.action("Reset This Page", "Every slider on this page back to the character's own.", [g] {
+    m.action("Reset This Page", "Every slider on this page back to the character's own.", [g, who = g_who] {
+        if (!stillOn(who)) return;
         Shape& s = cur();
         for (int i = 0; i < NC; ++i)
             if (kControls[i].group == g) s.body[i] = 0;
@@ -2056,6 +2387,114 @@ void facePage(ui::Menu& m, int sect) {
         if (kFace[i].section != sect) continue;
         m.real(kFace[i].label, &s.face[i], -100.f, 100.f, 5.f, "%+.0f%%", "Right is more, left is less. 0 is the character's own.",
                [] { g_faceDirty = true; touch(); }).exp();
+    }
+}
+
+// ---- Body Values: what the game has on the body now -------------------------------------------------------------------
+struct BodyNow { int who = -1; double at = -1; float size = 0.f; std::map<uint32_t, float> v; };
+const BodyNow& bodyNow(bool again = false) {
+    static BodyNow n;
+    const double t = util::now();
+    if (!again && n.who == g_who && t >= n.at && t - n.at < 0.25) return n;
+    n = BodyNow{};
+    n.at = t, n.who = g_who;
+    if (g_who < 0) return n;
+#if defined(_WIN32) && defined(_MSC_VER)
+    if (!check() || g_coreFault.load()) return n;
+    const uintptr_t ped = uintptr_t(pedObject());
+    dofsOf(storeOf(ped), g_dofs);
+    for (const Dof& d : g_dofs) if (d.has) n.v[d.id] = d.value;
+    n.size = sizeNow(ped);
+#else  // the simulator: as applyBody would leave it
+    const Shape& s = cur();
+    std::vector<std::pair<uint32_t, bool>> present;
+    for (const auto& b : s.base) present.emplace_back(b.first, true);
+    std::map<uint32_t, float> want;
+    wanted(s, present, want);
+    n.v = s.base;
+    n.v.insert(g_simMore.begin(), g_simMore.end());
+    for (const auto& w : want) n.v[w.first] = w.second;
+    n.size = s.own * s.size / 100.f;
+#endif
+    return n;
+}
+// Control i's value on the body now, and the character's own.
+bool nowOf(const BodyNow& n, const Shape& s, int i, float& now, float& own) {
+    const Control& c = kControls[i];
+    const auto more = n.v.find(c.more), less = c.less ? n.v.find(c.less) : n.v.end();
+    bodyvalues::Own o;
+    if (more == n.v.end() || !ownOf(s, i, o)) return false;
+    now = bodyvalues::value({more->second, less != n.v.end() ? less->second : 0.f, less != n.v.end()});
+    own = bodyvalues::value(o);
+    return true;
+}
+std::string percentText(float now, float own) {
+    const float d = std::round(now - own);
+    return util::fmt(i18n::tr("%.0f%%, own %.0f%%, %+.0f%%").c_str(), double(now), double(own), d == 0 ? 0.0 : double(d));
+}
+std::string averageText(int kind) {
+    const BodyNow& n = bodyNow();
+    float now = 0, own = 0;
+    int k = 0;
+    for (int i = 0; i < NC; ++i) {
+        float a = 0, b = 0;
+        if (kControls[i].kind == kind && nowOf(n, cur(), i, a, b)) now += a, own += b, ++k;
+    }
+    return k ? percentText(now / k, own / k) : "-";
+}
+void exportValues() {
+    const BodyNow& n = bodyNow(true);
+    if (n.v.empty()) return util::notify("Body Shape: the body can't be read right now");
+    const Shape& s = cur();
+    std::string out = util::fmt("Kerosene Body Shape: %s\r\n\r\n%-24s %-10s %9s %9s %9s\r\n", whoName(g_who), "control", "id", "now", "own", "difference");
+    auto line = [&out](const std::string& name, const std::string& id, float now, float own) {
+        out += util::fmt("%-24s %-10s %9.4f %9.4f %+9.4f\r\n", name.c_str(), id.c_str(), double(now), double(own), double(now - own));
+    };
+    if (n.size > 0 && s.own > 0) line("size", "", n.size, s.own);
+    for (const Control& c : kControls)
+        for (const uint32_t id : {c.more, c.less}) {
+            const auto now = n.v.find(id), own = s.base.find(id);
+            const std::string name = std::string(c.key) + (id == c.more ? "" : " (less)");
+            if (!id || now == n.v.end()) continue;
+            if (own != s.base.end()) line(name, util::fmt("%08X", id), now->second, own->second);
+            else out += util::fmt("%-24s %08X   %9.4f %9s %9s\r\n", name.c_str(), id, double(now->second), "?", "?");  // their own isn't known
+        }
+    std::string rest;
+    for (const auto& v : n.v) {
+        bool named = false;
+        for (const Control& c : kControls) named = named || c.more == v.first || c.less == v.first;
+        if (!named) rest += util::fmt("%-24s %-10s %9.4f\r\n", "", util::fmt("%08X", v.first).c_str(), double(v.second));
+    }
+    if (!rest.empty()) out += "\r\nbody controls without a slider\r\n" + rest;
+    const std::wstring dir = util::dataDir() + L"exports\\";
+    CreateDirectoryW(dir.substr(0, dir.size() - 1).c_str(), nullptr);
+    char when[32] = {};
+    const std::time_t t = std::time(nullptr);
+    if (const std::tm* lt = std::localtime(&t)) std::strftime(when, sizeof when, "%Y%m%d-%H%M%S", lt);
+    const std::string name = util::fmt("body_%s_%s.txt", whoKey(g_who), when);
+    if (!util::writeFile(dir + util::toWide(name), out)) return util::notify("Couldn't write Kerosene\\exports\\%s", name.c_str());
+    util::notify("Body Shape: written to Kerosene\\exports\\%s", name.c_str());
+}
+void valuesPage(ui::Menu& m) {
+    if (!header(m)) return;
+    if (cur().base.empty() || cur().own <= 0) return notRead(m);
+    const BodyNow& n = bodyNow(true);
+    m.action("Export", "Writes these values, and the body controls that have no slider, to a text file in Kerosene\\exports.",
+             [who = g_who] { if (stillOn(who)) exportValues(); });
+    m.info("Body Size", "The size now, the character's own, and the difference.", [] {
+        const float now = bodyNow().size, own = cur().own;
+        return now > 0 ? util::fmt(i18n::tr("%.3f, own %.3f, %+.3f").c_str(), double(now), double(own), double(now - own)) : std::string("-");
+    });
+    const char* const desc = "The value the game has now, the character's own, and the difference.";
+    m.info("Body Fat", desc, [] { return averageText(1); });
+    m.info("Body Muscle", desc, [] { return averageText(2); });
+    for (int i = 0; i < NC; ++i) {
+        float now = 0, own = 0;
+        if (!nowOf(n, cur(), i, now, own)) continue;
+        m.info(kControls[i].label, desc, [i] {
+            float now = 0, own = 0;
+            return nowOf(bodyNow(), cur(), i, now, own) ? percentText(now, own) : std::string("-");
+        });
     }
 }
 }  // namespace
@@ -2079,8 +2518,15 @@ int buildMenu() {
                                                   "Cheek fullness, out, height.", "Eye size, spacing, height and depth; iris and pupil size.",
                                                   "Ear size, out, height; earlobes, ear tips.", "Teeth size, throat, neck sides."};
         for (int f = 0; f < S_COUNT; ++f) m.link(kFaceSection[f], g_faceSect[f], desc[f]);
-        m.action("Random Face", "A random face shape (again for another one).", [] { randomFace(cur()); g_faceDirty = true; touch(); ui::refresh(); }).exp();
-        m.action("Reset Face", "Every face slider back to the character's own.", [] {
+        m.action("Random Face", "A random face shape (again for another one).", [who = g_who] {
+            if (!stillOn(who)) return;
+            randomFace(cur());
+            g_faceDirty = true;
+            touch();
+            ui::refresh();
+        }).exp();
+        m.action("Reset Face", "Every face slider back to the character's own.", [who = g_who] {
+            if (!stillOn(who)) return;
             for (float& v : cur().face) v = 0;
             g_faceDirty = true;
             touch();
@@ -2093,7 +2539,8 @@ int buildMenu() {
         Shape& s = cur();
         for (int i = 0; i < NFIT; ++i)
             m.real(kFit[i].label, &s.fit[i], kFit[i].lo, kFitHi, 0.5f, "%+.1f cm", kFit[i].desc, [] { g_fitDirty = true; touch(); }).exp();
-        m.action("Reset Clothes Fit", "Everything back to the game's own fit.", [] {
+        m.action("Reset Clothes Fit", "Everything back to the game's own fit.", [who = g_who] {
+            if (!stillOn(who)) return;
             for (float& v : cur().fit) v = 0;
             g_fitDirty = true;
             touch();
@@ -2106,7 +2553,8 @@ int buildMenu() {
         Shape& s = cur();
         for (int i = 0; i < 4; ++i)
             m.real(kBounce[i].label, &s.bounce[i], 0.f, kBounce[i].hi, i < 2 ? 10.f : 5.f, "%.0f%%", kBounce[i].desc, [] { g_bounceDirty = true; touch(); }).exp();
-        m.action("Bounce Off", "Back to the game's own motion.", [] {
+        m.action("Bounce Off", "Back to the game's own motion.", [who = g_who] {
+            if (!stillOn(who)) return;
             Shape& s = cur();
             for (int i = 0; i < 4; ++i) s.bounce[i] = kBounce[i].def;
             g_bounceDirty = true;
@@ -2114,9 +2562,12 @@ int buildMenu() {
             ui::refresh();
         });
     };
+    g_valuesMenu = ui::create("Body Values");
+    ui::get(g_valuesMenu).rebuild = valuesPage;
     g_presetMenu = ui::create("Body Presets");
     ui::get(g_presetMenu).rebuild = [](ui::Menu& m) {
         if (!header(m)) return;
+        if (cur().base.empty() || cur().own <= 0) return notRead(m);  // the values are counted from the character's own
         const int builtFor = g_who;
         for (const BodyPreset& p : kBodyPresets) {
             const BodyPreset* pp = &p;
@@ -2124,7 +2575,9 @@ int buildMenu() {
             Shape candidate{};
             candidate.own = cur().own;
             applyBodyPreset(candidate, p);
-            const bool active = candidate.size == cur().size && std::equal(candidate.body, candidate.body + NC, cur().body);
+            // a slider moved and put back can be a hair off
+            const auto same = [](float a, float b) { return std::fabs(a - b) < 0.05f; };
+            const bool active = same(candidate.size, cur().size) && std::equal(candidate.body, candidate.body + NC, cur().body, same);
             m.action(p.label, std::string(i18n::tr(p.desc)) + " " + i18n::tr("Sets the body sliders and size; face, clothes fit and bounce stay. Fine-tune it on the pages after."),
                      [pp, builtFor] {
                          refreshWho(true);
@@ -2147,20 +2600,21 @@ int buildMenu() {
                             "settings, put back every time you play them.", [] { return i18n::tr(status()); });
         if (!header(m)) return;
         Shape& s = cur();
-        g_macro[0] = avgOf(s, 1);
-        g_macro[1] = avgOf(s, 2);
-        m.real("Body Fat", &g_macro[0], -100.f, 120.f, 5.f, "%+.0f%%", "More (right) or less (left) fat everywhere "
-                                                                       "at once. The pages below fine-tune each "
-                                                                       "part.",
-               [] { setAll(cur(), 1, g_macro[0]); g_bodyDirty = true; touch(); }).exp();
-        m.real("Body Muscle", &g_macro[1], -40.f, 120.f, 5.f, "%+.0f%%", "Muscle on every body part at once. The pages below fine-tune each part.",
-               [] { setAll(cur(), 2, g_macro[1]); g_bodyDirty = true; touch(); }).exp();
-        const float own = s.own > 0 ? s.own : 1.f;
-        const float maxPct = std::floor(kMaxSize / own * 100.f);
-        m.real("Body Size", &s.size, 100.f, maxPct, 1.f, "%.0f%%", "The whole body bigger, as a share of the "
-                                                                   "character's own size (100%). It never goes "
-                                                                   "smaller.",
-               [] { g_bodyDirty = true; touch(); }).exp();
+        if (s.base.empty() || s.own <= 0) notRead(m);
+        togetherRow(m, 1);
+        togetherRow(m, 2);
+        if (s.own > 0) {
+            const float top = std::max(s.own, kMaxSize);
+            g_shownSize = std::min(top, std::max(s.own, s.own * s.size / 100.f));
+            m.real("Body Size", &g_shownSize, s.own, top, 0.01f, "%.3f",
+                   i18n::tr("The whole body bigger. It never goes smaller than the character's own size.") + ownText("The character's own: %.3f.", s.own),
+                   [who = g_who] {
+                       if (!stillOn(who)) return;
+                       Shape& s = g_s[who];
+                       s.size = g_shownSize <= s.own + 1e-4f ? 100.f : g_shownSize / s.own * 100.f;
+                       bodyChanged();
+                   }).exp();
+        }
         m.toggle("Stand Straight When Taller", &s.stand, "A taller body stands on bent knees in this game. This "
                  "raises the hips and straightens the legs so the feet stay on the ground.", [] { g_bodyDirty = true; touch(); }).exp();
         m.link("Body Presets", g_presetMenu, "Ready-made body types: Slim, Athletic, Bodybuilder, Latina Curves, Hourglass, Full Bust, Pear and more.").markNew("0.15.0");
@@ -2168,13 +2622,17 @@ int buildMenu() {
         m.link("Face Shape", g_faceMenu, "Head, jaw, chin, cheeks, eyes, ears, teeth and neck.");
         m.link("Clothes Fit", g_fitMenu, "Clothes further from the body or closer, in centimetres; shoulder width and arm length.");
         m.link("Bounce", g_bounceMenu, "Breast and butt bounce, softness and settling.");
-        m.action("Random Body", "A random body: fat, muscle and shape (again for another one).", [] {
-            randomBody(cur());
-            g_bodyDirty = true;
-            touch();
-            ui::refresh();
-        }).exp();
-        m.action("Reset Body", "Every body slider and the size back to the character's own (face, fit and bounce stay).", [] {
+        m.link("Body Values", g_valuesMenu, "Every body value as the game has it now, the character's own, and the difference. Export writes them to a file.");
+        if (!s.base.empty() && s.own > 0)
+            m.action("Random Body", "A random body: fat, muscle and shape (again for another one).", [who = g_who] {
+                if (!stillOn(who)) return;
+                randomBody(cur());
+                g_bodyDirty = true;
+                touch();
+                ui::refresh();
+            }).exp();
+        m.action("Reset Body", "Every body slider and the size back to the character's own (face, fit and bounce stay).", [who = g_who] {
+            if (!stillOn(who)) return;
             Shape& s = cur();
             for (float& v : s.body) v = 0;
             s.size = 100.f;
@@ -2182,7 +2640,8 @@ int buildMenu() {
             touch();
             ui::refresh();
         });
-        m.action("Reset Everything", "Body, size, face, clothes fit and bounce all back to the character's own.", [] {
+        m.action("Reset Everything", "Body, size, face, clothes fit and bounce all back to the character's own.", [who = g_who] {
+            if (!stillOn(who)) return;
             Shape& s = cur();
             const auto base = s.base;
             const float own = s.own;
@@ -2194,13 +2653,18 @@ int buildMenu() {
             util::notify("Body Shape: %s's own body is back", i18n::tr(whoName(g_who)).c_str());
         });
     };
+    g_lastPage = ui::menuCount() - 1;
     for (int id = firstPage; id < ui::menuCount(); ++id) ui::get(id).remember = false;
     return g_root;
 }
 
 // Reset Kerosene (0.12.0, #101): both characters' body, size, face, fit and bounce back to their own, saved at once.
 void resetAll() {
-    for (Shape& s : g_s) {
+    for (int w = 0; w < 2; ++w) {
+        Shape& s = g_s[w];
+        for (int i = 0; i < NC; ++i)
+            if (s.body[i] != 0) g_owed[w].insert(kControls[i].more), g_owed[w].insert(kControls[i].less);
+        g_owedSize[w] = g_owedSize[w] || s.size > 100.f;
         const auto base = s.base;
         const float own = s.own;
         s = Shape{};
