@@ -57,6 +57,21 @@ void rememberPreset(const Vehicle& v, uint32_t preset) {
 std::vector<Request> g_requests;
 bool g_spawnJob = false;
 
+// ---- 3D showroom preview (custom build) ----
+// A highlighted vehicle row gets a non-physical showroom car. It is deliberately kept out of
+// g_spawned: Despawn Previous, Spawn Limit, Spawn Inside and No Trackers apply only after Enter.
+bool g_showroom = true;
+Vehicle g_pv;
+Vehicle g_pvMaking;  // created but still inside applySetup's frame waits; cancel/unload deletes it
+float g_pvHeading = 0.0f;
+uint64_t g_pvToken = 0;
+std::string g_pvWant;
+std::string g_pvConfirmed;
+double g_pvSince = 0.0;
+double g_pvBorn = 0.0;
+bool g_pvLoading = false;
+bool g_pvFailed = false;
+
 // ---- options state ----
 bool g_god = false, g_autoRepair = false, g_alwaysClean = false;
 int g_power = 0;       // index into kPower
@@ -613,7 +628,8 @@ std::string variantName(const std::string& model, const vpresets::Setup& s, cons
 //  Off: up to the Spawn Limit (the oldest go first, never the one you're in), each in its own clear spot.
 // Puts the requested version on a new car: a captured car's exact preset (the one of its kit's presets that gives its
 // parts), or the next of a row's presets (Police Lowline: its six). Returns the label to show. Worker fiber.
-std::string applySetup(const Vehicle& v, uint64_t key, const std::string& text, const std::string& label) {
+std::string applySetup(const Vehicle& v, uint64_t key, const std::string& text, const std::string& label,
+                       bool commitPresetTurn = true) {
     const vpresets::Setup s = vpresets::decode(text);
     if (s.empty() || !game::exists(v)) return label;
     for (int i = 0; i < 3 && game::exists(v); ++i) WAIT(0);  // its parts are set up in its first frames
@@ -624,9 +640,10 @@ std::string applySetup(const Vehicle& v, uint64_t key, const std::string& text, 
     if (!preset && !s.presets.empty()) {  // the next one each spawn: they differ by department and livery
         int& turn = g_presetTurn[key ^ util::joaat(stableName.c_str())];
         preset = s.presets[size_t(turn % int(s.presets.size()))];
-        ++turn;
+        // A showroom preview only displays the preset that the next real spawn would use; browsing must not consume it.
+        if (commitPresetTurn) ++turn;
     }
-    if (preset && vpresets::applyKeepingBody(v, preset)) rememberPreset(v, preset);
+    if (preset && vpresets::applyKeepingBody(v, preset) && commitPresetTurn) rememberPreset(v, preset);
     util::log("spawn \"%s\": preset 0x%08X, kit now 0x%08X, %zu parts", shown.c_str(), preset, vpresets::kitOf(v), vpresets::items(v).size());
     return shown;
 }
@@ -757,6 +774,250 @@ void spawn(uint64_t key, const std::string& label, const std::string& setup = st
     if (!g_spawnJob) g_requests.clear();
 }
 
+// ============================================================================================
+// 3D showroom preview
+// ============================================================================================
+std::wstring previewConfigPath() { return util::dataDir() + L"vehicle_showroom.ini"; }
+
+void loadShowroomConfig() {
+    util::Ini ini;
+    if (ini.load(previewConfigPath())) g_showroom = ini.geti("enabled", 1) != 0;
+}
+
+void saveShowroomConfig() {
+    util::Ini ini;
+    ini.load(previewConfigPath());
+    ini.set("enabled", g_showroom ? "1" : "0");
+    ini.save(previewConfigPath(), "Kerosene custom 3D vehicle showroom preview");
+}
+
+bool selectedVehicleThing(uint64_t* key, std::string* setup, std::string* idOut) {
+    const int sel = ui::selected();
+    if (sel < 0) return false;
+    const ui::Menu& m = ui::get(ui::currentMenu());
+    if (sel >= int(m.items.size())) return false;
+    const ui::Item& it = m.items[size_t(sel)];
+    if (!it.thing || it.thing->kind != "vehicle") return false;
+
+    const std::string& raw = it.thing->id;
+    const size_t bar = raw.find('|');
+    if (bar == std::string::npos || bar == 0) return false;
+    const uint64_t parsed = strtoull(raw.substr(0, bar).c_str(), nullptr, 16);
+    if (!parsed) return false;
+
+    if (key) *key = parsed;
+    if (setup) *setup = bar + 1 < raw.size() ? raw.substr(bar + 1) : std::string();
+    if (idOut) *idOut = raw;
+    return true;
+}
+
+void deletePreviewVehicle(Vehicle& preview) {
+    if (preview.valid() && game::exists(preview)) {
+        // The showroom car is locked and collisionless, but clear any temporary occupant anyway.
+        for (int seat = -1; seat < 8; ++seat) {
+            const Ped p = VEHICLE::GET_PED_IN_VEHICLE_SEAT(preview, seat);
+            if (game::exists(p)) TASK::CLEAR_PED_TASKS_IMMEDIATELY(p, FALSE, FALSE);
+        }
+        Vehicle d = preview;
+        game::deleteEntity(d);
+    }
+    preview = Vehicle{};
+}
+
+void deletePreviewNow() {
+    deletePreviewVehicle(g_pvMaking);
+    deletePreviewVehicle(g_pv);
+    g_pvBorn = 0.0;
+}
+
+// Invalidates a model-load job still waiting and removes the current preview immediately.
+void cancelPreview() {
+    ++g_pvToken;
+    g_pvLoading = false;
+    g_pvFailed = false;
+    g_pvWant.clear();
+    deletePreviewNow();
+}
+
+void stylePreview(Vehicle v) {
+    if (!game::exists(v)) return;
+    ENTITY::SET_ENTITY_VISIBLE(v, TRUE);
+    ENTITY::SET_ENTITY_COLLISION(v, FALSE, FALSE, FALSE);
+    ENTITY::SET_ENTITY_HAS_GRAVITY(v, FALSE);
+    ENTITY::FREEZE_ENTITY_POSITION(v, TRUE);
+    ENTITY::SET_ENTITY_INVINCIBLE(v, TRUE);
+    VEHICLE::SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED(v, FALSE);
+    VEHICLE::SET_VEHICLE_CAN_BREAK(v, FALSE);
+    VEHICLE::SET_VEHICLE_TYRES_CAN_BURST(v, FALSE);
+    VEHICLE::SET_VEHICLE_ENGINE_ON(v, FALSE, FALSE, FALSE);
+    VEHICLE::SET_VEHICLE_DOORS_LOCKED(v, 3);  // lock out players while browsing
+}
+
+// A point just ahead of the player along the gameplay camera. In third person the camera is already
+// several metres behind the player, so the player-to-camera distance is added before the 2 m gap.
+Spot previewSpot(uint64_t key) {
+    const Footprint fp = footprint(key);
+    const Ped me = game::me();
+    const Vehicle driven = game::vehicle();
+    const Entity ref = driven.valid() ? Entity(driven) : Entity(me);
+    const Vector3 rp = game::exists(ref) ? game::coords(ref) : CAM::GET_GAMEPLAY_CAM_COORD();
+    const float refBottom = driven.valid() ? footprint(game::modelOf(driven)).bottom : 1.0f;
+
+    const Vector3 cam = CAM::GET_GAMEPLAY_CAM_COORD();
+    Vector3 dir = game::rotToDir(CAM::GET_GAMEPLAY_CAM_ROT(2));
+    float dlen = std::hypot(dir.x, dir.y);
+    if (dlen < 0.01f) {
+        const float h = game::heading(me);
+        dir = game::vec(-std::sin(h), std::cos(h), 0.f);
+        dlen = 1.f;
+    }
+    const float dx = dir.x / dlen, dy = dir.y / dlen;
+    const float playerAhead = std::clamp((rp.x - cam.x) * dx + (rp.y - cam.y) * dy, 0.0f, 12.0f);
+    // Keep the whole vehicle readable: a small extra gap accounts for its rear half and camera FOV.
+    const float distance = playerAhead + 2.0f + std::clamp(fp.halfLen * 0.25f, 0.0f, 0.8f);
+
+    const float x = cam.x + dx * distance;
+    const float y = cam.y + dy * distance;
+    float baseZ = rp.z - refBottom;
+    float gz = baseZ;
+    const bool found = game::groundZ(game::vec(x, y, 0.f), &gz);
+    if (!found || gz > baseZ + 3.0f || gz < baseZ - 6.0f) gz = baseZ;
+
+    const float heading = std::atan2(-dx, dy) + 0.65f;  // slight 3/4 showroom angle
+    return {game::vec(x, y, gz + fp.bottom + 0.35f), heading, gz, true};
+}
+
+void startPreview(uint64_t key, const std::string setup, const std::string label, uint64_t token) {
+    const bool queued = jobs::post("3D vehicle preview", [key, setup, label, token] {
+        auto current = [&] { return token == g_pvToken; };
+        if (!current()) return;
+
+        if (!game::loadModel(key, 5000)) {
+            game::releaseModel(key);
+            if (current()) {
+                g_pvLoading = false;
+                g_pvFailed = true;
+            }
+            return;
+        }
+
+        // Selection can move again while the model streams; don't create a vehicle whose token is already stale.
+        if (!current()) {
+            game::releaseModel(key);
+            return;
+        }
+
+        const Spot spot = previewSpot(key);
+        Vehicle v;
+        const bool ok = game::createVehicle(key, spot.pos, spot.heading, &v);
+        game::releaseModel(key);
+
+        if (!current()) {
+            if (ok && v.valid()) deletePreviewVehicle(v);
+            return;
+        }
+        if (!ok || !v.valid()) {
+            g_pvLoading = false;
+            g_pvFailed = true;
+            util::log("showroom preview: could not create 0x%016llX", (unsigned long long)key);
+            return;
+        }
+
+        // Protect it before applySetup's frame waits, and keep it in a slot cancel/unload can delete while pending.
+        stylePreview(v);
+        g_pvMaking = v;
+        // Version/preset rows should preview the selected kit without consuming the row's rotating preset counter.
+        if (!setup.empty()) applySetup(v, key, setup, label, false);
+        g_pvMaking = Vehicle{};
+
+        if (!current()) {
+            deletePreviewVehicle(v);
+            return;
+        }
+
+        // Preset application can touch vehicle state, so reapply the showroom safeguards before publishing it.
+        stylePreview(v);
+        g_pvHeading = spot.heading;
+        g_pvBorn = util::now();
+        g_pv = v;
+        g_pvLoading = false;
+    });
+    if (!queued) {
+        g_pvLoading = false;
+        g_pvFailed = true;
+        util::log("showroom preview: job queue rejected 0x%016llX", (unsigned long long)key);
+    }
+}
+
+void previewTick(double now) {
+    if (!g_showroom) {
+        if (g_pv.valid() || g_pvLoading) cancelPreview();
+        return;
+    }
+
+    uint64_t key = 0;
+    std::string setup, id;
+    const bool onVehicle = ui::isOpen() && !ui::textInputActive() && !ui::textInputLiveActive() && game::me().valid() &&
+                          selectedVehicleThing(&key, &setup, &id);
+
+    if (!onVehicle) {
+        if (!g_pvWant.empty() || g_pv.valid() || g_pvLoading) cancelPreview();
+        g_pvConfirmed.clear();
+        return;
+    }
+
+    // Enter already spawned this row: do not immediately recreate a showroom copy while the menu stays open.
+    if (id == g_pvConfirmed) {
+        if (g_pv.valid() || g_pvLoading) cancelPreview();
+        g_pvWant = id;
+        return;
+    }
+
+    if (id != g_pvWant) {
+        cancelPreview();
+        g_pvConfirmed.clear();  // moving to another row rearms the row just spawned when revisited later
+        g_pvWant = id;
+        g_pvSince = now;
+        g_pvFailed = false;
+        return;
+    }
+
+    if (g_pvFailed || g_pvLoading) return;
+
+    if (g_pv.valid()) {
+        if (!game::exists(g_pv)) {
+            g_pv = Vehicle{};
+            g_pvFailed = true;
+            return;
+        }
+        const float spin = float((now - g_pvBorn) * 0.55);  // about 11 seconds per revolution
+        ENTITY::SET_ENTITY_HEADING(g_pv, g_pvHeading + spin);
+        ENTITY::FREEZE_ENTITY_POSITION(g_pv, TRUE);
+        return;
+    }
+
+    if (now - g_pvSince < 0.18) return;  // debounce fast scrolling
+
+    const uint64_t token = ++g_pvToken;
+    g_pvLoading = true;
+    const std::string label = models::vehicleName(key);
+    startPreview(key, setup, label, token);
+}
+
+// Called by the row's Enter action before Kerosene's normal spawn request. The real spawn still uses
+// spawnInside, despawnPrevious, presets, trackers, keys and every other existing spawn setting.
+void previewConsumeForSpawn(const std::string& confirmedId) {
+    if (!g_showroom) return;
+    g_pvConfirmed = confirmedId;
+    cancelPreview();
+}
+
+void requestSpawn(uint64_t key, const std::string& label, const std::string& setup, const std::string& previewId,
+                  std::function<void(const Vehicle&)> then = {}) {
+    previewConsumeForSpawn(previewId);
+    spawn(key, label, setup, std::move(then));
+}
+
 // A delete that keeps trying (0.11.1, from akarakalp's pull request #112: "Couldn't delete" seen in game with the car you
 // were in). The game won't delete a vehicle someone still sits in, and CLEAR_PED_TASKS_IMMEDIATELY doesn't always get you
 // out in the same frame: everyone is taken out first (you're put beside it if you're still in), then the delete is tried
@@ -866,7 +1127,8 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
             const vpresets::Setup s = vpresets::decode(setup);
             pretty = !s.name.empty() && m.category != "Captured" ? variantName(m.name, s, s.name) : s.name.empty() ? util::fmt("%s (captured version)", pretty.c_str()) : s.name;
         }
-        menu.action(pretty, modelDesc(m) + "  " + i18n::tr("Right: every version of it."), [key, pretty, setup] { spawn(key, pretty, setup); })
+        menu.action(pretty, modelDesc(m) + "  " + i18n::tr("Right: every version of it."),
+                    [key, pretty, setup, id] { requestSpawn(key, pretty, setup, id); })
             .right([key] {
                 g_versionsKey = key;
                 ui::push(g_versionsMenu);
@@ -968,6 +1230,7 @@ void unguard() {
 // ViceHook's unload handler (util::onPluginUnload): no car left indestructible (#275) or boosted (#320) by a reload. The
 // options themselves stay as they are: the reloaded Kerosene puts them back on the car you're in.
 void unloadNow() {
+    cancelPreview();
     unguard();
     performance.clear();
 }
@@ -1051,10 +1314,11 @@ void bodyBounds(const Vehicle& v, Vector3& lo, Vector3& hi) {
 }
 
 int buildSpawner() {
+    loadShowroomConfig();
     int id = ui::create("Vehicle Spawner", "vehicle_spawner");
     g_catMenu = ui::create("Category", "vehicle_category");
     g_searchMenu = ui::create("Search Vehicles", "vehicle_search");
-    vpreview::init();  // the selected vehicle's picture beside the menu (0.13.0)
+    vpreview::init();  // card providers for other spawners; the vehicle spawner uses its 3D showroom
     // Favorites (0.13.0): = on a vehicle or a version of it anywhere (a category, a search, Search All) puts it on
     // Favorites > Vehicles: Enter spawns it as from its category, Right lists every version of it.
     favorites::addKind("vehicle", "Vehicles", "Your favorite vehicles and versions: Enter spawns one, Right lists its versions.",
@@ -1114,8 +1378,10 @@ int buildSpawner() {
         m.title = title;
         const uint64_t key = g_versionsKey;
         const std::string modelName = mm->name;
+        const std::string plainPreviewId = util::fmt("%016llX|", (unsigned long long)key);
         m.action(util::fmt(i18n::tr("%s (as the game makes it)").c_str(), title.c_str()), "The plain vehicle: the game picks its "
-                 "paint and trim.", [key, title] { spawn(key, title); });
+                 "paint and trim.", [key, title, plainPreviewId] { requestSpawn(key, title, std::string(), plainPreviewId); })
+            .thing("vehicle", plainPreviewId);
         const std::vector<vshop::Kit>& kits = vshop::kitsOf(modelName);
         int total = 0;
         for (size_t k = 0; k < kits.size(); ++k) {
@@ -1126,8 +1392,11 @@ int buildSpawner() {
             for (size_t p = 0; p < kit.presets.size(); ++p) {
                 const std::string label = kit.presets.size() == 1 ? name : util::fmt("%s %d", name.c_str(), int(p) + 1);
                 const std::string setup = vpresets::encode([&] { vpresets::Setup s; s.name = label; s.preset = kit.presets[p]; return s; }());
+                const std::string previewId = util::fmt("%016llX|", (unsigned long long)key) + setup;
                 m.action(label, util::fmt(i18n::tr("Preset %d of %d on this version's kit (%08X): the game's own paint, trim, livery and "
-                         "parts for it.").c_str(), int(p) + 1, int(kit.presets.size()), kit.kit), [key, label, setup] { spawn(key, label, setup); });
+                         "parts for it.").c_str(), int(p) + 1, int(kit.presets.size()), kit.kit),
+                         [key, label, setup, previewId] { requestSpawn(key, label, setup, previewId); })
+                    .thing("vehicle", previewId);
                 ++total;
             }
         }
@@ -1192,11 +1461,14 @@ int buildSpawner() {
              })
                 .val([n] { return util::fmt("%d", n); });
         }
-        m.toggle("Vehicle Pictures", vpreview::enabled(), "Shows the selected vehicle's own picture from the game in "
-                 "a card beside the menu. Read from the game's files; nothing downloaded. Same as Settings > "
-                 "Appearance > Picture Previews.", [] { settingsm::save(); })
-            .noSave()
-            .markNew("0.13.0");
+        m.toggle("3D Showroom Preview", &g_showroom,
+                 "Highlights the selected vehicle with a rotating, collision-free 3D preview in front of the camera. "
+                 "Press Enter to spawn it with the normal spawn settings; turn off to spawn immediately.",
+                 [] {
+                     saveShowroomConfig();
+                     if (!g_showroom) cancelPreview();
+                 })
+            .noSave();
         m.toggle("Show Rejected Models", &g_showRejected, "Also list names the game rejected (for research: they can't spawn).", [] { ui::refresh(); })
             .info("Models Checked", "Vehicles are checked in the background against the running game.",
                   [] { return util::fmt("%d / %zu", models::checked(models::VEHICLES), models::list(models::VEHICLES).size()); });
@@ -1420,6 +1692,7 @@ int buildOptions() {
 }
 
 void tick(double now) {
+    previewTick(now);
     vtrackers::tick(now);
     vnokey::tick(now);
     vfuel::tick(now);
