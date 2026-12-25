@@ -26,6 +26,7 @@
 //   visuals.cpp    Visuals: ESP, waypoint marker, crosshair, radar, info panel (on the engine)
 //   hostile.cpp    Who is hostile: one rule for Visuals, Aim Assist and Bodyguards (on the engine; 0.15.1)
 //   aimassist.cpp  Weapons > Aim Assist: silent aim inside a circle round the crosshair (on the engine; #29)
+//   triggerbot.cpp Weapons > Aim Assist: Triggerbot (on the engine; 0.15.1)
 //   engine_vicehook.cpp  engine.h on ViceHook; builds/ holds per-build numbers (see ENGINE.md)
 //   favorites.cpp  Favorites: your own rows and pages of the menu (0.13.0; on the menu engine only)
 //   search.cpp     Search All: the whole menu and things by name, as you type (0.13.0; on the menu engine only)

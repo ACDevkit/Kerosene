@@ -677,6 +677,12 @@ void testSet(int mode, int part, int filter, int fov, int maxDist, int damage, b
 uint64_t testLocked();   // the locked ped's reference (first half), 0 for none
 int testInFlight();
 }  // namespace aimassist
+// Triggerbot (triggerbot.cpp, 0.15.1): four rows at the end of Weapons > Aim Assist.
+namespace triggerbot {
+void rows(ui::Menu& m);
+void tick(double now);  // UI fiber, every frame
+void off();             // Turn Everything Off, Unload, Reset Kerosene
+}  // namespace triggerbot
 // Whether these hook-side features have the camera or the player now (their whole API is in kerosene.h).
 namespace freecam { bool active(); }
 namespace noclip { bool active(); }

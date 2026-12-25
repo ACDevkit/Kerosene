@@ -104,6 +104,7 @@ namespace screen {
 bool project(Vec3 w, float* x, float* y);           // window fractions 0..1 (origin top left); false: off screen
 Vec3 cameraPosition();                              // the camera the game rendered this frame
 Vec3 gameplayCameraPosition();                      // the gameplay camera: where the crosshair's line starts
+Vec3 gameplayCameraForward();                       // the way it looks (unit length): where that line goes
 float cameraYaw();                                  // radians; forward = (-sin yaw, cos yaw, 0)
 }  // namespace screen
 

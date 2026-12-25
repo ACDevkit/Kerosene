@@ -463,6 +463,8 @@ static std::map<uint64_t, int> g_simMaxHp;
 // health 10 from the next frame, as in game), a vehicle model's size and a vehicle's body condition.
 static bool g_simMelee = false;
 static uint64_t g_simMeleeTarget = 0;
+static uint64_t g_simOnCross = 0;                   // what a line test hits (Triggerbot, 0.15.1)
+static bool g_simFreeAim = false;                   // IS_PLAYER_FREE_AIMING (Triggerbot)
 static std::set<uint64_t> g_simGrapple, g_simRagdoll;
 static std::map<uint64_t, double> g_simKoAt;
 struct SimDims { float lo[3], hi[3]; };
@@ -828,6 +830,9 @@ uint64_t* nativeCall() {
             ((uint64_t*)E(1))[0] = 1;
             writeFloat(E(2), g_simProbe[0] + lx * s); writeFloat(E(2) + 4, g_simProbe[1] + ly * s); writeFloat(E(2) + 8, g_simProbe[2] + lz * s);
         }
+        if (g_simOnCross && alive(g_simOnCross)) {
+            const Ent& e = W[g_simOnCross]; ((uint64_t*)E(1))[0] = 1; ((uint64_t*)E(4))[0] = g_simOnCross; ((uint64_t*)E(4))[1] = 0xBEEF;
+            writeFloat(E(2), e.x); writeFloat(E(2) + 4, e.y); writeFloat(E(2) + 8, e.z); }
         g_ret[0] = 2; }
     else if (n == "IS_ENTITY_DEAD" && g_simAim) g_ret[0] = g_hp.count(E(0)) && g_hp[E(0)] <= 0;
     else if (n == "SHOOT_SINGLE_BULLET_BETWEEN_COORDS" && g_simAim && g_simBulletsHit) {
@@ -836,6 +841,7 @@ uint64_t* nativeCall() {
             const int hp = g_hp.count(id) ? g_hp[id] : 200; g_hp[id] = std::max(0, hp - int(c[4])); break; } }
     else if (n == "GET_ENTITY_PLAYER_IS_FREE_AIMING_AT" && g_simAimPed) { uint64_t* o = (uint64_t*)E(1); o[0] = g_simAimPed; o[1] = 0xBEEF; g_ret[0] = 1; }
     else if (n == "GET_ENTITY_PLAYER_IS_FREE_AIMING_AT") { uint64_t* o = (uint64_t*)E(1); for (auto& [id, e] : W) if (e.kind == 0 && id != PLAYER && !e.deleted) { o[0] = id; o[1] = 0xBEEF; g_ret[0] = 1; break; } }
+    else if (n == "IS_PLAYER_FREE_AIMING" && g_simFreeAim) g_ret[0] = 1;
     else if (n == "GET_GAMEPLAY_CAM_ROT") retVec(g_camPitch, 0, g_camYaw);
     else if (n == "GET_GAMEPLAY_CAM_COORD") { Ent& p = W[PLAYER]; float k = 0.0174533f; float fx = -std::sin(g_camYaw * k) * std::cos(g_camPitch * k), fy = std::cos(g_camYaw * k) * std::cos(g_camPitch * k), fz = std::sin(g_camPitch * k);
         retVec(p.x + 0.4f * 0 - fx * 4.f, p.y - fy * 4.f, p.z + 0.4f - fz * 4.f); }
@@ -5604,6 +5610,71 @@ static int padKeysRun(int phase) {
     return g_fail ? 1 : 0;
 }
 
+// ------------------------------------------------------------------ Weapons > Aim Assist: Triggerbot (0.15.1, KEROSENE_SIM_TRIGGER=1)
+// At whom it fires (the person the crosshair's line hits, somebody in a vehicle it hits, who the game says you're aiming at),
+// by Shoots At, where to, how often and how hard; and when it doesn't.
+static int triggerRun() {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    g_simAim = g_healthModel = true; g_camYaw = g_camPitch = 0.f;
+    const uint32_t pistol = 0x1B06D571u, unarmed = 0x5595784Fu;
+    g_simWeaponGroup[pistol] = joaat("GROUP_PISTOL"); g_simWeaponGroup[unarmed] = joaat("GROUP_UNARMED");
+    g_simCurrentWeapon = pistol;
+    printf("== 0.15.1 Triggerbot\n");
+    auto back = [] { tap(VK_BACK); frames(3); };
+    auto ped = [](float x, float y) { const uint64_t id = newEnt(0, mkey("a_m_m_aa_corporate_formal_mixed_high_00"), x, y, 30.f, 0.f); g_simHuman.insert(id); return id; };
+    const uint64_t foe = ped(100.f, 224.f), civ = ped(104.f, 224.f), wall = newEnt(2, 0x77, 100.f, 230.f, 30.f, 0.f);
+    const uint64_t car = newEnt(1, mkey("banshee"), 100.f, 240.f, 30.f, 0.f);
+    g_combat.insert({foe, PLAYER});
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    const char* const kShot = "SHOOT_SINGLE_BULLET_BETWEEN_COORDS"; const char* const kLine = "START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE";
+    auto shots = [&](int n = 60) { frames(30); const double t = g_simTime; frames(n); return countCalls(kShot, t); };
+    auto at = [&](uint64_t id) { const Call* b = lastCall(kShot); return b && std::hypot(fcell(b->cells[0]) - W[id].x, fcell(b->cells[0], 1) - W[id].y) < 1.5f; };
+    g_simFreeAim = true;
+    g_simOnCross = foe; g_simAimPed = foe;
+    { const double t = g_simTime; CHECK(shots() == 0 && countCalls(kLine, t) == 0, "off (the default): no shot, and no line test"); }
+    tap(VK_F7); frames(10);
+    CHECK(open("Weapons") && open("Aim Assist"), "Weapons > Aim Assist");
+    auto set = [](const char* row, int key, int times = 1) { const bool ok = selectRow(row, 40); for (int i = 0; i < times; ++i) { tap(key); frames(2); } return ok; };
+    CHECK(set("Triggerbot", VK_RETURN) && shots() == 0, "switched on, but the menu is open: no shot");
+    tap(VK_F7); frames(10);
+    { const int n = shots(); const Call* b = lastCall(kShot);
+      CHECK(n >= 5 && n <= 7 && at(foe), "the crosshair on somebody fighting you: a shot every 150 ms (%d in 1 s)", n);
+      CHECK(b && b->cells[4] == 60 && uint32_t(b->cells[6]) == pistol, "a bullet of the gun in your hands, damage 60 (%d, %08X)", b ? int(b->cells[4]) : 0, b ? uint32_t(b->cells[6]) : 0u); }
+    g_simOnCross = civ; g_simAimPed = 0x1234567;
+    CHECK(shots() == 0, "on a passer-by: no shot");
+    g_simOnCross = wall; CHECK(shots() == 0, "on a wall: no shot");
+    g_simAimPed = foe; CHECK(shots() >= 5 && at(foe), "the line misses, but the game says you're aiming at somebody hostile: they're shot at");
+    g_simAimPed = 0x1234567; g_simOnCross = car; g_simDrivers[car] = foe; W[foe].x = 100.f; W[foe].y = 240.f;
+    CHECK(shots() >= 5 && at(foe), "on a car with somebody hostile in it: they're shot at");
+    g_simDrivers[car] = civ; CHECK(shots() == 0, "with a passer-by in it: no shot");
+    g_simOnCross = foe; g_simFreeAim = false; CHECK(shots() == 0, "not aiming: no shot"); g_simFreeAim = true;
+    g_simCurrentWeapon = unarmed; CHECK(shots() == 0, "no gun in your hands: no shot");
+    g_simCurrentWeapon = pistol; g_hp[foe] = 0; CHECK(shots() == 0, "the dead aren't shot at"); g_hp[foe] = 200;
+    dropCombat(foe); g_simFeels[foe] = 5; W[foe].pop = 7; frames(60 * 6);  // a mission's enemy who hasn't started
+    CHECK(shots() >= 5, "Hostile: a mission's enemy who hasn't attacked yet is shot at");
+    tap(VK_F7); frames(10);
+    const int page = ui::testPageByTitle("Aim Assist");
+    auto value = [&](const char* row) { return ui::testRowValue(page, row); };
+    CHECK(set("Shoots At", VK_RIGHT) && value("Shoots At") == "Attacking You", "Shoots At: %s", value("Shoots At").c_str());
+    CHECK(set("Triggerbot Delay", VK_RIGHT, 15) && set("Trigger Damage", VK_RIGHT, 4) && value("Triggerbot Delay") == "300 ms" && value("Trigger Damage") == "100", "Triggerbot Delay %s, Trigger Damage %s", value("Triggerbot Delay").c_str(), value("Trigger Damage").c_str());
+    tap(VK_F7);
+    CHECK(shots() == 0, "Attacking You: not until they do");
+    g_combat.insert({foe, PLAYER}); frames(60);
+    { const int n = shots(); const Call* b = lastCall(kShot); CHECK(n >= 2 && n <= 4 && b && b->cells[4] == 100, "300 ms and damage 100: %d shots in 1 s, %d", n, b ? int(b->cells[4]) : 0); }
+    tap(VK_F7); frames(10); set("Shoots At", VK_RIGHT); tap(VK_F7); g_simOnCross = civ;
+    CHECK(shots() >= 2 && at(civ), "Anyone: a passer-by too");
+    W[0x8888] = W[civ]; g_simHuman.insert(0x8888); g_simOnCross = 0x8888; frames(60);  // Jason, in the world beside you
+    CHECK(shots() == 0, "but never your partner");
+    g_simOnCross = civ; CHECK(shots() >= 2, "the passer-by again: shot at");
+    tap(VK_F7); frames(10); while (ui::testCurrentTitle() != "Main Menu" && ui::testCurrentTitle() != "") back();
+    if (open("Settings")) { selectRow("Turn Everything Off", 40); tap(VK_RETURN); frames(5); } tap(VK_F7);
+    CHECK(shots() == 0, "Turn Everything Off: no more shots");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 // ------------------------------------------------------------------ the whole menu tree, for a review (KEROSENE_SIM_DUMP)
 void menuDump();  // dump_test.cpp
 void menuExportJson(const char* path);
@@ -5912,6 +5983,7 @@ int main() {
     if (const char* phase = getenv("KEROSENE_SIM_DRIVETRAIN")) return drivetrainRun(atoi(phase));
     if (getenv("KEROSENE_SIM_GRIP")) return gripRun();
     if (const char* l = getenv("KEROSENE_SIM_LAYER")) return larpRun(l);
+    if (getenv("KEROSENE_SIM_TRIGGER")) return triggerRun();
     if (getenv("KEROSENE_SIM_TP")) return tpRun();
     if (getenv("KEROSENE_SIM_PAD")) return padRun();
     if (const char* r = getenv("KEROSENE_SIM_REMEMBER")) return rememberRun(atoi(r));

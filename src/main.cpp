@@ -288,6 +288,7 @@ void uiMain() {
             PERF("heat::tick", heat::tick(now));
             PERF("remember::tick", remember::tick(now));
             PERF("updates::tick", updates::tick(now));
+            PERF("triggerbot::tick", triggerbot::tick(now));  // Triggerbot (0.15.1)
             PERF("workshop::tick", workshop::tick(now));  // the Workshop (0.13.5): its downloads' results, its start check
             PERF("weapons::tick", weapons::tick(now));
             PERF("hostile::tick", hostile::tick(now));      // who is hostile (0.15.1): before Aim Assist, Visuals and Bodyguards ask
