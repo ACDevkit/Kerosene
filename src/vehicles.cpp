@@ -1233,6 +1233,7 @@ int buildOptions() {
     int id = ui::create("Vehicle", "vehicle_options");
     const int drivetrain = drive::buildMenu();
     const int speedo = speedometer::buildMenu();
+    const int cruise = vcruise::buildMenu();
     const int shop = vshop::buildMenu();
     const int wheels = vshop::wheelsMenu();
     const int saved = vsaved::buildMenu();
@@ -1301,6 +1302,8 @@ int buildOptions() {
         .link("Auto Drive", autoDrive, "Your vehicle drives itself to the waypoint, a saved spot or a named place, "
               "or cruises around.")
         .val([] { return vautodrive::active() ? i18n::tr("Driving") : std::string(); })
+        .link("Cruise & Speed Limiter", cruise, "Hold the speed you're doing, or keep your car from going over one you pick.")
+        .markNew("0.15.1")
         .link("Vehicle Modifications", mods, "Custom paint in any color, the game's presets (police and taxi "
               "versions too), the tracker, a police siren and nitrous.")
         .link("Drivetrain & Sound", drivetrain, "Transmission, launch control, exhaust, controller bindings and tachometer.")

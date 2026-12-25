@@ -578,6 +578,7 @@ static std::map<uint32_t, uint32_t> g_simItemSlot;
 static float g_simCarVx = 0.f, g_simCarVy = 0.f, g_simCarHealth = 1.f;
 // Grip (KEROSENE_SIM_GRIP): the car's own state, and a game timer that stands while paused.
 static bool g_simCarAir = false, g_simCarWater = false, g_simPaused = false;
+static bool g_simBrakeKey = false;  // the game's own brake control is held (Cruise Control)
 static float g_simUpright = 1.f;
 static double g_simStep = 1.0 / 60.0, g_simGameMs = 500000.0;
 // Vehicle Jump (KEROSENE_SIM_VJUMP): the car's height and vertical speed; an upward kick lands in the next frame, and the
@@ -732,6 +733,7 @@ uint64_t* nativeCall() {
     else if (n == "IS_ENTITY_IN_AIR") g_ret[0] = (E(0) == g_playerPed && g_simInAir) || (E(0) == g_playerVeh && g_simCarAir);
     else if (n == "IS_ENTITY_IN_WATER") g_ret[0] = E(0) == g_playerVeh && g_simCarWater;
     else if (n == "GET_ENTITY_UPRIGHT_VALUE") { float u = E(0) == g_playerVeh ? g_simUpright : 1.f; memcpy(&g_ret[0], &u, 4); }
+    else if (n == "IS_CONTROL_PRESSED" && g_simBrakeKey) g_ret[0] = uint32_t(E(1)) == joaat("INPUT_VEH_BRAKE");
     else if (n == "GET_GAME_TIMER") g_ret[0] = uint64_t(uint32_t(int(g_simGameMs)));
     else if (n == "IS_PED_JUMPING") g_ret[0] = E(0) == g_playerPed && g_simJumping;
     else if (n == "_0x33E80177B03DA5B6") {  // put a loaded piece on: ped (2 cells), key bytes 0-7, key bytes 8-11, flag
@@ -4586,6 +4588,134 @@ static int outfitNamesRun() {
     return g_fail ? 1 : 0;
 }
 
+// ------------------------------------------------------------------ Cruise Control and Speed Limiter (0.15.1, KEROSENE_SIM_CRUISE=1; =2: a game without the native)
+static int cruiseRun(int phase) {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    for (const char* m : {"banshee", "buffalo", "lazer"}) g_vehKeys.insert(mkey(m));
+    simGetPadState() = reinterpret_cast<FARPROC>(&simGetPadStateFn);
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
+    if (phase == 2) g_ndb.erase(0x92685101D5F8B3BFull);  // SET_ENTITY_MAX_SPEED
+    printf("== 0.15.1 Cruise Control and Speed Limiter%s\n", phase == 2 ? ", without SET_ENTITY_MAX_SPEED" : "");
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    // The car: it coasts (loses 2 m/s a second), `g_slope` more or less, and can't go faster than the limit it was last given.
+    static float s_push = -2.f;
+    g_simCarMove = true;
+    g_simFrameHook = [] {
+        if (!alive(g_playerVeh) || g_simPaused) return;
+        g_simCarVy = std::max(0.f, g_simCarVy + s_push * float(g_simStep));
+        for (auto it = g_calls.rbegin(); it != g_calls.rend(); ++it)
+            if (it->name == "SET_ENTITY_MAX_SPEED" && it->cells[0] == g_playerVeh) { if (const float m = fcell(it->cells[2]); m >= 0.f) g_simCarVy = std::min(g_simCarVy, m); break; }
+    };
+    auto limitOf = [](uint64_t car) {  // the last limit a car was given (m/s; -1 its own), 0: never touched
+        for (auto it = g_calls.rbegin(); it != g_calls.rend(); ++it) if (it->name == "SET_ENTITY_MAX_SPEED" && it->cells[0] == car) return fcell(it->cells[2]);
+        return 0.f; };
+    auto near = [](float a, float b, float by) { return std::fabs(a - b) <= by; };
+    auto key = [](int vk, bool down) { g_pending.push_back({vk, down}); frames(1); };
+    auto inCar = [](const char* model) { g_simSeat = g_simInCar = true; return g_playerVeh = newEnt(1, mkey(model), 100.f, 200.f, 30.f, 0.f); };
+    auto press = [](const char* label) { const bool ok = selectRow(label, 40); tap(VK_RETURN); frames(3); return ok; };
+    tap(VK_F7); frames(10);
+    CHECK(open("Vehicle") && open("Cruise & Speed Limiter"), "Vehicle > Cruise & Speed Limiter");
+    size_t n0 = g_notes.size();
+    if (phase == 2) {
+        const uint64_t car = inCar("banshee"); g_simCarVy = 20.f; frames(3);
+        CHECK(press("Speed Limiter") && notedSince("Speed Limiter: not available in this game build", n0), "Speed Limiter says that this game build can't");
+        frames(60);
+        CHECK(limitOf(car) == 0.f && ui::testRowToggle(ui::testPageByTitle("Cruise & Speed Limiter"), "Speed Limiter") == 0, "and is off: nothing is called");
+        printf("\n%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+    CHECK(press("Cruise Control") && notedSince("Get in the driver's seat first", n0), "Cruise Control on foot: get in the driver's seat first");
+    const uint64_t car = inCar("banshee");
+    g_simCarVy = 20.f; frames(60);
+    CHECK(near(g_simCarVy, 18.f, 0.1f), "off: the car coasts, 20 -> %.2f m/s in a second", g_simCarVy);
+    n0 = g_notes.size(); g_simCarVy = 20.f; g_simCarVx = 1.f;
+    CHECK(press("Cruise Control") && notedSince("Cruise Control: ", n0), "on: it says what speed it holds");
+    float held = g_simCarVy;
+    frames(180);
+    CHECK(near(g_simCarVy, held, 0.1f) && g_simCarVx == 1.f, "three seconds later the same speed (%.2f, %.2f m/s); the speed sideways isn't touched", held, g_simCarVy);
+    s_push = 3.f; frames(120);
+    CHECK(near(g_simCarVy, held, 0.1f), "down a hill too (%.2f)", g_simCarVy);
+    // The throttle is yours: W, then a pad's trigger. Let go: the new speed.
+    key('W', true); s_push = 6.f; frames(60);
+    CHECK(near(g_simCarVy, held + 6.f, 0.3f), "accelerating: the car gains all of it (%.2f)", g_simCarVy);
+    n0 = g_notes.size(); s_push = -2.f; key('W', false); frames(3); held = g_simCarVy; frames(120);
+    CHECK(near(g_simCarVy, held, 0.1f) && notedSince("Cruise Control: ", n0), "let go: the new speed is held (%.2f)", g_simCarVy);
+    g_simPadRT = 255; s_push = 6.f; frames(30); g_simPadRT = 0; s_push = -2.f; frames(3); held = g_simCarVy; frames(120);
+    CHECK(near(g_simCarVy, held, 0.1f) && held > 27.f, "with a pad's trigger as well (%.2f)", g_simCarVy);
+    // Nothing in the air or while the game is paused.
+    double t = g_simTime + 1e-6;
+    g_simCarAir = true; frames(20); g_simCarAir = false; g_simPaused = true; frames(20); g_simPaused = false;
+    CHECK(countCalls("SET_ENTITY_VELOCITY", t) == 0, "in the air and paused: nothing is pushed");
+    // What ends it: the brake, brakes on a key Kerosene doesn't know, a crash, getting out.
+    auto on = [&] { g_simCarVy = 20.f; s_push = -2.f; press("Cruise Control"); frames(30); };
+    auto isOn = [] { return ui::testRowToggle(ui::testPageByTitle("Cruise & Speed Limiter"), "Cruise Control") == 1; };
+    n0 = g_notes.size(); key('S', true); t = g_simTime + 1e-6; frames(5); key('S', false);
+    CHECK(!isOn() && notedSince("Cruise Control off", n0) && countCalls("SET_ENTITY_VELOCITY", t) == 0, "the brake switches it off at once");
+    on(); s_push = -10.f; frames(90);
+    CHECK(!isOn(), "so does anything that slows the car harder than it's held (%.2f)", g_simCarVy);
+    // Fast, a car loses more by itself: in game 5.3 m/s a second at 40 m/s, past its own top speed.
+    on(); key('W', true); s_push = 0.f; g_simCarVy = 45.f; frames(3); key('W', false); s_push = -8.f; frames(180);
+    CHECK(isOn() && near(g_simCarVy, 45.f, 0.3f), "at 45 m/s the car loses 8 m/s a second: still held three seconds later (%.2f)", g_simCarVy);
+    tap(VK_F7); frames(5); g_simBrakeKey = true; frames(3); g_simBrakeKey = false;
+    CHECK(!ui::isOpen() && !isOn(), "a brake on another key ends it at that speed too");
+    tap(VK_F7); frames(10);
+    on(); g_simCarVy = 4.f; frames(3);
+    CHECK(!isOn(), "a crash");
+    on(); const bool was = isOn(); g_playerVeh = 0; g_simSeat = g_simInCar = false; frames(3);
+    CHECK(was && !isOn(), "getting out");
+
+    // Speed Limiter
+    const char* page = "Cruise & Speed Limiter";
+    g_playerVeh = car; g_simSeat = g_simInCar = true; g_simCarVx = 0.f; g_simCarVy = 40.f; frames(30);
+    CHECK(limitOf(car) == 0.f, "Speed Limiter off: the car's own limit isn't touched");
+    CHECK(press("Speed Limiter"), "Speed Limiter on"); frames(20);
+    CHECK(near(limitOf(car), 80.f / 3.6f, 0.01f) && ui::testRowValue(ui::testPageByTitle(page), "Speed Limit") == "50 mph", "80 km/h (%.2f m/s), shown in the Speedometer's unit: 50 mph", limitOf(car));
+    CHECK(selectRow("Speed Limit", 40) && selectedRow() == "Speed Limiter", "Speed Limit is the row below"); tap(VK_DOWN);
+    for (int i = 0; i < 4; ++i) tap(VK_RIGHT);
+    frames(20);
+    CHECK(near(limitOf(car), 100.f / 3.6f, 0.01f), "four steps up: 100 km/h (%.2f m/s)", limitOf(car));
+    for (int i = 0; i < 4; ++i) tap(VK_RIGHT);
+    on(); g_simCarVy = 40.f; frames(60);  // at the limit: 120 km/h, then 80 before the limiter gives the car the new one
+    selectRow("Speed Limiter", 40); tap(VK_DOWN); n0 = g_notes.size();
+    for (int i = 0; i < 8; ++i) tap(VK_LEFT);
+    s_push = -2.f; frames(60);
+    CHECK(isOn() && near(g_simCarVy, 80.f / 3.6f, 0.1f), "with Cruise Control on as well: it holds the limit (%.2f m/s)", g_simCarVy);
+    int told = 0; for (size_t i = n0; i < g_notes.size(); ++i) told += g_notes[i].find("Cruise Control: ") != std::string::npos;
+    CHECK(told == 0, "a lower limit isn't a new speed of yours: no notices (%d)", told);
+    const uint64_t other = inCar("buffalo"); frames(20);
+    CHECK(limitOf(car) == -1.f && near(limitOf(other), 80.f / 3.6f, 0.01f), "another car: the first has its own limit back, the new one is limited");
+    const uint64_t jet = inCar("lazer"); frames(30);
+    CHECK(limitOf(other) == -1.f && limitOf(jet) == 0.f, "a jet is left alone");
+    g_playerVeh = other; frames(30);
+    g_playerVeh = 0; g_simSeat = g_simInCar = false; frames(20);
+    CHECK(limitOf(other) == -1.f, "out of the car: its own limit back");
+    g_playerVeh = car; g_simSeat = g_simInCar = true; frames(20);
+    const bool again = near(limitOf(car), 80.f / 3.6f, 0.01f);
+    for (auto h : g_simUnloadHandlers) h();
+    CHECK(again && limitOf(car) == -1.f, "a plugin reload: its own limit back");
+    frames(20);
+    CHECK(press("Speed Limiter") && (frames(20), limitOf(car) == -1.f), "switched off: its own limit back");
+    press("Speed Limiter"); frames(120);  // (settings.ini is written up to a second later)
+    const bool third = near(limitOf(car), 80.f / 3.6f, 0.01f);
+    CHECK(simRemembered()["remember.vehicle_cruise.Speed Limiter"] == "1" && !simRemembered().count("remember.vehicle_cruise.Cruise Control"), "Speed Limiter is remembered, Cruise Control isn't");
+    for (int i = 0; i < 4; ++i) { tap(VK_BACK); frames(3); }
+    tap(VK_F7); frames(10);
+    CHECK(open("Vehicle") && open("Speedometer") && selectRow("Units", 20), "Vehicle > Speedometer > Units");
+    tap(VK_RIGHT); frames(3);
+    CHECK(ui::testRowValue(ui::testPageByTitle(page), "Speed Limit") == "80 km/h", "Speed Limit follows it: 80 km/h");
+    for (int i = 0; i < 4; ++i) { tap(VK_BACK); frames(3); }
+    tap(VK_F7); frames(10);
+    CHECK(open("Settings") && press("Turn Everything Off"), "Settings > Turn Everything Off");
+    frames(30); t = g_simTime + 1e-6; frames(60);
+    CHECK(third && limitOf(car) == -1.f && countCalls("SET_ENTITY_MAX_SPEED", t) == 0, "both off, the car's own limit back, and nothing more is called");
+    CHECK(g_argMismatch.empty(), "native cell counts match NativeDB");
+    g_simFrameHook = nullptr;
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 static int updateRun(const std::string& mode) {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
@@ -5730,6 +5860,7 @@ int main() {
     if (const char* u = getenv("KEROSENE_SIM_UPDATE")) return updateRun(u);
     if (const char* phase = getenv("KEROSENE_SIM_DRIVETRAIN")) return drivetrainRun(atoi(phase));
     if (getenv("KEROSENE_SIM_GRIP")) return gripRun();
+    if (const char* c = getenv("KEROSENE_SIM_CRUISE")) return cruiseRun(atoi(c));
     if (const char* l = getenv("KEROSENE_SIM_LAYER")) return larpRun(l);
     if (getenv("KEROSENE_SIM_TP")) return tpRun();
     if (getenv("KEROSENE_SIM_PAD")) return padRun();

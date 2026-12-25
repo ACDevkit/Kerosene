@@ -261,6 +261,11 @@ g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread ../wheel_probe_test.cpp -o "$d
 # Grip (0.10.3).
 rm -rf run_grip && mkdir -p run_grip/mods/Kerosene && cp -r ../../data/* run_grip/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_grip/" KEROSENE_SIM_GRIP=1 ./sim
+# Cruise Control and Speed Limiter (0.15.1): then a game build without the limit native.
+rm -rf run_cruise && mkdir -p run_cruise/mods/Kerosene && cp -r ../../data/* run_cruise/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_cruise/" KEROSENE_SIM_CRUISE=1 ./sim
+KEROSENE_SIM_ROOT="$PWD/run_cruise/" KEROSENE_SIM_CRUISE=2 ./sim
+rm -rf run_cruise
 # Vehicle Jump (0.10.3).
 rm -rf run_vjump && mkdir -p run_vjump/mods/Kerosene && cp -r ../../data/* run_vjump/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_vjump/" KEROSENE_SIM_VJUMP=1 ./sim

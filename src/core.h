@@ -687,6 +687,7 @@ int buildMenu();   // linked from Vehicle
 void tick(double now);
 void draw();
 bool enabled();
+std::string withUnit(float mps);  // "62 mph": a speed in the unit picked there (0.15.1: Cruise Control, Speed Limiter)
 }  // namespace speedometer
 // Visuals: ped and vehicle ESP, waypoint marker, crosshair, radar, info panel (visuals.cpp).
 namespace visuals {
