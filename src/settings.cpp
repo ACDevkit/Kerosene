@@ -793,6 +793,7 @@ int buildMenu() {
             vehicles::reset();  // 0.14.1: nothing left indestructible or boosted (#275, #320)
             shots::stop();
             keroradio::off();
+            nolimit::reset();
             aimassist::off();
             surfaceGrip::off();
             wardrobe::alwaysShoelessOff();
@@ -858,6 +859,7 @@ int buildMenu() {
             vtuner::save();     // 0.15.0: the Handling Tuner stays off at the next start too
             keroradio::switchOff();
             save();
+            nolimit::reset();
             aimassist::off();
             surfaceGrip::off();
             wardrobe::alwaysShoelessOff();

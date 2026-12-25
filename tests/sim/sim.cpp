@@ -77,7 +77,7 @@ struct Ent { int kind = 0; uint64_t model = 0; float x = 0, y = 0, z = 0, h = 0,
 static std::map<uint64_t, Ent> W;
 static uint64_t g_nextId = 0x3000;
 static const uint64_t PLAYER = 0x1000, PLAYER_KEY = 0x6B13B6B43F959856ull;
-static std::set<uint64_t> g_vehKeys, g_pedOk, g_boats;
+static std::set<uint64_t> g_vehKeys, g_pedOk, g_boats, g_planes, g_helis;
 static std::set<uint64_t> g_objKeys;   // Spawn by Hash (0.12.0): object models the game has (empty: none, as before)
 static std::set<uint32_t> g_weaponOk;  // and weapons IS_WEAPON_VALID accepts (empty: the default answer, as before)
 static std::set<uint32_t> g_simCarried;  // IS_PED_CARRYING_WEAPON says yes for these (the weapon catalog run)
@@ -573,6 +573,7 @@ static BYTE g_simPadRT = 0, g_simPadLT = 0;
 // Mod Shop, Saved Vehicles, Brake Power (KEROSENE_SIM_SHOP, 0.11.1): each car's part in each slot, the game's slot of each
 // part, the car's ground speed, its health.
 static bool g_simShop = false, g_simCarMove = false;
+static float g_simOwnTop = 0.f;  // GET_VEHICLE_ESTIMATED_MAX_SPEED (No Speed Limit)
 static std::map<uint64_t, std::map<uint32_t, uint32_t>> g_simFitted;
 static std::map<uint32_t, uint32_t> g_simItemSlot;
 static float g_simCarVx = 0.f, g_simCarVy = 0.f, g_simCarHealth = 1.f;
@@ -681,9 +682,13 @@ uint64_t* nativeCall() {
     else if (n == "IS_MODEL_A_VEHICLE") g_ret[0] = g_vehKeys.count(E(0));
     else if (n == "IS_MODEL_A_PED") g_ret[0] = g_pedOk.count(E(0)) || (g_lazyPeds.count(E(0)) && g_requested.count(E(0)));
     else if (n == "IS_THIS_MODEL_A_BOAT") g_ret[0] = g_boats.count(E(0));
+    else if (n == "IS_THIS_MODEL_A_PLANE") g_ret[0] = g_planes.count(E(0));
+    else if (n == "IS_THIS_MODEL_A_HELI") g_ret[0] = g_helis.count(E(0));
     else if (n == "IS_MODEL_VALID") g_ret[0] = g_vehKeys.count(E(0)) || g_pedOk.count(E(0)) || g_objKeys.count(E(0)) ||
                                               (g_lazyPeds.count(E(0)) && g_requested.count(E(0)));
     else if (n == "REQUEST_MODEL") g_requested.insert(E(0));
+    else if (n == "IS_THIS_MODEL_A_TRAIN") g_ret[0] = E(0) == mkey("freight");
+    else if (n == "GET_VEHICLE_ESTIMATED_MAX_SPEED") memcpy(&g_ret[0], &g_simOwnTop, 4);
     else if (n == "IS_WEAPON_VALID" && !g_weaponOk.empty()) g_ret[0] = g_weaponOk.count(uint32_t(E(0)));
     else if (n == "IS_PED_CARRYING_WEAPON" && !g_simCarried.empty()) g_ret[0] = g_simCarried.count(uint32_t(E(2)));
     // The weapon catalog run: SET_CURRENT_PED_WEAPON takes any carried weapon but the Metal Detector, which only the
@@ -2411,6 +2416,7 @@ static int shopRun() {
     g_pedOk.insert(PLAYER_KEY);
     for (const char* m : {"banshee", "elegy", "comet7", "rhode", "verus"}) g_vehKeys.insert(mkey(m));
     simGetPadState() = reinterpret_cast<FARPROC>(&simGetPadStateFn);
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
     g_simShop = true;
     // The car's slots: engine (four stages, the best not last), spoiler (two wings), rims; a wing only the catalog has.
     const uint32_t kEngine = 0x1324C9DA, kSpoiler = 0x8CB81681, kRims = 0x975AC445;
@@ -2545,6 +2551,92 @@ static int shopRun() {
     g_simCarVy = 30.f; g_simPadLT = 255; frames(2); g_simPadLT = 0;
     CHECK(std::fabs(g_simCarVy) < 0.01f, "Instant: a dead stop (%.2f)", g_simCarVy);
     g_simCarMove = false;
+
+    printf("== 0.15.1 No Speed Limit\n");
+    {
+        const auto car = g_playerVeh;
+        const float top = 55.f;  // m/s: where its own engine (8 m/s2 at rest) ends, and the game's number for it
+        g_simOwnTop = top; g_simCarMove = true; g_simCarVx = 0.f; g_simCarVy = 20.f;
+        auto drive = [&](double seconds) {
+            for (int k = int(seconds * 60); k-- > 0;) {
+                const float v = std::hypot(g_simCarVx, g_simCarVy);
+                const bool gas = g_helis.count(W[g_playerVeh].model) ? g_simPadLY > 22000 : g_simPadRT > 225;
+                g_simCarVy = std::max(0.f, g_simCarVy + ((gas ? 8.f : -1.f) - 8.f * v * v / (top * top)) / 60.f);
+                frame();
+            }
+        };
+        auto limitSet = [](uint64_t vehicle, float value, double since) {
+            int k = 0;
+            for (const auto& c : g_calls)
+                k += c.t >= since && c.name == "SET_ENTITY_MAX_SPEED" && c.cells.size() == 3 && c.cells[0] == vehicle && fcell(c.cells[2]) == value;
+            return k;
+        };
+        auto rowTo = [&](const char* row, int key, int times) {  // the menu opens for it and closes again
+            tap(VK_F7); frames(5);
+            const bool ok = selectRow(row, 40);
+            for (int k = 0; k < times; ++k) tap(key);
+            tap(VK_F7); frames(5);
+            return ok;
+        };
+        CHECK(rowTo("Brake Power", VK_RIGHT, 1), "Brake Power back to Stock");
+        double t = g_simTime;
+        g_simPadRT = 255; drive(40);
+        CHECK(g_simCarVy > 53.f && g_simCarVy < 55.1f && countCalls("SET_ENTITY_VELOCITY", t) == 0, "off: the car stays at its own top (%.1f m/s)", g_simCarVy);
+        tap(VK_F7); frames(5);
+        CHECK(selectRow("Brake Power", 40), "Brake Power");
+        tap(VK_DOWN); frames(2);
+        CHECK(selectedRow() == "No Speed Limit", "No Speed Limit is right under it (%s)", selectedRow().c_str());
+        tap(VK_RETURN); tap(VK_F7); frames(5);
+        const float v0 = g_simCarVy; drive(4);
+        CHECK(g_simCarVy > v0 + 5.f && g_simCarVy < v0 + 12.5f, "on: past its own top it gains 3 m/s each second at most (%.1f in 4 s)", g_simCarVy - v0);
+        drive(40);
+        CHECK(g_simCarVy > top * 1.4f && g_simCarVy < top * 1.52f, "and ends at +50%% (%.1f of %.1f m/s)", g_simCarVy, top * 1.5f);
+        CHECK(limitSet(car, 1000.f, t) == 0, "under 100 m/s the game's own limit is left alone");
+        // Each of these takes the push away: the car loses speed as it would without it.
+        auto pushed = [&] { const double since = g_simTime + 1e-6; drive(0.5); return countCalls("SET_ENTITY_VELOCITY", since); };
+        CHECK(pushed() == 30, "held: pushed every frame (%d of 30)", pushed());
+        g_simPadLT = 255; const int braking = pushed(); g_simPadLT = 0;
+        g_simPadRT = 200; const int letGo = pushed(); g_simPadRT = 255;
+        CHECK(braking == 0 && letGo == 0, "braking, or the accelerator not all the way down: no push (%d, %d)", braking, letGo);
+        drive(20); g_simPadLX = 32767; drive(0.5); const int corner = pushed(); g_simPadLX = 0;
+        drive(20); g_simCarVx = g_simCarVy * 0.4f; const int slide = pushed(); g_simCarVx = 0.f;
+        CHECK(corner == 0 && slide == 0, "steering hard, or a slide: no push (%d, %d)", corner, slide);
+        drive(20); g_simCarVx = 4.f; const int drift = pushed();
+        CHECK(drift == 30 && g_simCarVx == 4.f, "a little sideways: pushed, and that speed stays as it is (%d, %.2f m/s)", drift, g_simCarVx);
+        g_simCarVx = 0.f; g_simCarAir = true; const int air = pushed(); g_simCarAir = false;
+        g_simSeat = false; const int seat = pushed(); g_simSeat = true;
+        noclip::setActive(true); frames(5); const int noclipped = pushed(); noclip::setActive(false); frames(5);
+        W[car].h = 0.f;  // Noclip turned it to the camera
+        g_simPaused = true; const int paused = pushed(); g_simPaused = false;
+        CHECK(air == 0 && seat == 0 && noclipped == 0 && paused == 0, "in the air, as a passenger, in Noclip, paused: nothing (%d, %d, %d, %d)", air, seat, noclipped, paused);
+        // No limit: the game's own limit has to go, and it comes back whichever way this ends.
+        CHECK(rowTo("Extra Top Speed", VK_LEFT, 2), "Extra Top Speed: +50%% -> No limit");
+        t = g_simTime; drive(60);
+        CHECK(g_simCarVy > 150.f && limitSet(car, 1000.f, t) > 4 && limitSet(car, -1.f, t) == 0, "no limit: %.0f m/s, the game's own limit is moved", g_simCarVy);
+        t = g_simTime; g_playerVeh = 0; frames(3);
+        CHECK(limitSet(car, -1.f, t) == 1, "getting out: the vehicle has its own limit back");
+        g_playerVeh = car; drive(2); t = g_simTime;
+        for (auto h : g_simUnloadHandlers) h();
+        CHECK(!g_simUnloadHandlers.empty() && limitSet(car, -1.f, t) == 1, "so it has before a plugin reload");
+        drive(2); t = g_simTime;
+        CHECK(rowTo("No Speed Limit", VK_RETURN, 1) && limitSet(car, -1.f, t) == 1, "and when it's switched off");
+        const int calls = countCalls("SET_ENTITY_VELOCITY") + countCalls("SET_ENTITY_MAX_SPEED"); drive(2);
+        CHECK(countCalls("SET_ENTITY_VELOCITY") + countCalls("SET_ENTITY_MAX_SPEED") == calls, "off: nothing more");
+        // A plane and a helicopter have no number: they begin where they stop gaining, with a limit of their own (none).
+        rowTo("No Speed Limit", VK_RETURN, 1);
+        g_planes.insert(mkey("dodo")); g_helis.insert(mkey("maverick"));
+        g_playerVeh = newEnt(1, mkey("dodo"), 130.f, 200.f, 30.f, 0.f); g_simCarVy = 40.f; drive(90);
+        CHECK(g_simCarVy > top * 1.8f, "a plane goes on past its own top (%.0f m/s)", g_simCarVy);
+        g_simPadLT = 40; const int light = pushed(); g_simPadLT = 0; drive(1); const int again = pushed();
+        CHECK(light == 0 && again > 25, "a light brake with the throttle held, enough to take a plane's boosts off: no push either, until it's let go (%d, then %d of 30)", light, again);
+        g_playerVeh = newEnt(1, mkey("maverick"), 150.f, 200.f, 30.f, 0.f); g_simCarVy = 40.f; drive(60);
+        const float idle = g_simCarVy; g_simPadRT = 0; g_simPadLY = 32767; g_simCarVy = 40.f; drive(90); g_simPadLY = 0;
+        CHECK(idle < 5.f && g_simCarVy > top * 1.8f, "a helicopter with the stick forward (%.0f m/s), not with RT (%.0f)", g_simCarVy, idle);
+        g_simPadRT = 255; g_playerVeh = newEnt(1, mkey("freight"), 170.f, 200.f, 30.f, 0.f); g_simCarVy = 54.f; drive(20);
+        CHECK(pushed() == 0 && g_simCarVy < 55.1f, "a train is left alone (%.1f m/s)", g_simCarVy);
+        rowTo("No Speed Limit", VK_RETURN, 1); rowTo("Extra Top Speed", VK_RIGHT, 2);
+        g_simPadRT = 0; g_simCarMove = false; g_simOwnTop = 0.f; g_playerVeh = car; frames(5);
+    }
 
     printf("== 0.11.1 Auto Repair (#130)\n");
     tap(VK_F7); frames(5);

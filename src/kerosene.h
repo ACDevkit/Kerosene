@@ -419,6 +419,12 @@ bool refuel(const Vehicle& v);
 bool& infinite();                      // Vehicle > Fuel & Keys > Infinite Fuel
 void tick(double now);
 }  // namespace vfuel
+// No Speed Limit (nolimit.cpp, 0.15.1): the vehicle you drive goes on gaining past its own top speed. UI fiber only.
+namespace nolimit {
+void rows(ui::Menu& m);  // Vehicle > Performance, under Brake Power
+void tick();
+void reset();            // Turn Everything Off, Reset Kerosene, Unload Kerosene: off, the vehicle's own limit back
+}  // namespace nolimit
 // Police Siren (siren.cpp, 0.11.0, from Gamen0ut's #70; Vehicle > Vehicle Modifications): the four parts every police
 // car's siren comes with, put on any car or motorbike with the game's own add routine; the horn then runs it, as in a
 // police car. Build 1.0.2.1 only.

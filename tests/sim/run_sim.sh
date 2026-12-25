@@ -58,6 +58,12 @@ hit_test=$(mktemp)
 trap 'rm -f -- "$hit_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../hit_watch_test.cpp -o "$hit_test" && "$hit_test"
 )
+# No Speed Limit (0.15.1): where the push begins and ends, on simulated drives and flights at 30, 60 and 144 fps.
+(
+push_test=$(mktemp)
+trap 'rm -f -- "$push_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../speedpush_test.cpp -o "$push_test" && "$push_test"
+)
 # Body Armor by part of the body (0.14.5): torso, arm and leg pieces are worn together.
 (
 parts_test=$(mktemp)
