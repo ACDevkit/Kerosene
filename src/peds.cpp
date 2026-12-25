@@ -486,9 +486,10 @@ void readSavedLooks() {
         if (util::trim(value) != "1" || dot == std::string::npos || dot == 0 || dot + 1 >= key.size()) continue;
         char* end = nullptr;
         SavedLook l;
-        l.model = strtoull(key.substr(0, dot).c_str(), &end, 16);
+        const std::string model = key.substr(0, dot), index = key.substr(dot + 1);
+        l.model = strtoull(model.c_str(), &end, 16);
         if (!end || *end) continue;
-        l.index = int(strtol(key.substr(dot + 1).c_str(), &end, 10));
+        l.index = int(strtol(index.c_str(), &end, 10));
         if (!end || *end || !l.model || l.index < 0) continue;
         if (std::find(g_savedLooks.begin(), g_savedLooks.end(), l) == g_savedLooks.end()) g_savedLooks.push_back(l);
     }
