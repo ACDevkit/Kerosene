@@ -1473,6 +1473,7 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
             return l < 0 ? std::string("-") : i18n::tr(l ? "to Lucia" : "to Jason");
         })
         .markNew("0.12.0");
+    partner::rows(ui::get(storyM));
     // ---- Cash & Bank page ----
     // ---- Wanted Level page (0.10.1, Gamen0ut, pull request #58) ----
     ui::get(wantedM)

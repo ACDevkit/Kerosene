@@ -12,6 +12,7 @@
 //   looks.cpp      Character looks: a ped in one of its own model's looks (pull request #26)
 //   trackers.cpp   No trackers on spawned vehicles (0.9.2): the tracker part taken off, or a tracker-free preset
 //   peds.cpp       Peds: spawner, model changer, story characters (clothing is wardrobe.cpp)
+//   partner.cpp    Your partner: Go to Partner, Partner Can't Die (0.15.1)
 //   npc.cpp        NPC inspector (director mode)
 //   world.cpp      World, Time & Weather, Mission
 //   freecam.cpp    Detached freecam, Ghost observer
@@ -96,6 +97,7 @@ bool playingAsNpc();                          // you're playing as such an NPC (
 const char* npcSwitchBlocked();               // why you can't switch into an NPC now; nullptr when you can
 int lead();                                   // 1 you're Jason, 0 Lucia, -1 neither (a model, an NPC)
 int leadOf(const Ped& p);                     // the same for any ped: the lead whose ped it is, -1 neither
+Ped otherLead();                              // the other of the two, as the game has them in the world now (0.15.1); none when Kerosene can't tell who you are
 bool switchLead(bool toJason, std::string* why = nullptr);  // the character swap: control into the other lead (worker fiber)
 int leadOfModel(uint64_t key);                // 1 Jason's own body, 0 Lucia's, -1 neither (0.13.1, #177: "Become Jason" is a swap)
 // The lead Kerosene swapped you away from by itself (0.12.0): Match Body puts a woman's look on Lucia and a man's on Jason,
@@ -186,6 +188,12 @@ std::string status();   // "69 (the story allows 22 to 69)"
 void tick(double now);
 int buildMenu();
 }  // namespace relation
+// Your partner (partner.cpp, 0.15.1), the one of Jason and Lucia you aren't: Go to Partner, Partner Can't Die. UI fiber.
+namespace partner {
+void rows(ui::Menu& m);  // on Player > Jason & Lucia
+void tick(double now);
+void reset();
+}  // namespace partner
 namespace player {
 struct State {
     bool god = false, invisible = false, freeze = false, policeIgnore = false, everyoneIgnore = false;
