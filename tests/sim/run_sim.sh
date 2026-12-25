@@ -189,6 +189,11 @@ KEROSENE_SIM_ROOT="$PWD/run_ejection/" KEROSENE_SIM_EJECTION=2 ./sim
 rm -rf run_indoor && mkdir -p run_indoor/mods/Kerosene && cp -r ../../data/* run_indoor/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_indoor/" KEROSENE_SIM_INDOOR=1 ./sim
 rm -rf run_indoor
+# The game's own flags held on you (0.15.1), then a game build without their setter.
+rm -rf run_flags && mkdir -p run_flags/mods/Kerosene && cp -r ../../data/* run_flags/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_flags/" KEROSENE_SIM_FLAGS=1 ./sim
+KEROSENE_SIM_ROOT="$PWD/run_flags/" KEROSENE_SIM_FLAGS=2 ./sim
+rm -rf run_flags
 # Heat (0.10.3): fake police records in memory.
 rm -rf run_heat && mkdir -p run_heat/mods/Kerosene && cp -r ../../data/* run_heat/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_heat/" KEROSENE_SIM_HEAT=1 ./sim

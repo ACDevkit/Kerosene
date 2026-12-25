@@ -65,6 +65,7 @@ void effectsOff() {
     freecam::ghost(false);
     freecam::setActive(false);
     noclip::off();
+    pedflags::reset();
     spooner::off();
     firstperson::off();
     player::reset();

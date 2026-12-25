@@ -2399,6 +2399,75 @@ static int ammoRun() {
     return g_fail ? 1 : 0;
 }
 
+// ------------------------------------------------------------------ 0.15.1: the game's own flags held on you (KEROSENE_SIM_FLAGS=1, then =2)
+// Unflinchable's twelve flags, two of them shared with No Melee Knockout and Never Lose Hat, and the stealth stance: set
+// again when the game changes one, a flag that was right already left alone, all of it given back when no row wants it, on
+// a character change, a reload and Turn Everything Off. Second run: a game build without the setter.
+static int flagsRun(int phase) {
+    printf("== 0.15.1 Unflinchable, No Melee Knockout, Never Lose Hat, Force Stealth Stance, run %d\n", phase);
+    const uint64_t other = newEnt(0, PLAYER_KEY, 100, 200, 30, 0);
+    W[PLAYER] = W[other];
+    g_pedOk.insert(PLAYER_KEY);
+    auto flag = [](uint64_t p, int f) -> bool& { return g_pflags[{p, f}]; };
+    for (uint64_t p : {uint64_t(PLAYER), other}) flag(p, 47) = flag(p, 198) = flag(p, 310) = true;  // the game's own
+    if (phase == 2) g_ndb.erase(0x40BE3B9CE6EC01B3ull);
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    auto flip = [](const char* row) { const bool ok = selectRow(row, 60); tap(VK_RETURN); frames(3); return ok; };
+    auto back = [] { tap(VK_BACK); frames(3); };
+    auto own = [&](uint64_t p) {  // as the game had them, whatever the rows hold
+        int wrong = 0;
+        for (int f : {26, 59, 123, 209, 210, 227, 242, 272, 273, 317}) wrong += flag(p, f);
+        return wrong == 0 && flag(p, 47) && flag(p, 198) && flag(p, 310); };
+    auto unflinching = [&](uint64_t p) {
+        int right = !flag(p, 198) + !flag(p, 310);
+        for (int f : {26, 47, 59, 209, 210, 227, 242, 272, 273, 317}) right += flag(p, f);
+        return right == 12; };
+    tap(VK_F7); frames(10);
+    CHECK(open("Player") && open("Health & Abilities"), "Player > Health & Abilities");
+
+    if (phase == 2) {  // greyed rows, found by their place under Everyone Ignores You
+        const size_t n0 = g_notes.size();
+        CHECK(selectRow("Everyone Ignores You", 60), "Everyone Ignores You row");
+        for (int i = 0; i < 3; ++i) { tap(VK_DOWN); tap(VK_RETURN); }
+        frames(60);
+        for (const char* row : {"Unflinchable", "No Melee Knockout", "Never Lose Hat"})
+            CHECK(notedSince(std::string(row) + ": not available in this game build", n0), "%s says it isn't in this build", row);
+        CHECK(own(PLAYER) && countCalls("<unknown>") == 0, "and nothing is set");
+        printf("%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+
+    CHECK(own(PLAYER) && countCalls("SET_PED_CONFIG_FLAG") == 0, "all off: nothing is set");
+    CHECK(flip("Unflinchable") && unflinching(PLAYER), "Unflinchable: its twelve flags");
+    flag(PLAYER, 26) = false; frames(35);
+    CHECK(flag(PLAYER, 26), "changed by the game: set again within half a second");
+    flip("No Melee Knockout"); flip("Unflinchable");
+    CHECK(flag(PLAYER, 242) && !flag(PLAYER, 26) && flag(PLAYER, 47) && flag(PLAYER, 198) && flag(PLAYER, 310),
+          "off with No Melee Knockout on: only the flag that row wants stays, and the one the game had set");
+    flip("No Melee Knockout");
+    CHECK(own(PLAYER), "both off: as it was");
+    CHECK(flip("Never Lose Hat") && !flag(PLAYER, 310) && flip("Never Lose Hat") && flag(PLAYER, 310), "Never Lose Hat, on and off");
+    flip("Unflinchable"); back();
+    CHECK(open("Movement") && flip("Force Stealth Stance") && flag(PLAYER, 123), "Player > Movement > Force Stealth Stance");
+    g_playerPed = other; frames(40);
+    CHECK(own(PLAYER) && unflinching(other) && flag(other, 123), "someone else now: the body you left has its own back, the new one is held");
+    g_playerPed = PLAYER; frames(40);
+    CHECK(own(other) && unflinching(PLAYER), "and back again");
+    for (auto h : g_simUnloadHandlers) h();
+    CHECK(own(PLAYER), "before a reload: everything back at once");
+    frames(40);
+    CHECK(unflinching(PLAYER) && flag(PLAYER, 123), "(the reload didn't happen: on again)");
+    back(); back();
+    CHECK(open("Settings") && flip("Turn Everything Off"), "Settings > Turn Everything Off");
+    frames(40);
+    CHECK(own(PLAYER), "and everything stays off");
+    CHECK(g_argMismatch.empty(), "every native call pushed the cell count the NativeDB lists");
+    printf("%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 // ------------------------------------------------------------------ 0.11.0: Auto Drive and the new hotkeys (KEROSENE_SIM_DRIVE=1)
 // The drive task with the speed and style asked, the last stretch, the stop; the waypoint cleared by the game on arrival
 // (an arrival) or far away (stopped); your keys or a pad trigger take the wheel; Turn Everything Off; Cruise Around; the
@@ -5740,6 +5809,7 @@ int main() {
     if (getenv("KEROSENE_SIM_AMMO")) return ammoRun();
     if (const char* e = getenv("KEROSENE_SIM_EJECTION")) return ejectionRun(atoi(e));
     if (getenv("KEROSENE_SIM_INDOOR")) return indoorRun();  // 0.14.0: #296 and #290
+    if (const char* fl = getenv("KEROSENE_SIM_FLAGS")) return flagsRun(atoi(fl));
     if (getenv("KEROSENE_SIM_DRIVE")) return driveRun();
     if (getenv("KEROSENE_SIM_DELETE")) return deleteRun();
     if (getenv("KEROSENE_SIM_SHOP")) return shopRun();
