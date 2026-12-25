@@ -649,6 +649,7 @@ namespace bodyguards {
 int buildMenu();
 void tick(double now);
 bool isBodyguard(const engine::Handle& e);
+bool fightsGuard(const engine::Handle& e);  // in combat with one of the guards (hostile.cpp asks)
 void spawnSquad(int n);
 void dismissAll();
 void logState();
@@ -673,6 +674,8 @@ void tick(double now);
 void draw();
 void off();        // Turn Everything Off, Unload, Reset Kerosene: Mode back to Off
 void testSet(int mode, int part, int filter, int fov, int maxDist, int damage, bool los);  // the simulator
+void testMore(int smooth, int priority, bool keep, int lead);
+int testPlace();         // where on the body the lock is: 0 head, 1 chest, 2 stomach, 3 and 4 the legs; -1 without a lock
 uint64_t testLocked();   // the locked ped's reference (first half), 0 for none
 int testInFlight();
 }  // namespace aimassist
@@ -688,11 +691,24 @@ void tick(double now);
 void draw();
 bool enabled();
 }  // namespace speedometer
+// Who is hostile (hostile.cpp, 0.15.1): one rule for Ped ESP, the radar and minimap, Aim Assist and Bodyguards. The answers
+// are remembered, so ask as often as you like: half a second old at most, a little more with hundreds of people around.
+namespace hostile {
+enum class Level : uint8_t { None, Enemy, Attacking };  // Enemy: police after you or a mission's enemy, not attacking yet
+void tick(double now);
+Level level(const engine::Handle& ped);
+inline bool is(const engine::Handle& ped) { return level(ped) != Level::None; }
+bool attacksYou(const engine::Handle& ped);  // you yourself, not only your partner or a guard
+bool yours(const engine::Handle& ped);       // you, Jason and Lucia, your guards, whoever is in your vehicle: never hostile
+void readDamage(double now);                 // for Bodyguards, right before it wipes the game's record of who hurt you
+bool& animals();                             // the two choices on the Ped ESP page
+bool& dislike();
+}  // namespace hostile
 // Visuals: ped and vehicle ESP, waypoint marker, crosshair, radar, info panel (visuals.cpp).
 namespace visuals {
 // Bodyguards reads the ESP's existing ped snapshot through these plain types (no link header, no hook code).
 constexpr int kPedCatGang = 1;  // GANG in visuals.cpp's PedCat enum
-struct PedFlags { engine::Handle h; float d; bool hostile, shooting, dead, inVeh; int cat; };
+struct PedFlags { engine::Handle h; float d; bool hostile, shooting, dead, inVeh; int cat; };  // hostile: attacking
 void forPeds(std::function<void(const PedFlags&)> cb);  // nearest first, within vis_ped_dist, at most 64
 bool pedEspOn();                                       // vis_ped is enabled
 int pedEspRange();                                     // vis_ped_dist

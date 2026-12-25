@@ -92,7 +92,9 @@ bool losProbe(Vec3 from, Vec3 to, ShapeResult* out, Handle ignore = {});
 bool waypoint(Vec3* out);                           // false: no waypoint set (z may be 0: not loaded yet)
 void clock(int* hours, int* minutes);               // the game's time of day
 bool playerAiming();                                // free aiming with a weapon (corroborated, not verified)
+float lookInput();                                  // how hard you turn the camera yourself, 0..1 (0: the game doesn't say)
 Handle storyCharacter();                            // Jason or Lucia, even while you're another ped (then hidden nearby)
+Handle lead(bool jason);                            // Jason's or Lucia's ped, whoever you play; none while the game has none
 // A line through the world (buildings, vehicles, peds; `ignore` isn't hit). Unknown: the game gave no answer.
 enum class Probe : uint8_t { Unknown, Clear, Hit };
 Probe probe(Vec3 from, Vec3 to, Handle ignore, Vec3* hitAt, Handle* hitEntity);
@@ -103,7 +105,10 @@ namespace screen {
 bool project(Vec3 w, float* x, float* y);           // window fractions 0..1 (origin top left); false: off screen
 Vec3 cameraPosition();                              // the camera the game rendered this frame
 Vec3 gameplayCameraPosition();                      // the gameplay camera: where the crosshair's line starts
+Vec3 gameplayCameraForward();                       // the way it looks (unit length): where that line goes
 float cameraYaw();                                  // radians; forward = (-sin yaw, cos yaw, 0)
+// Turns the gameplay camera that way, `speed` radians a second at most, for this frame only. false: this build can't.
+bool turnGameplayCamera(Vec3 forward, float speed);
 }  // namespace screen
 
 // ---- any entity ------------------------------------------------------------------------------
@@ -116,7 +121,9 @@ float heading(Handle e);                            // the game's own unit (radi
 void setHeading(Handle e, float h);
 Vec3 offset(Handle e, float right, float forward, float up);  // a point relative to the entity
 float speed(Handle e);                              // m/s
+Vec3 velocity(Handle e);                            // m/s in world directions
 bool inAir(Handle e);
+bool bone(Handle e, const char* name, Vec3* at);    // where a bone is now ("skel_head"); false: it has none of that name
 int health(Handle e);
 int maxHealth(Handle e);
 void setHealth(Handle e, int value);                // sets the maximum too
@@ -127,8 +134,11 @@ void keep(Handle e);                                // never streamed out or cle
 void teleport(Handle e, Vec3 at);
 bool remove(Handle& e);                             // true when it is gone
 uint64_t model(Handle e);                           // the game's 64-bit model key
+bool attachedTo(Handle e, Handle to);               // it hangs on that one: a gun in their hands, a helmet
+bool missionCast(Handle e);                         // a mission made it for its own cast (street life isn't)
 bool damagedByAnyPed(Handle e);
 bool damagedBy(Handle victim, Handle attacker);
+bool hurtBy(Handle victim, Handle attacker);        // as damagedBy, but by their own hand: being run over doesn't count
 void clearDamage(Handle e);                         // forget who last hurt it
 void shieldFrom(Handle e, uint32_t side);           // nobody in that relationship group can hurt it
 bool setCanClimb(Handle e, bool on);                // SET_CAN_CLIMB_ON_ENTITY (fault-guarded)
@@ -146,9 +156,11 @@ bool isVaulting(Handle p);                          // IS_PED_VAULTING (fault-gu
 bool inWater(Handle p);                             // IS_ENTITY_IN_WATER (fault-guarded)
 bool isSwimming(Handle p);                          // IS_PED_SWIMMING (fault-guarded)
 float heightAboveGround(Handle p);                  // GET_ENTITY_HEIGHT_ABOVE_GROUND; -1 when it faults
-bool isShooting(Handle p);
+bool isShooting(Handle p);                          // this very moment
+bool shotRecently(Handle p, float seconds);         // fired within that time
 bool isFleeing(Handle p);
-bool inCombatWith(Handle p, Handle target);
+bool inCombatWith(Handle p, Handle target);         // no target: fighting anybody at all
+bool gaveUp(Handle p);                              // hands up, cuffed or knocked out
 bool isDown(Handle p);                              // dead or out of a fight (this build's rules: builds/)
 Handle vehicleUsing(Handle p);                      // in it, or getting in or out
 bool isKilled(Handle p);                            // dead as this build leaves them: flagged dead, or at or below down health

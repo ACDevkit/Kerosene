@@ -111,6 +111,11 @@ static uint64_t g_copModel = 0;                            // peds of this model
 static std::map<uint64_t, int> g_law;                      // law flags (police / SWAT models start with some)
 static std::map<uint64_t, uint64_t> g_lawTarget;           // a police model's law response: who it chases (not "combat")
 static std::set<std::pair<uint64_t, uint64_t>> g_facing;   // (ped, other): IS_PED_FACING_PED
+// what else hostile.cpp asks about a ped (0.15.1)
+static std::set<uint64_t> g_simFightsAll, g_simFlees, g_simHandsUp, g_simCuffed, g_simOut, g_simFollows;  // FightsAll: "yes" whoever is named
+static std::map<uint64_t, double> g_simFired;              // when it last fired
+static std::map<uint64_t, int> g_simFeels;                 // GET_RELATIONSHIP_BETWEEN_PEDS; 3 neutral
+static std::set<std::string> g_simMissing;                 // natives this game build doesn't have
 static std::map<uint64_t, uint64_t> g_target;              // GET_CURRENT_TARGET_FOR_PED: set by its combat task
 static uint32_t relOf(uint64_t p);
 // The game's answer to a hit: the victim (and its whole relationship group nearby) fights the attacker, unless the
@@ -474,7 +479,7 @@ void simSetCharAttr(uint32_t id, int which, int v) { g_charAttr[{id, which}] = v
 int simPedAttr(int which);
 void nativeInit(uint64_t id) { g_nid = id; g_cells.clear(); }
 void nativePush64(uint64_t c) { g_cells.push_back(c); }
-BOOL nativeExists(uint64_t id) { return g_ndb.count(id) ? TRUE : FALSE; }
+BOOL nativeExists(uint64_t id) { auto f = g_ndb.find(id); return f != g_ndb.end() && !g_simMissing.count(f->second->name) ? TRUE : FALSE; }
 void keyboardHandlerRegister(KeyboardHandler h) { g_handlers.push_back(h); }
 void keyboardHandlerUnregister(KeyboardHandler) {}
 static uint32_t g_block = 0;
@@ -613,7 +618,7 @@ static bool simWantedNative(const std::string& n, const std::vector<uint64_t>& c
     auto E = [&](size_t i) { return c.size() > i ? c[i] : 0; };
     if (n == "GET_PLAYER_WANTED_LEVEL") {
         if (g_wLevel == 0 && g_wCrime > 0 && g_wMax > 0 && !g_wDisabled) g_wLevel = std::min(g_wCrime, g_wMax);  // the police come back
-        g_ret[0] = uint64_t(g_wLevel);
+        g_ret[0] = E(0) == g_playerPed ? uint64_t(g_wLevel) : 0;  // the player's index names no ped
     } else if (n == "GET_MAX_WANTED_LEVEL") g_ret[0] = uint64_t(g_wMax);
     else if (n == "SET_MAX_WANTED_LEVEL") {
         g_wMax = int(E(0));
@@ -630,13 +635,67 @@ static bool simWantedNative(const std::string& n, const std::vector<uint64_t>& c
     return true;
 }
 
+// Aim Assist on the body (0.15.1), only in its runs (g_aimBodyOn): somebody in g_aimBodyPose has a skeleton and stands (0), lies
+// along +x (1) or sits (2). g_aimBodyMoves: how somebody or something moves; g_aimBodyDrives: who's in which vehicle; g_aimBodyCover:
+// what's lower than that of somebody is behind a thing 0.4 m in front of them. And the camera turns when it's asked to.
+static bool g_aimBodyOn = false, g_aimBodyAiming = false;
+static float g_aimBodyLook = 0.f;
+static std::map<uint64_t, int> g_aimBodyPose;
+static std::map<uint64_t, std::array<float, 3>> g_aimBodyMoves;
+static std::map<uint64_t, uint64_t> g_aimBodyDrives;
+static std::map<uint64_t, float> g_aimBodyCover;
+static const char* const kAimBodyBones[] = {"skel_neck1", "skel_head", "skel_pelvis", "skel_l_thigh", "skel_l_calf", "skel_r_thigh", "skel_r_calf"};
+static std::array<float, 3> aimBodyBone(uint64_t id, int i) {
+    static const float side[] = {0, 0, 0, -0.1f, -0.1f, 0.1f, 0.1f}, up[] = {0.5f, 0.58f, -0.02f, -0.08f, -0.5f, -0.08f, -0.5f};
+    static const float sitFwd[] = {-0.1f, -0.15f, 0, 0.05f, 0.45f, 0.05f, 0.45f}, sitUp[] = {0.3f, 0.36f, -0.1f, -0.1f, 0.f, -0.1f, 0.f};
+    const Ent& e = W[id];
+    const int pose = g_aimBodyPose[id];
+    if (pose == 1) return {e.x + up[i], e.y + side[i], e.z};
+    if (pose == 2) return {e.x + side[i], e.y - sitFwd[i], e.z + sitUp[i]};
+    return {e.x + side[i], e.y, e.z + up[i]};
+}
+static bool simAimBodyNative(const std::string& n, const std::vector<uint64_t>& c) {
+    auto E = [&](size_t i) { return c.size() > i ? c[i] : 0; };
+    if (n == "GET_ENTITY_BONE_INDEX_BY_NAME") {
+        int at = -1;
+        if (g_aimBodyPose.count(E(0))) for (int i = 0; i < 7; ++i) if (joaat(kAimBodyBones[i]) == uint32_t(E(2))) at = i;
+        g_ret[0] = uint64_t(int64_t(at));
+    } else if (n == "GET_WORLD_POSITION_OF_ENTITY_BONE") {
+        if (g_aimBodyPose.count(E(0)) && E(2) < 7) { const auto p = aimBodyBone(E(0), int(E(2))); retVec(p[0], p[1], p[2]); }
+    } else if (n == "GET_ENTITY_SPEED_VECTOR" && g_aimBodyMoves.count(E(0))) {
+        const auto& v = g_aimBodyMoves[E(0)]; retVec(v[0], v[1], v[2]);
+    } else if (n == "IS_PED_IN_ANY_VEHICLE" && g_aimBodyDrives.count(E(0))) g_ret[0] = 1;
+    else if (n == "GET_VEHICLE_PED_IS_USING" && g_aimBodyDrives.count(E(0))) retEnt(g_aimBodyDrives[E(0)]);
+    else if (n == "IS_PLAYER_FREE_AIMING") g_ret[0] = g_aimBodyAiming;
+    else if (n == "GET_CONTROL_NORMAL" && uint32_t(E(1)) == joaat("INPUT_LOOK_LR")) { memcpy(g_ret, &g_aimBodyLook, 4); }
+    else if (n == "GET_SHAPE_TEST_RESULT") {
+        for (auto& [id, z] : g_aimBodyCover) {
+            if (!alive(id) || std::hypot(W[id].x - g_simProbe[3], W[id].y - g_simProbe[4]) > 0.8f || g_simProbe[5] >= z) continue;
+            const float d[3] = {g_simProbe[3] - g_simProbe[0], g_simProbe[4] - g_simProbe[1], g_simProbe[5] - g_simProbe[2]};
+            const float s = 1.f - 0.4f / std::max(0.5f, std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]));
+            ((uint64_t*)E(1))[0] = 1;
+            for (int i = 0; i < 3; ++i) writeFloat(E(2) + uint64_t(i) * 4, g_simProbe[i] + d[i] * s);
+            g_ret[0] = 2;
+            return true;
+        }
+        return false;
+    } else if (n == "_0xE18B647351886512") {  // (world heading, pitch, speed, world), as read in game 1.0.2.1
+        const float k = 57.29578f, step = fcell(E(2)) * k / 60.f;
+        const float yaw = std::remainder(fcell(E(0)) * k - g_camYaw, 360.f), pitch = fcell(E(1)) * k - g_camPitch;
+        if (!E(3) || fcell(E(2)) < 0.f) return true;  // relative to the player: not what's asked here
+        g_camYaw += std::clamp(yaw, -step, step);
+        g_camPitch += std::clamp(pitch, -step, step);
+    } else return false;
+    return true;
+}
+
 uint64_t* nativeCall() {
     memset(g_ret, 0, sizeof(g_ret));
     auto it = g_ndb.find(g_nid);
     std::string n = it == g_ndb.end() ? "<unknown>" : it->second->name;
     // Natives Kerosene sends on purpose with the player's index as well as the entity the NativeDB lists (0.12.1, #207:
     // GTA V's PLAYER natives take the index): one cell less is expected for these.
-    static const std::set<std::string> kBothForms = {"SET_EVERYONE_IGNORE_PLAYER", "SET_POLICE_IGNORE_PLAYER"};
+    static const std::set<std::string> kBothForms = {"SET_EVERYONE_IGNORE_PLAYER", "SET_POLICE_IGNORE_PLAYER", "GET_PLAYER_WANTED_LEVEL"};
     const bool bothForms = it != g_ndb.end() && kBothForms.count(n) && int(g_cells.size()) == it->second->args - 1;
     if (it != g_ndb.end() && int(g_cells.size()) != it->second->args && !bothForms && !g_argMismatch.count(n)) g_argMismatch[n] = {int(g_cells.size()), it->second->args};
     g_calls.push_back({n, g_cells, g_simTime});
@@ -645,6 +704,7 @@ uint64_t* nativeCall() {
     auto ent = [&](size_t i) -> Ent* { auto f = W.find(E(i)); return f == W.end() ? nullptr : &f->second; };
     if (g_tpWorld && tpNative(n, c, g_ret)) return g_ret;
     if (g_simWanted && simWantedNative(n, c)) return g_ret;
+    if (g_aimBodyOn && simAimBodyNative(n, c)) return g_ret;
     if (n == "PLAYER_PED_ID") retEnt(g_playerPed);
     else if (n == "_GET_PERSCHAR_OUTFIT") g_ret[0] = E(0) == joaat("player_jason") ? g_simHeld : 0;
     else if (n == "_SET_PERSCHAR_OUTFIT") { if (E(0) == joaat("player_jason")) g_simHeld = uint32_t(E(1)); }
@@ -697,7 +757,17 @@ uint64_t* nativeCall() {
     else if (n == "HAS_MODEL_LOADED") g_ret[0] = countCalls("REQUEST_MODEL") > 0;
     else if (n == "SET_PLAYER_MODEL") { if (g_pedOk.count(E(1))) W[PLAYER].model = E(1); }
     else if (n == "SET_PED_INTO_VEHICLE") { if (E(0) == PLAYER) g_playerVeh = E(2); }
-    else if (n == "IS_PED_IN_COMBAT") g_ret[0] = g_combat.count({E(0), E(2)});
+    else if (n == "IS_PED_IN_COMBAT") {  // no target named: anybody
+        auto any = g_combat.lower_bound({E(0), 0});
+        g_ret[0] = g_simFightsAll.count(E(0)) || (E(2) ? g_combat.count({E(0), E(2)}) > 0 : any != g_combat.end() && any->first == E(0)); }
+    else if (n == "_HAS_PED_SHOT_RECENTLY") g_ret[0] = g_shooting.count(E(0)) || (g_simFired.count(E(0)) && g_simTime - g_simFired[E(0)] < fcell(c[2]));
+    else if (n == "IS_PED_FLEEING") g_ret[0] = g_simFlees.count(E(0));
+    else if (n == "GET_IS_TASK_ACTIVE") g_ret[0] = E(2) == 0 && g_simHandsUp.count(E(0));
+    else if (n == "IS_PED_CUFFED") g_ret[0] = g_simCuffed.count(E(0));
+    else if (n == "WAS_PED_KNOCKED_OUT") g_ret[0] = g_simOut.count(E(0));
+    else if (n == "GET_RELATIONSHIP_BETWEEN_PEDS") g_ret[0] = g_simFeels.count(E(0)) ? g_simFeels[E(0)] : 3;
+    else if (n == "GET_PED_GROUP_INDEX" && !g_simFollows.empty()) retEnt(E(0) == g_playerPed ? 0x6000 : 0);
+    else if (n == "IS_PED_GROUP_MEMBER" && !g_simFollows.empty()) g_ret[0] = E(2) == 0x6000 && g_simFollows.count(E(0));
     else if (n == "TASK_COMBAT_PED") { dropCombat(E(0)); g_combat.insert({E(0), E(2)}); g_target[E(0)] = E(2); }
     else if (n == "TASK_FOLLOW_TO_OFFSET_OF_ENTITY" || n == "CLEAR_PED_TASKS" || n == "TASK_STAND_STILL") dropCombat(E(0));
     else if (n == "HAS_ENTITY_BEEN_DAMAGED_BY_ANY_PED") g_ret[0] = g_hurtBy.count(E(0)) && !g_hurtBy[E(0)].empty();
@@ -945,6 +1015,11 @@ uint64_t* nativeCall() {
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID);
 namespace vehicles { std::string placementProbe(const std::string& model); }  // vehicles.cpp (lab vplace)
 namespace bodyguards { void spawnSquad(int n); void dismissAll(); }  // bodyguards.cpp (lab bg spawn, bg dismiss)
+#include "engine.h"
+// who is hostile (hostile.cpp, 0.15.1), as in core.h
+namespace bodyguards { bool isBodyguard(const engine::Handle& e); }
+namespace hostile { enum class Level : uint8_t { None, Enemy, Attacking }; Level level(const engine::Handle& ped); bool attacksYou(const engine::Handle& ped); bool& animals(); bool& dislike(); }
+namespace visuals { struct PedFlags { engine::Handle h; float d; bool hostile, shooting, dead, inVeh; int cat; }; void forPeds(std::function<void(const PedFlags&)> cb); }
 namespace noclip { void setActive(bool on); }  // noclip.cpp (Grip: nothing pushed in Noclip)
 
 // ------------------------------------------------------------------ driving
@@ -4630,6 +4705,7 @@ static int updateRun(const std::string& mode) {
 // Wayland tip once. KEROSENE_SIM_WINE_RUN: windows, gamescope, gamescope-set, wayland (twice on one folder), driver.
 namespace wine { bool detected(); bool gamescope(); std::string scripts(std::string s); }
 namespace aimassist { void testSet(int mode, int part, int filter, int fov, int maxDist, int damage, bool los); uint64_t testLocked(); int testInFlight(); }
+namespace aimassist { void testMore(int smooth, int priority, bool keep, int lead); int testPlace(); }  // 0.15.1
 // Weapons > Aim Assist (0.12.1, from selebate's #29; aimassist.cpp). KEROSENE_SIM_AIM=1: who is locked (the circle, the
 // filters, distance, walls, bodyguards' rule aside), what a shot does in both modes (direct hit, a bullet that lands, one
 // that doesn't and its make-up 0.15 s later, three in flight at once), nothing with the menu open or without a gun, the
@@ -4834,6 +4910,165 @@ static int wineRun(const std::string& mode) {
     return g_fail ? 1 : 0;
 }
 
+// Who is hostile (0.15.1, hostile.cpp): the one rule behind Ped ESP, the radar, Aim Assist and Bodyguards. less: a game
+// build without most of the natives it asks.
+static int hostileRun(bool less) {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; W[PLAYER] = pl;
+    for (const char* m : {"s_m_x_aa_privatesecurityhighend_00", "s_m_x_aa_privatesecurityhigh_00"}) g_pedOk.insert(mkey(m));  // guards
+    g_pedOk.insert(PLAYER_KEY);
+    g_simAim = g_healthModel = g_simWanted = true; g_camYaw = g_camPitch = 0.f;
+    const uint32_t pistol = 0x1B06D571u, cop = joaat("COP");
+    g_simWeaponGroup[pistol] = joaat("GROUP_PISTOL"); g_simCurrentWeapon = pistol;
+    printf("== 0.15.1 Who is hostile%s\n", less ? ", most of the natives missing" : "");
+    const char* kLess[] = {"IS_PED_IN_COMBAT", "_HAS_PED_SHOT_RECENTLY", "IS_PED_FLEEING", "GET_IS_TASK_ACTIVE",
+        "IS_PED_CUFFED", "WAS_PED_KNOCKED_OUT", "GET_RELATIONSHIP_BETWEEN_PEDS", "IS_PED_GROUP_MEMBER"};
+    if (less) g_simMissing.insert(std::begin(kLess), std::end(kLess));
+    std::vector<uint64_t> all;  // somebody asks about each of them four times a second, as Ped ESP does
+    auto ped = [&](float x = 80.f, float y = 180.f, bool human = true) {
+        const uint64_t id = newEnt(0, mkey(human ? "a_m_m_aa_corporate_formal_mixed_high_00" : "crr_caiman_spectacled_m_00"), x, y, 30.f, 0.f);
+        if (human) g_simHuman.insert(id);
+        all.push_back(id);
+        return id; };
+    enum { NONE, ENEMY, ATTACKING };
+    auto is = [](uint64_t id) { return int(hostile::level({id, 0xBEEF})); };
+    auto you = [](uint64_t id) { return hostile::attacksYou({id, 0xBEEF}); };
+    auto wait = [&](double s) { for (int n = int(s * 4 + 0.5); n > 0; --n) { for (uint64_t id : all) is(id); frames(15); } };
+    const uint64_t partner = ped(140.f, 200.f), car = newEnt(1, mkey("banshee"), 100.f, 200.f, 30.f, 0.f);
+    W[0x8888] = W[partner]; W[partner].deleted = true;  // Jason, in the world beside you
+    const uint64_t jason = 0x8888; g_simHuman.insert(jason); all.push_back(jason);
+    // ViceHook's list of everybody who's loaded (0.15.0); the game's own short one ends after 64 here
+    simVhExports()["worldGetAll"] = reinterpret_cast<FARPROC>(+[](int kind, Entity* out, int cap) -> int {
+        int n = 0;
+        for (const auto& [id, e] : W) if (e.kind == kind && !e.deleted) { if (n < cap) out[n] = Entity{id, 0xBEEF}; ++n; }
+        return n; });
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    if (less) {
+        const uint64_t a = ped(), officer = ped(), actor = ped(); g_rel[officer] = cop; W[actor].pop = 7;
+        g_combat.insert({a, PLAYER}); wait(1);
+        CHECK(!is(a) && !is(officer) && !is(actor), "nothing to go by: nobody is hostile");
+        g_hurtBy[PLAYER].insert(a); g_wLevel = 2; wait(1);
+        CHECK(is(a) == ATTACKING && you(a), "somebody who hurts you still counts");
+        CHECK(is(officer) == ENEMY && !is(actor), "so do police while you're wanted");
+        int called = 0; for (const char* n : kLess) called += countCalls(n);
+        CHECK(called == 0, "and none of the missing natives was called (%d)", called);
+        printf("\n%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+    // What they do now.
+    const uint64_t calm = ped(), foe = ped(), other = ped(), elsewhere = ped(), thug = ped();
+    g_combat.insert({foe, PLAYER}); g_combat.insert({elsewhere, other}); g_combat.insert({thug, jason}); g_simFightsAll.insert(other);
+    wait(1);
+    CHECK(is(foe) == ATTACKING && you(foe), "somebody fighting you is hostile");
+    CHECK(is(thug) == ATTACKING && !you(thug), "so is somebody fighting your partner, though not attacking you");
+    CHECK(!is(calm) && !is(elsewhere), "not a passer-by, nor somebody fighting a stranger");
+    CHECK(!is(other), "nor somebody the game calls \"in combat\" with anyone you name");
+    dropCombat(foe); wait(3); CHECK(is(foe) == ATTACKING, "3 s after the game last said so: still hostile, no flicker");
+    wait(2); CHECK(!is(foe), "5 s after: no more");
+    { int changes = 0, was = is(foe);
+      for (int i = 0; i < 40; ++i) {
+          if (i % 4 < 2) g_combat.insert({foe, PLAYER}); else g_combat.erase({foe, PLAYER});
+          wait(0.25); changes += is(foe) != was; was = is(foe); }
+      CHECK(changes == 1, "the game's answer coming and going for 10 s: they turn hostile once (%d changes)", changes);
+      dropCombat(foe); wait(5); }
+    g_playerVeh = car; g_simInCar = g_simSeat = true; g_combat.insert({foe, car}); wait(1);
+    CHECK(is(foe) == ATTACKING && you(foe), "somebody fighting the car you sit in is fighting you");
+    dropCombat(foe); wait(5);
+    // Shots and wounds.
+    // Whom they shot at: the one they fight or, when the game doesn't say, the one in front of them.
+    auto turn = [&](uint64_t id, uint64_t to) { W[id].h = std::atan2(W[id].x - W[to].x, W[to].y - W[id].y); };
+    W[elsewhere].x = 90.f; W[elsewhere].y = 190.f; turn(foe, PLAYER); turn(calm, PLAYER); g_combat.insert({calm, elsewhere}); g_simFired[foe] = g_simFired[calm] = g_simTime; wait(0.5);
+    CHECK(is(foe) == ATTACKING && you(foe), "somebody who shot in your direction is hostile within half a second, without any \"in combat\"");
+    CHECK(!is(calm), "somebody who shot at a stranger they fight isn't, though you stand behind that one");
+    wait(5); CHECK(is(foe) == ATTACKING, "5 s after the shot: still");
+    wait(4); CHECK(!is(foe), "9 s after: no more");
+    dropCombat(calm); turn(foe, jason); W[calm].h = W[foe].h + 3.14159f; g_simFired[foe] = g_simFired[calm] = g_simTime; wait(0.5);
+    CHECK(is(foe) == ATTACKING && !you(foe) && !is(calm), "a shot in your partner's direction counts, though not as one at you; one the other way doesn't");
+    wait(9); turn(foe, PLAYER); W[foe].h += 0.35f; g_simFired[foe] = g_simTime; wait(0.5); CHECK(!is(foe), "a shot 20 degrees past you doesn't");
+    W[calm].y = -100.f; turn(calm, PLAYER); g_simFired[calm] = g_simTime; wait(0.5); CHECK(!is(calm), "nor one from 300 m away");
+    W[calm].y = 180.f; W[foe].h = 0.f; g_simFightsAll.insert(foe); turn(calm, elsewhere); g_simFired[foe] = g_simTime; wait(0.5);
+    CHECK(!is(foe), "one the game calls \"in combat\" with anyone, shooting elsewhere: not hostile");
+    turn(foe, PLAYER); g_simFired[foe] = g_simTime; wait(0.5); CHECK(is(foe) == ATTACKING && you(foe), "and in your direction: hostile");
+    g_simFightsAll.erase(foe); W[foe].h = W[calm].h = 0.f; wait(9);
+    g_hurtBy[PLAYER].insert(calm); wait(0.5); CHECK(is(calm) == ATTACKING && you(calm), "somebody who hurt you is hostile");
+    wait(7); CHECK(!is(calm) && g_hurtBy[PLAYER].count(calm), "but not for as long as the game remembers it");
+    // Never.
+    g_simDrivers[car] = other; g_simRiderSeat = 0; g_simFightsAll.clear();
+    for (uint64_t id : {other, jason}) { g_combat.insert({id, PLAYER}); g_simFired[id] = g_simTime; g_hurtBy[PLAYER].insert(id); }
+    wait(1); CHECK(!is(jason) && !is(other), "never your partner or the driver of your car, whatever the game says");
+    CHECK(!is(PLAYER), "nor you");
+    g_simDrivers.clear(); g_simInCar = g_simSeat = false; g_playerVeh = 0; wait(1);
+    CHECK(is(other) == ATTACKING, "the driver, once you've got out: hostile");
+    std::set<uint64_t>* const states[] = {&g_simHandsUp, &g_simCuffed, &g_simOut, &g_simFlees, &g_simFollows};
+    const char* const names[] = {"with their hands up", "cuffed", "knocked out", "running away", "in your group"};
+    g_simFired.clear();
+    for (int i = 0; i < 5; ++i) {
+        states[i]->insert(other); wait(0.5); const bool gone = !is(other);
+        states[i]->clear(); wait(0.5); CHECK(gone && is(other) == ATTACKING, "%s: not hostile, and hostile again when they go on", names[i]); }
+    g_simFlees.insert(other); g_simFired[other] = g_simTime; wait(0.5); CHECK(is(other) == ATTACKING, "running and shooting at you: hostile");
+    g_hp[other] = 0; wait(0.5); CHECK(!is(other), "dead: not hostile");
+    // Police and missions.
+    const uint64_t officer = ped(), actor = ped(); g_rel[officer] = cop; W[actor].pop = 7; g_simFeels[calm] = 5; g_simFeels[foe] = 4;
+    g_combat.insert({officer, PLAYER}); wait(1);
+    CHECK(!is(officer) && !is(actor), "no stars: an officer isn't hostile, nor a mission's person who has nothing against you");
+    g_wLevel = 1; g_simFeels[actor] = 5; dropCombat(officer); wait(1);
+    CHECK(is(officer) == ENEMY && is(actor) == ENEMY, "one star, a group that hates you: enemies before they start");
+    CHECK(!is(calm) && !is(foe), "people of the street whose group dislikes you aren't");
+    hostile::dislike() = true; wait(1); CHECK(is(calm) == ENEMY && is(foe) == ENEMY, "with Who Dislikes You on they are");
+    hostile::dislike() = false; wait(1); CHECK(!is(calm) && !is(foe), "and off again");
+    g_combat.insert({officer, PLAYER}); wait(1); CHECK(is(officer) == ATTACKING, "an officer fighting you");
+    g_wLevel = 0; wait(0.5); CHECK(!is(officer), "the stars gone: at once not hostile");
+    g_simFired[officer] = g_simTime; wait(0.5); CHECK(is(officer) == ATTACKING && you(officer), "one who shoots at you without any stars is");
+    dropCombat(officer); wait(9); turn(officer, PLAYER); g_simFired[officer] = g_simTime; wait(0.5);
+    CHECK(!is(officer), "no stars, not fighting you, only shooting your way: after somebody else");
+    g_wLevel = 1; wait(0.5); CHECK(is(officer) == ATTACKING, "with a star that shot is for you");
+    g_wLevel = 0; W[officer].h = 0.f; wait(9);
+    // Animals: a small one's full health is under the line that means "down" for a person.
+    const uint64_t caiman = ped(99.8f, 222.f, false); g_hp[caiman] = 40; wait(0.5); CHECK(!is(caiman), "an animal that leaves you alone");
+    g_combat.insert({caiman, PLAYER}); wait(0.5); CHECK(is(caiman) == ATTACKING, "one that attacks you");
+    aimassist::testSet(2, 0, 0, 12, 100, 100, false); wait(0.5);
+    CHECK(aimassist::testLocked() == caiman, "Aim Assist, Hostile Only: locks it");
+    hostile::animals() = false; wait(0.5); CHECK(!is(caiman) && !aimassist::testLocked(), "Attacking Animals off: neither");
+    hostile::animals() = true;
+    // The others that ask.
+    W[jason].x = 100.f; W[jason].y = 220.f; W[thug].x = 101.f; W[thug].y = 224.f; g_combat.insert({jason, PLAYER}); dropCombat(caiman); wait(5);
+    CHECK(is(thug) == ATTACKING && aimassist::testLocked() == thug, "Aim Assist: the one fighting your partner, not your partner in front of them");
+    aimassist::testSet(2, 0, 2, 12, 100, 100, false); W[thug].x = 60.f; wait(0.5);
+    CHECK(aimassist::testLocked() != jason, "All Living Peds: not your partner either");
+    aimassist::testSet(0, 0, 0, 12, 100, 100, false); W[thug].x = 101.f;
+    tap(VK_F7); frames(5); CHECK(open("Visuals") && open("Ped ESP") && selectRow("Show Peds", 40), "Visuals > Ped ESP"); tap(VK_RETURN);
+    CHECK(selectRow("Only Hostile", 40), "Only Hostile"); tap(VK_RETURN); tap(VK_F7);
+    g_combat.insert({caiman, PLAYER}); wait(11.5);  // Visuals starts 10 s after it's switched on
+    auto shown = [] { std::set<uint64_t> s; visuals::forPeds([&](const visuals::PedFlags& p) { s.insert(p.h.a); }); return s; };
+    CHECK(shown() == (std::set<uint64_t>{thug, actor, caiman}), "it shows those three and nobody else, the animal although Animals is off (%d)", int(shown().size()));
+    { std::vector<uint64_t> before = all; bodyguards::spawnSquad(1); frames(90);
+      uint64_t guard = 0; for (auto& [id, e] : W) if (!e.deleted && bodyguards::isBodyguard({id, 0xBEEF})) guard = id;
+      g_combat.insert({foe, guard}); g_combat.insert({guard, PLAYER}); g_facing.clear(); wait(1);
+      CHECK(guard && is(foe) == ATTACKING && !you(foe) && !is(guard), "somebody fighting a guard is hostile, the guard never");
+      g_hurtBy[PLAYER] = {calm}; wait(1);
+      CHECK(!g_hurtBy[PLAYER].count(calm) && is(calm) == ATTACKING, "Bodyguards wipes the record of who hurt you: the rule has read it first");
+      g_shooting.insert(foe); wait(1); dropCombat(foe);
+      CHECK(countCalls("GET_CURRENT_TARGET_FOR_PED") == 0, "and nobody was ever asked for their target, not by Bodyguards about somebody shooting either: that can freeze the game");
+      bodyguards::dismissAll(); frames(30); }
+    // What it costs, and that it stops when nobody asks.
+    { tap(VK_F7); frames(5); selectRow("Only Hostile", 40); tap(VK_RETURN); selectRow("Show Peds", 40); tap(VK_RETURN); tap(VK_F7);
+      g_combat.clear(); g_simFired.clear(); g_hurtBy.clear(); g_wLevel = 0;
+      auto perFrame = [&](bool ask) {
+          size_t n0 = 0;
+          for (int i = 0; i < 480; ++i) { if (i == 240) n0 = g_calls.size(); if (ask) for (uint64_t id : all) is(id); frame(); }
+          return double(g_calls.size() - n0) / 240.0; };
+      while (all.size() < 200) ped();
+      const double none = perFrame(false), on = perFrame(true), again = perFrame(false);
+      CHECK(on - none < 48, "200 people asked about in every frame: %.0f natives a frame more", on - none);
+      CHECK(again < none + 1, "nobody asks: none (%.1f, %.1f)", none, again);
+      for (int i = 0; i < 60; ++i) { for (uint64_t id : all) is(id); frame(); }
+      const uint64_t late = all.back(); int n = 0; g_combat.insert({late, PLAYER});
+      while (is(late) != ATTACKING && n < 120) { for (uint64_t id : all) is(id); frame(); ++n; }
+      CHECK(n <= 36, "one of the 200 starts to fight you: marked %d frames later", n); }
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 static int vjumpRun() {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
@@ -4917,6 +5152,185 @@ static int vjumpRun() {
     { std::string all; FILE* f = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "r"); char b[512]; while (f && fgets(b, sizeof b, f)) all += b; if (f) fclose(f);
       CHECK(all.find("vehicle_jump_key=J") != std::string::npos, "settings.ini: vehicle_jump_key=J"); }
     for (auto& [nm, ab] : g_argMismatch) { CHECK(false, "%s called with %d cells, NativeDB says %d", nm.c_str(), ab.first, ab.second); }
+    return g_fail ? 1 : 0;
+}
+
+// Aim Assist on the body (0.15.1). KEROSENE_SIM_AIM_BODY: the aim points on somebody standing, lying down and sitting, the
+// one you point at, a lock that stays, cover, moving targets and Camera mode. KEROSENE_SIM_AIM_BODY_LESS: the game build
+// has none of the natives for it.
+static int aimBodyRun(bool less) {
+    using P = std::array<float, 3>;
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    g_simAim = g_healthModel = g_aimBodyOn = true; g_camYaw = g_camPitch = 0.f;
+    const uint32_t pistol = 0x1B06D571u;
+    g_simWeaponGroup[pistol] = joaat("GROUP_PISTOL"); g_simCurrentWeapon = pistol;
+    printf("== 0.15.1 Aim Assist on the body%s\n", less ? ", without its natives" : "");
+    if (less) for (const char* m : {"GET_ENTITY_BONE_INDEX_BY_NAME", "GET_ENTITY_SPEED_VECTOR", "_0xE18B647351886512", "GET_CONTROL_NORMAL",
+                                    "IS_ENTITY_ATTACHED_TO_ENTITY"}) g_simMissing.insert(m);
+    auto ped = [](float x, float y, int pose = 0) {
+        const uint64_t id = newEnt(0, mkey("a_m_m_aa_touristhigh_mixed_mixed_high_00"), x, y, 30.f, 0.f);
+        g_simHuman.insert(id); g_aimBodyPose[id] = pose; g_hp[id] = 200;
+        return id;
+    };
+    auto lockIs = [](uint64_t id) { return aimassist::testLocked() == id; };
+    auto look = [](float yaw, float pitch) { g_camYaw = yaw; g_camPitch = pitch; };
+    auto set = [](int mode, int part, bool los) { aimassist::testSet(mode, part, 2, 12, 100, 100, los); frames(20); };
+    auto shoot = [] { for (auto& h : g_hp) h.second = 200; g_shooting.insert(PLAYER); frame(); g_shooting.erase(PLAYER); };
+    // How far the line of the bullet Kerosene fired last passes from a point.
+    auto miss = [](P at) {
+        const Call* b = lastCall("SHOOT_SINGLE_BULLET_BETWEEN_COORDS");
+        if (!b || g_simTime - b->t > 0.1) return 99.f;
+        const P f{fcell(b->cells[0]), fcell(b->cells[0], 1), fcell(b->cells[1])}, t{fcell(b->cells[2]), fcell(b->cells[2], 1), fcell(b->cells[3])};
+        float len = 0, k = 0, d = 0;
+        for (size_t i = 0; i < 3; ++i) { len += (t[i] - f[i]) * (t[i] - f[i]); k += (at[i] - f[i]) * (t[i] - f[i]); }
+        for (size_t i = 0; i < 3; ++i) { const float o = f[i] + (t[i] - f[i]) * k / len - at[i]; d += o * o; }
+        return std::sqrt(d);
+    };
+    // The point that share of the way from one bone to another, and `past` metres on.
+    auto between = [](uint64_t id, int a, int b, float share, float past) {
+        const P p = aimBodyBone(id, a), q = aimBodyBone(id, b);
+        const float len = std::sqrt((q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2])), s = share + past / len;
+        return P{p[0] + (q[0] - p[0]) * s, p[1] + (q[1] - p[1]) * s, p[2] + (q[2] - p[2]) * s};
+    };
+    aimassist::testMore(10, 0, false, 100);
+    const uint64_t one = ped(100.f, 220.f);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    // Aim Part, by the bones (or by the heights above the hips, as before, when there are none).
+    const char* kPose[] = {"standing", "lying down", "sitting"};
+    for (int pose = 0; pose < 3; ++pose) {
+        g_aimBodyPose[one] = pose;
+        const P part[] = {between(one, 0, 1, 1.f, 0.09f), between(one, 0, 2, 0.35f, 0.f), between(one, 0, 2, 0.75f, 0.f)};
+        const float up[] = {0.62f, 0.22f, 0.f};
+        float worst = 0;
+        for (int i = 0; i < 3; ++i) {
+            set(1, i, false); shoot();
+            worst = std::max(worst, miss(less ? P{100.f, 220.f, 30.f + up[i]} : part[i]));
+        }
+        CHECK(worst < 0.03f, "%s: head, chest and stomach are hit %s (at most %.2f m off)", kPose[pose], less ? "at the old heights" : "where they are", double(worst));
+    }
+    g_aimBodyPose[one] = 0;
+    set(1, 3, false); shoot();
+    CHECK(less || (aimassist::testPlace() >= 3 && miss(between(one, aimassist::testPlace() == 3 ? 3 : 5, aimassist::testPlace() == 3 ? 4 : 6, 0.6f, 0.f)) < 0.03f), "Legs: one of them");
+    set(1, 0, false); shoot();
+    { const Call* b = lastCall("SHOOT_SINGLE_BULLET_BETWEEN_COORDS"); CHECK(b && int(b->cells[4]) == 200, "a head shot deals double damage"); }
+    look(0.f, -2.f); set(1, 4, false);  // the camera is 24 m away: 0.8 m lower there
+    shoot();
+    { const Call* b = lastCall("SHOOT_SINGLE_BULLET_BETWEEN_COORDS");
+      CHECK(aimassist::testPlace() >= 3 && b && int(b->cells[4]) == 100, "Near Crosshair: the legs you point at, at the usual damage (place %d)", aimassist::testPlace()); }
+    look(0.f, 0.5f); frames(10); shoot();
+    CHECK(aimassist::testPlace() == 0, "... and the head, looking higher (place %d)", aimassist::testPlace());
+    // The one you point at, not the one whose head happens to be nearer the crosshair.
+    W[one].y = 210.f; look(0.f, -3.7f);
+    const uint64_t behind = ped(100.5f, 225.f); W[behind].z = 28.6f;  // down the slope
+    set(1, 0, false);
+    CHECK(lockIs(one), "the crosshair on somebody's legs: them, not the one behind whose head is nearer to it");
+    W[behind].z = 30.f;
+    // Side by side: the lock stays until the other is clearly the one meant.
+    W[one].x = 99.6f; W[one].y = 220.f; W[behind].x = 100.45f; W[behind].y = 220.f; look(0.f, 0.f);
+    set(1, 0, false);
+    CHECK(lockIs(one), "two side by side: the nearer one");
+    look(-0.1f, 0.f); frames(20);
+    CHECK(lockIs(one), "the crosshair a hair closer to the other: no jump");
+    aimassist::testMore(10, 0, true, 100); look(-1.2f, 0.f); frames(20);
+    CHECK(lockIs(one), "Keep Target: not even with the crosshair on the other");
+    aimassist::testMore(10, 0, false, 100); frames(20);
+    CHECK(lockIs(behind), "off: over to the other");
+    aimassist::testMore(10, 0, true, 100); frames(5); W[behind].x = 130.f; frames(20);
+    CHECK(lockIs(one), "Keep Target: out of the circle, so somebody else");
+    // Priority.
+    W[one].x = 100.8f; W[one].y = 212.f; W[behind].x = 100.f; W[behind].y = 230.f; look(0.f, 0.f);
+    aimassist::testMore(10, 0, false, 100); set(1, 0, false);
+    CHECK(lockIs(behind), "Near Crosshair: the one in the middle");
+    aimassist::testMore(10, 2, false, 100); set(1, 0, false);
+    CHECK(lockIs(one), "Nearest to You: the closer one");
+    aimassist::testMore(10, 1, false, 100); g_combat.insert({one, PLAYER}); set(1, 0, false); frames(60);
+    CHECK(lockIs(one), "Attackers First: the one fighting you");
+    g_combat.clear(); aimassist::testMore(10, 0, false, 100);
+    // Cover.
+    W[one].deleted = true; W[behind].y = 220.f;
+    set(1, 1, true);
+    CHECK(lockIs(behind) && aimassist::testPlace() == 1, "Line-of-Sight Check: the chest shows");
+    g_aimBodyCover[behind] = 30.45f; frames(20);
+    CHECK(lockIs(behind) && aimassist::testPlace() == 0, "behind a low wall: the head that shows (place %d)", aimassist::testPlace());
+    g_aimBodyCover[behind] = 32.f; frames(10);
+    CHECK(lockIs(behind), "out of sight for a moment: still locked");
+    frames(20);
+    CHECK(!aimassist::testLocked(), "out of sight 0.4 m behind something: no target");
+    g_aimBodyCover.clear(); frames(40);
+    CHECK(lockIs(behind), "back in sight: locked again");
+    std::vector<uint64_t> hidden;
+    for (int i = 0; i < 4; ++i) { hidden.push_back(ped(99.8f + 0.1f * float(i), 215.f)); g_aimBodyCover[hidden.back()] = 32.f; }
+    W[behind].x = 101.f; aimassist::testSet(1, 0, 2, 12, 100, 100, true);
+    { const double t = g_simTime; frames(60);
+      const int tests = countCalls("START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE", t);
+      CHECK(lockIs(behind) && tests <= 3 * 16, "four people behind cover don't hide the fifth, who's in the open (%d tests in 1 s)", tests); }
+    for (uint64_t id : hidden) W[id].deleted = true;
+    g_aimBodyCover.clear(); W[behind].x = 100.f;
+    // Moving targets: a bullet lands a frame later.
+    g_aimBodyMoves[behind] = {10.f, 0.f, 0.f}; set(1, 1, false); shoot();
+    P at = less ? P{100.f, 220.f, 30.22f} : between(behind, 0, 2, 0.35f, 0.f);
+    CHECK(miss({at[0] + (less ? 0.f : 10.f / 60.f), at[1], at[2]}) < 0.02f, "somebody running: where they'll be with the next frame");
+    const uint64_t car = newEnt(1, mkey("banshee"), 100.f, 220.f, 29.5f, 0.f);
+    g_aimBodyDrives[behind] = car; g_aimBodyMoves[car] = {-30.f, 0.f, 0.f}; frames(20); shoot();
+    CHECK(miss({at[0] - (less ? 0.f : 0.5f), at[1], at[2]}) < 0.02f, "somebody driving: as their car moves");
+    aimassist::testMore(10, 0, false, 0); frames(20); shoot();
+    CHECK(miss(at) < 0.02f, "Lead Targets 0%%: right at them");
+    g_aimBodyDrives.clear(); g_aimBodyMoves.clear(); W[car].deleted = true;
+    // Camera mode: four degrees to the right.
+    aimassist::testMore(10, 0, false, 100);
+    const char* turnName = "_0xE18B647351886512";
+    auto off = [&] {  // degrees between the crosshair and the chest
+        const Ent& e = W[behind]; const float k = 0.0174533f;
+        const float fx = -std::sin(g_camYaw * k) * std::cos(g_camPitch * k), fy = std::cos(g_camYaw * k) * std::cos(g_camPitch * k), fz = std::sin(g_camPitch * k);
+        const P a = less ? P{e.x, e.y, e.z + 0.22f} : between(behind, 0, 2, 0.35f, 0.f);
+        const float dx = a[0] - 100.f + fx * 4.f, dy = a[1] - 200.f + fy * 4.f, dz = a[2] - 30.4f + fz * 4.f, l = std::sqrt(dx * dx + dy * dy + dz * dz);
+        return std::acos(std::min(1.f, (dx * fx + dy * fy + dz * fz) / l)) / k;
+    };
+    W[behind].x = 101.7f; look(0.f, 0.f); set(3, 1, false);
+    { const double t = g_simTime; shoot(); frames(30);
+      CHECK(lockIs(behind) && countCalls(turnName, t) == 0 && g_camYaw == 0.f, "Camera, not aiming: the camera is left alone");
+      CHECK(countCalls("SHOOT_SINGLE_BULLET_BETWEEN_COORDS", t) == 0, "and your own gun is the only one that shoots"); }
+    if (less) {
+        g_aimBodyAiming = true; frames(60);
+        int told = 0; for (auto& s : g_notes) told += s.find("Camera mode needs a native") != std::string::npos;
+        CHECK(told == 1 && g_camYaw == 0.f, "Camera mode without its native says so, once (%d)", told);
+        printf("\n%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+    const float start = off();
+    g_aimBodyAiming = true; frames(15);
+    const float quarter = off();
+    CHECK(quarter > start * 0.25f && quarter < start * 0.6f, "aiming: the camera turns to them, gently (%.2f of %.2f degrees left after a quarter of a second)", double(quarter), double(start));
+    float past = 0; for (int i = 0; i < 90; ++i) { frame(); past = std::max(past, off()); }
+    CHECK(off() < 0.1f && past <= quarter + 0.01f, "and stops on them without going past (%.3f degrees off)", double(off()));
+    auto after = [&](int smooth) { aimassist::testMore(smooth, 0, false, 100); g_aimBodyAiming = false; look(0.f, 0.f); frames(20); g_aimBodyAiming = true; frames(15); return off(); };
+    { const float quick = after(2), slow = after(20);
+      CHECK(quick < 0.2f && slow > quarter, "Smooth Camera: 2 is there at once, 20 takes longer (%.2f, %.2f)", double(quick), double(slow)); }
+    aimassist::testMore(10, 0, false, 100); look(0.f, 0.f); g_aimBodyLook = -0.6f;
+    { const double t = g_simTime + 0.001; frames(30); CHECK(countCalls(turnName, t) == 0, "turning the camera yourself: it waits");
+      g_aimBodyLook = 0.f; frames(6); CHECK(countCalls(turnName, t) == 0, "and a moment longer"); frames(30); CHECK(countCalls(turnName, t) > 0, "then it goes on"); }
+    g_aimBodyMoves[behind] = {5.f, 0.f, 0.f}; W[behind].x = 98.f; look(0.f, 0.f); frames(5);
+    float trail = 0; for (int i = 0; i < 90; ++i) { W[behind].x += 5.f / 60.f; frame(); if (i > 60) trail = std::max(trail, off()); }
+    CHECK(lockIs(behind) && trail < 0.7f, "somebody running past: the camera keeps up (at most %.2f degrees behind)", double(trail));
+    g_aimBodyMoves.clear(); g_aimBodyAiming = false; frames(5);
+    { const float yaw = g_camYaw; frames(30); CHECK(g_camYaw == yaw, "you stop aiming: the camera is yours"); }
+    // Cost with 30 more people around, aiming.
+    for (int i = 0; i < 30; ++i) ped(92.f + float(i % 10) * 1.8f, 225.f + float(i / 10) * 8.f);
+    look(0.f, 0.f); g_aimBodyAiming = true;
+    auto perFrame = [] { frames(30); const size_t n0 = g_calls.size(); frames(60); return double(g_calls.size() - n0) / 60.0; };
+    aimassist::testSet(0, 4, 2, 35, 100, 100, true); const double none = perFrame();
+    aimassist::testSet(3, 4, 2, 35, 100, 100, true); const double on = perFrame();
+    CHECK(on - none < 90.0, "31 people around, Camera, Near Crosshair: %.0f natives a frame more", on - none);
+    // The page: the rows that were there keep their place in the lists (Remember Options saves the place).
+    aimassist::testSet(1, 1, 2, 12, 100, 100, true); g_aimBodyAiming = false;
+    tap(VK_F7); frames(5);
+    CHECK(open("Weapons") && open("Aim Assist") && selectRow("Aim Part", 60), "Weapons > Aim Assist > Aim Part");
+    { const auto t = simTexts(); CHECK(simCount(t, "Silent Aim (Bullet)") == 1 && simCount(t, "Chest") == 1, "the old values are where they were"); }
+    for (const char* row : {"Smooth Camera", "Priority", "Keep Target", "Lead Targets"}) CHECK(selectRow(row, 60), "%s", row);
+    tap(VK_F7); frames(5);
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
 
@@ -5725,7 +6139,11 @@ int main() {
     if (const char* kb = getenv("KEROSENE_SIM_KEYBINDS")) return keybindsRun(atoi(kb));
     if (getenv("KEROSENE_SIM_NOCLIP")) return noclipRun();
     if (const char* w = getenv("KEROSENE_SIM_WINE_RUN")) return wineRun(w);
+    if (getenv("KEROSENE_SIM_HOSTILE")) return hostileRun(false);
+    if (getenv("KEROSENE_SIM_HOSTILE_LESS")) return hostileRun(true);
     if (const char* a = getenv("KEROSENE_SIM_AIM")) return aimRun(atoi(a));
+    if (getenv("KEROSENE_SIM_AIM_BODY")) return aimBodyRun(false);
+    if (getenv("KEROSENE_SIM_AIM_BODY_LESS")) return aimBodyRun(true);
     if (getenv("KEROSENE_SIM_VJUMP")) return vjumpRun();
     if (const char* u = getenv("KEROSENE_SIM_UPDATE")) return updateRun(u);
     if (const char* phase = getenv("KEROSENE_SIM_DRIVETRAIN")) return drivetrainRun(atoi(phase));

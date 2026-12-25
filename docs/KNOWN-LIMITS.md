@@ -189,13 +189,20 @@ marked **N/A**, and say what to use instead.
   records, found by a search the first time in a session (a few seconds, when other jobs wait), and again after a load
   moves them. Throwables are left alone (at 0 the game takes them away). A weapon it emptied is filled again by Refill
   All Ammo, Infinite Ammo or giving it again (the game's own refill can't).
-- Aim Assist (0.12.1, #29): the head and chest are fixed heights above the ped's middle (the game's bone positions
-  aren't confirmed yet), so a crouching, lying or seated person can be missed high in Bullet mode (Direct Hit takes its
-  damage anyway). The lock follows a target between its 15 looks a second, so the person nearest the crosshair can
-  change a moment late. Bullet mode fires a bullet from just in front of the target, so with the Line-of-Sight Check
+- Who is hostile (0.15.1: Ped ESP, the radar and minimap, Aim Assist, Bodyguards) comes from what the game says about
+  each person, asked in turns: somebody who starts a fight can show half a second late, with hundreds of people around
+  up to a second. For a few people the game says "in combat" whoever you ask about; they count only once they shoot at
+  one of you or hurt you. When the game doesn't say whom somebody who shoots is fighting, they count while they face you
+  or your partner within 200 m, so a shot at somebody right in front of you can count too.
+- Aim Assist (0.12.1, #29; 0.15.1): the aim points come from the body's bones; for a ped whose bones the game doesn't
+  give they're fixed heights above its middle, too high for somebody crouching or lying down. The lock follows a target
+  between its 15 looks a second, so the best pick can change a moment late, and somebody who was hidden is looked at
+  again after 0.3 s. Bullet mode fires a bullet from just in front of the target, so with the Line-of-Sight Check
   off it reaches people behind walls. A bullet that doesn't hurt is made up for 0.15 s later; a target the game won't
   let you hurt (a story character in a scene) can't be killed this way either. Shots go where the lock is even when a
-  closer person stands in the line of fire. The circle and box are drawn by the overlay, so they show in recordings
+  closer person stands in the line of fire. Camera mode turns the game's own camera while you aim, so it can't help
+  while a scene or another camera is on; Lead Targets counts with bullets of 1000 m/s there, whatever the gun
+  (the game doesn't say how fast they are). The circle and box are drawn by the overlay, so they show in recordings
   unless Visuals > Recording & Capture > Hide From Capture is on.
 - Super Jump (0.11.0): there's no super-jump native, so Kerosene shapes the game's own jump, and the game fights it near
   the top: up to about 20 m you get close to Jump Height, above that less (50 m reaches about 38 m). A wall in the way

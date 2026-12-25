@@ -164,11 +164,22 @@ cp -r ../../data/. "$hash_run/mods/Kerosene/"
 KEROSENE_SIM_ROOT="$hash_run/" KEROSENE_SIM_HASH=1 ./sim
 KEROSENE_SIM_ROOT="$hash_run/" KEROSENE_SIM_LAYER=minixs KEROSENE_SIM_HASH=2 ./sim
 )
+# On the body (0.15.1): real aim points, cover, moving targets, Camera mode; then a build without its natives.
+for a in AIM_BODY AIM_BODY_LESS; do
+  rm -rf run_aim && mkdir -p run_aim/mods/Kerosene && cp -r ../../data/* run_aim/mods/Kerosene/
+  env KEROSENE_SIM_ROOT="$PWD/run_aim/" KEROSENE_SIM_$a=1 ./sim
+done
 # Weapons > Aim Assist (0.12.1, selebate's #29): the run, then a second start on the same folder (Remember Options).
 rm -rf run_aim && mkdir -p run_aim/mods/Kerosene && cp -r ../../data/* run_aim/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_aim/" KEROSENE_SIM_AIM=1 ./sim
 KEROSENE_SIM_ROOT="$PWD/run_aim/" KEROSENE_SIM_AIM=2 ./sim
 rm -rf run_aim
+# Who is hostile (0.15.1, hostile.cpp): the rule and everybody who asks it, then a build without most of its natives.
+for h in HOSTILE HOSTILE_LESS; do
+  rm -rf run_hostile && mkdir -p run_hostile/mods/Kerosene && cp -r ../../data/* run_hostile/mods/Kerosene/
+  env KEROSENE_SIM_ROOT="$PWD/run_hostile/" KEROSENE_SIM_$h=1 ./sim
+done
+rm -rf run_hostile
 # Linux (0.12.1, wine.cpp): Windows, Gamescope (UseTakeFocus unset and set), Wayland (two starts) and Proton's Wayland driver.
 for mode in windows gamescope gamescope-set wayland driver; do
   rm -rf run_wine && mkdir -p run_wine/mods/Kerosene && cp -r ../../data/* run_wine/mods/Kerosene/
