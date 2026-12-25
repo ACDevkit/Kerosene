@@ -3,6 +3,7 @@
 // Translations (0.10.0): Settings > Language, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
 #include "drivetrain.h"
+#include "phoneapp.h"
 #include "surface_grip.h"
 #include "vhx.h"
 #include "workshop.h"
@@ -799,6 +800,7 @@ int buildMenu() {
             bodyshape::off();
             addons::shutdown();
             studio::flush();
+            phoneapp::stop();
             ui::close();
             g_unloaded = true;
             util::notify("Kerosene unloaded");

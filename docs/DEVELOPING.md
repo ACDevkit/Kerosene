@@ -98,6 +98,10 @@ tests/sim/hud_test.cpp), `pixtex.cpp` (0.13.5: pictures from pixels on any ViceH
 Hotkeys and kept in settings.ini, conflict-checked against Kerosene's hotkeys and Key Bindings both ways; the keys,
 typed text, pad and mouse addons read, and what they keep from the game, through pads.cpp; simulator
 `KEROSENE_SIM_INPUT=1`, tests/sim/input_test.cpp),
+`phoneapp.cpp` (the phone app: a tile on the in-game phone that opens the menu's own pages, through ViceHook's phone
+exports looked up with GetProcAddress; `ui::phoneNav` gives it a way through the pages of its own, and `ui::showing` is
+true while the menu or the phone shows one; simulator `KEROSENE_SIM_PHONE=1`, tests/sim/phone_test.cpp) with
+`phoneapp_ui.cpp` (its screens, drawn with Direct2D from a Model; `tools/phone_preview.cpp` draws them to files),
 `vhx.cpp` (0.15.0: ViceHook's newer calls, listed by feature in `vhx_calls.inc`, looked up once at the start and never
 imported, so an older ViceHook still loads Kerosene; getHookFeature is asked once: ViceHook has searched the game before it
 loads Kerosene. It isn't asked about sound calls, as that alone starts Windows' sound. A new call is one line in `vhx_calls.inc` and is called as `vhx::calls().name(...)` once

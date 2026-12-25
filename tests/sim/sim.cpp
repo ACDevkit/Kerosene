@@ -5507,6 +5507,24 @@ FILE* simDrawFile() { return g_drawOut; }
 std::string simTexturePath(int id) { return id >= 0 && size_t(id) < g_texPaths.size() ? g_texPaths[size_t(id)] : std::string(); }  // hud_test.cpp
 int simAddTexturePath(const std::string& p) { g_texPaths.push_back(p); return int(g_texPaths.size() - 1); }  // hud_test.cpp's pictures  // hud_test.cpp's overlay calls write into the frame's drawing too
 static void fillHarness(WsHarness& h);
+// The phone app (KEROSENE_SIM_PHONE=1): phone_test.cpp
+bool phoneTest(WsHarness& h);
+std::set<std::string> simCallsSince(double t) {  // each native called since, with its switches (cells of 0 and 1): "NAME(-,1)"
+    std::set<std::string> out;
+    for (auto k = g_calls.rbegin(); k != g_calls.rend() && k->t >= t; ++k) {
+        std::string s = k->name + "(";
+        for (uint64_t c : k->cells) s += c == 0 ? "0," : c == 1 ? "1," : "-,";
+        out.insert(s + ")");
+    }
+    return out;
+}
+static int phoneRun() {
+    WsHarness h;
+    fillHarness(h);
+    phoneTest(h);
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
 static int workshopRun(int phase) {
     WsHarness h;
     fillHarness(h);
@@ -5754,6 +5772,7 @@ int main() {
     if (getenv("KEROSENE_SIM_HUD")) return hudRun();
     if (getenv("KEROSENE_SIM_THEME")) return themeRun();
     if (getenv("KEROSENE_SIM_INPUT")) return inputRun();
+    if (getenv("KEROSENE_SIM_PHONE")) return phoneRun();
     if (getenv("KEROSENE_SIM_EVENTS")) return eventsRun();
     if (getenv("KEROSENE_SIM_APITEST")) return apitestRun();
     if (getenv("KEROSENE_SIM_SERVICES")) return servicesRun();

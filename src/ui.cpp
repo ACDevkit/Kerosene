@@ -21,6 +21,7 @@
 #include <xinput.h>  // 0.14.2 (#335): the pad tap thread's XINPUT_STATE (no import: looked up by ordinal)
 #endif
 #include "toast_layout.h"
+#include "phoneapp.h"
 #include <atomic>
 #include <cctype>
 #include <cstring>
@@ -1340,7 +1341,7 @@ bool g_open = false, g_blockLinger = false;
 // row with the menu closed plays nothing). Moving fast stops the last move's sound rather than piling them up.
 std::vector<std::string> g_sfxPlayed;  // the simulator: what played
 void playSfx(Sfx k) {
-    if (!settings.menuSounds || settings.menuSoundVolume <= 0 || (!g_open && k != SfxClose)) return;
+    if (!settings.menuSounds || settings.menuSoundVolume <= 0 || (!g_open && !phoneNavOn() && k != SfxClose)) return;
     ensureTheme();
     const std::wstring& file = g_wide.sounds[k];
     if (file.empty()) return;
@@ -1763,6 +1764,7 @@ void refresh() {
     clampScroll(g_nav.back(), int(get(g_nav.back().menu).items.size()));
 }
 void open() {
+    phoneNav(false);  // the menu takes over from the phone app
     if (g_nav.empty()) push(0);
     else refresh();
     g_open = true;
@@ -1783,6 +1785,36 @@ void close() {
     }
 }
 bool isOpen() { return g_open; }
+
+// ---- the phone app (phoneapp.cpp) -----------------------------------------------------------------------------------
+// It walks the same pages with a way of its own: while it's on, its way stands in for the menu's, so a page that opens
+// another, refreshes itself or looks at the row you're on works there as it does here. The menu opening ends it.
+namespace {
+bool g_keysTaken = false;        // a text box or a hotkey being set had this frame's keys, though it may be done now
+std::vector<Frame> g_otherNav;  // the way not in use: the menu's while the phone app is on, else the phone's
+bool g_phoneNav = false;
+void captureEnd(int got);
+}  // namespace
+void phoneNav(bool on) {
+    if (on == g_phoneNav || (on && g_open)) return;
+    if (g_phoneNav && textInputActive()) textInputStop();
+    if (g_phoneNav && capturingKey()) captureEnd(0);
+    if (g_phoneNav && g_pick) {  // as closing the menu does
+        g_pick = nullptr;
+        util::notify("Key binding cancelled");
+    }
+    g_nav.swap(g_otherNav);
+    g_phoneNav = on;
+    g_fade = 0.f;  // a menu still fading out would show the phone's page
+    g_snap = true;
+    if (!on) return;
+    g_nav.clear();  // always from the start: the pages between may have changed
+    push(0);
+}
+bool phoneNavOn() { return g_phoneNav; }
+bool showing() { return g_open || g_phoneNav; }
+int phoneDepth() { return g_phoneNav ? int(g_nav.size()) : 0; }
+std::string phoneUpTitle() { return g_phoneNav && g_nav.size() > 1 ? get(g_nav[g_nav.size() - 2].menu).title : std::string(); }
 std::vector<std::string> testSounds() { auto v = g_sfxPlayed; g_sfxPlayed.clear(); return v; }
 bool hidden() { return settings.cleanMode && !g_open; }
 
@@ -2706,17 +2738,21 @@ static void captureTick(double now) {
     }
     int got = g_captured;
     if (got < 0 && now - g_captureSince > 10.0) got = 0;  // nothing pressed: give up
-    if (got < 0) return;
+    if (got >= 0) captureEnd(got);
+}
+namespace {
+void captureEnd(int got) {
     g_capturing = false;
     g_captured = -1;
     g_capFirst = 0;
     g_capLone = false;
     g_padSwallow |= g_padNow;  // the buttons of the combo (or the B) don't reach the menu as they're let go
-    if (got == kCaptureClear) g_keepAllUntil = now + 0.5;  // Esc: kept from the game (its pause menu) a moment longer
+    if (got == kCaptureClear) g_keepAllUntil = util::now() + 0.5;  // Esc: kept from the game (its pause menu) a moment longer
     auto done = std::move(g_captureDone);
     g_captureDone = nullptr;
     if (done) done(got);
 }
+}  // namespace
 
 bool keyDown(int vk) { return vk > 0 && vk < 256 && g_down[vk]; }
 bool padReading(util::Pad* out) { *out = g_padRaw; return g_padRawAny; }
@@ -3761,6 +3797,11 @@ void textInputLive(const std::string& initial, std::function<void(const std::str
     g_text.onEnd = std::move(onEnd);
 }
 bool textInputActive() { return g_text.active; }
+bool textInputShown(std::string* prompt, std::string* value, size_t* caret, bool* all) {
+    if (!g_text.active) return false;
+    *prompt = g_text.prompt, *value = g_text.value, *caret = std::min(g_text.caret, g_text.value.size()), *all = g_text.all;
+    return true;
+}
 std::string testTextValue() { return g_text.value; }
 bool textInputLiveActive() { return g_text.active && g_text.live; }
 void textInputStop() { if (g_text.active) endTyping(); }
@@ -4866,8 +4907,34 @@ void navigate() {
     if (g_btn[B_BACK].pressed) pop();
 }
 std::string valueText(const Item& it);  // Rendering, below
+float fraction(const Item& it);
 
 }  // namespace
+
+// The phone app's keys: the menu's own, read whether it's open or not.
+bool phoneKey(PhoneKey k, bool repeats) {
+    static const Btn kKeys[] = {B_UP, B_DOWN, B_LEFT, B_RIGHT, B_SELECT, B_BACK};
+    const BtnState& s = g_btn[kKeys[size_t(k)]];
+    return !g_text.active && !g_capturing && !g_keysTaken && (repeats ? s.fired : s.pressed);
+}
+bool phoneKeysHeld() { return anyMenuKeyHeld(); }
+void keyClick() { playSfx(SfxNav); }
+// What the menu does on a row of the page shown: Enter / A (dir 0), Left (-1), Right (+1). The row may be gone after.
+void phoneUse(int menu, int index, int dir) {
+    if (menu < 0 || menu >= menuCount() || index < 0 || index >= int(get(menu).items.size())) return;
+    Item& it = get(menu).items[size_t(index)];
+    // Key Bindings: the row is the one to bind, not to run. Enter picks it (a link opens its page as usual, Right picks that).
+    if (g_pick && (dir ? dir > 0 && it.type == Type::Link : it.type != Type::Link)) return pickDone(menu, index);
+    if (!dir) return activate(it);
+    if (dir > 0 && it.onRight) {
+        if (gateExperimental(it)) {
+            auto action = it.onRight;  // a copy, as in navigate()
+            action();
+        }
+    } else if (it.adjustable()) adjust(it, dir);
+}
+std::string rowValue(const Item& it) { return valueText(it); }
+float rowPart(const Item& it) { return std::max(0.f, std::min(1.f, fraction(it))); }
 
 // Key Bindings (0.11.0): a row run from outside the menu, the way the menu would run it. An action runs, a switch flips,
 // a list steps to its next option (or does what Enter does on it), a number steps up (back to its lowest past its
@@ -4928,7 +4995,7 @@ bool runRow(int menu, int index) {
         const int target = it.target;
         if (target < 0 || target >= menuCount()) return false;
         if (it.fn) { auto before = it.fn; before(); }
-        if (!g_open) open();
+        if (!showing()) open();  // on the phone the page opens there
         if (currentMenu() != target) push(target);
         break;
     }
@@ -4936,7 +5003,7 @@ bool runRow(int menu, int index) {
     }
     // A row that asks for a name or a key (the menu opens on the row), or opens a page of its own (on that page).
     const bool opened = g_nav.size() > navBefore;  // the row pushed a page
-    if (!g_open && (textInputActive() || g_capturing || g_pick || opened)) {
+    if (!showing() && (textInputActive() || g_capturing || g_pick || opened)) {  // the phone app shows them itself
         if (!opened && currentMenu() != menu) push(menu);
         if (g_nav.empty()) push(0);
         if (currentMenu() == menu && index < int(get(menu).items.size())) {
@@ -6553,6 +6620,7 @@ void hideFromCapture(bool on) {
     g_capNext = 0;
     displayCaptureTick(util::now());
 }
+bool hidesFromCapture() { return g_capWant; }
 int captureState() { return g_capState; }
 
 // 0.13.1: worldsmith (worldsmithh's trainer, which SHADDER ships switched on in engine\mods) opens its menu on RB + d-pad
@@ -6842,9 +6910,10 @@ void tick(double now, float dt) {
     shadderInsertTick();
     displayCaptureTick(now);
     updateInput(now);
+    g_keysTaken = g_text.active || g_capturing;
     captureTick(now);
 
-    if (g_text.active && g_text.live && (!g_open || g_nav.empty() || !get(g_nav.back().menu).search))
+    if (g_text.active && g_text.live && ((!g_open && !g_phoneNav) || g_nav.empty() || !get(g_nav.back().menu).search))
         textInputStop();  // a live text box belongs to its page: the menu closed or moved on
     if (g_text.active) {
         const bool live = g_text.live;  // Search All
@@ -6859,14 +6928,15 @@ void tick(double now, float dt) {
             if (g_pressedNow[VK_PRIOR]) step = -(th::MaxVisible - 1);
             if (g_pressedNow[VK_NEXT]) step = th::MaxVisible - 1;
             if (step && n > 0) {
-                f.sel = std::max(0, std::min(n - 1, f.sel + step));
+                f.sel = g_phoneNav ? std::max(0, phoneapp::shownRow(f.menu, f.sel, step)) : std::max(0, std::min(n - 1, f.sel + step));
                 clampScroll(f, n);
             }
             const int mk = hotkey(Hotkey::Menu);
             if ((mk > 0 && mk < 256 && g_pressedNow[mk] && !charFor(mk, false) && !(mk >= 'A' && mk <= 'Z')) ||
                 g_btn[B_TOGGLE].pressed) {
                 textInputStop();
-                close();
+                if (g_phoneNav) phoneNav(false);
+                else close();
             }
         }
         if (g_text.active) textInputFrame(now);

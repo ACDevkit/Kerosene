@@ -348,6 +348,21 @@ void pop();
 void open();
 void close();
 bool isOpen();
+// The phone app (phoneapp.cpp): its own way through the same pages, in the menu's place while it's on. push, pop, select,
+// selected and currentMenu are then about the phone's page. ui::open ends it.
+void phoneNav(bool on);
+bool showing();                      // the menu or the phone app shows a page (currentMenu)
+bool phoneNavOn();
+int phoneDepth();                    // pages deep: 1 on the Main Menu's page, 0 off
+std::string phoneUpTitle();          // the page above the one shown
+enum class PhoneKey : uint8_t { Up, Down, Left, Right, Ok, Back };
+bool phoneKey(PhoneKey k, bool repeats);  // the menu's keys and pad buttons, this frame (not while typing)
+bool phoneKeysHeld();
+void keyClick();                     // the theme's sound for a step
+void phoneUse(int menu, int index, int dir);  // what Enter (0), Left (-1) or Right (+1) does on that row
+std::string rowValue(const Item& it);         // its right-hand text, as the menu shows it
+float rowPart(const Item& it);                // a number: how far it is from its lowest to its highest, 0 to 1
+bool textInputShown(std::string* prompt, std::string* value, size_t* caret, bool* all);  // an open text box, for the phone to show
 void refresh();  // re-run the current menu's rebuild()
 int menuCount();          // every page created so far (ids 0 .. menuCount() - 1)
 // NEW tags (0.11.0): what you've seen, kept in settings.ini as "<version>:<ids>" (a new version starts with none seen).
@@ -427,6 +442,7 @@ bool hidden();                    // clean recording mode: draw nothing
 // capture (OBS display capture, screenshots, screen sharing) while you still see it. Windows 10 2004 or later.
 // Re-applied every 2 s, as ViceHook can recreate the window.
 void hideFromCapture(bool on);
+bool hidesFromCapture();          // the player asked for it, whether or not Windows did it yet
 int captureState();               // 1: hidden from capture, 0: off (or no overlay yet), -1: Windows refused (logged)
 
 // Drawing helpers for HUD elements (fade-free, pixel-snapped).

@@ -78,6 +78,7 @@ struct Phone {
     double repeatAt = 0, letGoBy = 0, backAt = 0;  // backAt: since when BACK is held, 0 when it isn't
     double settled = 0;
     double warmTo = 0;                  // until then an empty picture is on the phone, 0 before its first time open
+    unsigned cleared = 0;               // phoneapp::cleared() when it was put there
     int refused = 0;                    // frames in a row in which it wouldn't show our picture again
     int layer = 0, shown = 0;           // ViceHook's layer of ours, and the one we put on the phone's screen (0: none)
     bool recording = false;
@@ -211,7 +212,7 @@ int32_t KEROSENE_CALL api_phone_app_open(void* ctx, KeroPhoneApp h) {
     if (!a) return KEROSENE_NOT_ACTIVE;
     if (!phoneOf(a, h)) return KEROSENE_BAD_HANDLE;
     const PhoneAppPtr now = phoneFind(g_phone.front);
-    if ((now && now->a != a) || !phoneIsOpen()) return KEROSENE_ERROR;
+    if ((now && now->a != a) || phoneapp::inFront() || !phoneIsOpen()) return KEROSENE_ERROR;
     if (g_phone.front != h) g_phone.settled = util::now() + kPhoneSettle;
     g_phone.front = h, g_phone.open = true;
     return KEROSENE_OK;
@@ -364,8 +365,11 @@ void phoneShow(int what) {
     if (what != 3) hud::phoneReplay(what == 2);
     c.layerEnd();
     s.recording = false;
-    // An open app has the buttons, so it takes the screen back when another plugin's picture came. A name doesn't fight for it.
-    if (s.shown == layer && what != 2) return;
+    // An open app has the buttons, so it takes the screen back when another plugin's picture came. A name doesn't fight for it:
+    // it only goes there again when Kerosene's own phone app took it off with its own.
+    const unsigned cleared = phoneapp::cleared();
+    if (s.shown == layer && what != 2 && s.cleared == cleared) return;
+    s.cleared = cleared;
     if (!c.phoneScreenShow(layer)) {
         if (s.shown == layer && ++s.refused < 120) return;  // it worked before: maybe the game is just making its screen anew
         return phoneBreak();

@@ -311,3 +311,34 @@ inline LONG RegSetValueExA(HKEY, const char* name, DWORD, DWORD, const BYTE* dat
     return ERROR_SUCCESS;
 }
 inline LONG RegCloseKey(HKEY) { return ERROR_SUCCESS; }
+
+// A thread (phoneapp.cpp's painter). FreeLibraryAndExitThread only returns: the thread's function ends after it.
+#include <thread>
+typedef void* LPVOID;
+#define GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS 4
+#define THREAD_PRIORITY_BELOW_NORMAL (-1)
+inline BOOL GetModuleHandleExW(DWORD, const wchar_t*, HMODULE* m) { *m = (HMODULE)0x5000; return 1; }
+inline void FreeLibraryAndExitThread(HMODULE, DWORD) {}
+inline BOOL FreeLibrary(HMODULE) { return 1; }
+inline HANDLE CreateThread(void*, size_t, DWORD (*f)(void*), void* arg, DWORD, DWORD*) { std::thread([=] { f(arg); }).detach(); return (HANDLE)0x7400; }
+inline BOOL SetThreadPriority(HANDLE, int) { return 1; }
+// Named events (phoneapp.cpp's one phone app at a time): each is there while a handle to it is open
+#define SYNCHRONIZE 0x00100000L
+#include <map>
+inline std::map<std::wstring, int>& simEvents() { static std::map<std::wstring, int> m; return m; }  // name: its open handles
+inline std::map<HANDLE, std::wstring>& simEventHandles() { static std::map<HANDLE, std::wstring> m; return m; }
+inline HANDLE simEventHandle(const wchar_t* n) {
+    static uintptr_t next = 0x750000;
+    const HANDLE h = (HANDLE)(next += 8);
+    if (n) ++simEvents()[n], simEventHandles()[h] = n;
+    return h;
+}
+inline HANDLE CreateEventW(void*, BOOL, BOOL, const wchar_t* n) { return simEventHandle(n); }
+inline HANDLE OpenEventW(DWORD, BOOL, const wchar_t* n) { return simEvents().count(n) ? simEventHandle(n) : nullptr; }
+inline BOOL CloseHandle(HANDLE h) {
+    const auto it = simEventHandles().find(h);
+    if (it == simEventHandles().end()) return 1;
+    if (!--simEvents()[it->second]) simEvents().erase(it->second);
+    simEventHandles().erase(it);
+    return 1;
+}

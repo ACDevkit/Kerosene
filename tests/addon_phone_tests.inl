@@ -581,6 +581,32 @@ void testPhoneReview() {
 }
 
 // Two addons and a player do anything at any time. The rules hold in every frame.
+void testPhoneOurs() {  // next to Kerosene's own phone app, which shares ViceHook's phone screen with the addons'
+    phone("phone: next to Kerosene's own app");
+    const Api* a = M::A;
+    void* c = M::C;
+    PhoneSeen s;
+    KeroPhoneApp app = 0;
+    addApp(a, s, "test", &app);
+    const uint32_t tile = tileOf(kMainId, "test");
+    openPhone(tile);
+    check(phoneItem('T', "Test App") && !addons::phoneInFront(), "a name isn't an app in front");
+    const auto takenOff = [] { g_ph.shown = 0, ++g_ph.cleared; };  // as its painter does, for every picture of Kerosene's
+    takenOff(), frame();
+    check(phoneItem('T', "Test App"), "Kerosene's app took its own name off: the addon's is there again");
+    const int sets = g_ph.sets;
+    frames(20);
+    check(g_ph.sets == sets, "once");
+    g_ph.ourApp = true;
+    check(a->phone_app_open(c, app) == KEROSENE_ERROR && s.told.empty() && !addons::phoneInFront(), "with Kerosene's app open an addon can't open its own over it", s.told);
+    g_ph.ourApp = false;
+    check(a->phone_app_open(c, app) == KEROSENE_OK && addons::phoneInFront(), "closed again: it can, and Kerosene's is told to wait");
+    frames(2), takenOff(), frame();
+    check(s.told == "O" && phoneItem('T', "the app"), "an open app keeps its screen", s.told);
+    a->phone_app_close(c, app), frame();
+    check(s.told == "OC" && !addons::phoneInFront(), "and closed it isn't in front any more", s.told);
+    a->phone_app_remove(c, app);
+}
 void testPhoneAtRandom() {
     uint32_t seed = 4711;
     const auto dice = [&](int n) { return seed = seed * 1664525 + 1013904223, int((seed >> 8) % uint32_t(n)); };
@@ -675,6 +701,7 @@ void testPhone() {
     testPhoneStops();
     testPhoneCant();
     testPhoneReview();
+    testPhoneOurs();
     testPhoneAtRandom();
     testPhonePage();
 }

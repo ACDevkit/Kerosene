@@ -18,6 +18,7 @@
 // index and builds the rows shown, so it's quick on every letter. The last searches are kept in settings.ini
 // (search_recent). UI fiber.
 #include "kerosene.h"
+#include "phoneapp.h"
 
 #include <chrono>
 #include <cctype>
@@ -332,7 +333,7 @@ void onChange(const std::string& q) {
 }
 void onEnter() {
     if (ui::currentMenu() != g_menu) return;
-    const int sel = ui::selected();
+    const int sel = ui::phoneNavOn() ? phoneapp::shownRow(g_menu, ui::selected()) : ui::selected();
     ui::Menu& m = ui::get(g_menu);
     if (sel < 0 || sel < g_firstResult || sel >= int(m.items.size())) return;
     if (!util::trim(g_query).empty()) addRecent(g_query);
@@ -352,12 +353,12 @@ void addSource(const char* name, std::function<void(ui::Menu&, const std::string
     g_sources.push_back({name, std::move(rows), std::move(full), inEverything});
 }
 
-bool onPage() { return ui::isOpen() && g_menu >= 0 && ui::currentMenu() == g_menu; }
+bool onPage() { return ui::showing() && g_menu >= 0 && ui::currentMenu() == g_menu; }
 void invalidate() { g_indexedAt = -1; }
 void beginTyping() { g_wantTyping = true; }
 
 void open(bool typing) {
-    if (!ui::isOpen()) ui::open();
+    if (!ui::showing()) ui::open();
     if (ui::currentMenu() != g_menu) {
         ui::textInputStop();
         ui::push(g_menu);
@@ -376,7 +377,7 @@ void openIn(const char* source) {
 void tick(double) {
     static bool wasOn = false;
     if (ui::hotkeyPressed(ui::Hotkey::Search)) {
-        if (onPage() && !ui::textInputActive()) ui::close();  // its hotkey again: closed
+        if (onPage() && !ui::textInputActive()) ui::phoneNavOn() ? ui::phoneNav(false) : ui::close();  // its hotkey again: closed
         else open(true);
     }
     if (!onPage()) {

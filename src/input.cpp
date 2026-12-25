@@ -592,7 +592,7 @@ void tick(double now) {
 
     // The hotkeys. Not while the player types or picks a key or a row, nor in Spooner Mode (it has the keyboard).
     const bool paused = g_quiet || ui::pickingRow() || spooner::active();
-    const bool menu = ui::isOpen();
+    const bool menu = ui::showing();  // the phone app is worked with the same keys
     const int held = ui::modsNow();
     void* const kbBy = keyboardCaptured() ? g_kbBy : nullptr;
     void* const padBy = g_padBy && g_padFrame + 1 >= g_frame ? g_padBy : nullptr;

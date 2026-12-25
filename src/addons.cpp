@@ -12,6 +12,7 @@
 #include "entities.h"
 #include "radio_songs.h"
 #include "game_values.h"
+#include "phoneapp.h"
 #include "undo.h"
 #include "vhx.h"
 #include "../examples/api-test-addon/undo_test.h"  // the undo test door (0.15.0), below
@@ -4339,6 +4340,8 @@ std::vector<std::pair<std::string, std::string>> themeSources() {
 }
 
 void event(uint32_t type) { emit(type, nullptr, 0); }
+
+bool phoneInFront() { return g_phone.front || g_phone.told; }
 
 // (0.15.0) What addons changed goes back first, so an addon that hears the event finds the game as it was.
 void effectsOff() {
