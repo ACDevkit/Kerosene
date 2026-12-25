@@ -295,6 +295,10 @@ mkdir -p "$outfit_run/mods/Kerosene"
 cp -r ../../data/. "$outfit_run/mods/Kerosene/"
 KEROSENE_SIM_ROOT="$outfit_run/" KEROSENE_SIM_OUTFITS=1 ./sim
 )
+# Add All to Wardrobe (0.15.1, #250): its page, one kind of clothing, Stop.
+rm -rf run_addall && mkdir -p run_addall/mods/Kerosene && cp -r ../../data/* run_addall/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_addall/" KEROSENE_SIM_ADDALL=1 ./sim
+rm -rf run_addall
 # Vehicle Pictures (0.13.0): the game's own pictures, when its store is there (KEROSENE_SIM_TTPF, else skipped).
 rm -rf run_vpic && mkdir -p run_vpic/mods/Kerosene && cp -r ../../data/* run_vpic/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_vpic/" KEROSENE_SIM_VPIC=1 ./sim

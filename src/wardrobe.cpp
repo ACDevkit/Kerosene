@@ -5646,34 +5646,40 @@ void liveTick(double now) {
 // Lucia 140 -> 3,110, Jason 83 -> 2,783. Ported with these changes: the other gender's pieces are left out even with Both
 // Genders on (fits() lets them through then); pieces the game never unlocks (kFlagNever, probably cut) are left out; the
 // sort through the catalog yields every 100 pieces (each slot search is several game calls, about 6,000 of them: one
-// frame froze the game); the run stops if you switch character; and it asks for a second press, since it can't be undone.
-double g_addAllAskedAt = -1;
-void addAllToWardrobe() {
+// frame froze the game); the run stops if you switch character; and it asks first, since it can't be undone.
+// 0.15.1 (#250): it asks on a page of its own (addAllRows; a second press within 5 s was easy to miss) that shows how far it
+// is and can stop it, and it adds one kind of clothing as well, asked for on that kind's page.
+bool g_adding = false, g_addStop = false;
+int g_addDone = 0, g_addTotal = 0;  // pieces the game took, and to add
+int g_addMenu = -1, g_addCat = -1;  // its page, and what the page adds: one of kCats, -1 the whole catalog
+std::string g_addLast;              // how the last run ended
+void addAllToWardrobe(int cat) {
     const Ped ped = storyPed();
     if (!game::exists(ped)) return util::notify("Add All: no story character");
-    const double now = util::now();
-    if (g_addAllAskedAt < 0 || now - g_addAllAskedAt > 5.0) {
-        g_addAllAskedAt = now;
-        return util::notify(i18n::tr("Press Add All to Wardrobe again within 5 s: every piece %s doesn't own goes into "
-                                     "the wardrobe for good (about a minute)").c_str(), whoLabel().c_str());
-    }
-    g_addAllAskedAt = -1;
+    if (g_adding) return util::notify("Add All: already adding (Stop Adding stops it)");
+    g_addStop = false;
+    g_addDone = g_addTotal = 0;
+    g_addLast.clear();
     const std::string who = whoLabel();
     const bool male = whoMale() == 1;
-    jobs::post("Add All", [who, ped, male] {
+    g_adding = jobs::post("Add All", [who, ped, male, cat] {
+        auto ended = [](const std::string& how) {  // on screen, and on the page until the next run
+            g_adding = false;
+            g_addLast = how;
+            util::notify("%s", how.c_str());
+            ui::refresh();
+        };
         reload();
-        if (!g_cOk) {
-            util::notify("Add All: the wardrobe isn't readable");
-            return;
-        }
+        if (!g_cOk) return ended(i18n::tr("Add All: the wardrobe isn't readable"));
         std::vector<uint32_t> todo;
         int noRoom = 0;  // catalog pieces the wardrobe offers no room for (hairstyles, hair colours, facial hair, brows)
         for (int i = 0; i < kItemCount; ++i) {
             if (i % 100 == 99) {
                 WAIT(0);  // 0.14.2: a frame back to the game between 100 slot searches
-                if (storyPed() != ped) return util::notify("Add All: stopped, the character changed");
+                if (storyPed() != ped) return ended(i18n::tr("Add All: stopped, the character changed"));
             }
             const CatItem& it = kItems[i];
+            if (cat >= 0 && (kCats[it.cat].group != kCats[cat].group || strcmp(kCats[it.cat].name, kCats[cat].name) != 0)) continue;
             if (isBody(it.id) || (it.flags & kFlagNever) || !genderFits(it, male, g_storyKey) || owned(it.id)) continue;
             // A piece only sticks from a slot the wardrobe container offers with room in it (wardrobeRoom; in game
             // 2026-12-16 without: Lucia 179 = 101 hairstyles + 78 hair colours; Jason 295 = 130 + 78 + facial hair/brow
@@ -5690,14 +5696,15 @@ void addAllToWardrobe() {
         if (todo.empty()) {
             if (noRoom) {
                 util::log("addall: nothing to add: every piece the wardrobe holds is owned (%d more the wardrobe has no room for)", noRoom);
-                util::notify("Add All: nothing to add, the wardrobe holds every piece it has room for (%d hairstyles, hair colours or facial hair)", noRoom);
-            } else {
-                util::notify("Add All: nothing to add, every listed piece is owned");
+                return ended(util::fmt(i18n::tr("Add All: nothing to add, the wardrobe holds every piece it has room for (%d hairstyles, "
+                                                "hair colours or facial hair)").c_str(), noRoom));
             }
-            return;
+            return ended(i18n::tr("Add All: nothing to add, every listed piece is owned"));
         }
         const int start = int(g_c.items.size());
-        util::log("addall: %zu pieces to add for %s (wardrobe %d now, %d without wardrobe room skipped)", todo.size(), who.c_str(), start, noRoom);
+        g_addTotal = int(todo.size());
+        util::log("addall: %zu pieces to add for %s (%s; wardrobe %d now, %d without wardrobe room skipped)", todo.size(), who.c_str(),
+                  cat < 0 ? "the whole catalog" : kCats[cat].name, start, noRoom);
         std::string rep = "# Kerosene add all: " + who + ", " + util::fmt("%d", int(todo.size())) +
                           " catalog pieces, through the game's own transaction\n# result\tkept\tno slot\n";
         int failed = 0;
@@ -5707,11 +5714,9 @@ void addAllToWardrobe() {
         // commits, once after 15, unhandled breakpoint in the game's own thread, larp-image+0x375702F); at this pace
         // all 108 commits ran through, 83 -> 2,783 pieces.
         const size_t kBatch = 25;
-        for (size_t at = 0; at < todo.size(); at += kBatch) {
-            if (storyPed() != ped) {
-                util::notify("Add All: stopped, the character changed");
-                break;
-            }
+        size_t at = 0;
+        const char* early = nullptr;  // why it ended, when there's no count to give
+        for (; at < todo.size() && !g_addStop && storyPed() == ped; at += kBatch) {
             const int n = int(std::min(kBatch, todo.size() - at));
             int kept = 0, refused = 0;
             const int r = wallet::addItems(ped, todo.data() + at, n, &kept, &refused);
@@ -5721,20 +5726,42 @@ void addAllToWardrobe() {
             util::log("addall: %zu / %zu: transaction %d, %d kept, %d without a slot", at + size_t(n), todo.size(), r,
                       kept, refused);
             if (r < 0) {  // no transaction code on this build: every batch would fail the same way
-                util::notify("Add All: the game's transaction code isn't available on this build (ViceHook.log)");
+                early = "Add All: the game's transaction code isn't available on this build (ViceHook.log)";
                 break;
             }
+            if (r == 0) g_addDone += kept;
             WAIT(600);
             if (batches % 4 == 0) reload();
             if (batches % 10 == 0) util::notify("Add All: %zu / %zu", at + size_t(n), todo.size());
         }
+        if (storyPed() != ped) early = "Add All: stopped, the character changed";  // in the last wait too: the next wardrobe is the other one's
         reload();
         const int end = int(g_c.items.size());
-        rep += util::fmt("# done: wardrobe %d -> %d (%+d), %d batches failed\n", start, end, end - start, failed);
+        if (early) rep += util::fmt("# %s\n", early);
+        else rep += util::fmt("# done: wardrobe %d -> %d (%+d), %d batches failed\n", start, end, end - start, failed);
         util::writeFile(util::dataDir() + L"addall.txt", rep);
+        if (early) return ended(i18n::tr(early));
         util::log("addall: done: wardrobe %d -> %d, %d batches failed", start, end, failed);
-        util::notify("Add All: wardrobe %d -> %d (%+d)", start, end, end - start);
-        ui::refresh();
+        std::string how = util::fmt(i18n::tr(at < todo.size() ? "Add All: stopped, wardrobe %d -> %d (%+d)"
+                                                              : "Add All: wardrobe %d -> %d (%+d)").c_str(), start, end, end - start);
+        if (failed) how += ". " + util::fmt(i18n::tr("The game didn't take %d of %d transactions (addall.txt)").c_str(), failed, int(batches));
+        ended(how);
+    });
+    ui::refresh();
+}
+// Its page. Status is the first row, so Enter pressed twice on the way in adds nothing.
+void addAllRows(ui::Menu& m) {
+    const int cat = g_addCat;
+    m.title = cat < 0 ? "Add All to Wardrobe" : util::fmt(i18n::tr("Add All: %s").c_str(), catTitle(cat, whoMale() == 1).c_str());
+    m.info("Status", g_addLast.empty() ? "How many pieces are in so far, and how the last run ended." : g_addLast,
+           [] { return g_adding ? util::fmt("%d / %d", g_addDone, g_addTotal) : std::string("-"); });
+    m.action("Yes, Add Them Now", "Every piece the character doesn't own yet goes into their wardrobe, without a price. It can't "
+             "be undone: save first. The whole catalog takes about a minute. Nothing is put on and nothing is taken off.",
+             [cat] { addAllToWardrobe(cat); })
+        .exp();
+    m.action("Stop Adding", "Stops after the 25 pieces on their way. What's in the wardrobe by then stays there.", [] {
+        if (!g_adding) return util::notify("Add All: nothing is being added");
+        g_addStop = true;
     });
 }
 }  // namespace
@@ -5748,6 +5775,9 @@ int buildMenu() {
     g_outfitsMenu = ui::create("Outfits", "wardrobe_outfits");
     g_storySave = ui::create("Save Current As", "wardrobe_outfits_save");
     g_storyDelete = ui::create("Delete an Outfit", "wardrobe_outfits_delete");
+    g_addMenu = ui::create("Add All to Wardrobe", "wardrobe_add_all");
+    ui::get(g_addMenu).rebuild = addAllRows;
+    ui::get(g_addMenu).noSearch = true;  // Yes only means something under its page's title
     buildLiveMenus();
     buildLayersMenu();  // 0.12.1, Syarx's #66
     const int shape = bodyshape::buildMenu();  // 0.10.0: Jason's and Lucia's body, face, fit and bounce
@@ -5835,9 +5865,9 @@ int buildMenu() {
         m.info("Items Owned", "Clothing and cosmetic items in the character's wardrobe.",
                [] { return g_cOk ? util::fmt("%zu", g_c.items.size()) : std::string("-"); });
         // 0.14.2 (#223): beside Items Owned, which it fills
-        m.action("Add All to Wardrobe", "Every catalog piece this character doesn't own, 25 to a transaction through the "
-                 "game's own code (the way a shop books a purchase). It can't be undone: press twice. Nothing is put on "
-                 "and nothing is taken off; Kerosene\\addall.txt logs each batch.", [] { addAllToWardrobe(); })
+        m.link("Add All to Wardrobe", g_addMenu, "Every catalog piece this character doesn't own, 25 to a transaction through the "
+               "game's own code (the way a shop books a purchase). Opens a page with Yes and Stop. For one kind of clothing: "
+               "Clothing, then that kind. Kerosene\\addall.txt logs each batch.", [] { g_addCat = -1; })
             .markNew("0.14.2")
             .exp();
         m.info("Note", i18n::tr("Putting a piece on or off updates the wardrobe and changes the character where they "
@@ -5864,6 +5894,10 @@ int buildMenu() {
         m.title = catTitle(g_cat, g_male == 1);
         m.action(util::fmt("Search in %s", i18n::tr(m.title).c_str()), "Filter by name or colour.", [] { search(ui::currentMenu()); });
         if (!m.filter.empty()) m.action("Clear Search", "Show the whole category.", [] { ui::get(ui::currentMenu()).filter.clear(); ui::refresh(); });
+        else if (kCats[g_cat].group == 0)  // 0.15.1 (#250); not while a search shows a part of the kind
+            m.link("Add All Here to My Wardrobe", g_addMenu, "Every piece of this kind the character doesn't own. Opens a page with "
+                   "Yes and Stop.", [] { g_addCat = g_cat; })
+                .markNew("0.15.1");
         const std::string f = util::lower(m.filter);
         const std::string catName = kCats[g_cat].name;
         std::vector<std::pair<uint32_t, uint32_t>> live = storyLivePieces();  // on the live look, not in the wardrobe (0.10.0)
