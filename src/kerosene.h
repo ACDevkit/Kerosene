@@ -493,6 +493,12 @@ bool isLookSaved(uint64_t model, int index);     // Saved Character Looks (0.10.
 void toggleSavedLook(uint64_t model, int index); // star or unstar look `index` of a model (saved_character_looks.ini)
 Ped clothingCandidate();                         // Select Nearest Ped: the person you face within 10 m, else the nearest within 40 m
 }  // namespace peds
+// More of Vehicle > Protection & Repair (vprotect.cpp, 0.15.1): Auto-Flip, Missile Jammer, Boat Never Sinks, Drop Anchor.
+namespace vprotect {
+void addItems(int menu);
+void tick(double now);
+void reset();  // all off, the vehicle has its own back
+}  // namespace vprotect
 // The ped you become fights like your story character (asplayer.cpp, 0.11.0): its side, interaction personality, health
 // and weapons go with control, and come back to an NPC you borrowed when control leaves it.
 namespace asplayer {

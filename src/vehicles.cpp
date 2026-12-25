@@ -1221,6 +1221,7 @@ void reset() {
     performance.clear();
     vtuner::off();
     siren::trafficOff();
+    vprotect::reset();
 }
 
 int buildOptions() {
@@ -1390,6 +1391,7 @@ int buildOptions() {
             Vehicle v = needVehicle();
             if (v.valid()) for (int t = 0; t < 8; ++t) VEHICLE::SET_VEHICLE_TYRE_FIXED(v, t);
         });
+    vprotect::addItems(protM);
     ui::get(fuelM)
         .action("Refuel", "Fills the tank of the vehicle you're in. Value: the fuel in it now, as the game counts it.", [] {
             Vehicle v = needVehicle();
@@ -1426,6 +1428,7 @@ void tick(double now) {
     vautodrive::tick(now);
     vcustom::tick(now);
     vshop::tick(now);
+    vprotect::tick(now);
     // A vehicle that sinks through the ground in its first second is put back where it was made, once.
     for (size_t i = 0; i < g_watch.size();) {
         Watch& w = g_watch[i];
