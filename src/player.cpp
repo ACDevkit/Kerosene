@@ -291,6 +291,8 @@ bool g_sixCap = false;          // the cap is at 6 (Set Wanted Level 6)
 bool g_lockWanted = false;      // Lock Wanted Level
 int g_lockedWanted = 0;
 double g_nextWantedLock = 0;
+bool g_maxOn = false;           // Max Wanted Level (0.15.1)
+int g_maxStars = 2;
 
 void sixCapOff() {
     if (!g_sixCap) return;
@@ -491,6 +493,7 @@ void wantedLockTick(const Ped& p, double now) {
     if (!g_lockWanted || S.neverWanted) return releaseWantedLock();
     // 0.14.2: a Clear Wanted Level press holds the stars itself for a moment (its own cap and clears): left to it.
     if (g_press.on) return;
+    if (g_maxOn) g_lockedWanted = std::min(g_lockedWanted, g_maxStars);  // 0.15.1: Max Wanted Level counts for the lock too
     const int lv = PLAYER::GET_PLAYER_WANTED_LEVEL(p);
     if (lv != g_lockedWanted) {
         util::log("player: wanted level %d while locked: back to %d", lv, g_lockedWanted);
@@ -506,6 +509,28 @@ void wantedLockTick(const Ped& p, double now) {
         g_lockPursuit = pursuit;
     }
     pursuitEvasion(pursuit, false);
+}
+
+// Max Wanted Level (0.15.1): the game's cap lowered to Max Stars. Only ever lowered: a cap that's lower already (a
+// mission's) is left alone. Never Wanted, Clear Wanted Level and the lock set the cap themselves while they hold it.
+int g_maxWas = -1;  // the game's cap that ours took the place of (-1: ours isn't on)
+int g_maxOurs = 0;  // what it was lowered to
+void maxStarsHold() {
+    if (S.neverWanted || g_holdCap >= 0 || g_lockCapped) return;
+    const int cap = PLAYER::GET_MAX_WANTED_LEVEL();
+    if (cap <= g_maxStars) return;
+    g_maxWas = cap;
+    g_maxOurs = g_maxStars;
+    PLAYER::SET_MAX_WANTED_LEVEL(g_maxStars);
+}
+// The game's own cap back: now when ours is on, or through Never Wanted or Clear Wanted Level, which put back the cap
+// they found.
+void maxStarsGiveBack() {
+    if (g_maxWas < 0) return;
+    for (int* kept : {&g_savedMaxWanted, &g_holdCap, &g_press.cap})
+        if (*kept == g_maxOurs) *kept = g_maxWas;
+    if (!S.neverWanted && g_holdCap < 0 && !g_lockCapped && PLAYER::GET_MAX_WANTED_LEVEL() == g_maxOurs) capAt(g_maxWas);
+    g_maxWas = -1;
 }
 std::string wantedText() {
     static double s_next = 0;
@@ -1200,6 +1225,8 @@ void reset() {
     trainingMenu::reset();
     stopClearWanted(game::me());  // a Clear Wanted Level in progress
     releaseWantedLock();          // 0.14.2 (#348): put back by the next tick while Lock Wanted Level stays on
+    g_maxOn = false;
+    maxStarsGiveBack();
     State before = S;
     S = State{};
     applyOffs(before);
@@ -1475,6 +1502,8 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
         .markNew("0.12.0");
     // ---- Cash & Bank page ----
     // ---- Wanted Level page (0.10.1, Gamen0ut, pull request #58) ----
+    static const bool s_starsHandler = util::onPluginUnload(&maxStarsGiveBack);  // the game's own cap back before a reload
+    (void)s_starsHandler;
     ui::get(wantedM)
         .info("Wanted Level", "Your wanted level now.", wantedText)
         .toggle("Never Wanted", &S.neverWanted, "Keeps your wanted level at zero and the cap at 0 stars. Wins over Lock Wanted Level.",
@@ -1487,6 +1516,7 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
                  "the game's usual cap.")
         .action("Set Wanted Level", "Clears, then raises your wanted level to the stars above.", [] {
             if (S.neverWanted) return util::notify("Never Wanted is on: turn it off first");
+            if (g_maxOn && S.wanted > g_maxStars) return util::notify("Max Wanted Level is on: raise Max Stars first");
             setWanted(S.wanted);
             if (g_lockWanted) g_lockedWanted = S.wanted, g_nextWantedLock = 0;  // 0.14.2: held from the next frame
             util::notify(S.wanted == 1 ? "Wanted level %d star" : "Wanted level %d stars", S.wanted);  // the game applies it a moment later
@@ -1499,6 +1529,15 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
             g_nextWantedLock = 0;
             util::notify("Wanted level locked on %d", g_lockedWanted);
         })
+        .toggle("Max Wanted Level", &g_maxOn, "You can't get more stars than Max Stars, not with Set Wanted Level or the "
+                "lock either. A mission's own lower limit stays. Off: the game's own limit again.",
+                [] { maxStarsGiveBack(); g_nextSlow = 0; })
+        .exp()
+        .markNew("0.15.1")
+        .integer("Max Stars", &g_maxStars, 1, 5, 1, "%d", "Max Wanted Level: the most stars you can get.",
+                 [] { maxStarsGiveBack(); g_nextSlow = 0; })
+        .exp()
+        .markNew("0.15.1")
         .link("Heat", heatM, "The police search after a chase and what they know about you: clear it, or turn off "
               "the clothing, appearance and vehicle icons.")
         .val(heat::levelText);
@@ -1629,6 +1668,7 @@ void tick(double now) {
     if (S.everyoneIgnore) setIgnore(kEveryoneIgnore, p, true);
     if (S.everyoneIgnore || S.policeIgnore) stopFights(p, S.everyoneIgnore);
     if (S.neverWanted) PLAYER::SET_MAX_WANTED_LEVEL(0);
+    if (g_maxOn) maxStarsHold();
     if (S.stamina) PED::_RESTORE_PED_STAMINA(p, 100.f);
 }
 
