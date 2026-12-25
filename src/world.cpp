@@ -247,6 +247,53 @@ void clearNow() {
               g_clearWhat == 0 && ui::settings.experimental ? "on" : "off");
 }
 
+// ---- Extinguish Nearby Fires, Fix World Prompts (0.15.1) ----
+// Both are ideas from Menyoo (MIT, release/THIRD-PARTY.txt). The fires on the ground go out with STOP_FIRE_IN_RANGE, as in
+// Clear Area; what burns itself (people, vehicles, you) with STOP_ENTITY_FIRE.
+void putOutFires() {
+    const Ped me = game::me();
+    if (!game::exists(me)) return;
+    for (uint64_t native : {0x31DA83C1E4283C8Eull, 0x3BF3E1677C6F8AE2ull, 0x42BDE8F724C70DB8ull})
+        if (!game::nativeOk(native))
+            return util::notify("Extinguish Nearby Fires: this game build doesn't have the natives it needs");
+    const float r = kClearR[g_clearR];
+    int burning = 0;
+    auto putOut = [&burning](const Entity& e) {
+        if (!game::exists(e) || !FIRE::IS_ENTITY_ON_FIRE(e)) return;
+        FIRE::STOP_ENTITY_FIRE(e, TRUE, TRUE);
+        ++burning;
+    };
+    const Area a = gather(r, 400, hopsFor(r));
+    for (const Ped& p : a.peds) putOut(p);
+    for (const Vehicle& v : a.vehs) putOut(v);
+    putOut(me);
+    putOut(game::vehicle());
+    FIRE::STOP_FIRE_IN_RANGE(game::coords(me), r);
+    util::notify("Fires within %s put out, %d people or vehicles were burning", i18n::tr(kClearNames[g_clearR]).c_str(), burning);
+}
+
+// The prompts can go missing while you're stuck in a task or still frozen. In a vehicle or in the air only what your upper
+// body does is ended: the whole could get you out of the seat or lose you the parachute.
+void fixPrompts() {
+    const Ped me = game::me();
+    if (!game::exists(me)) return;
+    if (PED::IS_PED_ON_FOOT(me) && !ENTITY::IS_ENTITY_IN_AIR(me)) TASK::CLEAR_PED_TASKS(me, FALSE, FALSE);
+    if (game::nativeOk(0x06DF28F8E8931309ull)) TASK::CLEAR_PED_SECONDARY_TASK(me);
+    if (player::state().freeze || noclip::active() || freecam::active() || spooner::active() || teleport::busy()) {
+        util::notify("Ended what you were doing. You stay frozen: a Kerosene option holds you");
+    } else {
+        ENTITY::FREEZE_ENTITY_POSITION(me, FALSE);
+        util::notify("Ended what you were doing. You're not frozen");
+    }
+    // Menyoo switches its own options that hide prompts off here. These were your choice, so they're only named.
+    std::string on;
+    auto name = [&on](bool isOn, const char* row) { if (isOn) on += (on.empty() ? "" : ", ") + i18n::tr(row); };
+    name(player::state().everyoneIgnore, "Everyone Ignores You");
+    name(g_freeze, "Freeze Traffic & Peds");
+    name(g_peds == 0, "Pedestrian Density");
+    if (!on.empty()) util::notify("Still on, and it can hide prompts: %s", on.c_str());
+}
+
 // ---- reveal map (0.10.1, Kyuhl, pull request #48) ----
 // SET_MINIMAP_FOW_REVEAL_COORDINATE(point, map) looks `map` up in the fog manager's table and does nothing for a hash
 // that isn't there, which is why every name tried up to 0.10.0 did nothing. Read from the running game (1.0.2.1), the
@@ -262,10 +309,12 @@ constexpr float kMapX0 = -10500.f, kMapX1 = 3800.f, kMapY0 = -8700.f, kMapY1 = 9
 constexpr double kFrameBudget = 0.004, kConfirmWithin = 4.0;
 bool g_revealing = false;
 double g_revealAsked = -100;
+bool g_holdFog = false;  // Freeze Map Fog, below
 
 void revealMap() {
     if (!game::nativeOk(0xA99134918CCB7BFDull)) return util::notify("Reveal Map: this game build doesn't have the native it needs");
     if (g_revealing) return util::notify("Already revealing the map: give it a few seconds");
+    if (g_holdFog) return util::notify("Reveal Map: switch Freeze Map Fog off first");
     const double t = util::now();
     if (t - g_revealAsked > kConfirmWithin) {
         g_revealAsked = t;
@@ -293,6 +342,37 @@ void revealMap() {
         util::notify("Map revealed: open the pause map");
         g_revealing = false;
     });
+}
+
+// ---- Freeze Map Fog, Calm Ocean (0.15.1) ----
+// No native reads either of them, so both go back to what the game starts with, and are set again every 2 s (tick) in case
+// a script sets them.
+// The fog: _SET_MINIMAP_FOW_SHOULD_UPDATE, a flag of Reveal Map's fog map. The game's own code switches it off as well, while it
+// copies the fog.
+void switchFog() {
+    if (!game::nativeOk(0x0815AC2C9CD55EF4ull)) {  // _SET_MINIMAP_FOW_SHOULD_UPDATE
+        g_holdFog = false;
+        return util::notify("Freeze Map Fog: this game build doesn't have the native it needs");
+    }
+    if (g_revealing) {
+        g_holdFog = false;
+        return util::notify("Already revealing the map: give it a few seconds");
+    }
+    MAP::_SET_MINIMAP_FOW_SHOULD_UPDATE(g_holdFog ? FALSE : TRUE, kFogMap);
+}
+
+// The sea: SET_CALMED_WAVE_HEIGHT_SCALER, 1.0 when the game starts, and only a value above 0 counts. The code that uses it
+// takes an entity: it scales the waves for what floats (boats, swimmers), so probably not the sea you see.
+bool g_calmSea = false;
+int g_calmBy = 50;  // Calm Strength, %
+
+void setSea() { WATER::SET_CALMED_WAVE_HEIGHT_SCALER(g_calmSea ? std::max(0.01f, 1.f - float(g_calmBy) / 100.f) : 1.f); }
+void switchSea() {
+    if (!game::nativeOk(0x72311B09CC69CACFull)) {  // SET_CALMED_WAVE_HEIGHT_SCALER
+        g_calmSea = false;
+        return util::notify("Calm Ocean: this game build doesn't have the native it needs");
+    }
+    setSea();
 }
 
 // ---- time & weather ----
@@ -412,6 +492,8 @@ void reset() {
     suppressTraffic(false);  // Turn Everything Off, Reset and Unload
     if (g_noCops) { g_noCops = false; PED::SET_CREATE_RANDOM_COPS(TRUE); }
     if (g_gravity != 0) { g_gravity = 0; MISC::SET_GRAVITY_LEVEL(0); }
+    if (g_holdFog) { g_holdFog = false; MAP::_SET_MINIMAP_FOW_SHOULD_UPDATE(TRUE, kFogMap); }
+    if (g_calmSea) { g_calmSea = false; setSea(); }
     if (g_slowed || std::fabs(g_speed - 1.f) > 0.001f) { g_speed = 1.f; MISC::SET_TIME_SCALE(1.0f); g_slowed = false; }
     weather::reset();
     restricted::off();
@@ -439,7 +521,11 @@ int buildWorld(int timeM) {
         .noSave()  // it keeps deleting the people and cars around you: never on by itself at a start (Remember Options)
         .toggle("Spare Story Missions", &g_spareMission,
                 "Leaves a story mission's own characters and vehicles alone, so Clear Area can't break the mission.")
-        .exp();
+        .exp()
+        .action("Extinguish Nearby Fires", "Puts out every fire within the Clear Radius, on the ground and on people, vehicles "
+                "and yourself. Nobody is removed.", [] { putOutFires(); })
+        .exp()
+        .markNew("0.15.1");
     ui::get(popM)
         .list("Traffic Density", &g_traffic, names(kDensityNames),
               "How many new cars the game makes. Cars already there stay (use Clear Area). None also removes traffic "
@@ -458,6 +544,10 @@ int buildWorld(int timeM) {
     ui::get(id)
         .link("Time & Weather", timeM, "Slow motion, the time of day, every weather type of the game, rain, wind and snow.")
         .link("Clear Area", clearM, "Remove the peds and vehicles around you, how far and which, or keep the area clear.")
+        .action("Fix World Prompts", "For when the game's prompts (talk, enter, pick up) stop showing: ends what you're doing "
+                "and unfreezes you, unless Freeze Player, Noclip, Freecam or the Spooner holds you.", [] { fixPrompts(); })
+        .exp()
+        .markNew("0.15.1")
         .toggle("Freeze Traffic & Peds", &g_freeze,
                 "Freezes every ped and vehicle within 80 m (rechecked every second). Off unfreezes them. Never your "
                 "guards or passengers.",
@@ -476,6 +566,11 @@ int buildWorld(int timeM) {
                 "Clears the fog from the whole pause map. Press twice: it's saved with your game and can't be "
                 "undone.",
                 [] { revealMap(); })
+        .toggle("Freeze Map Fog", &g_holdFog, "The pause map's fog stays as it is: where you go isn't uncovered. Off: it "
+                "clears again as you go.", [] { switchFog(); })
+        .noSave()  // never on by itself at a start: you'd explore without the map keeping it (Remember Options)
+        .exp()
+        .markNew("0.15.1")
         .action("Open Nearest Vault",
                 "Opens the nearest bank vault door within 10 m of you, through the game's own door code: it swings "
                 "open as if unlocked. Stand by the vault door first. Game build 1.0.2.1 only.",
@@ -504,6 +599,8 @@ void labArea(float r, uint32_t flags) {
 
 // ViceHook's unload handler: a reload or unload while the menu is open must not leave the game frozen.
 void unloadNow() {
+    if (g_holdFog) MAP::_SET_MINIMAP_FOW_SHOULD_UPDATE(TRUE, kFogMap);
+    if (g_calmSea) WATER::SET_CALMED_WAVE_HEIGHT_SCALER(1.f);
     MISC::SET_TIME_SCALE(1.0f);
     g_slowed = false;
 }
@@ -533,6 +630,15 @@ int buildTime() {
         .toggle("Freeze Clock", &g_clockFrozen, "Stops time from passing.", [] { CLOCK::PAUSE_CLOCK(g_clockFrozen ? TRUE : FALSE, FALSE); })
         .noSave();
     weather::addItems(id);
+    ui::get(id)
+        .toggle("Calm Ocean", &g_calmSea, "Boats and swimmers move less with the waves; the sea you see may stay as it is. Off: "
+                "the game's own waves.", [] { switchSea(); })
+        .exp()
+        .markNew("0.15.1")
+        .integer("Calm Strength", &g_calmBy, 10, 100, 10, "%d%%", "How much smaller Calm Ocean makes the waves. 100% is "
+                 "nearly flat.", [] { if (g_calmSea) setSea(); })
+        .exp()
+        .markNew("0.15.1");
     weatherfix::addItems(id);  // 0.13.0: the game's own weather, unstuck on 1.0.2.1
     return id;
 }
@@ -607,6 +713,13 @@ void tick(double now) {
     if ((g_traffic == 0 || g_peds == 0) && !g_keepClear && now >= s_nextSweep) {
         s_nextSweep = now + 1.0;
         clearArea(100.f, g_traffic == 0 && g_peds == 0 ? 0 : g_traffic == 0 ? 2 : 1, 2, false, true);
+    }
+
+    static double s_nextHold = 0;  // Freeze Map Fog and Calm Ocean (0.15.1): switches too
+    if ((g_holdFog || g_calmSea) && now >= s_nextHold) {
+        s_nextHold = now + 2.0;
+        if (g_holdFog) MAP::_SET_MINIMAP_FOW_SHOULD_UPDATE(FALSE, kFogMap);
+        if (g_calmSea) setSea();
     }
 
     weather::tick(now);
