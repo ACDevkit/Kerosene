@@ -80,6 +80,11 @@ Vehicle Pictures: the picture reader (MIT OR Apache-2.0) - bcpack-rs by Ahmet De
   mip-tail placement paryzius' ttpf-viewer. Used under the MIT licence.
   https://github.com/Ahmet-Dedeler/bcpack-rs
 
+Unlock All Weapons in Trunk, Pull Trunk Weapons to Hand (MIT) - menyoo-dx12 4.3.1, Copyright (c) 2026 joeplenty (src/hook.rs)
+  The two options, and how a car's trunk is found and filled (0.15.1; apply_unlock_all_trunk_weapons and
+  apply_pull_trunk_weapons_to_hand): an inventory of its own, reached from the car. Kerosene's code (src/trunkguns.cpp)
+  is its own.
+
 Vehicle Pictures: rANS model tables and lane decoder (MIT) - Microsoft silicon-rans
   The model tables and the per-lane decoder in src/ttpf.cpp are those of mdu_minirans.v, via bcpack-rs.
   MIT License, Copyright (c) Microsoft Corporation; the full notice is in src/ttpf.cpp.

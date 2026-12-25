@@ -224,6 +224,11 @@ rm -rf run_wfix && mkdir -p run_wfix/mods/Kerosene && cp -r ../../data/* run_wfi
 KEROSENE_SIM_ROOT="$PWD/run_wfix/" KEROSENE_SIM_WFIX=1 ./sim_ground
 rm -rf run_wfix sim_ground
 rm -rf run_quick
+# Your car's trunk (0.15.1): filled one weapon at a time, its weapons into free places; then without the trunk native.
+rm -rf run_trunk && mkdir -p run_trunk/mods/Kerosene && cp -r ../../data/* run_trunk/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_trunk/" KEROSENE_SIM_TRUNK=1 ./sim
+KEROSENE_SIM_ROOT="$PWD/run_trunk/" KEROSENE_SIM_TRUNK=2 ./sim
+rm -rf run_trunk
 # The weapon catalog (0.13.0, #17): every weapon of the game's item catalog, categories, makers, unique variants, search.
 rm -rf run_weapons && mkdir -p run_weapons/mods/Kerosene && cp -r ../../data/* run_weapons/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_weapons/" KEROSENE_SIM_WEAPONS=1 ./sim
