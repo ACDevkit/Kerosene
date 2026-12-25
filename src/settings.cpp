@@ -708,8 +708,8 @@ int buildMenu() {
         .real("Menu Width", &s.width, 0.20f, 0.34f, 0.005f, "%.3f", "Width as a fraction of the screen.", persist)
         // The picture options together (0.14.2): the menu's card, then the ScooterBros phone app's (Daniel210191's #257).
         // Each switch works on its own.
-        .toggle("Picture Previews", &s.pictures, "Shows vehicle pictures beside the Kerosene menu. "
-                "ScooterBros has its own switch.", persist)
+        .toggle("Picture Previews", &s.pictures, "Shows picture cards for supported menus such as weapons, items, peds and the Spooner. "
+                "The Vehicle Spawner uses its separate 3D Showroom Preview setting; ScooterBros has its own switch.", persist)
         .markNew("0.13.0")
         .toggle("ScooterBros Preview", &s.scooterPreview, "Shows the vehicle on the left while browsing or requesting it in "
                 "ScooterBros. Paint and upgrades may differ.", persist)

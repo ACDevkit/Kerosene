@@ -575,7 +575,8 @@ void drawPhone(double now) {
 
 bool* enabled() { return &ui::settings.pictures; }  // Settings > Appearance > Picture Previews (saved there)
 void init() {
-    ui::cardFor("vehicle", fill);
+    // The vehicle spawner uses the in-world 3D showroom preview instead of the 2D side card.
+    // fill() remains available for the Spooner, whose rows use the "spooner" card kind.
     // 0.14.2 (#151): Model Changer's and the Ped Spawner's animals, Give Weapons, the unique variants (their gun's icon,
     // as the game has none of its own for them), the Item Spawner, the Spooner's props
     ui::cardFor("ped", [](const std::string& id, ui::Card* c) { return fillFrom(picture_keys::animals, id, 16, c, false); });

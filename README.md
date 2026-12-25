@@ -133,8 +133,8 @@ or `INSTALL.txt` in the zip ([release/INSTALL.txt](release/INSTALL.txt); larp an
 - **Weapons:** all 130 weapons and their 130 unique variants, with pictures; Customize Weapons (every part, finish,
   colour and camo, with stats and the game's own builds); Saved Weapons and Loadouts (200 each, saved 1:1); No Spread
   and No Recoil, infinite ammo, Aim Assist, explosive and incendiary rounds, one-hit kills
-- **Vehicles:** all 327 models by their real names, each with its picture from the game, every version and preset
-  (police, taxi, lifeguard...); a Mod Shop with every slot, part and rim style; Wheels & Tires, Saved Vehicles (up to
+- **Vehicles:** all 327 models by their real names, with an optional rotating in-world 3D showroom preview, every
+  version and preset (police, taxi, lifeguard...); a Mod Shop with every slot, part and rim style; Wheels & Tires, Saved Vehicles (up to
   200), Brake Power, repair and performance, Always Clean, custom paint, nitrous, Police Siren, KERO Radio, Auto Drive, Handling Tuner, your own license plate, Surface Grip, Vehicle Jump, fuel
   and keys. **Drivetrain & Sound:** manual gearbox and clutch, launch control, traction and stability control, exhaust
   pops and burble, and a tachometer

@@ -120,6 +120,7 @@ bool deleteEntity(Entity& e);                 // mission entity + DELETE_*; true
 bool spawnedByKerosene(const Entity& e);      // made by createPed / createVehicle this session (World's Clear Area clears these)
 bool streetEntity(const Entity& e);           // the street's own (population types 1-5) or Kerosene's: not a mission's or a scene's
 bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // worker fiber only (waits)
+bool createHelperVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // temporary preview: addons not told
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out);          // worker fiber only (waits)
 bool createHelperPed(uint64_t key, Vector3 pos, float heading, Ped* out);    // the same, addons not told (a ped Kerosene uses and deletes)
 bool createObject(uint64_t key, Vector3 pos, Object* out, bool dynamic = false);  // worker fiber only (waits); 0.12.0, Spawn by Hash; dynamic: 0.14.1, vspawn::object
@@ -453,6 +454,7 @@ namespace vehicles {
 int buildSpawner();
 int buildOptions();
 void tick(double now);
+void tickUnloaded(double now);  // Unload Kerosene: only temporary showroom cleanup keeps retrying
 void reset();  // Turn Everything Off, Reset Kerosene, Unload Kerosene (0.14.1): Indestructible, Auto Repair, Engine Power and Top Speed Boost off, the car given back
 std::string placementProbe(const std::string& model);  // lab vplace: model dimensions, the nearest road node, the spot a spawn would take
 // Spawns a model as the Spawner does (its rules: Despawn Previous, Spawn Inside, No Trackers...), its version (setup:
@@ -851,10 +853,10 @@ bool findMine(const Ped& p, int inv, uint32_t item, Found* out);         // anyw
 // a story character, or the inventory can't be read. *nodes: records read.
 bool counts(const Ped& p, std::unordered_map<uint32_t, int>* out, int* nodes = nullptr);
 }  // namespace inv
-// Vehicle pictures (vpreview.cpp, 0.13.0): the game's own picture of the selected vehicle, in a card beside the menu.
+// Picture cards (vpreview.cpp, 0.13.0): game/addon pictures for supported menu rows. The Vehicle Spawner uses its own 3D showroom.
 namespace vpreview {
-void init();        // registers the picture cards: vehicles, and (0.14.2, #151) animals, weapons, items, props
-bool* enabled();    // Vehicle Spawner > Vehicle Pictures
+void init();        // registers cards for animals, weapons, items, props and Spooner vehicles
+bool* enabled();    // Settings > Appearance > Picture Previews
 void shutdown();    // DllMain detach: its thread stops (no natives)
 void drawPhone(double now);  // 0.14.2 (#257): the ScooterBros card, every frame on the UI fiber (game build 1.0.2.1)
 std::wstring gameFolder();   // (0.15.0, #381) the game's root folder (with closing backslash), or "" when not found yet; never waits
