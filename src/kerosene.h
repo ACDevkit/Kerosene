@@ -18,6 +18,7 @@
 //   noclip.cpp     Noclip (on foot and in vehicles)
 //   firstperson.cpp First Person: the game's own first-person view (build 1.0.2.1)
 //   weapons.cpp    Weapons: loadouts (presets, your own, a builder), give one, ammo, gun modes
+//   carriedguns.cpp Hide Carried Guns, No Auto-Holster
 //   carry.cpp      Weapon carry classes and limits (build 1.0.2.1)
 //   bookmarks.cpp  Coordinate bookmarks, waypoint, undo last teleport
 //   locations.cpp  1,400+ named places to teleport to (locations.txt)
@@ -1052,6 +1053,12 @@ bool hasBody(const std::vector<uint32_t>& categories);               // both bod
 std::string name(uint32_t category);          // "tshirts", or the hash
 std::string list(const std::vector<uint32_t>& categories);
 }  // namespace metaped
+// Hide Carried Guns and No Auto-Holster (carriedguns.cpp, 0.15.1): yours only.
+namespace carriedguns {
+void rows(ui::Menu& m);              // on the Weapons page
+void tick(double now);
+void reset();
+}  // namespace carriedguns
 // Restore Character (Failsafe) (failsafe.cpp, 0.12.0; #149, discussion #140, #101): a restore point per lead, taken when
 // a session starts and before its first change, only from a whole look (a head and a body), kept in restore_point.ini;
 // and a restore from it that works when the character is invisible and nothing else brings them back.

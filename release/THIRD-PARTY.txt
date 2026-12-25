@@ -115,6 +115,10 @@ Weapon carry limits (MIT) - letilav0/VISE (docs/re-deep/inventory-weapons-combat
   KillianG's notes on what the game does with a weapon past the limit. Rechecked against the game exe; Kerosene's
   code (src/weapons.cpp, src/carry.cpp) is its own. https://github.com/letilav0/VISE  https://github.com/KillianG/gta6-cheat-menu
 
+No Auto-Holster (MIT) - menyoo-dx12 4.3.1, Copyright (c) 2026 joeplenty (src/menu/mod.rs: TogglePedConfigFlag)
+  No Auto-Holster (0.15.1) sets the ped flag Menyoo's does (108). Kerosene's code (src/carriedguns.cpp) is its own; Hide
+  Carried Guns isn't from Menyoo.
+
 First-person view method (MIT) - ChuangHoward902/first-person-native
   First Person uses its finding for game build 1.0.2.1: the camera component's view-mode fields (+0x98 current,
   +0xA8 requested, 2 = first person) and the call at RVA 0x4224457 that passes the component to the view-mode

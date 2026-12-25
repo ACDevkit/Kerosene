@@ -1230,7 +1230,9 @@ int buildMenu() {
         .markNew("0.12.1")
         .action("Drop Current Weapon", "Drops the weapon in your hands.", [] {
             WEAPON::MAKE_PED_DROP_WEAPON(game::me(), TRUE, 0, FALSE, FALSE);
-        })
+        });
+    carriedguns::rows(ui::get(id));  // Hide Carried Guns, No Auto-Holster (0.15.1)
+    ui::get(id)
         .info("Current Weapon", "What you're holding.", [] {
             uint32_t w = currentWeapon(game::me());
             validate();

@@ -448,6 +448,7 @@ static bool g_healthModel = false;
 static bool g_simAim = false, g_simBulletsHit = false;
 static std::set<uint64_t> g_simBehindWall;
 static float g_simProbe[6];
+static std::map<uint64_t, uint32_t> g_simHiddenSpots;  // 0.15.1: the weapon spots a ped's guns aren't shown on, a bit each
 static int g_simInventory = -1;
 static std::function<void(uint32_t)> g_simOnWear;  // called after a piece is put on (0.13.1)
 static int g_simInvId = 0;  // 0.13.0: an inventory id as the game gives it (Jason's was negative); 0: the usual 7
@@ -720,6 +721,7 @@ uint64_t* nativeCall() {
         const float dx = fcell(c[2]) - e->x, dy = fcell(c[2], 1) - e->y, dz = fcell(c[3]) - e->z, sn = std::sin(e->h), co = std::cos(e->h);
         retVec(dx * co + dy * sn, -dx * sn + dy * co, dz); } }
     else if (n == "IS_PED_SHOOTING") g_ret[0] = g_shooting.count(E(0));
+    else if (n == "_SET_PED_WEAPON_ATTACH_POINT_VISIBILITY") { uint32_t& s = g_simHiddenSpots[E(0)]; const uint32_t bit = 1u << E(2); s = E(3) ? s & ~bit : s | bit; }
     else if (n == "GET_PED_RELATIONSHIP_GROUP_HASH") g_ret[0] = g_rel.count(E(0)) ? g_rel[E(0)] : joaat(E(0) == g_playerPed ? "PLAYER" : "CIVMALE");
     else if (n == "SET_PED_RELATIONSHIP_GROUP_HASH") g_rel[E(0)] = uint32_t(E(2));
     else if (n == "SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH") g_relHome[E(0)] = uint32_t(E(2));
@@ -3456,6 +3458,75 @@ static int driveRun() {
     return g_fail ? 1 : 0;
 }
 
+// ------------------------------------------------------------------ 0.15.1: Hide Carried Guns, No Auto-Holster (KEROSENE_SIM_CARRIED=1, then =2)
+// Session 1: the 16 spots hidden and never the hands, shown again every way out; the flag set, given back, and left alone when
+// it's the game's own. Session 2: a game build without the native for the spots.
+namespace ui { int testRowToggle(int menu, const char* key); }
+static int carriedRun(int phase) {
+    printf("== 0.15.1 Hide Carried Guns and No Auto-Holster, session %d\n", phase);
+    if (phase == 2) g_ndb.erase(0xA3F368F3981DE533ull);
+    W[PLAYER].model = PLAYER_KEY; W[PLAYER].x = 100.f; W[PLAYER].y = 200.f; W[PLAYER].z = 30.f;
+    g_pedOk.insert(PLAYER_KEY);
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    tap(VK_F7); frames(10);
+    CHECK(open("Weapons") && selectRow("Hide Carried Guns", 40), "Weapons > Hide Carried Guns");
+    const int page = ui::testPageByTitle("Weapons");
+    auto on = [&](const char* row) { return ui::testRowToggle(page, row) == 1; };
+    auto hidden = [](uint64_t p) { auto i = g_simHiddenSpots.find(p); return i == g_simHiddenSpots.end() ? 0u : i->second; };
+    auto flag = [](uint64_t p) { auto i = g_pflags.find({p, 108}); return i != g_pflags.end() && i->second; };
+    const char* const native = "_SET_PED_WEAPON_ATTACH_POINT_VISIBILITY";
+    const uint32_t kAll = 0x3FFFC;  // spots 2 to 17
+    if (phase == 2) {
+        const size_t n = g_notes.size();
+        tap(VK_RETURN); frames(60);
+        CHECK(!on("Hide Carried Guns") && notedSince("Hide Carried Guns: not available in this game build", n) && countCalls(native) == 0, "without the native: it says so and stays off");
+        printf("\n%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+    CHECK(!on("Hide Carried Guns") && !on("No Auto-Holster") && countCalls(native) == 0 && !flag(PLAYER), "both off by default, nothing touched");
+    tap(VK_RETURN); frames(3);
+    CHECK(on("Hide Carried Guns") && hidden(PLAYER) == kAll, "on: every spot but the two hands is hidden (%X)", hidden(PLAYER));
+    g_simHiddenSpots[PLAYER] &= ~(1u << 5); frames(40);
+    CHECK(hidden(PLAYER) == kAll, "a spot the game shows again is hidden again within half a second");
+    { const double t = g_simTime; frames(60); CHECK(countCalls(native, t) <= 32, "twice a second, not every frame (%d calls)", countCalls(native, t)); }
+    const uint64_t other = newEnt(0, PLAYER_KEY, 100.f, 200.f, 30.f, 0.f);
+    g_playerPed = other; frames(40);
+    CHECK(hidden(PLAYER) == 0 && hidden(other) == kAll, "a character change: the one you left has their guns shown, yours are hidden");
+    g_playerPed = PLAYER; frames(40);
+    CHECK(hidden(other) == 0 && hidden(PLAYER) == kAll, "and back");
+    for (auto h : g_simUnloadHandlers) h();
+    CHECK(hidden(PLAYER) == 0, "ViceHook's unload handler (a reload) shows them at once"); frames(40);
+    tap(VK_RETURN); frames(3);
+    { const double t = g_simTime; const bool shown = hidden(PLAYER) == 0; frames(60); CHECK(shown && countCalls(native, t) == 0, "off: all shown again, and nothing touched any more"); }
+
+    CHECK(selectRow("No Auto-Holster", 40), "the No Auto-Holster row");
+    tap(VK_RETURN); frames(3);
+    CHECK(flag(PLAYER) && hidden(PLAYER) == 0, "on: ped flag 108 set on you, your guns as they were");
+    g_pflags[{PLAYER, 108}] = false; frames(3);
+    CHECK(flag(PLAYER), "cleared by the game: set again");
+    g_playerPed = other; frames(3);
+    CHECK(!flag(PLAYER) && flag(other), "a character change: taken off the one you left");
+    g_playerPed = PLAYER; frames(3);
+    for (auto h : g_simUnloadHandlers) h();
+    CHECK(!flag(PLAYER) && !flag(other), "a reload takes it off"); frames(3);
+    tap(VK_RETURN); frames(3);
+    CHECK(!flag(PLAYER), "off: taken off");
+    g_pflags[{PLAYER, 108}] = true; tap(VK_RETURN); frames(30); tap(VK_RETURN); frames(3);
+    CHECK(flag(PLAYER), "one the game had set itself stays when you switch it on and off");
+    g_pflags[{PLAYER, 108}] = false;
+    tap(VK_RETURN); selectRow("Hide Carried Guns", 40); tap(VK_RETURN); frames(40);
+    CHECK(flag(PLAYER) && hidden(PLAYER) == kAll, "both on");
+    tap(VK_BACK); frames(3);
+    CHECK(open("Settings") && selectRow("Turn Everything Off", 80), "Settings > Turn Everything Off");
+    tap(VK_RETURN); frames(60);
+    CHECK(!on("Hide Carried Guns") && !on("No Auto-Holster") && hidden(PLAYER) == 0 && !flag(PLAYER), "both off, the game's own back");
+    CHECK(g_argMismatch.empty(), "native cell counts match NativeDB");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 // ------------------------------------------------------------------ 0.11.0: NEW tags (KEROSENE_SIM_NEW=1, then =2)
 // What's drawn: a NEW pill after new rows and the links to new pages, a dot on the pages above, "New in 0.11.0." in the
 // description; a row rested on goes quiet, a new page opened too; NEW Tags off hides them; what's seen is kept in
@@ -5747,6 +5818,7 @@ int main() {
     if (const char* q = getenv("KEROSENE_SIM_QUICK")) return quickRun(atoi(q));
     if (getenv("KEROSENE_SIM_WFIX")) return wfixRun();
     if (getenv("KEROSENE_SIM_WEAPONS")) return weaponsRun();
+    if (const char* c = getenv("KEROSENE_SIM_CARRIED")) return carriedRun(atoi(c));
     if (getenv("KEROSENE_SIM_ITEMS")) return itemsRun();
     if (getenv("KEROSENE_SIM_WMODS")) return wmodsRun();
     if (getenv("KEROSENE_SIM_VPIC")) return vpicRun();
