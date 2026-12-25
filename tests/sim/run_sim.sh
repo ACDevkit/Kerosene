@@ -258,6 +258,11 @@ done
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread ../wheel_probe_test.cpp -o "$drive_run/wheel_probe_test"
 "$drive_run/wheel_probe_test"
 )
+# Lights & Tricks (0.15.1), then a game build without its natives.
+rm -rf run_tricks && mkdir -p run_tricks/mods/Kerosene && cp -r ../../data/* run_tricks/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_tricks/" KEROSENE_SIM_TRICKS=1 ./sim
+KEROSENE_SIM_ROOT="$PWD/run_tricks/" KEROSENE_SIM_TRICKS=2 ./sim
+rm -rf run_tricks
 # Grip (0.10.3).
 rm -rf run_grip && mkdir -p run_grip/mods/Kerosene && cp -r ../../data/* run_grip/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_grip/" KEROSENE_SIM_GRIP=1 ./sim

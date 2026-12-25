@@ -103,6 +103,10 @@ Mod Shop part lists (MIT) - menyoo-dx12 v3.1.x (max_out_vehicle_lsc_mods), via f
 Vehicle list check - DurtyFree/gta-vi-data-dumps (vehicles.json, build 1.0.2.1)
   Used only to confirm that data/vehicles.txt lists every one of the game's 327 vehicle models; no data copied.
 
+Rainbow Paint (MIT) - menyoo-dx12 4.3.1, Copyright (c) 2026 joeplenty (src/menu/mod.rs, ToggleVehRainbow)
+  Vehicle > Lights & Tricks > Rainbow Paint (0.15.1): the idea, a car's color that goes round the color wheel. Kerosene's
+  code (src/vehtricks.cpp) is its own: it puts on the game's paint parts, one after the other.
+
 Relationship and Criminal Profile (MIT) - oakboat/gta6master (src/player_progress.cpp)
   Relationship (0.10.1, pull request #57) sets Jason and Lucia's relationship the way gta6master does: the relationship
   object's range widened for the set call and put back at once, then the matching grade. Criminal Profile (pull requests
