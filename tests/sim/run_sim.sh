@@ -223,6 +223,12 @@ g++ -std=c++17 -O1 -w -DKEROSENE_SNOW_GROUND -Ishim -I"$VICEHOOK/sdk/inc" -I../.
 rm -rf run_wfix && mkdir -p run_wfix/mods/Kerosene && cp -r ../../data/* run_wfix/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_wfix/" KEROSENE_SIM_WFIX=1 ./sim_ground
 rm -rf run_wfix sim_ground
+# Calm Ocean, Freeze Map Fog, Extinguish Nearby Fires, Fix World Prompts (0.15.1); 2: a game build without their natives.
+for m in 1 2; do
+  rm -rf run_sea && mkdir -p run_sea/mods/Kerosene && cp -r ../../data/* run_sea/mods/Kerosene/
+  KEROSENE_SIM_ROOT="$PWD/run_sea/" KEROSENE_SIM_SEA=$m ./sim
+done
+rm -rf run_sea
 rm -rf run_quick
 # The weapon catalog (0.13.0, #17): every weapon of the game's item catalog, categories, makers, unique variants, search.
 rm -rf run_weapons && mkdir -p run_weapons/mods/Kerosene && cp -r ../../data/* run_weapons/mods/Kerosene/

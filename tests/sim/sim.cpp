@@ -563,6 +563,7 @@ static void retEnt(uint64_t a) { g_ret[0] = a; g_ret[1] = a ? 0xBEEF : 0; }
 static void writeFloat(uint64_t ptr, float v) { memcpy((void*)ptr, &v, 4); }
 
 static bool g_simInAir = false;  // IS_ENTITY_IN_AIR for the player (No Ragdoll checks)
+static std::set<uint64_t> g_burning;  // IS_ENTITY_ON_FIRE (0.15.1)
 static bool g_simJumping = false;  // IS_PED_JUMPING for the player (Super Jump)
 // Auto Drive (KEROSENE_SIM_DRIVE): the player in the driver's seat of g_playerVeh, the car's speed, the waypoint.
 static bool g_simSeat = false, g_simWaypoint = true, g_simInCar = false;
@@ -777,6 +778,8 @@ uint64_t* nativeCall() {
     else if (n == "DELETE_PED" || n == "DELETE_VEHICLE" || n == "DELETE_ENTITY") {
         uint64_t* ref = (uint64_t*)E(0); if (ref && alive(ref[0]) && ref[0] != PLAYER && !(g_simRefuseOccupied && ref[0] == g_playerVeh)) { W[ref[0]].deleted = true; ref[0] = ref[1] = 0; } }
     else if (n == "FREEZE_ENTITY_POSITION") { Ent* e = ent(0); if (e) e->frozen = E(2) != 0; }
+    else if (n == "IS_ENTITY_ON_FIRE") g_ret[0] = g_burning.count(E(0));
+    else if (n == "STOP_ENTITY_FIRE") g_burning.erase(E(0));
     else if (n == "SET_ENTITY_VISIBLE") { Ent* e = ent(0); if (e) e->visible = E(2) != 0; }
     else if (n == "SET_ENTITY_COLLISION") { Ent* e = ent(0); if (e) e->collision = E(2) != 0; }
     else if (n == "GET_PED_NEARBY_PEDS" || n == "GET_PED_NEARBY_VEHICLES") {
@@ -2404,7 +2407,7 @@ static int ammoRun() {
 // (an arrival) or far away (stopped); your keys or a pad trigger take the wheel; Turn Everything Off; Cruise Around; the
 // Auto Drive hotkey picked on its page; Teleport to Waypoint and Undo Last Teleport on keys of their own (a letter).
 namespace vautodrive { bool active(); }
-namespace world { void reset(); }  // Turn Everything Off, Unload (0.11.1: the density sweep's trains back on)
+namespace world { void reset(); void unloadNow(); }  // Turn Everything Off, Unload (0.11.1: the density sweep's trains back on); a plugin reload
 // ------------------------------------------------------------------ 0.11.1: Mod Shop, Saved Vehicles, Brake Power (KEROSENE_SIM_SHOP=1)
 static int shopRun() {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
@@ -4042,6 +4045,100 @@ static int wfixRun() {
     frames(3);
     CHECK(wfI(kSet) == 2 && wfI(kPart) == 0, "off: early summer back (season %d)", wfI(kSet));
 #endif
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
+// ------------------------------------------------------------------ 0.15.1: Calm Ocean, Freeze Map Fog, Extinguish Nearby Fires, Fix World Prompts
+// KEROSENE_SIM_SEA=1; =2 is a game build without their natives (nativeOk keeps its first answer).
+static int seaRun(int phase) {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    if (phase == 2) for (uint64_t n : {0x72311B09CC69CACFull, 0x0815AC2C9CD55EF4ull, 0x42BDE8F724C70DB8ull, 0x06DF28F8E8931309ull}) g_ndb.erase(n);
+    printf("== 0.15.1 Calm Ocean, Freeze Map Fog, Extinguish Nearby Fires, Fix World Prompts%s\n", phase == 2 ? ", without their natives" : "");
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    auto press = [](const char* row) { const bool found = selectRow(row, 60); tap(VK_RETURN); frames(3); return found; };
+    auto back = [] { tap(VK_BACK); frames(3); };
+    auto on = [](const char* page, const char* row) { return ui::testRowToggle(ui::testPageByTitle(page), row); };
+    auto now0 = [] { return g_simTime + 1e-6; };
+    // The waves' scales and the fog's switch sent since t ('?': another fog map).
+    auto waves = [](double t) { std::vector<float> v; for (auto& c : g_calls) if (c.name == "SET_CALMED_WAVE_HEIGHT_SCALER" && c.t >= t) v.push_back(fcell(c.cells[0])); return v; };
+    auto allWaves = [&](double t, float want, size_t least) { const auto v = waves(t); for (float x : v) if (std::fabs(x - want) > 0.001f) return false; return v.size() >= least; };
+    auto fog = [](double t) { std::string s; for (auto& c : g_calls) if (c.name == "_SET_MINIMAP_FOW_SHOULD_UPDATE" && c.t >= t) s += uint32_t(c.cells[1]) != 0x36548962u ? '?' : c.cells[0] ? '1' : '0'; return s; };
+    auto held = [&](double t) { const std::string s = fog(t); return s.size() >= 2 && s.find_first_not_of('0') == std::string::npos; };
+    const char *time = "Time & Weather", *area = "Clear Area", *world = "World";
+    tap(VK_F7); frames(10);
+    CHECK(waves(0).empty() && fog(0).empty() && open(world) && on(time, "Calm Ocean") == 0 && on(world, "Freeze Map Fog") == 0, "a fresh start: both off, the sea and the fog left alone");
+
+    if (phase == 2) {
+        size_t n = g_notes.size();
+        CHECK(open(time) && press("Calm Ocean") && on(time, "Calm Ocean") == 0 && notedSince("Calm Ocean: this game build doesn't have the native it needs", n), "Calm Ocean without its native: says so and stays off");
+        back(); n = g_notes.size();
+        CHECK(press("Freeze Map Fog") && on(world, "Freeze Map Fog") == 0 && notedSince("Freeze Map Fog: this game build doesn't have the native it needs", n), "Freeze Map Fog too");
+        n = g_notes.size();
+        CHECK(open(area) && press("Extinguish Nearby Fires") && notedSince("Extinguish Nearby Fires: this game build doesn't have the natives it needs", n), "Extinguish Nearby Fires says so");
+        back(); n = g_notes.size(); W[PLAYER].frozen = true;
+        CHECK(press("Fix World Prompts") && notedSince("Ended what you were doing. You're not frozen", n) && !W[PLAYER].frozen, "Fix World Prompts does the rest");
+        frames(180);
+        CHECK(countCalls("<unknown>") == 0 && countCalls("STOP_FIRE_IN_RANGE") == 0, "and none of them was called");
+        printf("\n%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+
+    double t = now0();
+    CHECK(open(time) && press("Calm Ocean") && allWaves(t, 0.5f, 1), "Calm Ocean: half the waves");
+    t = now0(); frames(300);
+    CHECK(allWaves(t, 0.5f, 2), "held, in case a script sets them (%d times in 5 s)", int(waves(t).size()));
+    selectRow("Calm Strength"); for (int i = 0; i < 5; ++i) tap(VK_RIGHT);
+    t = now0(); frames(180);
+    CHECK(allWaves(t, 0.01f, 1), "Calm Strength 100%%: 0.01, for the game only takes more than 0");
+    t = now0(); press("Calm Ocean"); frames(180);
+    CHECK(allWaves(t, 1.f, 1) && waves(t).size() == 1, "off: the game's 1.0 back, once");
+    back();
+
+    t = now0(); press("Freeze Map Fog"); frames(300);
+    CHECK(on(world, "Freeze Map Fog") == 1 && held(t), "Freeze Map Fog: the fog map's updates off and held (%s)", fog(t).c_str());
+    size_t n = g_notes.size();
+    CHECK(press("Reveal Map") && notedSince("Reveal Map: switch Freeze Map Fog off first", n), "Reveal Map waits for it");
+    t = now0(); press("Freeze Map Fog"); frames(180);
+    CHECK(fog(t) == "1", "off: on again, once (%s)", fog(t).c_str());
+
+    CHECK(open(time) && press("Calm Ocean"), "Calm Ocean on again"); back(); press("Freeze Map Fog");
+    frames(1); g_calls.clear(); t = 0; world::unloadNow();
+    CHECK(allWaves(t, 1.f, 1) && fog(t) == "1" && on(time, "Calm Ocean") == 1 && on(world, "Freeze Map Fog") == 1, "a plugin reload: the game gets both back first, the rows themselves stay as they are");
+    frames(1); g_calls.clear(); world::reset(); frames(180);
+    CHECK(allWaves(t, 1.f, 1) && waves(t).size() == 1 && fog(t) == "1" && on(time, "Calm Ocean") == 0 && on(world, "Freeze Map Fog") == 0, "Turn Everything Off / Unload Kerosene: both back, both rows off");
+
+    // Fires: a burning person 10 m away, one who isn't, a burning car at 20 m, a burning person at 300 m, and you.
+    const uint64_t near1 = newEnt(0, mkey("a_m_m_test"), 110, 200, 30, 0), calm = newEnt(0, mkey("a_m_m_test"), 100, 210, 30, 0), far1 = newEnt(0, mkey("a_m_m_test"), 400, 200, 30, 0);
+    const uint64_t car = newEnt(1, mkey("banshee"), 100, 220, 30, 0);
+    g_burning = {near1, far1, car, g_playerPed};
+    t = now0(); n = g_notes.size();
+    CHECK(open(area) && press("Extinguish Nearby Fires") && notedSince("Fires within 50 m put out, 3 people or vehicles were burning", n), "Extinguish Nearby Fires, Clear Radius 50 m");
+    CHECK(g_burning == std::set<uint64_t>{far1} && countCalls("STOP_ENTITY_FIRE", t) == 3, "the person, the car and you: out; 300 m away: not");
+    { const Call* c = lastCall("STOP_FIRE_IN_RANGE"); CHECK(c && c->t >= t && fcell(c->cells[0]) == 100.f && fcell(c->cells[2]) == 50.f, "the fires on the ground within 50 m of you as well"); }
+    CHECK(!W[near1].deleted && !W[calm].deleted && !W[car].deleted, "nobody removed");
+    back();
+
+    // Prompts.
+    auto fix = [&] { t = now0(); n = g_notes.size(); W[PLAYER].frozen = true; press("Fix World Prompts"); };
+    fix();
+    CHECK(countCalls("CLEAR_PED_TASKS", t) == 1 && countCalls("CLEAR_PED_SECONDARY_TASK", t) == 1 && !W[PLAYER].frozen && notedSince("Ended what you were doing. You're not frozen", n), "Fix World Prompts: tasks cleared, unfrozen");
+    CHECK(!notedSince("Still on, and it can hide prompts", n), "no option of Kerosene's in the way: nothing more to say");
+    g_simInAir = true; fix(); g_simInAir = false;
+    CHECK(countCalls("CLEAR_PED_TASKS", t) == 0 && countCalls("CLEAR_PED_SECONDARY_TASK", t) == 1, "in the air: only the upper body's (a parachute stays)");
+    g_playerVeh = car; W[car].x = 100; W[car].y = 200; fix();
+    CHECK(countCalls("CLEAR_PED_TASKS", t) == 0 && countCalls("CLEAR_PED_SECONDARY_TASK", t) == 1, "in a vehicle too");
+    g_playerVeh = 0; frames(3);
+    noclip::setActive(true); frames(3); fix();
+    CHECK(W[PLAYER].frozen && notedSince("Ended what you were doing. You stay frozen: a Kerosene option holds you", n), "Noclip on: not unfrozen");
+    noclip::setActive(false); frames(3);
+    back(); CHECK(open("Player") && open("Movement") && press("Freeze Player"), "Player > Movement > Freeze Player"); back(); back(); open(world); fix();
+    CHECK(W[PLAYER].frozen && notedSince("You stay frozen", n), "Freeze Player on: not unfrozen");
+    press("Freeze Traffic & Peds"); fix();
+    CHECK(notedSince("Still on, and it can hide prompts: Freeze Traffic & Peds", n), "Freeze Traffic & Peds on: named, and left on");
+    for (auto& [nm, ab] : g_argMismatch) CHECK(false, "%s called with %d cells, NativeDB says %d", nm.c_str(), ab.first, ab.second);
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
@@ -5745,6 +5842,7 @@ int main() {
     if (getenv("KEROSENE_SIM_SHOP")) return shopRun();
     if (const char* nn = getenv("KEROSENE_SIM_NEW")) return newRun(atoi(nn));
     if (const char* q = getenv("KEROSENE_SIM_QUICK")) return quickRun(atoi(q));
+    if (const char* c = getenv("KEROSENE_SIM_SEA")) return seaRun(atoi(c));
     if (getenv("KEROSENE_SIM_WFIX")) return wfixRun();
     if (getenv("KEROSENE_SIM_WEAPONS")) return weaponsRun();
     if (getenv("KEROSENE_SIM_ITEMS")) return itemsRun();

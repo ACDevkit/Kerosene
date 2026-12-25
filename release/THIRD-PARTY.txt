@@ -41,6 +41,12 @@ the player
   Each address was found again in game_scarlett_master.exe 1.0.2.1 and is checked in the running game before use.
   No code of theirs is in Kerosene: src/restricted.cpp is its own.
 
+Extinguish Nearby Fires and Fix World Prompts (MIT) - menyoo-dx12 4.3.1, Copyright (c) 2026 joeplenty (src/hook.rs:
+  apply_extinguish_nearby_fire, apply_fix_world_prompts)
+  Both rows (0.15.1) are Menyoo's ideas: fires put out on you, your vehicle and whatever burns near you, and your tasks
+  cleared for prompts that stop showing, with the options that can hide them named. Kerosene's code (src/world.cpp) is its
+  own and calls the game's natives.
+
 Paying a character (GPL-3.0-or-later, used as research) - worldsmith by worldsmithh and the worldsmith contributors.
   Also research for Criminal Profile: worldsmith's core/src/character.rs names the profile condition 3 Irredeemable
   (found by Gamen0ut, pull request #55).
