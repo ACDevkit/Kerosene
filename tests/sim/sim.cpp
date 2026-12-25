@@ -1668,6 +1668,27 @@ static int rememberRun(int phase) {
         CHECK(open("Player") && flip("God Mode"), "God Mode on while it's off");
         frames(90);
         CHECK(simRememberedCount() == 0, "not remembered while it's off");
+    } else if (phase == 4) {
+        printf("== 0.15.1 Remember Options, session 4: Engine Power x5 as 0.14.5 kept it (its 5th step)\n");
+        const char* row = "remember.vehicle_options.Engine Power";
+        FILE* f = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "w"); fprintf(f, "remember_options=1\n%s=4|x5\n", row); fclose(f);
+        const uint64_t car = g_playerVeh = newEnt(1, mkey("banshee"), 100.f, 200.f, 30.f, 0.f);
+        auto added = [car] {
+            float v = -1.f;
+            for (const auto& c : g_calls) if (c.name == "SET_VEHICLE_CHEAT_POWER_INCREASE" && c.cells.size() == 3 && c.cells[0] == car) v = fcell(c.cells[2]);
+            return v;
+        };
+        DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+        frames(510);
+        CHECK(added() == 4.f, "it's x5 again, not the 5th step of now (%.1f on top of the car's own power)", added());
+        CHECK(simRemembered()[row] == "21|x5", "and kept with its new place (%s)", simRemembered()[row].c_str());
+        tap(VK_F7); frames(10);
+        CHECK(open("Vehicle") && open("Performance") && selectRow("Engine Power", 40), "Vehicle > Performance > Engine Power");
+        tap(VK_LEFT);
+        CHECK(added() == 2.f, "one step down from x5: x3 (%.1f)", added());
+        CHECK(selectRow("Max Performance", 40), "Max Performance");
+        tap(VK_RETURN); frames(3);
+        CHECK(added() == 4.f, "its x5 is x5 (%.1f)", added());
     } else {
         printf("== 0.11.0 Remember Options, session 2: what comes back\n");
         DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
@@ -2406,6 +2427,7 @@ static int ammoRun() {
 namespace vautodrive { bool active(); }
 namespace world { void reset(); }  // Turn Everything Off, Unload (0.11.1: the density sweep's trains back on)
 // ------------------------------------------------------------------ 0.11.1: Mod Shop, Saved Vehicles, Brake Power (KEROSENE_SIM_SHOP=1)
+namespace ui { int currentMenu(); std::string testRowValue(int menu, const char* key); }
 static int shopRun() {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
@@ -2506,10 +2528,22 @@ static int shopRun() {
             return false;
         };
         tap(VK_RIGHT);
-        CHECK(sent(power, made, 0.5f), "x1.5 sends an increase of 0.5");
+        CHECK(sent(power, made, 1.1f - 1.f), "x1.1 sends an increase of 0.1");
         tap(VK_LEFT);
         CHECK(sent(power, made, 0.f), "x1 restores stock power");
-        tap(VK_RIGHT);
+        {   // 0.15.1, steps of 0.1 up to x3: all of 0.14.5's are still there, by the names Remember Options knows them by
+            const std::map<std::string, float> older = {{"x1.5", 0.5f}, {"x2", 1.f}, {"x3", 2.f}, {"x5", 4.f}, {"x10", 9.f}, {"x25", 24.f}, {"x50", 49.f}};
+            size_t steps = 0, kept = 0;
+            for (std::string name; steps < 40 && name != "x1 (stock)"; ++steps) {
+                tap(VK_RIGHT);
+                name = ui::testRowValue(ui::currentMenu(), "Engine Power");
+                const auto o = older.find(name);
+                kept += o != older.end() && sent(power, made, o->second);
+            }
+            CHECK(steps == 25 && kept == older.size(), "once round: 25 steps, 0.14.5's 7 among them as strong as before (%zu, %zu)", steps, kept);
+        }
+        for (int k = 0; k < 5; ++k) tap(VK_RIGHT);
+        CHECK(sent(power, made, 0.5f), "x1.5 sends an increase of 0.5");
         CHECK(selectRow("Top Speed Boost", 40), "Top Speed Boost");
         tap(VK_RIGHT); frames(3);
         CHECK(sent(speed, made, 5.f), "boost requested on the first car");
@@ -2521,7 +2555,7 @@ static int shopRun() {
         CHECK(sent(speed, other, 0.f) && sent(power, other, 0.f), "getting out clears the second car");
         tap(VK_LEFT);  // boost off on foot
         CHECK(selectRow("Engine Power", 40), "Engine Power on foot");
-        tap(VK_LEFT);
+        for (int k = 0; k < 5; ++k) tap(VK_LEFT);
         const int calls = countCalls(power) + countCalls(speed);
         g_playerVeh = made; frames(35);
         CHECK(countCalls(power) + countCalls(speed) == calls, "stock settings leave the car alone on re-entry");
