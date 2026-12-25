@@ -28,6 +28,14 @@ the VM arena (base at image + 0xABCE178, size at image + 0xABCE1B0, at most 64 M
 | +0x14 | strength {level, points, completed workouts} |
 | +0x20 | cardio {level, points, completed workouts} |
 | +0x2C | focus {level, points} |
+| +0x34 | updateStamp (latest workout/settlement date) |
+| +0x50 | physique effort work-list pointers (ScriptCharacterPhysique): `+0x58` strength, `+0x60` cardio, `+0x68` focus |
+
+Each work-list is a `List<WorkEntry>` (`array` at `+0x08`, `count` at `+0x10`) backed by a story VM array with a
+40-byte (`0x28`) header (`length` `+0x08`, `capacity` `+0x0C`, `elemSize` `+0x10`, `flags` `+0x14`, `elemGcDesc`
+`+0x18`, `elemType` `+0x20`, elements starting at `+0x28`), where each `WorkEntry` is `{ uint32_t date; int32_t points; }`.
+The focus maintenance handlers (`gamemodes` `0x1F8F58` Lucia / `0x22413B` Jason) recompute `focusPoints` from `f_68` on
+every tick, so Kerosene syncs the work-list entry (using `owner + 0x60` as fallback date) whenever points or levels change.
 
 Levels count from 0 (the app shows 1). Strength and cardio go to 3 (4 in the app); Lucia's strength has a fifth,
 special level, index 4, with one body (muscle 100, weight 40 in the profile). Workouts are 0..3: three completed
@@ -42,19 +50,20 @@ same attribute numbers, for a character instead of a ped:
 
 | Attribute | |
 |---|---|
-| 0, 1 | health, stamina (the game keeps the deficit when a maximum moves) |
+| 0, 1, 3 | health, stamina, focus (the game keeps the deficit when a maximum moves) |
 | 14 | weight (40 / 60 / 80 / 100 for the four tiers) |
 | 29 | muscle: Jason 40 / 60 / 80 / 100, Lucia 40 / 60 / 80 / 90, and 100 at her special level |
 | 30 | max health |
 | 31 | max stamina |
+| 33 | max focus |
 
 The story profile (story000.rpf entry 715) lists an award item per level: a regular strength gain / loss is
 901F1EC7 / E327A79D, cardio D7EDE5EB / EF46A57B. Shared 3DCECF moves the maximum by the item's value, +10 or -10, on
-attribute 30 (strength) or 31 (cardio). A level written straight into the record skips that settlement, so Kerosene
-applies the difference itself: +10 per regular level gained, -10 per level lost, nothing for Lucia's special level,
-on the character and, for the lead you play, on the live ped. A lock that puts back a level the game moved nets out
-the same way. Not yet checked in game (0.12.0): whether the ped's maximum health follows rank 30 at once or at the
-next spawn.
+attribute 30 (strength / health `0`), 31 (cardio / stamina `1`), or 33 (focus / current focus `3`). A level written
+straight into the record skips that settlement, so Kerosene applies the difference itself: +10 per regular level
+gained, -10 per level lost, nothing for Lucia's special level, on the character and, for the lead you play, on the live
+ped. A lock that puts back a level the game moved nets out the same way. Not yet checked in game (0.12.0): whether the
+ped's maximum health follows rank 30 at once or at the next spawn.
 
 ## Never Hungry (#274)
 

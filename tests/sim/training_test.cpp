@@ -20,9 +20,21 @@ void trainingTest(int phase, void (*frames)(int)) {
     simTap(ui::hotkey(ui::Hotkey::Menu));
     frames(10);
     // A runtime map, two scoped owners and their separate physique objects.
+    struct WorkList {
+        uint64_t type, array;
+        uint32_t count, ring;
+    };
+    struct WorkArray {
+        uint64_t type;
+        uint32_t length, capacity, elemSize, flags;
+        uint64_t elemGcDesc, elemType;
+        uint32_t entries[4][2];
+    };
     struct Fixture {
         uint64_t header[5], entries[3][3], owners[3][16];
         uint32_t prefix[2], records[96];
+        WorkList focusList[2];
+        WorkArray focusArray[2];
         uint64_t mealList[3], array[8];  // Jason's event list, for Never Hungry
         uint64_t eventList[3], events[5 + 2];  // Lucia's event list: {.., array, count}, {.., capacity, .., events from +0x28}
     };
@@ -38,6 +50,13 @@ void trainingTest(int phase, void (*frames)(int)) {
         f.owners[slot][1] = uint64_t(training::characters[who]) << 32;
         f.owners[slot][2] = (uint64_t(who ? 0xb3634b85u : 0x25350e5cu) << 32) | unsigned(who);
         f.owners[slot][10] = reinterpret_cast<uintptr_t>(records + slot * 32) - sizeof(uintptr_t);
+        f.owners[slot][12] = 0x9E8AAu;  // live owner date (+0x60)
+        if (slot < 2) {
+            f.focusArray[slot] = {0, 4, 4, 8, 0, 1, 0, {}};
+            f.focusList[slot] = {0, reinterpret_cast<uintptr_t>(&f.focusArray[slot]), 0, 1};
+            const uintptr_t listPtr = reinterpret_cast<uintptr_t>(&f.focusList[slot]);
+            std::memcpy(records + slot * 32 + 24, &listPtr, sizeof(listPtr));  // physique + 0x68
+        }
     };
     auto restart = [&] { training::setTestArena(&f, sizeof(f), type); };
 
@@ -66,6 +85,26 @@ void trainingTest(int phase, void (*frames)(int)) {
         assert(!training::write(1 - who, training::Focus, {3, 0, 0}));
         assert(training::write(who, training::Focus, {1, 22, 0}));
         assert(records[who * 32 + 12] == 22 && records[who * 32 + 13] == 0);
+        assert(f.focusList[who].count == 1 && f.focusArray[who].entries[0][0] == 0x9E8AAu &&
+               f.focusArray[who].entries[0][1] == 22 && f.focusArray[who].elemGcDesc == 1);
+        // An invalid VM array descriptor refuses the write and rolls back Record.
+        f.focusArray[who].elemGcDesc = 2;
+        assert(!training::write(who, training::Focus, {1, 55, 0}));
+        assert(records[who * 32 + 12] == 22);
+        f.focusArray[who].elemGcDesc = 1;
+        // Collapsing multiple work entries without a live owner date keeps the newest entry's date over an older updateStamp.
+        f.owners[who][12] = 0;
+        records[who * 32 + 13] = 0x11111u;
+        f.focusList[who].count = 2;
+        f.focusArray[who].entries[0][0] = 0x11111u;
+        f.focusArray[who].entries[0][1] = 10;
+        f.focusArray[who].entries[1][0] = 0x9F000u;
+        f.focusArray[who].entries[1][1] = 12;
+        assert(training::write(who, training::Focus, {1, 23, 0}));
+        assert(f.focusList[who].count == 1 && f.focusArray[who].entries[0][0] == 0x9F000u &&
+               f.focusArray[who].entries[0][1] == 23);
+        records[who * 32 + 13] = 0;
+        f.owners[who][12] = 0x9E8AAu;
         auto *r = records + who * 32;
         // A previous trainer build could store Lucia's nonexistent types 17..19.
         // Reapplying her top strength grade repairs them and preserves her weight.
@@ -213,7 +252,8 @@ void trainingTest(int phase, void (*frames)(int)) {
         return ui::get(p).items[i].value();
     };
     // Health & Fitness rows on both pages, whatever the record says.
-    assert(row(page, "Max Health") >= 0 && row(page, "Max Stamina") >= 0 && row(page, "Muscle / Weight") >= 0);
+    assert(row(page, "Max Health") >= 0 && row(page, "Max Stamina") >= 0 && row(page, "Max Focus") >= 0 &&
+           row(page, "Muscle / Weight") >= 0);
     if (phase == 1) {
         assert(item("Strength Level").imax == 5 && item("Focus Level").imax == 4);
         flip("Lock Current Cardio"); // capture 3/4 with 31 points and one unit (not the maximum)
@@ -222,7 +262,7 @@ void trainingTest(int phase, void (*frames)(int)) {
         lucia[10] = 3;
         frames(100);
         assert(lucia[8] == 2 && lucia[9] == 31 && lucia[10] == 1);
-        const int stamina = attr(1, 31), health = attr(1, 30);
+        const int stamina = attr(1, 31), health = attr(1, 30), focus = attr(1, 33);
         set("Cardio Level", 2);
         assert(lucia[8] == 1 && lucia[9] == 0 && lucia[10] == 0);
         assert(attr(1, 31) == stamina - 10 && attr(1, 30) == health);  // one cardio level down: its reward goes
@@ -247,8 +287,11 @@ void trainingTest(int phase, void (*frames)(int)) {
         frames(40);  // the readout is read at most twice a second
         assert(value(page, "Max Health") == std::to_string(health + 20));
         assert(value(page, "Max Stamina") == std::to_string(stamina - 10));
+        simSetCharAttr(ids[1], 3, focus - 30);
         set("Focus Level", 4);
-        assert(lucia[11] == 3 && lucia[12] == 0 && lucia[13] == 0);
+        assert(lucia[11] == 3 && lucia[12] == 0 && lucia[13] == 0 && f.focusList[1].count == 0);
+        assert(attr(1, 33) == focus + 20 && attr(1, 3) == focus + 20 - 30);
+        assert(value(page, "Max Focus") == std::to_string(focus + 20));
         auto points = item("Focus Points");
         points.fn();
         assert(ui::textInputActive());
@@ -264,6 +307,7 @@ void trainingTest(int phase, void (*frames)(int)) {
         simTap(VK_RETURN);
         frames(3);
         assert(lucia[12] == 87 && lucia[13] == 0);
+        assert(f.focusList[1].count == 1 && f.focusArray[1].entries[0][1] == 87 && f.focusArray[1].elemGcDesc == 1);
         flip("Lock Current Focus");
         lucia[11] = 1;
         lucia[12] = 8;
@@ -274,20 +318,21 @@ void trainingTest(int phase, void (*frames)(int)) {
         const int jpage = child(root, "Jason");
         auto j = ui::get(jpage).items[row(jpage, "Strength Level")];
         assert(j.imax == 4);
-        const int jHealth = attr(0, 30), jStamina = attr(0, 31);
+        const int jHealth = attr(0, 30), jStamina = attr(0, 31), jFocus = attr(0, 33);
         *j.i = 3;
         j.fn();
         assert(records[5] == 2 && lucia[5] == 4);
         // Jason is the one being played: his ped gets the same ranks as his character.
         assert(attr(0, 30) == jHealth + 10 && simPedAttr(30) == jHealth + 10 && attr(0, 29) == 80 && simPedAttr(29) == 80);
-        // Max Out Training: every skill at level 4, progress at zero, both rewards.
+        // Max Out Training: every skill at level 4, progress at zero, all three rewards.
         const int jCardio = int(records[8]);
         auto maxOut = ui::get(jpage).items[row(jpage, "Max Out Training")];
         maxOut.fn();
         assert(records[5] == 3 && records[8] == 3 && records[11] == 3);
         assert(records[6] == 0 && records[7] == 0 && records[9] == 0 && records[10] == 0 && records[12] == 0);
         assert(records[1] == 12u + records[2]);  // his top body type at his weight
-        assert(attr(0, 30) == jHealth + 20 && attr(0, 31) == jStamina + 10 * (3 - jCardio) && attr(0, 29) == 100);
+        assert(attr(0, 30) == jHealth + 20 && attr(0, 31) == jStamina + 10 * (3 - jCardio) && attr(0, 33) == jFocus + 20 &&
+               simPedAttr(33) == jFocus + 20 && attr(0, 29) == 100);
         const int topHealth = attr(0, 30);
         // Jason's weight: the body type follows his strength (4 x 3 + tier), and his live ped gets weight 14 too.
         auto jw = ui::get(jpage).items[row(jpage, "Weight Tier")];
