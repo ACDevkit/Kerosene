@@ -60,12 +60,35 @@ void play(uint32_t h, const std::string& name) {
     for (const Ped& p : targets()) playOn(p, h);
 }
 
-void stop() {
+void end(const Ped& p, bool atOnce) {
+    if (!atOnce) {
+        TASK::CLEAR_PED_TASKS(p, TRUE, FALSE);
+        return;
+    }
+    // 0.15.1, menyoo-dx12's idea (MIT): no way out of it played. In a vehicle only what the upper body does: the first call
+    // would take them out of the seat.
+    if (ENTITY::IS_ENTITY_DEAD(p)) return;
+    if (!PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) TASK::CLEAR_PED_TASKS_IMMEDIATELY(p, FALSE, FALSE);
+    if (game::nativeOk(0x06DF28F8E8931309ull)) TASK::CLEAR_PED_SECONDARY_TASK(p);
+}
+
+void stop(bool atOnce = false) {
     Ped me = game::me();
-    if (g_target == 0) TASK::CLEAR_PED_TASKS(me, TRUE, FALSE);
+    if (g_target == 0) end(me, atOnce);
     else
         for (const Ped& p : game::nearbyPeds(25.f, 32))
-            if (p != me && !PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) TASK::CLEAR_PED_TASKS(p, TRUE, FALSE);
+            if (p != me && !PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) end(p, atOnce);
+}
+
+// 0.15.1: the game's own task, to the nearest scenario spot within 35 m and use it for as long as it lasts. The idea and
+// the numbers from menyoo-dx12 (MIT).
+void useNearest() {
+    for (const Ped& p : targets()) {
+        if (!game::exists(p) || ENTITY::IS_ENTITY_DEAD(p)) continue;
+        if (!PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE))
+            TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD(p, game::coords(p), 35.f, -1, TRUE, FALSE, FALSE, FALSE);
+        else if (g_target == 0) util::notify("Get out of the vehicle first");
+    }
 }
 
 // 0.12.1: a search matches the name and group as the menu shows them too, not only the English (in Polish, Chinese
@@ -139,6 +162,10 @@ int buildMenu() {
 
     ui::get(id).rebuild = [](ui::Menu& m) {
         m.action("Stop Animation", "End the current animation (on whoever \"Play On\" points at).", [] { stop(); });
+        m.action("Stop Animation (Instant)", "End the current animation at once, without its way out (on whoever \"Play On\" "
+                 "points at).", [] { stop(true); })
+            .markNew("0.15.1")
+            .exp();
         m.list("Play On", &g_target, kTargets, "Who plays the animation you pick.");
         m.list("Method", &g_method, kMethods, "In place plays where they stand; At Your Position anchors the scenario there.");
         m.toggle("Enter Animation", &g_enter, "Play the scenario's intro (sitting down, lighting up...) instead of snapping into it.");
@@ -153,6 +180,10 @@ int buildMenu() {
             play(kAnims[i].hash, name);
             util::notify("%s", name.c_str());
         });
+        m.action("Use Nearest Scenario", "Whoever \"Play On\" points at walks to the nearest scenario spot within 35 m (a bench, "
+                 "a wall to lean on, an ATM) and uses it.", [] { useNearest(); })
+            .markNew("0.15.1");
+        if (game::nativeOk(0x9991D4F1CDD40215ull)) m.exp(); else m.na();  // TASK_USE_NEAREST_SCENARIO_TO_COORD
         m.link("Search All Animations", g_searchMenu, "Find an animation by name: dance, smoke, sit, lean, phone, workout...");
         for (int g = 0; g < kGroupCount; ++g) {
             int n = 0;

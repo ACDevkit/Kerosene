@@ -779,6 +779,7 @@ int buildMenu() {
         })
         .action("Unload Kerosene", "Turns everything off and ignores the menu key until the game restarts (or ViceHook's Insert reload).", [] {
             freecam::ghost(false);
+            moves::reset();
             freecam::setActive(false);
             noclip::off();
             spooner::off();
@@ -844,6 +845,7 @@ int buildMenu() {
             remember::beforeOff();
             freecam::ghost(false);
             freecam::setActive(false);
+            moves::reset();
             noclip::off();
             spooner::off();
             firstperson::off();

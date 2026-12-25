@@ -208,6 +208,11 @@ command -v python3 >/dev/null 2>&1 && (cd ../.. && python3 -m unittest tests/too
 # Auto Drive and the 0.10.3 hotkeys.
 rm -rf run_drive && mkdir -p run_drive/mods/Kerosene && cp -r ../../data/* run_drive/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_drive/" KEROSENE_SIM_DRIVE=1 ./sim
+# The moves on Player > Movement and Animations (0.15.1), then a game build without their natives.
+rm -rf run_moves && mkdir -p run_moves/mods/Kerosene && cp -r ../../data/* run_moves/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_moves/" KEROSENE_SIM_MOVES=1 ./sim
+KEROSENE_SIM_ROOT="$PWD/run_moves/" KEROSENE_SIM_MOVES=2 ./sim
+rm -rf run_moves
 # Delete Current Vehicle keeps trying (0.11.1, #112).
 rm -rf run_delete && mkdir -p run_delete/mods/Kerosene && cp -r ../../data/* run_delete/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_delete/" KEROSENE_SIM_DELETE=1 ./sim

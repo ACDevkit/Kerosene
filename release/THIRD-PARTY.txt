@@ -65,6 +65,11 @@ Fuel natives (MIT) - letilav0/VISE (docs/re-deep/vehicle-physics-controls-1.0.2.
   _GET_VEHICLE_PETROL_CAPACITY_AND_LEVEL 0x9D3825FF88C2ACF0. Kerosene's code (src/fuel.cpp) is its own.
   https://github.com/letilav0/VISE
 
+Fast Swim, Action Mode Walk, Force Ragdoll, Stop Animation (Instant), Use Nearest Scenario (MIT) - menyoo-dx12 4.3.1,
+  Copyright (c) 2026 joeplenty (src/hook.rs: step_super_swim, step_combat_walk_action_mode, apply_force_player_ragdoll,
+  apply_stop_scripted_anim, issue_task_use_nearest_scenario)
+  The ideas, and the scenario task's arguments (0.15.1). Kerosene's code (src/moves.cpp, src/animations.cpp) is its own.
+
 Vehicle Mods: paint catalog and nitrous (MIT) - letilav0/VISE (docs/re-deep/vehicle-paints-cosmetics-1.0.2.1.md,
   docs/re-deep/vehicle-physics-controls-1.0.2.1.md, plugins/vise-menu/src/trainer.cpp)
   Custom paint and nitrous (0.10.2, from Marek-Codex's pull request #23) use the mod-item catalog offsets, slot hashes

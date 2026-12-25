@@ -564,6 +564,19 @@ static void writeFloat(uint64_t ptr, float v) { memcpy((void*)ptr, &v, 4); }
 
 static bool g_simInAir = false;  // IS_ENTITY_IN_AIR for the player (No Ragdoll checks)
 static bool g_simJumping = false;  // IS_PED_JUMPING for the player (Super Jump)
+// 0.15.1, only in the run that tests the moves: the water, the sprint button, the stick, who's in the combat stance and who sits in a vehicle.
+static struct { bool run = false, swim = false, under = false, sprint = false; float stick = 0.f; std::set<uint64_t> acting; uint64_t rider = 0; } g_simMoves;
+static bool simMovesNative(const std::string& n, const std::vector<uint64_t>& c) {
+    if (n == "IS_PED_SWIMMING") g_ret[0] = c[0] == g_playerPed && g_simMoves.swim;
+    else if (n == "IS_PED_SWIMMING_UNDER_WATER") g_ret[0] = c[0] == g_playerPed && g_simMoves.under;
+    else if (n == "IS_CONTROL_PRESSED") g_ret[0] = uint32_t(c[1]) == joaat("INPUT_SPRINT") && g_simMoves.sprint;
+    else if (n == "GET_CONTROL_UNBOUND_NORMAL") { const float v = uint32_t(c[1]) == joaat("INPUT_MOVE_UD") ? g_simMoves.stick : 0.f; memcpy(&g_ret[0], &v, 4); }
+    else if (n == "IS_PED_USING_ACTION_MODE") g_ret[0] = g_simMoves.acting.count(c[0]);
+    else if (n == "IS_PED_IN_ANY_VEHICLE" && g_simMoves.rider && c[0] == g_simMoves.rider) g_ret[0] = 1;
+    else if (n == "SET_PED_USING_ACTION_MODE") { if (c[2] & 1) g_simMoves.acting.insert(c[0]); else g_simMoves.acting.erase(c[0]); }
+    else return false;
+    return true;
+}
 // Auto Drive (KEROSENE_SIM_DRIVE): the player in the driver's seat of g_playerVeh, the car's speed, the waypoint.
 static bool g_simSeat = false, g_simWaypoint = true, g_simInCar = false;
 static bool g_simOnBike = false;   // IS_PED_ON_ANY_BIKE for the player (No Vehicle Ejection, 0.12.1)
@@ -731,6 +744,7 @@ uint64_t* nativeCall() {
     else if (n == "IS_PED_FACING_PED") g_ret[0] = g_facing.count({E(0), E(2)});
     else if (n == "IS_ENTITY_IN_AIR") g_ret[0] = (E(0) == g_playerPed && g_simInAir) || (E(0) == g_playerVeh && g_simCarAir);
     else if (n == "IS_ENTITY_IN_WATER") g_ret[0] = E(0) == g_playerVeh && g_simCarWater;
+    else if (g_simMoves.run && simMovesNative(n, c)) {}
     else if (n == "GET_ENTITY_UPRIGHT_VALUE") { float u = E(0) == g_playerVeh ? g_simUpright : 1.f; memcpy(&g_ret[0], &u, 4); }
     else if (n == "GET_GAME_TIMER") g_ret[0] = uint64_t(uint32_t(int(g_simGameMs)));
     else if (n == "IS_PED_JUMPING") g_ret[0] = E(0) == g_playerPed && g_simJumping;
@@ -5487,6 +5501,151 @@ static int dumpRun() {
     return 0;
 }
 
+// ------------------------------------------------------------------ 0.15.1: moves (KEROSENE_SIM_MOVES=1, then =2)
+// Fast Swim, Action Mode Walk, Force Ragdoll and Unstick Me (Player > Movement), Stop Animation (Instant) and Use Nearest
+// Scenario (Player > Animations). Second run: a game build without the natives they need.
+static int movesRun(int phase) {
+    printf("== 0.15.1 moves, run %d\n", phase);
+    g_simMoves.run = true;
+    const uint64_t other = newEnt(0, PLAYER_KEY, 104, 200, 13, 0);
+    g_simHuman.insert(other);
+    W[PLAYER] = W[other];
+    W[PLAYER].x = 100;
+    g_pedOk.insert(PLAYER_KEY);
+    if (phase == 2)  // IS_PED_SWIMMING_UNDER_WATER, SET_PED_USING_ACTION_MODE, TASK_USE_NEAREST_SCENARIO_TO_COORD, CLEAR_PED_SECONDARY_TASK
+        for (uint64_t h : {0xAC66D0CB3FDB7965ull, 0x1F04AC9828A5330Aull, 0x9991D4F1CDD40215ull, 0x06DF28F8E8931309ull}) g_ndb.erase(h);
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    auto press = [](const char* row, int n = 3) { const bool ok = selectRow(row, 60); tap(VK_RETURN); frames(n); return ok; };
+    auto back = [] { tap(VK_BACK); frames(3); };
+    auto calls = [](const char* name, uint64_t p, double t) {
+        int n = 0;
+        for (const auto& c : g_calls) n += c.t >= t && c.name == name && !c.cells.empty() && c.cells[0] == p;
+        return n; };
+    auto inCar = [](bool on) { static const uint64_t car = newEnt(1, mkey("banshee"), 100, 200, 13, 0); g_simInCar = on; g_playerVeh = on ? car : 0; };
+    tap(VK_F7); frames(10);
+    CHECK(open("Player") && open("Movement"), "Player > Movement");
+
+    if (phase == 2) {  // greyed rows are found by their place
+        size_t n0 = g_notes.size();
+        CHECK(selectRow("Run Speed", 60), "Run Speed row");
+        for (int i = 0; i < 3; ++i) { tap(VK_DOWN); tap(VK_RIGHT); }
+        frames(40);
+        CHECK(notedSince("Fast Swim: not available in this game build", n0) && notedSince("Swim Speed: not available in this game build", n0) &&
+              notedSince("Action Mode Walk: not available in this game build", n0), "Fast Swim, Swim Speed and Action Mode Walk say they aren't in this build");
+        back();
+        n0 = g_notes.size();
+        const double t = g_simTime;
+        CHECK(open("Animations") && press("Stop Animation (Instant)") && calls("CLEAR_PED_TASKS_IMMEDIATELY", PLAYER, t) == 1, "Stop Animation (Instant) works");
+        CHECK(selectRow("Random Animation", 60), "Random Animation row");
+        tap(VK_DOWN); tap(VK_RETURN); frames(5);
+        CHECK(notedSince("Use Nearest Scenario: not available in this game build", n0), "Use Nearest Scenario says it isn't in this build");
+        printf("%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+
+    // Fast Swim
+    g_simDirX = 0.6f; g_simDirY = 0.8f;
+    auto swimming = [](float speed, float up = 0.2f) { g_simGaitSpeed = speed; g_simVz = up; frames(1); return std::hypot(g_simVx, g_simVy); };
+    auto near = [](float a, float b) { return std::fabs(a - b) < 0.05f; };
+    g_simMoves.swim = g_simMoves.sprint = true; g_simMoves.stick = -1.f;
+    CHECK(near(swimming(5.f), 5.f), "Fast Swim off: the game's own speed");
+    CHECK(press("Fast Swim") && near(swimming(5.f), 7.f) && near(g_simVx * 4, g_simVy * 3) && near(g_simVz, 0.2f),
+          "on, sprint held: 7 m/s the way you're going, up and down left to the game (%.2f %.2f %.2f)", g_simVx, g_simVy, g_simVz);
+    g_simMoves.under = true; g_camPitch = 30.f;
+    CHECK(near(swimming(5.f), 6.06f) && near(g_simVz, 1.75f), "under water, looking 30 degrees up: 1.75 m/s up (%.2f along)", std::hypot(g_simVx, g_simVy));
+    { const bool rises = near(swimming(5.f, 3.f), 6.06f) && near(g_simVz, 3.f);  // the game's own 3 m/s up stays
+      g_simMoves.under = false;
+      swimming(9.f); const double t = g_simTime + 0.001;
+      CHECK(near(swimming(9.f), 9.f) && calls("SET_ENTITY_VELOCITY", PLAYER, t) == 0 && rises, "faster already: left alone, never slowed down"); }
+    g_simMoves.under = false; g_camPitch = 0.f;
+    CHECK(near(swimming(0.2f), 0.2f), "standing still in the water: no way to go, nothing set");
+    { auto to = [&](int key, int n) { for (int i = 0; i < n; ++i) tap(key); frames(3); return swimming(3.f); };
+      CHECK(selectRow("Swim Speed", 60) && near(to(VK_RIGHT, 2), 8.f) && near(to(VK_LEFT, 30), 4.f) && near(to(VK_RIGHT, 30), 14.f) && near(to(VK_LEFT, 9), 9.5f),
+            "Swim Speed: 0.5 m/s a step, from 4 to 14");
+      frames(180);
+      CHECK(simRemembered()["remember.player.Swim Speed"] == "9.5000", "and remembered (%s)", simRemembered()["remember.player.Swim Speed"].c_str()); }
+    g_simMoves.sprint = false; CHECK(near(swimming(5.f), 5.f), "sprint let go: the game's speed");
+    g_simMoves.sprint = true; g_simMoves.stick = 0.f; CHECK(near(swimming(5.f), 5.f), "no direction held: the game's speed");
+    g_simMoves.stick = -1.f; g_simMoves.swim = false; CHECK(near(swimming(5.f), 5.f), "on land: nothing");
+    g_simGaitSpeed = 0.f;
+
+    // Action Mode Walk
+    auto& acting = g_simMoves.acting;
+    CHECK(press("Action Mode Walk", 35) && acting.count(PLAYER), "Action Mode Walk: on");
+    acting.clear(); frames(35);
+    CHECK(acting.count(PLAYER), "ended by the game: on again within half a second");
+    g_playerPed = other; frames(40);
+    CHECK(!acting.count(PLAYER) && acting.count(other), "someone else now: off for the body you left, on for the new one");
+    g_playerPed = PLAYER; frames(40);
+    for (auto h : g_simUnloadHandlers) h();
+    CHECK(acting.empty(), "before a reload: off");
+    frames(40);
+    CHECK(acting.count(PLAYER) && press("Action Mode Walk") && acting.empty(), "switched off: the game decides again");
+    acting.insert(PLAYER);  // a fight
+    press("Action Mode Walk", 40); press("Action Mode Walk", 40);
+    CHECK(acting.count(PLAYER), "on already because of a fight: the game's, left alone");
+    acting.clear();
+
+    // Force Ragdoll
+    double t = g_simTime; size_t n0 = g_notes.size();
+    CHECK(press("Force Ragdoll", 20) && calls("APPLY_FORCE_TO_ENTITY", PLAYER, t) == 2, "Force Ragdoll: a push every quarter second");
+    g_simRagdoll.insert(PLAYER); frames(60);
+    CHECK(calls("APPLY_FORCE_TO_ENTITY", PLAYER, t) == 2 && !notedSince("The game kept you on your feet", n0), "down: no more pushes");
+    g_simRagdoll.erase(PLAYER); t = g_simTime;
+    press("Force Ragdoll", 120);
+    CHECK(calls("APPLY_FORCE_TO_ENTITY", PLAYER, t) == 5 && notedSince("The game kept you on your feet", n0), "never down: five pushes, then it says so");
+    auto noRagdoll = [&] { back(); open("Health & Abilities"); press("No Ragdoll"); back(); open("Movement"); };
+    noRagdoll(); t = g_simTime;
+    press("Force Ragdoll", 30);
+    CHECK(calls("APPLY_FORCE_TO_ENTITY", PLAYER, t) == 0 && notedSince("No Ragdoll is on", n0), "with No Ragdoll on it says so, no push");
+    noRagdoll(); inCar(true); t = g_simTime; n0 = g_notes.size();
+    press("Force Ragdoll", 30);
+    CHECK(calls("APPLY_FORCE_TO_ENTITY", PLAYER, t) == 0 && notedSince("Get out of the vehicle first", n0), "and in a vehicle");
+    inCar(false);
+
+    // Unstick Me, in the teleports' test world
+    g_tpWorld = true;
+    g_boxes.push_back({1500.f, -5000.f, 20.f, 30.f});  // a building 30 m high
+    auto stuckAt = [&](float x, float y, float z) { W[PLAYER].x = x; W[PLAYER].y = y; W[PLAYER].z = z; press("Unstick Me"); tpWait(30); return W[PLAYER]; };
+    { const Ent p = stuckAt(1650.f, -5100.f, tpT(1650.f, -5100.f) - 40.f);
+      CHECK(near(p.x, 1650.f) && near(p.y, -5100.f) && std::fabs(p.z - tpT(p.x, p.y) - 1.f) < 0.6f && !p.frozen, "Unstick Me, 40 m under the map: on the ground above (z %.1f)", p.z); }
+    frames(180);
+    { const Ent p = stuckAt(1516.f, -5000.f, tpT(1516.f, -5000.f) + 1.f);
+      CHECK(std::fabs(p.x - 1500.f) > 20.f && std::fabs(p.x - 1500.f) < 30.f && std::fabs(p.z - tpT(p.x, p.y) - 1.f) < 0.6f && !p.frozen,
+            "inside a building's wall: the street beside it, not its roof (%.1f, z %.1f)", p.x, p.z); }
+    frames(180);
+    g_tpWorld = false;
+    W[PLAYER].x = 100; W[PLAYER].y = 200; W[PLAYER].z = 13;
+
+    // Animations
+    back(); t = g_simTime;
+    CHECK(open("Animations") && press("Stop Animation (Instant)") && calls("CLEAR_PED_TASKS_IMMEDIATELY", PLAYER, t) == 1 &&
+          calls("CLEAR_PED_SECONDARY_TASK", PLAYER, t) == 1 && calls("CLEAR_PED_TASKS", PLAYER, t) == 0, "Stop Animation (Instant): at once");
+    CHECK(press("Use Nearest Scenario") && calls("TASK_USE_NEAREST_SCENARIO_TO_COORD", PLAYER, t) == 1, "Use Nearest Scenario: the game's task");
+    inCar(true); t = g_simTime; n0 = g_notes.size();
+    press("Stop Animation (Instant)"); press("Use Nearest Scenario");
+    CHECK(calls("CLEAR_PED_TASKS_IMMEDIATELY", PLAYER, t) == 0 && calls("CLEAR_PED_SECONDARY_TASK", PLAYER, t) == 1, "in a vehicle: only the upper body, you stay in the seat");
+    CHECK(calls("TASK_USE_NEAREST_SCENARIO_TO_COORD", PLAYER, t) == 0 && notedSince("Get out of the vehicle first", n0), "and no scenario");
+    inCar(false); t = g_simTime;
+    const uint64_t rider = g_simMoves.rider = newEnt(0, PLAYER_KEY, 102, 200, 13, 0);  // nearer than the other one
+    g_simHuman.insert(rider);
+    CHECK(selectRow("Play On", 60), "Play On row"); tap(VK_RIGHT); tap(VK_RIGHT); frames(3);
+    press("Stop Animation (Instant)"); press("Use Nearest Scenario");
+    CHECK(calls("CLEAR_PED_TASKS_IMMEDIATELY", other, t) == 1 && calls("TASK_USE_NEAREST_SCENARIO_TO_COORD", other, t) == 1 &&
+          calls("CLEAR_PED_TASKS_IMMEDIATELY", PLAYER, t) == 0 && calls("TASK_USE_NEAREST_SCENARIO_TO_COORD", PLAYER, t) == 0, "Play On Everyone Nearby: on them, not on you");
+    CHECK(calls("CLEAR_PED_TASKS_IMMEDIATELY", rider, t) + calls("CLEAR_PED_SECONDARY_TASK", rider, t) + calls("TASK_USE_NEAREST_SCENARIO_TO_COORD", rider, t) == 0,
+          "whoever sits in a vehicle there is left alone");
+    back(); open("Movement"); press("Action Mode Walk", 35); back(); back();
+    CHECK(acting.count(PLAYER) && open("Settings") && press("Turn Everything Off", 40) && acting.empty(), "Settings > Turn Everything Off: Action Mode Walk is off");
+    g_simMoves.swim = true;
+    CHECK(near(swimming(5.f), 5.f), "and Fast Swim");
+    CHECK(g_argMismatch.empty(), "every native call pushed the cell count the NativeDB lists");
+    printf("%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 int simPedAttr(int which) { auto f = g_pedAttr.find({g_playerPed, which}); return f != g_pedAttr.end() ? f->second : 0; }
 void trainingTest(int phase, void (*frames)(int));
 void hashTest(int phase, void (*frames)(int));
@@ -5742,6 +5901,7 @@ int main() {
     if (getenv("KEROSENE_SIM_INDOOR")) return indoorRun();  // 0.14.0: #296 and #290
     if (getenv("KEROSENE_SIM_DRIVE")) return driveRun();
     if (getenv("KEROSENE_SIM_DELETE")) return deleteRun();
+    if (const char* mv = getenv("KEROSENE_SIM_MOVES")) return movesRun(atoi(mv));
     if (getenv("KEROSENE_SIM_SHOP")) return shopRun();
     if (const char* nn = getenv("KEROSENE_SIM_NEW")) return newRun(atoi(nn));
     if (const char* q = getenv("KEROSENE_SIM_QUICK")) return quickRun(atoi(q));
