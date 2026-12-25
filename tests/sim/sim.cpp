@@ -2404,7 +2404,7 @@ static int ammoRun() {
 // (an arrival) or far away (stopped); your keys or a pad trigger take the wheel; Turn Everything Off; Cruise Around; the
 // Auto Drive hotkey picked on its page; Teleport to Waypoint and Undo Last Teleport on keys of their own (a letter).
 namespace vautodrive { bool active(); }
-namespace world { void reset(); }  // Turn Everything Off, Unload (0.11.1: the density sweep's trains back on)
+namespace world { void reset(); void unloadNow(); }  // Turn Everything Off, Unload (0.11.1: the density sweep's trains back on); a plugin reload
 // ------------------------------------------------------------------ 0.11.1: Mod Shop, Saved Vehicles, Brake Power (KEROSENE_SIM_SHOP=1)
 static int shopRun() {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
@@ -3831,6 +3831,14 @@ static int wfixRun() {
     const uint32_t kForced = 0x0AB461CC, kSet = 0x0AB46548, kPart = 0x0AB4654C, kHold = 0x0AB461C8, kScripted = 0x0AB461E8;
     printf("== 0.13.0 Fix Game Weather\n");
     tap(VK_F7); frames(10);
+    {   // No Boat Traffic (0.15.1) in a game build without its native
+        g_ndb.erase(0xB1C924780BB2BB92ull);
+        const size_t from = g_notes.size();
+        CHECK(open("World") && open("Traffic & Peds") && enter("No Boat Traffic") && ui::testRowToggle(ui::testPageByTitle("Traffic & Peds"), "No Boat Traffic") == 0 &&
+                  notedSince("No Boat Traffic: this game build doesn't have the native it needs", from) && countCalls("<unknown>") == 0,
+              "No Boat Traffic without its native: says so and stays off");
+        back(); back();
+    }
     CHECK(open("World") && open("Time & Weather") && open("Fix Game Weather"), "World > Time & Weather > Fix Game Weather");
     const int pg = ui::testPageByTitle("Fix Game Weather");
     size_t n = g_notes.size();
@@ -6127,6 +6135,28 @@ int main() {
         CHECK(restoredOnce(before), "Turning everything off from None restores the ambient vehicle range once");
         { const Call* tr = lastCall("SET_RANDOM_TRAINS");
           CHECK(countCalls("SET_RANDOM_TRAINS", t) == 1 && tr && tr->cells[0] == 1, "#52: Turn Everything Off / Unload Kerosene turns the trains back on"); }
+        {   // No Boat Traffic (0.15.1): only the boats' switch, which Density None sets as well
+            auto sent = [](double since) { std::string s; for (auto& c : g_calls) if (c.name == "SET_RANDOM_BOATS" && c.t >= since) s += c.cells[0] ? '1' : '0'; return s; };
+            auto off = [&](double since) { const std::string s = sent(since); return !s.empty() && s.find('1') == std::string::npos; };
+            auto onOnce = [&](double since) { const std::string s = sent(since); return !s.empty() && s.find('1') == s.size() - 1; };  // and nothing after it
+            auto row = [] { const bool found = selectRow("No Boat Traffic", 60); tap(VK_RETURN); frames(3); return found; };
+            t = now0();
+            CHECK(row() && off(t) && countCalls("SET_RANDOM_TRAINS", t) == 0, "No Boat Traffic: the game's random boats off, its trains left alone");
+            frames(1); t = now0(); frames(300);
+            CHECK(off(t) && sent(t).size() >= 2, "held, in case a script turns them on (%d times in 5 s)", int(sent(t).size()));
+            t = now0();
+            CHECK(toNone("Traffic Density") && toNormal("Traffic Density") && off(t) && lastCall("SET_RANDOM_TRAINS")->cells[0] == 1, "Traffic Density to None and back: the trains return, the boats don't");
+            t = now0();
+            CHECK(toNone("Traffic Density") && row() && (frames(180), off(t)), "switched off while Traffic Density is None: they stay off");
+            t = now0();
+            CHECK(toNormal("Traffic Density") && (frames(180), onOnce(t)), "and come back once when it leaves None");
+            row(); t = now0(); world::unloadNow();
+            CHECK(onOnce(t), "on, a plugin reload: the game gets its boats back first");
+            toNone("Traffic Density"); t = now0(); world::unloadNow();
+            CHECK(sent(t).find('1') == std::string::npos && toNormal("Traffic Density"), "not with Density None on, whose own note tells the next copy");
+            frames(1); t = now0(); world::reset(); frames(180);
+            CHECK(onOnce(t) && ui::testRowToggle(ui::testPageByTitle("Traffic & Peds"), "No Boat Traffic") == 0, "Turn Everything Off / Unload Kerosene: the boats back and the row off");
+        }
         g_simDrivers.clear();
         tap(VK_BACK); frames(3);  // Traffic & Peds: World
     }
