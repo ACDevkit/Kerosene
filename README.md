@@ -122,6 +122,9 @@ or `INSTALL.txt` in the zip ([release/INSTALL.txt](release/INSTALL.txt); larp an
 
 ## Features
 
+- **Picture Previews** also cover supported Mod Shop parts, wardrobe pieces, wildlife items and the Spooner browser.
+  Paint sliders show the selected color. Shared artwork is labeled. Toggle previews in Settings > Appearance.
+
 - **Player:** God Mode, health regeneration, armour, consumables, Never Hungry, No Ragdoll, No Vehicle Ejection, Run Speed up to 5x,
   Sprint Indoors, Super Jump with Explosive Landing, Unlimited Focus, Clean Up, invisibility, wanted level (up to 6 stars, with a
   lock), Heat, Criminal Profile, Training Levels, Relationship, Swap Character, Noclip, First Person, cash and BuckMe

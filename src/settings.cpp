@@ -708,7 +708,7 @@ int buildMenu() {
         .real("Menu Width", &s.width, 0.20f, 0.34f, 0.005f, "%.3f", "Width as a fraction of the screen.", persist)
         // The picture options together (0.14.2): the menu's card, then the ScooterBros phone app's (Daniel210191's #257).
         // Each switch works on its own.
-        .toggle("Picture Previews", &s.pictures, "Shows vehicle pictures beside the Kerosene menu. "
+        .toggle("Picture Previews", &s.pictures, "Shows pictures for supported vehicles, animals, weapons, items, props, parts and clothing. "
                 "ScooterBros has its own switch.", persist)
         .markNew("0.13.0")
         .toggle("ScooterBros Preview", &s.scooterPreview, "Shows the vehicle on the left while browsing or requesting it in "

@@ -5,12 +5,15 @@
 #ifdef _MSC_VER
 #define _CRT_SECURE_NO_WARNINGS  // getenv, for KEROSENE_SIM_TTPF
 #endif
-#include "../src/picture_keys.h"
+#include "../src/extra_picture_keys.h"
 #include "../src/ttpf.h"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#ifndef _MSC_VER
+#include <filesystem>
+#endif
 #include <string>
 
 namespace catalog {
@@ -22,9 +25,9 @@ static int g_fail = 0, g_pass = 0;
 #define CHECK(c, ...) do { if (c) ++g_pass; else { ++g_fail; std::printf("FAIL: "); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
 
 // Sorted, unique, every row found by lookup; with the store open, every picture decodes: a photo (2:1, animals) or
-// inventory art (transparent somewhere).
+// inventory art (transparent somewhere), or a square part/style photo.
 template <size_t N>
-void check(const char* what, const Binding (&table)[N], bool icons) {
+void check(const char* what, const Binding (&table)[N], bool icons, bool square = false) {
     uint64_t last = 0;
     int decoded = 0;
     for (const Binding& b : table) {
@@ -41,7 +44,9 @@ void check(const char* what, const Binding (&table)[N], bool icons) {
         ++decoded;
         CHECK(std::any_of(pic.bgra.begin(), pic.bgra.end(), [](uint32_t p) { return (p >> 24) != 0; }), "%s: %016llX not empty", what,
               (unsigned long long)b.texture);
-        if (icons)
+        if (square)
+            CHECK(pic.width == pic.height, "%s: %016llX is square", what, (unsigned long long)b.texture);
+        else if (icons)
             CHECK(std::any_of(pic.bgra.begin(), pic.bgra.end(), [](uint32_t p) { return (p >> 24) == 0; }), "%s: %016llX is transparent art",
                   what, (unsigned long long)b.texture);
         else
@@ -51,13 +56,19 @@ void check(const char* what, const Binding (&table)[N], bool icons) {
     std::printf("%s: %zu rows%s\n", what, N, ttpf::isOpen() ? (", " + std::to_string(decoded) + " decoded").c_str() : "");
 }
 
+#ifdef _MSC_VER
+int wmain(int argc, wchar_t** argv) {
+    const wchar_t* store = argc > 1 ? argv[1] : _wgetenv(L"KEROSENE_SIM_TTPF");
+#else
 int main(int argc, char** argv) {
-    const char* store = argc > 1 ? argv[1] : std::getenv("KEROSENE_SIM_TTPF");
+    const char* path = argc > 1 ? argv[1] : std::getenv("KEROSENE_SIM_TTPF");
+    const auto wide = std::filesystem::u8path(path ? path : "").wstring();
+    const auto* store = wide.c_str();
+#endif
     if (store && *store) {
-        const std::string s = store;
         std::string why;
-        if (!ttpf::open(std::wstring(s.begin(), s.end()), &why)) {
-            std::printf("can't open %s: %s\n", store, why.c_str());
+        if (!ttpf::open(store, &why)) {
+            std::printf("can't open the UI store: %s\n", why.c_str());
             return 1;
         }
     }
@@ -65,6 +76,17 @@ int main(int argc, char** argv) {
     check("weapons", weapons, true);
     check("items", items, true);
     check("props", props, true);
+    check("vehicle parts", vehicleParts, false, true);
+    check("wardrobe styles", styles, false, true);
+    check("tattoos", tattoos, false, true);
+    check("category icons", categoryIcons, true);
+    check("wildlife", wildlife, false);
+    for (const auto& row : styles)
+        CHECK(!lookup(tattoos, row.row) && !lookup(categoryIcons, row.row), "style has a single picture");
+    for (const auto& row : tattoos)
+        CHECK(!lookup(categoryIcons, row.row), "tattoo has a single picture");
+    for (const auto& row : wildlife)
+        CHECK(!lookup(items, row.row), "species picture does not replace an inventory icon");
     // every unique variant's card shows its gun's icon (weapons::variantPictureBase): the gun must have one
     for (const auto& row : catalog::kVariants)
         CHECK(lookup(weapons, row.base) != 0, "variant %08X's gun %08X has a picture", row.mod, row.base);

@@ -13,7 +13,7 @@
 // and afkarxyz's #151 (picture packs); the store's format is from bcpack-rs (Ahmet Dedeler) and the research notes in
 // research/vehicles/PICTURES.md.
 #include "kerosene.h"
-#include "picture_keys.h"
+#include "extra_picture_keys.h"
 #include "vpreview_store.h"
 #include "scooter_focus.h"    // 0.14.2: ScooterBros (Daniel210191's #257)
 #if __has_include("ttpf.h")
@@ -396,7 +396,7 @@ bool start() {
 
 // A vehicle's card: its tags, and its picture (asked for, ready, or why there is none). The menu's rows and, 0.14.2,
 // the ScooterBros card (Daniel210191's #257) both use it.
-bool fillVehicle(const models::Model* m, ui::Card* c) {
+bool fillVehicle(const models::Model* m, ui::Card* c, bool hideMissing = false) {
     if (!m) return false;
     // the name is the row's (a version's own name too); tags: its category, then its spawn code
     if (!m->category.empty()) c->tags.push_back(i18n::name("category", m->category, m->category));
@@ -416,6 +416,7 @@ bool fillVehicle(const models::Model* m, ui::Card* c) {
         g_slots[size_t(e.slot)].used = g_useClock++;
         return true;
     case State::None:
+        if (hideMissing && g_storeWhy.empty()) return false;
         c->note = i18n::tr(g_storeWhy.empty() ? "The game has no picture of this one" : g_storeWhy);
         return true;
     case State::Failed:
@@ -433,6 +434,7 @@ bool fillVehicle(const models::Model* m, ui::Card* c) {
         [[fallthrough]];
     case State::Queued:
         ensureThread();  // (it ended while this waited: idle, never in practice)
+        if (hideMissing && (!g_storeOpen || !ttpf::has(ttpf::name64(textureName(m->name))))) return false;
         c->loading = true;
         return true;
     }
@@ -444,7 +446,7 @@ bool fill(const std::string& id, ui::Card* c) {
     if (!ui::settings.pictures) return false;
     const size_t bar = id.find('|');
     const uint64_t key = strtoull(id.substr(0, bar).c_str(), nullptr, 16);
-    return fillVehicle(models::find(models::VEHICLES, key), c);
+    return fillVehicle(models::find(models::VEHICLES, key), c, true);
 }
 
 // ---- Animals, weapons, items and props (0.14.2, afkarxyz's #151) -------------------------------------------------
@@ -576,6 +578,36 @@ void drawPhone(double now) {
 bool* enabled() { return &ui::settings.pictures; }  // Settings > Appearance > Picture Previews (saved there)
 void init() {
     ui::cardFor("vehicle", fill);
+    ui::cardFor("base_vehicle", [](const std::string& id, ui::Card* c) {
+        if (!fill(id, c)) return false;
+        c->tags.front() = i18n::tr("Base model");
+        return true;
+    });
+    ui::cardFor("base_icon", [](const std::string& id, ui::Card* c) {
+        if (!fillFrom(picture_keys::weapons, id, 8, c, true)) return false;
+        c->tags.push_back(i18n::tr("Base icon"));
+        return true;
+    });
+    ui::cardFor("vehicle_part", [](const std::string& id, ui::Card* c) {
+        return fillFrom(picture_keys::vehicleParts, id, 8, c, true);
+    });
+    ui::cardFor("wardrobe", [](const std::string& id, ui::Card* c) {
+        if (fillFrom(picture_keys::styles, id, 8, c, true)) return true;
+        if (fillFrom(picture_keys::tattoos, id, 8, c, true)) {
+            c->light = true;
+            return true;
+        }
+        if (!fillFrom(picture_keys::categoryIcons, id, 8, c, true)) return false;
+        c->tags.push_back(i18n::tr("Category icon"));
+        return true;
+    });
+    ui::cardFor("paint_rgb", [](const std::string& id, ui::Card* c) {
+        if (!ui::settings.pictures || id.size() != 8 || id.compare(0, 2, "00") != 0 ||
+            id.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) return false;
+        c->swatch = int32_t(strtoul(id.c_str(), nullptr, 16));
+        c->tags.push_back("#" + id.substr(2));
+        return true;
+    });
     // 0.14.2 (#151): Model Changer's and the Ped Spawner's animals, Give Weapons, the unique variants (their gun's icon,
     // as the game has none of its own for them), the Item Spawner, the Spooner's props
     ui::cardFor("ped", [](const std::string& id, ui::Card* c) { return fillFrom(picture_keys::animals, id, 16, c, false); });
@@ -587,7 +619,12 @@ void init() {
         c->tags.push_back(i18n::tr("Base icon"));
         return true;
     });
-    ui::cardFor("item", [](const std::string& id, ui::Card* c) { return fillFrom(picture_keys::items, id, 8, c, true); });
+    ui::cardFor("item", [](const std::string& id, ui::Card* c) {
+        if (fillFrom(picture_keys::items, id, 8, c, true)) return true;
+        if (!fillFrom(picture_keys::wildlife, id, 8, c, false)) return false;
+        c->tags.push_back(i18n::tr("Species"));
+        return true;
+    });
     ui::cardFor("spooner", [](const std::string& id, ui::Card* c) {
         if (fillFrom(picture_keys::props, id, 16, c, true)) return true;
         if (fillFrom(picture_keys::animals, id, 16, c, false)) return true;
