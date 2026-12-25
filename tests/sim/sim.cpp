@@ -186,7 +186,7 @@ namespace looks {
 extern std::function<void(const Ped&, int)> simDress;
 }
 namespace npc { void select(const Ped& p); }
-namespace ui { void open(); void close(); void pop(); void refresh(); bool isOpen(); std::vector<std::string> testToasts(); void testWarnings(bool on); }
+namespace ui { void open(); void close(); void pop(); void refresh(); void select(int index); bool isOpen(); std::vector<std::string> testToasts(); void testWarnings(bool on); }
 namespace util { void notify(const char* f, ...); bool isWarning(const char* english); }
 namespace util {  // util.cpp (Reset Kerosene's tests, 0.12.0; the Spooner's, 0.12.0)
 std::string trim(const std::string& s); uint64_t modelKey(const std::string& name);
@@ -4176,7 +4176,14 @@ static int quickRun(int phase) {
         chord(VK_CONTROL, 'A'); type("airport");
         { auto l = labels(); CHECK(hasLabel(l, "Locations"), "\"airport\": Locations"); }
         chord(VK_CONTROL, 'A'); type("xqzv");
-        { auto l = labels(); CHECK(hasLabel(l, "No matches"), "nothing by that name: No matches"); }
+        {
+            const auto rows = labels();
+            const auto noMatches = std::find(rows.begin(), rows.end(), "No matches");
+            CHECK(noMatches != rows.end(), "nothing by that name: No matches");
+            if (noMatches != rows.end()) ui::select(int(noMatches - rows.begin()));
+        }
+        tap(VK_TAB); frames(2);
+        CHECK(ui::textInputLiveActive(), "Tab on an Info result leaves live search active");
         chord(VK_CONTROL, 'A'); type("abc");
         hold(VK_BACK, 2.0);
         CHECK(ui::textInputLiveActive() && ui::testTextValue().empty() && ui::testCurrentTitle() == "Search All",
@@ -4923,6 +4930,7 @@ static int vjumpRun() {
 // ------------------------------------------------------------------ pad combos for every hotkey (0.11.0)
 namespace noclip { bool active(); }
 namespace ui { bool isOpen(); }
+namespace keybinds { void load(); bool keyUsed(int vk, int mods, std::string* who); }
 static bool g_simInView = false;  // ViceHook's gameInView: the game in plain view with another program in front
 static BOOL simGameInViewFn() { return g_simInView ? TRUE : FALSE; }
 // ------------------------------------------------------------------ 0.11.0: Key Bindings (KEROSENE_SIM_KEYBINDS=1, 2)
@@ -4981,6 +4989,33 @@ static int keybindsRun(int phase) {
         CHECK(noteAfter(n0, "Run Speed: 1.25x"), "Alt+G still steps Run Speed");
         n0 = g_notes.size(); combo(kLB, kY); frames(3);
         CHECK(noteAfter(n0, "Super Jump: on"), "LB + Y still switches Super Jump");
+        {
+            // A rollback can add 30 ordinary bindings while preserving an ignored thingbind record.
+            const std::wstring path = util::dataDir() + L"settings.ini";
+            std::string fixture = "thingbind.1=Ctrl+G|LB+Y|0|1|thing:vehicle|30307c|Banshee|\n"
+                                  "thingbind.2=Ctrl+U|none|0|1|thing:loadout|31|Old loadout|312e204f6c64\n"
+                                  "keybind.1=Ctrl+G|LB+Y|0|1|player|God Mode|Player\n";
+            for (int i = 2; i <= 30; ++i)
+                fixture += "keybind." + std::to_string(i) + "=none|none|0|1|player|God Mode|Player\n";
+            CHECK(util::writeFile(path, fixture), "write a rollback fixture with more than 30 bindings");
+            keybinds::load();
+            home();
+            CHECK(open("Settings") && open("Key Bindings"), "open the combined binding list after re-upgrade");
+            const auto rows = ui::testRowLabels();
+            CHECK(rowValue("Add Binding") == "32 / 30" &&
+                  std::find(rows.begin(), rows.end(), "Ctrl+G (in use) / LB + Y (in use)  Banshee") != rows.end(),
+                  "the retained thing binding keeps its blocked inputs above the creation limit");
+            std::string owner;
+            CHECK(keybinds::keyUsed('G', -1, &owner) && owner.find("God Mode") != std::string::npos,
+                  "the ordinary binding owns the key during the conflict");
+            CHECK(std::find(rows.begin(), rows.end(), "Rebind Shortcut  Old loadout") != rows.end() &&
+                  !keybinds::keyUsed('U', -1, nullptr), "a label-only equipment shortcut asks to rebind and releases its input");
+            CHECK(open("Ctrl+G (in use)") && selectRow("Keep From Game", 20), "edit the blocked binding");
+            tap(VK_RETURN); frames(3);
+            CHECK(readIni().find("=Ctrl+G|LB+Y|0|0|thing:vehicle|") != std::string::npos,
+                  "saving a setting preserves both inactive assignments");
+            home();
+        }
         {   // Reset Kerosene with a ViceHook that reloads plugins (0.12.0, #101): the settings files moved aside, then the reload
         resetkero::testArmReset();
         const std::wstring dir = util::dataDir();
@@ -5002,6 +5037,20 @@ static int keybindsRun(int phase) {
         return g_fail ? 1 : 0;
     }
     printf("== 0.11.0 Key Bindings: any key, a combination or two pad buttons run a menu row\n");
+    home();
+    CHECK(open("Player") && selectRow("God Mode", 80), "highlight a feature for a quick controller tap");
+    constexpr int yKey = 0xC6, rightShoulderKey = 0xC7;  // ViceHook pad virtual keys
+    g_pending.push_back({yKey, true});
+    g_pending.push_back({yKey, false});
+    frame();
+    CHECK(ui::testCurrentTitle() == "Row Actions", "Y released between frames still opens Row Actions");
+    if (ui::testCurrentTitle() == "Row Actions") ui::pop();
+    g_pending.push_back({yKey, true});
+    g_pending.push_back({rightShoulderKey, true});
+    g_pending.push_back({yKey, false});
+    g_pending.push_back({rightShoulderKey, false});
+    frame();
+    CHECK(ui::testCurrentTitle() == "Player", "a controller chord released between frames does not open Row Actions");
     home();
     CHECK(open("Settings") && open("Key Bindings"), "Settings > Key Bindings");
     CHECK(rowValue("Add Binding") == "0 / 30", "none yet (%s)", rowValue("Add Binding").c_str());
@@ -5357,7 +5406,24 @@ static int padKeysRun(int phase) {
     CHECK(open("Vehicle") && open("Vehicle Jump") && selectRow("Vehicle Jump Key", 80), "Vehicle > Vehicle Jump > Vehicle Jump Key");
     n0 = g_notes.size(); tap(VK_RETURN); combo(kRB, kY);
     CHECK(notedSince("Vehicle Jump: RB + Y on a pad", n0), "Vehicle Jump on RB + Y");
-    { double t = g_simTime; combo(kRB, kY); frames(3); CHECK(countCalls("APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS", t) >= 1, "RB + Y with the menu open (no menu button in it): the vehicle hops"); }
+    {
+        const double t = g_simTime;
+        hold(kY);
+        CHECK(ui::testCurrentTitle() == "Vehicle Jump", "Y waits for a possible combo before opening Row Actions");
+        hold(kRB | kY); hold(kY); hold(0); frames(3);
+        CHECK(ui::testCurrentTitle() == "Vehicle Jump" && countCalls("APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS", t) >= 1,
+              "Y then RB jumps without opening Row Actions");
+    }
+    hold(kY); frames(15);
+    CHECK(!(pads::g_simGuardPass & kY), "menu open: the combo guard cannot replay Y");
+    hold(0); frames(20);
+    tap(VK_BACK); frames(3);  // return from Row Actions to Vehicle Jump
+    combo(kLB, kRB); frames(5);
+    hold(kY); frames(15);
+    CHECK(pads::g_simGuardPass & kY, "menu closed: the combo guard can replay Y");
+    hold(0); frames(20);
+    combo(kLB, kRB); frames(5);
+    CHECK(selectRow("Vehicle Jump Key", 20), "reselect Vehicle Jump Key");
     // Right clears it.
     n0 = g_notes.size(); tap(VK_RIGHT); frames(3);
     CHECK(notedSince("Vehicle Jump cleared: no key", n0), "Right clears it: no key");

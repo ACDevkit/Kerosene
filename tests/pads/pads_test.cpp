@@ -340,7 +340,7 @@ int main(int argc, char** argv) {
     CHECK(g_readingVtbl[22] != (void*)&fGamepadState, "slot 22 now points at the stub");
     CHECK(padNow() == 0xFFFF, "menu closed: the game still reads every button");
     pads::keepFromGame();
-    CHECK(padNow() == (0xFFFFu & ~0x3CCu), "menu open: d-pad, A and B left out, the rest kept");
+    CHECK(padNow() == (0xFFFFu & ~0x3ECu), "menu open: d-pad, A, B and Y left out, the rest kept");
     Sleep(450);
     CHECK(padNow() == 0xFFFF, "0.4 s after the last frame: every button again (Kerosene stopped)");
 
@@ -372,7 +372,7 @@ int main(int argc, char** argv) {
     // ---- Drivetrain & Sound's buttons (#211): pads::drivingMask beside the menu and the camera modes ------------
     printf("-- drivetrain buttons\n");
     {
-        const uint32_t rb = 0x800, lb = 0x400, nav = 0x3CC;  // GameInput's RB, LB; the menu's d-pad, A and B
+        const uint32_t rb = 0x800, lb = 0x400, nav = 0x3EC;  // GameInput's RB, LB; the menu's d-pad, A, B and Y
         CHECK(pads::drivingMask(rb) && padNow() == (0xFFFFu & ~rb), "drivetrain: RB kept from the game while it holds it");
         Sleep(130);
         CHECK(padNow() == 0xFFFF, "drivetrain: RB back by itself 95 ms after it stops asking (pause menu, Kerosene gone)");
@@ -383,7 +383,7 @@ int main(int argc, char** argv) {
               "menu open: the menu's buttons only, the drivetrain gets none (it doesn't shift from the pad)");
         Sleep(150);  // the menu closed 0.15 s ago: its keep lasts 0.4 s
         CHECK(pads::drivingMask(lb) && padNow() == (0xFFFFu & ~(nav | lb)),
-              "0.15 s after the menu closed: its d-pad, A and B still kept, beside the drivetrain's LB");
+              "0.15 s after the menu closed: its d-pad, A, B and Y still kept, beside the drivetrain's LB");
         Sleep(300);
         pads::drivingMask(lb);
         CHECK(padNow() == (0xFFFFu & ~lb), "past the menu's 0.4 s: only the drivetrain's LB");
@@ -402,7 +402,7 @@ int main(int argc, char** argv) {
     CHECK(pads::hookReadingTable((void**)g_readingVtbl) && g_readingVtbl[22] == before && pads::g_stubs.size() == 1,
           "a second copy takes over the stub already there (no second layer)");
     pads::keepFromGame();
-    CHECK(padNow() == (0xFFFFu & ~0x3CCu), "and blocks through it");
+    CHECK(padNow() == (0xFFFFu & ~0x3ECu), "and blocks through it");
     pads::shutdown();
     CHECK(padNow() == 0xFFFF, "shutdown: every button at once, the stub passing through");
 
@@ -642,12 +642,37 @@ int main(int argc, char** argv) {
             CHECK(lCaps(0, &caps) == ERROR_SUCCESS && caps.Type == XINPUT_DEVTYPE_GAMEPAD && caps.SubType == XINPUT_DEVSUBTYPE_GAMEPAD,
                   "XInputGetCapabilities: an Xbox gamepad");
             CHECK(lSet(0) == ERROR_SUCCESS && lSet(1) == ERROR_DEVICE_NOT_CONNECTED, "XInputSetState (rumble) accepted for slot 1");
-            pads::g_latest[0].state.buttons = 0x2000 | 0x0002 | 0x4000;
+            pads::g_latest[0].state.buttons = 0x2000 | 0x0002 | 0x4000 | 0x8000;
             pads::emuWrite(GetTickCount64());
             pads::keepFromGame();
-            CHECK(lGet(0, &got) == ERROR_SUCCESS && got.Gamepad.wButtons == 0x4000, "menu open: d-pad, A and B left out, X kept");
+            CHECK(lGet(0, &got) == ERROR_SUCCESS && got.Gamepad.wButtons == 0x4000, "menu open: d-pad, A, B and Y left out, X kept");
+            CHECK(pads::rowActionPadKept(), "Row Actions can use Y while the filter lease is active");
+            pads::g_filterEnabled = false;
+            pads::keepFromGame();
+            CHECK(!pads::rowActionPadKept() && lGet(0, &got) == ERROR_SUCCESS && got.Gamepad.wButtons == 0xC000,
+                  "filter disabled: emulation leaves Y for the game");
+            pads::g_filterEnabled = true;
+            pads::keepFromGame();
             Sleep(450);
-            CHECK(lGet(0, &got) == ERROR_SUCCESS && got.Gamepad.wButtons == (0x2000 | 0x0002 | 0x4000), "menu closed: every button");
+            CHECK(!pads::rowActionPadKept(), "Row Actions cannot use Y once the menu filter lease expires");
+            CHECK(lGet(0, &got) == ERROR_SUCCESS && got.Gamepad.wButtons == (0x2000 | 0x0002 | 0x4000 | 0x8000), "menu closed: every button");
+            // With pad_game_filter=0, the emulated pad passes Y through while the menu is open, so a layer seeing Y
+            // is not proof of a native HID reader.
+            pads::g_filterEnabled = false;
+            g_layerButtons = 0x20;  // GameInput Y
+            for (int press = 0; press < 2; ++press) {
+                pads::keepFromGame();
+                pads::g_hidButtons = 0;
+                pads::emuTick();
+                pads::keepFromGame();
+                pads::g_hidButtons = 0x8000;
+                pads::emuTick();
+                Sleep(320);
+            }
+            CHECK(pads::g_emuMode == pads::kEmuOn && pads::emulable(pads::kDualSense),
+                  "filter disabled: Y passed by the emulated pad does not stop emulation");
+            pads::g_filterEnabled = true;
+            g_layerButtons = 0;
             // A layer that reads the pad itself too (larp-dilih reads PlayStation pads beside an XInput pad): with the
             // menu open the emulated pad holds A back, so an A that still reaches the game came from the layer's own
             // reading. Two such presses: emulation off, and that kind is the layer's for the run.
@@ -694,6 +719,7 @@ int main(int argc, char** argv) {
             CHECK(lGet(0, &got) == ERROR_DEVICE_NOT_CONNECTED, "a second after the reader stops: disconnected");
             // A second copy (hot reload) finds the stubs and the pad block, and shares them.
             pads::EmuState* before = pads::g_emu;
+            before->keep = WORD(~0x300F);  // a retained pad from before Row Actions used Y
             pads::g_emu = nullptr;
             pads::g_xiPatched = 0;
             pads::g_xiNextScan = 0;
@@ -702,6 +728,7 @@ int main(int argc, char** argv) {
             before->slot = 0;
             pads::scanTick();
             CHECK(pads::g_emu == before && pads::g_emuMode == pads::kEmuOn, "a second copy shares the stubs and carries the pad on");
+            CHECK(before->keep == WORD(~0xB00F), "a retained pad adopts the new menu mask, including Y");
         } else {
             CHECK(pads::g_emuMode != pads::kEmuOn, "with an XInput pad connected nothing is emulated");
         }

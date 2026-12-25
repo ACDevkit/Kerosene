@@ -266,6 +266,7 @@ int buildMenu() {
         .toggle("Ghost Observer Mode", &g_ghost,
                 "One click: freeze + invisible + everyone and police ignore you + detached freecam. Hotkey: Settings > Hotkeys (F9 unless changed).",
                 [] { bool want = g_ghost; g_ghost = !want; ghost(want); })
+        .usesHotkey(ui::Hotkey::Ghost)
         .noSave()  // Ghost Observer and the freecam never come back by themselves (Remember Options)
         .toggle("Detached Freecam", &g_wantOn,
                 "Fly the camera while your character stays put. WASD move, Space / Ctrl up and down, Shift fast, "

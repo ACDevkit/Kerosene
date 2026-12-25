@@ -511,6 +511,11 @@ void addKind(const char* kind, const char* title, const char* desc, std::functio
 }
 bool has(const ui::RowRef& r) { return indexOf(r) >= 0; }
 
+bool makeThingRow(ui::Menu& menu, const ui::Thing& thing) {
+    const Kind* kind = kindOf(thing.kind);
+    return kind && kind->row && kind->row(menu, thing.id);
+}
+
 bool marked(int menu, const ui::Item& it) {
     if (menu == g_menu || menu == g_orgMenu || menu == g_itemMenu || menu == g_kindMenu) return false;  // Favorites: every row is one
     // 0.14.2 (#151): a kind Favorites doesn't keep (the Spooner's rows, which carry one only for their picture) is a row

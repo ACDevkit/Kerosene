@@ -616,6 +616,13 @@ int g_savedSel = -1;
 double g_deleteArmed = 0;
 std::wstring loadoutPath() { return util::dataDir() + L"loadouts.txt"; }
 std::wstring slotsPath() { return util::dataDir() + L"loadouts_saved.ini"; }
+std::string loadoutContents(const Loadout& lo) {
+    std::string weapons, kits;
+    for (size_t i = 0; i < lo.weapons.size(); ++i) weapons += util::fmt("%s%08X", i ? "," : "", lo.weapons[i]);
+    for (size_t i = 0; i < lo.kits.size(); ++i) kits += (i ? ";" : "") + wmods::encodeKit(lo.kits[i]);
+    return util::fmt("%08X|", lo.hand) + weapons + "|" + kits;
+}
+std::string encodeLoadout(const Loadout& lo) { return lo.name + "|" + loadoutContents(lo); }
 void saveSaved() {
     std::string out = "# Kerosene saved loadouts (Weapons > Loadouts): slot.N = name|weapon in hand|weapons|setups (hex).\n"
                       "# A setup is WEAPON:BASE PART:slot=part,... (an empty slot =0). count = how many slots the page shows (10-200).\n";
@@ -623,10 +630,7 @@ void saveSaved() {
     for (size_t i = 0; i < g_saved.size(); ++i) {
         const Loadout& lo = g_saved[i];
         if (lo.empty()) continue;
-        std::string w, k;
-        for (size_t j = 0; j < lo.weapons.size(); ++j) w += util::fmt("%s%08X", j ? "," : "", lo.weapons[j]);
-        for (size_t j = 0; j < lo.kits.size(); ++j) k += (j ? ";" : "") + wmods::encodeKit(lo.kits[j]);
-        out += util::fmt("slot.%zu=%s|%08X|%s|%s\n", i + 1, lo.name.c_str(), lo.hand, w.c_str(), k.c_str());
+        out += util::fmt("slot.%zu=", i + 1) + encodeLoadout(lo) + "\n";
     }
     if (!util::writeFile(slotsPath(), out)) util::notify("Couldn't save loadouts_saved.ini");
 }
@@ -767,6 +771,7 @@ void savedRow(ui::Menu& m, int i) {
             ui::push(g_savedMenu);
         }, "Open")
         .thing("loadout", std::to_string(i + 1));
+    m.items.back().shortcutIdentity = loadoutContents(lo);
 }
 
 void buildLoadoutMenus() {

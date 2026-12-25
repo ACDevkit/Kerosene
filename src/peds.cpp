@@ -590,6 +590,7 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
         menu.action(pretty, util::fmt("%s this ped. Model \"%s\", key 0x%016llX, %s.", verb.c_str(), m.name.c_str(), (unsigned long long)key, status.c_str()),
                     [key, pretty, spawn] { if (spawn) spawnBeside(key, pretty); else become(key, pretty); })
             .thing("ped", util::fmt("%016llX", (unsigned long long)key));
+        menu.items.back().shortcutUsesThingRight = !spawn;
         if (m.state < 0) menu.na();
     }
 }
@@ -771,7 +772,8 @@ int buildMenu() {
               "or go back to your own.")
         .markNew("0.11.0")
         .action("Restore Original Character", "Back to your own story character exactly as you were: from a model, "
-                "an NPC you took over, or a look. Works after a restart or a reload too.", [] { restoreOriginal(); })  // also takes a worn look off (wearlook::takeOff, 0.11.0)
+                "an NPC you took over, or a look. Works after a restart or a reload too.", [] { restoreOriginal(); })
+        .usesHotkey(ui::Hotkey::RestoreCharacter)  // also takes a worn look off (wearlook::takeOff, 0.11.0)
         .link("Restore Character (Failsafe)", failsafe::buildMenu(), "Last resort when Jason or Lucia won't come "
               "back (invisible, no head or body): puts back the restore point Kerosene saved this session.")
         .markNew("0.12.0")
@@ -831,6 +833,7 @@ int buildMenu() {
         .val([] { return settingsm::hotkeyValue(ui::Hotkey::RestoreCharacter); })
         .right([] { settingsm::clearHotkey(ui::Hotkey::RestoreCharacter); }, "Clear Hotkey")
         .setsHotkey(ui::Hotkey::RestoreCharacter)
+        .usesHotkey(ui::Hotkey::RestoreCharacter)
         .markNew("0.11.0");
 
     auto fillCategories = [](ui::Menu& m, bool spawn) {

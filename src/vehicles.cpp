@@ -1364,6 +1364,7 @@ int buildOptions() {
             std::string why;
             if (vehicleJump(util::now(), &why) == VJumpNo::Other) util::notify("%s", why.c_str());
         })
+        .usesHotkey(ui::Hotkey::VehicleJump)
         .markNew("0.11.0")
         .real("Vehicle Jump Height", &g_vjumpHeight, 1.0f, 10.0f, 0.5f, "%.1f m", "How high Vehicle Jump lifts the vehicle, in "
               "metres (3 m clears a car).")
@@ -1374,6 +1375,7 @@ int buildOptions() {
         .val([] { return settingsm::hotkeyValue(ui::Hotkey::VehicleJump); })
         .right([] { settingsm::clearHotkey(ui::Hotkey::VehicleJump); }, "Clear Hotkey")
         .setsHotkey(ui::Hotkey::VehicleJump)
+        .usesHotkey(ui::Hotkey::VehicleJump)
         .markNew("0.11.0");
     ui::get(protM)
         .toggle("Indestructible", &g_god, "Your vehicle can't be damaged and its tyres can't burst.", [] {

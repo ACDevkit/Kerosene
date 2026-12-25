@@ -130,6 +130,7 @@ void buildMenus() {
         .toggle("Clean Recording Mode", &ui::settings.cleanMode,
                 "For recording: while the menu is closed, Kerosene draws nothing on screen. Hotkey in Settings > "
                 "Hotkeys.")
+        .usesHotkey(ui::Hotkey::CleanMode)
         .noSave();  // always starts off, so a fresh game never hides the menu's notifications
     settingsm::hotkeyRow(ui::get(creator), ui::Hotkey::CleanMode, "Clean Recording Hotkey");
     settingsm::hotkeyRow(ui::get(creator), ui::Hotkey::Ghost, "Ghost Observer Hotkey");
