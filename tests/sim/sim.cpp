@@ -150,6 +150,7 @@ namespace wearlook { int* mode(); bool* keep(); bool* match(); char bodyOf(uint6
 namespace animals { bool controlling(); void becameAnimal(const Ped& me); }
 namespace vmods {  // the simulator's mod component (vehmods.cpp)
 void simReset(bool on, uint32_t kit); void simSlot(uint32_t slot, const std::vector<uint32_t>& parts); bool simListed(uint32_t item);
+struct PaintItem { uint32_t item, slot; uint8_t r, g, b; }; void simPaint(const PaintItem& p);
 void simCatalogItem(uint32_t hash, uint32_t slot); void simHooks(void (*add)(uint64_t, uint32_t), std::vector<uint32_t> (*fitted)(uint64_t));
 }
 namespace models {  // as in core.h (models.cpp)
@@ -5174,6 +5175,130 @@ static int keybindsRun(int phase) {
     return g_fail ? 1 : 0;
 }
 
+// ------------------------------------------------------------------ 0.15.1: Vehicle > Lights & Tricks (KEROSENE_SIM_TRICKS=1; =2: a game without its natives)
+static int tricksRun(int phase) {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    for (const char* m : {"banshee", "buffalo", "dinghy"}) g_vehKeys.insert(mkey(m));
+    g_boats.insert(mkey("dinghy"));
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
+    // The primary paint slot: the car's own paint, and six colours round the wheel.
+    const uint32_t kPaint = 0xFDB508CB, own = 0xA0000001;
+    g_simShop = true;
+    vmods::simReset(true, 0x1234);
+    std::vector<uint32_t> paints{own};
+    for (int i = 0; i < 6; ++i) {
+        const uint32_t item = 0xC0000001u + uint32_t(i);
+        const uint8_t rgb[6][3] = {{255, 0, 0}, {255, 255, 0}, {0, 255, 0}, {0, 255, 255}, {0, 0, 255}, {255, 0, 255}};
+        vmods::simPaint({item, kPaint, rgb[i][0], rgb[i][1], rgb[i][2]});
+        paints.push_back(item);
+    }
+    vmods::simSlot(kPaint, paints);
+    for (uint32_t p : paints) g_simItemSlot[p] = kPaint;
+    if (phase == 2)
+        for (uint64_t n : {0x1561A233A564614Aull, 0x0A0EB658A09199B2ull, 0xA8F21F3C1960BF50ull, 0x59D3075D3CDA5945ull, 0xEA0D220E8BA0EA5Dull, 0xF8D9720AB9633C40ull})
+            g_ndb.erase(n);
+    printf("== 0.15.1 Lights & Tricks%s\n", phase == 2 ? ", without its natives" : "");
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    const char *hazards = "SET_VEHICLE_INDICATOR_LIGHTS", *inside = "SET_VEHICLE_INTERIORLIGHT", *siren = "SET_VEHICLE_HAS_MUTED_SIRENS",
+               *burnout = "SET_VEHICLE_BURNOUT", *window = "REMOVE_VEHICLE_WINDOW", *dirt = "SET_VEHICLE_DIRT_LEVEL";
+    auto last = [](const char* native, uint64_t v) {  // the last value a native gave a vehicle, -1: never called
+        for (auto it = g_calls.rbegin(); it != g_calls.rend(); ++it) if (it->name == native && it->cells[0] == v) return int(it->cells.back());
+        return -1; };
+    auto side = [](uint64_t v, uint64_t s) {
+        for (auto it = g_calls.rbegin(); it != g_calls.rend(); ++it)
+            if (it->name == "SET_VEHICLE_INDICATOR_LIGHTS" && it->cells[0] == v && it->cells[2] == s) return int(it->cells[3]);
+        return -1; };
+    auto in = [](uint64_t v) { g_playerVeh = v; g_simSeat = g_simInCar = v != 0; frames(40); };
+    auto press = [](const char* label) { const bool ok = selectRow(label, 40); tap(VK_RETURN); frames(40); return ok; };
+    auto isOn = [](const char* label) { return ui::testRowToggle(ui::testPageByTitle("Lights & Tricks"), label) == 1; };
+    const uint64_t car = newEnt(1, mkey("banshee"), 100.f, 200.f, 30.f, 0.f), other = newEnt(1, mkey("buffalo"), 110.f, 200.f, 30.f, 0.f),
+                   boat = newEnt(1, mkey("dinghy"), 300.f, 200.f, 0.f, 0.f);
+    g_simFitted[car][kPaint] = g_simFitted[other][kPaint] = own;
+    tap(VK_F7); frames(10);
+    CHECK(open("Vehicle") && open("Lights & Tricks"), "Vehicle > Lights & Tricks");
+    if (phase == 2) {
+        in(car);
+        for (const char* row : {"Hazard Lights", "Interior Light", "Silent Siren", "Burnout", "Rainbow Paint", "Smash Windows"}) {
+            const size_t n0 = g_notes.size();
+            CHECK(press(row) && notedSince(std::string(row) + ": not available in this game build", n0) && !isOn(row), "%s says that this game build can't, and is off", row);
+        }
+        bool called = g_simFitted[car][kPaint] != own;
+        for (const char* n : {hazards, inside, siren, burnout, window}) called = called || last(n, car) != -1;
+        CHECK(!called, "nothing is called");
+        printf("\n%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+    size_t n0 = g_notes.size();
+    CHECK(press("Smash Windows") && notedSince("Get in a vehicle first", n0), "on foot: Smash Windows says to get in a vehicle first");
+    in(car);
+    CHECK(press("Hazard Lights") && side(car, 0) == 1 && side(car, 1) == 1, "Hazard Lights: both indicators");
+    CHECK(press("Hazard Lights") && side(car, 0) == 0 && side(car, 1) == 0, "off: both off");
+    CHECK(press("Interior Light") && last(inside, car) == 1 && press("Silent Siren") && last(siren, car) == 1, "Interior Light and Silent Siren are on");
+    in(0);
+    CHECK(last(inside, car) == 0 && last(siren, car) == 0, "you got out: the car has its own light and siren again");
+    in(other);
+    CHECK(last(inside, other) == 1 && last(siren, other) == 1 && last(inside, car) == 0, "the next car you get in has them");
+    in(car);
+    CHECK(last(siren, other) == 0 && last(siren, car) == 1, "straight into another: the one you left has its own back");
+    CHECK(press("Burnout") && last(burnout, car) == 1, "Burnout while you drive");
+    g_simRiderSeat = 0; frames(40);
+    CHECK(last(burnout, car) == 0 && last(siren, car) == 1, "in the passenger's seat: no burnout, the siren stays silent");
+    g_simRiderSeat = -1; frames(40);
+    CHECK(last(burnout, car) == 1, "driving again: burnout");
+    in(boat);
+    CHECK(last(burnout, car) == 0 && last(burnout, boat) == -1 && last(siren, boat) == 1, "never a burnout on a boat");
+    in(car);
+    CHECK(press("Burnout") && last(burnout, car) == 0, "off: the car drives again");
+
+    CHECK(press("Smash Windows"), "Smash Windows");
+    std::set<uint64_t> windows;
+    for (const auto& c : g_calls) if (c.name == window && c.cells[0] == car) windows.insert(c.cells[2]);
+    CHECK(windows.size() == 12 && *windows.begin() == 0 && *windows.rbegin() == 11, "all 12 windows of the game's list, none past it (%d)", int(windows.size()));
+    CHECK(selectRow("Dirt", 40), "Dirt");
+    tap(VK_RIGHT); frames(3);
+    auto dirty = [&] { for (auto it = g_calls.rbegin(); it != g_calls.rend(); ++it) if (it->name == dirt) return fcell(it->cells[2]); return -1.f; };
+    CHECK(std::fabs(dirty() - 0.1f) < 0.001f, "10%%: 0.1 (%.2f)", dirty());
+    for (int i = 0; i < 12; ++i) { tap(VK_RIGHT); frames(2); }
+    float most = 0.f;
+    for (const auto& c : g_calls) if (c.name == dirt) most = std::max(most, fcell(c.cells[2]));
+    CHECK(most == 1.f, "100%%: 1, the most the game takes (%.2f)", most);
+
+    auto paint = [&] { return g_simFitted[car][kPaint]; };
+    CHECK(press("Rainbow Paint") && paint() != own, "Rainbow Paint: another color");
+    std::set<uint32_t> seen;
+    for (int i = 0; i < 60; ++i) { frames(10); seen.insert(paint()); }
+    CHECK(seen.size() == 6 && !seen.count(own), "ten seconds: every color of the wheel (%d)", int(seen.size()));
+    CHECK(press("Rainbow Paint") && paint() == own, "off: its own paint");
+    press("Rainbow Paint");
+    CHECK(paint() != own, "on again");
+    in(0);
+    CHECK(paint() == own && isOn("Rainbow Paint"), "you got out: its own paint, and the row stays on");
+    n0 = g_notes.size();
+    in(boat);  // no paint in its slot
+    CHECK(!isOn("Rainbow Paint") && notedSince("Rainbow Paint: the paint of this vehicle can't be changed", n0) && !g_simFitted[boat][kPaint],
+          "a vehicle without a paint to read isn't painted, and it says so");
+    in(car);
+    press("Rainbow Paint"); press("Hazard Lights");
+    CHECK(paint() != own && side(car, 0) == 1 && last(siren, car) == 1, "three rows on");
+    for (auto h : g_simUnloadHandlers) h();
+    CHECK(paint() == own && side(car, 0) == 0 && last(siren, car) == 0, "a plugin reload: the car has its own back");
+    frames(60);
+    tap(VK_BACK); tap(VK_BACK); frames(5);
+    CHECK(open("Settings") && selectRow("Turn Everything Off", 80), "Settings > Turn Everything Off");
+    tap(VK_RETURN); frames(40);
+    CHECK(!isOn("Rainbow Paint") && !isOn("Hazard Lights") && !isOn("Silent Siren") && !isOn("Interior Light"), "every row is off");
+    CHECK(paint() == own && side(car, 0) == 0 && side(car, 1) == 0 && last(siren, car) == 0 && last(inside, car) == 0, "and the car has its own back");
+    const size_t calls = g_calls.size();
+    frames(120);
+    bool later = false;
+    for (size_t i = calls; i < g_calls.size(); ++i) for (const char* n : {hazards, inside, siren, burnout}) later = later || g_calls[i].name == n;
+    CHECK(!later, "nothing is sent while all rows are off");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 namespace pads { extern uint32_t g_simGuardHide, g_simGuardPass, g_simLayerButtons; extern bool g_simLayerPad; }
 static int padKeysRun(int phase) {
     simGameInView() = reinterpret_cast<FARPROC>(&simGameInViewFn);
@@ -5729,6 +5854,7 @@ int main() {
     if (getenv("KEROSENE_SIM_VJUMP")) return vjumpRun();
     if (const char* u = getenv("KEROSENE_SIM_UPDATE")) return updateRun(u);
     if (const char* phase = getenv("KEROSENE_SIM_DRIVETRAIN")) return drivetrainRun(atoi(phase));
+    if (const char* e = getenv("KEROSENE_SIM_TRICKS")) return tricksRun(atoi(e));
     if (getenv("KEROSENE_SIM_GRIP")) return gripRun();
     if (const char* l = getenv("KEROSENE_SIM_LAYER")) return larpRun(l);
     if (getenv("KEROSENE_SIM_TP")) return tpRun();

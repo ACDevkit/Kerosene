@@ -296,6 +296,7 @@ bool findItems(const uint32_t* hashes, int n, uint64_t* out);
 struct PaintItem { uint32_t item = 0, slot = 0; uint8_t r = 0, g = 0, b = 0; };
 const std::vector<PaintItem>& paints();
 const PaintItem* nearestPaint(uint32_t slotHash, int r, int g, int b);  // the closest colour for that slot, or null
+void simPaint(const PaintItem& p);  // one for the simulator's catalog (empty until a test adds some)
 // The colour the game gives an item (its paint RGB native, 0xCC9674C536710C5C): false when it has none (not a colour).
 bool itemColour(uint32_t item, uint8_t* r, uint8_t* g, uint8_t* b);
 }  // namespace vmods
@@ -304,6 +305,12 @@ namespace vcustom {
 int buildMenu(const std::function<void(ui::Menu&)>& afterPaint = {});  // Vehicle Modifications; afterPaint adds rows after Paint
 void tick(double now);
 }  // namespace vcustom
+// Lights & Tricks (vehtricks.cpp, 0.15.1; a page on Vehicle): hazard lights, a silent siren, rainbow paint... UI fiber.
+namespace vtricks {
+int buildMenu();
+void tick(double now);
+void reset();  // all off, and the vehicle has its own back (vehicles::reset)
+}  // namespace vtricks
 // Mod Shop and Wheels & Tires (vehshop.cpp, 0.11.1, from Gamen0ut's #133): every slot of the vehicle you're in, every part
 // the game lists for it, its other kits' parts and every part in the game; names from data\vehicle_parts.txt.
 namespace vshop {

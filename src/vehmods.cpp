@@ -526,6 +526,7 @@ struct SimMods {
     void (*add)(uint64_t car, uint32_t item) = nullptr;
     std::vector<uint32_t> (*fitted)(uint64_t car) = nullptr;
     std::vector<CatalogItem> catalog;
+    std::vector<PaintItem> paints;
 };
 SimMods& sim() {
     static SimMods s;
@@ -594,12 +595,17 @@ bool catalog(std::vector<CatalogItem>* out) {
     *out = sim().catalog;
     return sim().on;
 }
-// Outside the functions that return it: as a static in one, the compiler makes one of two versions of the code by chance.
-const std::vector<PaintItem> kNoPaints;
-const std::vector<PaintItem>& paints() {
-    return kNoPaints;
+const std::vector<PaintItem>& paints() { return sim().paints; }
+void simPaint(const PaintItem& p) { sim().paints.push_back(p); }
+const PaintItem* nearestPaint(uint32_t slotHash, int r, int g, int b) {
+    const PaintItem* best = nullptr;
+    int least = 1 << 30;
+    for (const PaintItem& p : paints()) {
+        const int off = std::abs(p.r - r) + std::abs(p.g - g) + std::abs(p.b - b);
+        if (p.slot == slotHash && off < least) least = off, best = &p;
+    }
+    return best;
 }
-const PaintItem* nearestPaint(uint32_t, int, int, int) { return nullptr; }
 bool itemColour(uint32_t, uint8_t*, uint8_t*, uint8_t*) { return false; }
 #endif
 
