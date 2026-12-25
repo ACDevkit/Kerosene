@@ -49,6 +49,10 @@ void saveTrafficSuppression(bool off) {
     ini.save(path, "# Kerosene runtime state (used to recover after a hot reload)\n");
 }
 
+// No Boat Traffic (0.15.1): only the game's random boats off, with the switch Density None sets too. The game has it on from
+// the start and makes random boats only while it is. No native reads it, so it goes on again when neither row wants it off.
+bool g_noBoats = false;
+
 void suppressTraffic(bool off) {
     static bool suppressed = trafficSuppressedBeforeReload();
     // On 1.0.2.1 the per-frame density reset skips the ambient vehicle cap.
@@ -57,9 +61,17 @@ void suppressTraffic(bool off) {
         VEHICLE::SET_AMBIENT_VEHICLE_RANGE_MULTIPLIER_THIS_FRAME(off ? 0.f : 1.f);
     if (off == suppressed) return;
     VEHICLE::SET_RANDOM_TRAINS(off ? FALSE : TRUE);
-    VEHICLE::SET_RANDOM_BOATS(off ? FALSE : TRUE);
+    VEHICLE::SET_RANDOM_BOATS(off || g_noBoats ? FALSE : TRUE);
     suppressed = off;
     saveTrafficSuppression(off);
+}
+
+void switchBoats() {
+    if (!game::nativeOk(0xB1C924780BB2BB92ull)) {  // SET_RANDOM_BOATS
+        g_noBoats = false;
+        return util::notify("No Boat Traffic: this game build doesn't have the native it needs");
+    }
+    VEHICLE::SET_RANDOM_BOATS(g_noBoats || g_traffic == 0 ? FALSE : TRUE);
 }
 
 // ---- what is around you ----
@@ -409,6 +421,7 @@ void reset() {
     stopRiot();
     g_freeze = g_riot = g_flee = g_keepClear = false;
     g_traffic = g_peds = 4;  // the density natives are per frame: not calling them hands density back to the game
+    if (g_noBoats) { g_noBoats = false; VEHICLE::SET_RANDOM_BOATS(TRUE); }
     suppressTraffic(false);  // Turn Everything Off, Reset and Unload
     if (g_noCops) { g_noCops = false; PED::SET_CREATE_RANDOM_COPS(TRUE); }
     if (g_gravity != 0) { g_gravity = 0; MISC::SET_GRAVITY_LEVEL(0); }
@@ -445,6 +458,12 @@ int buildWorld(int timeM) {
               "How many new cars the game makes. Cars already there stay (use Clear Area). None also removes traffic "
               "within 100 m every second, never your own.")
         .exp()
+        .toggle("No Boat Traffic", &g_noBoats,
+                "The game makes no new random boats on the water. Boats already there stay. Off: it makes them again, unless "
+                "Traffic Density is None.",
+                [] { switchBoats(); })
+        .exp()
+        .markNew("0.15.1")
         .list("Pedestrian Density", &g_peds, names(kDensityNames),
               "How many new people the game makes. People already there stay (use Clear Area). None also removes "
               "people within 100 m every second, never your own.")
@@ -505,6 +524,7 @@ void labArea(float r, uint32_t flags) {
 // ViceHook's unload handler: a reload or unload while the menu is open must not leave the game frozen.
 void unloadNow() {
     MISC::SET_TIME_SCALE(1.0f);
+    if (g_noBoats && g_traffic != 0) VEHICLE::SET_RANDOM_BOATS(TRUE);  // with Density None the next copy does (traffic_none_session)
     g_slowed = false;
 }
 
@@ -591,6 +611,8 @@ void tick(double now) {
     if (g_flee) PLAYER::SET_ALL_RANDOM_PEDS_FLEE_THIS_FRAME(me);
     static double s_nextCops = 0;  // a switch, not a per-frame native: held every 0.75 s in case a script turns it back
     if (g_noCops && now >= s_nextCops) { s_nextCops = now + 0.75; PED::SET_CREATE_RANDOM_COPS(FALSE); }
+    static double s_nextBoats = 0;  // No Boat Traffic (0.15.1): a switch too
+    if (g_noBoats && now >= s_nextBoats) { s_nextBoats = now + 2.0; VEHICLE::SET_RANDOM_BOATS(FALSE); }
     if (g_keepClear && now >= g_nextKeepClear) {
         g_nextKeepClear = now + 1.5;
         clearArea(kClearR[g_clearR], g_clearWhat, std::max(2, hopsFor(kClearR[g_clearR]) / 2));  // lighter: it repeats
