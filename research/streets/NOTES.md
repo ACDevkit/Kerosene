@@ -25,7 +25,7 @@ larp-more-better and VODKA. More notes: https://github.com/DarthPotato/gta6-mod-
 - The street native never gives a water: on open water both codes are 0, near a road you get the road. [run]
 - The outlines are in the map layer
   `levels.rpf/levels/americas/gameshapes/americascommon.rpf/americascommon/map_regions_97_water/all.zmt`: 66 shapes in `_0x2FEEA5D2`, each with
-  its outline in `_0xAB0B13D9` / `_0x6120CADE` (metres) and in `_0x183B01C0` a `_0x9FEAE987`, the joaat of its key in `<RiverNames>`. [archive]
+  its outline in `_0xAB0B13D9` / `_0x6120CADE` (metres) and in `_0x183B01C0` a `_0x9FEAE987`: for 64 of them the joaat of the water's key in `<RiverNames>`, the other two are below. [archive]
 - Checked by swimming in 49 of the 66: the right name each time, and the same as the game's own blue label in the five we have pictures of. [run]
 - Two shapes don't lead to a key. 0x0D808394 (`CustomEntity19_3220`) is Catalan Bay, the game's own label says so. [run] One with code 0, beside
   Peregrine Pass, is probably Peregrine Bay; the game only shows "Shoeless Keys" there. [guess, from its place]
