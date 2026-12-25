@@ -130,6 +130,7 @@ int buildMenu() {
     int id = ui::create("NPC Inspector", "npc_inspector");
     const int actionsM = ui::create("Actions", "npc_actions");
     const int tasksM = ui::create("Tasks", "npc_tasks");
+    const int everyoneM = undress::buildMenu();  // Everyone's Clothes (0.15.1)
     ui::get(actionsM).rememberAs = "npc_inspector";
     ui::get(tasksM).rememberAs = "npc_inspector";
     g_menuId = tasksM;  // the Scenario list (reloadScenarios)
@@ -159,6 +160,7 @@ int buildMenu() {
               "Put any wardrobe piece on the selected ped (tops, pants, shoes, hats, hair...), take pieces off, or "
               "strip everything.",
               [] { if (game::exists(g_sel)) wardrobe::pedClothingFor(g_sel, ""); })
+        .link("Everyone's Clothes", everyoneM, "Undress everyone around you, keep them undressed, or dress them again.")
         ;
     ui::get(actionsM)
         .info("Selected", "The ped your commands go to.", [] { return selName(); })

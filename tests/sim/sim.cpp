@@ -97,6 +97,7 @@ static std::map<uint64_t, uint32_t> g_brawl;          // brawling style per ped 
 static std::map<std::pair<uint64_t, int>, bool> g_pflags;  // ped config flags set by Kerosene
 static int g_simInterior = 0;  // 0.14.0: the interior the player stands in (0: outside)
 static std::set<uint64_t> g_simHuman;  // peds IS_PED_HUMAN says yes to (0.11.0: Play as Nearest NPC)
+static std::set<uint64_t> g_simDeadPeds;  // peds IS_PED_DEAD_OR_DYING says yes to, besides you (0.15.1)
 static bool g_simRefuseSwitch = false;
 static bool g_simOtherLead = true, g_simLeadReady = true, g_simLuciaSpawns = false, g_simJasonInCar = false;  // _IS_OTHER_PROTAGONIST_AVAILABLE, _IS_PROTAGONIST_PED_READY_FOR_SWITCH (Match Body)  // CHANGE_PLAYER_PED does nothing (issue #41: a restore that fails)
 static bool g_simPhone = false;         // the phone is up: IS_PED_RUNNING_MOBILE_PHONE_TASK on the ped you control (#41)
@@ -226,7 +227,8 @@ extern bool simOn; extern std::vector<uint32_t> simLook; extern int simRemoves; 
 extern std::vector<uint64_t> simDefs; extern std::function<void(const std::vector<uint32_t>&)> simDress; extern int simRebuilds; extern std::function<bool(const Ped&)> simRebuild;
 struct Component { uint32_t cat = 0; uint64_t def = 0; };
 extern std::function<bool(const Ped&, std::vector<Component>*)> simLookOf;  // a hidden ped's own look (the way back)
-bool removeItem(const Ped& p, uint32_t item, std::string* why);
+extern std::map<uint64_t, std::vector<Component>> simWorn;  // 0.15.1: peds with a look of their own (by handle)
+bool removeItem(const Ped& p, uint32_t item, std::string* why); bool rebuild(const Ped& p, std::string* why);
 extern int simLoadRequests; extern std::map<uint32_t, int> simRequests; extern std::set<uint32_t> simNoKey; extern int simGender; extern std::set<uint32_t> simKeyless; extern std::set<uint32_t> simUnregistered; extern std::set<uint32_t> simNoLoad; extern std::set<uint32_t> simDefaultPackOnly; extern std::set<uint32_t> simSpoiled;  // one piece onto any ped (0.10.0)
 std::string name(uint32_t category);
 std::string list(const std::vector<uint32_t>& categories);
@@ -737,12 +739,17 @@ uint64_t* nativeCall() {
     else if (n == "_0x33E80177B03DA5B6") {  // put a loaded piece on: ped (2 cells), key bytes 0-7, key bytes 8-11, flag
         const uint32_t item = uint32_t(E(2));
         const bool ok = alive(E(0)) && metaped::simOn && W[E(0)].kind == 0;
-        if (ok && g_pieceCat.count(item)) { metaped::simLook.push_back(g_pieceCat[item]); metaped::simDefs.resize(metaped::simLook.size() - 1); metaped::simDefs.push_back(item); }
+        const auto own = metaped::simWorn.find(E(0));  // 0.15.1
+        if (ok && g_pieceCat.count(item) && own != metaped::simWorn.end()) own->second.push_back({g_pieceCat[item], item});
+        else if (ok && g_pieceCat.count(item)) { metaped::simLook.push_back(g_pieceCat[item]); metaped::simDefs.resize(metaped::simLook.size() - 1); metaped::simDefs.push_back(item); }
         if (ok && g_simOnWear) g_simOnWear(item);  // what the game does right after (0.13.1: puts its own piece in its place)
         g_ret[0] = ok; }
     else if (n == "_0xD91AA37E72B91618") {  // take an item off: ped (2 cells), item
         const uint32_t item = uint32_t(E(2));
-        for (size_t i = metaped::simDefs.size(); i-- > 0;)
+        if (const auto own = metaped::simWorn.find(E(0)); own != metaped::simWorn.end()) {  // 0.15.1
+            auto& v = own->second;
+            v.erase(std::remove_if(v.begin(), v.end(), [item](const metaped::Component& x) { return x.def == item; }), v.end());
+        } else for (size_t i = metaped::simDefs.size(); i-- > 0;)
             if (metaped::simDefs[i] == item) { metaped::simDefs.erase(metaped::simDefs.begin() + i); if (i < metaped::simLook.size()) metaped::simLook.erase(metaped::simLook.begin() + i); } }
     else if (n == "IS_PED_SPRINTING") g_ret[0] = E(0) == g_playerPed && g_simGait == 3;
     else if (n == "IS_PED_RUNNING") g_ret[0] = E(0) == g_playerPed && g_simGait == 2;
@@ -876,6 +883,7 @@ uint64_t* nativeCall() {
     else if (n == "IS_PED_IN_ANY_VEHICLE" && E(0) == 0x8888 && g_simJasonInCar) g_ret[0] = 1;
     else if (n == "IS_PED_IN_ANY_VEHICLE" && E(0) == PLAYER && g_simInCar && alive(g_playerVeh)) g_ret[0] = 1;  // h.vehicle
     else if (n == "IS_PED_DEAD_OR_DYING" && E(0) == PLAYER) g_ret[0] = g_simPlayerDead;
+    else if (n == "IS_PED_DEAD_OR_DYING" && g_simDeadPeds.count(E(0))) g_ret[0] = 1;
     else if (n == "_FORCE_DESPAWN_PERSCHAR" && g_simRebuild && E(0) == 0x9000 + (joaat("player_jason") & 0xFF)) { if (g_playerPed != 0x8888 && alive(0x8888)) W[0x8888].deleted = true; }
     else if (n == "_FORCE_SPAWN_PERSCHAR" && g_simRebuild && E(0) == 0x9000 + (joaat("player_jason") & 0xFF) && !alive(0x8888)) {
         Ent e; e.kind = 0; e.model = mkey("cs_jason_test"); e.x = 900; e.y = 900; W[0x8888] = e;
@@ -5647,6 +5655,23 @@ static int shoelessRun() {
         look.push_back(joaat(cat));
     CHECK(flip("Always Shoeless") && on() && look == rest && metaped::simRemoves == 1,
           "only footwear removed, including alt and proxy categories");
+    {   // 0.15.1: you as a child: no footwear comes off, whether the switch was on before or is pressed now
+        const std::string no = "a child's clothes are never changed";
+        const int removes = metaped::simRemoves;
+        look.push_back(joaat("shoes"));
+        W[PLAYER].model = mkey("cs_tomas_kid");
+        size_t n = g_notes.size();
+        frames(60);
+        const bool offBySelf = !on() && look.back() == joaat("shoes") && g_notes.size() > n && g_notes.back().find(no) != std::string::npos;
+        n = g_notes.size();
+        const bool refused = flip("Always Shoeless") && !on() && look.back() == joaat("shoes") && g_notes.size() > n && g_notes.back().find(no) != std::string::npos;
+        CHECK(offBySelf && refused && metaped::simRemoves == removes, "as a child: Always Shoeless takes nothing off, goes off and says why");
+        W[PLAYER].model = PLAYER_KEY;
+        look = rest;
+        look.push_back(joaat("shoes"));
+        metaped::simRemoves = 0;
+        CHECK(flip("Always Shoeless") && on() && look == rest && metaped::simRemoves == 1, "and as an adult again it does");
+    }
     frames(120);
     CHECK(metaped::simRemoves == 1 && !metaped::simRebuilds, "no repeated writes or dressing while barefoot");
     look.push_back(joaat("boots"));
@@ -5679,9 +5704,274 @@ static int shoelessRun() {
     return g_fail ? 1 : 0;
 }
 
+// ------------------------------------------------------------------ 0.15.1: NPC Inspector > Everyone's Clothes
+// KEROSENE_SIM_UNDRESS=1. The page's own rows on a crowd: grown men and women undressed, kept undressed, dressed again; the
+// ones who are never touched, each asked about by itself and in the crowd; and every way it stops.
+namespace undress { int allowed(const Ped& p); }
+namespace wardrobe { bool keptUndressed(const Ped& p); bool keepsOff(); }
+static int undressRun() {
+    printf("== 0.15.1 Everyone's Clothes: undress, keep undressed and dress everyone around\n");
+    using Look = std::vector<metaped::Component>;
+    const uint32_t straps = 0xC1000004u, jacket = 0xC1000005u;
+    Look body, clothes;
+    for (const char* c : {"heads", "basetops", "basebottoms"}) body.push_back({joaat(c), joaat(c)});
+    clothes = body;
+    uint32_t item = 0xC1000001u;
+    for (const char* c : {"shirts", "pants", "shoes"}) g_pieceCat[item] = joaat(c), clothes.push_back({joaat(c), item++});
+    g_pieceCat[straps] = joaat("bagstraps"), g_pieceCat[jacket] = joaat("jackets");
+    auto& worn = metaped::simWorn;
+    auto ref = [](uint64_t id) { Ped p; p.a = id; p.b = 0xBEEF; return p; };
+    auto same = [](Look a, Look b) {
+        auto less = [](const metaped::Component& x, const metaped::Component& y) { return x.def < y.def; };
+        std::sort(a.begin(), a.end(), less), std::sort(b.begin(), b.end(), less);
+        return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](auto& x, auto& y) { return x.cat == y.cat && x.def == y.def; });
+    };
+    auto bare = [&](uint64_t id) { return same(worn[id], body); };
+    auto dressed = [&](uint64_t id) { return same(worn[id], clothes); };
+    auto has = [&](uint64_t id, uint32_t it) { return std::any_of(worn[id].begin(), worn[id].end(), [it](auto& c) { return c.def == it; }); };
+    auto put = [&](uint64_t id, uint32_t it) { if (!has(id, it)) worn[id].push_back({g_pieceCat[it], it}); };  // what the game does
+
+    // The player's own files: a real person under another heading, one listed under two, a child's model under a grown man's
+    // name, a model the game's data doesn't list; and Jason in a child's look.
+    {
+        const std::string path = g_root + "mods/Kerosene/peds.txt";
+        std::ifstream in(path, std::ios::binary);
+        std::stringstream all; all << in.rdbuf(); in.close();
+        std::string s = all.str();
+        const std::string kb = "Celebrities & Cameos|cs_tal_kb|";
+        const size_t at = s.find(kb);
+        CHECK(at != std::string::npos, "peds.txt has the real person this run files elsewhere");
+        if (at != std::string::npos) s.replace(at, kb.size(), "Ambient Male|cs_tal_kb|");
+        char key[32]; snprintf(key, sizeof key, "0x%016llX", (unsigned long long)mkey("cs_tomas_cousin_00"));
+        std::ofstream(path, std::ios::binary) << "Ambient Male|cs_jimmy_de_santa\nAmbient Male|a_m_x_aa_localdaywear_casual_mixed_mid_00|" << key
+                                              << "\nAmbient Female|a_f_y_madeup_casual_00\n" << s;
+        snprintf(key, sizeof key, "%016llX", (unsigned long long)mkey("cs_tomas_kid"));
+        std::ofstream(g_root + "mods/Kerosene/wear_look.ini") << "keep=0\njason_model=" << key << "\njason_look=0\njason_on=1\n";
+    }
+    auto stand = [&](uint64_t id, const char* model, float metres) {
+        Ent e; e.model = mkey(model); e.x = 100.f + metres; e.y = 200.f; e.z = 30.f; W[id] = e;
+        g_simHuman.insert(id); worn[id] = clothes;
+        return id;
+    };
+    auto person = [&](const char* model, float metres) { return stand(g_nextId++, model, metres); };
+    const uint64_t you = stand(0x8899, "player_story000_00", 0.f);  // you're Lucia
+    g_playerPed = you;
+    const uint64_t woman = person("a_f_x_kl_fishing_casual_mixed_mid_00", 3), bigWoman = person("cs_shanese", 6);
+    const uint64_t man = person("s_m_x_aa_gymstaffcasual_00", 5), bigMan = person("cs_abel", 7), builder = person("ag_beuz_m_01", 8);
+    const uint64_t farWoman = person("a_f_x_kl_fishing_casual_mixed_mid_00", 60);
+    std::vector<std::pair<std::string, uint64_t>> never = {
+        {"a child", person("cs_tomas_kid", 4)}, {"a baby", person("cs_tomas_baby", 4.5f)}, {"an animal", person("crr_caiman_spectacled_m_00", 5.5f)},
+        {"a dead man", person("s_m_x_aa_gymstaffcasual_00", 9)}, {"a model the data doesn't list", person("a_f_y_madeup_casual_00", 10)},
+        {"a real person", person("cs_tal_sr", 11)}, {"a real person filed under another heading", person("cs_tal_kb", 12)},
+        {"a cameo listed under two headings", person("cs_jimmy_de_santa", 13)}, {"a child under a grown man's name", person("cs_tomas_cousin_00", 14)},
+        {"a grown body made small", person("cs_zach", 15)}, {"Jason in a child's look", stand(0x8888, "player_story000_01", 16)},
+        {"another player", stand(PLAYER, "s_m_x_aa_gymstaffcasual_00", 17)}};
+    g_simHuman.erase(never[2].second);
+    g_simDeadPeds.insert(never[3].second);
+    auto touched = [&] { std::string t; for (auto& [what, id] : never) if (!dressed(id)) t += " [" + what + "]"; return t; };
+    metaped::simOn = true;
+
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(400);
+    CHECK(dressed(you) && dressed(woman) && dressed(man) && touched().empty(), "a game start undresses nobody");
+    CHECK(undress::allowed(ref(woman)) == 1 && undress::allowed(ref(bigWoman)) == 1, "a woman and a big woman: may be undressed, as women");
+    CHECK(undress::allowed(ref(man)) == 2 && undress::allowed(ref(bigMan)) == 2 && undress::allowed(ref(builder)) == 2, "a man, a big man and a bodybuilder: as men");
+    for (auto& [what, id] : never) CHECK(!undress::allowed(ref(id)), "never: %s", what.c_str());
+    CHECK(!undress::allowed(ref(you)), "never without Include Me: you");
+
+    auto home = [] {
+        if (!ui::isOpen()) ui::open(), frames(5);
+        for (int i = 0; i < 8 && ui::testCurrentTitle() != "Main Menu"; ++i) tap(VK_BACK), frames(3);
+    };
+    auto page = [&] { home(); return open("NPC Inspector") && open("Everyone's Clothes"); };
+    auto press = [](const char* row) { const bool ok = selectRow(row, 20); tap(VK_RETURN); return ok; };
+    auto on = [](const char* row) { return ui::testRowToggle(ui::currentMenu(), row) == 1; };
+    auto value = [](const char* row) { return ui::testRowValue(ui::currentMenu(), row); };
+    auto settle = [](int most = 3600) { frames(10); for (int i = 0; i < most && jobs::busy(); ++i) frame(); frames(10); };
+    CHECK(page() && ui::testRowLabels() == std::vector<std::string>({"Undress Everyone Around", "Keep Everyone Undressed", "Dress Everyone Again", "Who",
+          "Reach", "Include Me", "Undressed Now"}), "NPC Inspector > Everyone's Clothes and its rows");
+    CHECK(!on("Keep Everyone Undressed") && !on("Include Me") && value("Who") == "Everyone" && value("Reach") == "30 m" && value("Undressed Now") == "0",
+          "at first: Keep and Include Me off, everyone, 30 m, nobody (%s, %s, %s)", value("Who").c_str(), value("Reach").c_str(), value("Undressed Now").c_str());
+
+    // Who, Reach, the message, and what the game puts back at once
+    size_t n = g_notes.size();
+    CHECK(selectRow("Who", 20), "Who"); tap(VK_RIGHT); press("Undress Everyone Around"); settle();
+    CHECK(bare(woman) && bare(bigWoman) && dressed(man) && dressed(bigMan) && dressed(builder) && notedSince("2 undressed", n), "Who: Women: the women only (%s)", g_notes.back().c_str());
+    selectRow("Who", 20); tap(VK_LEFT); n = g_notes.size();
+    press("Undress Everyone Around"); frames(20); put(man, jacket); settle();
+    CHECK(bare(man) && bare(bigMan) && bare(builder) && notedSince("3 undressed", n), "Everyone: the men too, and a jacket the game put back at once came off again");
+    CHECK(dressed(farWoman) && dressed(you), "not who's out of reach, and not you");
+    CHECK(touched().empty(), "and nobody who's never touched%s", touched().c_str());
+    n = g_notes.size(); press("Undress Everyone Around"); settle();
+    CHECK(notedSince("nobody to undress within 30 m", n), "pressed again: nobody left to undress");
+    selectRow("Reach", 20); for (int i = 0; i < 12; ++i) tap(VK_RIGHT);
+    press("Undress Everyone Around"); settle();
+    CHECK(value("Reach") == "80 m" && bare(farWoman) && value("Undressed Now") == "6", "Reach up to 80 m: the woman 60 m away too, 6 undressed now (%s)", value("Undressed Now").c_str());
+    put(man, jacket); frames(300);
+    CHECK(has(man, jacket), "without Keep, what the game puts on later stays on");
+
+    // They wait for their turn: gone, dead or no longer meant by then
+    std::vector<uint64_t> line;
+    for (int i = 0; i < 9; ++i) line.push_back(person("s_f_x_pg_tattooparlour_casual_mixed_low_00", 0.2f + 0.1f * float(i)));
+    n = g_notes.size(); press("Undress Everyone Around");
+    W[line[7]].deleted = true; g_simDeadPeds.insert(line[8]);
+    settle();
+    CHECK(std::all_of(line.begin(), line.begin() + 7, bare) && dressed(line[7]) && dressed(line[8]) && notedSince("8 undressed", n),
+          "one gone and one dead before their turn: skipped, the others undressed (%s)", g_notes.back().c_str());
+
+    // Include Me
+    press("Include Me"); for (uint64_t id : line) worn[id] = clothes;
+    press("Undress Everyone Around"); press("Include Me"); settle();
+    CHECK(!on("Include Me") && dressed(you) && bare(line[0]), "Include Me off again before your turn: your clothes stay on");
+    press("Include Me"); n = g_notes.size(); press("Undress Everyone Around"); settle();
+    CHECK(on("Include Me") && bare(you) && notedSince("Lucia", n), "Include Me: you too, by the Wardrobe's own Take Off Everything (%s)", g_notes.back().c_str());
+    CHECK(touched().empty(), "still nobody who's never touched%s", touched().c_str());
+
+    // Dress Everyone Again
+    const uint64_t other = person("a_f_x_kl_fishing_casual_mixed_mid_00", 2);
+    n = g_notes.size(); press("Dress Everyone Again");
+    int early = -1;
+    jobs::post("something else", [&] { early = int(std::count_if(line.begin(), line.end(), bare)); });
+    settle(60 * 240);
+    CHECK(dressed(woman) && dressed(bigWoman) && dressed(man) && dressed(bigMan) && dressed(builder) && dressed(farWoman), "Dress Everyone Again: everyone in their own clothes, the jacket off");
+    CHECK(std::all_of(line.begin(), line.begin() + 7, dressed) && value("Undressed Now") == "0" && notedSince("are back in their own clothes", n), "and nobody is undressed now (%s)", g_notes.back().c_str());
+    CHECK(early > 0, "a job of another page got its turn between two of them (%d still undressed then)", early);
+    printf("    notes: "); for (size_t i = n; i < g_notes.size(); ++i) printf("| %s ", g_notes[i].c_str()); printf("\n");
+    CHECK(dressed(other) && touched().empty(), "who wasn't undressed is left as they are");
+    CHECK(notedSince("Lucia: ", n), "for Lucia, the Wardrobe's own Put Clothes Back");
+    for (uint64_t id : line) W[id].deleted = true;
+    W[other].deleted = true;
+    worn[you] = clothes;
+    g_playerPed = person("s_f_x_pg_tattooparlour_casual_mixed_low_00", 1);  // you, with a model from Model Changer
+    selectRow("Who", 20); tap(VK_LEFT); press("Undress Everyone Around"); settle();
+    CHECK(value("Who") == "Men" && bare(man) && dressed(woman) && dressed(you) && bare(g_playerPed), "Who: Men: the men, and you as you are now, whatever Who says");
+    press("Dress Everyone Again"); settle(60 * 240);
+    CHECK(dressed(man) && dressed(g_playerPed), "both dressed again");
+    W[g_playerPed].deleted = true; g_playerPed = you;
+    selectRow("Who", 20); tap(VK_RIGHT); frames(5);
+    CHECK(value("Who") == "Everyone", "Who: Everyone again");
+    {   // a piece of her own the game has no key for
+        const uint32_t hat = 0xC1000006u, her = uint32_t(person("a_f_x_kl_fishing_casual_mixed_mid_00", 2));
+        g_pieceCat[hat] = joaat("hats"); metaped::simNoKey.insert(hat); put(her, hat);
+        press("Undress Everyone Around"); settle(); n = g_notes.size();
+        press("Dress Everyone Again"); settle(60 * 240);
+        CHECK(!has(her, hat) && dressed(her) && dressed(woman) && value("Undressed Now") == "1" && notedSince("6 of 7 are back", n), "one of them without her hat: she stays on the list");
+        metaped::simNoKey.erase(hat); n = g_notes.size();
+        press("Dress Everyone Again"); settle(60 * 240);
+        CHECK(has(her, hat) && value("Undressed Now") == "0" && notedSince("1 of 1 are back", n), "for another press");
+        W[her].deleted = true; worn[you] = clothes;
+    }
+
+    // Keep Everyone Undressed
+    frames(600);  // Keep Changes in Save writes your look now, and the look around waits for that job
+    press("Keep Everyone Undressed"); frames(60);
+    CHECK(on("Keep Everyone Undressed") && bare(woman) && bare(man) && bare(farWoman), "Keep Everyone Undressed: everyone in reach, within a second");
+    frames(600);
+    const std::vector<uint64_t> six = {woman, bigWoman, man, bigMan, builder, farWoman};
+    CHECK(std::all_of(six.begin(), six.end(), [&](uint64_t id) { return wardrobe::keptUndressed(ref(id)); }), "and Stay Undressed is on for each of them");
+    CHECK(bare(you) && wardrobe::keepsOff() && wardrobe::keptUndressed(ref(you)), "you too, by your own Stay Undressed");
+    put(woman, jacket); put(you, jacket); frames(60);
+    CHECK(bare(woman) && bare(you), "what the game puts back comes off again");
+    const uint64_t late = person("s_m_x_aa_gymstaffcasual_00", 200);
+    never.push_back({"a real person who comes near", person("cs_tal_sk", 20)});
+    never.push_back({"a child who comes near", person("cs_tomas_cousin_01", 21)});
+    never.push_back({"a baby who comes near", person("cs_kat_baby", 22)});
+    frames(300);
+    CHECK(dressed(late), "someone 200 m away keeps their clothes");
+    W[late].x = 140.f; frames(300);
+    CHECK(bare(late) && wardrobe::keptUndressed(ref(late)), "until they come near");
+    g_simDeadPeds.insert(late); put(late, jacket); frames(300);
+    CHECK(has(late, jacket) && !wardrobe::keptUndressed(ref(late)), "one who dies: let go, and nothing comes off any more");
+    frames(600);
+    CHECK(touched().empty(), "Keep never takes one who's never touched%s", touched().c_str());
+    printf("\n");
+    {   // a bag's straps the game puts back at once, every time
+        const double t = g_simTime;
+        for (int i = 0; i < 60 * 20; ++i) put(woman, straps), put(you, straps), frame();
+        CHECK(has(woman, straps) && has(you, straps) && loggedSince("bagstraps", t) < 16, "straps that come back at every look are left on (%d looks took them off)", loggedSince("bagstraps", t));
+        put(woman, jacket); put(you, jacket); frames(60);
+        CHECK(!has(woman, jacket) && !has(you, jacket) && has(woman, straps) && wardrobe::keptUndressed(ref(woman)) && wardrobe::keptUndressed(ref(you)),
+              "and both stay undressed otherwise: a jacket comes off, Stay Undressed is still on");
+        metaped::removeItem(ref(woman), straps, nullptr); metaped::removeItem(ref(you), straps, nullptr); frames(60);
+        put(woman, straps); frames(60);
+        CHECK(!has(woman, straps), "once they've been off, they come off again");
+    }
+    press("Include Me"); frames(120); put(you, jacket); put(man, jacket); frames(120);
+    CHECK(has(you, jacket) && !wardrobe::keepsOff() && !has(man, jacket), "Include Me off: you aren't kept any more, the others are");
+    worn[you] = clothes;
+    const uint64_t yours = person("s_m_x_aa_gymstaffcasual_00", 300);
+    wardrobe::testPedKeep(ref(yours), true); settle();
+    CHECK(bare(yours) && !wardrobe::keptUndressed(ref(yours)), "someone you keep undressed yourself (NPC Inspector > Clothing)");
+
+    // Every way it stops. Off: nobody is kept, what the game puts back stays; who you keep yourself stays kept.
+    auto stops = [&](const char* how, const std::function<void()>& stop) {
+        page();
+        if (!on("Keep Everyone Undressed")) press("Keep Everyone Undressed");
+        frames(300);
+        const bool was = on("Keep Everyone Undressed") && wardrobe::keptUndressed(ref(woman));
+        stop(); frames(30);
+        for (uint64_t id : {woman, man, yours}) put(id, jacket);
+        frames(300);
+        CHECK(was && !wardrobe::keptUndressed(ref(woman)) && has(woman, jacket) && has(man, jacket), "%s: nobody is kept undressed any more", how);
+        CHECK(page() && !on("Keep Everyone Undressed"), "%s: Keep Everyone Undressed is off", how);
+        const bool mine = !has(yours, jacket);
+        CHECK(mine, "%s: who you keep undressed yourself still is", how);
+        for (uint64_t id : {woman, man}) metaped::removeItem(ref(id), jacket, nullptr);
+    };
+    stops("the row itself", [&] { press("Keep Everyone Undressed"); });
+    stops("Dress Everyone Again", [&] { press("Dress Everyone Again"); settle(60 * 240); CHECK(dressed(woman) && dressed(man), "Dress Everyone Again: dressed"); });
+    stops("Turn Everything Off", [&] { home(); CHECK(open("Settings") && press("Turn Everything Off"), "Settings > Turn Everything Off"); });
+    CHECK(!g_simUnloadHandlers.empty(), "ViceHook has the unload handlers (%d)", int(g_simUnloadHandlers.size()));
+    stops("a reload or unload of the plugin", [&] { for (auto h : g_simUnloadHandlers) h(); });
+    CHECK(touched().empty(), "after all of it, nobody who's never touched%s", touched().c_str());
+
+    // At most 40 at a time, and room again once they're far behind
+    page(); press("Dress Everyone Again"); settle(60 * 240);
+    for (auto& [id, e] : W) e.deleted = id != you;
+    std::vector<uint64_t> crowd;
+    for (int i = 0; i < 46; ++i) crowd.push_back(person(i % 2 ? "s_m_x_aa_gymstaffcasual_00" : "a_f_x_kl_fishing_casual_mixed_mid_00", 1.f + float(i)));
+    auto undressed = [&] { return int(std::count_if(crowd.begin(), crowd.end(), bare)); };
+    auto kept = [&] { return int(std::count_if(crowd.begin(), crowd.end(), [&](uint64_t id) { return wardrobe::keptUndressed(ref(id)); })); };
+    n = g_notes.size(); press("Undress Everyone Around"); settle();
+    CHECK(undressed() == 40 && std::all_of(crowd.begin(), crowd.begin() + 40, bare) && notedSince("40 undressed", n), "46 around you: the nearest 40 for one press (%d)", undressed());
+    press("Keep Everyone Undressed"); frames(900);
+    CHECK(undressed() == 40 && kept() == 40, "Keep: 40 at a time (%d undressed, %d kept)", undressed(), kept());
+    worn[you] = body; press("Include Me"); n = g_notes.size();
+    for (int i = 0; i < 60 * 20; ++i) put(you, straps), frame();
+    CHECK(wardrobe::keptUndressed(ref(you)) && kept() == 40, "and you besides, with Include Me");
+    const auto said = std::count_if(g_notes.begin() + std::ptrdiff_t(n), g_notes.end(), [](const std::string& x) { return x.find("Lucia") != std::string::npos; });
+    CHECK(has(you, straps) && said == 1, "in nothing but straps that always come back: asked for once, said once, then left on (%d times)", int(said));
+    press("Include Me"); frames(120);
+    W[crowd[0]].deleted = true; frames(240);
+    CHECK(bare(crowd[40]) && undressed() - 1 == 40 && kept() == 40, "one of them gone: the next nearest gets their place (%d kept)", kept());
+    for (int i = 1; i <= 5; ++i) W[crowd[size_t(i)]].x = 400.f;
+    frames(480);
+    CHECK(undressed() == 46 && !wardrobe::keptUndressed(ref(crowd[1])) && wardrobe::keptUndressed(ref(crowd[45])), "five far behind: not kept any more, so there's room for the last ones");
+    W[crowd[1]].x = 101.f; frames(300);
+    CHECK(!wardrobe::keptUndressed(ref(crowd[1])) && kept() == 40, "one of them near again: no place");
+    W[crowd[45]].deleted = true; frames(300);
+    CHECK(wardrobe::keptUndressed(ref(crowd[1])) && kept() == 40, "until someone's gone");
+
+    // Remember Options, then Reset Kerosene
+    home();
+    std::string names; for (auto& [k, v] : simRemembered()) names += k + " ";
+    printf("    settings.ini: %s\n", names.c_str());
+    resetkero::testArmReset();
+    CHECK(open("Settings") && open("Reset Kerosene") && press("Reset Settings to Defaults"), "Settings > Reset Kerosene > Reset Settings to Defaults");
+    frames(5); tap(VK_RETURN); frames(30);
+    put(crowd[10], jacket); frames(300);
+    CHECK(kept() == 0 && has(crowd[10], jacket), "Reset Kerosene: nobody is kept undressed any more");
+    for (auto& [name, pe] : g_argMismatch) printf("    %s: pushed %d, expected %d\n", name.c_str(), pe.first, pe.second);
+    CHECK(g_argMismatch.empty(), "native cell counts match NativeDB");
+    printf("%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 int main() {
     for (auto& n : kNDB) g_ndb[n.id] = &n;
     if (getenv("KEROSENE_SIM_SHOELESS")) return shoelessRun();
+    if (getenv("KEROSENE_SIM_UNDRESS")) return undressRun();
     if (const char* phase = getenv("KEROSENE_SIM_TRAINING")) {
         Ent player;
         player.model = PLAYER_KEY;
@@ -7573,6 +7863,68 @@ int main() {
                 m = g_notes.size();
                 pick(realCal, "Cal", 0);
                 CHECK(g_playerPed == 0x8888 && wearlook::model() == realCal, "and back to Jason for Cal");
+                {   // 0.15.1: a child's look on Jason stays as the game makes it: no piece comes off it or goes on over it,
+                    // a change kept in wear_look.ini isn't done again, and Revert still gives him his own look back
+                    const uint64_t kid = mkey("cs_tomas_kid"), kidHead = 0x4EAD0C1Du;
+                    const uint32_t kidShirt = 0x0C4A1701u;
+                    auto wait = [&] { for (int i = 0; i < 1500 && (jobs::busy() || i < 5); ++i) frame(); frames(30); };
+                    const auto dressWas = looks::simDress; const auto lookWas = metaped::simLookOf; const auto respawnWas = g_simOnRespawn;
+                    looks::simDress = [&](const Ped& who, int i) {  // its look: its own head and shirt
+                        dressWas(who, i);
+                        if (who.a != 0x8888 && who.a != g_playerPed) return;
+                        if (looks::simLastDonor == kid) setHead(kidHead);
+                        setPiece("shirts", kidShirt, looks::simLastDonor == kid);
+                    };
+                    metaped::simLookOf = [&](const Ped& p, std::vector<metaped::Component>* out) {  // and on the hidden ped it's read from
+                        if (p.a == 0x8888 || p.a == g_playerPed || !alive(p.a) || W[p.a].model != kid) return lookWas && lookWas(p, out);
+                        out->push_back({joaat("heads"), kidHead}); out->push_back({joaat("shirts"), kidShirt});
+                        return true;
+                    };
+                    g_pedOk.insert(kid); looks::simLooks[kid] = 1;
+                    pick(kid, "Tomas", 0);
+                    const std::vector<uint64_t> asMade = metaped::simDefs;
+                    CHECK(g_playerPed == 0x8888 && wearlook::model() == kid && headIs(kidHead) && onNow(kidShirt), "Jason in a child's look");
+                    m = g_notes.size(); wardrobe::testStoryLiveOff(kidShirt); wait();
+                    CHECK(metaped::simDefs == asMade && notedSince("a child's clothes are never changed", m), "its shirt doesn't come off, and it says why");
+                    m = g_notes.size(); wardrobe::testWear(tee2); wait();
+                    CHECK(metaped::simDefs == asMade && notedSince("a child's clothes are never changed", m), "no T-shirt goes on over it");
+                    m = g_notes.size(); wardrobe::testTakeAll(); wait();
+                    CHECK(metaped::simDefs == asMade && notedSince("a child's clothes are never changed", m), "Take Off Everything takes nothing off");
+                    const int builds = metaped::simRebuilds;
+                    m = g_notes.size(); wardrobe::testClothesOnly(true); wardrobe::testApplyStoryList(hex8(tee2)); wait(); wardrobe::testClothesOnly(false);
+                    CHECK(metaped::simDefs == asMade && metaped::simRebuilds == builds && notedSince("a child's clothes are never changed", m),
+                          "Clothes Only: a saved outfit's clothes don't go on over it");
+                    // the game puts his own look back and Keep It On is off: he's himself, though the look is still switched on
+                    *wearlook::keep() = false;
+                    setHead(ownHead); setPiece("shirts", kidShirt, false);
+                    m = g_notes.size(); wardrobe::testWear(over); wait();
+                    CHECK(wearlook::model() == kid && onNow(over) && !notedSince("a child's clothes are never changed", m), "Keep It On off and his own look back: his clothes can be changed");
+                    setPiece("shades", over, false);
+                    *wearlook::keep() = true; frames(60 * 8); wait();
+                    CHECK(headIs(kidHead) && onNow(kidShirt) && !onNow(over), "Keep It On on: the look goes back on as the game makes it");
+                    {
+                        std::string ini;
+                        for (auto& l : util::readLines(util::dataDir() + L"wear_look.ini")) ini += (l.rfind("jason_off=", 0) == 0 ? "jason_off=" + hex8(kidShirt) : l) + "\n";
+                        FILE* f = fopen((g_root + "mods/Kerosene/wear_look.ini").c_str(), "w"); fputs(ini.c_str(), f); fclose(f);
+                    }
+                    setPiece("shirts", kidShirt, false);
+                    wearlook::testReset(); setHead(ownHead); frames(60 * 8); wait();
+                    CHECK(wearlook::model() == kid && onNow(kidShirt), "a piece taken off it with an older version: back on with the look");
+                    // switched off, but the game builds him with its head again: still a child's look on him
+                    g_simOnRespawn = [&] { setHead(kidHead); };
+                    m = g_notes.size(); wearlook::revert(); wait();
+                    const bool stuck = wearlook::model() == 0 && headIs(kidHead) && onNow(kidShirt) && notedSince("keeps dressing Jason in that look", m);
+                    m = g_notes.size(); wardrobe::testTakeAll(); wait();
+                    CHECK(stuck && onNow(kidShirt) && notedSince("a child's clothes are never changed", m), "the look switched off but still on him: nothing comes off");
+                    g_simOnRespawn = respawnWas;
+                    pick(kid, "Tomas", 0);
+                    m = g_notes.size(); wearlook::revert(); wait(); frames(60 * 6);
+                    CHECK(wearlook::model() == 0 && headIs(ownHead) && notedSince("looks like themselves again", m), "Revert to Yourself: his own look again");
+                    m = g_notes.size(); wardrobe::testWear(over); wait();
+                    CHECK(!notedSince("a child's clothes are never changed", m), "and his clothes can be changed again");
+                    looks::simDress = dressWas; metaped::simLookOf = lookWas;
+                    pick(realCal, "Cal", 0);
+                }
                 // 0.12.0: the way back from a Match Body swap. Revert to Yourself takes the look off and swaps back; Restore
                 // Original Character (the row's code) too; Swap Character swaps by hand and is never undone by Restore.
                 {
@@ -9434,6 +9786,55 @@ int main() {
         metaped::simOn = false; metaped::simLook.clear(); metaped::simDefs.clear();
     }
 
+    printf("== A child's clothes are never changed (0.15.1)\n");
+    {
+        auto put = [](const char* cat, uint32_t item) { metaped::simLook.push_back(joaat(cat)); metaped::simDefs.push_back(item); };
+        const uint32_t tee = simcat::pick("T-Shirts & Tops", 2), shirt = 0x5A5B0001u, jeans = 0x5A5B0002u, shoes = 0x5A5B0003u, cap = 0x5A5B0004u;
+        g_pieceCat[tee] = joaat("alttshirts");
+        metaped::simOn = true; metaped::simDress = nullptr; metaped::simRequests.clear(); metaped::simNoKey.clear(); metaped::simKeyless.clear();
+        looks::simOn = true; looks::simLoadSeconds = 0.3; looks::simRefuseAsks = 0; looks::simRefusals = 0;
+        for (const char* model : {"cs_tomas_kid", "cs_tomas_cousin_01", "cs_kat_baby", "a_m_y_aa_genpop_casual_mixed_mid_00"}) {
+            const bool kid = std::string(model).rfind("cs_", 0) == 0;  // the last one is an adult: the same steps do change it
+            const uint64_t who = newEnt(0, mkey(model), 34.f, 20.f, 5.f, 0.f);
+            Ped q; q.a = who; q.b = 0xBEEF;
+            metaped::simLook.clear(); metaped::simDefs.clear();
+            put("heads", 0); put("basetops", 0); put("basebottoms", 0); put("shirts", shirt); put("pants", jeans); put("shoes", shoes); put("hats", cap);
+            const std::vector<uint64_t> own = metaped::simDefs;
+            const double t = g_simTime;
+            const size_t n = g_notes.size();
+            wardrobe::testPedTakeOff(q, cap); frames(300);
+            const bool capOn = metaped::simDefs == own;
+            wardrobe::testPedWear(q, tee); frames(600);
+            const bool noTee = metaped::simDefs == own;
+            wardrobe::testPedStrip(q); frames(400);
+            const bool dressed = metaped::simDefs == own;
+            wardrobe::testPedKeep(q, true); frames(400); wardrobe::testPedKeep(q, false);
+            // 0.15.0's ways too: a whole saved outfit, another of its model's looks, and the build that follows a hair colour
+            const size_t n2 = g_notes.size();
+            looks::simLooks[mkey(model)] = 2;
+            const int looksOn = looks::simDresses, builds = metaped::simRebuilds;
+            wardrobe::testDressLikeMe(q); frames(400);
+            wardrobe::testPedLook(q, 1); frames(400);
+            metaped::rebuild(q, nullptr);
+            CHECK(kid ? looks::simDresses == looksOn && metaped::simRebuilds == builds && notedSince("your clothes can't go on: a child's clothes are never changed", n2) &&
+                            notedSince("look 1 didn't go on: a child's clothes are never changed", n2)
+                      : looks::simDresses == looksOn + 1 && metaped::simRebuilds == builds + 1 && !notedSince("a child's clothes are never changed", n2),
+                  "%s: %s", model, kid ? "no outfit goes on, no other look, and it isn't built again" : "an adult: all of them go on");
+            int calls = 0;
+            for (auto& c : g_calls) calls += c.t >= t && (c.name == "_0x33E80177B03DA5B6" || c.name == "_0xD91AA37E72B91618") && !c.cells.empty() && c.cells[0] == who;
+            if (kid)
+                CHECK(capOn && noTee && dressed && metaped::simDefs == own && calls == 0 && notedSince("a child's clothes are never changed", n),
+                      "%s: the cap stays on, no T-shirt goes on, Take Off Everything and Stay Undressed take nothing off, and it says why (%s)", model,
+                      metaped::list(metaped::simLook).c_str());
+            else
+                CHECK(!capOn && !noTee && !dressed && metaped::simDefs != own, "%s, an adult: the same steps do change the clothes (%s)", model,
+                      metaped::list(metaped::simLook).c_str());
+            W[who].deleted = true;
+        }
+        looks::simOn = false; looks::simLooks.clear();
+        metaped::simOn = false; metaped::simLook.clear(); metaped::simDefs.clear();
+    }
+
     printf("== Outfits saved and loaded 1:1 (0.10.0)\n");
     {
         auto onPed = [](uint64_t item) { return (int)std::count(metaped::simDefs.begin(), metaped::simDefs.end(), item); };
@@ -9589,6 +9990,18 @@ int main() {
         wardrobe::testSelfWearOutfit(1); frames(1500);
         CHECK(g_playerPed != meBefore && W[g_playerPed].model == mkey("a_m_m_aa_bigshot_beachpop_mixed_high_00") && onPed(jacket) == 1 && onPed(pants) == 1 &&
               onPed(shoes) == 1 && notedSince("is wearing outfit 1", n), "outfit 1 on you: you become the beach model, in its outfit (%s)", metaped::list(metaped::simLook).c_str());
+        {   // 0.15.1: and while you're a child: your model is swapped, then the outfit goes on that one
+            g_pedOk.insert(mkey("cs_tomas_kid"));
+            bool kid = false;
+            jobs::post("become", [&kid] { kid = game::setPlayerModel(mkey("cs_tomas_kid")); });
+            frames(900);
+            kid = kid && W[g_playerPed].model == mkey("cs_tomas_kid");
+            drop(jacket);
+            n = g_notes.size();
+            wardrobe::testSelfWearOutfit(1); frames(1500);
+            CHECK(kid && W[g_playerPed].model == mkey("a_m_m_aa_bigshot_beachpop_mixed_high_00") && onPed(jacket) == 1 && notedSince("is wearing outfit 1", n) &&
+                  !notedSince("a child's clothes are never changed", n), "outfit 1 while you're a child: you become its model, dressed in it");
+        }
         // an outfit filed per model by an earlier 0.10.0 build moves into a free slot when an Outfits page opens
         { FILE* f = fopen((g_root + "mods/Kerosene/outfits.ini").c_str(), "a"); fprintf(f, "model.cs_vicki_4=look:2\n"); fclose(f); }
         // the page lists every slot whatever the ped is, and the save page every slot too

@@ -283,19 +283,30 @@ struct BodyRow { uint32_t hash; char body; int scale; };
 const BodyRow kBodies[] = {
 #include "ped_bodies.inc"
 };
+const BodyRow* bodyRow(const std::string& name) {  // null: the data doesn't list it
+    const uint32_t h = util::joaat(name.c_str());
+    const BodyRow* end = kBodies + sizeof(kBodies) / sizeof(kBodies[0]);
+    const BodyRow* r = std::lower_bound(kBodies, end, h, [](const BodyRow& a, uint32_t v) { return a.hash < v; });
+    return r != end && r->hash == h ? r : nullptr;
+}
 }  // namespace
 char bodyOf(uint64_t model) {
     const models::Model* m = models::find(models::PEDS, model);
     if (!m || m->category.rfind("Animals", 0) == 0) return 0;  // an animal has no human body (crr_..._m_00 isn't a man)
-    const uint32_t h = util::joaat(m->name.c_str());
-    const BodyRow* end = kBodies + sizeof(kBodies) / sizeof(kBodies[0]);
-    const BodyRow* r = std::lower_bound(kBodies, end, h, [](const BodyRow& a, uint32_t v) { return a.hash < v; });
-    if (r != end && r->hash == h) return r->body;
+    if (const BodyRow* r = bodyRow(m->name)) return r->body;
     // Not in the game's data of this build: the name's sex part (a_f_y_..., ig_..._m_00), when it has one.
     const std::string n = util::lower(m->name);
     if (n.find("_f_") != std::string::npos) return 'f';
     if (n.find("_m_") != std::string::npos) return 'm';
     return 0;
+}
+// 0.15.1, Everyone's Clothes: only what the data itself says, never a guess. 0 for a model it doesn't list, for a line in
+// peds.txt that gives a name another model's key, and for a grown body made much smaller than the rest (cs_zach at 0.89,
+// cs_rolo_cristobal at 0.92): the data doesn't say how old they are.
+char bodyListed(uint64_t model) {
+    const models::Model* m = models::find(models::PEDS, model);
+    const BodyRow* r = m && util::modelKey(m->name) == model ? bodyRow(m->name) : nullptr;
+    return r && r->scale >= 930 ? r->body : 0;
 }
 namespace {
 // Which lead a body's look fits: 0 Lucia, 1 Jason, -1 either / not known (a child, a model not in the data).
@@ -530,6 +541,23 @@ int leftOver(int w, const Ped& p, std::vector<metaped::Worn>* left, bool freshWa
     left->erase(std::remove_if(left->begin(), left->end(), [&mine](const metaped::Worn& x) { return has(mine, x.item); }), left->end());
     return int(left->size());
 }
+}  // namespace
+// A child's look is told by its head and body on the lead, not by its switch: the game can have put their own look back (Keep
+// It On off), and one that's switched off is still on them until the way back is done. By the switch while its pieces aren't
+// known (read off a hidden ped, see know) or the ped can't be read.
+char bodyShown(const Ped& p) {
+    load();
+    const int w = who(p);
+    const char own = bodyOf(game::modelOf(p)), b = w < 0 ? 0 : bodyOf(g_st[w].model);
+    if (b != 'k' && b != 'i') return own;
+    const Back& k = g_back[w];
+    std::vector<metaped::Worn> on;
+    if (k.donor.empty() || k.donorModel != g_st[w].model || k.donorLook != g_st[w].look || !piecesOn(p, &on)) return g_st[w].on ? b : own;
+    return std::any_of(on.begin(), on.end(), [&k](const metaped::Worn& x) {
+        return metaped::buildPart(x.cat) && has(k.donor, x.item) && !has(k.base, x.item);
+    }) ? b : own;
+}
+namespace {
 bool g_byPiece = false;   // the way back put on or took off a piece by itself (0.13.1: then the look is built again whole)
 // Worker fiber: the look's pieces off lead w (on p): clothes, accessories and hair one by one, by item. False when a piece
 // of the look's head or body is among them (it can't just come off: they need building again).
@@ -782,6 +810,11 @@ bool restoreLead(int w, Ped p, bool rebuild, double watchSeconds, const char* wh
     const bool guard = std::string(why) == "the guard";  // the guard's own put-backs: one build (it comes again if needed)
     auto clean = [&](Diff* d) {  // true when nothing of the look is on them and (with a target) they wear exactly that
         p = game::me();
+        if (metaped::child(p)) {  // 0.15.1: a child's head or body still on them: a fresh build first, no piece on or off
+            *d = Diff{};
+            d->body = true;
+            return false;
+        }
         if (!target.empty()) return exact(w, target, p, d) && !d->body;
         int n = leftOver(w, p, &left, true, guard);
         for (int pass = 0; pass < 3 && n > 0; ++pass) {
@@ -1236,6 +1269,7 @@ bool apply(int w, const Ped& p, bool quiet) {
     const std::vector<uint64_t> old = own ? std::vector<uint64_t>{} : g_expect[w];  // another look on now (a switch)
     ids(p, &before);
     if (own) carryOver(w, p, quiet && g_watching[w]);  // 0.13.1 (#238): what was picked in the game, kept with the look
+    if (const char b = bodyOf(st.model); b == 'k' || b == 'i') g_custom[w] = Custom{};  // 0.15.1: a child's look goes on as the game makes it
 #if KEROSENE_RECORD_ON
     const OwnLook& ownRec = ownLook(w, st);  // 0.14.0: once a session per look (a hidden ped)
 #endif
