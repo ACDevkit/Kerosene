@@ -468,7 +468,7 @@ static std::map<std::pair<uint64_t, int>, float> g_vital, g_vitalMax;
 // player ped's own ranks once something sets one (unset ped ranks read 0, as before).
 static std::map<std::pair<uint32_t, int>, int> g_charAttr;
 static std::map<std::pair<uint64_t, int>, int> g_pedAttr;
-static int charAttrDefault(int which) { return which == 30 || which == 31 ? 100 : which == 29 || which == 14 ? 40 : 0; }
+static int charAttrDefault(int which) { return which == 30 || which == 31 || which == 33 || which == 3 ? 100 : which == 29 || which == 14 ? 40 : 0; }
 int simCharAttr(uint32_t id, int which) { auto f = g_charAttr.find({id, which}); return f != g_charAttr.end() ? f->second : charAttrDefault(which); }
 void simSetCharAttr(uint32_t id, int which, int v) { g_charAttr[{id, which}] = v; }
 int simPedAttr(int which);
