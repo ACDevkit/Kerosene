@@ -838,6 +838,7 @@ uint64_t* nativeCall() {
         else if (++g_groundCalls >= 3) { writeFloat(E(2), 12.f); g_ret[0] = 1; }
     }
     else if (n == "IS_WAYPOINT_ACTIVE") g_ret[0] = g_simWaypoint;
+    else if (n == "SET_WAYPOINT_OFF") g_simWaypoint = false;
     else if (n == "_GET_WAYPOINT_COORDS") retVec(g_simWpX, g_simWpY, 0);
     else if (n == "GET_PED_IN_VEHICLE_SEAT" && (g_simSeat || g_simDrivers.count(E(0))))
         retEnt(g_simSeat && E(0) == g_playerVeh && alive(g_playerVeh) && int(c[2]) == g_simRiderSeat ? g_playerPed
@@ -1361,6 +1362,10 @@ static int tpRun() {
       const Ent& p = playerPos();
       CHECK(found && std::fabs(p.z - (R + 1.f)) < 0.6f && std::hypot(p.x - 1505.f, p.y + 4995.f) < 0.5f && !p.frozen,
             "a waypoint on a building's roof: on the roof, not moved to the street (%.1f, %.1f, z %.1f, roof %.0f)", p.x, p.y, p.z, R); }
+
+    { g_ndb.erase(0xFDF2CBC60573BE17ull); g_simWaypoint = true; tap(VK_F7); frames(10); const size_t n = g_notes.size();
+      const bool found = selectRow("Clear GPS Waypoint", 40); tap(VK_RETURN); frames(3); tap(VK_F7); frames(5);
+      CHECK(found && notedSince("Clear GPS Waypoint: this game build doesn't have the native it needs", n) && countCalls("<unknown>") == 0, "Clear GPS Waypoint without its native: says so"); }
 
     { const float R = tpS(1495.f, -5005.f);
       tap(VK_F7); frames(10); const bool found = selectRow("Go to Coordinates...", 40) || (open("Teleport") && selectRow("Go to Coordinates...")); tap(VK_RETURN); frames(3);
@@ -3449,6 +3454,32 @@ static int driveRun() {
     g_simSeat = false; g_playerVeh = 0; frames(5);
     n0 = g_notes.size(); tap('J'); frames(240);
     CHECK(std::fabs(W[PLAYER].x - 500.f) < 2.f && std::fabs(W[PLAYER].y - 600.f) < 2.f, "J: teleported to the waypoint (%.0f, %.0f)", W[PLAYER].x, W[PLAYER].y);
+    {   // 0.15.1: Auto Teleport to Waypoint and Clear GPS Waypoint
+        auto at = [](float x, float y) { return std::fabs(W[PLAYER].x - x) < 2.f && std::fabs(W[PLAYER].y - y) < 2.f; };
+        auto stand = [](float x, float y) { W[PLAYER].x = x; W[PLAYER].y = y; frames(5); };
+        auto place = [](float x, float y) { g_simWpX = x; g_simWpY = y; g_simWaypoint = true; };
+        tap(VK_F7); frames(10); back(); back(); stand(100.f, 200.f);
+        CHECK(open("Teleport") && press("Auto Teleport to Waypoint"), "Teleport > Auto Teleport to Waypoint, on");
+        frames(240); CHECK(at(100.f, 200.f), "the waypoint already on the map: not taken there");
+        n0 = g_notes.size(); place(900.f, 800.f); frames(240);
+        CHECK(at(900.f, 800.f) && notedSince("Teleported to the waypoint", n0), "the waypoint moved: taken there (%.0f, %.0f)", W[PLAYER].x, W[PLAYER].y);
+        n0 = g_notes.size(); bookmarks::undo(); frames(300);
+        CHECK(at(100.f, 200.f) && !notedSince("Teleported to the waypoint", n0), "Undo Last Teleport: back, and left there with the waypoint still on the map");
+        place(1500.f, 900.f); for (int i = 0; i < 60 && !teleport::busy(); ++i) frame();
+        const bool during = teleport::busy(); place(1800.f, 300.f); frames(400);
+        CHECK(during && at(1800.f, 300.f), "placed anew while it takes you to the first: that one next (%.0f, %.0f)", W[PLAYER].x, W[PLAYER].y);
+        n0 = g_notes.size(); t = g_simTime;
+        CHECK(press("Clear GPS Waypoint") && countCalls("SET_WAYPOINT_OFF", t) == 1 && !g_simWaypoint && notedSince("Waypoint cleared", n0), "Clear GPS Waypoint: taken off the map");
+        n0 = g_notes.size(); t = g_simTime; press("Clear GPS Waypoint");
+        CHECK(countCalls("SET_WAYPOINT_OFF", t) == 0 && notedSince("No waypoint set", n0), "again: there's none, and it says so");
+        stand(100.f, 200.f); place(1800.f, 300.f); frames(240);
+        CHECK(at(1800.f, 300.f), "placed again on the same spot after it was cleared: taken there");
+        press("Auto Teleport to Waypoint"); g_simWaypoint = false; stand(100.f, 200.f); press("Auto Teleport to Waypoint"); frames(60);
+        place(700.f, 700.f); frames(240);
+        CHECK(at(700.f, 700.f), "switched on with none on the map: the first one you place takes you there");
+        back(); CHECK(open("Settings") && press("Turn Everything Off"), "Turn Everything Off");
+        place(1000.f, 1000.f); frames(240); CHECK(at(700.f, 700.f), "and a new waypoint is only a waypoint again");
+    }
     printf("== native argument counts vs NativeDB\n");
     CHECK(g_argMismatch.empty(), "every native call pushed the cell count the NativeDB lists");
     for (auto& [name, pe] : g_argMismatch) printf("    %s: pushed %d, expected %d\n", name.c_str(), pe.first, pe.second);

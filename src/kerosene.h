@@ -672,6 +672,8 @@ void undo();          // Undo Last Teleport
 void forgetLastSpot();  // the teleport didn't happen after all (you were put back): drop its undo entry
 std::vector<locations::Place> list();  // your saved spots, in order (Auto Drive)
 void tickHotkeys();   // UI fiber, every frame: the Teleport to Waypoint and Undo Last Teleport hotkeys
+void tick(double now);  // UI fiber, every frame: Auto Teleport to Waypoint
+void off();             // Auto Teleport to Waypoint off (Turn Everything Off, Unload and Reset Kerosene)
 }  // namespace bookmarks
 // Teleports that land you safely (teleport.cpp): you're held still while the spot's collision streams in, put on the
 // ground (or the water surface), and watched for a moment in case you sink through. Everything that crosses the map

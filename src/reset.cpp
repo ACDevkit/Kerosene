@@ -74,6 +74,7 @@ void effectsOff() {
     npc::reset();
     drive::off();
     vautodrive::reset();
+    bookmarks::off();
     vehicles::reset();  // 0.14.1: Indestructible, Auto Repair (#266, #275), Engine Power and Top Speed Boost (#320)
     keroradio::switchOff();
     aimassist::off();
