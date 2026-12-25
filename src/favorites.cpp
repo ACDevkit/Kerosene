@@ -180,7 +180,7 @@ std::string pathOf(const ui::RowRef& r) {
 
 std::string shownName(const Fav& f, const ui::Item* row) {
     if (!f.name.empty()) return f.name;
-    return row ? row->label : i18n::tr(f.label);
+    return row && !row->optKey ? row->label : i18n::tr(f.label);  // a color of a piece: the name with the color
 }
 
 void goTo(const ui::RowRef& r) {
@@ -278,7 +278,7 @@ std::string selectedLabel() {
     const int sel = ui::selected();
     if (sel < 0) return std::string();
     const ui::Item& it = ui::get(ui::currentMenu()).items[size_t(sel)];
-    return it.ref ? it.ref->key : it.key;
+    return it.ref ? it.ref->key : ui::rowKey(it);
 }
 
 void buildFavorites(ui::Menu& m) {
@@ -519,7 +519,7 @@ bool marked(int menu, const ui::Item& it) {
     if (g_marks.empty()) return false;
     if (it.ref) return g_marks.count(markOf(clean(it.ref->page), clean(it.ref->key))) != 0;
     if (it.key.empty() || ui::get(menu).copies) return false;
-    return g_marks.count(markOf(clean(ui::pageName(menu)), clean(it.key))) != 0;
+    return g_marks.count(markOf(clean(ui::pageName(menu)), clean(ui::rowKey(it)))) != 0;
 }
 
 void toggleSelected() {
@@ -543,7 +543,7 @@ void toggleSelected() {
         return;
     }
     const ui::Item& it = ui::get(cur).items[size_t(sel)];
-    add(r, it.ref ? it.ref->key : it.key, it.type == ui::Type::Link);
+    add(r, it.ref ? it.ref->key : ui::rowKey(it), it.type == ui::Type::Link);
 }
 
 void toggleCurrentPage() {

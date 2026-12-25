@@ -1028,7 +1028,8 @@ bool canWear(std::string* why = nullptr);
 // pack 0: the item's default pack (0x44E21C90); another pack keeps a piece from the game's own packs.
 bool pieceKey(const Ped& p, uint32_t item, PieceKey* out, std::string* why = nullptr, uint32_t pack = 0);  // false: no such piece for this body
 // Every piece on the ped: its item and category, and its key when the game's record of it holds a valid one (keyAt >= 0).
-struct Worn { uint32_t item = 0, cat = 0; uint64_t def = 0; PieceKey key; int keyAt = -1; };
+// pack: the pack it shows in (the game may show a piece in another than the one asked for: a hood down under a hat); 0 unknown.
+struct Worn { uint32_t item = 0, cat = 0; uint64_t def = 0; PieceKey key; int keyAt = -1; uint32_t pack = 0; };
 bool worn(const Ped& p, std::vector<Worn>* out, std::string* why = nullptr);
 // The raw bytes behind every piece (lab `mped raw`, 0.12.1): the component's entry (0x28 bytes), the record the entry points to
 // (0x60 bytes) and the piece's definition (0x60 bytes). For pieces whose record holds no key `worn` can read.
@@ -1046,6 +1047,7 @@ bool covers(uint32_t category);            // clothing that covers the body (onl
 int itemFits(uint32_t item, int gender);   // 1: the item has a version for that body (the game's key builder), 0 no, -1 unknown
 int pieceLoaded(const PieceKey& k);                                  // 1 loaded, 0 not yet, -1 unavailable
 bool requestPiece(const PieceKey& k, std::string* why = nullptr);    // ask the game to load it (nothing waits in the game)
+bool full(const Ped& p);                                            // it wears as many pieces as the game can hold: no more go on
 bool wearPiece(const Ped& p, const PieceKey& k);                     // a loaded piece on, through the game's script command
 void removePiece(const Ped& p, uint32_t item);                       // an item off, through the game's script command
 bool hasBody(const std::vector<uint32_t>& categories);               // both body layers (basetops + basebottoms, or a story model's bodyuppers + bodylowers)

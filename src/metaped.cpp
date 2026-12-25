@@ -504,6 +504,7 @@ int guardedWorn(uint64_t meta, Worn* out, uint32_t max) {
             w.cat = *reinterpret_cast<const uint32_t*>(def + kCatOff);
             const uint64_t rec = *reinterpret_cast<const uint64_t*>(entry + kRecordOff);
             if (!w.item || !readableIn(seen, rec, kRecordScan + 12)) continue;
+            if (*reinterpret_cast<const uint32_t*>(rec) == w.item) w.pack = *reinterpret_cast<const uint32_t*>(rec + 8);  // item, pack asked for, pack shown
             for (uint32_t o = 0; o <= kRecordScan; o += 4) {  // the key, checked: its item, and the 0xFF that ends every key
                 const uint8_t* k = reinterpret_cast<const uint8_t*>(rec + o);
                 uint32_t item = 0;
@@ -780,6 +781,9 @@ bool canWear(std::string* why) {
 }
 
 bool pieceKey(const Ped& p, uint32_t item, PieceKey* out, std::string* why, uint32_t pack) {
+    // The Motocross Jerseys (Lucia's, Jason's) have no version in the default pack. Without one the game shows Lucia's cut
+    // for under the chest guard, open at the front and back, and neither stays on with the pants and boots: the whole one.
+    if ((item == 0x3C0B95D5u || item == 0x76151F48u) && (!pack || pack == 0x44E21C90u)) pack = 0x7374B376u;
     *out = PieceKey{};
     if (!canWear(why)) return false;
     uint64_t ped = 0, meta = 0;
@@ -926,6 +930,7 @@ bool remove(const Ped&, const std::vector<uint32_t>& cats, std::string* why) {
 int simLoadRequests = 2;
 std::map<uint32_t, int> simRequests;
 std::set<uint32_t> simNoKey;  // items the game has no key for on this body
+std::map<uint32_t, uint32_t> simPacks;  // item -> the pack it was last put on in (Worn::pack)
 std::set<uint32_t> simKeyless;  // items whose record holds no key (a story model's own pieces)
 std::set<uint32_t> simNoLoad;   // items the game takes requests for but never loads (0.12.0: NPC kit keys in game)
 bool worn(const Ped& p, std::vector<Worn>* out, std::string* why) {
@@ -938,6 +943,7 @@ bool worn(const Ped& p, std::vector<Worn>* out, std::string* why) {
         w.def = c.def;
         w.item = c.def != c.cat ? uint32_t(c.def) : 0;  // simDefs holds the item; 0 stands for a body part
         if (w.item && !simKeyless.count(w.item)) { w.key.lo = w.item | (uint64_t(0x44E21C90u) << 32); w.key.hi = 0xFF0F0011u; w.key.gender = 1; w.keyAt = 0; }
+        if (const auto at = simPacks.find(w.item); w.item && at != simPacks.end()) w.pack = at->second;
         out->push_back(w);
     }
     undo::ownClothes(p, out);  // 0.15.0
@@ -961,7 +967,7 @@ bool pieceKey(const Ped&, uint32_t item, PieceKey* out, std::string* why, uint32
     if (!supported(why)) return false;
     if (!item || simNoKey.count(item) || (pack && pack != 0x44E21C90u && simNoKey.count(pack)) ||
         ((!pack || pack == 0x44E21C90u) && simDefaultPackOnly.count(item))) { if (why) *why = "the game has no such piece for this body"; return false; }
-    out->lo = item;
+    out->lo = item | uint64_t(pack) << 32;
     out->hi = 0xFF0F0001u;
     out->gender = 1;
     return true;
@@ -984,8 +990,18 @@ bool requestPiece(const PieceKey& k, std::string* why) {
 }
 #endif
 
+// The game crashes when a 65th piece goes on a ped (in game, 2026-12-25: twice, Jason in one piece of every category):
+// at 64 nothing more is asked for, also not a piece that would take another's place, which is on beside it first.
+bool full(const Ped& p) {
+    std::vector<Component> on;
+    return look(p, &on, nullptr) && on.size() >= 64;
+}
 bool wearPiece(const Ped& p, const PieceKey& k) {
     if (!k.lo || !game::exists(p)) return false;
+    if (full(p)) {
+        util::log("metaped: %016llX not put on: the ped wears 64 pieces already, all the game can hold", (unsigned long long)k.lo);
+        return false;
+    }
     note(p);
     return vh::invoke<BOOL>(kWearNative, p, k.lo, k.hi, TRUE) != FALSE;
 }

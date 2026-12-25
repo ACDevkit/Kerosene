@@ -1456,6 +1456,10 @@ Menu& Menu::noWrap() { if (!items.empty()) items.back().wrap = false; return *th
 Menu& Menu::onEnter(std::function<void()> fn) { if (!items.empty()) items.back().enter = std::move(fn); return *this; }
 Menu& Menu::noSave() { if (!items.empty()) items.back().remember = false; return *this; }
 Menu& Menu::quietRestore() { if (!items.empty()) items.back().quiet = true; return *this; }
+Menu& Menu::optionKeys(std::function<std::string(int)> key, std::function<void(int)> show) {
+    if (!items.empty()) items.back().optKey = std::move(key), items.back().showOpt = std::move(show);
+    return *this;
+}
 Menu& Menu::keyNames() { if (!items.empty()) items.back().rawOpts = true; return *this; }
 Menu& Menu::saveAs(std::string key) { if (!items.empty()) items.back().key = std::move(key); return *this; }
 Menu& Menu::setsHotkey(Hotkey h) { if (!items.empty()) items.back().hotkeyRow = int(h); return *this; }
@@ -4970,6 +4974,9 @@ int linkByKey(const std::vector<Item>& items, const std::string& key) {
 int rowByKey(const std::vector<Item>& items, const std::string& key) {
     for (size_t i = 0; i < items.size(); ++i)
         if (sameKey(items[i].key, key)) return int(i);
+    int option = -1;
+    for (size_t i = 0; i < items.size(); ++i)
+        if (items[i].optKey && isRow(items[i], key, &option)) return int(i);
     return -1;
 }
 // Builds a dynamic page's rows now, once a frame (findRef of many rows on one page builds it once).
@@ -5046,11 +5053,29 @@ bool currentRef(RowRef* out) {
     if (m.copies || it.key.empty()) return false;  // a page's own rows of Favorites / Search All
     RowRef r;
     r.page = pageName(f.menu);
-    r.key = it.key;
+    r.key = rowKey(it);
     if (f.chain) r.chain = *f.chain;
     else r.chainKnown = false;
     *out = std::move(r);
     return true;
+}
+std::string rowKey(const Item& it) { return it.optKey && it.i ? it.optKey(*it.i) : it.key; }
+bool isRow(const Item& it, const std::string& key, int* option) {
+    *option = -1;
+    if (sameKey(it.key, key)) return true;
+    if (!it.optKey) return false;
+    std::string name = it.key.substr(0, it.key.find(" ("));  // its options' names all start with the row's, its number aside
+    while (!name.empty() && (isdigit(static_cast<unsigned char>(name.back())) || name.back() == ' ')) name.pop_back();
+    if (key.size() < name.size() || !sameKey(key.substr(0, name.size()), name)) return false;
+    for (size_t i = 0; i < it.opts.size(); ++i)
+        if (sameKey(it.optKey(int(i)), key)) { *option = int(i); return true; }
+    return false;
+}
+void showOption(int menu, int index, int option) {
+    Item& it = get(menu).items[size_t(index)];
+    if (option < 0 || !it.i || *it.i == option) return;
+    *it.i = option;
+    if (it.showOpt) { auto show = it.showOpt; show(option); }  // a copy: it may rebuild the page
 }
 int findRef(const RowRef& r, int* index, bool* live, bool* setupOut) {
     if (index) *index = -1;
@@ -5123,7 +5148,11 @@ bool goToRef(const RowRef& r, bool run) {
     f.sel = i;
     clampScroll(f, int(items.size()));
     g_snap = true;
-    if (run) activate(items[size_t(i)]);
+    int option = -1;
+    isRow(items[size_t(i)], r.key, &option);
+    const int menu = f.menu;
+    showOption(menu, i, option);
+    if (run && i < int(get(menu).items.size())) activate(get(menu).items[size_t(i)]);
     return true;
 }
 bool runItem(Item& it) {

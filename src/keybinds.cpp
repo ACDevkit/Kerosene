@@ -114,7 +114,8 @@ void save() {
 
 // The page and row of a binding now: (page id, row index), or (-1, -1). Pages that build their rows when opened are
 // built first, so the row is current (and there at all).
-std::pair<int, int> locate(const Binding& b) {
+std::pair<int, int> locate(const Binding& b, int* option = nullptr) {
+    int o = -1;
     for (int pass = 0; pass < 2; ++pass) {
         for (int id = 0; id < ui::menuCount(); ++id) {
             ui::Menu& m = ui::get(id);
@@ -122,7 +123,10 @@ std::pair<int, int> locate(const Binding& b) {
             if (bool(m.rebuild) != (pass == 1)) continue;
             if (pass == 1) ui::rebuildMenu(id);
             for (size_t i = 0; i < m.items.size(); ++i)
-                if (m.items[i].key == b.row) return {id, int(i)};
+                if (m.items[i].key == b.row || (m.items[i].optKey && ui::isRow(m.items[i], b.row, &o))) {
+                    if (option) *option = o;
+                    return {id, int(i)};
+                }
         }
     }
     return {-1, -1};
@@ -232,7 +236,7 @@ void startAdd() {
         Binding b;
         b.page = ui::pageName(menu);
         b.title = m.title;
-        b.row = it.key;
+        b.row = ui::rowKey(it);
         ui::push(g_menu);
         askKey(-1, 0, b);
     });
@@ -430,7 +434,9 @@ int buildMenu() {
         m.action("Try It", "Runs the row now, as the binding would.", [] {
             if (!valid(g_edit)) return;
             const Binding b = g_binds[size_t(g_edit)];
-            const auto at = locate(b);
+            int option = -1;
+            const auto at = locate(b, &option);
+            if (at.first >= 0) ui::showOption(at.first, at.second, option);
             if (at.first < 0 || !ui::runRow(at.first, at.second))
                 util::notify("%s isn't in the menu now", describe(b).c_str());
         });
@@ -486,11 +492,13 @@ void tick(double) {
     }
     if (run < 0) return;
     const Binding b = g_binds[size_t(run)];  // a copy: running the row can change the bindings
-    const auto at = locate(b);
+    int option = -1;
+    const auto at = locate(b, &option);
     util::log("keybinds: %s -> %s%s", inputText(b).c_str(), describe(b).c_str(), at.first < 0 ? " (not in the menu now)" : "");
     if (at.first < 0) return util::notify("%s: %s isn't in the menu now", inputText(b).c_str(), describe(b).c_str());
     // 0.15.0 (#411): one saved before on Open / Close Menu opens the menu, as its name says, not the page to change its key.
     if (ui::get(at.first).items[size_t(at.second)].hotkeyRow == int(ui::Hotkey::Menu)) return ui::open();
+    ui::showOption(at.first, at.second, option);
     ui::runRow(at.first, at.second);
 }
 

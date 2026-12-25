@@ -92,6 +92,8 @@ HEADS = [
     ('leggings', 'Leggings', 'Leggings'), ('sandals', 'Sandals', 'Shoes'), ('sneakers', 'Sneakers', 'Shoes'),
     ('earmuffs', 'Earmuffs', 'Headphones & Earbuds'), ('scarf', 'Scarf', 'Necklaces & Chains'),
     ('bracelet', 'Bracelet', 'Bracelets'), ('basebottoms', 'Base Layer Bottoms', 'Pants'),
+    # worn under pants and skirts: listed as Pants they took the place of the pants
+    ('basebottomstights', 'Tights Base Layer Bottoms', 'Leggings'),
     ('basetops', 'Base Layer Top', 'T-Shirts & Tops'), ('earrings', 'Earrings', 'Piercings & Earrings'),
     ('piercing', 'Piercing', 'Piercings & Earrings'),
 ]
