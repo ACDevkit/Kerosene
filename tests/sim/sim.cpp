@@ -567,6 +567,7 @@ static bool g_simJumping = false;  // IS_PED_JUMPING for the player (Super Jump)
 // Auto Drive (KEROSENE_SIM_DRIVE): the player in the driver's seat of g_playerVeh, the car's speed, the waypoint.
 static bool g_simSeat = false, g_simWaypoint = true, g_simInCar = false;
 static bool g_simOnBike = false;   // IS_PED_ON_ANY_BIKE for the player (No Vehicle Ejection, 0.12.1)
+static std::map<uint64_t, int> g_simAnchor;  // 0.15.1: a boat's anchor: 1 down, 2 stays down while a player drives
 static int g_simRiderSeat = -1;    // the seat the player is in (-1 the driver's)
 static float g_simCarSpeed = 0.f, g_simWpX = 500.f, g_simWpY = 600.f;
 static BYTE g_simPadRT = 0, g_simPadLT = 0;
@@ -730,6 +731,10 @@ uint64_t* nativeCall() {
     else if (n == "_REMOVE_TARGET") { if (g_lawTarget.count(E(0)) && g_lawTarget[E(0)] == E(2)) g_lawTarget.erase(E(0)); }
     else if (n == "IS_PED_FACING_PED") g_ret[0] = g_facing.count({E(0), E(2)});
     else if (n == "IS_ENTITY_IN_AIR") g_ret[0] = (E(0) == g_playerPed && g_simInAir) || (E(0) == g_playerVeh && g_simCarAir);
+    // 0.15.1: a boat's anchor, as the game has it: only in water, and a player at the wheel raises it unless it's set to stay.
+    else if (n == "SET_BOAT_ANCHOR") { int& a = g_simAnchor[E(0)]; a = (a & 2) | (E(2) && g_simCarWater ? 1 : 0); }
+    else if (n == "SET_BOAT_REMAINS_ANCHORED_WHILE_PLAYER_IS_DRIVER") { int& a = g_simAnchor[E(0)]; a = (a & 1) | (E(2) ? 2 : 0); }
+    else if (n == "_0x9189233313C710AC") { int& a = g_simAnchor[E(0)]; if (g_simSeat && E(0) == g_playerVeh && !(a & 2)) a = 0; g_ret[0] = uint64_t(a & 1); }
     else if (n == "IS_ENTITY_IN_WATER") g_ret[0] = E(0) == g_playerVeh && g_simCarWater;
     else if (n == "GET_ENTITY_UPRIGHT_VALUE") { float u = E(0) == g_playerVeh ? g_simUpright : 1.f; memcpy(&g_ret[0], &u, 4); }
     else if (n == "GET_GAME_TIMER") g_ret[0] = uint64_t(uint32_t(int(g_simGameMs)));
@@ -4920,6 +4925,116 @@ static int vjumpRun() {
     return g_fail ? 1 : 0;
 }
 
+// ------------------------------------------------------------------ Vehicle > Protection & Repair: Auto-Flip, Missile Jammer, the two boat rows (0.15.1, KEROSENE_SIM_PROTECT=1; =2: a game without their natives)
+static int protectRun(int phase) {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    for (const char* m : {"banshee", "buffalo", "dinghy"}) g_vehKeys.insert(mkey(m));
+    g_boats.insert(mkey("dinghy"));
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
+    if (phase == 2) for (uint64_t n : {0x957CF746EDBF17A6ull, 0x5FEE15E29D592CE8ull, 0x9189233313C710ACull}) g_ndb.erase(n);
+    printf("== 0.15.1 Protection & Repair: Auto-Flip, Missile Jammer, Boat Never Sinks, Drop Anchor%s\n", phase == 2 ? ", without their natives" : "");
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    auto last = [](const char* native, uint64_t v) {  // the last value a native gave a vehicle, -1: never called
+        for (auto it = g_calls.rbegin(); it != g_calls.rend(); ++it) if (it->name == native && it->cells[0] == v) return int(it->cells[2]);
+        return -1; };
+    auto in = [](uint64_t v) { g_playerVeh = v; g_simSeat = g_simInCar = v != 0; frames(40); };
+    auto press = [](const char* label) { const bool ok = selectRow(label, 40); tap(VK_RETURN); frames(40); return ok; };
+    auto isOn = [](const char* label) { return ui::testRowToggle(ui::testPageByTitle("Protection & Repair"), label) == 1; };
+    const char *lockOn = "SET_VEHICLE_ALLOW_HOMING_MISSLE_LOCKON", *sinks = "SET_BOAT_SINKS_WHEN_WRECKED", *anchor = "SET_BOAT_ANCHOR",
+               *stays = "SET_BOAT_REMAINS_ANCHORED_WHILE_PLAYER_IS_DRIVER";
+    const uint64_t car = newEnt(1, mkey("banshee"), 100.f, 200.f, 30.f, 1.5f), other = newEnt(1, mkey("buffalo"), 110.f, 200.f, 30.f, 0.f),
+                   boat = newEnt(1, mkey("dinghy"), 300.f, 200.f, 0.f, 0.f);
+    tap(VK_F7); frames(10);
+    CHECK(open("Vehicle") && open("Protection & Repair"), "Vehicle > Protection & Repair");
+    in(car);
+    if (phase == 2) {
+        for (const char* row : {"Missile Jammer", "Boat Never Sinks", "Drop Anchor"}) {
+            const size_t n0 = g_notes.size();
+            CHECK(press(row) && notedSince(std::string(row) + ": not available in this game build", n0) && !isOn(row), "%s says that this game build can't, and is off", row);
+        }
+        CHECK(last(anchor, car) == -1 && last(stays, car) == -1, "nothing is called");
+        printf("\n%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+
+    // Auto-Flip
+    auto flipped = [&](double t0) { return countCalls("SET_ENTITY_ROTATION", t0); };
+    double t = g_simTime + 1e-6;
+    g_simUpright = -1.f; g_simCarSpeed = 0.f; W[car].rx = 0.1f; W[car].ry = 3.1f; frames(300);
+    CHECK(flipped(t) == 0, "Auto-Flip off: a car on its roof stays there");
+    g_simUpright = 1.f; press("Auto-Flip"); g_simUpright = -1.f; t = g_simTime + 1e-6; frames(80);
+    CHECK(flipped(t) == 0, "on: not at once");
+    frames(80);
+    CHECK(flipped(t) == 1 && W[car].z > 30.9f && W[car].rx == 0.f && W[car].ry == 0.f && W[car].h == 1.5f, "after 1.5 s it's back on its wheels, lifted a metre (z %.1f), the same way round", W[car].z);
+    g_simUpright = 1.f; frames(300);
+    CHECK(flipped(t) == 1, "once");
+    g_simUpright = 0.5f; frames(300);
+    CHECK(flipped(t) == 1, "leaning by 60 degrees: left alone");
+    g_simUpright = 0.f; g_simCarSpeed = 6.f; frames(300);
+    CHECK(flipped(t) == 1, "on its side but still sliding: not yet");
+    g_simCarSpeed = 0.f; g_simSeat = false; frames(300);
+    CHECK(flipped(t) == 1, "not while you're a passenger");
+    g_simSeat = true; frames(160);
+    CHECK(flipped(t) == 2, "on its side, still, and you drive: upright");
+    g_simUpright = 1.f; frames(40);
+
+    // Missile Jammer
+    CHECK(last(lockOn, car) == -1 && press("Missile Jammer") && last(lockOn, car) == 0, "Missile Jammer: no lock-on to the car you're in");
+    in(0);
+    CHECK(last(lockOn, car) == 0, "out of it: still on it");
+    in(other);
+    CHECK(last(lockOn, car) == 1 && last(lockOn, other) == 0, "in another car: the first can be locked on to again, this one can't");
+    press("Missile Jammer");
+    CHECK(last(lockOn, other) == 1, "off: this one can again");
+
+    // Boat Never Sinks
+    g_simCarWater = true; in(boat);
+    t = g_simTime + 1e-6; press("Boat Never Sinks"); frames(120);
+    CHECK(last(sinks, boat) == 0 && countCalls(sinks, t) >= 4, "Boat Never Sinks: \"floats\" again and again (%d times), the game can set \"sinks\" itself", countCalls(sinks, t));
+    press("Boat Never Sinks"); t = g_simTime + 1e-6; frames(120);
+    CHECK(countCalls(sinks, t) == 0 && last(sinks, boat) == 0, "off: nothing more, and no boat is told to sink");
+
+    // Drop Anchor
+    g_simCarSpeed = 12.f; press("Drop Anchor");
+    CHECK(isOn("Drop Anchor") && last(anchor, boat) == -1, "Drop Anchor on a fast boat: not yet");
+    g_simCarSpeed = 2.f; frames(40);
+    CHECK(last(anchor, boat) == 1 && last(stays, boat) == 1 && (g_simAnchor[boat] & 1), "slow: the anchor is down, and stays down with you at the wheel");
+    t = g_simTime + 1e-6; frames(300);
+    CHECK(countCalls(anchor, t) == 0, "it isn't dropped again and again: that would move it");
+    noclip::setActive(true); frames(2);
+    CHECK(g_simAnchor[boat] == 0, "Noclip (or a teleport) moves the boat: the anchor comes up first");
+    noclip::setActive(false); frames(40);
+    CHECK(g_simAnchor[boat] & 1, "and goes down where the boat is then");
+    in(0);
+    CHECK((g_simAnchor[boat] & 1) && last(anchor, boat) == 1, "you go for a swim: the boat waits");
+    g_simCarWater = false; in(car);
+    CHECK(g_simAnchor[boat] == 0 && last(anchor, boat) == 0 && last(stays, boat) == 0 && last(anchor, car) == -1, "in a car on land: the boat's anchor is up, and the car gets none");
+    g_simCarWater = true; in(boat);
+    const bool again = (g_simAnchor[boat] & 1) != 0;
+    press("Drop Anchor");
+    CHECK(again && g_simAnchor[boat] == 0, "off: the anchor is up");
+
+    // What gives it all back at once
+    press("Drop Anchor"); press("Missile Jammer");
+    const bool both = (g_simAnchor[boat] & 1) && last(lockOn, boat) == 0;
+    CHECK(simRemembered().count("remember.vehicle_options.Missile Jammer") && !simRemembered().count("remember.vehicle_options.Drop Anchor"), "Drop Anchor isn't remembered for the next session, Missile Jammer is");
+    for (auto h : g_simUnloadHandlers) h();
+    CHECK(both && g_simAnchor[boat] == 0 && last(lockOn, boat) == 1, "before a plugin reload: the anchor up, lock-on allowed");
+    press("Boat Never Sinks");
+    const bool back = (g_simAnchor[boat] & 1) && last(lockOn, boat) == 0;
+    for (int i = 0; i < 4; ++i) { tap(VK_BACK); frames(3); }
+    tap(VK_F7); frames(10);
+    CHECK(open("Settings") && press("Turn Everything Off"), "Settings > Turn Everything Off");
+    t = g_simTime + 1e-6; frames(120);
+    CHECK(back && g_simAnchor[boat] == 0 && last(lockOn, boat) == 1 && countCalls(sinks, t) + countCalls(lockOn, t) + countCalls(anchor, t) == 0 &&
+          !isOn("Auto-Flip") && !isOn("Missile Jammer") && !isOn("Boat Never Sinks") && !isOn("Drop Anchor"), "all four off, the boat has its own back, nothing more is called");
+    CHECK(g_argMismatch.empty(), "native cell counts match NativeDB");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 // ------------------------------------------------------------------ pad combos for every hotkey (0.11.0)
 namespace noclip { bool active(); }
 namespace ui { bool isOpen(); }
@@ -5724,6 +5839,7 @@ int main() {
     if (const char* pk = getenv("KEROSENE_SIM_PADKEYS")) return padKeysRun(atoi(pk));
     if (const char* kb = getenv("KEROSENE_SIM_KEYBINDS")) return keybindsRun(atoi(kb));
     if (getenv("KEROSENE_SIM_NOCLIP")) return noclipRun();
+    if (const char* c = getenv("KEROSENE_SIM_PROTECT")) return protectRun(atoi(c));
     if (const char* w = getenv("KEROSENE_SIM_WINE_RUN")) return wineRun(w);
     if (const char* a = getenv("KEROSENE_SIM_AIM")) return aimRun(atoi(a));
     if (getenv("KEROSENE_SIM_VJUMP")) return vjumpRun();
