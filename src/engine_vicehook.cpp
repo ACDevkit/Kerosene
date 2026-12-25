@@ -209,8 +209,14 @@ void clock(int* h, int* m) {
     *h = CLOCK::GET_CLOCK_HOURS();
     *m = CLOCK::GET_CLOCK_MINUTES();
 }
+bool ownView() { return !game::nativeOk(0xB7CB1BED799F158Eull) || CAM::IS_GAMEPLAY_CAM_RENDERING() != FALSE; }
 bool playerAiming() { return PLAYER::IS_PLAYER_FREE_AIMING(game::player()) != FALSE; }
 H storyCharacter() { return Hd(game::basePed()); }
+H lead(bool jason) {
+    if (!game::nativeOk(0xCFF4391AEED220A9ull) || !game::nativeOk(0x9351E011CE38F58Eull)) return {};
+    const Entity who = PERSCHAR::VI_GET_PERSISTENT_CHARACTER(util::joaat(jason ? "player_jason" : "player_lucia"));
+    return who.valid() ? Hd(PERSCHAR::_GET_PERSCHAR_PED_INDEX(who)) : H{};
+}
 Probe probe(Vec3 from, Vec3 to, H ignore, Vec3* hitAt, H* hitEntity) {
     // The pair weapons.cpp's gun modes use (tested in game): everything (-1), the ignored entity, options 7.
     const int h = SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE(toVector3(from), toVector3(to), -1, E(ignore), 7);
@@ -363,6 +369,7 @@ bool isKilled(H p) {
     return entity::isDead(p);
 }
 bool inAnyVehicle(H p) { return PED::IS_PED_IN_ANY_VEHICLE(E(p), FALSE, FALSE, FALSE) != FALSE; }
+float seeingRange(H p) { return game::nativeOk(0x9D606DF3D4562840ull) ? PED::_GET_PED_SEEING_RANGE(E(p)) : 0.f; }
 
 void ignoreEvents(H p) {
     PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(E(p), TRUE);

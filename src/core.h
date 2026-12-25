@@ -702,4 +702,17 @@ void tick(double now);
 void draw();
 void reset();      // Turn Everything Off / Unload: every visual off, Hide From Capture off
 void dumpMinimap();  // lab mmdump: what Game Minimap Blips sees (every police ped, and the counts) to ViceHook.log
+// For an overlay in a file of its own (0.15.1, watchers.cpp): who's who, as the ESP sorts them, and the look of the others.
+bool isLaw(const engine::Handle& ped);     // police, soldiers, guards
+bool isAnimal(const engine::Handle& ped);
+bool hidden();                             // Clean Recording Mode, without Show In Clean Mode
+float opacity();                           // 0 to 1
+void text(const std::string& s, float x, float cy, uint32_t rgba);  // centred, in their size, opacity and outline
 }  // namespace visuals
+// Visuals > Who Can See You (watchers.cpp, 0.15.1): how many people see you now, and a mark over each of them.
+namespace watchers {
+int buildMenu();   // linked from Visuals
+void tick(double now);
+void draw();
+void off();        // visuals::reset() calls it
+}  // namespace watchers

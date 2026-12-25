@@ -22,6 +22,7 @@
 //   bookmarks.cpp  Coordinate bookmarks, waypoint, undo last teleport
 //   locations.cpp  1,400+ named places to teleport to (locations.txt)
 //   bodyguards.cpp Bodyguards (on the engine: core.h + engine.h, no hook code)
+//   watchers.cpp   Visuals > Who Can See You: how many people see you now, and a mark over each (0.15.1; on the engine)
 //   speedometer.cpp Speedometer (on the engine)
 //   visuals.cpp    Visuals: ESP, waypoint marker, crosshair, radar, info panel (on the engine)
 //   aimassist.cpp  Weapons > Aim Assist: silent aim inside a circle round the crosshair (on the engine; #29)

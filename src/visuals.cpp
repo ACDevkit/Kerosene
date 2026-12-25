@@ -1119,6 +1119,7 @@ void reset() {
     S.ped = S.veh = S.wp = S.ch = S.radar = S.info = S.mm = false;
     mmClear();
     if (S.hideCapture) { S.hideCapture = false; ui::hideFromCapture(false); }
+    watchers::off();
     g_peds.clear();
     g_vehs.clear();
     g_knownPeds.clear();
@@ -1371,6 +1372,7 @@ int buildMenu() {
 
     shots::rows(ui::get(recM));  // 0.15.0 (#305)
 
+    const int seeM = watchers::buildMenu();
     const int id = ui::create("Visuals");
     ui::get(id)
         .link("Ped ESP", pedM, "Boxes, type, name, distance, health and tracers over the peds you choose.")
@@ -1379,6 +1381,7 @@ int buildMenu() {
         .link("Crosshair", chM, "Your own crosshair: style, size, gap, colour.")
         .link("Radar", radarM, "Peds and vehicles on the game's own minimap as blips, and Kerosene's overlay radar.")
         .link("Info Panel", infoM, "Coordinates, heading, speed, game time, FPS.")
+        .link("Who Can See You", seeM, "How many people see you now, and a mark over each of them.")
         .link("Colours & Style", styleM, "Colours by type, text size, thickness, opacity.")
         .link("Recording & Capture", recM, "Take Screenshot, Hide From Capture, and visuals in Clean Recording Mode.")
         .action("Turn All Visuals Off", "Switches every visual off (your settings stay).", [] {
@@ -1389,6 +1392,12 @@ int buildMenu() {
         });
     return id;
 }
+
+bool isLaw(const Handle& p) { return pedInfo(ent::model(p), p).first == POLICE; }
+bool isAnimal(const Handle& p) { return pedInfo(ent::model(p), p).first == ANIMAL; }
+bool hidden() { return ui::hidden() && !S.showInClean; }
+float opacity() { return baseAlpha(); }
+void text(const std::string& s, float x, float cy, uint32_t c) { label(s, x, cy, c, baseAlpha()); }
 
 // Bodyguards reads the same snapshot the ESP draws: nearest first, already filtered by the category, dead and
 // hostile-only settings, capped, and re-checked against vis_ped_dist because scan() widens its radius for counts.
