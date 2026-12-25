@@ -630,6 +630,13 @@ static bool simWantedNative(const std::string& n, const std::vector<uint64_t>& c
     return true;
 }
 
+// The game's two clock natives (0.15.1, Pause Mission Timers), when a test turns them on: functions with a context, as the
+// game has them, so that ViceHook's hookInstall can put another in front. 0: GET_GAME_TIMER, 1: its non-scaled twin.
+struct SimAsk { const void* args; int64_t* out; int32_t count = 0; };  // a native's context
+static void (*g_simTimerFn[2])(void*) = {};
+static void simTimerOwn(void* context) { const SimAsk* a = static_cast<SimAsk*>(context); if (a->count >= 0) *a->out = int32_t(g_simGameMs); }
+static int64_t simAskTimer(int which) { int64_t r = -1; SimAsk a{nullptr, &r}; g_simTimerFn[which](&a); return r; }
+
 uint64_t* nativeCall() {
     memset(g_ret, 0, sizeof(g_ret));
     auto it = g_ndb.find(g_nid);
@@ -645,6 +652,8 @@ uint64_t* nativeCall() {
     auto ent = [&](size_t i) -> Ent* { auto f = W.find(E(i)); return f == W.end() ? nullptr : &f->second; };
     if (g_tpWorld && tpNative(n, c, g_ret)) return g_ret;
     if (g_simWanted && simWantedNative(n, c)) return g_ret;
+    if (g_simTimerFn[0] && n == "GET_GAME_TIMER") { g_ret[0] = uint64_t(simAskTimer(0)); return g_ret; }
+    if (g_simTimerFn[1] && n == "_GET_GAME_TIMER_NON_SCALED_CLIPPED") { g_ret[0] = uint64_t(simAskTimer(1)); return g_ret; }
     if (n == "PLAYER_PED_ID") retEnt(g_playerPed);
     else if (n == "_GET_PERSCHAR_OUTFIT") g_ret[0] = E(0) == joaat("player_jason") ? g_simHeld : 0;
     else if (n == "_SET_PERSCHAR_OUTFIT") { if (E(0) == joaat("player_jason")) g_simHeld = uint32_t(E(1)); }
@@ -5425,6 +5434,127 @@ static int padKeysRun(int phase) {
     return g_fail ? 1 : 0;
 }
 
+// ------------------------------------------------------------------ 0.15.1: Pause Mission Timers (KEROSENE_SIM_MTIMERS=1)
+// On stand-ins for the game's two clock natives and ViceHook's hookInstall: what a script's countdown sees while they're
+// paused, after it, when the mission is over and on every way out, and that Kerosene's own features have the game's time.
+namespace ui { int testPageByTitle(const char* title); std::string testRowValue(int menu, const char* key); int testRowToggle(int menu, const char* key); }
+namespace mtimers { extern bool simScript, simMission; }
+namespace instance { void simTakenOver(); }
+static int g_simRefuseHook = -1;  // the clock hookInstall won't take
+static int simHookInstall(HMODULE, void* target, void* detour, void** original, const void* expected, int size) {
+    const int i = uintptr_t(target) == 0x03E85810 ? 0 : uintptr_t(target) == 0x03E857D0 ? 1 : -1;
+    const uint8_t* code = static_cast<const uint8_t*>(expected);
+    if (i < 0 || i == g_simRefuseHook || g_simTimerFn[i] != simTimerOwn || size != 34 || code[0] != 0x56 || code[33] != 0xC3) return 0;
+    *original = reinterpret_cast<void*>(&simTimerOwn);
+    g_simTimerFn[i] = reinterpret_cast<void (*)(void*)>(detour);
+    return 101 + i;
+}
+static BOOL simHookRemove(int id) { g_simTimerFn[id - 101] = simTimerOwn; return TRUE; }
+static int mtimersRun() {
+    printf("== 0.15.1 Pause Mission Timers\n");
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    g_vehKeys.insert(mkey("banshee"));
+    g_simTimerFn[0] = g_simTimerFn[1] = simTimerOwn;
+    simGetPadState() = reinterpret_cast<FARPROC>(&simGetPadStateFn);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    // A script asks for the first clock each frame, for the second now and then. It must never see one go back.
+    int64_t seen[2] = {0, 0};
+    bool back = false;
+    auto script = [&](int which = 0) {
+        mtimers::simScript = true; const int64_t t = simAskTimer(which); mtimers::simScript = false;
+        back = back || t < seen[which];
+        return seen[which] = t;
+    };
+    auto seconds = [&](double s) { for (int i = 0; i < int(s * 60.0); ++i) { frame(); script(); } };
+    auto game = [] { return int64_t(int32_t(g_simGameMs)); };
+    auto about = [](int64_t a, int64_t b, int64_t by) { return a >= b - by && a <= b + by; };
+    auto hooks = [] { return int(g_simTimerFn[0] != simTimerOwn) + int(g_simTimerFn[1] != simTimerOwn); };
+
+    tap(VK_F7); frames(8);
+    CHECK(open("Vehicle") && open("Performance") && selectRow("Brake Power", 40), "Vehicle > Performance > Brake Power");
+    tap(VK_RIGHT); frames(3);  // 2x
+    tap(VK_BACK); frames(3); tap(VK_BACK); frames(3);
+    const int page = ui::testPageByTitle("Mission");
+    auto press = [&] { const bool ok = selectRow("Pause Mission Timers", 20); tap(VK_RETURN); frames(2); return ok; };
+    auto isOn = [&] { return ui::testRowToggle(page, "Pause Mission Timers") == 1; };
+    auto shows = [&] { return ui::testRowValue(page, "Mission Clock"); };
+    CHECK(open("Mission") && selectRow("Pause Mission Timers", 20) && !isOn() && shows() == "The game's own", "Mission > Pause Mission Timers, off");
+    { const size_t n0 = g_notes.size();
+      CHECK(press() && !isOn() && notedSince("Couldn't pause the mission timers", n0), "a ViceHook without hookInstall: it says so and stays off"); }
+    simVhExports()["hookInstall"] = reinterpret_cast<FARPROC>(&simHookInstall);
+    simVhExports()["hookRemove"] = reinterpret_cast<FARPROC>(&simHookRemove);
+    g_simRefuseHook = 1;
+    { const size_t n0 = g_notes.size();
+      CHECK(press() && !isOn() && hooks() == 0 && notedSince("Couldn't pause the mission timers", n0), "ViceHook takes one of the two only: that one comes out again"); }
+    g_simRefuseHook = -1;
+
+    mtimers::simMission = true;
+    seconds(1);
+    const int64_t end = script() + 60000, endPlain = script(1) + 60000;
+    seconds(5);
+    CHECK(press() && isOn() && hooks() == 2, "in a mission: on, in front of both clock natives");
+    { int64_t r = 7; SimAsk a{nullptr, &r, -1}; mtimers::simScript = true; g_simTimerFn[0](&a); mtimers::simScript = false;
+      CHECK(r == 7, "a call the game itself leaves without an answer gets none"); }
+    const int64_t left = end - script(), leftPlain = endPlain - script(1);
+    seconds(5);
+    CHECK(about(left, 55000, 200) && end - script() == left && endPlain - script(1) == leftPlain, "a script's 60 s countdown stands at 55 s, by either clock");
+    CHECK(shows() == "Stands still, 5 s behind", "Mission Clock: %s", shows().c_str());
+    g_simGameMs += 16;  // the next frame's
+    CHECK(end - script() == left && endPlain - script(1) == leftPlain, "also when it asks before Kerosene's turn in the frame");
+    CHECK(simAskTimer(0) == game() && simAskTimer(1) == game(), "whoever isn't a script of the game's has the game's own time");
+
+    tap(VK_F7); frames(5);  // the pad is the car's
+    g_playerVeh = newEnt(1, mkey("banshee"), 100.f, 200.f, 30.f, 0.f); g_simSeat = g_simCarMove = true; g_simCarVx = 0.f; g_simCarVy = 30.f; frames(2);
+    g_simPadLT = 255; seconds(1); g_simPadLT = 0;
+    CHECK(g_simCarVy > 21.f && g_simCarVy < 23.f && end - script() == left, "Kerosene's own features go on: Brake Power takes 8 m/s off the car in a second (%.1f)", g_simCarVy);
+    g_playerVeh = 0; g_simSeat = g_simCarMove = false;
+    tap(VK_F7); frames(5);
+    { const size_t n0 = g_notes.size();
+      CHECK(press() && !isOn() && notedSince("Mission timers go on from where they stood", n0), "off"); }
+    seconds(5);
+    CHECK(about(end - script(), left - 5000, 100) && about(endPlain - script(1), leftPlain - 5000, 100) && hooks() == 2 && shows() == "6 s behind",
+          "the countdown goes on with the time it had, by either clock (%s)", shows().c_str());
+
+    CHECK(press() && isOn(), "on again");
+    { const size_t n0 = g_notes.size();
+      mtimers::simMission = false;
+      seconds(9);
+      CHECK(!isOn() && notedSince("Pause Mission Timers went off by itself", n0), "the mission is over: it goes off by itself"); }
+    { const int64_t s0 = script(), g0 = game(); seconds(8);
+      CHECK(about(script() - s0, (game() - g0) * 5 / 4, 50) && shows().rfind("Catching up", 0) == 0, "the scripts' clock runs a quarter faster"); }
+    seconds(70);
+    CHECK(hooks() == 0 && script() == game() && script(1) == game() && shows() == "The game's own" && !back,
+          "until it isn't behind any more: both hooks out, and it never went back");
+
+    auto everythingOff = [&](const char* row) {
+        tap(VK_BACK); frames(3);
+        const bool ok = open("Settings") && (row[0] != 'U' || open("Advanced")) && selectRow(row, 80);
+        tap(VK_RETURN); frames(3);
+        return ok; };
+    mtimers::simMission = true;
+    CHECK(press() && isOn(), "on in the next mission");
+    seconds(3);
+    { const int64_t at = script();
+      CHECK(everythingOff("Turn Everything Off") && !isOn(), "Turn Everything Off");
+      seconds(1);
+      CHECK(about(script() - at, 1000, 200) && !back, "the scripts' clock goes on from where it stood"); }
+    tap(VK_BACK); frames(3);
+    CHECK(open("Mission") && press() && isOn() && hooks() == 2, "on again");
+    seconds(1);
+    instance::simTakenOver(); seconds(0.1);
+    CHECK(hooks() == 0 && script() == game(), "another copy takes the game over: both hooks out at once, as nothing here would end the pause");
+    seconds(2);
+    CHECK(!isOn() && press() && isOn() && hooks() == 2, "that one stops: this copy runs again, and it can be switched on");
+    seconds(1);
+    CHECK(everythingOff("Unload Kerosene"), "Unload Kerosene");
+    CHECK(hooks() == 0 && script() == game(), "both hooks out at once: nothing is left standing still");
+    CHECK(g_argMismatch.empty(), "native cell counts match NativeDB");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 // ------------------------------------------------------------------ the whole menu tree, for a review (KEROSENE_SIM_DUMP)
 void menuDump();  // dump_test.cpp
 void menuExportJson(const char* path);
@@ -5756,6 +5886,7 @@ int main() {
     if (getenv("KEROSENE_SIM_INPUT")) return inputRun();
     if (getenv("KEROSENE_SIM_EVENTS")) return eventsRun();
     if (getenv("KEROSENE_SIM_APITEST")) return apitestRun();
+    if (getenv("KEROSENE_SIM_MTIMERS")) return mtimersRun();
     if (getenv("KEROSENE_SIM_SERVICES")) return servicesRun();
     // fake game content
     FILE* vf = fopen("/tmp/veh_names.txt", "r"); char buf[256];

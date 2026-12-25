@@ -105,6 +105,7 @@ void buildMenus() {
     const int spoonerM = spooner::buildMenu();
     const int sandboxM = sandbox::buildMenu();
     const int mission = world::buildMission();
+    mtimers::addItems(mission);                   // 0.15.1: Pause Mission Timers, the page's last rows
     const int addonsM = addons::buildMenu();
     const int workshopM = workshop::buildMenu();  // 0.13.5
     hud::buildMenu();                             // 0.13.5: Settings > HUD Widgets (linked by settingsm)
@@ -245,6 +246,7 @@ void uiMain() {
         const float dt = float(std::min(0.1, std::max(0.0, now - last)));
         last = now;
         if (!instance::heartbeat(now)) {  // another copy took this game over: stand by until it's ours again
+            mtimers::off(true);  // nothing here ends the pause any more, and the other copy can't put its own hooks in
             instance::waitForTurn();
             last = util::now();
             continue;
@@ -304,6 +306,7 @@ void uiMain() {
             PERF("game::transformTick", game::transformTick(now));
             PERF("npc::tick", npc::tick(now));
             PERF("bodyguards::tick", bodyguards::tick(now));
+            PERF("mtimers::tick", mtimers::tick(now));  // Pause Mission Timers (0.15.1, #387)
             PERF("world::tick", world::tick(now));
             PERF("restricted::tick", restricted::tick(now));  // No Restricted Areas
             PERF("sandbox::tick", sandbox::tick(now));  // Sandbox (0.12.0, Gamen0ut's #174)

@@ -52,6 +52,12 @@ axis_test=$(mktemp)
 trap 'rm -f -- "$axis_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../dpad_axis_test.cpp -o "$axis_test" && "$axis_test"
 )
+# Pause Mission Timers' clock (0.15.1, #387): what a script is told through a pause, and when it goes off by itself.
+(
+clock_test=$(mktemp)
+trap 'rm -f -- "$clock_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../script_clock_test.cpp -o "$clock_test" && "$clock_test"
+)
 # Auto Repair's hit watch (0.14.5, #384): a crash on an indestructible car is repaired once, nothing else is.
 (
 hit_test=$(mktemp)
@@ -268,6 +274,10 @@ KEROSENE_SIM_ROOT="$PWD/run_vjump/" KEROSENE_SIM_VJUMP=1 ./sim
 rm -rf run_padkeys && mkdir -p run_padkeys/mods/Kerosene && cp -r ../../data/* run_padkeys/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_padkeys/" KEROSENE_SIM_PADKEYS=1 ./sim
 KEROSENE_SIM_ROOT="$PWD/run_padkeys/" KEROSENE_SIM_PADKEYS=2 ./sim
+# Pause Mission Timers (0.15.1, #387).
+rm -rf run_mtimers && mkdir -p run_mtimers/mods/Kerosene && cp -r ../../data/* run_mtimers/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_mtimers/" KEROSENE_SIM_MTIMERS=1 ./sim
+rm -rf run_mtimers
 # The pad works the menu (0.10.2), and Spooner Mode on a pad: flying, looking, the object browser, rotating (0.12.0).
 rm -rf run_pad && mkdir -p run_pad/mods/Kerosene && cp -r ../../data/* run_pad/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_pad/" KEROSENE_SIM_PAD=1 ./sim
