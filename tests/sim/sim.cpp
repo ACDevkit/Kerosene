@@ -244,6 +244,7 @@ static std::map<uint32_t, int> g_simColl;
 static std::map<uint32_t, uint32_t> g_simCollItem;
 // 0.13.0: the game's add (0xBA84388F35C64927): items it refuses, and items it accepts and keeps nowhere (n more times).
 static std::set<uint32_t> g_simAddRefuse;
+static std::map<uint32_t, uint32_t> g_simCollSet;  // the set an id is in, when it isn't the usual one
 static std::map<uint32_t, int> g_simAddVanish;
 static int g_simAdds = 0;
 static void invAdd(uint64_t id, uint64_t parent, uint32_t item, bool worn) {
@@ -927,7 +928,7 @@ uint64_t* nativeCall() {
     }
     else if (n == "_INVENTORY_GET_INVENTORY_ITEM_COUNT_WITH_ITEMID") { int q = 0; for (auto& [id, r] : g_inv) q += r.item == uint32_t(E(1)); g_ret[0] = uint64_t(q); }
     else if (n == "_0x102D596C28D54642") { auto f = g_simCollItem.find(uint32_t(E(0))); g_ret[0] = f == g_simCollItem.end() ? ~0ull : f->second; }
-    else if (n == "_COLLECTABLE_GET_CATEGORY") g_ret[0] = g_simColl.count(uint32_t(E(0))) ? 0xC0117EC7u : 0;
+    else if (n == "_COLLECTABLE_GET_CATEGORY") { const uint32_t c = uint32_t(E(0)); g_ret[0] = !g_simColl.count(c) ? 0 : g_simCollSet.count(c) ? g_simCollSet[c] : 0xC0117EC7u; }
     else if (n == "_COLLECTABLE_GET_NUM_FOUND") { auto f = g_simColl.find(uint32_t(E(0))); g_ret[0] = f == g_simColl.end() ? 0 : uint64_t(f->second); }
     else if (n == "_COLLECTABLE_INCREMENT_NUM_FOUND") { auto f = g_simColl.find(uint32_t(E(0))); if (f != g_simColl.end()) f->second += int(E(1)); }
     else if (n == "_INVENTORY_EQUIP_ITEM_WITH_GUID") { auto f = g_inv.find(((uint64_t*)E(1))[0]); if (f != g_inv.end()) { f->second.worn = E(2) != 0; g_ret[0] = 1; } }
@@ -3561,6 +3562,163 @@ static int newRun(int phase) {
     return g_fail ? 1 : 0;
 }
 
+// 0.15.1: Item Spawner > Collections (KEROSENE_SIM_ITEMS=2): the game's sets, and what you miss of them given.
+namespace ui { int currentMenu(); }
+static int collectionsRun() {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    tap(VK_F7); frames(10);
+    auto labels = [] { return ui::testRowLabels(); };
+    auto has = [&](const std::string& s) { const auto v = labels(); return std::count(v.begin(), v.end(), s) == 1; };
+    auto value = [](const char* row) { return ui::testRowValue(ui::currentMenu(), row); };
+    auto back = [] { tap(VK_BACK); frames(3); };
+    auto home = [&] { while (ui::testCurrentTitle() != "Main Menu" && ui::testCurrentTitle() != "") back(); };
+    auto id = [](uint32_t item) { return item ^ 0x5A5A5A5Au; };  // the collection's id for an item: never the item itself
+    // Three sets of 36 cards, three treasures in a set without a name (the first under two ids), and an item with no name.
+    std::vector<uint32_t> comics, hearts, vice, treasures;
+    uint32_t hidden = 0;
+    for (const auto& it : simitems::kItems) {
+        if (it.cat == 0)
+            for (auto* set : {&comics, &hearts, &vice})
+                if (set->size() < 36) { set->push_back(it.hash); break; }
+        if (it.cat == 1 && treasures.size() < 3) treasures.push_back(it.hash);
+        if (!strcmp(simitems::kItemCats[it.cat], "Hidden & Unused")) hidden = it.hash;
+    }
+    CHECK(comics.size() == 36 && hearts.size() == 36 && vice.size() == 36 && treasures.size() == 3 && hidden, "the catalog has cards and treasures enough");
+    auto track = [&](const std::vector<uint32_t>& items, uint32_t set) {
+        for (uint32_t h : items) { g_simColl[id(h)] = 0; g_simCollItem[id(h)] = h; g_simCollSet[id(h)] = set; }
+    };
+    track(comics, 0x9B43798Cu); track(hearts, 0xEB907D34u); track(vice, 0xA8F0C2A4u); track(treasures, 0x0018F87Fu); track({hidden}, 0x0018F87Fu);
+    const uint32_t second = 0x11111111u;
+    g_simColl[second] = 0; g_simCollItem[second] = treasures[0]; g_simCollSet[second] = 0x0018F87Fu;
+    // Jason holds the first card of Vice City, and the game counts the second as found (sold since).
+    g_inv.clear();
+    invAdd(1, 0, 0x48C58E62u, false);
+    invAdd(2, 1, 0x4F31C2D3u, false);
+    invAdd(3, 2, 0x350BCC77u, false); g_inv[3].slot = 0x3DABBFA7u;
+    invAdd(4, 2, vice[0], false); g_inv[4].slot = 0xDFB35A06u;
+    g_simColl[id(vice[1])] = 1;
+    uint64_t next = 100;
+    int gave = 0;
+    items::simGive = [&](uint32_t h, int n, std::string* why) {
+        if (g_simAddRefuse.count(h)) { *why = "no slot"; return false; }
+        for (int i = 0; i < n; ++i) { invAdd(next, 2, h, false); g_inv[next].slot = 0xDFB35A06u; ++next; ++gave; }
+        return true;
+    };
+    // Runs until nothing has come for 150 frames: the most that came in one frame, and the fewest frames between two batches.
+    int most = 0, closest = 0;
+    auto watch = [&](int quiet) {
+        most = 0; closest = 9999;
+        for (int since = 0, first = 1; since < quiet;) {
+            const int before = gave;
+            frame();
+            if (gave == before) { ++since; continue; }
+            most = std::max(most, gave - before);
+            if (!first) closest = std::min(closest, since + 1);
+            first = since = 0;
+        }
+    };
+    printf("== 0.15.1 Item Spawner > Collections: the sets\n");
+    CHECK(open("Spawner") && open("Item Spawner") && open("Collections") && labels().size() == 1 && has("No Sets"),
+          "before the story has loaded there are none, and the page says so");
+    for (const auto& c : g_simColl) items::simIds.push_back(c.first);
+    frames(150);
+    back();
+    CHECK(open("Collections"), "Collections");
+    const std::string treasureSet = "Ancient Bracelet and 2 more";
+    CHECK(labels() == (std::vector<std::string>{"Collect All Collectibles", "Collect All Cards", "1998 Ed Comics", "Jack of Hearts", "Vice City", treasureSet}),
+          "both Collect All rows, the card sets by name, and a set without one by its first item");
+    CHECK(value("Collect All Collectibles") == "2 / 111" && value("Collect All Cards") == "2 / 108" && value("Vice City") == "2 / 36" &&
+          value(treasureSet.c_str()) == "0 / 3", "what you're not missing: held, or found by the game's own count; no nameless item (%s, %s, %s, %s)",
+          value("Collect All Collectibles").c_str(), value("Collect All Cards").c_str(), value("Vice City").c_str(), value(treasureSet.c_str()).c_str());
+    CHECK(open("Vice City") && ui::testCurrentTitle() == "Vice City" && labels().size() == 37 && value("Give the Missing Ones") == "2 / 36",
+          "Vice City: its 36 cards under Give the Missing Ones (%zu rows)", labels().size());
+    printf("== 0.15.1 Collections: it asks first\n");
+    CHECK(open("Give the Missing Ones") && labels() == (std::vector<std::string>{"Status", "Yes, Collect Them Now", "Stop Collecting"}), "a page of its own asks");
+    tap(VK_RETURN); frames(100);
+    CHECK(gave == 0, "Enter pressed twice on the way in gives nothing");
+    size_t n0 = g_notes.size();
+    CHECK(open("Stop Collecting") && notedSince("Nothing is being collected", n0), "Stop with nothing running says so");
+    printf("== 0.15.1 Collections: a set\n");
+    CHECK(selectRow("Yes, Collect Them Now"), "Yes, Collect Them Now");
+    tap(VK_RETURN);
+    watch(150);
+    CHECK(gave == 34 && most <= 10 && closest >= 50, "the 34 missing cards, ten at a time with a pause in between (%d, %d, %d)", gave, most, closest);
+    CHECK(notedSince("Vice City: 34 of 34 collected", n0) && value("Status") == "-", "and it says so");
+    bool once = g_simColl[id(vice[0])] == 0;
+    for (size_t i = 1; i < vice.size(); ++i) once &= g_simColl[id(vice[i])] == 1;
+    CHECK(once, "each new one counted as found once; what you had already isn't touched");
+    n0 = g_notes.size();
+    tap(VK_RETURN); frames(100);
+    CHECK(gave == 34 && notedSince("Vice City: nothing is missing", n0), "again: nothing is missing");
+    back(); back();
+    CHECK(value("Vice City") == "36 / 36" && value("Collect All Cards") == "36 / 108", "Collections counts them");
+    back();
+    CHECK(open("Missing Only") && open("Collections") && !has("Vice City") && has("Jack of Hearts"), "Missing Only leaves the finished set out");
+    back();
+    CHECK(open("Missing Only") && open("Collections") && has("Vice City"), "and off it's back");
+    printf("== 0.15.1 Collections: stopped, and started again\n");
+    CHECK(open("Collect All Cards") && ui::testCurrentTitle() == "Collect All Cards", "Collect All Cards");
+    n0 = g_notes.size();
+    CHECK(open("Yes, Collect Them Now"), "Yes");
+    frames(60);
+    int before = gave;
+    CHECK(before > 34 && before <= 54 && value("Status") != "-", "it's on its way (%d, %s)", before, value("Status").c_str());
+    tap(VK_RETURN); frames(3);
+    CHECK(notedSince("Already collecting", n0), "Yes again starts no second run");
+    CHECK(open("Stop Collecting"), "Stop Collecting");
+    watch(150);
+    CHECK(gave <= before + 10 && notedSince("of 72 collected (stopped)", n0), "stops after the ten on their way (%d)", gave);
+    n0 = g_notes.size();
+    before = gave;
+    CHECK(open("Yes, Collect Them Now"), "Yes");
+    home();
+    CHECK(open("Settings") && open("Turn Everything Off"), "Turn Everything Off");
+    const int off = gave;
+    watch(150);
+    CHECK(off > before && gave <= off + 10 && gave < 106 && notedSince("(stopped)", n0), "stops it too (%d, %d)", off, gave);
+    printf("== 0.15.1 Collections: no room, someone else, not counted as found\n");
+    home();
+    CHECK(open("Spawner") && open("Item Spawner") && open("Mark Found in Collection") && open("Collections") && open(treasureSet), "the treasures, Mark Found off");
+    CHECK(open("Give the Missing Ones"), "Give the Missing Ones");
+    g_simAddRefuse = {treasures[0], treasures[1], treasures[2]};
+    n0 = g_notes.size();
+    CHECK(open("Yes, Collect Them Now"), "Yes");
+    frames(200);
+    CHECK(notedSince("0 of 3 collected (the inventory has no room for them)", n0), "nothing fits: it stops and says why");
+    g_simAddRefuse = {treasures[1]};
+    n0 = g_notes.size();
+    before = gave;
+    CHECK(open("Yes, Collect Them Now"), "Yes");
+    frames(200);
+    CHECK(gave == before + 2 && notedSince("2 of 3 collected", n0), "one doesn't fit: the others come");
+    CHECK(g_simColl[id(treasures[0])] == 0 && g_simColl[second] == 0 && g_simColl[id(treasures[2])] == 0, "not counted as found with Mark Found off");
+    g_simAddRefuse.clear();
+    back(); back(); back();
+    CHECK(open("Mark Found in Collection") && open("Collections") && open("Collect All Collectibles"), "Collect All Collectibles, Mark Found on");
+    n0 = g_notes.size();
+    CHECK(open("Yes, Collect Them Now"), "Yes");
+    frames(60);
+    g_simInvId = 12;
+    frames(200);
+    CHECK(notedSince("collected (the character changed)", n0), "someone else's inventory: it stops");
+    g_simInvId = 0;
+    CHECK(open("Yes, Collect Them Now"), "Yes");
+    watch(200);
+    back();
+    CHECK(value("Collect All Collectibles") == "111 / 111", "all of it (%s)", value("Collect All Collectibles").c_str());
+    CHECK(g_simColl[id(hidden)] == 0, "the nameless item stays out");
+    g_inv.clear();
+    frames(150);
+    n0 = g_notes.size();
+    CHECK(open("Collect All Collectibles") && open("Yes, Collect Them Now") && notedSince("Only Jason and Lucia keep items", n0), "as someone else it says who can");
+    items::simGive = nullptr; items::simIds.clear(); g_simColl.clear(); g_simCollItem.clear(); g_simCollSet.clear(); g_simInvId = 0; g_simAddRefuse.clear();
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 // Drivetrain menu and settings, without the game-specific gearbox or audio.
 static int drivetrainRun(int phase) {
     Ent pl; pl.model = PLAYER_KEY; pl.h = 0.f; W[PLAYER] = pl;
@@ -5758,7 +5916,7 @@ int main() {
     if (const char* q = getenv("KEROSENE_SIM_QUICK")) return quickRun(atoi(q));
     if (getenv("KEROSENE_SIM_WFIX")) return wfixRun();
     if (getenv("KEROSENE_SIM_WEAPONS")) return weaponsRun();
-    if (getenv("KEROSENE_SIM_ITEMS")) return itemsRun();
+    if (const char* s = getenv("KEROSENE_SIM_ITEMS")) return *s == '2' ? collectionsRun() : itemsRun();
     if (getenv("KEROSENE_SIM_WMODS")) return wmodsRun();
     if (getenv("KEROSENE_SIM_VPIC")) return vpicRun();
     if (const char* ws = getenv("KEROSENE_SIM_WORKSHOP")) return workshopRun(atoi(ws));

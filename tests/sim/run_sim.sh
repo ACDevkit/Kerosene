@@ -284,6 +284,10 @@ for m in newer:v99.0.0-alpha same:v0.11.0-alpha older:v0.10.2-alpha none: junk:l
   rm -rf run_update && mkdir -p run_update/mods/Kerosene && cp -r ../../data/* run_update/mods/Kerosene/
   KEROSENE_SIM_ROOT="$PWD/run_update/" KEROSENE_SIM_UPDATE="${m%%:*}" KEROSENE_SIM_LATEST="${m#*:}" ./sim
 done
+# Item Spawner > Collections (0.15.1): the game's sets, what you miss given ten at a time, stopped and started again.
+rm -rf run_items && mkdir -p run_items/mods/Kerosene && cp -r ../../data/* run_items/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_items/" KEROSENE_SIM_ITEMS=2 ./sim
+rm -rf run_items
 # Mod Shop, Saved Vehicles, Brake Power, versions (0.11.1).
 rm -rf run_shop && mkdir -p run_shop/mods/Kerosene && cp -r ../../data/* run_shop/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_shop/" KEROSENE_SIM_SHOP=1 ./sim

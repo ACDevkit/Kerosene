@@ -826,6 +826,7 @@ std::string detail(uint32_t item);                  // its category (and card su
 void giveMe(uint32_t item);                         // into your inventory, as the Item Spawner gives (posts the job)
 int heldCount(const Ped& p, uint32_t item);         // how many p holds (-1: not Jason or Lucia, or can't be read; 0.14.2)
 std::vector<std::pair<uint32_t, std::string>> findItems(const std::string& text, size_t most);  // by name: every word
+void off();                                         // Collections: a running Collect stops (0.15.1)
 std::string scanLab();                              // lab items: the collection's answer for every item, your records
 std::string giveLab(uint32_t item, bool mark);      // lab igive HASH [mark]: worker fiber
 extern std::function<bool(uint32_t item, int count, std::string* why)> simGive;  // the simulator's give (no game task there)

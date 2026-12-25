@@ -41,7 +41,7 @@ int catIndex(const char* name) {
         if (!strcmp(kItemCats[i], name)) return i;
     return -1;
 }
-const int kCatStory = catIndex("Story Items"), kCatHunting = catIndex("Hunting & Wildlife"),
+const int kCatCards = catIndex("STAKS Cards"), kCatStory = catIndex("Story Items"), kCatHunting = catIndex("Hunting & Wildlife"),
           kCatHidden = catIndex("Hidden & Unused");
 bool expCat(int c) { return c == kCatStory || c == kCatHunting || c == kCatHidden; }
 
@@ -83,7 +83,8 @@ const CatItem* findItem(uint32_t h) {
 bool g_missingOnly = false, g_markFound = true;
 int g_amount = 1;
 int g_cat = 0, g_group = 0;
-int g_main = -1, g_catPage = -1, g_groupPage = -1, g_resultsPage = -1;
+size_t g_set = 0;
+int g_main = -1, g_catPage = -1, g_groupPage = -1, g_resultsPage = -1, g_setsPage = -1, g_setPage = -1, g_collectPage = -1;
 std::string g_query;
 std::vector<const CatItem*> g_results;
 
@@ -419,6 +420,171 @@ void buildResults(ui::Menu& m) {
                                                                  : "You have all of them (Missing Only is on).");
 }
 
+// ---- Collections (0.15.1) -------------------------------------------------------------------------------------------
+// The game's collection by its own sets (a collectable's category), and what you miss of them given: a set, every card, or
+// all of it. Missing means the same as in Missing Only, and Mark Found in Collection applies.
+// The card sets of 1.0.2.1 by the name on their cards. The other sets have none and go by their first item.
+constexpr struct { uint32_t id; const char* name; } kSetNames[] = {
+    {0x9B43798Cu, "1998 Ed Comics"},           {0x9A753087u, "Backyard American Mania"},
+    {0x55F2B609u, "Cabaret"},                  {0x37AACDEBu, "Deck Hedz"},
+    {0x3CD75889u, "Ed Comics"},                {0xEB907D34u, "Jack of Hearts"},
+    {0xACE19ADEu, "Liberty City Penetrators"}, {0xD1560387u, "Liberty City Swingers"},
+    {0x407D0D25u, "Liberty City Wrath"},       {0x625A514Bu, "Los Santos Corkers"},
+    {0xC8CBCEF0u, "Los Santos Panic"},         {0x22A9E522u, "Los Santos Pounders"},
+    {0xA8F0C2A4u, "Vice City"},                {0x7022DE09u, "Vice City Club de Fútbol"},
+    {0x9F5CB6BBu, "Vice City Flamingos"},      {0x391ABA4Au, "Vice City Manatees"},
+    {0x5858C849u, "Vice City Narcos"},
+};
+using ItemList = std::vector<const CatItem*>;
+struct CollSet { uint32_t id; const char* name; ItemList items; };
+// Made once, when the game has its collection: the named sets first, then the rest as their items are listed.
+const std::vector<CollSet>& sets() {
+    static std::vector<CollSet> all;
+    if (!all.empty()) return all;
+    for (const auto& n : kSetNames) all.push_back({n.id, n.name, {}});
+    for (const CatItem& it : kItems) {
+        const uint32_t id = it.cat == kCatHidden ? 0 : collCategory(it.hash);
+        if (!id) continue;
+        auto s = std::find_if(all.begin(), all.end(), [id](const CollSet& x) { return x.id == id; });
+        if (s == all.end()) s = all.insert(all.end(), CollSet{id, nullptr, {}});
+        s->items.push_back(&it);
+    }
+    all.erase(std::remove_if(all.begin(), all.end(), [](const CollSet& x) { return x.items.empty(); }), all.end());
+    return all;
+}
+std::string setName(const CollSet& s) {
+    if (s.name) return s.name;
+    const int more = int(s.items.size()) - 1;
+    return shownName(*s.items[0]) + (more ? util::fmt(i18n::tr(" and %d more").c_str(), more) : std::string());
+}
+int missingOf(const ItemList& items) {
+    return int(std::count_if(items.begin(), items.end(), [](const CatItem* it) { return missing(*it); }));
+}
+
+// What the Collect page is about: its title and the items. What you miss of them is worked out at Yes.
+std::string g_collectName = "Collect", g_collectLast;  // g_collectLast: how the last run ended
+ItemList g_collectItems;
+bool g_collecting = false, g_collectStop = false;
+int g_collectDone = 0, g_collectTotal = 0;
+
+// Worker fiber; nullptr: all sent, else why it ended early. Ten to a transaction, and a pause after each: 529 items sent
+// twenty at a time, 8 frames apart, were followed by a crash of the game after about 300 (its memory pools were 95% full).
+// At this pace the same 529 went in, in a minute and a half.
+const char* collectNow(const std::vector<uint32_t>& want, bool mark) {
+    auto frames = [](int n) { while (n-- > 0) WAIT(0); };
+    const int invId = wardrobe::inventoryOf(game::me());
+    int busy = 0;
+    for (size_t at = 0; at < want.size();) {
+        if (g_collectStop) return "stopped";
+        const Ped me = game::me();
+        if (wardrobe::inventoryOf(me) != invId) return "the character changed";
+        const int n = int(std::min<size_t>(10, want.size() - at));
+        int kept = 0, refused = 0;
+        int r = wallet::addItems(me, want.data() + at, n, &kept, &refused);
+        if (r == -3 && simGive) {  // the simulator: no game to call
+            std::string why;
+            for (int i = 0; i < n; ++i) ++(simGive(want[at + size_t(i)], 1, &why) ? kept : refused);
+            r = kept ? 0 : 3;
+        }
+        util::log("items: collect: %zu of %zu, then %d: %s (%d in, %d without a slot)", at, want.size(), n, addItemsResult(r),
+                  kept, refused);
+        if (r == 1 && ++busy < 20) {  // the inventory is busy: the same ones again in a moment
+            frames(60);
+            continue;
+        }
+        if (r == 3) return "the inventory has no room for them";
+        if (r) return "the game doesn't take them, see ViceHook.log";
+        frames(20);  // they land
+        refreshHave(true);
+        for (const size_t end = at + size_t(n); at < end; ++at) {
+            if (!have(want[at])) continue;
+            ++g_collectDone;
+            if (!mark || collFound(want[at])) continue;  // the game may have counted it already
+            markFound(want[at]);
+            frames(1);
+        }
+        frames(at % 100 ? 30 : 120);
+    }
+    return nullptr;
+}
+void collect() {
+    if (g_collecting) return util::notify("Already collecting: Stop Collecting ends it");
+    refreshHave(true);
+    if (g_invId == -1)
+        return util::notify("Only Jason and Lucia keep items: be one of them (Model Changer > Restore Original Character)");
+    std::vector<uint32_t> want;
+    for (const CatItem* it : g_collectItems)
+        if (missing(*it)) want.push_back(it->hash);
+    if (want.empty()) return util::notify("%s: nothing is missing", g_collectName.c_str());
+    g_collectDone = 0;
+    g_collectTotal = int(want.size());
+    g_collectStop = false;
+    g_collecting = jobs::post("Collecting", [want, name = g_collectName, mark = g_markFound] {
+        const char* why = collectNow(want, mark);
+        g_collecting = false;
+        g_collectLast = util::fmt(i18n::tr("%s: %d of %d collected").c_str(), name.c_str(), g_collectDone, g_collectTotal);
+        if (why) g_collectLast += " (" + i18n::tr(why) + ")";
+        util::notify("%s", g_collectLast.c_str());
+        ui::refresh();
+    });
+    ui::refresh();
+}
+// Status is the first row, so Enter pressed twice on the way in collects nothing.
+void buildCollect(ui::Menu& m) {
+    refreshHave();
+    m.title = g_collectName;
+    m.info("Status", g_collectLast.empty() ? "How many you got so far, and how the last run ended." : g_collectLast,
+           [] { return g_collecting ? util::fmt("%d / %d", g_collectDone, g_collectTotal) : std::string("-"); });
+    m.action("Yes, Collect Them Now", util::fmt(i18n::tr("Puts the %d you're missing in your inventory, ten at a time (a hundred "
+             "take about 20 seconds). It can't be undone: save first.").c_str(), missingOf(g_collectItems)), collect);
+    m.action("Stop Collecting", "Stops after the ten on their way. What you have by then stays.", [] {
+        if (!g_collecting) return util::notify("Nothing is being collected");
+        g_collectStop = true;
+    });
+}
+void collectRow(ui::Menu& m, const char* label, const std::string& title, const char* desc, const ItemList& items) {
+    const std::string v = util::fmt("%d / %d", int(items.size()) - missingOf(items), int(items.size()));
+    m.link(label, g_collectPage, desc, [title, items] { g_collectName = title; g_collectItems = items; }).val([v] { return v; });
+}
+
+void buildSets(ui::Menu& m) {
+    refreshHave();
+    ItemList all, cards;
+    for (const CollSet& s : sets())
+        for (const CatItem* it : s.items) {
+            all.push_back(it);
+            if (it->cat == kCatCards) cards.push_back(it);
+        }
+    if (all.empty()) {
+        m.info("No Sets", collOk() ? "The game's collection is still empty: load your story first."
+                                   : "The game's collection can't be read on this game build.");
+        return;
+    }
+    collectRow(m, "Collect All Collectibles", i18n::tr("Collect All Collectibles"),
+               "Every card, treasure, relic, doubloon and meteorite you're missing. It asks before it starts.", all);
+    collectRow(m, "Collect All Cards", i18n::tr("Collect All Cards"), "Every STAKS card you're missing. It asks before it starts.",
+               cards);
+    for (size_t i = 0; i < sets().size(); ++i) {
+        const CollSet& s = sets()[i];
+        const int total = int(s.items.size()), miss = missingOf(s.items);
+        if (g_missingOnly && !miss) continue;
+        std::string names;
+        for (int k = 0; k < std::min(total, 4); ++k) names += (k ? ", " : "") + shownName(*s.items[size_t(k)]);
+        if (total > 4) names += util::fmt(i18n::tr(" and %d more").c_str(), total - 4);
+        const std::string v = util::fmt("%d / %d", total - miss, total);
+        m.link(setName(s), g_setPage, names, [i] { g_set = i; }).val([v] { return v; });
+    }
+}
+void buildSet(ui::Menu& m) {
+    if (g_set >= sets().size()) return;
+    const CollSet& s = sets()[g_set];
+    refreshHave();
+    m.title = setName(s);
+    collectRow(m, "Give the Missing Ones", m.title, "What you're missing of this set. It asks before it starts.", s.items);
+    for (const CatItem* it : s.items)
+        if (!g_missingOnly || missing(*it)) itemRow(m, *it);
+}
+
 void buildMain(ui::Menu& m) {
     refreshHave();
     m.action("Search Items", "Find any item as you type; part of a name is enough (\"doubloon\", \"issue\").", [] {
@@ -442,6 +608,8 @@ void buildMain(ui::Menu& m) {
     }
     m.link("Unique Weapon Variants", weapons::variantsMenu(), "The 130 one-of-a-kind weapons: shop exclusives, story "
            "signatures and ones named for who carries them.");
+    m.link("Collections", g_setsPage, "The game's own sets of STAKS cards and treasures: what you're missing of each, and a "
+           "way to get it. Mark Found in Collection applies.").markNew("0.15.1");
     m.action("Register What I Have", "Marks everything you carry that the collection hasn't counted yet as found. "
              "Gives and unlocks nothing.", [] {
         refreshHave(true);
@@ -480,10 +648,17 @@ int buildMenu() {
     g_catPage = ui::create("Items", "item_category");
     g_groupPage = ui::create("Items", "item_group");
     g_resultsPage = ui::create("Search Results", "item_results");
+    g_setsPage = ui::create("Collections", "item_collections");
+    g_setPage = ui::create("Collection", "item_collection");
+    g_collectPage = ui::create("Collect", "item_collect");
     ui::get(g_main).rebuild = buildMain;
     ui::get(g_catPage).rebuild = buildCategory;
     ui::get(g_groupPage).rebuild = buildGroup;
     ui::get(g_resultsPage).rebuild = buildResults;
+    ui::get(g_setsPage).rebuild = buildSets;
+    ui::get(g_setPage).rebuild = buildSet;
+    ui::get(g_collectPage).rebuild = buildCollect;
+    ui::get(g_setPage).noSearch = ui::get(g_collectPage).noSearch = true;  // their rows only mean something under their title
     // Search All (0.13.0): items by name, given as from the Item Spawner; More opens its own search with the text.
     search::addSource("Items", [](ui::Menu& m, const std::string& q) {
         const std::vector<std::string> words = wordsOf(q);
@@ -502,6 +677,8 @@ int buildMenu() {
     });
     return g_main;
 }
+
+void off() { g_collectStop = true; }
 
 // ---- Spawn by Hash ----------------------------------------------------------------------------------------------------
 bool known(uint32_t h) { return findItem(h) != nullptr; }

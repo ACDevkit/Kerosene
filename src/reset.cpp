@@ -76,6 +76,7 @@ void effectsOff() {
     vautodrive::reset();
     vehicles::reset();  // 0.14.1: Indestructible, Auto Repair (#266, #275), Engine Power and Top Speed Boost (#320)
     keroradio::switchOff();
+    items::off();  // 0.15.1: a running Collect stops
     aimassist::off();
     surfaceGrip::off();
     wardrobe::alwaysShoelessOff();
