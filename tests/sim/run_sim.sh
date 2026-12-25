@@ -168,7 +168,17 @@ KEROSENE_SIM_ROOT="$hash_run/" KEROSENE_SIM_LAYER=minixs KEROSENE_SIM_HASH=2 ./s
 rm -rf run_aim && mkdir -p run_aim/mods/Kerosene && cp -r ../../data/* run_aim/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_aim/" KEROSENE_SIM_AIM=1 ./sim
 KEROSENE_SIM_ROOT="$PWD/run_aim/" KEROSENE_SIM_AIM=2 ./sim
+# Its Triggerbot (0.15.1).
+rm -rf run_trigger && mkdir -p run_trigger/mods/Kerosene && cp -r ../../data/* run_trigger/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_trigger/" KEROSENE_SIM_TRIGGER=1 ./sim
+rm -rf run_trigger
 rm -rf run_aim
+# Who is hostile (0.15.1, hostile.cpp): the rule and everybody who asks it, then a build without most of its natives.
+for h in HOSTILE HOSTILE_LESS; do
+  rm -rf run_hostile && mkdir -p run_hostile/mods/Kerosene && cp -r ../../data/* run_hostile/mods/Kerosene/
+  env KEROSENE_SIM_ROOT="$PWD/run_hostile/" KEROSENE_SIM_$h=1 ./sim
+done
+rm -rf run_hostile
 # Linux (0.12.1, wine.cpp): Windows, Gamescope (UseTakeFocus unset and set), Wayland (two starts) and Proton's Wayland driver.
 for mode in windows gamescope gamescope-set wayland driver; do
   rm -rf run_wine && mkdir -p run_wine/mods/Kerosene && cp -r ../../data/* run_wine/mods/Kerosene/

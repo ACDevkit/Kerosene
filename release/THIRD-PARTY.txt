@@ -132,6 +132,10 @@ Open Nearest Vault (CC BY-NC-ND 4.0, used as research only) - OpenVault by S3RAP
   away and set fully open). No OpenVault code is included; Kerosene's code (src/vault.cpp) is its own.
   https://github.com/S3RAPH-1M/OpenVault
 
+Triggerbot (MIT) - menyoo-dx12 4.3.1, Copyright (c) 2026 joeplenty (src/hook.rs, "Real-Shot Triggerbot")
+  Triggerbot (0.15.1) is Menyoo's idea: a shot by itself when the crosshair is on somebody. Kerosene's code
+  (src/triggerbot.cpp) is its own and fires a bullet instead of pressing the mouse button.
+
 Character Looks method (GPL-3.0-or-later) - Sweet-Victory/protagonist-swap-mod (alpha 2.0, source/src/wears.rs)
   Character Looks (pull request #26, by dschmidt10) follows its finding of which game routines put a ped into one of
   its model's looks, and in which order, for game build 1.0.2.1: the default look (RVA 0x5B56080), the outfit record

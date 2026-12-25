@@ -22,6 +22,8 @@
 //  - the log says when it starts and what a fallback did, not every shot.
 // 0.14.0: shots with the menu open count (they were skipped, so it seemed to do nothing while you set it up), and the
 // log says when Mode is changed.
+// 0.15.1: who is hostile is hostile.cpp's rule, the one Ped ESP and the radar show; an animal is a target while it attacks
+// you, and your partner never is.
 // Not taken: "Force Native Lock-On (Pad)" (SET_PLAYER_TARGETING_MODE changes the game's own targeting setting, with no
 // way back from the menu, and its arguments aren't confirmed for GTA VI).
 #include "core.h"
@@ -41,7 +43,7 @@ enum Mode { kOff, kBullet, kDirect };
 enum Filter { kHostile, kHostileLawGangs, kAll };
 constexpr int kMaxCandidates = 64, kMaxProbes = 3, kMaxInFlight = 16;
 constexpr float kHeadUp = 0.62f, kChestUp = 0.22f;  // above the ped's origin (Visuals' proportions)
-constexpr double kScanEvery = 0.25, kSelectEvery = 1.0 / 15.0, kShotGap = 0.05, kBulletCheck = 0.15, kForgetRejected = 5.0;
+constexpr double kScanEvery = 0.25, kSelectEvery = 1.0 / 15.0, kShotGap = 0.05, kBulletCheck = 0.15, kForgetAnimals = 5.0;
 
 int g_mode = kOff, g_part = 0, g_filter = kHostileLawGangs, g_fov = 12, g_maxDist = 100, g_damage = 100;
 bool g_los = true, g_showFov = true, g_showLock = true;
@@ -49,12 +51,12 @@ bool g_los = true, g_showFov = true, g_showLock = true;
 struct Candidate {
     Handle ped;
     uint64_t model = 0;
-    bool lawOrGang = false;
+    bool lawOrGang = false, animal = false;
 };
 struct Lock {
     Handle ped;
     uint64_t model = 0;
-    bool lawOrGang = false;
+    bool lawOrGang = false, animal = false;
     Vec3 aim;
     float sx = 0, sy = 0, distance = 0, radius = 0;
 };
@@ -67,7 +69,7 @@ struct Shot {
 };
 
 std::vector<Candidate> g_candidates;
-std::vector<Handle> g_rejected;  // not people (animals): skipped by the scan until kForgetRejected
+std::vector<Handle> g_animals;  // not people: only one that attacks you is a target (0.15.1); asked again after kForgetAnimals
 Lock g_lock;
 std::vector<Shot> g_inFlight;
 double g_nextScan = 0, g_nextSelect = 0, g_nextShot = 0, g_nextMissLog = 0, g_nextFallbackLog = 0, g_forgetAt = 0;
@@ -78,7 +80,7 @@ void clearTracking() {
     g_lock = {};
     g_inFlight.clear();
     g_candidates.clear();
-    g_rejected.clear();
+    g_animals.clear();
     g_nextScan = g_nextSelect = g_nextShot = 0;
     g_armed = false;
     g_weapon = 0;
@@ -100,8 +102,8 @@ void scan(double now, Handle me) {
     prev.swap(g_candidates);
     if (!g_armed) return;
     if (now >= g_forgetAt) {
-        g_rejected.clear();
-        g_forgetAt = now + kForgetRejected;
+        g_animals.clear();
+        g_forgetAt = now + kForgetAnimals;
     }
     const Handle story = eng::world::storyCharacter();
     const Vec3 origin = eng::entity::position(me);
@@ -110,22 +112,23 @@ void scan(double now, Handle me) {
         if (int(g_candidates.size()) >= kMaxCandidates || !p.valid() || p == me || p == story) return;
         for (const Candidate& c : g_candidates)
             if (c.ped == p) return;
-        for (const Handle& r : g_rejected)
-            if (r == p) return;
+        const auto was = std::find_if(prev.begin(), prev.end(), [&](const Candidate& c) { return c.ped == p; });
+        const bool animal = (was != prev.end() && was->animal) || std::find(g_animals.begin(), g_animals.end(), p) != g_animals.end();
+        if (animal && !hostile::is(p)) return;
         if (!inReach && (!eng::entity::exists(p) || eng::dist(eng::entity::position(p), origin) > reach)) return;
         if (eng::entity::isDead(p)) return;
-        for (const Candidate& c : prev)
-            if (c.ped == p) {
-                g_candidates.push_back(c);
-                return;
-            }
-        Candidate c{p, eng::entity::model(p), false};
-        const models::Model* m = models::find(models::PEDS, c.model);
-        if (!eng::ped::isHuman(p) || (m && m->category.rfind("Animals", 0) == 0)) {
-            if (g_rejected.size() < 128) g_rejected.push_back(p);
+        if (was != prev.end()) {
+            g_candidates.push_back(*was);
             return;
         }
-        c.lawOrGang = m && lawOrGangCategory(m->category);
+        Candidate c{p, eng::entity::model(p), false, animal};
+        const models::Model* m = models::find(models::PEDS, c.model);
+        if (!animal && (!eng::ped::isHuman(p) || (m && m->category.rfind("Animals", 0) == 0))) {
+            if (g_animals.size() < 128) g_animals.push_back(p);
+            if (!hostile::is(p)) return;
+            c.animal = true;
+        }
+        c.lawOrGang = !c.animal && m && lawOrGangCategory(m->category);
         g_candidates.push_back(c);
     };
     const std::vector<Handle> around = eng::world::nearbyPeds(float(g_maxDist), 4 * kMaxCandidates);  // the dead and animals among them don't count
@@ -135,6 +138,9 @@ void scan(double now, Handle me) {
         for (size_t i = around.size() - 4; i < around.size() && int(g_candidates.size()) < kMaxCandidates; ++i)
             for (const Handle& p : eng::world::pedsNear(around[i], 16)) add(p, false);
 }
+
+// The aim point above the ped's origin; an animal's origin is in its body.
+float rise(bool animal) { return animal ? 0.f : g_part == 0 ? kHeadUp : kChestUp; }
 
 bool visible(const Lock& t, Vec3 cam, Handle ignore) {
     Vec3 at;
@@ -165,12 +171,12 @@ Lock select(Handle me, Vec3 cam) {
         Vec3 pos = eng::entity::position(c.ped);  // one gone since the scan reads as far away
         const float d = eng::dist(pos, origin);
         if (!(d <= float(g_maxDist))) continue;
-        pos.z += g_part == 0 ? kHeadUp : kChestUp;
+        pos.z += rise(c.animal);
         float sx, sy;
         if (!eng::screen::project(pos, &sx, &sy)) continue;
         const float dx = (sx - 0.5f) * aspect, dy = sy - 0.5f, r = std::sqrt(dx * dx + dy * dy);
         if (!(r <= maxRadius)) continue;
-        in[n++] = {c.ped, c.model, c.lawOrGang, pos, sx, sy, d, r};
+        in[n++] = {c.ped, c.model, c.lawOrGang, c.animal, pos, sx, sy, d, r};
     }
     std::sort(in, in + n, [](const Lock& a, const Lock& b) {
         if (a.radius != b.radius) return a.radius < b.radius;
@@ -180,10 +186,9 @@ Lock select(Handle me, Vec3 cam) {
     int probes = 0;
     for (int i = 0; i < n; ++i) {
         const Lock& t = in[i];
-        if (!eng::entity::exists(t.ped) || eng::entity::isDead(t.ped) || bodyguards::isBodyguard(t.ped)) continue;
-        if (myVeh.valid() && eng::ped::inAnyVehicle(t.ped) && eng::ped::vehicleUsing(t.ped) == myVeh) continue;
-        const bool byType = g_filter == kAll || (g_filter == kHostileLawGangs && t.lawOrGang);
-        if (!byType && !eng::ped::inCombatWith(t.ped, me)) continue;
+        if (!eng::entity::exists(t.ped) || eng::entity::isDead(t.ped) || hostile::yours(t.ped)) continue;
+        const bool byType = !t.animal && (g_filter == kAll || (g_filter == kHostileLawGangs && t.lawOrGang));
+        if (!byType && !hostile::is(t.ped)) continue;
         if (g_los) {
             if (probes++ >= kMaxProbes) break;
             if (!visible(t, cam, myVeh.valid() ? myVeh : me)) continue;
@@ -198,7 +203,7 @@ bool follow(Handle me) {
     Vec3 pos = eng::entity::position(g_lock.ped);
     const float d = eng::dist(pos, eng::entity::position(me));
     if (!(d <= float(g_maxDist))) return false;
-    pos.z += g_part == 0 ? kHeadUp : kChestUp;
+    pos.z += rise(g_lock.animal);
     float sx, sy;
     if (!eng::screen::project(pos, &sx, &sy)) return false;
     const float dx = (sx - 0.5f) * ui::winAspect(), dy = sy - 0.5f, r = std::sqrt(dx * dx + dy * dy);
@@ -333,8 +338,9 @@ int buildMenu() {
               })
         .list("Aim Part", &g_part, {"Head", "Chest"}, "Where the shots go. Head shots deal double damage.")
         .list("Target Filter", &g_filter, {"Hostile Only", "Hostile, Police & Gangs", "All Living Peds"},
-              "Who it can lock on to: people fighting you, also police and gangs, or anyone. Never you, your guards, "
-              "your passengers or animals.")
+              "Who it can lock on to: only who is hostile (Only Hostile on the Ped ESP page says who counts), also police "
+              "and gangs, or anyone. Never you, your partner, your guards or your passengers; animals only while they "
+              "attack you.")
         .integer("FOV Radius", &g_fov, 3, 35, 1, "%d%%", "The circle around your crosshair, as a share of the screen's height.")
         .integer("Max Distance", &g_maxDist, 20, 300, 10, "%d m", "The farthest a target can be from you.")
         .integer("Damage", &g_damage, 20, 500, 20, "%d",
