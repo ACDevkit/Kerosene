@@ -9,6 +9,7 @@
 // Data: skin_items.txt lists every layer with its category and the kits that define it (for looks::pinKit),
 // skin_layer_numbers.txt each layer's number, skin_categories.txt and skin_tones.txt names and the tones' groups.
 #include "kerosene.h"
+#include "undo.h"
 #include "version.h"
 
 #include <algorithm>
@@ -36,8 +37,6 @@ std::string tr(const char* s) { return i18n::tr(s); }
 
 
 // ---- constants ---------------------------------------------------------------------------------
-
-constexpr uint32_t kImageSize = 0x0B06D000u;
 
 // Skin tone category.
 constexpr uint32_t kToneCat = 0x2B7F9BC8u;
@@ -291,10 +290,9 @@ static bool safeWrite(uint64_t a, const void* src, size_t n) {
 
 static bool gameBaseOk(uint64_t* out) {
     const uint64_t base = reinterpret_cast<uint64_t>(getGameBase());
-    uint32_t pe = 0, stamp = 0, size = 0;
+    uint32_t pe = 0, stamp = 0;
     if (!base || !safeRd(base + 0x3C, pe) || pe < 0x40 || pe > 0x1000 ||
-        !safeRd(base + pe + 8, stamp) || !safeRd(base + pe + 0x18 + 0x38, size) ||
-        stamp != KEROSENE_GAME_BUILD || size != kImageSize) return false;
+        !safeRd(base + pe + 8, stamp) || stamp != KEROSENE_GAME_BUILD) return false;
     *out = base;
     return true;
 }
@@ -371,8 +369,9 @@ int strengthRaw(uint32_t item, int want) {
     }
 #endif
     uint64_t base = 0;
-    const uint8_t sig[10] = {0x0F, 0xB6, 0xC1, 0x48, 0x8D, 0x0C, 0x40, 0xC1, 0xE1, 0x04};
-    uint8_t b[10] = {};
+    const uint8_t sig[23] = {0x0F, 0xB6, 0xC1, 0x48, 0x8D, 0x0C, 0x40, 0xC1, 0xE1, 0x04, 0x48, 0x03,
+                             0x0D, 0xFF, 0x06, 0xAF, 0x0A, 0xE9, 0x9A, 0xE4, 0xDB, 0x03, 0xCC};
+    uint8_t b[sizeof sig] = {};
     if (!gameBaseOk(&base) || !safeCopy(b, reinterpret_cast<const void*>(base + 0x00065FB0ull), sizeof b) ||
         std::memcmp(b, sig, sizeof sig) != 0) return -1;
     int was = -1;
@@ -476,8 +475,9 @@ uint64_t callMeta(uint64_t base, uint32_t ecs) {
 }
 
 bool metaOk(uint64_t* base) {
-    const uint8_t sig[12] = {0x89, 0xC8, 0x25, 0x00, 0x00, 0x3E, 0x00, 0x3D, 0x00, 0x00, 0x06, 0x00};
-    uint8_t b[12] = {};
+    const uint8_t sig[24] = {0x89, 0xC8, 0x25, 0x00, 0x00, 0x3E, 0x00, 0x3D, 0x00, 0x00, 0x06, 0x00,
+                             0x75, 0x34, 0x81, 0xE1, 0xFF, 0xFF, 0x01, 0x00, 0x0F, 0xAF, 0x0D, 0x01};
+    uint8_t b[sizeof sig] = {};
     return gameBaseOk(base) && safeCopy(b, reinterpret_cast<const void*>(*base + 0x00FE83B0ull), sizeof b) &&
            std::memcmp(b, sig, sizeof sig) == 0;
 }
@@ -1140,8 +1140,11 @@ int rebuiltRecords(const Ped& p, int was) {
 // out goes back on by its key. Only Jason and Lucia as themselves: a look's own layers live in the look's record and
 // would go with it. False: no places were freed.
 bool pack(const Ped& me) {
+    auto can = [&] { return !g_off && storyLead(me) && !wearlook::active(); };
+    if (g_packBad || !can()) return false;
+    if (!undo::ownClothesBack() || !can()) return false;  // an addon's clothes aren't built into it: they go on again after the job
     const int was = recordCount(me);
-    if (g_packBad || was < 0 || was >= kRecords || !storyLead(me) || wearlook::active()) return false;
+    if (was < 0 || was >= kRecords) return false;
     std::vector<metaped::Worn> before, after;
     if (!metaped::worn(me, &before) || before.empty()) return false;
     const double t0 = util::now();
@@ -1215,6 +1218,10 @@ std::vector<Piece> piecesFrom(const std::string& s, bool own = false, const std:
     }
     return out;
 }
+
+// The same for a body's own skin. One without a single layer is "-", which piecesFrom reads as no layers: an empty text
+// is a skin that was never read.
+std::string ownText(const std::vector<Piece>& v) { return v.empty() ? "-" : piecesText(v); }
 
 bool changedNow(int lead) {
     for (const auto& w : g_want[lead])
@@ -1329,13 +1336,13 @@ void rememberOwn(const Ped& me) {
             own.push_back(p);
         }
     if (lead < 2) {
-        g_ownSaved[lead] = piecesText(own);
+        g_ownSaved[lead] = ownText(own);
     } else {
-        g_ownNpc = piecesText(own), g_ownNpcOf = npcKey(me, look);
+        g_ownNpc = ownText(own), g_ownNpcOf = npcKey(me, look);
     }
     saveIni();
     g_own = own;
-    util::log("skin: own skin kept: %s", piecesText(own).c_str());
+    util::log("skin: own skin kept: %s", ownText(own).c_str());
 }
 
 // After a job: for the character it began on, also when the game has switched to the other one since.
@@ -1638,6 +1645,12 @@ void restoreSkin(const std::set<uint32_t>& only, const char* what) {
     auto in = [only, all](uint32_t cat) { return all || only.count(cat) != 0; };
     const std::string label = what;
     if (!skinJob(false, [in, all, label](const Ped& me) {
+        if (all) {  // here and not at the press: a job that doesn't run (another character by then) changes nothing at all
+            g_wetHeight = 0, g_wetAmount = 0, g_wetLock = false;
+            PED::CLEAR_PED_WETNESS(me);
+            sweatClear();
+            g_wetLogAt = util::now() + 1.0;
+        }
         if (recordCount(me) >= kRecords) {  // nothing would go back on: nothing comes off either
             util::log("skin: %s: the list of records is full, left as it is", label.c_str());
             util::notify("Skin: the game takes no more pieces: restart it, then Restore");
@@ -1703,13 +1716,6 @@ void restoreSkin(const std::set<uint32_t>& only, const char* what) {
         ui::refresh();
     })) return;
     for (auto it = g_pending.begin(); it != g_pending.end();) it = in(it->first) ? g_pending.erase(it) : std::next(it);
-    if (all) {
-        g_wetHeight = 0, g_wetAmount = 0, g_wetLock = false;
-        PED::CLEAR_PED_WETNESS(game::me());
-        sweatClear();
-        g_wetLogAt = util::now() + 1.0;
-        saveIni();
-    }
 }
 
 void restoreOwn() { restoreSkin({}, "own skin back"); }
@@ -1961,6 +1967,15 @@ void twinPut(const Ped& me, const Ped& twin, const std::map<uint32_t, Want>& wan
         to->push_back(g);
         return true;
     };
+    // A layer that ends up on neither body gets the strength it had back: other bodies may wear it too.
+    struct Strengths {
+        const Ped &me, &twin;
+        std::map<uint32_t, int> was;
+        ~Strengths() {
+            for (const auto& s : was)
+                if (!hasItem(twin, s.first) && !hasItem(me, s.first)) strengthOf(s.first, s.second);
+        }
+    } strengths{me, twin, {}};
     std::set<uint32_t> cats;
     bool bare = false;  // the tone comes off, with none in its place
     const std::vector<Piece> miss = twinMissing(me, want, w);
@@ -1968,7 +1983,8 @@ void twinPut(const Ped& me, const Ped& twin, const std::map<uint32_t, Want>& wan
         if (p.cat == kToneCat && p.item == kNone) { bare = true; continue; }
         if (p.item == kNone) { cats.insert(p.cat); continue; }
         if (!pinForItem(p.item, twin)) continue;
-        if (p.cat != kToneCat && p.strength >= 0) strengthOf(p.item, p.strength);
+        if (p.cat != kToneCat && p.strength >= 0)
+            if (const int s = strengthOf(p.item, p.strength); s >= 0 && s != p.strength) strengths.was[p.item] = s;
         if (ready(p, p.cat == kToneCat ? &tone : &put)) cats.insert(p.cat);
     }
     // The layers the copy keeps go on again over a new tone, as on the body itself.

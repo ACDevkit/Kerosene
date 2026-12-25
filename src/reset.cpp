@@ -25,6 +25,7 @@
 // game start (the old files stay moved aside, writes to them stay dropped meanwhile, and you're told).
 #include "kerosene.h"
 #include "drivetrain.h"
+#include "surface_grip.h"
 
 #include <ctime>
 
@@ -32,7 +33,7 @@ namespace resetkero {
 namespace {
 constexpr double kConfirm = 5.0;  // seconds to press a reset again
 const wchar_t* const kSettingsFiles[] = {L"settings.ini", L"training.ini", L"bodyshape.ini", L"body_layers.ini",
-                                        L"drivetrain.ini", L"drivetrain_vehicles.ini"};
+                                        L"drivetrain.ini", L"drivetrain_vehicles.ini", L"vehicle_tunes.ini"};
 
 int g_armed = -1;           // which action was pressed once (0 everything, 1 settings, 2 characters)
 double g_armedAt = 0;
@@ -61,6 +62,7 @@ std::wstring stamp() {
 
 // UI fiber: switch every effect off, the way Turn Everything Off does, plus what only a reset undoes.
 void effectsOff() {
+    remember::beforeOff();
     freecam::ghost(false);
     freecam::setActive(false);
     noclip::off();
@@ -74,16 +76,19 @@ void effectsOff() {
     drive::off();
     vautodrive::reset();
     vehicles::reset();  // 0.14.1: Indestructible, Auto Repair (#266, #275), Engine Power and Top Speed Boost (#320)
+    keroradio::switchOff();
     aimassist::off();
+    surfaceGrip::off();
+    wardrobe::alwaysShoelessOff();
     skin::effectsOff();
-    addons::event(KEROSENE_EVENT_EFFECTS_OFF);
+    addons::effectsOff();  // 0.15.0: what addons changed goes back, then they're told
 }
 
 // UI fiber: the settings files moved aside and Kerosene reloaded. False when nothing could be moved.
 bool settingsNow() {
+    trainingMenu::reset(false);  // the locks off, training.ini kept for the backup: before effectsOff (player::reset saves it)
     effectsOff();
     bodyshape::off();       // the character's own body back while the module still knows what it wrote
-    trainingMenu::reset();  // the locks off (it saves training.ini, held below)
     if (ui::vhKeysChangeable() && ui::vhKey(1) != VK_INSERT) ui::vhSetKey(1, VK_INSERT);  // ViceHook's reload key, as shipped
     const std::wstring dir = util::dataDir();
     std::vector<std::wstring> files;
@@ -131,7 +136,6 @@ void characters(bool thenSettings) {
     if (g_busy) return util::toast("%s", i18n::tr("Reset Kerosene is already running").c_str());
     g_busy = true;
     bodyshape::resetAll();  // their own body back, and nothing held any more
-    trainingMenu::reset();
     const bool posted = jobs::post(i18n::tr("Resetting your characters").c_str(), [thenSettings] {
         skin::resetAll();  // here, after any job of Skin's: no layer held any more, the restore points put the skin back
         const int n = charactersNow();
@@ -146,7 +150,11 @@ void characters(bool thenSettings) {
     if (!posted) {
         g_busy = false;
         util::notify("%s", i18n::tr("Reset Kerosene: busy, try again in a moment").c_str());
+        return;
     }
+    // Only once the job is taken (it runs later, on the worker), so a refused reset leaves the locks on and saved as they
+    // were. With the settings too, training.ini isn't written: it's backed up with its locks.
+    trainingMenu::reset(!thenSettings);
 }
 }  // namespace
 
