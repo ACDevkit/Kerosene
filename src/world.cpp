@@ -1,5 +1,6 @@
 // Kerosene - World controls, Time & Weather, Mission.
 #include "kerosene.h"
+#include <ctime>
 
 namespace world {
 namespace {
@@ -309,6 +310,11 @@ const char* const kMenuSpeedNames[] = {"Off", "0.01x", "0.1x", "0.25x", "0.5x", 
 bool g_slowed = false;  // SET_TIME_SCALE is being held away from 1.0 (slow motion or the menu freeze)
 int g_hour = 12, g_minute = 0;
 bool g_clockFrozen = false;
+// Match PC Clock and Faster Clock (0.15.1).
+bool g_pcClock = false;
+int g_faster = 0;  // kFaster index
+const int kFaster[] = {0, 1, 2, 5, 10, 20};  // game minutes a second, on top of the game's own
+const char* const kFasterNames[] = {"Off", "+1 min a second", "+2 min a second", "+5 min a second", "+10 min a second", "+20 min a second"};
 // Weather: weather.cpp (0.9.2).
 
 // ---- mission ----
@@ -318,6 +324,43 @@ void unfreezeAll() {
     for (Entity& e : g_frozen)
         if (game::exists(e)) ENTITY::FREEZE_ENTITY_POSITION(e, FALSE);
     g_frozen.clear();
+}
+
+// A time you pick yourself goes before Match PC Clock, which would put its own back at once: it goes off.
+void setTime(int hour, int minute) {
+    g_hour = hour;
+    g_minute = minute;
+    g_pcClock = false;
+    CLOCK::SET_CLOCK_TIME(hour, minute, 0, FALSE);
+}
+
+// Match PC Clock and Faster Clock, ten times a second: small steps, so the light moves on instead of jumping. Freeze Clock
+// stops both, Match PC Clock goes before Faster Clock, and slow motion slows the added minutes too. SET_CLOCK_TIME takes no
+// date, so neither ever sets a time on the other side of midnight: the game's own clock takes that step, date and all.
+void clockTick(double now, float speed) {
+    constexpr int kDay = 86400;
+    static double s_last = 0, s_part = 0;
+    if (g_clockFrozen || now < s_last + 0.1) return;
+    const double gone = now - s_last < 1.0 ? now - s_last : 0.0;  // off, frozen or paused until now: no minutes to make up
+    s_last = now;
+    static const bool s_seconds = game::nativeOk(0x9D4A0F7F49EFE541ull);  // GET_CLOCK_SECONDS()
+    const int is = CLOCK::GET_CLOCK_HOURS() * 3600 + CLOCK::GET_CLOCK_MINUTES() * 60 + (s_seconds ? CLOCK::GET_CLOCK_SECONDS() : 0);
+    int to = is;
+    if (g_pcClock) {
+        const std::time_t t = std::time(nullptr);
+        const std::tm* pc = std::localtime(&t);
+        if (!pc) return;
+        to = pc->tm_hour * 3600 + pc->tm_min * 60 + pc->tm_sec;
+        const int off = std::abs(to - is);
+        if (off < 5 || off > kDay - 300) return;  // near enough, or midnight lies between the two
+    } else {
+        s_part += kFaster[g_faster] * 60.0 * gone * speed;
+        to += int(s_part);
+        s_part -= int(s_part);
+    }
+    to = std::min(to, kDay - 1);
+    if (to == is) return;  // the day's last second, set again and again, would never end in slow motion
+    CLOCK::SET_CLOCK_TIME(to / 3600, to / 60 % 60, to % 60, FALSE);
 }
 
 void stopRiot() {
@@ -413,6 +456,8 @@ void reset() {
     if (g_noCops) { g_noCops = false; PED::SET_CREATE_RANDOM_COPS(TRUE); }
     if (g_gravity != 0) { g_gravity = 0; MISC::SET_GRAVITY_LEVEL(0); }
     if (g_slowed || std::fabs(g_speed - 1.f) > 0.001f) { g_speed = 1.f; MISC::SET_TIME_SCALE(1.0f); g_slowed = false; }
+    g_pcClock = false;
+    g_faster = 0;
     weather::reset();
     restricted::off();
 }
@@ -506,6 +551,7 @@ void labArea(float r, uint32_t flags) {
 void unloadNow() {
     MISC::SET_TIME_SCALE(1.0f);
     g_slowed = false;
+    weather::unloadNow();
 }
 
 int buildTime() {
@@ -522,16 +568,28 @@ int buildTime() {
               "Your Game Speed comes back when the menu closes.")
         .markNew("0.14.1")
         .integer("Time of Day", &g_hour, 0, 23, 1, "%02d:00", "Scrub the clock: the game follows as you scroll.",
-                 [] { CLOCK::SET_CLOCK_TIME(g_hour, g_minute, 0, FALSE); })
+                 [] { setTime(g_hour, g_minute); })
         .noSave()
-        .integer("Minute", &g_minute, 0, 55, 5, ":%02d", "Fine-tune the minute.", [] { CLOCK::SET_CLOCK_TIME(g_hour, g_minute, 0, FALSE); })
+        .integer("Minute", &g_minute, 0, 55, 5, ":%02d", "Fine-tune the minute.", [] { setTime(g_hour, g_minute); })
         .noSave()
-        .action("Morning 07:00", "", [] { g_hour = 7; g_minute = 0; CLOCK::SET_CLOCK_TIME(7, 0, 0, FALSE); })
-        .action("Noon 12:00", "", [] { g_hour = 12; g_minute = 0; CLOCK::SET_CLOCK_TIME(12, 0, 0, FALSE); })
-        .action("Sunset 19:00", "", [] { g_hour = 19; g_minute = 0; CLOCK::SET_CLOCK_TIME(19, 0, 0, FALSE); })
-        .action("Midnight 00:00", "", [] { g_hour = 0; g_minute = 0; CLOCK::SET_CLOCK_TIME(0, 0, 0, FALSE); })
+        .action("Morning 07:00", "", [] { setTime(7, 0); })
+        .action("Noon 12:00", "", [] { setTime(12, 0); })
+        .action("Sunset 19:00", "", [] { setTime(19, 0); })
+        .action("Midnight 00:00", "", [] { setTime(0, 0); })
         .toggle("Freeze Clock", &g_clockFrozen, "Stops time from passing.", [] { CLOCK::PAUSE_CLOCK(g_clockFrozen ? TRUE : FALSE, FALSE); })
-        .noSave();
+        .noSave()
+        .toggle("Match PC Clock", &g_pcClock,
+                "The game's time of day follows your PC's clock, at its pace. Picking a time yourself switches it off, and Freeze "
+                "Clock stops it.")
+        .exp()
+        .noSave()
+        .markNew("0.15.1")
+        .list("Faster Clock", &g_faster, names(kFasterNames),
+              "Game minutes added every second, on top of the game's own: at +10 a whole day takes under 2.5 minutes. Match PC "
+              "Clock goes first, and Freeze Clock stops it.")
+        .exp()
+        .noSave()
+        .markNew("0.15.1");
     weather::addItems(id);
     weatherfix::addItems(id);  // 0.13.0: the game's own weather, unstuck on 1.0.2.1
     return id;
@@ -577,6 +635,7 @@ void tick(double now) {
     const float scale = ui::isOpen() && g_menuSpeed > 0 ? kMenuSpeeds[g_menuSpeed] : g_speed;
     if (std::fabs(scale - 1.f) > 0.001f) { MISC::SET_TIME_SCALE(scale); g_slowed = true; }
     else if (g_slowed) { MISC::SET_TIME_SCALE(1.0f); g_slowed = false; }
+    if (g_pcClock || g_faster > 0) clockTick(now, scale);
 
     if (g_traffic != 4) {
         VEHICLE::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(kDensity[g_traffic]);

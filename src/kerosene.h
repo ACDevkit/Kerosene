@@ -571,6 +571,7 @@ namespace npc       { int buildMenu(); void tick(double now); void drawHud(); vo
 // Weather (weather.cpp, 0.9.2): forced now and persistent; Keep also stops the game's weather update.
 namespace weather   { void addItems(int menu); void apply(int i); bool applyName(const std::string& name); void logState(const char* tag); void snowLab(float v); void snowLevelLab(float v); void dumpTypes();
                       void backToNormal(); void reset(); void tick(double now);
+                      void unloadNow();  // before a plugin reload: Random Weather's back to the game's own (0.15.1)
                       bool owned();  // 0.13.0: Kerosene's own weather (a pick, Keep or Snow) is in force
                       int hasFrozen();  // 0.15.0, as player::hasSpeed: any weather of Kerosene's
                       void fallenLab(); void fallenSetLab(const std::string& which, const std::string& field, float v);
