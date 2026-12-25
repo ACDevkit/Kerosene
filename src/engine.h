@@ -93,6 +93,7 @@ bool waypoint(Vec3* out);                           // false: no waypoint set (z
 void clock(int* hours, int* minutes);               // the game's time of day
 bool playerAiming();                                // free aiming with a weapon (corroborated, not verified)
 Handle storyCharacter();                            // Jason or Lucia, even while you're another ped (then hidden nearby)
+Handle lead(bool jason);                            // Jason's or Lucia's ped, whoever you play; none while the game has none
 // A line through the world (buildings, vehicles, peds; `ignore` isn't hit). Unknown: the game gave no answer.
 enum class Probe : uint8_t { Unknown, Clear, Hit };
 Probe probe(Vec3 from, Vec3 to, Handle ignore, Vec3* hitAt, Handle* hitEntity);
@@ -127,8 +128,10 @@ void keep(Handle e);                                // never streamed out or cle
 void teleport(Handle e, Vec3 at);
 bool remove(Handle& e);                             // true when it is gone
 uint64_t model(Handle e);                           // the game's 64-bit model key
+bool missionCast(Handle e);                         // a mission made it for its own cast (street life isn't)
 bool damagedByAnyPed(Handle e);
 bool damagedBy(Handle victim, Handle attacker);
+bool hurtBy(Handle victim, Handle attacker);        // as damagedBy, but by their own hand: being run over doesn't count
 void clearDamage(Handle e);                         // forget who last hurt it
 void shieldFrom(Handle e, uint32_t side);           // nobody in that relationship group can hurt it
 bool setCanClimb(Handle e, bool on);                // SET_CAN_CLIMB_ON_ENTITY (fault-guarded)
@@ -146,9 +149,11 @@ bool isVaulting(Handle p);                          // IS_PED_VAULTING (fault-gu
 bool inWater(Handle p);                             // IS_ENTITY_IN_WATER (fault-guarded)
 bool isSwimming(Handle p);                          // IS_PED_SWIMMING (fault-guarded)
 float heightAboveGround(Handle p);                  // GET_ENTITY_HEIGHT_ABOVE_GROUND; -1 when it faults
-bool isShooting(Handle p);
+bool isShooting(Handle p);                          // this very moment
+bool shotRecently(Handle p, float seconds);         // fired within that time
 bool isFleeing(Handle p);
-bool inCombatWith(Handle p, Handle target);
+bool inCombatWith(Handle p, Handle target);         // no target: fighting anybody at all
+bool gaveUp(Handle p);                              // hands up, cuffed or knocked out
 bool isDown(Handle p);                              // dead or out of a fight (this build's rules: builds/)
 Handle vehicleUsing(Handle p);                      // in it, or getting in or out
 bool isKilled(Handle p);                            // dead as this build leaves them: flagged dead, or at or below down health

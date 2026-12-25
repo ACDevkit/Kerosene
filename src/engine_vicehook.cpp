@@ -50,7 +50,10 @@ H player() { return Hd(game::me()); }
 H playerVehicle() { return Hd(game::vehicle()); }
 int wantedLevel() {
     const uint64_t id = table().vicehook.getPlayerWantedLevel;
-    return id ? vh::invoke<int>(id, game::player()) : 0;  // takes the player index, not the ped
+    if (!id || !game::nativeOk(id)) return 0;
+    // 0.15.1: your ped first. 1.0.2.1's code looks up a ped (two cells) and answers 0 when there is none, and the player's
+    // index is always 0 there, so asking with the index alone always said "not wanted".
+    return std::max(vh::invoke<int>(id, game::me()), vh::invoke<int>(id, game::player()));
 }
 bool playerShooting() { return PED::IS_PED_SHOOTING(game::me()) != FALSE; }
 H aimedEntity() { return Hd(game::aimedEntity()); }
@@ -211,6 +214,11 @@ void clock(int* h, int* m) {
 }
 bool playerAiming() { return PLAYER::IS_PLAYER_FREE_AIMING(game::player()) != FALSE; }
 H storyCharacter() { return Hd(game::basePed()); }
+H lead(bool jason) {
+    if (!game::nativeOk(0xCFF4391AEED220A9ull) || !game::nativeOk(0x9351E011CE38F58Eull)) return {};
+    const Entity who = PERSCHAR::VI_GET_PERSISTENT_CHARACTER(util::joaat(jason ? "player_jason" : "player_lucia"));
+    return who.valid() ? Hd(PERSCHAR::_GET_PERSCHAR_PED_INDEX(who)) : H{};
+}
 Probe probe(Vec3 from, Vec3 to, H ignore, Vec3* hitAt, H* hitEntity) {
     // The pair weapons.cpp's gun modes use (tested in game): everything (-1), the ignored entity, options 7.
     const int h = SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE(toVector3(from), toVector3(to), -1, E(ignore), 7);
@@ -289,8 +297,15 @@ bool remove(H& e) {
     return gone;
 }
 uint64_t model(H e) { return game::modelOf(E(e)); }
-bool damagedByAnyPed(H e) { return ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ANY_PED(E(e)) != FALSE; }
+bool damagedByAnyPed(H e) {
+    return game::nativeOk(0xD2AD278166CB163Bull) && ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ANY_PED(E(e)) != FALSE;
+}
 bool damagedBy(H v, H a) { return ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(E(v), E(a), TRUE, FALSE) != FALSE; }
+bool hurtBy(H v, H a) {  // without the attacker's vehicle (the third argument, as in GTA V)
+    return game::nativeOk(0xEEBC537984918413ull) && ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(E(v), E(a), FALSE, FALSE) != FALSE;
+}
+// The population types game::streetEntity reads: 1 to 5 the streets, 7 a mission's cast, 8 the scenes the game sets up.
+bool missionCast(H e) { return game::nativeOk(0x492847A4521D779Dull) && ENTITY::GET_ENTITY_POPULATION_TYPE(E(e)) == 7; }
 void clearDamage(H e) { ENTITY::CLEAR_ENTITY_LAST_DAMAGE_ENTITY(E(e)); }
 void shieldFrom(H e, uint32_t side) { ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP(E(e), FALSE, side); }
 }  // namespace entity
@@ -298,7 +313,7 @@ void shieldFrom(H e, uint32_t side) { ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELAT
 // ---- ped -------------------------------------------------------------------------------------
 namespace ped {
 bool isPlayer(H p) { return PED::IS_PED_A_PLAYER(E(p)) != FALSE; }
-bool isHuman(H p) { return PED::IS_PED_HUMAN(E(p)) != FALSE; }
+bool isHuman(H p) { return !game::nativeOk(0x566D8862467FF9E2ull) || PED::IS_PED_HUMAN(E(p)) != FALSE; }
 bool isRagdoll(H p) { return PED::IS_PED_RAGDOLL(E(p)) != FALSE; }
 bool isFalling(H p) { return PED::IS_PED_FALLING(E(p)) != FALSE; }
 bool isClimbing(H p) {
@@ -342,8 +357,16 @@ float heightAboveGround(H p) {
     }
 }
 bool isShooting(H p) { return PED::IS_PED_SHOOTING(E(p)) != FALSE; }
-bool isFleeing(H p) { return PED::IS_PED_FLEEING(E(p)) != FALSE; }
-bool inCombatWith(H p, H t) { return PED::IS_PED_IN_COMBAT(E(p), E(t)) != FALSE; }
+bool shotRecently(H p, float s) { return game::nativeOk(0x94781DCF48244D67ull) && PED::_HAS_PED_SHOT_RECENTLY(E(p), s) != FALSE; }
+bool isFleeing(H p) { return game::nativeOk(0xC7E07B7D44331FF4ull) && PED::IS_PED_FLEEING(E(p)) != FALSE; }
+bool inCombatWith(H p, H t) { return game::nativeOk(0x9959D871B7A60E03ull) && PED::IS_PED_IN_COMBAT(E(p), E(t)) != FALSE; }
+// Task 0 is hands up, as in GTA V: UPDATE_TASK_HANDS_UP_DURATION looks for that number in this build's code. Each of the
+// three answers no for a ped that's gone.
+bool gaveUp(H p) {
+    return (game::nativeOk(0x3855BEAA4F89FCCEull) && TASK::GET_IS_TASK_ACTIVE(E(p), 0) != FALSE) ||
+           (game::nativeOk(0x436EF97A8B1AA64Cull) && TASK::IS_PED_CUFFED(E(p)) != FALSE) ||
+           (game::nativeOk(0x153112DE9E89808Cull) && PED::WAS_PED_KNOCKED_OUT(E(p)) != FALSE);
+}
 // Never IS_PED_DEAD_OR_DYING / IS_PED_FATALLY_INJURED / IS_PED_IN_WRITHE here: called on every nearby ped
 // each tick they hung the game. Health and ragdoll answer the same question safely.
 bool isDown(H p) {
@@ -435,18 +458,18 @@ void forgetTarget(H p, H t) { PED::_REMOVE_TARGET(E(p), E(t)); }  // guide name;
 bool facing(H p, H o, float deg) { return PED::IS_PED_FACING_PED(E(p), E(o), deg) != FALSE; }
 void clearDefensiveArea(H p) { PED::REMOVE_PED_DEFENSIVE_AREA(E(p), FALSE); }
 
-uint32_t side(H p) { return PED::GET_PED_RELATIONSHIP_GROUP_HASH(E(p)); }
+uint32_t side(H p) { return game::nativeOk(0x9D26A0FB82422FB7ull) ? PED::GET_PED_RELATIONSHIP_GROUP_HASH(E(p)) : 0; }
 void setSide(H p, uint32_t s) { PED::SET_PED_RELATIONSHIP_GROUP_HASH(E(p), s); }
 void setHomeSide(H p, uint32_t s) { PED::SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH(E(p), s); }
 // The ped's law flags (RDR2's CLawBehavior: IsLaw, IsCop, CanReportSpottedPlayers, IsGuard, IsPolice, ... as bits),
 // all cleared. Police and security models carry them from their model: with them the game's law system runs the
 // ped (it answers crimes, arrests, goes after a wanted player) over our tasks.
 void stripLaw(H p) { LAW::_SET_PED_LAW_BEHAVIOUR(E(p), 0); }
-uint32_t homeSide(H p) { return PED::GET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH(E(p)); }
+uint32_t homeSide(H p) { return game::nativeOk(0xE84E1C71BD022F0Full) ? PED::GET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH(E(p)) : 0; }
 bool canSee(H p, H t) { return PED::CAN_PED_IN_COMBAT_SEE_TARGET(E(p), E(t)) != FALSE; }
-int relationTo(H p, H o) { return int(PED::GET_RELATIONSHIP_BETWEEN_PEDS(E(p), E(o))); }
-H groupOf(H leader) { return Hd(PED::GET_PED_GROUP_INDEX(E(leader))); }
-bool inGroup(H p, H g) { return PED::IS_PED_GROUP_MEMBER(E(p), E(g), FALSE) != FALSE; }
+int relationTo(H p, H o) { return game::nativeOk(0xF1508EDE145A52C5ull) ? int(PED::GET_RELATIONSHIP_BETWEEN_PEDS(E(p), E(o))) : -1; }
+H groupOf(H leader) { return game::nativeOk(0x4B18598A0E9D1ECCull) ? Hd(PED::GET_PED_GROUP_INDEX(E(leader))) : H{}; }
+bool inGroup(H p, H g) { return game::nativeOk(0xCB98EE6E644FE1C7ull) && PED::IS_PED_GROUP_MEMBER(E(p), E(g), FALSE) != FALSE; }
 void joinGroup(H p, H g) { PED::SET_PED_AS_GROUP_MEMBER(E(p), E(g)); }
 void leaveGroup(H p) { PED::REMOVE_PED_FROM_GROUP(E(p)); }
 void setGroupTeleport(H p, H g, bool allowed) { PED::SET_PED_CAN_TELEPORT_TO_GROUP_LEADER(E(p), E(g), allowed ? TRUE : FALSE); }
@@ -495,7 +518,7 @@ void fireBullet(Vec3 from, Vec3 to, int damage, uint32_t w, H owner) {
 
 namespace vehicle {
 bool seatFree(H v, int seat) { return VEHICLE::IS_VEHICLE_SEAT_FREE(E(v), seat) != FALSE; }
-H pedInSeat(H v, int seat) { return Hd(VEHICLE::GET_PED_IN_VEHICLE_SEAT(E(v), seat)); }
+H pedInSeat(H v, int seat) { return game::nativeOk(0x8F49AC9944BF22DDull) ? Hd(VEHICLE::GET_PED_IN_VEHICLE_SEAT(E(v), seat)) : H{}; }
 }  // namespace vehicle
 
 // ---- map blips -------------------------------------------------------------------------------
