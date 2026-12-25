@@ -13,11 +13,14 @@
 // (the mod shop's fit, the game's add for a part the kit doesn't list, each checked: vshop::fit), the loose parts with
 // the game's add, the dirt. The notification says how many parts took. "Put On This Vehicle" does the same to the car
 // you're in when it's the same model.
+// 0.15.1: the slots one after the other, and looked at again (fitSlots). A part can bring others along (a bumper its bracket):
+// the game puts them on with it, and takes them off with it. All that happens at its next update, not when it's asked.
 // Slots: 10 to start, Add More Slots gives 10 more, up to 200 (as Saved NPCs).
 #include "kerosene.h"
 
 #include <algorithm>
 #include <cstdlib>
+#include <set>
 
 namespace vsaved {
 namespace {
@@ -176,8 +179,42 @@ void saveInto(int slot, bool askName) {
     });
 }
 
+// A slot holds what was saved (0: nothing in it). Rims and Wheels are never emptied: the car would stay without wheels (0.15.0's
+// rule in the Mod Shop, #395). One that was saved without them keeps the ones it has.
+bool holds(const Vehicle& v, const std::pair<uint32_t, uint32_t>& saved) {
+    const int64_t now = vshop::readSlot(v, saved.first);
+    const bool wheels = saved.first == 0x5FBD8E4Du || saved.first == 0x975AC445u;  // joaat("rims"), joaat("wheels")
+    return saved.second ? now == int64_t(saved.second) : now <= 0 || wheels;
+}
+
+// Every slot as it was saved. Returns how many aren't; *changed gets the ones that had to change.
+// Asked for in one go, a slot that was right at that moment could lose its part with one that came off, and nobody asked for
+// it again; or a part and one that another brings along both went into one slot. So each part gets the game's next update
+// before the next one, and there's another look until nothing is wrong (four at most, or until one changes nothing).
+size_t fitSlots(const Vehicle& v, const Saved& s, std::set<uint32_t>* changed) {
+    std::vector<uint32_t> wrong, before;
+    for (int look = 0; game::exists(v); ++look) {
+        before.swap(wrong);
+        wrong.clear();
+        for (const auto& kv : s.slots)
+            if (!holds(v, kv)) wrong.push_back(kv.first);
+        changed->insert(wrong.begin(), wrong.end());
+        if (wrong.empty() || wrong == before || look == 4) break;
+        for (const auto& kv : s.slots) {
+            if (!game::exists(v) || holds(v, kv)) continue;
+            vshop::beginBatch("");  // checked like every part, without a word: restore() says it for all of them
+            vshop::fit(v, kv.first, kv.second, false);
+            vshop::endBatch();
+            for (int i = 0; i < 5 && game::exists(v) && !holds(v, kv); ++i) WAIT(0);
+        }
+        // The shop's check comes 0.4 s after a fit: a part the fit native didn't take goes on with the game's add then.
+        for (const double until = util::now() + 0.6; util::now() < until;) WAIT(0);
+    }
+    return wrong.size();
+}
+
 // Puts a saved vehicle's version and parts on a car of its model. Worker fiber: waits frames between the steps.
-void restore(const Vehicle& v, const Saved& s) {
+void restore(const Vehicle& v, Saved s) {
     if (!game::exists(v)) return;
     for (int i = 0; i < 3 && game::exists(v); ++i) WAIT(0);
     // 1. The kit: its preset, else the first preset of the saved kit, when the car isn't on that kit already.
@@ -193,11 +230,13 @@ void restore(const Vehicle& v, const Saved& s) {
         vshop::forgetCar();
     }
     if (!game::exists(v)) return;
-    // 2. Every slot as it was (the checks count them: vshop::tick).
-    vshop::beginBatch(s.name);
-    for (const auto& kv : s.slots)
-        if (vshop::readSlot(v, kv.first) != int64_t(kv.second)) vshop::fit(v, kv.first, kv.second, false);
-    vshop::endBatch();
+    // 2. Every slot as it was. The plate first: the game draws it within the car's first second and never again.
+    std::stable_partition(s.slots.begin(), s.slots.end(), [](const std::pair<uint32_t, uint32_t>& kv) {
+        return kv.first == 0x5F2AC772u || kv.first == 0xA622A940u;  // Plate Style, Plate Text
+    });
+    std::set<uint32_t> changed;
+    size_t wrong = fitSlots(v, s, &changed);
+    if (!game::exists(v)) return;
     // 3. Parts outside the slots (a police light bar): the game's add.
     std::vector<vmods::Part> now;
     int loose = 0;
@@ -215,6 +254,13 @@ void restore(const Vehicle& v, const Saved& s) {
             for (uint64_t d : defs) loose += d && vmods::addPart(in, d) ? 1 : 0;
         }
     }
+    if (loose) {  // they can bring others along too
+        for (int i = 0; i < 5 && game::exists(v); ++i) WAIT(0);
+        wrong = fitSlots(v, s, &changed);
+        if (!game::exists(v)) return;
+    }
+    if (!changed.empty())
+        util::notify(i18n::tr("%s: %d of %d parts on").c_str(), s.name.c_str(), int(changed.size() - wrong), int(changed.size()));
     if (s.dirt >= 0.f) VEHICLE::SET_VEHICLE_DIRT_LEVEL(v, s.dirt);
     util::log("saved vehicles: %s back: preset %08X (kit was %08X, saved %08X), %zu slots, %d loose parts added", s.name.c_str(),
               preset, kitNow, s.kit, s.slots.size(), loose);

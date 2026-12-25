@@ -575,6 +575,31 @@ static BYTE g_simPadRT = 0, g_simPadLT = 0;
 static bool g_simShop = false, g_simCarMove = false;
 static std::map<uint64_t, std::map<uint32_t, uint32_t>> g_simFitted;
 static std::map<uint32_t, uint32_t> g_simItemSlot;
+// 0.15.1: what a part brings along (g_simBrings), as in the game: both go on at the car's next update, and what a part brought comes
+// off with it. g_simTwice: two parts for one slot in the same update (the game puts both on). Off while g_simBrings is empty.
+static std::map<uint32_t, uint32_t> g_simBrings;
+static std::vector<std::pair<uint64_t, uint32_t>> g_simAdding, g_simLeaving;
+static int g_simTwice = 0;
+static void simQueuePart(uint64_t car, uint32_t part, bool on) {
+    const uint32_t there = g_simFitted[car][g_simItemSlot[part]];
+    const std::pair<uint64_t, uint32_t> me{car, part};
+    if (on && g_simBrings.count(part)) simQueuePart(car, g_simBrings[part], true);
+    if (on && there == part) g_simLeaving.erase(std::remove(g_simLeaving.begin(), g_simLeaving.end(), me), g_simLeaving.end());
+    if (on && there && there != part) simQueuePart(car, there, false);
+    if (on && there != part) g_simAdding.push_back(me);
+    if (on || there != part || std::count(g_simLeaving.begin(), g_simLeaving.end(), me)) return;
+    g_simLeaving.push_back(me);
+    if (g_simBrings.count(part)) simQueuePart(car, g_simBrings[part], false);
+}
+static void simPartsUpdate() {
+    for (auto& [car, part] : g_simLeaving) g_simFitted[car][g_simItemSlot[part]] = 0;
+    std::set<std::pair<uint64_t, uint32_t>> slots;
+    for (auto& [car, part] : g_simAdding) {
+        g_simTwice += slots.insert({car, g_simItemSlot[part]}).second ? 0 : 1;
+        g_simFitted[car][g_simItemSlot[part]] = part;
+    }
+    g_simAdding.clear(); g_simLeaving.clear();
+}
 static float g_simCarVx = 0.f, g_simCarVy = 0.f, g_simCarHealth = 1.f;
 // Grip (KEROSENE_SIM_GRIP): the car's own state, and a game timer that stands while paused.
 static bool g_simCarAir = false, g_simCarWater = false, g_simPaused = false;
@@ -753,6 +778,8 @@ uint64_t* nativeCall() {
     else if (g_simShop && (n == "GET_VEHICLE_ENGINE_HEALTH" || n == "GET_VEHICLE_BODY_HEALTH" || n == "GET_VEHICLE_PETROL_TANK_HEALTH")) memcpy(&g_ret[0], &g_simCarHealth, 4);
     else if (g_simShop && n == "_0x5F92584040AFFA8B") { auto& f = g_simFitted[E(0)]; const uint32_t s = uint32_t(E(2));
         g_ret[0] = f.count(s) ? f[s] : 0; }
+    else if (g_simShop && !g_simBrings.empty() && (n == "_0xF8D9720AB9633C40" || n == "_0xBAF45734DD937C4E")) {
+        if (vmods::simListed(uint32_t(E(2))) || n == "_0xBAF45734DD937C4E") simQueuePart(E(0), uint32_t(E(2)), n == "_0xF8D9720AB9633C40"); }
     else if (g_simShop && n == "_0xF8D9720AB9633C40") { const uint32_t it = uint32_t(E(2));  // the fit: only a part the car's kit lists
         if (vmods::simListed(it) && g_simItemSlot.count(it)) g_simFitted[E(0)][g_simItemSlot[it]] = it; }
     else if (g_simShop && n == "_0xBAF45734DD937C4E") { for (auto& [s, it] : g_simFitted[E(0)]) if (it == uint32_t(E(2))) it = 0; }
@@ -2478,6 +2505,45 @@ static int shopRun() {
     tap(VK_RIGHT); frames(90);
     CHECK(g_simFitted[car][kEngine] == s1 && g_simFitted[car][kSpoiler] == topWing, "Put On This Vehicle: every slot as saved (engine %08X, spoiler %08X)",
           g_simFitted[car][kEngine], g_simFitted[car][kSpoiler]);
+    // 0.15.1: parts that bring others along
+    vmods::simHooks([](uint64_t car, uint32_t item) { if (!g_simBrings.empty()) return simQueuePart(car, item, true);
+                                                      if (g_simItemSlot.count(item)) g_simFitted[car][g_simItemSlot[item]] = item; },
+                    [](uint64_t car) { std::vector<uint32_t> v; for (auto& [s, it] : g_simFitted[car]) if (it) v.push_back(it); return v; });
+    g_simFrameHook = &simPartsUpdate;
+    g_simBrings = {{dragWing, rim}};
+    g_simFitted[car][kSpoiler] = dragWing;  // changed after saving; it takes the rims along when it comes off
+    n0 = g_notes.size();
+    tap(VK_RIGHT); frames(180);
+    CHECK(g_simFitted[car][kSpoiler] == topWing, "a wing that brought the rims along: the saved one is on (%08X)", g_simFitted[car][kSpoiler]);
+    CHECK(g_simFitted[car][kRims] == rim, "the rims it took along are back on (%08X)", g_simFitted[car][kRims]);
+    CHECK(notedSince("Banshee: 1 of 1 parts on", n0) && !notedSince("The game didn't take", n0), "one message, for the part that had to change");
+    g_simBrings = {{rim, s3}};
+    g_simFitted[car][kEngine] = s2; g_simFitted[car][kRims] = 0;
+    n0 = g_notes.size(); g_simTwice = 0;
+    tap(VK_RIGHT); frames(180);
+    CHECK(g_simFitted[car][kRims] == rim && g_simFitted[car][kEngine] == s1, "rims that bring an engine stage along: the saved stage is on (%08X)",
+          g_simFitted[car][kEngine]);
+    CHECK(!g_simTwice, "never two parts for one slot at once (%d)", g_simTwice);
+    CHECK(notedSince("Banshee: 2 of 2 parts on", n0), "Banshee: 2 of 2 parts on");
+    g_simBrings.clear(); g_simFrameHook = nullptr;
+    // Saved without its wheels (the Mod Shop could take them off before 0.15.0), and with a plate
+    const uint32_t kPlate = 0xA622A940, plate = 0xDEAD0002;
+    g_simItemSlot[plate] = kPlate;
+    vmods::simSlot(kPlate, {plate});
+    std::string bare = ini;
+    auto swap = [&bare](const std::string& a, const std::string& b) { const size_t at = bare.find(a); if (at != std::string::npos) bare.replace(at, a.size(), b); };
+    swap("975AC445:18A4FBC0", "975AC445:0,A622A940:DEAD0002");
+    swap(",18A4FBC0", "");  // in the list of its parts
+    auto put = [](const std::string& text) { FILE* f = fopen((g_root + "mods/Kerosene/vehicles_saved.ini").c_str(), "w"); if (f) fputs(text.c_str(), f), fclose(f); };
+    put(bare);
+    g_simFitted[car][kEngine] = s2;
+    const size_t c0 = g_calls.size();
+    tap(VK_RIGHT); frames(120);
+    std::vector<uint32_t> asked;
+    for (size_t i = c0; i < g_calls.size(); ++i) if (g_calls[i].name == "_0xF8D9720AB9633C40") asked.push_back(uint32_t(g_calls[i].cells[2]));
+    CHECK(bare != ini && g_simFitted[car][kEngine] == s1 && g_simFitted[car][kRims] == rim, "saved without wheels: the ones it has stay on (%08X)", g_simFitted[car][kRims]);
+    CHECK(g_simFitted[car][kPlate] == plate && asked.size() == 2 && asked[0] == plate, "the plate goes on before the other parts");
+    put(ini);
     const uint64_t before = g_nextId;
     n0 = g_notes.size();
     CHECK(press("1. Banshee"), "spawn slot 1");
