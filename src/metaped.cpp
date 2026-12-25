@@ -927,6 +927,7 @@ int simLoadRequests = 2;
 std::map<uint32_t, int> simRequests;
 std::set<uint32_t> simNoKey;  // items the game has no key for on this body
 std::set<uint32_t> simKeyless;  // items whose record holds no key (a story model's own pieces)
+std::map<uint32_t, uint32_t> simPack;  // the pack each item was last put on in, as its key in the game's record says
 std::set<uint32_t> simNoLoad;   // items the game takes requests for but never loads (0.12.0: NPC kit keys in game)
 bool worn(const Ped& p, std::vector<Worn>* out, std::string* why) {
     out->clear();
@@ -937,7 +938,8 @@ bool worn(const Ped& p, std::vector<Worn>* out, std::string* why) {
         w.cat = c.cat;
         w.def = c.def;
         w.item = c.def != c.cat ? uint32_t(c.def) : 0;  // simDefs holds the item; 0 stands for a body part
-        if (w.item && !simKeyless.count(w.item)) { w.key.lo = w.item | (uint64_t(0x44E21C90u) << 32); w.key.hi = 0xFF0F0011u; w.key.gender = 1; w.keyAt = 0; }
+        const uint64_t pack = simPack.count(w.item) ? simPack[w.item] : 0x44E21C90u;
+        if (w.item && !simKeyless.count(w.item)) { w.key.lo = w.item | (pack << 32); w.key.hi = 0xFF0F0011u; w.key.gender = 1; w.keyAt = 0; }
         out->push_back(w);
     }
     undo::ownClothes(p, out);  // 0.15.0

@@ -5,9 +5,11 @@
 #include <cstring>
 #include <cwchar>
 #include <cstdio>
+#include <ctime>
 #include <string>
 #include <map>
 #include <sys/stat.h>
+#include <strings.h>
 #include <unistd.h>
 #include <dirent.h>
 #include <algorithm>
@@ -84,6 +86,7 @@ typedef union { struct { uint32_t LowPart; int32_t HighPart; }; long long QuadPa
 #endif
 extern double g_simTime;
 std::string simPath(const wchar_t* w);
+std::string simRealPath(const wchar_t* w);  // of a file or folder that's there, else empty
 inline BOOL QueryPerformanceFrequency(LARGE_INTEGER* f){ f->QuadPart=1000000; return 1; }
 inline BOOL QueryPerformanceCounter(LARGE_INTEGER* c){ c->QuadPart=(long long)(g_simTime*1e6); return 1; }
 // The window in front: the game's (1, this process) unless a test puts another program's there (2: Discord).
@@ -227,7 +230,7 @@ inline BOOL GetProcessTimes(void*, FILETIME* a, FILETIME*, FILETIME*, FILETIME*)
 inline LONG CompareFileTime(const FILETIME* a, const FILETIME* b) { return a->dwLowDateTime == b->dwLowDateTime && a->dwHighDateTime == b->dwHighDateTime ? 0 : 1; }
 typedef void* HANDLE;
 #define INVALID_HANDLE_VALUE ((HANDLE)(intptr_t)-1)
-struct WIN32_FIND_DATAW { DWORD dwFileAttributes; wchar_t cFileName[260]; };
+struct WIN32_FIND_DATAW { DWORD dwFileAttributes; FILETIME ftLastWriteTime; DWORD nFileSizeHigh = 0, nFileSizeLow = 0; wchar_t cFileName[260]; };
 // 0.13.5: a real search ("dir\\*.ini", "dir\\*"), so theme files (Kerosene\\themes, an addon's, the Workshop's) are found.
 struct SimFind { std::vector<std::string> names; std::string dir; size_t next = 0; };
 inline bool simFindNext(SimFind* f, WIN32_FIND_DATAW* d) {
@@ -236,8 +239,10 @@ inline bool simFindNext(SimFind* f, WIN32_FIND_DATAW* d) {
     size_t i = 0;
     for (; i < n.size() && i < 259; ++i) d->cFileName[i] = (unsigned char)n[i];
     d->cFileName[i] = 0;
-    struct stat st;
+    struct stat st{};
     d->dwFileAttributes = stat((f->dir + n).c_str(), &st) == 0 && S_ISDIR(st.st_mode) ? FILE_ATTRIBUTE_DIRECTORY : 0;
+    d->nFileSizeLow = DWORD(st.st_size);
+    d->ftLastWriteTime.dwLowDateTime = DWORD(st.st_mtime);
     return true;
 }
 inline HANDLE FindFirstFileW(const wchar_t* pattern, WIN32_FIND_DATAW* d) {
@@ -311,3 +316,65 @@ inline LONG RegSetValueExA(HKEY, const char* name, DWORD, DWORD, const BYTE* dat
     return ERROR_SUCCESS;
 }
 inline LONG RegCloseKey(HKEY) { return ERROR_SUCCESS; }
+
+// ---- 0.15.0 ----
+// Windows' names for what the C library has under another one. As macros: a Windows compiler's own library has them too.
+inline int simWcsicmp(const wchar_t* a, const wchar_t* b) { return _wcsnicmp(a, b, size_t(-1)); }
+#define _wcsicmp simWcsicmp
+#define _strnicmp strncasecmp
+#define sscanf_s sscanf  // for formats without %s and %c: with those it takes sizes too
+
+typedef const wchar_t* LPCWSTR;
+struct SYSTEMTIME { WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds; };
+inline void GetLocalTime(SYSTEMTIME* t) {
+    const time_t now = time(nullptr);
+    struct tm l{};
+    localtime_r(&now, &l);
+    *t = {WORD(l.tm_year + 1900), WORD(l.tm_mon + 1), WORD(l.tm_wday), WORD(l.tm_mday), WORD(l.tm_hour), WORD(l.tm_min), WORD(l.tm_sec), 0};
+}
+inline unsigned long long GetTickCount64() { return (unsigned long long)(g_simTime * 1000); }
+
+// A handle to a file or folder that's there, for its real path (addons.cpp, finalPath): links followed, as on Windows.
+#define FILE_READ_ATTRIBUTES 0x80
+#define FILE_SHARE_READ 1
+#define FILE_SHARE_WRITE 2
+#define FILE_SHARE_DELETE 4
+#define OPEN_EXISTING 3
+#define FILE_FLAG_BACKUP_SEMANTICS 0x02000000
+struct BY_HANDLE_FILE_INFORMATION { DWORD dwFileAttributes; };
+inline HANDLE CreateFileW(const wchar_t* p, DWORD, DWORD, void*, DWORD, DWORD, HANDLE) {
+    const std::string real = simRealPath(p);
+    return real.empty() ? INVALID_HANDLE_VALUE : new std::string(real);
+}
+inline BOOL GetFileInformationByHandle(HANDLE h, BY_HANDLE_FILE_INFORMATION* out) {
+    struct stat st{};
+    if (stat(((std::string*)h)->c_str(), &st) != 0) return 0;
+    out->dwFileAttributes = S_ISDIR(st.st_mode) ? FILE_ATTRIBUTE_DIRECTORY : 0;
+    return 1;
+}
+inline DWORD GetFinalPathNameByHandleW(HANDLE h, wchar_t* out, DWORD size, DWORD) {
+    const std::string& p = *(std::string*)h;
+    if (p.size() >= size) return DWORD(p.size() + 1);
+    for (size_t i = 0; i <= p.size(); ++i) out[i] = p.c_str()[i] == '/' ? L'\\' : wchar_t((unsigned char)p.c_str()[i]);
+    return DWORD(p.size());
+}
+inline BOOL CloseHandle(HANDLE h) { delete (std::string*)h; return 1; }
+
+// Everything runs in one thread: none is started (the one that sees the screenshot key while the game is paused), and nothing waits.
+#define STACK_SIZE_PARAM_IS_A_RESERVATION 0x10000
+#define GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT 2
+#define GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS 4
+inline DWORD GetCurrentThreadId() { return 1; }
+inline BOOL GetModuleHandleExW(DWORD, LPCWSTR, HMODULE* out) { *out = nullptr; return 0; }
+inline HANDLE CreateThread(void*, size_t, DWORD (*)(void*), void*, DWORD, DWORD*) { return nullptr; }
+inline BOOL FreeLibrary(HMODULE) { return 1; }
+inline void FreeLibraryAndExitThread(HMODULE, DWORD) {}
+inline void Sleep(DWORD) {}
+inline SHORT GetAsyncKeyState(int) { return 0; }
+
+// __try and __except (radio_songs.cpp): as C++ exceptions. g++'s own library has __try as try already.
+#define EXCEPTION_EXECUTE_HANDLER 1
+#ifndef __try
+#define __try try
+#endif
+#define __except(x) catch (...)

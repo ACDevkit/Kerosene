@@ -15,9 +15,11 @@
 #include <array>
 #include <chrono>
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 extern "C" void simSetHookVersion(uint32_t v);  // sim.cpp
@@ -75,6 +77,10 @@ bool apitestTest(WsHarness& h) {
     simVhExports()["eventUnsubscribe"] = reinterpret_cast<FARPROC>(&busUnsubscribe);
     simVhExports()["eventEmit"] = reinterpret_cast<FARPROC>(&busEmit);
     simSetHookVersion(0x000E00);  // ViceHook 0.14.0, the release (and the user's own game)
+    // 0.15.0: the run ends with the game's folder (get_game_dir): one with a stand-in for the picture file Kerosene knows it by
+    std::filesystem::create_directories(h.root + "game/data/ttdb/ui");
+    std::ofstream(h.root + "game/data/ttdb/ui/ttdb_ui.ttpf") << "no pictures";
+    setenv("KEROSENE_SIM_TTPF", (h.root + "game\\data\\ttdb\\ui\\ttdb_ui.ttpf").c_str(), 1);
     h.attach();
     auto frame = [&](int n) { for (int i = 0; i < n; ++i) { busTick(); h.frames(1); } };
     namespace M = apitest_main;
@@ -103,7 +109,10 @@ bool apitestTest(WsHarness& h) {
 
     auto run = [&](const char* which) {
         M::runAll();
-        for (int i = 0; i < 2000 && M::g_stage != M::DONE; ++i) frame(1);
+        for (int i = 0; i < 2000 && M::g_stage != M::DONE; ++i) {
+            frame(1);
+            if (M::g_stage == M::FOLDER) std::this_thread::sleep_for(std::chrono::milliseconds(5));  // looked for on a thread, in real time
+        }
         h.check(M::g_stage == M::DONE, util::fmt("%s run finished (%s)", which, M::g_lastRun.c_str()));
         int fails = 0;
         for (const M::Result& r : M::g_res)
