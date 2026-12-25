@@ -56,6 +56,7 @@ int g_varMenu = -1, g_varGunPage = -1, g_makerMenu = -1, g_makerPage = -1, g_mak
 uint32_t g_varGun = 0;  // the weapon whose unique variants the page shows
 constexpr int kCatCount = int(sizeof kCatNames / sizeof kCatNames[0]);
 constexpr int kCatStory = kCatCount - 2, kCatHidden = kCatCount - 1;  // "Story & NPC Versions", "Hidden & Unused"
+constexpr int kCatTools = 12;                                         // "Bats, Clubs & Tools", the last of the everyday ones
 std::vector<int> g_cats;            // categories with weapons, in order
 std::vector<std::string> g_makers;  // makers with weapons, by name
 std::vector<const CatVariant*> g_variants;  // unique variants whose gun the game accepts
@@ -1222,7 +1223,9 @@ int buildMenu() {
               "variants. Given with full ammo; if that slot is full one is replaced, never dropped.")
         .link("Customize Weapons", customize, "Every part, finish, color and camo for your weapons, fitted the "
               "game's way. Stock, best-stat and random setups, saved weapons, No Spread and No Recoil.")
-        .markNew("0.13.0")
+        .markNew("0.13.0");
+    trunkguns::rows(ui::get(id));  // Unlock All Weapons in Trunk, Pull Trunk Weapons to Hand (0.15.1)
+    ui::get(id)
         .link("Ammo", ammo, "Refill, infinite ammo, no reload.")
         .link("Bullets & Gun Modes", gun, "Explosive and incendiary rounds, teleport / delete / force guns, one-hit kills.")
         .link("Aim Assist", aim, "Your shots go to the person nearest the crosshair: silent aim inside a circle, "
@@ -1459,6 +1462,21 @@ bool clearGuns(const Ped& p) {
     if (!game::exists(p)) return false;
     const bool longOff = clearKind(p, kLong, nullptr);
     return clearKind(p, kHand, nullptr) && longOff;
+}
+// Your car's trunk (trunkguns.cpp, 0.15.1). A weapon goes only into a free place on the body: never the swap, so nothing you
+// carry is dropped or removed.
+std::vector<uint32_t> catalog(bool everyday) {
+    validate();
+    std::vector<uint32_t> out;
+    for (const Weapon& w : g_all)
+        if (!everyday || w.cat <= kCatTools) out.push_back(w.hash);
+    return out;
+}
+int giveFree(const Ped& p, uint32_t w) {
+    const int kind = kindOf(w);
+    if (has(p, w) || int(carriedOfKind(p, kind).size()) >= kKindCap[kind]) return 0;  // yours, but put away: the give adds nothing then
+    util::log("trunk: %s (%08X) onto your body", nameOf(w).c_str(), w);
+    return give(p, w, false, nullptr, false) ? 1 : -1;
 }
 // Spawn by Hash (0.12.0): any weapon the game has, by its hash; named when Kerosene's list has it.
 bool valid(uint32_t w) { return w && w != kUnarmed && WEAPON::IS_WEAPON_VALID(w); }

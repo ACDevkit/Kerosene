@@ -452,6 +452,9 @@ static int g_simInventory = -1;
 static std::function<void(uint32_t)> g_simOnWear;  // called after a piece is put on (0.13.1)
 static int g_simInvId = 0;  // 0.13.0: an inventory id as the game gives it (Jason's was negative); 0: the usual 7
 static bool g_simProfileArmour = false;  // the health test: the armour profile native gives vital 1 a max  // the health test: an inventory id for the player (a story character), -1 as before
+static int g_simTrunk = -1;                     // 0.15.1: the car's trunk, an inventory of its own (-1: it has none)
+static std::set<uint32_t> g_simTrunkItems;      // what's in it
+static uint64_t g_simLastVeh = 0;               // GET_PLAYERS_LAST_VEHICLE
 static std::map<uint64_t, int> g_hp;
 static std::map<uint64_t, int> g_simMaxHp;
 // Super Punch (0.14.0, codeApe-7's #227): you in melee with a target, a grapple, TASK_KNOCKED_OUT (a ragdoll at once, its
@@ -922,6 +925,9 @@ uint64_t* nativeCall() {
             }
         }
     }
+    else if (n == "_0xE4281958371DFEEC") g_ret[0] = uint64_t(int64_t(g_simTrunk));
+    else if (n == "GET_PLAYERS_LAST_VEHICLE" && g_simLastVeh) retEnt(g_simLastVeh);
+    else if (n == "_INVENTORY_GET_INVENTORY_ITEM_COUNT_WITH_ITEMID" && g_simTrunk != -1 && int(E(0)) == g_simTrunk) g_ret[0] = g_simTrunkItems.count(uint32_t(E(1)));
     else if (n == "_INVENTORY_GET_INVENTORY_ITEM_COUNT_WITH_ITEMID") { int q = 0; for (auto& [id, r] : g_inv) q += r.item == uint32_t(E(1)); g_ret[0] = uint64_t(q); }
     else if (n == "_COLLECTABLE_GET_CATEGORY") g_ret[0] = g_simColl.count(uint32_t(E(0))) ? 0xC0117EC7u : 0;
     else if (n == "_COLLECTABLE_GET_NUM_FOUND") { auto f = g_simColl.find(uint32_t(E(0))); g_ret[0] = f == g_simColl.end() ? 0 : uint64_t(f->second); }
@@ -3775,6 +3781,128 @@ static int drivetrainRun(int phase) {
     return g_fail ? 1 : 0;
 }
 
+// ------------------------------------------------------------------ 0.15.1: your car's trunk (KEROSENE_SIM_TRUNK=1, then =2)
+// Session 1: the fill, one weapon at a time (the next only once the last is in, and a pause later), a busy inventory, a weapon
+// without a place, one that never comes in, Stop, another car, no trunk, Turn Everything Off; then the trunk's weapons onto
+// your body, into free places only. Session 2: a game build without the native for the trunk.
+namespace trunkguns { extern std::function<int(int, uint32_t)> simAdd; }
+static int trunkRun(int phase) {
+    printf("== 0.15.1 Unlock All Weapons in Trunk, Pull Trunk Weapons to Hand, session %d\n", phase);
+    if (phase == 2) g_ndb.erase(0xE4281958371DFEECull);
+    W[PLAYER].model = PLAYER_KEY; W[PLAYER].x = 100.f; W[PLAYER].y = 200.f; W[PLAYER].z = 30.f;
+    g_pedOk.insert(PLAYER_KEY);
+    g_simInventory = 7; g_simTrunk = 0x300;
+    std::vector<uint32_t> byCat[32], want;  // want: Pistols to Bats, Clubs & Tools, in the catalog's order
+    for (const auto& c : simcat::kCatalog) {
+        if (c.hash == 0x5595784Fu) continue;
+        g_weaponOk.insert(c.hash); byCat[c.cat].push_back(c.hash);
+        if (c.cat <= 12) want.push_back(c.hash);
+        if (c.cat <= 12) g_simWeaponGroup[c.hash] = joaat(c.cat <= 1 ? "GROUP_PISTOL" : c.cat <= 9 ? "GROUP_RIFLE" : c.cat == 10 ? "GROUP_THROWN" : "GROUP_MELEE");
+    }
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    g_simLastVeh = newEnt(1, mkey("banshee"), 104.f, 200.f, 30.f, 0.f);
+    g_simTrunkItems = {want[0], byCat[13][0]};
+    tap(VK_F7); frames(10);
+    CHECK(open("Weapons") && open("Unlock All Weapons in Trunk"), "Weapons > Unlock All Weapons in Trunk, a page of its own");
+    const int page = ui::testPageByTitle("Unlock All Weapons in Trunk");
+    auto car = [&](const char* text) { return ui::testRowValue(page, "Your Car").find(text) != std::string::npos; };
+    auto yes = [&] { selectRow("Yes, Fill the Trunk", 10); tap(VK_RETURN); };
+    if (phase == 2) {
+        const size_t n = g_notes.size();
+        yes(); frames(60);
+        CHECK(car("not available on this game build") && notedSince("not available on this game build", n), "without the native: the page and the Yes say so");
+        printf("\n%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+    struct Sent { double t; uint32_t w; };
+    std::vector<Sent> sent, coming;
+    uint32_t never = want[2], noPlace = want[5];
+    int busy = 1, overlaps = 0;
+    size_t n = g_notes.size();
+    CHECK(car("2 weapons"), "your last car and what's in its trunk (%s)", ui::testRowValue(page, "Your Car").c_str());
+    yes(); frames(30);
+    CHECK(notedSince("Unlock All Weapons in Trunk: not available in this game build", n), "no transaction code on this build: it says so");
+    trunkguns::simAdd = [&](int inv, uint32_t w) {
+        if (inv != 0x300) return -2;
+        if (busy > 0) { --busy; return 2; }
+        if (w == noPlace) return 5;
+        overlaps += !coming.empty();
+        sent.push_back({g_simTime, w});
+        if (w != never) coming.push_back({g_simTime, w});
+        return 0; };
+    auto run = [&](int count) {  // a weapon sent is in the trunk 0.1 s later
+        for (int i = 0; i < count; ++i) {
+            frame();
+            while (!coming.empty() && g_simTime - coming[0].t > 0.1) { g_simTrunkItems.insert(coming[0].w); coming.erase(coming.begin()); }
+        } };
+    n = g_notes.size(); double t = g_simTime;
+    yes(); run(60 * 6);
+    CHECK(sent.size() == 2 && sent[0].w == want[1] && sent[0].t - t > 0.6 && sent[1].w == never, "the first missing weapon, a moment later since the inventory was busy; then the next (%d)", int(sent.size()));
+    CHECK(notedSince("1 weapons added to the trunk, 1 were in it, 0 have no place", n) && notedSince("Stopped: the game didn't take the", n), "one that isn't there after 3 s ends the run, and it says which");
+    sent.clear(); n = g_notes.size();
+    yes(); run(60 * 5);
+    { const std::string v = ui::testRowValue(page, "Yes, Fill the Trunk"); CHECK(v.find(" / ") != std::string::npos && atoi(v.c_str()) >= 5, "the row counts along (%s)", v.c_str()); }
+    run(60 * 100);
+    double gap = 99; std::set<uint32_t> once;
+    for (size_t i = 0; i < sent.size(); ++i) { once.insert(sent[i].w); if (i) gap = std::min(gap, sent[i].t - sent[i - 1].t); }
+    CHECK(sent.size() == want.size() - 3 && once.size() == sent.size() && !once.count(want[0]) && !once.count(noPlace) && sent.back().w == never,
+          "again: every other one once, the one that didn't come last (%d of %d)", int(sent.size()), int(want.size()));
+    CHECK(overlaps == 0 && gap > 0.65, "never two on their way, 0.6 s after the last one came in (%.2f s)", gap);
+    { bool toys = false; for (int c = 13; c < 32; ++c) for (uint32_t w : byCat[c]) toys |= once.count(w) > 0; CHECK(!toys, "no toys, gadgets, story or hidden ones"); }
+    never = 0; sent.clear(); n = g_notes.size();
+    yes(); run(60 * 6);
+    CHECK(sent.size() == 1 && g_simTrunkItems.size() == want.size() && notedSince("1 have no place in it", n), "a third time: only what's missing");
+    g_simTrunkItems.clear(); noPlace = 0; sent.clear(); n = g_notes.size();
+    yes(); run(120); selectRow("Stop", 10); tap(VK_RETURN); run(60);
+    { const size_t c = sent.size(); run(300); CHECK(c >= 2 && c < 6 && sent.size() == c && notedSince("Stopped", n), "Stop: the one on its way, then no more (%d)", int(c)); }
+    n = g_notes.size(); yes(); run(120); g_simTrunk = 0x301; run(60);
+    { const size_t c = sent.size(); run(300); CHECK(sent.size() == c && notedSince("Stopped: another car or another character", n), "another car: it stops"); }
+    g_simTrunk = -1; run(70); n = g_notes.size(); { const size_t c = sent.size(); yes(); run(60);
+    CHECK(car("no trunk for weapons") && notedSince("no trunk for weapons", n) && sent.size() == c, "a car without a trunk: it says so (%s)", ui::testRowValue(page, "Your Car").c_str()); }
+
+    // The other way: you carry a rifle and a knife; the trunk has more than there's room for.
+    g_simTrunk = 0x300;
+    g_simCarried = {byCat[4][0], byCat[11][0]};
+    g_simTrunkItems = {byCat[0][0], byCat[0][1], byCat[0][2], byCat[4][0], byCat[4][1], byCat[4][2], byCat[10][0], byCat[10][1], byCat[11][1], byCat[14][0]};
+    const std::set<uint32_t> before = g_simTrunkItems;
+    std::vector<uint32_t> given; bool lands = true; size_t seen = g_logs.size();
+    auto give = [&](int count) {  // the give itself needs the game: what's logged as on its way is on you 0.1 s later
+        for (int i = 0; i < count; ++i) {
+            frame();
+            for (; seen < g_logs.size(); ++seen) { const size_t at = g_logs[seen].find(") onto your body"); if (at != std::string::npos) coming.push_back({g_simTime, uint32_t(strtoul(g_logs[seen].substr(at - 8, 8).c_str(), nullptr, 16))}), given.push_back(coming.back().w); }
+            while (!coming.empty() && g_simTime - coming[0].t > 0.1) { if (lands) g_simCarried.insert(coming[0].w); coming.erase(coming.begin()); }
+        } };
+    tap(VK_BACK); frames(3);
+    CHECK(open("Pull Trunk Weapons to Hand") && selectRow("Yes, Take Them", 10), "Weapons > Pull Trunk Weapons to Hand");
+    n = g_notes.size(); t = g_simTime; tap(VK_RETURN); give(400);
+    CHECK((given == std::vector<uint32_t>{byCat[0][0], byCat[0][1], byCat[4][1], byCat[10][0]}), "two handguns, one more long gun, a throwable: free places only, one after the other (%d)", int(given.size()));
+    CHECK(g_simCurrentWeapon == byCat[0][0] && g_simTrunkItems == before && notedSince("4 weapons from the trunk are on you now", n), "the first one in your hands, the trunk as it was");
+    given.clear(); n = g_notes.size(); selectRow("Yes, Take Them", 10); tap(VK_RETURN); give(200);
+    CHECK(given.empty() && notedSince("0 weapons from the trunk", n), "again: no place free, nothing given");
+    g_simCarried = {byCat[4][0]}; g_simTrunkItems.insert(byCat[0].begin(), byCat[0].end()); lands = false; given.clear();
+    tap(VK_RETURN); give(600);
+    CHECK(given.size() == 3, "three the game doesn't put on you, and it ends (%d)", int(given.size()));
+    // root > character > wardrobe, weapon locker > a pistol that's his already but put away: the game's give adds nothing then
+    invAdd(1, 0, 0xAAAA0001u, false); invAdd(2, 1, 0x4F31C2D3u, false); invAdd(3, 2, 0x350BCC77u, false); invAdd(4, 2, 0x7A2BBA25u, false);
+    invAdd(5, 4, byCat[0][0], false);
+    g_simTrunkItems = {byCat[0][0], byCat[0][1]}; lands = true; given.clear(); n = g_notes.size();
+    tap(VK_RETURN); give(200);
+    CHECK(given == std::vector<uint32_t>{byCat[0][1]} && notedSince("1 weapons from the trunk are on you now", n), "one in your weapon locker is passed over");
+    g_inv.clear();
+    g_simTrunkItems.clear(); n = g_notes.size(); tap(VK_RETURN); give(100);
+    CHECK(notedSince("no weapons in the trunk", n), "an empty trunk: it says so");
+
+    sent.clear(); tap(VK_BACK); frames(3); CHECK(open("Unlock All Weapons in Trunk"), "the fill again"); yes(); run(90);
+    tap(VK_BACK); tap(VK_BACK); frames(3);
+    CHECK(open("Settings") && selectRow("Turn Everything Off", 80), "Settings > Turn Everything Off");
+    { const size_t c0 = sent.size(); tap(VK_RETURN); run(90); const size_t c = sent.size(); run(300); CHECK(c0 && sent.size() == c, "it stops a run (%d sent)", int(c)); }
+    trunkguns::simAdd = nullptr;
+    CHECK(g_argMismatch.empty(), "native cell counts match NativeDB");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 // ------------------------------------------------------------------ 0.13.0: Fix Game Weather (KEROSENE_SIM_WFIX=1)
 // The fix on a stand-in game image (no image first: it says so and stays off). The season follows the story forward;
 // a weather a mission forced is kept during the mission and let go 20 s after it; a scripted change in progress, a
@@ -5746,6 +5874,7 @@ int main() {
     if (const char* nn = getenv("KEROSENE_SIM_NEW")) return newRun(atoi(nn));
     if (const char* q = getenv("KEROSENE_SIM_QUICK")) return quickRun(atoi(q));
     if (getenv("KEROSENE_SIM_WFIX")) return wfixRun();
+    if (const char* k = getenv("KEROSENE_SIM_TRUNK")) return trunkRun(atoi(k));
     if (getenv("KEROSENE_SIM_WEAPONS")) return weaponsRun();
     if (getenv("KEROSENE_SIM_ITEMS")) return itemsRun();
     if (getenv("KEROSENE_SIM_WMODS")) return wmodsRun();
