@@ -3443,6 +3443,17 @@ static int driveRun() {
         CHECK(notedSince("Off-Road isn't getting through", n0) && gpsTasks(t) == 1, "Off-Road moving 45 s without getting closer: by road along the GPS route");
         stopNow();
         for (int i = 0; i < 3; ++i) { tap(VK_LEFT); frames(3); }  // back to Calm
+        // #351: only Calm stops behind other vehicles (driving flag 1) and at red lights (128)
+        int flags[3] = {};
+        for (int s = 0; s < 3; ++s) {
+            startAt(100.f, 200.f);
+            for (auto& c : g_calls) if (c.name == "TASK_VEHICLE_DRIVE_WANDER" && c.cells.size() > 5) flags[s] = int(c.cells[5]);
+            stopNow();
+            tap(VK_RIGHT); frames(3);
+        }
+        CHECK((flags[0] & 129) == 129 && !(flags[1] & 129) && !(flags[2] & 129) && (flags[2] & 512) && (flags[2] & 0x4000000),
+              "Calm waits in traffic and at lights, Fast and Aggressive don't (flags %X, %X, %X)", flags[0], flags[1], flags[2]);
+        for (int i = 0; i < 3; ++i) { tap(VK_LEFT); frames(3); }  // back to Calm
         tap(VK_F7); frames(10);
     }
     // J teleports to the waypoint (on foot).
