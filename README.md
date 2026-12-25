@@ -129,7 +129,8 @@ or `INSTALL.txt` in the zip ([release/INSTALL.txt](release/INSTALL.txt); larp an
   Wear Their Look, Play as or Copy the Nearest NPC, Saved NPCs, Saved Character Looks, Restore Character
 - **Wardrobe:** the game's whole 6,311-piece catalog for Jason, Lucia and any ped, plus 10,001 NPC pieces (police, SWAT
   and military gear, novelty masks, animal costumes); outfits saved 1:1, changes kept in your save, Add All to
-  Wardrobe, Character Looks, Take Off Everything, Body Layers, Body Shape (EXP) with Body Presets, Clothes Only outfits, Always Shoeless
+  Wardrobe, Character Looks, Take Off Everything, Body Layers, Body Shape (EXP) with Body Presets, Clothes Only outfits, Always Shoeless,
+  Skin (EXP: tone, tan, freckles, scars and more)
 - **Weapons:** all 130 weapons and their 130 unique variants, with pictures; Customize Weapons (every part, finish,
   colour and camo, with stats and the game's own builds); Saved Weapons and Loadouts (200 each, saved 1:1); No Spread
   and No Recoil, infinite ammo, Aim Assist, explosive and incendiary rounds, one-hit kills

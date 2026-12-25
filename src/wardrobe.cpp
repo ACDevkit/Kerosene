@@ -204,15 +204,21 @@ double g_saveDue[2] = {0, 0};           // when it's written, if it has settled 
 bool g_saveWriting = false;             // the write runs (a job): a save waits for it
 int g_saveAgain[2] = {0, 0};            // 0.15.0: writes that an addon's clothes still on them stopped, in a row
 bool g_saveLacks[2] = {false, false};   // 0.15.0: written without a piece of their own that didn't come back: again once it has
+bool g_saveSkin[2] = {false, false};    // that change has their own skin back (Skin): it isn't let go while the other one is played
 constexpr double kSaveSettle = 4.0;     // seconds after the last change
+void noteStoryChange(int w, const char* what) {
+    if (w < 0 || w > 1 || !g_saveChanges) return;
+    if (!g_savePending[w]) {
+        g_saveSkin[w] = false;
+        keepLog("%s changed (%s): kept for the save once it settles", w == 1 ? "Jason" : "Lucia", what);
+    }
+    g_savePending[w] = true;
+    g_saveDue[w] = util::now() + kSaveSettle;
+}
 void beforeStoryChange(const char* what) {
     undo::playerDresses();              // 0.15.0: what addons put on them goes: your own choice comes first
     failsafe::beforeChange(what);       // the restore point, before the first change of the session (0.12.0)
-    const int w = game::lead();
-    if (w < 0 || w > 1 || !g_saveChanges) return;
-    if (!g_savePending[w]) keepLog("%s changed (%s): kept for the save once it settles", w == 1 ? "Jason" : "Lucia", what);
-    g_savePending[w] = true;
-    g_saveDue[w] = util::now() + kSaveSettle;
+    noteStoryChange(game::lead(), what);
 }
 void startSaveWrite(int w, const char* why);  // below, with keepInSave
 const char* g_saveWait[2] = {nullptr, nullptr};  // why the write waits, said once each time it changes
@@ -5751,15 +5757,17 @@ int buildMenu() {
     buildLiveMenus();
     buildLayersMenu();  // 0.12.1, Syarx's #66
     const int shape = bodyshape::buildMenu();  // 0.10.0: Jason's and Lucia's body, face, fit and bounce
+    const int skinM = skin::buildMenu();       // skin tone, tan and the other skin layers, of any ped you are
 
     const int failsafeM = failsafe::buildMenu();  // 0.12.0: Restore Character (Failsafe), also in Model Changer
-    ui::get(id).rebuild = [clothing, body, shape, failsafeM](ui::Menu& m) {
+    ui::get(id).rebuild = [clothing, body, shape, skinM, failsafeM](ui::Menu& m) {
         // A model you became in Model Changer has no wardrobe: the same page, on its live look (0.10.0).
         const Ped me = game::me();
         if (game::exists(me) && game::basePed() != me) {  // you became another ped (Model Changer)
             g_liveMode = Live::Self;
             g_lastMe = me;
             liveRows(m);
+            m.link("Skin", skinM, "Skin tone, tan, freckles, scars, dirt and every other skin layer of the ped you became, wetness and sweat.").exp().markNew("0.15.1");
             return;
         }
         g_liveMode = Live::Self;  // back from Character Looks (Live::Story): the live pages never keep aiming at the story ped
@@ -5823,6 +5831,7 @@ int buildMenu() {
             .markNew("0.11.0");
         m.link("Body Shape", shape, "Reshape the character you play: fat and muscle per body part, chest, hips, "
                "butt, size, face, clothes fit and bounce. Jason and Lucia keep their own.").exp();
+        m.link("Skin", skinM, "Skin tone, tan, freckles, scars, dirt and every other skin layer of the character you play, wetness and sweat.").exp().markNew("0.15.1");
         m.link("Outfits", g_outfitsMenu, "Save what you're wearing, change back, or go back to the original outfit.");
         m.action("Restore Story Outfit", "Put back the mission outfit that was on before the first wardrobe change (the prison jumpsuit, for example).",
                  [] { restoreStoryOutfit(); });
@@ -6270,6 +6279,13 @@ bool keepInSave(const Ped& p, uint32_t character, std::string* why) {
     if (!ok && why) *why = s.fault ? "the game's outfit calls faulted" : "the game didn't take it";
     return ok;
 }
+// For Skin (skin.cpp): a layer Body Layers keeps off isn't put back, and their own skin back is a change to keep too (a
+// changed skin may be in the save already).
+bool skinLayerOff(const Ped& p, uint32_t item) { return layerKeptOff(p, item); }
+void skinRestored(int lead) {  // the character may have been switched since
+    noteStoryChange(lead, "Skin restored");
+    if (lead >= 0 && lead < 2) g_saveSkin[lead] = true;
+}
 // The failsafe holds the game's saves while this is true, and asks for writeForSave when one waits.
 bool keepsOff() { return g_keep || g_shoeless; }
 bool bodyItem(uint32_t item) { return isBody(item); }
@@ -6348,6 +6364,11 @@ void startSaveWrite(int w, const char* why) {
     g_saveWriting = true;
     keepLog("%s's changes written for the save (%s)", w == 1 ? "Jason" : "Lucia", why);
     if (!jobs::post("Keeping your clothes for the save", [w] {
+            if (game::lead() != w) {  // switched since: still noted, saveChangesTick writes it once they're played again
+                keepLog("%s's changes wait: another character is played now", w == 1 ? "Jason" : "Lucia");
+                g_saveWriting = false;
+                return;
+            }
             writeRounds(w);
             // 0.15.0: an addon's clothes didn't come off in time: the change isn't lost, for about a minute
             g_savePending[w] = !undo::ownLook() && ++g_saveAgain[w] < 6;
@@ -6359,12 +6380,13 @@ void startSaveWrite(int w, const char* why) {
 }
 }  // namespace
 // The failsafe, when a save of the game's waits for a noted change: written now (a change for the lead not played is
-// let go: their ped isn't you; a job of Kerosene's still running is waited for, asked again next tick).
+// let go, unless it has their own skin back: their ped isn't you; a job of Kerosene's still running is waited for,
+// asked again next tick).
 void writeForSave() {
     if (g_saveWriting) return;
     const int w = game::lead();
     for (int o = 0; o < 2; ++o)
-        if (g_savePending[o] && o != w) {
+        if (g_savePending[o] && o != w && !g_saveSkin[o]) {
             g_savePending[o] = false;
             keepLog("%s's changes not kept for the save: another character is played", o == 1 ? "Jason" : "Lucia");
         }

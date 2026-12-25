@@ -219,6 +219,15 @@ marked **N/A**, and say what to use instead.
   smaller. Face, fit, bounce and standing need the game's skeleton-posing routine untouched: with another mod that
   hooks it (the Modmee Character Editor itself), they stay off and the page says why; body sliders and size still work.
   After a fault in a game call that part is off until the game restarts (ViceHook.log says which).
+- Skin (EXP, build 1.0.2.1 only): the game takes at most 24 separately added pieces on a body. On Jason and Lucia Skin
+  builds them again as a whole when the room runs out; on any other model it stops at the limit and says so. The game also
+  shows only 1 to 4 layers of one kind on a part of the body (tan and sunburn share 3 places): with many on at once, one
+  can be on and not show. On the two darkest tones (Dark, Style 33 and 34) no tan shows: the game's own NPCs with a tan
+  and one of those tones look the same. A layer's strength is the game's own number for that layer, shared by every ped
+  that wears it as a piece, so another ped can change with it the next time the game builds its skin; Restore Original
+  puts it back. An NPC look's own layers are changed on your body only. In the game's wardrobe the preview shows the
+  character's own skin for a moment after each piece. After Reset Kerosene > Reset Settings the changes stay (press
+  Restore Original on the Skin page).
 - Outfits (0.10.0): a story model's own clothes have no key, so its outfit is saved as its look plus the pieces put on
   or taken off; until Kerosene has seen that look (put it on once in Character Looks) the outfit isn't saved. A piece
   with no key that isn't in the catalog can't be put back on a ped that no longer wears it (it's kept when it's on),

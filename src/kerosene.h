@@ -916,6 +916,8 @@ void readSettings(const util::Ini& ini);  // 0.15.0 (#407): settings.ini hair_co
 bool wardrobeClothing(uint32_t item);      // 0.15.0: a piece of the Wardrobe's clothing, whatever category the game files it under
 bool colourNeedsBuild(uint32_t item);      // 0.15.0 (#407): a hair or brow colour: it shows once the look is built again whole
 std::vector<uint32_t> wornItems(bool* ok = nullptr);  // what the wardrobe of the lead you are says they wear (items); *ok: it could be read
+bool skinLayerOff(const Ped& p, uint32_t item);  // Body Layers: a layer taken off there and kept off (Skin doesn't put it back)
+void skinRestored(int lead);        // Skin put a lead's own layers back (1 Jason, 0 Lucia): Keep Changes in Save writes the look again
 uint32_t heldOutfit();              // the outfit the game holds for the lead you are now (0 none)
 void clearHeldOutfit();             // the outfit the game holds for the lead you are cleared (kept for Restore Story Outfit)
 // 0.13.1: what p shows now kept as the outfits the game holds for story character `character` (Jason 0x072B3FF4, Lucia
@@ -1094,6 +1096,16 @@ void resetAll();                       // Reset Kerosene: both characters' own b
 void shutdown(bool processExit);       // DllMain detach: our pose callbacks off (no game calls; waits unless the game is exiting)
 void simSet(bool on, int who);         // the simulator only: the menu acts as if the game were there (who 0 Jason, 1 Lucia)
 }  // namespace bodyshape
+// Skin (skin.cpp, Wardrobe > Skin): skin tone, tan and every other kind of skin layer, wetness and sweat, on Jason, Lucia
+// or the ped you became. Changes on Jason and Lucia are kept in skin.ini.
+namespace skin {
+int buildMenu();                       // the Skin page (linked from the Wardrobe)
+void tick(double now);                 // UI fiber, every frame: menu picks, what's kept on, wetness and sweat
+void off();                            // Unload Kerosene: nothing held any more, the changes stay saved
+void effectsOff();                     // Turn Everything Off, settings reset: no lock on wetness or sweat
+void resetAll();                       // Reset Kerosene, worker fiber: no change held on Jason or Lucia (saved)
+void shutdown(bool processExit);       // DllMain detach: our hook's code out of the game (no natives)
+}  // namespace skin
 // Character looks (looks.cpp, 0.10.0, pull request #26 by dschmidt10): any ped in one of its own model's looks
 // (outfit:<model>#look=N), including looks the game never picks at random (cs_mandy's look 1). Build 1.0.2.1 only:
 // signature-checked, every call guarded, off after a fault.
