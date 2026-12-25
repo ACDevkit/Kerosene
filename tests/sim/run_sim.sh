@@ -264,6 +264,9 @@ KEROSENE_SIM_ROOT="$PWD/run_grip/" KEROSENE_SIM_GRIP=1 ./sim
 # Vehicle Jump (0.10.3).
 rm -rf run_vjump && mkdir -p run_vjump/mods/Kerosene && cp -r ../../data/* run_vjump/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_vjump/" KEROSENE_SIM_VJUMP=1 ./sim
+# Horn Boost (0.15.1).
+rm -rf run_horn && mkdir -p run_horn/mods/Kerosene && cp -r ../../data/* run_horn/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_horn/" KEROSENE_SIM_HORN=1 ./sim
 # Pad combos for every hotkey (0.11.0): two sessions.
 rm -rf run_padkeys && mkdir -p run_padkeys/mods/Kerosene && cp -r ../../data/* run_padkeys/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_padkeys/" KEROSENE_SIM_PADKEYS=1 ./sim

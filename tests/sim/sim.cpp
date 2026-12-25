@@ -566,6 +566,8 @@ static bool g_simInAir = false;  // IS_ENTITY_IN_AIR for the player (No Ragdoll 
 static bool g_simJumping = false;  // IS_PED_JUMPING for the player (Super Jump)
 // Auto Drive (KEROSENE_SIM_DRIVE): the player in the driver's seat of g_playerVeh, the car's speed, the waypoint.
 static bool g_simSeat = false, g_simWaypoint = true, g_simInCar = false;
+static bool g_simHorn = false;     // Horn Boost (KEROSENE_SIM_HORN): SET_VEHICLE_FORWARD_SPEED moves the car
+static uint32_t g_simControl = 0;  // the game control that's held (IS_CONTROL_PRESSED)
 static bool g_simOnBike = false;   // IS_PED_ON_ANY_BIKE for the player (No Vehicle Ejection, 0.12.1)
 static int g_simRiderSeat = -1;    // the seat the player is in (-1 the driver's)
 static float g_simCarSpeed = 0.f, g_simWpX = 500.f, g_simWpY = 600.f;
@@ -733,6 +735,8 @@ uint64_t* nativeCall() {
     else if (n == "IS_ENTITY_IN_WATER") g_ret[0] = E(0) == g_playerVeh && g_simCarWater;
     else if (n == "GET_ENTITY_UPRIGHT_VALUE") { float u = E(0) == g_playerVeh ? g_simUpright : 1.f; memcpy(&g_ret[0], &u, 4); }
     else if (n == "GET_GAME_TIMER") g_ret[0] = uint64_t(uint32_t(int(g_simGameMs)));
+    else if (n == "IS_CONTROL_PRESSED" && g_simControl) g_ret[0] = uint32_t(E(1)) == g_simControl;
+    else if (n == "SET_VEHICLE_FORWARD_SPEED" && g_simHorn && E(0) == g_playerVeh) g_simCarSpeed = fcell(c[2]);
     else if (n == "IS_PED_JUMPING") g_ret[0] = E(0) == g_playerPed && g_simJumping;
     else if (n == "_0x33E80177B03DA5B6") {  // put a loaded piece on: ped (2 cells), key bytes 0-7, key bytes 8-11, flag
         const uint32_t item = uint32_t(E(2));
@@ -4527,6 +4531,122 @@ static int gripRun() {
     return g_fail ? 1 : 0;
 }
 
+// ------------------------------------------------------------------ Horn Boost (0.15.1, KEROSENE_SIM_HORN=1)
+static int hornRun() {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    g_vehKeys.insert(mkey("banshee"));
+    simGetPadState() = reinterpret_cast<FARPROC>(&simGetPadStateFn);
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
+    g_simHorn = true;
+    printf("== 0.15.1 Horn Boost\n");
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    const char* boostName = "SET_VEHICLE_FORWARD_SPEED";
+    constexpr WORD L3 = 0x0040, R3 = 0x0080;
+    auto toggleMenu = [] { tap(VK_F7); frames(5); };
+    // The speed gained in that time with those pad buttons held, from 20 m/s, with the menu closed.
+    auto gain = [&](WORD buttons, double seconds = 1.0) {
+        g_simCarSpeed = 20.f; g_simPadButtons = buttons; frames(int(std::lround(seconds / g_simStep)));
+        g_simPadButtons = 0; frames(3);
+        return g_simCarSpeed - 20.f;
+    };
+    auto keyGain = [&](int vk) { g_simCarSpeed = 20.f; hold(vk, 1.0); frames(3); return g_simCarSpeed - 20.f; };
+    auto set = [&](const char* row, int key, int times) {  // the menu opens on the Horn Boost page for it and closes again
+        toggleMenu();
+        const bool ok = selectRow(row, 40);
+        for (int k = 0; k < times; ++k) tap(key);
+        toggleMenu();
+        return ok;
+    };
+    auto limitSet = [](uint64_t vehicle, float value, double since) {
+        int k = 0;
+        for (const auto& c : g_calls)
+            k += c.t >= since && c.name == "SET_ENTITY_MAX_SPEED" && c.cells.size() == 3 && c.cells[0] == vehicle && fcell(c.cells[2]) == value;
+        return k;
+    };
+    auto about = [](float is, float want, float off) { return std::fabs(is - want) <= off; };
+    const auto car = newEnt(1, mkey("banshee"), 100.f, 200.f, 30.f, 0.f);
+    g_playerVeh = car; g_simSeat = true; frames(5);
+    CHECK(gain(L3) == 0.f && countCalls(boostName) == 0, "off: the horn is only a horn");
+    toggleMenu();
+    CHECK(open("Vehicle") && open("Performance") && selectRow("Speed Boost", 40), "Vehicle > Performance > Speed Boost");
+    tap(VK_DOWN); frames(2);
+    CHECK(selectedRow() == "Horn Boost", "the Horn Boost page is right under it (%s)", selectedRow().c_str());
+    tap(VK_RETURN); frames(3);
+    CHECK(selectRow("Horn Boost", 5), "its first row, Horn Boost");
+    tap(VK_RETURN);
+    CHECK(gain(L3) == 0.f, "on, the menu still open: nothing");
+    toggleMenu();
+    // Hold: Boost Power (30 m/s) each second, whatever the frame rate, by any of the horn's three ways.
+    float g = gain(L3); CHECK(about(g, 30.f, 1.f), "L3 held for a second: %.1f m/s more", g);
+    g_simStep = 1.0 / 30.0; g = gain(L3); g_simStep = 1.0 / 144.0; const float g144 = gain(L3); g_simStep = 1.0 / 60.0;
+    CHECK(about(g, 30.f, 1.5f) && about(g144, 30.f, 1.5f), "the same at 30 and 144 fps (%.1f, %.1f)", g, g144);
+    g = keyGain('E');
+    frames(30); g_simControl = joaat("INPUT_VEH_HORN"); g_simCarSpeed = 20.f; frames(60); g_simControl = 0; frames(3);
+    const float byGame = g_simCarSpeed - 20.f;
+    CHECK(about(g, 30.f, 1.f) && about(byGame, 30.f, 1.f), "E and the game's own horn control too (%.1f, %.1f)", g, byGame);
+    g = gain(L3, 5); CHECK(about(g, 80.f, 0.6f), "it ends at Boost Top Speed, 100 m/s (%.1f)", g + 20.f);
+    g_simSeat = false; g = gain(L3); g_simSeat = true;
+    noclip::setActive(true); frames(5); const float inNoclip = gain(L3); noclip::setActive(false); frames(5);
+    g_simPaused = true; const float paused = gain(L3); g_simPaused = false; frames(3);
+    CHECK(g == 0.f && inNoclip == 0.f && paused == 0.f, "a passenger, in Noclip, paused: nothing (%.1f, %.1f, %.1f)", g, inNoclip, paused);
+    // Tap: half of it at once, each press.
+    CHECK(set("Horn Boost Mode", VK_RIGHT, 1), "Horn Boost Mode: Tap");
+    g = gain(L3); CHECK(about(g, 15.f, 0.01f), "Tap: one press gives 15 m/s, however long it's held (%.1f)", g);
+    gain(L3, 0.05); g_simControl = joaat("INPUT_VEH_HORN"); frames(12); g_simControl = 0; frames(3); g = g_simCarSpeed - 20.f;
+    CHECK(about(g, 15.f, 0.01f), "the game's control, on a moment after a quick L3, is the same press (%.1f)", g);
+    // R3 / Own Key: honking boosts nothing.
+    CHECK(set("Horn Boost Button", VK_RIGHT, 1), "Horn Boost Button: R3 / Own Key");
+    const float l3 = gain(L3), e = keyGain('E'), r3 = gain(R3), shift = keyGain(VK_SHIFT);
+    CHECK(l3 == 0.f && e == 0.f && about(r3, 15.f, 0.01f) && about(shift, 15.f, 0.01f), "R3 and Shift boost, L3 and E don't (%.1f, %.1f, %.1f, %.1f)", r3, shift, l3, e);
+    CHECK(set("Horn Boost Key", VK_RIGHT, 5), "Horn Boost Key: X");
+    const float x = keyGain('X'), before = keyGain(VK_SHIFT);
+    CHECK(about(x, 15.f, 0.01f) && before == 0.f, "the key you picked, not the one before it (%.1f, %.1f)", x, before);
+    // Quick taps in air that takes more the faster it goes (30 m/s off each second at 100 m/s). The highest speed they reach.
+    auto taps = [&](int n) {
+        float most = 0.f;
+        for (int k = 0; k < n; ++k) {
+            g_simPadButtons = R3;
+            for (int f = 0; f < 15; ++f) {
+                if (f == 5) g_simPadButtons = 0;
+                g_simCarSpeed = std::max(0.f, g_simCarSpeed - 0.003f * g_simCarSpeed * g_simCarSpeed / 60.f);
+                frame();
+                most = std::max(most, g_simCarSpeed);
+            }
+        }
+        return most;
+    };
+    double t = g_simTime;
+    g_simCarSpeed = 20.f; g = taps(20);
+    CHECK(about(g, 100.f, 0.1f) && limitSet(car, 1000.f, t) == 0, "20 quick taps end at Boost Top Speed, the game's own limit is left alone (%.0f m/s)", g);
+    CHECK(set("Boost Without Limit", VK_RETURN, 1), "Boost Without Limit on");
+    t = g_simTime; g_simCarSpeed = 20.f; frames(100); g = taps(20);
+    CHECK(g > 310.f && g < 320.1f && limitSet(car, 1000.f, t) > 0, "20 quick taps are 20 x 15 m/s, the game's own limit is moved (%.0f m/s)", g);
+    g_simPadLT = 255; frames(2); g_simPadLT = 0; g_simCarSpeed = 200.f; g = gain(R3) + 20.f;
+    CHECK(about(g, 35.f, 0.01f), "braking starts over: from the speed it has now (%.1f m/s)", g);
+    CHECK(limitSet(car, -1.f, t) == 0, "until you get out");
+    t = g_simTime; g_playerVeh = 0; frames(3);
+    CHECK(limitSet(car, -1.f, t) == 1, "getting out: the vehicle has its own limit back");
+    auto fast = [&] { g_playerVeh = car; g_simCarSpeed = 150.f; frames(100); g_simPadButtons = R3; frames(5); g_simPadButtons = 0; frames(3); t = g_simTime; };
+    fast(); for (auto h : g_simUnloadHandlers) h();
+    CHECK(!g_simUnloadHandlers.empty() && limitSet(car, -1.f, t) == 1, "so it has before a plugin reload");
+    fast();
+    CHECK(set("Boost Without Limit", VK_RETURN, 1) && limitSet(car, -1.f, t) == 1, "and when Boost Without Limit is switched off");
+    set("Boost Without Limit", VK_RETURN, 1); fast();
+    toggleMenu();
+    for (int k = 0; k < 6 && ui::isOpen(); ++k) { tap(VK_BACK); frames(3); }
+    if (!ui::isOpen()) toggleMenu();
+    CHECK(open("Settings") && selectRow("Turn Everything Off", 120), "Settings > Turn Everything Off");
+    tap(VK_RETURN); frames(5);
+    CHECK(limitSet(car, -1.f, t) == 1, "and with Turn Everything Off");
+    toggleMenu();
+    CHECK(gain(R3) == 0.f && gain(L3) == 0.f, "which switches Horn Boost off too");
+    for (auto& [nm, ab] : g_argMismatch) { CHECK(false, "%s called with %d cells, NativeDB says %d", nm.c_str(), ab.first, ab.second); }
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 // ------------------------------------------------------------------ Vehicle Jump (0.11.0, from #72)
 // ------------------------------------------------------------------ 0.11.0: the update check (KEROSENE_SIM_UPDATE=mode)
 // KEROSENE_SIM_LATEST is what the "servers" answer (updates.cpp's simulator path). Modes: newer, same, older (this build
@@ -5728,6 +5848,7 @@ int main() {
     if (const char* a = getenv("KEROSENE_SIM_AIM")) return aimRun(atoi(a));
     if (getenv("KEROSENE_SIM_VJUMP")) return vjumpRun();
     if (const char* u = getenv("KEROSENE_SIM_UPDATE")) return updateRun(u);
+    if (getenv("KEROSENE_SIM_HORN")) return hornRun();
     if (const char* phase = getenv("KEROSENE_SIM_DRIVETRAIN")) return drivetrainRun(atoi(phase));
     if (getenv("KEROSENE_SIM_GRIP")) return gripRun();
     if (const char* l = getenv("KEROSENE_SIM_LAYER")) return larpRun(l);
