@@ -785,6 +785,7 @@ int buildMenu() {
             firstperson::off();
             player::reset();
             world::reset();
+            mtimers::off(true);  // 0.15.1: at once, nothing ticks after this
             sandbox::reset();
             visuals::reset();
             npc::reset();
@@ -849,6 +850,7 @@ int buildMenu() {
             firstperson::off();
             player::reset();
             world::reset();
+            mtimers::off();
             sandbox::reset();
             visuals::reset();
             npc::reset();

@@ -13,6 +13,7 @@
 //   trackers.cpp   No trackers on spawned vehicles (0.9.2): the tracker part taken off, or a tracker-free preset
 //   peds.cpp       Peds: spawner, model changer, story characters (clothing is wardrobe.cpp)
 //   npc.cpp        NPC inspector (director mode)
+//   mtimers.cpp    Pause Mission Timers (build 1.0.2.1)
 //   world.cpp      World, Time & Weather, Mission
 //   freecam.cpp    Detached freecam, Ghost observer
 //   noclip.cpp     Noclip (on foot and in vehicles)
@@ -586,6 +587,12 @@ namespace restricted { void addItems(int worldMenu); void tick(double now); void
 // Open Nearest Vault (vault.cpp, World): the nearest bank vault door within 10 m swings open (1.0.2.1 only).
 namespace vault     { void openNearest(); }
 namespace world     { int buildWorld(int timeM); int buildTime(); int buildMission(); void tick(double now); void reset(); void labArea(float r, uint32_t flags); bool pedsFlee(); }
+// Pause Mission Timers (mtimers.cpp, 0.15.1): the clock the game's scripts are told stands still. Build 1.0.2.1 only.
+namespace mtimers {
+void addItems(int missionMenu);
+void tick(double now);
+void off(bool atOnce = false);  // the scripts' clock goes on and catches up later; at once: it jumps on now (Unload Kerosene)
+}  // namespace mtimers
 namespace freecam {
 int buildMenu();
 void tick(double now, float dt);
