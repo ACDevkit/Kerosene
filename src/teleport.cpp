@@ -340,6 +340,7 @@ void watch(const Entity& e, Vector3 at, float floor, Vector3 home, float homeHea
 
 static Result landImpl(Request r);
 Result land(Request r) {
+    if (r.atStart && !r.atStart(r)) return {};
     const Vector3 to = r.to;
     const Result out = landImpl(std::move(r));
     if (out.ok) addons::teleported(Vector3{to.x, to.y, out.z}, out.water);
@@ -367,14 +368,16 @@ static Result landImpl(Request r) {
                 r.to.x += std::sin(r.headingRad) * 5.f, r.to.y -= std::cos(r.headingRad) * 5.f;
             r.to.z += lift(e);
         }
+        const Vector3 speed = r.fly ? vh::invoke<Vector3>(0x95BE623A0D24F67Eull, e, FALSE) : Vector3{};  // GET_ENTITY_SPEED_VECTOR, world space
         const double start = util::now();
         bool gameSaid = false;
         const bool loaded = holdUntilLoaded(e, r.to, kExactMinMs, kExactMaxMs, &r, &gameSaid);
         release(e);
+        if (r.fly && game::exists(e)) ENTITY::SET_ENTITY_VELOCITY(e, speed);
         out.ms = int((util::now() - start) * 1000.0);
         util::log("teleport: %s: exact spot (%.1f, %.1f, %.1f), collision %s in %d ms", label.c_str(), x, y, r.to.z,
                   loaded ? (gameSaid ? "reported loaded" : "found by probe") : "not confirmed", out.ms);
-        watch(e, r.to, r.to.z - 8.f, home, homeHeading, label);
+        if (!r.fly) watch(e, r.to, r.to.z - 8.f, home, homeHeading, label);
         if (!r.quiet) util::notify("Teleported to %s", label.c_str());
         out.ok = true;
         out.ground = out.z = r.to.z;

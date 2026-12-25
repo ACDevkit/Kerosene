@@ -130,6 +130,12 @@ motion_test=$(mktemp)
 trap 'rm -f -- "$motion_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../camera_motion_test.cpp -o "$motion_test" && "$motion_test"
 )
+# Auto Teleport to Objective (0.15.1): when it goes, and to which one.
+(
+goal_test=$(mktemp)
+trap 'rm -f -- "$goal_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../goal_watch_test.cpp -o "$goal_test" && "$goal_test"
+)
 # Picture cards for animals, weapons, items and props (0.14.2, #151): the tables, and with KEROSENE_SIM_TTPF every picture.
 (
 pic_test=$(mktemp)
@@ -302,6 +308,10 @@ KEROSENE_SIM_ROOT="$PWD/run_vpic/" KEROSENE_SIM_VPIC=1 ./sim
 rm -rf run_vpic && mkdir -p run_vpic/mods/Kerosene && cp -r ../../data/* run_vpic/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_vpic/" KEROSENE_SIM_VPIC=1 KEROSENE_SIM_SCOOTER=1 ./sim
 rm -rf run_vpic
+# Teleport to Objective and Objective Marker (0.15.1): the map's blips in memory.
+rm -rf run_objective && mkdir -p run_objective/mods/Kerosene && cp -r ../../data/* run_objective/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_objective/" KEROSENE_SIM_OBJECTIVE=1 ./sim
+rm -rf run_objective
 # HUD widgets, addon hotkeys and input, events, services and dependencies (0.13.5, addon API 1.3): fake addons that draw,
 # read and keep input, hear the game (through a stand-in for ViceHook's event bus) and each other, need each other and
 # call each other's services; and examples\api-test-addon, run as it is.

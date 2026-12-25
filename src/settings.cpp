@@ -793,6 +793,7 @@ int buildMenu() {
             vehicles::reset();  // 0.14.1: nothing left indestructible or boosted (#275, #320)
             shots::stop();
             keroradio::off();
+            bookmarks::objectiveOff();
             aimassist::off();
             surfaceGrip::off();
             wardrobe::alwaysShoelessOff();
@@ -852,6 +853,7 @@ int buildMenu() {
             sandbox::reset();
             visuals::reset();
             npc::reset();
+            bookmarks::objectiveOff();
             drive::off();
             vautodrive::reset();
             vehicles::reset();  // 0.14.1: Indestructible, Auto Repair (#266, #275), Engine Power and Top Speed Boost (#320)
