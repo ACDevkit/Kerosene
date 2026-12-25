@@ -45,8 +45,8 @@ bool nativeOk(uint64_t nid) {
 
 static bool bool8(uint64_t cell) { return (cell & 0xFF) != 0; }
 
-// Peds made for the player's own body (a model change, a wardrobe stand-in) are not "spawned" for addons: the model
-// change has its own event. While one of these is alive, createPed tells addons nothing.
+// Temporary entities (a model-change stand-in, a wardrobe helper, a showroom preview) are not "spawned" for addons.
+// While one of these is alive, createPed/createVehicle tell addons nothing.
 static int g_quietSpawns = 0;
 struct QuietSpawn {
     QuietSpawn() { ++g_quietSpawns; }
@@ -1320,8 +1320,14 @@ bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
     }
     show(*out);
     remember(*out);
-    addons::entitySpawned(KEROSENE_ENTITY_VEHICLE, key, *out);
+    if (!g_quietSpawns) addons::entitySpawned(KEROSENE_ENTITY_VEHICLE, key, *out);
     return true;
+}
+
+// A vehicle Kerosene only uses temporarily and deletes again (the 3D showroom): addons hear no spawn event for it.
+bool createHelperVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
+    QuietSpawn quiet;
+    return createVehicle(key, pos, heading, out);
 }
 // An object (a prop, Spawn by Hash, 0.12.0; the same create as Kyuhl's Spooner, #106): Kerosene's own slot first, then
 // ViceHook's spawnObject. Kept as Kerosene's

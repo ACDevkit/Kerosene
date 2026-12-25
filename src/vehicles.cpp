@@ -14,6 +14,7 @@
 #include "handling_tune.h"
 #include "vhx.h"
 
+#include <cstdio>
 #include <map>
 
 namespace vehicles {
@@ -71,6 +72,7 @@ double g_pvSince = 0.0;
 double g_pvBorn = 0.0;
 bool g_pvLoading = false;
 bool g_pvFailed = false;
+uint64_t g_pvModelKey = 0;
 struct PendingPreviewDelete { Vehicle vehicle; double retryAt; };
 std::vector<PendingPreviewDelete> g_pvDeleteRetries;
 
@@ -800,6 +802,8 @@ bool selectedVehicleThing(uint64_t* key, std::string* setup, std::string* idOut)
     if (sel >= int(m.items.size())) return false;
     const ui::Item& it = m.items[size_t(sel)];
     if (!it.thing || it.thing->kind != "vehicle") return false;
+    // Rejected models and other NA rows refuse the normal action; browsing them must not stream or create a preview.
+    if (it.badge == ui::Badge::NA) return false;
 
     const std::string& raw = it.thing->id;
     const size_t bar = raw.find('|');
@@ -811,6 +815,68 @@ bool selectedVehicleThing(uint64_t* key, std::string* setup, std::string* idOut)
     if (setup) *setup = bar + 1 < raw.size() ? raw.substr(bar + 1) : std::string();
     if (idOut) *idOut = raw;
     return true;
+}
+
+std::wstring previewCleanupPath() { return util::dataDir() + L"vehicle_showroom_cleanup.ini"; }
+
+std::string previewRef(const Vehicle& v) {
+    return util::fmt("%016llX:%016llX", (unsigned long long)v.a, (unsigned long long)v.b);
+}
+
+bool parsePreviewRef(const std::string& text, Vehicle* out) {
+    unsigned long long a = 0, b = 0;
+    if (std::sscanf(text.c_str(), "%llX:%llX", &a, &b) != 2 || (!a && !b)) return false;
+    *out = Vehicle{};
+    out->a = a;
+    out->b = b;
+    return true;
+}
+
+// Failed deletions are rare, but a hot reload ends this DLL's retry tick. Keep handles only for this game process;
+// a restart can reuse entity handles, so the session id discards the file outside a hot reload.
+void savePreviewCleanupState() {
+    util::Ini ini;
+    const std::wstring path = previewCleanupPath();
+    ini.load(path);
+    std::string list;
+    for (const PendingPreviewDelete& p : g_pvDeleteRetries) {
+        if (!p.vehicle.valid()) continue;
+        if (!list.empty()) list += ",";
+        list += previewRef(p.vehicle);
+    }
+    if (list.empty()) {
+        DeleteFileW(path.c_str());
+        return;
+    }
+    ini.set("session", util::gameSessionId());
+    ini.set("vehicles", list);
+    ini.save(path, "# Kerosene 3D showroom vehicles waiting for deletion in this game session\n");
+}
+
+void recoverPreviewCleanup(double now) {
+    static bool done = false;
+    if (done) return;
+    done = true;
+
+    const std::wstring path = previewCleanupPath();
+    util::Ini ini;
+    if (!ini.load(path)) return;
+    if (ini.get("session") != util::gameSessionId()) {
+        DeleteFileW(path.c_str());
+        return;
+    }
+
+    const std::string list = ini.get("vehicles");
+    size_t start = 0;
+    while (start <= list.size()) {
+        const size_t comma = list.find(',', start);
+        const std::string token = list.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+        Vehicle v;
+        if (parsePreviewRef(util::trim(token), &v)) g_pvDeleteRetries.push_back({v, now});
+        if (comma == std::string::npos) break;
+        start = comma + 1;
+    }
+    if (g_pvDeleteRetries.empty()) DeleteFileW(path.c_str());
 }
 
 bool tryDeletePreviewVehicle(Vehicle preview) {
@@ -829,7 +895,9 @@ void rememberPreviewDelete(Vehicle preview, double retryAt) {
     if (!preview.valid()) return;
     const bool already = std::any_of(g_pvDeleteRetries.begin(), g_pvDeleteRetries.end(),
                                      [&](const PendingPreviewDelete& p) { return p.vehicle == preview; });
-    if (!already) g_pvDeleteRetries.push_back({preview, retryAt});
+    if (already) return;
+    g_pvDeleteRetries.push_back({preview, retryAt});
+    savePreviewCleanupState();
 }
 
 // Ownership moves out of the active slot immediately; if deletion is still pending, tick retries the handle.
@@ -844,18 +912,33 @@ void deletePreviewVehicle(Vehicle& preview) {
 }
 
 void retryPreviewDeletes(double now) {
+    bool changed = false;
     for (auto it = g_pvDeleteRetries.begin(); it != g_pvDeleteRetries.end();) {
         if (now < it->retryAt) {
             ++it;
             continue;
         }
-        if (!it->vehicle.valid() || !game::exists(it->vehicle) || tryDeletePreviewVehicle(it->vehicle))
+        if (!it->vehicle.valid() || !game::exists(it->vehicle) || tryDeletePreviewVehicle(it->vehicle)) {
             it = g_pvDeleteRetries.erase(it);
-        else {
+            changed = true;
+        } else {
             it->retryAt = now + 0.5;
             ++it;
         }
     }
+    if (changed) savePreviewCleanupState();
+}
+
+// Unload handlers must not WAIT. Make one non-blocking attempt at queued handles and persist any that remain so the
+// next Kerosene instance in the same game process can retry them.
+void flushPreviewDeletesForUnload() {
+    g_pvDeleteRetries.erase(std::remove_if(g_pvDeleteRetries.begin(), g_pvDeleteRetries.end(),
+                                           [](PendingPreviewDelete& p) {
+                                               return !p.vehicle.valid() || !game::exists(p.vehicle) ||
+                                                      tryDeletePreviewVehicle(p.vehicle);
+                                           }),
+                           g_pvDeleteRetries.end());
+    savePreviewCleanupState();
 }
 
 void deletePreviewNow() {
@@ -907,8 +990,9 @@ Spot previewSpot(uint64_t key) {
     }
     const float dx = dir.x / dlen, dy = dir.y / dlen;
     const float playerAhead = std::clamp((rp.x - cam.x) * dx + (rp.y - cam.y) * dy, 0.0f, 12.0f);
-    // Keep the whole vehicle readable: a small extra gap accounts for its rear half and camera FOV.
-    const float distance = playerAhead + 2.0f + std::clamp(fp.halfLen * 0.25f, 0.0f, 0.8f);
+    // Rotation can put any corner behind the centre, so use the box's full centre-to-corner reach rather than a
+    // capped fraction of its length. The extra 2 m is the showroom gap.
+    const float distance = playerAhead + 2.0f + std::hypot(fp.halfLen, fp.halfWid);
 
     const float x = cam.x + dx * distance;
     const float y = cam.y + dy * distance;
@@ -926,8 +1010,10 @@ void startPreview(uint64_t key, const std::string setup, const std::string label
         auto current = [&] { return token == g_pvToken; };
         if (!current()) return;
 
+        g_pvModelKey = key;
         if (!game::loadModel(key, 5000)) {
             game::releaseModel(key);
+            g_pvModelKey = 0;
             if (current()) {
                 g_pvLoading = false;
                 g_pvFailed = true;
@@ -938,13 +1024,15 @@ void startPreview(uint64_t key, const std::string setup, const std::string label
         // Selection can move again while the model streams; don't create a vehicle whose token is already stale.
         if (!current()) {
             game::releaseModel(key);
+            g_pvModelKey = 0;
             return;
         }
 
         const Spot spot = previewSpot(key);
         Vehicle v;
-        const bool ok = game::createVehicle(key, spot.pos, spot.heading, &v);
+        const bool ok = game::createHelperVehicle(key, spot.pos, spot.heading, &v);
         game::releaseModel(key);
+        g_pvModelKey = 0;
 
         if (!current()) {
             if (ok && v.valid()) deletePreviewVehicle(v);
@@ -984,6 +1072,7 @@ void startPreview(uint64_t key, const std::string setup, const std::string label
 }
 
 void previewTick(double now) {
+    recoverPreviewCleanup(now);
     retryPreviewDeletes(now);
     if (!g_showroom) {
         if (g_pv.valid() || g_pvLoading) cancelPreview();
@@ -1266,6 +1355,12 @@ void unguard() {
 // options themselves stay as they are: the reloaded Kerosene puts them back on the car you're in.
 void unloadNow() {
     cancelPreview();
+    flushPreviewDeletesForUnload();
+    // The worker fiber is stopped by reload; release a model request that was still streaming.
+    if (g_pvModelKey) {
+        game::releaseModel(g_pvModelKey);
+        g_pvModelKey = 0;
+    }
     unguard();
     performance.clear();
 }
