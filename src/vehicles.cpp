@@ -1616,6 +1616,7 @@ bool setPlate(const std::string& typed) { return tune::plate(typed, &g_plate); }
 // Indestructible protected given back (#266, #275); Engine Power and Top Speed Boost back to stock and taken off the
 // car they were on (Daniel210191's pull request #320).
 void reset() {
+    cancelPreview();
     g_god = false;
     g_autoRepair = g_alwaysClean = false;
     unguard();
@@ -1819,6 +1820,13 @@ int buildOptions() {
             util::notify("Unlocked: no key needed");
         });
     return id;
+}
+
+// The menu's Unload Kerosene stops the normal feature loop, but failed preview deletions still need retries while
+// the DLL and its worker remain loaded. main.cpp calls this slim path from its g_unloaded branch.
+void tickUnloaded(double now) {
+    recoverPreviewCleanup(now);
+    retryPreviewDeletes(now);
 }
 
 void tick(double now) {
