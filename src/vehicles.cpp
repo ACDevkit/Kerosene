@@ -1237,6 +1237,7 @@ int buildOptions() {
     const int wheels = vshop::wheelsMenu();
     const int saved = vsaved::buildMenu();
     const int autoDrive = vautodrive::buildMenu();
+    const int horn = hornboost::buildMenu();
     const int perfM = ui::create("Performance", "vehicle_performance");
     const int jumpM = ui::create("Vehicle Jump", "vehicle_jump");
     const int protM = ui::create("Protection & Repair", "vehicle_protection");
@@ -1354,6 +1355,8 @@ int buildOptions() {
             Vehicle v = needVehicle();
             if (v.valid()) VEHICLE::SET_VEHICLE_FORWARD_SPEED(v, ENTITY::GET_ENTITY_SPEED(v) + 15.f, FALSE);
         })
+        .link("Horn Boost", horn, "Speed Boost on one button while you drive, held or tapped: the horn, or R3 and a key of your own.")
+        .markNew("0.15.1")
         .action("Stop", "Brings the vehicle to a dead stop.", [] {
             Vehicle v = needVehicle();
             if (v.valid()) VEHICLE::SET_VEHICLE_FORWARD_SPEED(v, 0.f, FALSE);

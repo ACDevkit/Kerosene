@@ -291,6 +291,7 @@ void uiMain() {
             PERF("workshop::tick", workshop::tick(now));  // the Workshop (0.13.5): its downloads' results, its start check
             PERF("weapons::tick", weapons::tick(now));
             PERF("aimassist::tick", aimassist::tick(now));  // Aim Assist (0.12.1, selebate's #29): after the menu read this frame's keys
+            PERF("hornboost::tick", hornboost::tick());  // Horn Boost (0.15.1)
             PERF("vehicles::tick", vehicles::tick(now));
             PERF("shots::tick", shots::tick(now));  // Take Screenshot (0.15.0)
             PERF("wardrobe::tick", wardrobe::tick(now));
