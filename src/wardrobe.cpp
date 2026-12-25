@@ -1701,9 +1701,10 @@ void takeAll() {
                     wearlook::pieceOff(target, x.item);
                 }
             util::log("wardrobe: take off everything on %s in a look: accessories only [%s], %d off", who.c_str(), metaped::list(acc).c_str(), off);
-            util::notify(i18n::tr("%s: %d accessor%s off. On a look from Wear Their Look its clothes stay: its body was built for them").c_str(),
-                         i18n::tr(who).c_str(), off,
-                         i18n::language() == "en-US" ? (off == 1 ? "y" : "ies") : "");
+            const char* source = "%s: %d accessor%s off. On a look from Wear Their Look its clothes stay: its body was built for them";
+            const std::string message = i18n::tr(source);
+            const char* englishEnding = off == 1 ? "y" : "ies";
+            util::notify(message.c_str(), i18n::tr(who).c_str(), off, message == source ? englishEnding : "");
             return ui::refresh();
         }
         const bool story = who == "Jason" || who == "Lucia";  // their body comes from the wardrobe

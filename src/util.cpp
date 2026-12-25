@@ -104,6 +104,23 @@ size_t utf8Len(const std::string& s) {
 
 std::string utf8Prefix(const std::string& s, size_t chars) { return textfmt::utf8Prefix(s, chars); }
 
+uint32_t utf8Next(std::string_view s, size_t& offset) {
+    const unsigned char lead = static_cast<unsigned char>(s[offset++]);
+    size_t tail = 0;
+    uint32_t cp = lead;
+    if (lead >= 0xC2 && lead <= 0xDF) { tail = 1; cp = lead & 0x1F; }
+    else if (lead >= 0xE0 && lead <= 0xEF) { tail = 2; cp = lead & 0x0F; }
+    else if (lead >= 0xF0 && lead <= 0xF4) { tail = 3; cp = lead & 0x07; }
+    if (tail > s.size() - offset) return lead;
+    for (size_t i = 0; i < tail; ++i) {
+        const unsigned char byte = static_cast<unsigned char>(s[offset + i]);
+        if ((byte & 0xC0) != 0x80) return lead;
+        cp = (cp << 6) | (byte & 0x3F);
+    }
+    offset += tail;
+    return cp;
+}
+
 std::vector<std::string> split(const std::string& s, char sep) {
     std::vector<std::string> out;
     size_t start = 0;
