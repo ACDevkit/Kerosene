@@ -625,6 +625,9 @@ bool hudHidden();                 // 0.14.1: Hide HUD is on (nothing Spooner Mod
 bool mouseTurn(bool on, bool sticksKept, float gameTurned, float fov, float* yaw, float* pitch);
 const char* mouseSource();        // for the log
 }  // namespace spooner
+// Cinematic Bars, No Camera Shake, Clear Screen Effects and the three picture switches (cinema.cpp, 0.15.1): rows on Creator &
+// Freecam. off() gives the game its own picture back.
+namespace cinema { void addItems(int creatorMenu); void tick(double now); void draw(); void off(); }
 // Noclip: fly you (or the vehicle you're in) through everything; really moves you (noclip.cpp).
 namespace noclip {
 void toggleRow(ui::Menu& m);  // Noclip, Noclip Speed, Noclip Transparency rows (Player menu)

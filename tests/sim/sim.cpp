@@ -4527,6 +4527,281 @@ static int gripRun() {
     return g_fail ? 1 : 0;
 }
 
+// ------------------------------------------------------------------ 0.15.1: Cinematic Bars, No Camera Shake, Clear Screen Effects
+// KEROSENE_SIM_CINEMA=1; =2 is a game build without their natives (nativeOk keeps its first answer).
+static int cinemaRun(int phase) {
+    const uint64_t kStop = 0x6F049A061F21BC2Dull, kPostFx = 0xB39B02DE99A9F5F2ull, kTimecycle = 0x29CB6E04F1C0B50Dull;
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    if (phase == 2) for (uint64_t n : {kStop, kPostFx, kTimecycle}) g_ndb.erase(n);
+    printf("== 0.15.1 Cinematic Bars, No Camera Shake, Clear Screen Effects%s\n", phase == 2 ? ", without their natives" : "");
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    auto press = [](const char* row) { const bool found = selectRow(row, 60); tap(VK_RETURN); frames(3); return found; };
+    auto back = [] { tap(VK_BACK); frames(3); };
+    auto on = [](const char* row) { return ui::testRowToggle(ui::testPageByTitle("Creator & Freecam"), row); };
+    auto now0 = [] { return g_simTime + 1e-6; };
+    auto drawn = [] {  // one frame's drawing, in order
+        std::vector<std::string> out;
+        const std::string tmp = g_root + "_drawn.txt";
+        g_drawOut = fopen(tmp.c_str(), "w"); frame(); fclose(g_drawOut); g_drawOut = nullptr;
+        std::ifstream f(tmp);
+        for (std::string l; std::getline(f, l);) out.push_back(l);
+        return out; };
+    auto barsFirst = [](const std::vector<std::string>& d, float h) {  // the two bars, before anything else
+        float x, y, w, t; unsigned c;
+        if (d.size() < 2 || sscanf(d[0].c_str(), "R %f %f %f %f %x", &x, &y, &w, &t, &c) != 5) return false;
+        if (x != 0.f || y != 0.f || w != 1.f || std::fabs(t - h) > 0.002f || c != 0x000000FFu) return false;
+        if (sscanf(d[1].c_str(), "R %f %f %f %f %x", &x, &y, &w, &t, &c) != 5) return false;
+        return x == 0.f && std::fabs(y + t - 1.f) < 1e-4f && w == 1.f && std::fabs(t - h) < 0.002f && c == 0x000000FFu; };
+    CHECK(!barsFirst(drawn(), 0.10f) && countCalls("STOP_GAMEPLAY_CAM_SHAKING") == 0, "a fresh start: no bars, the camera left alone");
+    tap(VK_F7); frames(10);
+    CHECK(open("Creator & Freecam") && on("Cinematic Bars") == 0 && on("No Camera Shake") == 0, "Creator & Freecam: both rows off");
+
+    CHECK(press("Cinematic Bars") && barsFirst(drawn(), 0.10f) && drawn().size() > 50, "Cinematic Bars: 10%% at the top and the bottom, under the menu");
+    selectRow("Bar Size"); tap(VK_RIGHT); tap(VK_RIGHT); frames(2);
+    CHECK(barsFirst(drawn(), 0.12f), "Bar Size 12%%: both follow");
+    CHECK(press("Clean Recording Mode"), "Clean Recording Mode on");
+    tap(VK_F7); frames(20);
+    { const auto d = drawn(); CHECK(barsFirst(d, 0.12f) && d.size() == 2, "and the menu closed: the bars and nothing else (%d drawn)", int(d.size())); }
+    tap(VK_F7); frames(20);
+    press("Clean Recording Mode");
+
+    if (phase == 2) {
+        size_t n = g_notes.size();
+        CHECK(press("No Camera Shake") && on("No Camera Shake") == 0 && notedSince("No Camera Shake: this game build doesn't have the native it needs", n),
+              "No Camera Shake without its native: says so and stays off");
+        n = g_notes.size();
+        CHECK(press("Clear Screen Effects") && notedSince("Clear Screen Effects: this game build doesn't have the natives it needs", n), "Clear Screen Effects without them: says so");
+        CHECK(countCalls("<unknown>") == 0, "and none of them was called");
+        return g_fail ? 1 : 0;
+    }
+    CHECK(press("No Camera Shake") && on("No Camera Shake") == 1, "No Camera Shake on");
+    double t = now0(); frames(60);
+    { const Call* c = lastCall("STOP_GAMEPLAY_CAM_SHAKING");
+      CHECK(countCalls("STOP_GAMEPLAY_CAM_SHAKING", t) == 60 && c->cells[0] == 1, "every frame, at once (%d in 60)", countCalls("STOP_GAMEPLAY_CAM_SHAKING", t)); }
+    press("No Camera Shake"); t = now0(); frames(60);
+    CHECK(countCalls("STOP_GAMEPLAY_CAM_SHAKING", t) == 0, "off: the camera left alone again");
+
+    // Kerosene's rain shows through the timecycle modifier the row clears.
+    back(); CHECK(open("World") && open("Time & Weather") && selectRow("Rain"), "World > Time & Weather > Rain");
+    tap(VK_RIGHT); tap(VK_RIGHT); frames(120); back(); back();
+    const uint32_t rain = g_tcMod;
+    CHECK(rain == joaat("w_mod_precip_100_drizzle") && open("Creator & Freecam"), "Rain Drizzle's look is on");
+    size_t n = g_notes.size(); t = now0();
+    CHECK(press("Clear Screen Effects") && countCalls("ANIMPOSTFX_STOP_ALL", t) == 1 && countCalls("CLEAR_TIMECYCLE_MODIFIER", t) == 1 && notedSince("Screen effects cleared", n),
+          "Clear Screen Effects: both cleared, once");
+    frames(150);
+    CHECK(g_tcMod == rain, "and the rain's look is back within 2.5 s");
+
+    press("No Camera Shake"); back();
+    CHECK(open("Settings") && press("Turn Everything Off"), "Settings > Turn Everything Off");
+    t = now0(); tap(VK_F7); frames(400);
+    CHECK(on("Cinematic Bars") == 0 && on("No Camera Shake") == 0 && drawn().empty() && countCalls("STOP_GAMEPLAY_CAM_SHAKING", t) == 0, "both off, nothing drawn, the camera left alone");
+    for (auto& [nm, ab] : g_argMismatch) CHECK(false, "%s called with %d cells, NativeDB says %d", nm.c_str(), ab.first, ab.second);
+    return g_fail ? 1 : 0;
+}
+
+// ------------------------------------------------------------------ 0.15.1: the three picture switches (cinema.cpp)
+// KEROSENE_SIM_CINEMA=3, then 4, then 5, on one Kerosene folder, as three game sessions. 3: a ViceHook with the picture
+// values (0.18.0 and newer); it ends with ViceHook's unload handlers, as an Insert reload does. 4: the copy after that
+// reload; it ends with Unload Kerosene. 5: an older ViceHook, one without timecycleVarGet.
+// The stand-in for ViceHook's three calls: what it holds, every call, and a "game" that knows the 7 names and shows 0.37
+// for each one that isn't held. The names are written out here; the rows' own table (cinema.cpp) has their hashes.
+#include "undo.h"
+struct SimPicture { const char* name; float neutral; int row; };
+static const SimPicture kSimPicture[] = {
+    {"color_temperature_target", 0.f, 0}, {"color_temperature_tint", 0.f, 0},
+    {"postfx_noise", 0.f, 1},
+    {"chrom_aberration_coeff", 0.f, 2}, {"chrom_aberration_coeff2", 0.f, 2}, {"lens_dist_coeff", 0.f, 2}, {"lens_dist_cube_coeff", 0.f, 2},
+};
+static const char* const kSimPictureRows[] = {"No Color Tint", "No Film Grain", "No Lens Effects"};
+static const float kSimPictureOwn = 0.37f;
+static std::map<uint32_t, float> g_simTcHeld;
+static std::vector<std::pair<uint32_t, float>> g_simTcSets;
+static std::vector<uint32_t> g_simTcClears;
+static int g_simTcGets = 0;
+static uint32_t g_simTcStubborn = 0;  // the game goes on showing its own for this one, whatever is set
+static bool simTcKnown(uint32_t var) { for (const SimPicture& p : kSimPicture) if (joaat(p.name) == var) return true; return false; }
+static BOOL simTcVarGet(uint32_t var, float* value) {
+    ++g_simTcGets;
+    if (!simTcKnown(var)) return FALSE;
+    const auto it = g_simTcHeld.find(var);
+    *value = it != g_simTcHeld.end() ? it->second : kSimPictureOwn;
+    return TRUE;
+}
+static BOOL simTcVarSet(uint32_t var, float value) {
+    g_simTcSets.push_back({var, value});
+    if (!simTcKnown(var)) return FALSE;
+    if (var != g_simTcStubborn) g_simTcHeld[var] = value;
+    return TRUE;
+}
+static void simTcVarClear(uint32_t var) {
+    g_simTcClears.push_back(var);
+    if (var) g_simTcHeld.erase(var); else g_simTcHeld.clear();
+}
+static int pictureRun(int phase) {
+    const bool old = phase == 5;
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
+    simVhExports()["timecycleVarSet"] = reinterpret_cast<FARPROC>(&simTcVarSet);
+    simVhExports()["timecycleVarClear"] = reinterpret_cast<FARPROC>(&simTcVarClear);
+    if (!old) simVhExports()["timecycleVarGet"] = reinterpret_cast<FARPROC>(&simTcVarGet);
+    printf("== 0.15.1 the picture switches, session %d: %s\n", phase - 2,
+           phase == 3 ? "with ViceHook's picture values" : phase == 4 ? "after an Insert reload" : "an older ViceHook");
+    const std::string kPage = "remember.creator_freecam.";
+    const auto saved = [&](const char* row) { auto kv = simRemembered(); return kv.count(kPage + row) ? kv[kPage + row] : std::string("-"); };
+    const bool savedBefore = saved("Cinematic Bars") == "1" && saved("No Color Tint") == "1" && saved("No Film Grain") == "1";
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    auto press = [](const char* row) { const bool found = selectRow(row, 60); tap(VK_RETURN); frames(3); return found; };
+    auto back = [] { tap(VK_BACK); frames(3); };
+    auto on = [](const char* row) { return ui::testRowToggle(ui::testPageByTitle("Creator & Freecam"), row); };
+    auto allOff = [&] { for (const char* row : kSimPictureRows) if (on(row) != 0) return false; return true; };
+    auto var = [](const char* name) { return joaat(name); };
+    auto want = [](std::initializer_list<int> rows) {  // what these rows hold, by the names above
+        std::map<uint32_t, float> m;
+        for (const SimPicture& p : kSimPicture) for (int r : rows) if (p.row == r) m[joaat(p.name)] = p.neutral;
+        return m; };
+    auto setsOf = [](size_t from, uint32_t v) { int n = 0; for (size_t i = from; i < g_simTcSets.size(); ++i) n += g_simTcSets[i].first == v; return n; };
+    auto clearedOnce = [](size_t from, const std::map<uint32_t, float>& vars) {  // just these, each once
+        std::map<uint32_t, int> n;
+        for (size_t i = from; i < g_simTcClears.size(); ++i) ++n[g_simTcClears[i]];
+        if (n.size() != vars.size()) return false;
+        for (auto& [v, f] : vars) if (n[v] != 1) return false;
+        return true; };
+
+    if (phase == 4) {
+        frames(360);
+        CHECK(savedBefore && on("Cinematic Bars") == 1 && on("No Color Tint") == 1 && on("No Film Grain") == 1 && on("No Lens Effects") == 0,
+              "after the reload: the switches that were on are on again, the other stays off");
+        CHECK(g_simTcHeld == want({0, 1}) && g_simTcSets.size() == 3 && g_simTcClears.empty(),
+              "and their 3 values are held again without a press, each set once (%d held, %d sets)", int(g_simTcHeld.size()), int(g_simTcSets.size()));
+        const size_t c0 = g_simTcClears.size(), s0 = g_simTcSets.size();
+        tap(VK_F7); frames(10);
+        CHECK(open("Settings") && open("Advanced") && press("Unload Kerosene"), "Settings > Advanced > Unload Kerosene");
+        frames(120);
+        CHECK(allOff() && g_simTcHeld.empty() && clearedOnce(c0, want({0, 1})) && g_simTcSets.size() == s0,
+              "the rows off, the 3 values cleared, each once: the game's own picture is back");
+        for (auto& [nm, ab] : g_argMismatch) CHECK(false, "%s called with %d cells, NativeDB says %d", nm.c_str(), ab.first, ab.second);
+        return g_fail ? 1 : 0;
+    }
+    if (old) {
+        frames(360);
+        CHECK(savedBefore && on("Cinematic Bars") == 1, "the session before left three switches in settings.ini, and Cinematic Bars is on again");
+        CHECK(on("No Color Tint") == 0 && on("No Film Grain") == 0 && g_simTcSets.empty() && g_simTcClears.empty(),
+              "an older ViceHook (no timecycleVarGet): the two picture switches stay off, and none of its calls is made");
+        tap(VK_F7); frames(10);
+        CHECK(open("Creator & Freecam"), "Creator & Freecam");
+        // A row that is off for a reason isn't drawn in the selected row's white: selectRow wouldn't find it.
+        auto pick = [](const char* row) { for (int i = 0; i < 60 && ui::testSelectedLabel() != row; ++i) tap(VK_DOWN); return ui::testSelectedLabel() == row; };
+        for (const char* row : kSimPictureRows) {
+            const size_t n = g_notes.size();
+            const bool picked = pick(row);
+            tap(VK_RETURN); frames(3);
+            CHECK(picked && on(row) == 0 && notedSince(std::string(row) + ": Needs ViceHook 0.18.0 or newer. You have 0.3.0", n), "%s: says why, and stays off", row);
+        }
+        frames(200);
+        CHECK(saved("No Color Tint") == "1" && saved("No Film Grain") == "1", "what was saved for them stays in settings.ini, for a newer ViceHook");
+        back();
+        CHECK(open("Settings") && press("Turn Everything Off"), "Settings > Turn Everything Off");
+        frames(200);
+        CHECK(allOff() && g_simTcSets.empty() && g_simTcClears.empty(), "and still none of ViceHook's picture calls was made");
+        for (auto& [nm, ab] : g_argMismatch) CHECK(false, "%s called with %d cells, NativeDB says %d", nm.c_str(), ab.first, ab.second);
+        return g_fail ? 1 : 0;
+    }
+
+    tap(VK_F7); frames(10);
+    CHECK(open("Creator & Freecam") && allOff() && g_simTcSets.empty() && g_simTcClears.empty() && g_simTcGets == 0,
+          "a fresh start: the three rows are off, and ViceHook's picture values are left alone");
+    for (int r = 0; r < 3; ++r) {
+        const char* row = kSimPictureRows[r];
+        const auto vars = want({r});
+        size_t s0 = g_simTcSets.size();
+        const bool pressed = press(row);
+        frames(120);
+        CHECK(pressed && on(row) == 1 && g_simTcHeld == vars && g_simTcSets.size() == s0 + vars.size() && g_simTcClears.empty(),
+              "%s: its %d value(s) held at neutral and no other, each set once (%d sets in 2 s)", row, int(vars.size()), int(g_simTcSets.size() - s0));
+        s0 = g_simTcSets.size();
+        const size_t c0 = g_simTcClears.size();
+        press(row); frames(60);
+        CHECK(on(row) == 0 && g_simTcHeld.empty() && clearedOnce(c0, vars) && g_simTcSets.size() == s0, "off: cleared, each once, and the game's own shows");
+        g_simTcClears.clear();
+    }
+    size_t s0 = g_simTcSets.size();
+    for (const char* row : kSimPictureRows) press(row);
+    frames(120);
+    const auto all = want({0, 1, 2});
+    CHECK(all.size() == 7 && g_simTcHeld == all && g_simTcSets.size() == s0 + 7, "all three on: the 7 values held, each set once");
+
+    // The game shows its own value again: held again, once a second at most, with one log line for the row.
+    const uint32_t tint = var("color_temperature_tint"), noise = var("postfx_noise");
+    double t = g_simTime + 1e-6;
+    s0 = g_simTcSets.size();
+    g_simTcHeld.erase(tint); frames(2);
+    CHECK(g_simTcHeld == all && g_simTcSets.size() == s0 + 1 && g_simTcSets.back() == std::make_pair(tint, 0.f),
+          "the game shows its own tint again: held again in the next frame, and only that one");
+    g_simTcStubborn = tint; g_simTcHeld.erase(tint);
+    s0 = g_simTcSets.size(); frames(170);
+    CHECK(setsOf(s0, tint) >= 2 && setsOf(s0, tint) <= 3 && int(g_simTcSets.size() - s0) == setsOf(s0, tint),
+          "the game keeps showing its own: held again once a second, not in every frame (%d sets in 170 frames)", setsOf(s0, tint));
+    g_simTcStubborn = 0; frames(70);
+    g_simTcHeld.erase(noise); frames(2);
+    CHECK(g_simTcHeld == all, "and all 7 are held again");
+    CHECK(loggedSince("No Color Tint: the game showed its own value", t) == 1 && loggedSince("No Film Grain: the game showed its own value", t) == 1 &&
+          loggedSince("the game showed its own value", t) == 2, "the log has one line for each of the two rows, not one for each time");
+
+    // An addon sets one of the values too (undo.cpp): the one set last shows, and the one below comes back.
+    static const char kAddon = 0;
+    const undo::Key grain = undo::pictureValue(noise);
+    undo::Value theirs; theirs.f[0] = 0.5f;
+    s0 = g_simTcSets.size();
+    const bool taken = undo::set(&kAddon, grain, theirs);
+    frames(150);
+    CHECK(taken && g_simTcHeld[noise] == 0.5f && g_simTcSets.size() == s0 + 1, "an addon sets the film grain after the row: the addon's shows, and the row doesn't take it back");
+    undo::unset(&kAddon, grain); frames(2);
+    CHECK(g_simTcHeld == all, "the addon lets go: the row's value is back");
+    undo::set(&kAddon, grain, theirs);
+    size_t c0 = g_simTcClears.size();
+    press("No Film Grain"); frames(60);
+    CHECK(on("No Film Grain") == 0 && g_simTcHeld[noise] == 0.5f && g_simTcClears.size() == c0, "the row goes off under the addon's value: the addon's stays");
+    undo::unset(&kAddon, grain); frames(2);
+    CHECK(!g_simTcHeld.count(noise) && g_simTcHeld.size() == 6, "and when the addon lets go, the game's own is back");
+    undo::set(&kAddon, grain, theirs);
+    press("No Film Grain"); frames(10);
+    const bool over = g_simTcHeld == all;
+    c0 = g_simTcClears.size();
+    press("No Film Grain"); frames(10);
+    CHECK(over && g_simTcHeld[noise] == 0.5f && g_simTcClears.size() == c0, "an addon's value from before: the row's lies over it, and the addon's is back when the row goes off");
+    undo::unset(&kAddon, grain);
+    press("No Film Grain"); frames(10);
+
+    c0 = g_simTcClears.size(); s0 = g_simTcSets.size();
+    back();
+    CHECK(g_simTcHeld == all && open("Settings") && press("Turn Everything Off"), "all three on again; Settings > Turn Everything Off");
+    frames(200);
+    const int gets = g_simTcGets;
+    frames(60);
+    CHECK(allOff() && g_simTcHeld.empty() && clearedOnce(c0, all), "the three rows off, the 7 values cleared, each once: the game's own picture is back");
+    CHECK(g_simTcSets.size() == s0 && g_simTcGets == gets, "and nothing is set or read after that");
+
+    // Saved like other switches, and an Insert reload: ViceHook runs the unload handlers, then loads Kerosene again (session 2).
+    back();
+    CHECK(open("Creator & Freecam") && press("Cinematic Bars") && press("No Color Tint") && press("No Film Grain"), "Cinematic Bars, No Color Tint and No Film Grain on");
+    frames(240);
+    CHECK(saved("Cinematic Bars") == "1" && saved("No Color Tint") == "1" && saved("No Film Grain") == "1" && saved("No Lens Effects") == "-",
+          "Remember Options keeps the switches that are on in settings.ini");
+    CHECK(g_simTcHeld == want({0, 1}) && !g_simUnloadHandlers.empty(), "their 3 values are held, and Kerosene has unload handlers with ViceHook");
+    c0 = g_simTcClears.size();
+    for (auto h : g_simUnloadHandlers) h();
+    CHECK(g_simTcHeld.empty() && clearedOnce(c0, want({0, 1})), "ViceHook's unload handlers, as before a reload: the 3 values cleared, each once");
+    s0 = g_simTcSets.size(); frames(180);
+    CHECK(g_simTcHeld.empty() && g_simTcSets.size() == s0, "and the copy that is going sets none of them again");
+    for (auto& [nm, ab] : g_argMismatch) CHECK(false, "%s called with %d cells, NativeDB says %d", nm.c_str(), ab.first, ab.second);
+    return g_fail ? 1 : 0;
+}
+
 // ------------------------------------------------------------------ Vehicle Jump (0.11.0, from #72)
 // ------------------------------------------------------------------ 0.11.0: the update check (KEROSENE_SIM_UPDATE=mode)
 // KEROSENE_SIM_LATEST is what the "servers" answer (updates.cpp's simulator path). Modes: newer, same, older (this build
@@ -5732,6 +6007,7 @@ int main() {
     if (getenv("KEROSENE_SIM_GRIP")) return gripRun();
     if (const char* l = getenv("KEROSENE_SIM_LAYER")) return larpRun(l);
     if (getenv("KEROSENE_SIM_TP")) return tpRun();
+    if (const char* c = getenv("KEROSENE_SIM_CINEMA")) return atoi(c) >= 3 ? pictureRun(atoi(c)) : cinemaRun(atoi(c));
     if (getenv("KEROSENE_SIM_PAD")) return padRun();
     if (const char* r = getenv("KEROSENE_SIM_REMEMBER")) return rememberRun(atoi(r));
     if (getenv("KEROSENE_SIM_HEAT")) return heatRun();
