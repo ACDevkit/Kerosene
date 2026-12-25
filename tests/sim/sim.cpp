@@ -273,7 +273,7 @@ static float tpT(float x, float y) {
     if (x > -6500.f && x < -2000.f && y > 2000.f && y < 7500.f) return 12.f + 100.f * (1.f + std::sin(x / 700.f) * std::cos(y / 900.f));
     return 12.f;
 }
-struct TpBox { float x, y, half, height; };  // a building: flat roof `height` m above the ground
+struct TpBox { float x, y, half, height; bool hollow = false; };  // a building: flat roof `height` m above the ground; hollow: the probe finds the roof, but it holds nobody
 static std::vector<TpBox> g_boxes;
 static int g_safeMode = 0;
 static int g_safeFailFirst = 0;  // 0.14.0: GET_SAFE_COORD_FOR_PED answers FALSE this many more times (the navigation data streaming in)
@@ -325,7 +325,8 @@ static void tpWorldTick() {
     g_wasFrozen = m.frozen;
     if (m.frozen) return;
     const float lift = m.model == g_tallKey ? kTallBase : 1.0f;  // a ped's root, a car's origin, above the surface
-    const float T = tpS(m.x, m.y);
+    const TpBox* box = tpBoxAt(m.x, m.y);
+    const float T = box && box->hollow ? tpT(m.x, m.y) : tpS(m.x, m.y);
     float w;
     if (tpWaterAt(m.x, m.y, &w) && m.z <= w + 0.6f && m.z > T) { m.z = w + 0.5f; return; }  // floats / swims
     const bool solid = tpLoaded(m.x, m.y) && g_simTime >= g_flakyUntil;
@@ -336,8 +337,8 @@ static bool tpNative(const std::string& n, const std::vector<uint64_t>& c, uint6
     auto F = [&](size_t i, int hi) { float f; uint32_t u = uint32_t(c.size() > i ? (hi ? c[i] >> 32 : c[i]) : 0); memcpy(&f, &u, 4); return f; };
     auto put = [](uint64_t ptr, float v) { memcpy((void*)ptr, &v, 4); };
     if (n == "GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD") {
-        const float x = F(0, 0), y = F(0, 1);
-        if (tpLoaded(x, y)) { put(c[2], tpS(x, y)); ret[0] = 1; }
+        const float x = F(0, 0), y = F(0, 1), from = F(1, 0), g = from < tpS(x, y) ? tpT(x, y) : tpS(x, y);  // asked from under a roof: the ground
+        if (tpLoaded(x, y) && from >= g) { put(c[2], g); ret[0] = 1; }
         return true;
     }
     if (n == "_GET_WAYPOINT_COORDS" && g_wpOn) { const float v[4] = {g_wp[0], g_wp[1], 0.f, 0.f}; memcpy(ret, v, 16); return true; }
@@ -1394,6 +1395,31 @@ static int tpRun() {
     { frames(5); g_flakyNext = true; const double t0 = g_simTime; auto [n, t] = go("L1851"); frames(240); const float T = tpT(-4315.8f, 3220.5f);
       CHECK(loggedSince("sank to", t0) >= 1 && std::fabs(playerPos().z - (T + 1.f)) < 0.6f && !W[PLAYER].frozen,
             "the ground gives way just after landing (collision not solid yet): caught, put back on top (z %.1f, ground %.0f)", playerPos().z, T); }
+
+    {   // 0.15.1: a roof the probe finds but that doesn't hold you, and going off an edge
+        const size_t boxes = g_boxes.size();
+        g_boxes.push_back({1650.f, -5000.f, 12.f, 10.f, true}); g_boxes.push_back({1700.f, -5500.f, 12.f, 10.f, true}); g_boxes.push_back({1720.f, -5000.f, 12.f, 10.f});
+        auto wp = [](float x, float y) { g_wpOn = true; g_wp[0] = x; g_wp[1] = y; tap(VK_F7); frames(10);
+            if (!selectRow("Teleport to Waypoint", 40) && open("Teleport")) selectRow("Teleport to Waypoint");
+            tap(VK_RETURN); tpWait(30); g_wpOn = false; tap(VK_F7); };
+        auto sank = [](double t0) { return loggedSince("sank to", t0); };
+        { const double t0 = g_simTime; const size_t n = g_notes.size(); wp(1650.f, -5000.f); frames(400); const Ent& p = playerPos(); const float T = tpT(p.x, p.y);
+          CHECK(sank(t0) == 2 && !tpBoxAt(p.x, p.y) && std::hypot(p.x - 1650.f, p.y + 5000.f) < 40.f && std::fabs(p.z - (T + 1.f)) < 0.6f && !p.frozen && notedSince("the roof there doesn't hold you", n),
+                "a waypoint on a roof that never holds: one more try on top, then the street beside it (%.1f, %.1f, z %.1f, sank %d times)", p.x, p.y, p.z, sank(t0)); }
+        { g_flakyNext = true; const float R = tpS(1500.f, -5000.f); const double t0 = g_simTime; wp(1500.f, -5000.f); frames(400); const Ent& p = playerPos();
+          CHECK(sank(t0) == 1 && std::hypot(p.x - 1500.f, p.y + 5000.f) < 0.5f && std::fabs(p.z - (R + 1.f)) < 0.6f && !p.frozen,
+                "a roof that holds on the second try: still on the roof (z %.1f, roof %.0f, sank %d times)", p.z, R, sank(t0)); }
+        { go("LTPLAIN"); frames(180); const Ent before = playerPos(); g_safeMode = 1; const double t0 = g_simTime; const size_t n = g_notes.size(); wp(1700.f, -5500.f); frames(600); g_safeMode = 0; const Ent& p = playerPos();
+          CHECK(sank(t0) == 3 && std::hypot(p.x - before.x, p.y - before.y) < 0.5f && std::fabs(p.z - before.z) < 0.6f && notedSince("wouldn't hold you", n),
+                "it never holds and the game has no street to give: back where you started, as before (%.1f, %.1f, z %.1f, sank %d times)", p.x, p.y, p.z, sank(t0)); }
+        const Ent at = playerPos(); g_playerVeh = newEnt(1, mkey("banshee"), at.x + 3.f, at.y, at.z, 0.f); frames(5);
+        { const double t0 = g_simTime; wp(1720.f, -5000.f); const float z0 = W[g_playerVeh].z; frames(20); W[g_playerVeh].x += 25.f; frames(400); const Ent& v = W[g_playerVeh]; const float T = tpT(v.x, v.y);
+          CHECK(z0 > T + 10.f && sank(t0) == 0 && std::fabs(v.x - 1745.f) < 0.5f && std::fabs(v.z - (T + 1.f)) < 0.7f && !v.frozen,
+                "driven off a 10 m roof right after landing on it: left on the ground there, not put back up (%.1f, z %.1f, sank %d times)", v.x, v.z, sank(t0)); }
+        { const double t0 = g_simTime; wp(1500.f, -5000.f); frames(20); W[g_playerVeh].x += 25.f; frames(400); const Ent& v = W[g_playerVeh];
+          CHECK(sank(t0) == 1 && std::fabs(v.x - 1500.f) < 0.5f && std::fabs(v.z - (tpS(1500.f, -5000.f) + 1.f)) < 0.7f, "off a 30 m one: put back up, as before (%.1f, z %.1f)", v.x, v.z);
+          W[PLAYER].x = v.x + 2.f; W[PLAYER].y = v.y; W[PLAYER].z = v.z; g_playerVeh = 0; frames(5); }
+        g_boxes.resize(boxes); }
 
     { g_collReports = false; auto [n, t] = go("L532"); const float T = tpT(-5691.9f, 3966.9f);
       CHECK(std::fabs(playerPos().z - (T + 1.f)) < 0.6f && t < 3.0, "the game never says \"collision loaded\": the ground probe decides (z %.1f, %.1f s)", playerPos().z, t);
