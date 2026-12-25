@@ -205,6 +205,10 @@ KEROSENE_SIM_ROOT="$PWD/run_ammo/" KEROSENE_SIM_AMMO=1 ./sim
 rm -rf run_tp && mkdir -p run_tp/mods/Kerosene && cp -r ../../data/* run_tp/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_tp/" KEROSENE_SIM_TP=1 ./sim
 command -v python3 >/dev/null 2>&1 && (cd ../.. && python3 -m unittest tests/tools/test_gen_surveyed.py)
+# The Crime page and No Tiredness (0.15.1): fake crime report settings in memory.
+rm -rf run_crime && mkdir -p run_crime/mods/Kerosene && cp -r ../../data/* run_crime/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_crime/" KEROSENE_SIM_CRIME=1 ./sim
+rm -rf run_crime
 # Auto Drive and the 0.10.3 hotkeys.
 rm -rf run_drive && mkdir -p run_drive/mods/Kerosene && cp -r ../../data/* run_drive/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_drive/" KEROSENE_SIM_DRIVE=1 ./sim
