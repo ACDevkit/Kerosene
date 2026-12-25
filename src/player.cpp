@@ -1174,8 +1174,10 @@ int hasSpeed(const Ped& p) {
 }
 int hasRider(const Ped& p) { return p.valid() && p == g_protectedRider ? 2 : S.noVehicleEjection && p == game::me(); }
 
+namespace { void aimFocusBack(); }  // below, with Focus
 void applyOffs(const State& b) {
     if (b.indoorSprint && !S.indoorSprint) indoorSprint::release();
+    if (b.focusWhenAiming && !S.focusWhenAiming) aimFocusBack();
     if (b.noVehicleEjection && !S.noVehicleEjection) protectRider(Ped{});  // whoever was held: the game's default again
     Ped p = game::me();
     if (!p.valid()) return;
@@ -1244,6 +1246,67 @@ std::string focusText() {
     return s_text = util::fmt("%.1f", focusAmount(p));
 }
 double g_nextFocus = 0;
+
+// 0.15.1: Focus When Aiming starts it by itself: on foot when you aim a gun, in a vehicle when you shoot (there's no aim
+// button there). It asks every quarter second until Focus is on: the game turns down most first tries, at the very moment
+// you start to aim (211 of 251 counted in game), and at one try a second it came on a second late. The game ends Focus when
+// you stop aiming. One this started that's still on 1 s later (3 s after the last shot from a vehicle) is ended by switching
+// the ability off and, 0.1 s later, on again.
+constexpr double kFocusRetry = 0.25;
+bool focusStarts() {
+    static const bool ok = focusNatives() && game::nativeOk(0xD4EA5753445EBFF9ull) && game::nativeOk(0x82569A0F4E9DDC34ull) &&
+                           game::nativeOk(0x10FE878A519C8447ull) && game::nativeOk(0xF06CA07CB9FA3991ull) &&
+                           game::nativeOk(0xE4070D404D3F7933ull);  // _SPECIAL_ABILITY_SET_ACTIVATE, IS_..._ACTIVE, _..._SET_DISABLED,
+    return ok;                                                     // IS_PLAYER_TARGETTING_ANYTHING, IS_PED_DOING_DRIVEBY
+}
+
+struct AimFocus {
+    bool started = false, driving = false;  // the Focus that's on is this row's; it was started in a vehicle
+    double aimed = 0, nextTry = 0, backAt = 0;
+    Ped off;  // whose ability is off to end their Focus, until backAt
+};
+AimFocus g_aimFocus;
+
+bool aimingGun(const Ped& p, bool driving) {
+    const int pl = game::player();
+    if (driving) return PED::IS_PED_SHOOTING(p) || PED::IS_PED_DOING_DRIVEBY(p) || PLAYER::IS_PLAYER_FREE_AIMING(pl);
+    util::Pad pad{};
+    const bool aiming = PLAYER::IS_PLAYER_FREE_AIMING(pl) || PLAYER::IS_PLAYER_TARGETTING_ANYTHING(pl) ||
+                        (util::padFollow(&pad) && pad.leftTrigger > 100);
+    return aiming && engine::weapon::isGun(engine::weapon::held(toHandle(p)));
+}
+
+// The ability on again: 0.1 s later, or at once when the row goes off or Kerosene is about to be reloaded.
+void aimFocusBack() {
+    if (game::exists(g_aimFocus.off)) PLAYER::_SPECIAL_ABILITY_SET_DISABLED(g_aimFocus.off, kFocusSlot, FALSE);
+    g_aimFocus.off = Ped{};
+}
+
+void aimFocusTick(const Ped& p, double now) {
+    AimFocus& f = g_aimFocus;
+    if (f.off.valid()) {
+        if (now >= f.backAt) aimFocusBack();
+        return;
+    }
+    if (!(S.focusWhenAiming || f.started) || !focusStarts()) return;
+    const bool driving = PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) != FALSE;
+    const bool on = PLAYER::IS_SPECIAL_ABILITY_ACTIVE(p, kFocusSlot) != FALSE;
+    if (S.focusWhenAiming && aimingGun(p, driving)) {
+        f.aimed = now;
+        f.driving = driving;
+        if (on || now < f.nextTry || !focusOn(p)) return;
+        f.nextTry = now + kFocusRetry;
+        f.started = true;
+        PLAYER::_SPECIAL_ABILITY_SET_ACTIVATE(p, kFocusSlot);
+    } else if (!on) {
+        f.started = false;  // the game has ended it
+    } else if (f.started && now - f.aimed >= (f.driving ? 3.0 : 1.0)) {
+        f.started = false;
+        f.off = p;
+        f.backAt = now + 0.1;
+        PLAYER::_SPECIAL_ABILITY_SET_DISABLED(p, kFocusSlot, TRUE);
+    }
+}
 }  // namespace
 
 // 0.13.1 (#177): the swap Swap Character, Story Characters' Become Jason / Become Lucia and a lead's own body in Choose a
@@ -1316,6 +1379,8 @@ void swapCharacter() {
 void testSwap() { swapCharacter(); }  // the simulator: Swap Character, as the row does
 
 int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
+    static const bool s_focusHandler = util::onPluginUnload(&aimFocusBack);
+    (void)s_focusHandler;
     int id = ui::create("Player", "player");
     // Each toggle remembers the state before the change so applyOffs() can undo exactly that.
     auto changed = [](bool State::*flag) {
@@ -1405,6 +1470,12 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
             util::notify(refillFocus() ? "Focus refilled" : "No Focus to refill: this character's Focus is off");
         })
         .val(focusText)
+        .toggle("Focus When Aiming", &S.focusWhenAiming, "Focus starts by itself: on foot when you aim a gun, in a vehicle "
+                "when you shoot (there's no aim button there). It ends when you stop aiming, or 3 s after your last shot in "
+                "a vehicle.", changed(&State::focusWhenAiming))
+        .markNew("0.15.1");
+    if (!focusStarts()) ui::get(abilitiesM).na();
+    ui::get(abilitiesM)
         .toggle("Invisible", &S.invisible, "Hides your character.", changed(&State::invisible))
         .toggle("Everyone Ignores You", &S.everyoneIgnore, "No ped reacts to you.", changed(&State::everyoneIgnore));
     // ---- Movement ----
@@ -1620,6 +1691,7 @@ void tick(double now) {
         g_nextFocus = now + 0.25;
         if (focusOn(p)) PLAYER::VI_CHARGE_SPECIAL_ABILITY(p, kFocusSlot, kFocusCharge, TRUE, FALSE);
     }
+    aimFocusTick(p, now);
     if (now < g_nextSlow) return;
     g_nextSlow = now + 0.5;
     if (S.god) { ENTITY::SET_ENTITY_INVINCIBLE(p, TRUE); ENTITY::SET_ENTITY_CAN_BE_DAMAGED(p, FALSE); }
