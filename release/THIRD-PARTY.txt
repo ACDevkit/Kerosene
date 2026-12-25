@@ -120,6 +120,9 @@ First-person view method (MIT) - ChuangHoward902/first-person-native
   +0xA8 requested, 2 = first person) and the call at RVA 0x4224457 that passes the component to the view-mode
   switch. Kerosene's code (src/firstperson.cpp) is its own. https://github.com/ChuangHoward902/first-person-native
 
+Airstrike Gun and Heal Gun (MIT) - menyoo-dx12 4.3.1, Copyright (c) 2026 joeplenty (src/hook.rs: step_fun_gun)
+  The ideas (0.15.1): four explosions where a shot lands, and a gun that heals. Kerosene's code (src/weapons.cpp) is its own.
+
 Clear Area flags (MIT) - oakboat/gta6master (src/game_features.cpp, src/world_features.cpp)
   World > Clear Area passes CLEAR_AREA the flags 0x0B5C0583 that gta6master passes (taken there from a reference
   trainer), and Pedestrian Density also holds the ambient ped density native 0x1DF591DA54F2AAC0 as gta6master does.

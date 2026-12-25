@@ -69,6 +69,7 @@ void effectsOff() {
     firstperson::off();
     player::reset();
     world::reset();
+    weapons::reset();
     sandbox::reset();
     visuals::reset();
     npc::reset();

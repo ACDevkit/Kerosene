@@ -457,6 +457,9 @@ static std::map<uint64_t, int> g_simMaxHp;
 // Super Punch (0.14.0, codeApe-7's #227): you in melee with a target, a grapple, TASK_KNOCKED_OUT (a ragdoll at once, its
 // health 10 from the next frame, as in game), a vehicle model's size and a vehicle's body condition.
 static bool g_simMelee = false;
+static bool g_simShotHits = false;            // 0.15.1: a line test ends at g_simShotAt, on g_simShotWho (0: a wall)
+static float g_simShotAt[3];
+static uint64_t g_simShotWho = 0;
 static uint64_t g_simMeleeTarget = 0;
 static std::set<uint64_t> g_simGrapple, g_simRagdoll;
 static std::map<uint64_t, double> g_simKoAt;
@@ -804,6 +807,9 @@ uint64_t* nativeCall() {
     else if (n == "START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE" && g_simAim) {
         g_simProbe[0] = fcell(c[0]); g_simProbe[1] = fcell(c[0], 1); g_simProbe[2] = fcell(c[1]);
         g_simProbe[3] = fcell(c[2]); g_simProbe[4] = fcell(c[2], 1); g_simProbe[5] = fcell(c[3]); g_ret[0] = 7; }
+    else if (n == "GET_SHAPE_TEST_RESULT" && g_simShotHits) {
+        ((uint64_t*)E(1))[0] = 1; for (int i = 0; i < 3; ++i) writeFloat(E(2) + uint64_t(i) * 4, g_simShotAt[i]);
+        ((uint64_t*)E(4))[0] = g_simShotWho; ((uint64_t*)E(4))[1] = g_simShotWho ? 0xBEEF : 0; g_ret[0] = 2; }
     else if (n == "GET_SHAPE_TEST_RESULT" && g_simAim) {
         uint64_t wall = 0;  // a ped behind a wall whose aim point is where the line ends
         for (uint64_t id : g_simBehindWall) if (alive(id) && std::hypot(W[id].x - g_simProbe[3], W[id].y - g_simProbe[4]) < 0.5f) wall = id;
@@ -4046,6 +4052,77 @@ static int wfixRun() {
     return g_fail ? 1 : 0;
 }
 
+// ------------------------------------------------------------------ 0.15.1: Airstrike Gun and Heal Gun (KEROSENE_SIM_GUNMODES=1)
+// When the four blasts come and where, how often, never near you; who is healed and when, and who isn't; both switched off
+// with blasts still to come.
+namespace ui { int testRowToggle(int menu, const char* key); }
+static int gunModesRun() {
+    printf("== 0.15.1 Airstrike Gun and Heal Gun\n");
+    W[PLAYER].model = PLAYER_KEY; W[PLAYER].x = 100.f; W[PLAYER].y = 200.f; W[PLAYER].z = 30.f;
+    g_pedOk.insert(PLAYER_KEY);
+    g_healthModel = true; g_simShotHits = true;
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    tap(VK_F7); frames(10);
+    CHECK(open("Weapons") && open("Bullets & Gun Modes") && selectRow("Airstrike Gun", 40), "Weapons > Bullets & Gun Modes > Airstrike Gun");
+    const int page = ui::testPageByTitle("Bullets & Gun Modes");
+    auto on = [&](const char* row) { return ui::testRowToggle(page, row) == 1; };
+    struct Boom { double t; float x, y; int type; float size; };
+    auto booms = [](double since) {
+        std::vector<Boom> v;
+        for (auto& k : g_calls) if (k.t >= since && k.name == "ADD_EXPLOSION") v.push_back({k.t - since, fcell(k.cells[0]), fcell(k.cells[0], 1), int(k.cells[2]), fcell(k.cells[3])});
+        return v; };
+    auto shoot = [](float x, float y, uint64_t who = 0) {
+        g_simShotAt[0] = x; g_simShotAt[1] = y; g_simShotAt[2] = 30.f; g_simShotWho = who;
+        g_shooting.insert(PLAYER); frame(); g_shooting.erase(PLAYER); };
+    double t = g_simTime;
+    shoot(100.f, 240.f); frames(150);
+    CHECK(!on("Airstrike Gun") && !on("Heal Gun") && booms(t).empty() && countCalls("GET_SHAPE_TEST_RESULT", t) == 0, "both off by default: a shot is the game's own");
+    tap(VK_RETURN); frames(10); t = g_simTime;
+    shoot(100.f, 240.f); frames(30);
+    CHECK(on("Airstrike Gun") && booms(t).empty(), "on: nothing yet half a second after the shot");
+    frames(90);
+    { auto v = booms(t); bool near4 = v.size() == 4;
+      for (const Boom& b : v) near4 = near4 && std::hypot(b.x - 100.f, b.y - 240.f) < 4.f && b.type == 0 && b.size == 1.f;
+      CHECK(near4 && v[0].x == 100.f && v[0].y == 240.f && v[0].t > 0.55 && v[0].t < 0.7 && v[3].t > 1.6 && v[3].t < 1.75, "then four blasts of the page's own type and size around the spot, over a second (%d)", int(v.size())); }
+    t = g_simTime; for (int i = 0; i < 90; ++i) shoot(100.f, 240.f);
+    frames(150);
+    CHECK(booms(t).size() == 8, "holding the trigger for 1.5 s: a strike every 0.8 s (%d blasts)", int(booms(t).size()));
+    t = g_simTime; shoot(100.f, 208.f); frames(150);
+    CHECK(booms(t).empty(), "a shot 8 m away: none");
+    t = g_simTime; shoot(100.f, 240.f); frames(20); W[PLAYER].y = 235.f; frames(130);
+    CHECK(booms(t).empty(), "you run there before they come down: none"); W[PLAYER].y = 200.f; frames(5);
+    CHECK(selectRow("Explosion Size", 40), "the Explosion Size row"); for (int i = 0; i < 90; ++i) tap(VK_RIGHT);
+    t = g_simTime; shoot(100.f, 225.f); frames(150);
+    { const bool nearOne = booms(t).empty(); t = g_simTime; shoot(100.f, 240.f); frames(150); auto v = booms(t);
+      CHECK(nearOne && v.size() == 4 && v[0].size == 10.f, "at 10x: none 25 m away, four 40 m away"); }
+
+    CHECK(selectRow("Heal Gun", 40), "the Heal Gun row"); tap(VK_RETURN); frames(5);
+    auto ped = [](float x, float y) { const uint64_t id = newEnt(0, mkey("a_m_y_beach_01"), x, y, 30.f, 0.f); g_hp[id] = 200; return id; };
+    const uint64_t a = ped(100.f, 206.f), b = ped(101.f, 206.f), car = newEnt(1, mkey("banshee"), 104.f, 206.f, 30.f, 0.f);
+    g_hp[a] = 120; shoot(100.f, 206.f, a); frames(6);
+    { const int before = g_hp[a]; frames(10); CHECK(on("Heal Gun") && before == 120 && g_hp[a] == 200, "the one you shoot: full health 0.2 s after the hit"); }
+    t = g_simTime; for (int i = 0; i < 60; ++i) { if (i % 10 == 0) g_hp[a] -= 30; shoot(100.f, 206.f, a); }
+    frames(20);
+    CHECK(g_hp[a] == 200 && countCalls("SET_ENTITY_HEALTH", t) >= 3 && countCalls("SET_ENTITY_HEALTH", t) <= 6, "a burst: healed along the way, not once a bullet (%d times)", countCalls("SET_ENTITY_HEALTH", t));
+    t = g_simTime; g_hp[b] = 0; shoot(101.f, 206.f, b); frames(20); g_hp[b] = 8; shoot(101.f, 206.f, b); frames(20);
+    CHECK(countCalls("SET_ENTITY_HEALTH", t) == 0, "someone the shot killed isn't brought back, nor left with 8 health as the game leaves its dead");
+    t = g_simTime; shoot(104.f, 206.f, car); frames(20); shoot(100.f, 200.f, PLAYER); frames(20);
+    CHECK(countCalls("SET_ENTITY_HEALTH", t) == 0, "a car, or you: nothing");
+    { const uint64_t c = ped(102.f, 206.f); g_hp[c] = 100; t = g_simTime; shoot(102.f, 206.f, c); W[c].deleted = true; frames(20);
+      CHECK(countCalls("SET_ENTITY_HEALTH", t) == 0, "someone gone by then: left alone"); }
+
+    t = g_simTime; shoot(100.f, 260.f); selectRow("Airstrike Gun", 40); tap(VK_RETURN); frames(150);
+    CHECK(!on("Airstrike Gun") && booms(t).empty(), "Airstrike Gun switched off: what was still to come doesn't");
+    tap(VK_RETURN); frames(3); t = g_simTime; tap(VK_BACK); tap(VK_BACK); frames(3);
+    CHECK(open("Settings") && selectRow("Turn Everything Off", 80), "Settings > Turn Everything Off");
+    t = g_simTime; shoot(100.f, 260.f); tap(VK_RETURN); frames(150);
+    CHECK(!on("Airstrike Gun") && !on("Heal Gun") && booms(t).empty(), "both off, and no blast afterwards");
+    CHECK(g_argMismatch.empty(), "native cell counts match NativeDB");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 // ------------------------------------------------------------------ 0.13.0: text boxes, Search All, Favorites
 // (KEROSENE_SIM_QUICK=1, then =2 on the same folder). Text boxes: a held Backspace repeats, the caret, Ctrl+Backspace and
 // Ctrl+A, Esc. Search All: / opens it typing, the results follow the letters, Enter uses one (a switch flips there), a
@@ -5752,6 +5829,7 @@ int main() {
     if (getenv("KEROSENE_SIM_VPIC")) return vpicRun();
     if (const char* ws = getenv("KEROSENE_SIM_WORKSHOP")) return workshopRun(atoi(ws));
     if (getenv("KEROSENE_SIM_HUD")) return hudRun();
+    if (getenv("KEROSENE_SIM_GUNMODES")) return gunModesRun();
     if (getenv("KEROSENE_SIM_THEME")) return themeRun();
     if (getenv("KEROSENE_SIM_INPUT")) return inputRun();
     if (getenv("KEROSENE_SIM_EVENTS")) return eventsRun();
