@@ -26,10 +26,13 @@ const float kPerMps[] = {2.2369363f, 3.6f, 1.0f};  // display units per m/s (exa
 enum Place { BOTTOM_RIGHT, BOTTOM_CENTRE, TOP_RIGHT, PLACE_COUNT };
 const char* const kPlaceNames[] = {"Bottom Right", "Bottom Centre", "Top Right"};
 
-// ---- settings (settings.ini: speedo_on, speedo_units, speedo_pos) ----
+// ---- settings (settings.ini: speedo_on, speedo_units, speedo_pos, speedo_size, speedo_alpha) ----
 bool g_on = false;
 int g_units = MPH;
 int g_place = BOTTOM_RIGHT;
+constexpr int kMinSize = 50, kMaxSize = 200, kMinOpacity = 10;
+int g_size = 100;     // Size (0.15.1): percent of the usual size
+int g_opacity = 100;  // Opacity (0.15.1): percent
 
 // ---- per frame ----
 constexpr float kSmooth = 0.12f;      // display time constant, seconds
@@ -59,6 +62,8 @@ void save() {
     ini.seti("speedo_on", g_on);
     ini.set("speedo_units", kUnitNames[g_units]);
     ini.seti("speedo_pos", g_place);
+    ini.seti("speedo_size", g_size);
+    ini.seti("speedo_alpha", g_opacity);
     ini.save(iniPath(), nullptr);
 }
 
@@ -130,6 +135,8 @@ void load() {
     for (int i = 0; i < UNIT_COUNT; ++i)
         if (u == kUnitNames[i]) g_units = i;
     g_place = std::max(0, std::min(PLACE_COUNT - 1, ini.geti("speedo_pos", g_place)));
+    g_size = std::clamp(ini.geti("speedo_size", g_size), kMinSize, kMaxSize);
+    g_opacity = std::clamp(ini.geti("speedo_alpha", g_opacity), kMinOpacity, 100);
 }
 
 int buildMenu() {
@@ -143,6 +150,10 @@ int buildMenu() {
               "Miles per hour, kilometres per hour or metres per second.", [] { save(); })
         .list("Position", &g_place, std::vector<std::string>(kPlaceNames, kPlaceNames + PLACE_COUNT),
               "Where the speedometer sits on screen.", [] { save(); })
+        .integer("Size", &g_size, kMinSize, kMaxSize, 5, "%d%%", "How big the speedometer is. 100% is its usual size.", [] { save(); })
+        .markNew("0.15.1")
+        .integer("Opacity", &g_opacity, kMinOpacity, 100, 5, "%d%%", "See-through at lower values.", [] { save(); })
+        .markNew("0.15.1")
         .info("Peak Speed", "The highest speed in the vehicle you're in. Starts again when you change vehicles.",
               [] { return g_have ? inUnits(g_peak) + " " + i18n::tr(kUnitNames[g_units]) : std::string("-"); })
         .action("Reset Peak Speed", "Start the peak again, e.g. before testing a top speed change.", [] {
@@ -211,15 +222,19 @@ void draw() {
     // keeps its shape and scale at any resolution.
     const float aspect = ui::winAspect();
     auto W = [aspect](float f) { return f / aspect; };
-    const float h = 0.074f, w = W(0.170f);
+    const float k = float(g_size) / 100.f;                      // Size
+    auto fade = [](uint32_t rgba) {                             // Opacity: the colour with that much of its alpha
+        return (rgba & 0xFFFFFF00u) | ((rgba & 0xFFu) * uint32_t(g_opacity) / 100u);
+    };
+    const float h = 0.074f * k, w = W(0.170f * k);
     float x = 1.f - w - W(0.030f), y = 0.925f - h;
     if (g_place == BOTTOM_CENTRE) { x = 0.5f - w * 0.5f; y = 0.940f - h; }
     if (g_place == TOP_RIGHT) y = 0.050f;
 
-    ui::rect(x, y, w, h, 0x0A0713C8);
-    ui::rect(x, y, w, ui::PY(2), ui::accent());
+    ui::rect(x, y, w, h, fade(0x0A0713C8));
+    ui::rect(x, y, w, ui::PY(2), fade(ui::accent()));
 
-    const float big = 0.044f, cy = y + 0.033f, xr = x + w * 0.60f;
+    const float big = 0.044f * k, cy = y + 0.033f * k, xr = x + w * 0.60f;
     // The number and the PEAK line change 10 times a second (0.11.1): the overlay repaints whenever what's drawn changes,
     // and a speed that changed every frame repainted it every frame while you drove. Ten a second still reads as live.
     static double s_at = -1;
@@ -230,11 +245,11 @@ void draw() {
         num = util::fmt("%d", int(g_shown * kPerMps[g_units] + 0.5f));
         peak = util::fmt("PEAK %s", inUnits(g_peak).c_str());
     }
-    ui::text(num, xr + ui::PX(1), cy + ui::PY(1), big, 0x000000B0, 2);
-    ui::text(num, xr, cy, big, 0xFFFFFFFF, 2);
+    ui::text(num, xr + ui::PX(1), cy + ui::PY(1), big, fade(0x000000B0), 2);
+    ui::text(num, xr, cy, big, fade(0xFFFFFFFF), 2);
     // Unit label sits on the number's baseline.
-    ui::text(i18n::tr(kUnitLabels[g_units]), xr + W(0.008f), y + 0.0437f, 0.0135f, ui::accent2(), 0);
-    ui::text(peak, x + W(0.012f), y + 0.062f, 0.0125f, 0xA59CBDFF, 0);
+    ui::text(i18n::tr(kUnitLabels[g_units]), xr + W(0.008f * k), y + 0.0437f * k, 0.0135f * k, fade(ui::accent2()), 0);
+    ui::text(peak, x + W(0.012f * k), y + 0.062f * k, 0.0125f * k, fade(0xA59CBDFF), 0);
 }
 
 }  // namespace speedometer

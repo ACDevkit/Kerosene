@@ -2564,6 +2564,37 @@ static int shopRun() {
     g_simCarHealth = 0.96f; t = g_simTime; frames(60);
     CHECK(countCalls("SET_VEHICLE_FIXED", t) > 0, "real damage on a car standing still is fixed at once");
     g_simCarHealth = 1.f;
+
+    printf("== 0.15.1 Speedometer: Size and Opacity\n");
+    back();
+    CHECK(open("Speedometer") && press("Show Speedometer"), "Vehicle > Speedometer > Show Speedometer");
+    {
+        struct Panel { float x = 0, y = 0, w = 0, h = 0; unsigned colour = 0; };
+        auto panel = [] {  // the speedometer's own box, as drawn this frame
+            char* buf = nullptr; size_t len = 0;
+            g_drawOut = open_memstream(&buf, &len); frame(); fclose(g_drawOut); g_drawOut = nullptr;
+            std::istringstream in(std::string(buf, len)); free(buf);
+            Panel p, r; std::string l;
+            while (std::getline(in, l))
+                if (sscanf(l.c_str(), "R %f %f %f %f %x", &r.x, &r.y, &r.w, &r.h, &r.colour) == 5 && r.colour >> 8 == 0x0A0713) p = r;
+            return p;
+        };
+        const Panel usual = panel();
+        CHECK(std::fabs(usual.h - 0.074f) < 0.001f && usual.colour == 0x0A0713C8, "100%% and 100%%: as before (%.3f high, %08X)", usual.h, usual.colour);
+        CHECK(selectRow("Size", 20), "Size");
+        for (int i = 0; i < 10; ++i) tap(VK_LEFT);
+        const Panel half = panel();
+        CHECK(std::fabs(half.h * 2.f - usual.h) < 0.002f && std::fabs(half.w * 2.f - usual.w) < 0.002f, "50%%: half as wide and high (%.3f x %.3f)", half.w, half.h);
+        CHECK(std::fabs((half.x + half.w) - (usual.x + usual.w)) < 0.002f && std::fabs((half.y + half.h) - (usual.y + usual.h)) < 0.002f,
+              "and still in its corner");
+        CHECK(selectRow("Opacity", 20), "Opacity");
+        for (int i = 0; i < 10; ++i) tap(VK_LEFT);
+        CHECK(panel().colour == 0x0A071364, "50%%: half its alpha (%08X)", panel().colour);
+        std::string saved;
+        for (auto& l : util::readLines(util::dataDir() + L"settings.ini")) saved += l + "\n";
+        CHECK(saved.find("speedo_size=50") != std::string::npos && saved.find("speedo_alpha=50") != std::string::npos, "both are kept in settings.ini");
+        CHECK(press("Show Speedometer") && panel().colour != 0x0A071364, "off: its box isn't drawn any more");
+    }
     back(); back();
 
     printf("== 0.11.1 Every vehicle and every version\n");
