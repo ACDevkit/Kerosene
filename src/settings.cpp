@@ -786,6 +786,7 @@ int buildMenu() {
             player::reset();
             world::reset();
             sandbox::reset();
+            loot::reset();
             visuals::reset();
             npc::reset();
             drive::off();
@@ -850,6 +851,7 @@ int buildMenu() {
             player::reset();
             world::reset();
             sandbox::reset();
+            loot::reset();
             visuals::reset();
             npc::reset();
             drive::off();
