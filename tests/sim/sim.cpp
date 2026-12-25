@@ -1738,6 +1738,7 @@ static int heatRun() {
     uint8_t* mem = static_cast<uint8_t*>(aligned_alloc(4096, kSize));
     memset(mem, 0, kSize);
     heat::setTestMemory(mem, kSize);
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
     frames(60);
     auto flip = [](const char* label) { bool ok = selectRow(label, 40); tap(VK_RETURN); frames(3); return ok; };
@@ -2017,6 +2018,47 @@ static int heatRun() {
         tap(VK_BACK); frames(3);
     }
     g_simFieldMode = -1;
+
+    // 0.15.1: Max Wanted Level lowers the game's cap to Max Stars, never raises it, and the game's own comes back.
+    printf("== Max Wanted Level\n");
+    auto row = [](const char* label, int key = VK_RETURN) { const bool ok = selectRow(label, 40); tap(key); frames(3); return ok; };
+    g_wLevel = g_wCrime = 0; frames(5);
+    CHECK(row("Max Wanted Level") && g_wMax == 2, "on: the cap is at Max Stars, 2 (cap %d)", g_wMax);
+    commitCrime(5); frames(90);
+    CHECK(g_wLevel == 2, "a 5-star crime stops at 2 stars (level %d)", g_wLevel);
+    CHECK(row("Max Stars", VK_RIGHT) && g_wMax == 3, "Max Stars 3: the cap follows (cap %d)", g_wMax);
+    CHECK(row("Max Stars", VK_LEFT) && g_wMax == 2, "and back down (cap %d)", g_wMax);
+    n0 = g_notes.size();
+    for (int i = 0; i < 4; ++i) row("Stars", VK_RIGHT);
+    row("Set Wanted Level"); frames(60);
+    CHECK(g_wLevel == 2 && notedSince("Max Wanted Level is on: raise Max Stars first", n0), "Set Wanted Level 4: refused, and it says why (level %d)", g_wLevel);
+    g_wLevel = g_wCrime = 0; g_wMax = 1; frames(90);
+    CHECK(g_wMax == 1, "a mission's lower cap is left alone (cap %d)", g_wMax);
+    row("Max Wanted Level");
+    CHECK(g_wMax == 1, "when it's switched off as well (cap %d)", g_wMax);
+    row("Max Wanted Level"); g_wMax = 5; frames(60);
+    CHECK(g_wMax == 2, "the mission over: at 2 again (cap %d)", g_wMax);
+    row("Max Wanted Level");
+    CHECK(g_wMax == 5, "off: the game's own cap, not the mission's (cap %d)", g_wMax);
+    row("Max Wanted Level"); row("Never Wanted"); frames(60);
+    CHECK(g_wMax == 0, "Never Wanted keeps its cap of 0 (cap %d)", g_wMax);
+    row("Max Wanted Level"); row("Never Wanted"); frames(60);
+    CHECK(g_wMax == 5, "switched off meanwhile: Never Wanted puts the game's own cap back (cap %d)", g_wMax);
+    row("Max Wanted Level"); press();
+    CHECK(g_wMax == 0 && row("Max Wanted Level") && g_wMax == 0, "switched off while Clear Wanted Level holds the stars (cap %d)", g_wMax);
+    frames(420);
+    CHECK(g_wMax == 5, "and the game's own cap is back after it (cap %d)", g_wMax);
+    g_wLevel = g_wCrime = 4;
+    toggleLock(); row("Max Wanted Level"); frames(90);
+    CHECK(g_wLevel == 2 && g_wMax == 2, "a level locked at 4 comes down to 2 (level %d, cap %d)", g_wLevel, g_wMax);
+    toggleLock();
+    CHECK(g_wMax == 2, "unlocked: still at most 2 (cap %d)", g_wMax);
+    for (auto h : g_simUnloadHandlers) h();
+    CHECK(g_wMax == 5, "a plugin reload puts the game's own cap back first (cap %d)", g_wMax);
+    frames(60);
+    CHECK(g_wMax == 2, "(the option is still on)");
+    player::reset(); frames(90);
+    CHECK(g_wMax == 5, "Turn Everything Off: the game's own cap back, and it stays (cap %d)", g_wMax);
     g_simWanted = false;
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
