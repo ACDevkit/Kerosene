@@ -15479,6 +15479,7 @@
 {"label":"Mod Shop","desc":"Every slot and part the game lists for the vehicle you're in: engine, brakes, body kit, rims, liveries, lights... Full Upgrade, Random Look and Back to Stock too.","type":"link","to":"m119"},
 {"label":"Wheels & Tires","desc":"Rims, tires, wheel size, width, camber, ride height, tire grip and more; Bulletproof Tires.","type":"link","to":"m124"},
 {"label":"Saved Vehicles","desc":"Save the vehicle you're in exactly as it is (paint, parts, wheels...) and spawn it again any time. 10 slots, up to 200.","type":"link","to":"m126"},
+{"label":"Make It My Personal Vehicle","desc":"The vehicle you're driving becomes Jason's or Lucia's own, whoever you play, through the game's own registration. In free roam only; save first (experimental).","type":"action","isNew":true,"badge":"exp"},
 {"label":"Auto Drive","desc":"Your vehicle drives itself to the waypoint, a saved spot or a named place, or cruises around.","type":"link","to":"m130"},
 {"label":"Vehicle Modifications","desc":"Custom paint in any color, the game's presets (police and taxi versions too), the tracker, a police siren and nitrous.","type":"link","to":"m137"},
 {"label":"Drivetrain & Sound","desc":"Transmission, launch control, exhaust, controller bindings and tachometer.","type":"link","info":"Off","to":"m96"},
