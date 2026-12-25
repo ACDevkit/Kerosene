@@ -412,6 +412,7 @@ static uint32_t wfSeasonHash(int set) { return 0x5EA50000u + uint32_t(set); }
 static uint32_t wfPartHash(int set, int part) { return 0xC1C10000u + uint32_t(set * 16 + part); }
 static int32_t wfEpoch() { return g_wfEpoch0 + (g_wfClockStops ? 0 : int32_t(g_simTime * 30.0)); }
 
+static std::set<uint32_t> g_simTalking;  // the conversations being spoken (Skip Dialogue Line, 0.15.1)
 static int countCalls(const std::string& n, double since = 0) { int c = 0; for (auto& k : g_calls) if (k.name == n && k.t >= since) ++c; return c; }
 // 0.13.1: ViceHook's holdGameSaves / autosaveRunning, when a test hands them in: a save asked for while held waits, and
 // is made when the hold is let go (holdGameSaves(0)); what the game holds for Jason at that moment is what it saves.
@@ -700,6 +701,7 @@ uint64_t* nativeCall() {
     else if (n == "IS_PED_IN_COMBAT") g_ret[0] = g_combat.count({E(0), E(2)});
     else if (n == "TASK_COMBAT_PED") { dropCombat(E(0)); g_combat.insert({E(0), E(2)}); g_target[E(0)] = E(2); }
     else if (n == "TASK_FOLLOW_TO_OFFSET_OF_ENTITY" || n == "CLEAR_PED_TASKS" || n == "TASK_STAND_STILL") dropCombat(E(0));
+    else if (n == "IS_SCRIPTED_CONVERSATION_PLAYING") g_ret[0] = g_simTalking.count(uint32_t(E(0)));  // 0.15.1
     else if (n == "HAS_ENTITY_BEEN_DAMAGED_BY_ANY_PED") g_ret[0] = g_hurtBy.count(E(0)) && !g_hurtBy[E(0)].empty();
     else if (n == "HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY") g_ret[0] = g_hurtBy.count(E(0)) && g_hurtBy[E(0)].count(E(2));
     else if (n == "CLEAR_ENTITY_LAST_DAMAGE_ENTITY") g_hurtBy.erase(E(0));
@@ -3241,6 +3243,63 @@ static int itemsRun() {
     return g_fail ? 1 : 0;
 }
 
+// ------------------------------------------------------------------ 0.15.1: the Mission page (KEROSENE_SIM_MISSION=1, 2)
+// The pause menu's own choices sent to the mission (missionev.cpp): what goes out, what asks for a second press, and what
+// each row says when it can't. Phase 2: a game build without the conversation natives.
+namespace missionev { extern bool simOn, simListening; extern std::vector<uint32_t> simSent, simTalks; }
+static int missionRun(int phase) {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    if (phase == 2) g_ndb.erase(0x859E14FF699C0194ull);
+    printf("== 0.15.1 Mission: the pause menu's choices (phase %d)\n", phase);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    tap(VK_F7); frames(10);
+    CHECK(open("Mission"), "Mission page");
+    size_t n0 = 0;
+    auto press = [&](const char* label) { n0 = g_notes.size(); const bool ok = selectRow(label, 20); tap(VK_RETURN); frames(3); return ok; };
+    auto sent = [](size_t events, uint32_t choice) {  // so many events in all, the last one this choice, each as the pause menu's
+        const auto& s = missionev::simSent;
+        bool as = s.size() == events * 3 && (!events || s[s.size() - 1] == choice);
+        for (size_t i = 0; i + 2 < s.size(); i += 3) as = as && s[i] == joaat("pause_menu") && s[i + 1] == joaat("item_selected");
+        return as;
+    };
+    if (phase == 2) {
+        missionev::simOn = true;
+        missionev::simTalks = {0x11};
+        g_simTalking = {0x11};
+        CHECK(press("Skip Dialogue Line") && notedSince("doesn't have", n0) && !countCalls("SKIP_TO_NEXT_SCRIPTED_CONVERSATION_LINE"),
+              "without the native Skip Dialogue Line says so and calls nothing");
+        printf("\n%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+    CHECK(press("Skip Stage") && notedSince("needs game build 1.0.2.1", n0) && sent(0, 0), "another game build: it says so, nothing is sent");
+    missionev::simOn = true;
+    CHECK(press("Skip Stage") && notedSince("Skip Stage: sent to the mission", n0) && sent(1, 0xB0D1F534u), "Skip Stage: one press, one event");
+    CHECK(press("Restart Checkpoint") && notedSince("Press Restart Checkpoint again", n0) && sent(1, 0xB0D1F534u), "Restart Checkpoint asks for a second press");
+    CHECK(press("Restart Checkpoint") && sent(2, 0x1BA4EF77u), "the second press sends it");
+    CHECK(press("Restart Checkpoint") && notedSince("Press Restart Checkpoint again", n0) && sent(2, 0x1BA4EF77u), "the next one asks again");
+    CHECK(press("Restart Mission") && notedSince("Press Restart Mission again", n0) && sent(2, 0x1BA4EF77u), "a press on another row doesn't count for this one");
+    frames(240);
+    CHECK(press("Restart Mission") && notedSince("Press Restart Mission again", n0) && sent(2, 0x1BA4EF77u), "4 s later it asks again");
+    CHECK(press("Restart Mission") && sent(3, 0x686063B4u), "Restart Mission, pressed twice");
+    CHECK(press("Quit Mission") && press("Quit Mission") && sent(4, 0xC9738CD6u), "Quit Mission, pressed twice");
+    missionev::simListening = false;
+    CHECK(press("Skip Stage") && notedSince("isn't taking it right now", n0) && sent(4, 0xC9738CD6u),
+          "nobody listens (a loading screen): nothing is sent, it would wait for the next mission");
+    missionev::simListening = true;
+    CHECK(press("Skip Dialogue Line") && notedSince("Nobody is talking", n0) && !countCalls("SKIP_TO_NEXT_SCRIPTED_CONVERSATION_LINE"),
+          "Skip Dialogue Line with no conversation");
+    missionev::simTalks = {0x11, 0, 0x22};
+    g_simTalking = {0, 0x22};
+    CHECK(press("Skip Dialogue Line") && notedSince("Line skipped", n0) && countCalls("SKIP_TO_NEXT_SCRIPTED_CONVERSATION_LINE") == 1 &&
+              uint32_t(lastCall("SKIP_TO_NEXT_SCRIPTED_CONVERSATION_LINE")->cells[0]) == 0x22,
+          "Skip Dialogue Line: only the conversation that's playing, by its number, never 0");
+    for (auto& [name, pe] : g_argMismatch) CHECK(false, "%s: pushed %d, expected %d", name.c_str(), pe.first, pe.second);
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 // ------------------------------------------------------------------ 0.11.1: Delete Current Vehicle keeps trying (KEROSENE_SIM_DELETE=1)
 // From akarakalp's pull request #112: the game won't delete a vehicle you still sit in, and CLEAR_PED_TASKS_IMMEDIATELY
 // doesn't always get you out in the same frame ("Couldn't delete" in game). Here the game takes a few frames to let you
@@ -5754,6 +5813,7 @@ int main() {
     if (getenv("KEROSENE_SIM_HUD")) return hudRun();
     if (getenv("KEROSENE_SIM_THEME")) return themeRun();
     if (getenv("KEROSENE_SIM_INPUT")) return inputRun();
+    if (const char* m = getenv("KEROSENE_SIM_MISSION")) return missionRun(atoi(m));
     if (getenv("KEROSENE_SIM_EVENTS")) return eventsRun();
     if (getenv("KEROSENE_SIM_APITEST")) return apitestRun();
     if (getenv("KEROSENE_SIM_SERVICES")) return servicesRun();
