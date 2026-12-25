@@ -1316,6 +1316,11 @@ int buildOptions() {
         .link("Speedometer", speedo, "Your vehicle's speed on screen: units, position, peak speed and an accuracy check. Drivetrain & "
               "Sound's tachometer takes its place while it shows.")
         .val([] { return i18n::tr(speedometer::enabled() ? "On" : "Off"); })
+        .toggle("Unlock Radio Stations", &stations::on(), "The Vault Radio is on your dial without scanning its poster, and "
+                "Thrillbilly Mud Club Radio everywhere, not only around the club. Off: as the game has them.",
+                [] { stations::switched(); })
+        .exp()
+        .markNew("0.15.1")
         .action("Delete Current Vehicle", "Removes the vehicle you're in (you're put on foot first).", [] {
             Vehicle v = needVehicle();
             if (!v.valid()) return;

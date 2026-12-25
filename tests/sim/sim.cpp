@@ -391,6 +391,7 @@ static std::map<std::string, std::pair<int, int>> g_argMismatch;  // name -> (pu
 static std::map<uint64_t, const NDB*> g_ndb;
 static std::vector<std::string> g_notes, g_logs;
 static int g_simKeptOutfits = 0;  // 0.13.1: the outfits kept for a story character (_0xFE3B247C095DE5E5) written
+static std::function<void(uint32_t name, bool lock)> g_simStationLock;  // 0.15.1: what the two radio station natives do
 static uint32_t g_simHeld = 0, g_simHeldOnSpawn = 0;  // the outfit the game holds for Jason (_GET/_SET_PERSCHAR_OUTFIT); set again on each respawn
 static int g_camsMade = 0;                     // script cameras made (the view held during a rebuild, 0.11.0)
 static bool g_simRebuild = false;              // the way back (0.11.0): Jason's despawn and spawn build him afresh
@@ -655,6 +656,8 @@ uint64_t* nativeCall() {
     else if (n == "_0xFE3B247C095DE5E5") { g_ret[0] = 1; ++g_simKeptOutfits; }  // kept as the character's outfit
     else if (n == "_0x0AB768C90340657C") { if (!g_simRefuseSwitch && alive(E(1)) && W[E(1)].kind == 0) { g_playerPed = E(1); g_ret[0] = 1; } }
     else if (n == "IS_PED_RUNNING_MOBILE_PHONE_TASK") g_ret[0] = g_simPhone && E(0) == g_playerPed;
+    else if (n == "_0xEE3CB3E2D33ED8E3") { if (g_simStationLock) g_simStationLock(uint32_t(E(0)), false); }  // open a radio station (0.15.1)
+    else if (n == "_0x4F4A39ADD16BF546") { if (g_simStationLock) g_simStationLock(uint32_t(E(0)), true); }   // and lock it
     else if (n == "GET_PLAYER_INDEX") g_ret[0] = 0;
     else if (n == "GET_VEHICLE_PED_IS_USING") retEnt(E(0) == PLAYER && alive(g_playerVeh) ? g_playerVeh : 0);
     else if (n == "DOES_ENTITY_EXIST") g_ret[0] = alive(E(0));
@@ -4586,6 +4589,92 @@ static int outfitNamesRun() {
     return g_fail ? 1 : 0;
 }
 
+// ------------------------------------------------------------------ 0.15.1: Unlock Radio Stations (KEROSENE_SIM_STATIONS=1, then =2 and =3)
+// On a stand-in for the game's list of stations: an ordinary one, the locked one, a hidden feed and the hidden one, with
+// other flags set beside those. What's opened, that the game closing one again is noticed, and that every way out leaves
+// the list as the game had it. Second run: a game build without the two natives. Third: a ViceHook without unload handlers.
+namespace ui { int testPageByTitle(const char* title); int testRowToggle(int menu, const char* key); }
+namespace stations { extern uintptr_t simRadio; extern std::function<void(uintptr_t settings, bool hide)> simHide; }
+static int stationsRun(int phase) {
+    printf("== 0.15.1 Unlock Radio Stations%s\n", phase == 2 ? ", without its natives" : phase == 3 ? ", without ViceHook's unload handler" : "");
+    constexpr int kCount = 4, kVault = 1, kClub = 3;
+    const uint32_t names[kCount] = {0x1001u, 0x914C61B6u, 0x1002u, 0xFD094486u}, own[kCount] = {0x100u, 0x82000104u, 0x112u, 0x82000111u};
+    static uint8_t list[0x980], station[kCount][0x368], settings[kCount][0x10];
+    auto put = [](uint8_t* at, auto v) { memcpy(at, &v, sizeof v); };
+    auto flags = [&](int i) { uint32_t f; memcpy(&f, settings[i] + 1, 4); return f; };
+    auto setCount = [&](uint32_t n) { put(list + 0x840, n); };
+    auto are = [&](bool vaultOpen, bool clubOpen) {  // these two so, every other flag the game's own
+        bool ok = true;
+        for (int i = 0; i < kCount; ++i) {
+            const uint32_t want = own[i] & ~(i == kVault && vaultOpen ? 0x0Cu : i == kClub && clubOpen ? 0x30u : 0u);
+            if (flags(i) != want) { ok = false; printf("       station %d: flags %08X, not %08X\n", i, flags(i), want); }
+        }
+        return ok;
+    };
+    for (int i = 0; i < kCount; ++i) {
+        put(list + 0x40 + 8 * i, uint64_t(station[i])); put(station[i] + 0x360, uint64_t(settings[i]));
+        put(settings[i] + 8, names[i]); put(settings[i] + 1, own[i]);
+    }
+    setCount(kCount);
+    // The game's own two functions: a flag its data fixes (0x08, 0x20) isn't touched, nor one that's right already.
+    auto change = [&](int i, uint32_t mask, uint32_t closed, bool close) {
+        if ((flags(i) & mask) == (close ? 0u : closed)) put(settings[i] + 1, flags(i) ^ closed);
+    };
+    int hides = 0;
+    g_simStationLock = [&](uint32_t name, bool lock) { for (int i = 0; i < kCount; ++i) if (names[i] == name) change(i, 0x0C, 0x04, lock); };
+    stations::simHide = [&](uintptr_t at, bool hide) { ++hides; for (int i = 0; i < kCount; ++i) if (uintptr_t(settings[i]) == at) change(i, 0x30, 0x10, hide); };
+    auto natives = [] { return countCalls("_0xEE3CB3E2D33ED8E3", 0) + countCalls("_0x4F4A39ADD16BF546", 0); };
+    if (phase == 2) { g_ndb.erase(0xEE3CB3E2D33ED8E3ull); g_ndb.erase(0x4F4A39ADD16BF546ull); }
+    if (phase >= 2) stations::simRadio = uintptr_t(list);
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    if (phase != 3) simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    tap(VK_F7); frames(8);
+    const int page = ui::testPageByTitle("Vehicle");
+    auto press = [&] { const bool ok = selectRow("Unlock Radio Stations", 40); tap(VK_RETURN); frames(5); return ok; };
+    auto isOn = [&] { return ui::testRowToggle(page, "Unlock Radio Stations") == 1; };
+    CHECK(open("Vehicle") && selectRow("Unlock Radio Stations", 40) && !isOn(), "Vehicle > Unlock Radio Stations, off");
+    { const size_t n0 = g_notes.size();
+      CHECK(press() && !isOn() && notedSince(phase == 3 ? "Your ViceHook.dll is missing a part this needs" : "Unlock Radio Stations: not available in this game build", n0),
+            "%s: it says so and stays off", phase == 2 ? "without the natives" : phase == 3 ? "without the unload handler" : "another game build"); }
+    frames(200);
+    CHECK(are(false, false) && natives() + countCalls("<unknown>", 0) + hides == 0, "and nothing was touched");
+    if (phase >= 2) { printf("\n%d passed, %d failed\n", g_pass, g_fail); return g_fail ? 1 : 0; }
+
+    stations::simRadio = uintptr_t(list);
+    setCount(0);
+    CHECK(press() && isOn() && are(false, false), "the game's list is empty (still loading): on, nothing done yet");
+    setCount(kCount); frames(130);
+    CHECK(are(true, true), "The Vault Radio opened and the club's station shown, the others and every other flag as they were");
+    CHECK(natives() == 1 && lastCall("_0xEE3CB3E2D33ED8E3") && uint32_t(lastCall("_0xEE3CB3E2D33ED8E3")->cells[0]) == names[kVault] && hides == 1,
+          "with one call each: the native with the station's name, the game's own function for the hidden one");
+    frames(400);
+    CHECK(natives() == 1 && hides == 1, "open already: not asked for again");
+    put(settings[kClub] + 1, own[kClub]); frames(130);
+    CHECK(are(true, true), "the game hides the club's station again (you left the club): back within 2 seconds");
+    CHECK(press() && !isOn() && are(false, false), "off: both as the game had them");
+
+    put(settings[kVault] + 1, own[kVault] & ~0x0Cu);
+    { const int n0 = natives();
+      CHECK(press() && are(true, true) && press() && are(true, false) && natives() == n0, "a station that was open before (its poster scanned) stays open when it's off"); }
+    put(settings[kVault] + 1, own[kVault]);
+
+    CHECK(press() && are(true, true), "on again");
+    for (auto h : g_simUnloadHandlers) h();
+    CHECK(are(false, false), "ViceHook's unload handler (a reload): both closed at once");
+    frames(130);
+    CHECK(are(true, true), "(the reload didn't happen: open again)");
+    tap(VK_BACK); frames(3);
+    CHECK(open("Settings") && selectRow("Turn Everything Off", 80), "Settings > Turn Everything Off");
+    tap(VK_RETURN); frames(130);
+    CHECK(are(false, false) && !isOn(), "off, both as the game had them");
+    CHECK(g_argMismatch.empty(), "native cell counts match NativeDB");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 static int updateRun(const std::string& mode) {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
@@ -5720,6 +5809,7 @@ int main() {
         return 0;
     }
     if (getenv("KEROSENE_SIM_DUMP")) return dumpRun();
+    if (const char* p = getenv("KEROSENE_SIM_STATIONS")) return stationsRun(atoi(p));
     if (getenv("KEROSENE_SIM_OUTFITS")) return outfitNamesRun();
     if (const char* pk = getenv("KEROSENE_SIM_PADKEYS")) return padKeysRun(atoi(pk));
     if (const char* kb = getenv("KEROSENE_SIM_KEYBINDS")) return keybindsRun(atoi(kb));
