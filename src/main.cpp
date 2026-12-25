@@ -333,6 +333,8 @@ void uiMain() {
             perf::frameEnd(now);
         } else {
             undo::tick(now);  // 0.15.0: what the unloading couldn't undo at once (a marker the game kept); then it's one check
+            // A showroom create can time out and finish later; keep the shared late-create deleter running after menu Unload.
+            vspawn::tickLate(now);
             vehicles::tickUnloaded(now);  // retry showroom deletes that were still pending when Kerosene was unloaded from the menu
         }
         WAIT(0);
