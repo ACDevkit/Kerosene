@@ -303,8 +303,10 @@ void finish(int batch, bool took) {
         ++b.done;
         b.took += took ? 1 : 0;
         if (b.done >= b.total) {
-            util::log("mod shop: %s: %d of %d parts in their slots", b.what.c_str(), b.took, b.total);
-            util::notify(i18n::tr("%s: %d of %d parts on").c_str(), b.what.c_str(), b.took, b.total);
+            if (!b.what.empty()) {  // 0.15.1: one without a name says nothing (Saved Vehicles counts by itself)
+                util::log("mod shop: %s: %d of %d parts in their slots", b.what.c_str(), b.took, b.total);
+                util::notify(i18n::tr("%s: %d of %d parts on").c_str(), b.what.c_str(), b.took, b.total);
+            }
             g_batches.erase(g_batches.begin() + long(i));
         }
         return;
