@@ -1384,6 +1384,9 @@ void loudness(float level) {
     });
 }
 bool owns(Owner o, Kind kind, int id) { return thingOf(o, kind, id) >= 0; }
+bool isMarker(int id) {
+    return std::any_of(g_list.begin(), g_list.end(), [&](const Entry& e) { return e.key.kind == Kind::Marker && e.id == id; });
+}
 bool remove(Owner o, Kind kind, int id) {
     const int i = thingOf(o, kind, id);
     if (i < 0) return false;

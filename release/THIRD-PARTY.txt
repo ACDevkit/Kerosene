@@ -170,6 +170,12 @@ Fight Like Your Character, Wear Their Look and Match Body (0.11.0; research only
     copies, behind the attribute ranks Fight Like Your Character copies.
   Kerosene's code (src/asplayer.cpp, src/wearlook.cpp, src/looks.cpp, src/game.cpp) is its own.
 
+Teleport to Objective and Objective Marker (MIT) - menyoo-dx12 4.3.1, Copyright (c) 2026 joeplenty (src/hook.rs:
+  enumerate_host_mission_blips; src/trainer.rs: read_active_waypoint_with_reader)
+  From its source: how the game keeps the list of the map's blips, the test for the ones the minimap draws, and the idea of
+  taking the end of the map's line when nothing else is there. Each checked in the game's executable. Kerosene's code
+  (src/objective.cpp) is its own.
+
 Ped bodies (data) - DurtyFree/gta-vi-data-dumps, https://github.com/DurtyFree/gta-vi-data-dumps
   src/ped_bodies.inc (0.11.0) is generated from its peds.json (game build 1.0.2.1) by tools/re/gen_ped_bodies.py: for
   each human model in peds.txt, the body it's built on (its FragName) and its scale, so Match Body can put a woman's

@@ -115,6 +115,7 @@ bool soundVolume(Owner o, int id, float volume);
 bool soundPlaying(Owner o, int id);                 // or still loading
 void loudness(float level);                         // of everybody's sounds and radio stations, 0 to 1, on top of their own volume
 bool owns(Owner o, Kind thing, int id);    // ask before moving, renaming or fading one
+bool isMarker(int id);                     // somebody's here, so not one of the game's own marks on the map
 bool remove(Owner o, Kind thing, int id);  // false: not this owner's
 
 // Values. False: refused, and neither the game nor any list changed. Two exceptions. A preset: the game says only a few
