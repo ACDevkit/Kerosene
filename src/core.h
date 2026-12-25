@@ -688,7 +688,12 @@ void tick(double now);
 void draw();
 bool enabled();
 }  // namespace speedometer
-// Visuals: ped and vehicle ESP, waypoint marker, crosshair, radar, info panel (visuals.cpp).
+// Where the mission's objective on the map is (objective.cpp, 0.15.1). UI fiber.
+namespace objective {
+bool supported();              // false: not on this game build
+bool find(engine::Vec3* out);  // false: there is none now
+}  // namespace objective
+// Visuals: ped and vehicle ESP, waypoint and objective marker, crosshair, radar, info panel (visuals.cpp).
 namespace visuals {
 // Bodyguards reads the ESP's existing ped snapshot through these plain types (no link header, no hook code).
 constexpr int kPedCatGang = 1;  // GANG in visuals.cpp's PedCat enum
@@ -696,6 +701,7 @@ struct PedFlags { engine::Handle h; float d; bool hostile, shooting, dead, inVeh
 void forPeds(std::function<void(const PedFlags&)> cb);  // nearest first, within vis_ped_dist, at most 64
 bool pedEspOn();                                       // vis_ped is enabled
 int pedEspRange();                                     // vis_ped_dist
+bool ownBlip(int blip);                                // one of Game Minimap's
 void load();       // settings.ini: vis_*
 int buildMenu();
 void tick(double now);

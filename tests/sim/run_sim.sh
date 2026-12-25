@@ -302,6 +302,10 @@ KEROSENE_SIM_ROOT="$PWD/run_vpic/" KEROSENE_SIM_VPIC=1 ./sim
 rm -rf run_vpic && mkdir -p run_vpic/mods/Kerosene && cp -r ../../data/* run_vpic/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_vpic/" KEROSENE_SIM_VPIC=1 KEROSENE_SIM_SCOOTER=1 ./sim
 rm -rf run_vpic
+# Teleport to Objective and Objective Marker (0.15.1): the map's blips in memory.
+rm -rf run_objective && mkdir -p run_objective/mods/Kerosene && cp -r ../../data/* run_objective/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_objective/" KEROSENE_SIM_OBJECTIVE=1 ./sim
+rm -rf run_objective
 # HUD widgets, addon hotkeys and input, events, services and dependencies (0.13.5, addon API 1.3): fake addons that draw,
 # read and keep input, hear the game (through a stand-in for ViceHook's event bus) and each other, need each other and
 # call each other's services; and examples\api-test-addon, run as it is.
