@@ -32,7 +32,8 @@ namespace resetkero {
 namespace {
 constexpr double kConfirm = 5.0;  // seconds to press a reset again
 const wchar_t* const kSettingsFiles[] = {L"settings.ini", L"training.ini", L"bodyshape.ini", L"body_layers.ini",
-                                        L"drivetrain.ini", L"drivetrain_vehicles.ini", L"vehicle_tunes.ini"};
+                                        L"drivetrain.ini", L"drivetrain_vehicles.ini", L"vehicle_tunes.ini",
+                                        L"vehicle_showroom.ini"};
 
 int g_armed = -1;           // which action was pressed once (0 everything, 1 settings, 2 characters)
 double g_armedAt = 0;

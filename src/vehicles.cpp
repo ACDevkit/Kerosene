@@ -71,6 +71,8 @@ double g_pvSince = 0.0;
 double g_pvBorn = 0.0;
 bool g_pvLoading = false;
 bool g_pvFailed = false;
+struct PendingPreviewDelete { Vehicle vehicle; double retryAt; };
+std::vector<PendingPreviewDelete> g_pvDeleteRetries;
 
 // ---- options state ----
 bool g_god = false, g_autoRepair = false, g_alwaysClean = false;
@@ -788,7 +790,7 @@ void saveShowroomConfig() {
     util::Ini ini;
     ini.load(previewConfigPath());
     ini.set("enabled", g_showroom ? "1" : "0");
-    ini.save(previewConfigPath(), "Kerosene custom 3D vehicle showroom preview");
+    ini.save(previewConfigPath(), "# Kerosene custom 3D vehicle showroom preview\n");
 }
 
 bool selectedVehicleThing(uint64_t* key, std::string* setup, std::string* idOut) {
@@ -811,17 +813,49 @@ bool selectedVehicleThing(uint64_t* key, std::string* setup, std::string* idOut)
     return true;
 }
 
-void deletePreviewVehicle(Vehicle& preview) {
-    if (preview.valid() && game::exists(preview)) {
-        // The showroom car is locked and collisionless, but clear any temporary occupant anyway.
-        for (int seat = -1; seat < 8; ++seat) {
-            const Ped p = VEHICLE::GET_PED_IN_VEHICLE_SEAT(preview, seat);
-            if (game::exists(p)) TASK::CLEAR_PED_TASKS_IMMEDIATELY(p, FALSE, FALSE);
-        }
-        Vehicle d = preview;
-        game::deleteEntity(d);
+bool tryDeletePreviewVehicle(Vehicle preview) {
+    if (!preview.valid() || !game::exists(preview)) return true;
+    // The showroom car is locked and collisionless, but clear any temporary occupant anyway.
+    for (int seat = -1; seat < 8; ++seat) {
+        const Ped p = VEHICLE::GET_PED_IN_VEHICLE_SEAT(preview, seat);
+        if (game::exists(p)) TASK::CLEAR_PED_TASKS_IMMEDIATELY(p, FALSE, FALSE);
     }
+    Vehicle d = preview;
+    game::deleteEntity(d);
+    return !game::exists(preview);
+}
+
+void rememberPreviewDelete(Vehicle preview, double retryAt) {
+    if (!preview.valid()) return;
+    const bool already = std::any_of(g_pvDeleteRetries.begin(), g_pvDeleteRetries.end(),
+                                     [&](const PendingPreviewDelete& p) { return p.vehicle == preview; });
+    if (!already) g_pvDeleteRetries.push_back({preview, retryAt});
+}
+
+// Ownership moves out of the active slot immediately; if deletion is still pending, tick retries the handle.
+void deletePreviewVehicle(Vehicle& preview) {
+    if (!preview.valid()) {
+        preview = Vehicle{};
+        return;
+    }
+    const Vehicle handle = preview;
     preview = Vehicle{};
+    if (!tryDeletePreviewVehicle(handle)) rememberPreviewDelete(handle, util::now() + 0.5);
+}
+
+void retryPreviewDeletes(double now) {
+    for (auto it = g_pvDeleteRetries.begin(); it != g_pvDeleteRetries.end();) {
+        if (now < it->retryAt) {
+            ++it;
+            continue;
+        }
+        if (!it->vehicle.valid() || !game::exists(it->vehicle) || tryDeletePreviewVehicle(it->vehicle))
+            it = g_pvDeleteRetries.erase(it);
+        else {
+            it->retryAt = now + 0.5;
+            ++it;
+        }
+    }
 }
 
 void deletePreviewNow() {
@@ -950,6 +984,7 @@ void startPreview(uint64_t key, const std::string setup, const std::string label
 }
 
 void previewTick(double now) {
+    retryPreviewDeletes(now);
     if (!g_showroom) {
         if (g_pv.valid() || g_pvLoading) cancelPreview();
         return;
