@@ -789,6 +789,7 @@ int buildMenu() {
             visuals::reset();
             npc::reset();
             drive::off();
+            vcruise::reset();
             vautodrive::reset();
             vehicles::reset();  // 0.14.1: nothing left indestructible or boosted (#275, #320)
             shots::stop();
@@ -853,6 +854,7 @@ int buildMenu() {
             visuals::reset();
             npc::reset();
             drive::off();
+            vcruise::reset();
             vautodrive::reset();
             vehicles::reset();  // 0.14.1: Indestructible, Auto Repair (#266, #275), Engine Power and Top Speed Boost (#320)
             vtuner::save();     // 0.15.0: the Handling Tuner stays off at the next start too

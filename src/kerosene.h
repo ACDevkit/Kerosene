@@ -477,6 +477,12 @@ void save();
 }  // namespace vtuner
 // Take Screenshot (shots.cpp, 0.15.0, #305). UI fiber.
 namespace shots { void rows(ui::Menu& m); void tick(double now); void stop(); }
+// Cruise Control and Speed Limiter (cruise.cpp, 0.15.1; Vehicle > Cruise & Speed Limiter). UI fiber.
+namespace vcruise {
+int buildMenu();
+void tick(double now);  // every frame
+void reset();           // Turn Everything Off, Reset Kerosene, Unload Kerosene: both off, the car has its own speed limit again
+}  // namespace vcruise
 namespace peds {
 int buildMenu();      // Player > Model Changer (0.11.0; the Peds page before)
 int spawnerMenu();    // Spawner > Ped Spawner (after buildMenu)

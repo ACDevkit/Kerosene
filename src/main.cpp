@@ -294,6 +294,7 @@ void uiMain() {
             PERF("vehicles::tick", vehicles::tick(now));
             PERF("shots::tick", shots::tick(now));  // Take Screenshot (0.15.0)
             PERF("wardrobe::tick", wardrobe::tick(now));
+            PERF("vcruise::tick", vcruise::tick(now));  // Cruise Control, Speed Limiter (0.15.1)
             PERF("teleport::tick", teleport::tick(now));
             PERF("drive::tick", drive::tick(now));
             PERF("speedometer::tick", speedometer::tick(now));
