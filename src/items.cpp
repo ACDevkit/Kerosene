@@ -13,8 +13,9 @@
 // (#98) and AC-Storm-YT (#125), whose transaction work this stands on.
 // Collection (EXP): the game's collectable registry (_COLLECTABLE_GET_CATEGORY / _GET_NUM_FOUND / _INCREMENT_NUM_FOUND,
 // read in game_scarlett_master.exe 1.0.2.1: a hash table looked up by a 32-bit key, each entry an object with its own
-// found count; an unknown key does nothing and answers 0). Kerosene asks it about each item; only an item it knows is
-// marked found, once (never counted up twice). Missing Only hides what you have and what the registry has as found.
+// found count; an unknown key does nothing and answers 0). The key is the collectable's own id, not the item it is
+// (0.15.1: asked with the item, it answered 0 for every one of them). Only an item it knows is marked found, once (never
+// counted up twice). Missing Only hides what you have and what the registry has as found.
 // UI fiber (menu callbacks, the counts: natives without waits); gives on the worker fiber.
 #include "kerosene.h"
 
@@ -27,9 +28,10 @@ namespace {
 
 constexpr int kCatCount = int(sizeof(kItemCats) / sizeof(kItemCats[0]));
 constexpr size_t kItemCount = sizeof(kItems) / sizeof(kItems[0]);
-constexpr uint64_t kCollCategory = 0xE5A161098DA2AD0Dull;   // _COLLECTABLE_GET_CATEGORY(item) -> its category, 0 unknown
-constexpr uint64_t kCollFound = 0xB2C37E9607C2C225ull;      // _COLLECTABLE_GET_NUM_FOUND(item)
-constexpr uint64_t kCollAddFound = 0x0C793668C159D1A9ull;   // _COLLECTABLE_INCREMENT_NUM_FOUND(item, n)
+constexpr uint64_t kCollCategory = 0xE5A161098DA2AD0Dull;   // _COLLECTABLE_GET_CATEGORY(id) -> its category, 0 unknown
+constexpr uint64_t kCollFound = 0xB2C37E9607C2C225ull;      // _COLLECTABLE_GET_NUM_FOUND(id)
+constexpr uint64_t kCollAddFound = 0x0C793668C159D1A9ull;   // _COLLECTABLE_INCREMENT_NUM_FOUND(id, n)
+constexpr uint64_t kCollItem = 0x102D596C28D54642ull;       // (id) -> the item it is, -1 unknown
 constexpr uint64_t kCountWithItem = 0x0368842118780FA2ull;  // _INVENTORY_GET_INVENTORY_ITEM_COUNT_WITH_ITEMID(inv, item, bool) -> quantity
 constexpr double kHaveFresh = 1.5;                          // seconds a count of your inventory is kept
 constexpr size_t kSearchMost = 200, kSearchAllMost = 60;
@@ -112,21 +114,82 @@ int have(uint32_t h) {
 }
 
 // ---- the game's collection ----------------------------------------------------------------------------------------
-bool collOk() { return game::nativeOk(kCollCategory) && game::nativeOk(kCollFound) && game::nativeOk(kCollAddFound); }
-std::unordered_map<uint32_t, uint32_t> g_collCat;  // item -> its collectable category (0: the registry doesn't know it)
-uint32_t collCategory(uint32_t h) {
-    const auto it = g_collCat.find(h);
-    if (it != g_collCat.end()) return it->second;
-    const uint32_t c = collOk() ? vh::invoke<uint32_t>(kCollCategory, h) : 0;
-    g_collCat[h] = c;
-    return c;
+// 0.15.1: the registry knows each collectable by an id of its own (1,642 of them in 1.0.2.1, and none is an item's hash).
+// The game has a native for the item of an id, but none for the ids of an item or for the list of them. So the ids are read
+// from the registry's table, once the story has filled it, and the game says which item each one is.
+#if defined(_WIN32) && defined(_MSC_VER)
+constexpr uint64_t kRegistryRva = 0x09DC62B8;  // -> the registry: chains of {id, collectable, next} at +0x48, +0x50 of them
+constexpr uint64_t kLookupRva = 0x0154F340;    // the game looking an id up: the address and the layout are in these bytes
+constexpr uint8_t kLookupSig[] = {
+    0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x05, 0x6A, 0x6F, 0x87, 0x08, 0x44, 0x8B, 0x48, 0x50, 0x45, 0x85, 0xC9,
+    0x74, 0x66, 0x41, 0x89, 0xC8, 0x89, 0xD3, 0x48, 0x8B, 0x48, 0x48, 0x31, 0xD2, 0x44, 0x89, 0xC0, 0x41, 0xF7, 0xF1, 0x48, 0x8B,
+    0x14, 0xD1, 0x31, 0xC0, 0x48, 0x85, 0xD2, 0x74, 0x24, 0x31, 0xC0, 0x44, 0x39, 0x02, 0x74, 0x0B, 0x48, 0x8B, 0x52, 0x10};
+template <class T> T peek(uint64_t address) { return *reinterpret_cast<const T*>(address); }  // only inside __try
+// The ids, at most `most`; 0 before the story has loaded, -1 where this isn't 1.0.2.1's code. Only reads, guarded (no C++
+// objects: SEH).
+int registryIds(uint32_t* ids, int most) {
+    const uint64_t base = reinterpret_cast<uint64_t>(getGameBase());
+    if (!base || getGameVersion() != KEROSENE_GAME_BUILD) return -1;
+    __try {
+        if (memcmp(reinterpret_cast<const void*>(base + kLookupRva), kLookupSig, sizeof kLookupSig) != 0) return -1;
+        const uint64_t registry = peek<uint64_t>(base + kRegistryRva);
+        const uint64_t chains = registry ? peek<uint64_t>(registry + 0x48) : 0;
+        const uint32_t count = chains ? peek<uint32_t>(registry + 0x50) : 0;
+        int n = 0;
+        for (uint32_t c = 0; c < count; ++c)
+            for (uint64_t node = peek<uint64_t>(chains + c * 8ull); node && n < most; node = peek<uint64_t>(node + 0x10))
+                ids[n++] = peek<uint32_t>(node);
+        return n;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return -1;
 }
-int collFound(uint32_t h) { return collCategory(h) ? vh::invoke<int>(kCollFound, h) : 0; }
+#else
+int registryIds(uint32_t* ids, int most) {  // the simulator has no game memory: the test's own list
+    const int n = std::min(most, int(simIds.size()));
+    std::copy(simIds.begin(), simIds.begin() + n, ids);
+    return n;
+}
+#endif
+
+bool g_collRead = true;  // false: the ids aren't where 1.0.2.1 has them
+bool collOk() {
+    return g_collRead && game::nativeOk(kCollCategory) && game::nativeOk(kCollFound) && game::nativeOk(kCollAddFound) &&
+           game::nativeOk(kCollItem);
+}
+std::unordered_map<uint32_t, std::vector<uint32_t>> g_collIds;  // item -> its ids (some have several: the meteorites)
+const std::vector<uint32_t>& idsOf(uint32_t h) {
+    static const std::vector<uint32_t> none;
+    static double again = 0;
+    if (g_collIds.empty() && util::now() >= again && collOk()) {
+        again = util::now() + 2.0;
+        std::vector<uint32_t> ids(8192);
+        const int n = registryIds(ids.data(), int(ids.size()));
+        g_collRead = n >= 0;
+        for (int i = 0; i < n; ++i) {
+            const uint32_t item = vh::invoke<uint32_t>(kCollItem, ids[size_t(i)]);
+            if (item && item != ~0u) g_collIds[item].push_back(ids[size_t(i)]);  // not every collectable is an item
+        }
+        if (n < 0) util::log("items: the game's collection isn't where 1.0.2.1 has it: nothing shows as found");
+        else if (n) util::log("items: the game's collection: %d collectables, %zu different items", n, g_collIds.size());
+    }
+    const auto it = g_collIds.find(h);
+    return it == g_collIds.end() ? none : it->second;
+}
+uint32_t collCategory(uint32_t h) {  // 0: the registry doesn't have it
+    const std::vector<uint32_t>& ids = idsOf(h);
+    return ids.empty() ? 0 : vh::invoke<uint32_t>(kCollCategory, ids[0]);
+}
+int collFound(uint32_t h) {  // under any of its ids
+    for (const uint32_t id : idsOf(h))
+        if (const int n = vh::invoke<int>(kCollFound, id)) return n;
+    return 0;
+}
 // Marked found once: never counted up past 1 by Kerosene. True if it counts as found now.
 bool markFound(uint32_t h) {
     if (!collCategory(h)) return false;
     if (collFound(h) > 0) return true;
-    vh::invoke<void>(kCollAddFound, h, 1);
+    vh::invoke<void>(kCollAddFound, idsOf(h)[0], 1);
     const int n = collFound(h);
     util::log("items: %08X marked found in the collection (category %08X): %d", h, collCategory(h), n);
     return n > 0;
@@ -401,6 +464,7 @@ void buildMain(ui::Menu& m) {
 }  // namespace
 
 std::function<bool(uint32_t, int, std::string*)> simGive;
+std::vector<uint32_t> simIds;
 const int& testAmount() { return g_amount; }
 
 int buildMenu() {
@@ -492,7 +556,7 @@ std::string scanLab() {
             util::log("items: have %08X %s: quantity %d, records %d, collection %08X found %d", it.hash, it.name, native, records, cat, f);
         } else if (cat && tracked <= 40) {
             util::log("items: tracked %08X %s: category %08X, sub %08X, found %d", it.hash, it.name, cat,
-                      vh::invoke<uint32_t>(0x99A897B09FAD4B21ull, it.hash), f);
+                      vh::invoke<uint32_t>(0x99A897B09FAD4B21ull, idsOf(it.hash)[0]), f);
         }
         if (cat && ex.size() < 300) ex += util::fmt(" %s", it.name);
     }

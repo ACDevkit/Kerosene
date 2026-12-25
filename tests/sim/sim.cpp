@@ -180,6 +180,7 @@ extern std::set<uint64_t> simPinned; extern std::function<void(uint64_t)> simPin
 }
 namespace wardrobe { int testPins(uint64_t model); bool saveWritePending(int w); }
 namespace items { extern std::function<bool(uint32_t, int, std::string*)> simGive; const int& testAmount(); }  // 0.13.0: the Item Spawner's give, here
+namespace items { extern std::vector<uint32_t> simIds; }  // 0.15.1: the ids in the game's collection
 namespace hashspawn { enum { kAuto = 0, kVehicle, kPed, kObject, kClothing, kPart, kWeapon, kPreset, kItem };
                       void testSet(const std::string& text, int kind); int testFoundKind(); std::string testFoundLabel(); std::string testFoundWhy(); size_t testResults(); }  // kit pins: how many are kept (+1000 when `model` is one)
 namespace looks {
@@ -237,8 +238,10 @@ std::string list(const std::vector<uint32_t>& categories);
 struct InvRec { uint64_t id; uint32_t item, slot; uint64_t parent; bool worn; std::vector<uint64_t> kids; };
 static std::map<uint64_t, InvRec> g_inv;  // empty: no wardrobe (the natives say no)
 static std::map<uint32_t, uint32_t> g_pieceCat;  // item -> MetaPed category the dress call puts on
-// 0.13.0: the game's collectable registry (items it tracks -> found count); an item it doesn't track answers 0.
+// 0.13.0: the game's collectable registry (its ids -> found count); anything else, an item's hash too, answers 0.
+// 0.15.1: and the item each id is.
 static std::map<uint32_t, int> g_simColl;
+static std::map<uint32_t, uint32_t> g_simCollItem;
 // 0.13.0: the game's add (0xBA84388F35C64927): items it refuses, and items it accepts and keeps nowhere (n more times).
 static std::set<uint32_t> g_simAddRefuse;
 static std::map<uint32_t, int> g_simAddVanish;
@@ -923,6 +926,7 @@ uint64_t* nativeCall() {
         }
     }
     else if (n == "_INVENTORY_GET_INVENTORY_ITEM_COUNT_WITH_ITEMID") { int q = 0; for (auto& [id, r] : g_inv) q += r.item == uint32_t(E(1)); g_ret[0] = uint64_t(q); }
+    else if (n == "_0x102D596C28D54642") { auto f = g_simCollItem.find(uint32_t(E(0))); g_ret[0] = f == g_simCollItem.end() ? ~0ull : f->second; }
     else if (n == "_COLLECTABLE_GET_CATEGORY") g_ret[0] = g_simColl.count(uint32_t(E(0))) ? 0xC0117EC7u : 0;
     else if (n == "_COLLECTABLE_GET_NUM_FOUND") { auto f = g_simColl.find(uint32_t(E(0))); g_ret[0] = f == g_simColl.end() ? 0 : uint64_t(f->second); }
     else if (n == "_COLLECTABLE_INCREMENT_NUM_FOUND") { auto f = g_simColl.find(uint32_t(E(0))); if (f != g_simColl.end()) f->second += int(E(1)); }
@@ -3119,7 +3123,10 @@ static int itemsRun() {
         for (int i = 0; i < n; ++i) { invAdd(next, 2, h, false); g_inv[next].slot = 0xDFB35A06u; ++next; }
         return true;
     };
-    g_simColl = {{kBronze, 0}, {kWatch, 0}, {kGym, 0}};
+    // The game's collection has ids of its own, and the watch has two (0.15.1). Its list is still empty here.
+    constexpr uint32_t kBronzeId = 0x9243F182u, kWatchId = 0xC7042D1Au, kWatchId2 = 0xCDE4EEE6u, kGymId = 0x2FEDA9F6u;
+    g_simColl = {{kBronzeId, 0}, {kWatchId, 0}, {kWatchId2, 0}, {kGymId, 0}, {0x285B113Cu, 0}};  // the last is no item
+    g_simCollItem = {{kBronzeId, kBronze}, {kWatchId, kWatch}, {kWatchId2, kWatch}, {kGymId, kGym}, {0x285B113Cu, 0}};
     g_simInvId = -1879048191;  // Jason's inventory id in game (15 Dec) was negative: still his inventory
     printf("== 0.13.0 Spawner > Item Spawner\n");
     CHECK(open("Spawner") && open("Item Spawner"), "Spawner > Item Spawner");
@@ -3147,14 +3154,16 @@ static int itemsRun() {
     CHECK(notedSince("Jesenia - Silver: in your inventory", n0) && ui::testRowValue(ui::testPageByTitle("Jesenia"), "Jesenia - Silver") == "Have",
           "given: in your inventory, and the row says Have");
     CHECK(!notedSince("collection", n0), "an item the game's collection doesn't track: nothing said about it");
+    for (const auto& c : g_simColl) items::simIds.push_back(c.first);  // the story has loaded: the list is there
+    frames(150);
     n0 = g_notes.size();
     CHECK(selectRow("Jesenia - Bronze"), "Jesenia - Bronze");
     tap(VK_RETURN); frames(30);
-    CHECK(notedSince("found in the game's collection", n0) && g_simColl[kBronze] == 1 &&
+    CHECK(notedSince("found in the game's collection", n0) && g_simColl[kBronzeId] == 1 &&
           ui::testRowValue(ui::testPageByTitle("Jesenia"), "Jesenia - Bronze") == "Have, Found",
-          "a tracked item: marked found in the game's collection, once (%d)", g_simColl[kBronze]);
+          "a tracked item: marked found in the game's collection, by its id there, once (%d)", g_simColl[kBronzeId]);
     tap(VK_RETURN); frames(30);
-    CHECK(g_simColl[kBronze] == 1, "given again: the collection isn't counted up twice (%d)", g_simColl[kBronze]);
+    CHECK(g_simColl[kBronzeId] == 1, "given again: the collection isn't counted up twice (%d)", g_simColl[kBronzeId]);
     refuse.insert(kGold);
     n0 = g_notes.size();
     CHECK(selectRow("Jesenia - Gold"), "Jesenia - Gold");
@@ -3190,7 +3199,7 @@ static int itemsRun() {
           "Jesenia gone: all three owned (%zu groups and cards left)", rows.size());
     back();
     CHECK(open("Treasures & Relics") && count(labels(), "Ornate Pocket Watch"), "Treasures: the Ornate Pocket Watch, missing");
-    g_simColl[kWatch] = 1;  // found in the world and sold: not missed
+    g_simColl[kWatchId2] = 1;  // found in the world, under its second id, and sold: not missed
     back();
     CHECK(open("Treasures & Relics") && !count(labels(), "Ornate Pocket Watch"),
           "found by the game's collection (sold since): not missing, so not shown");
@@ -3201,7 +3210,9 @@ static int itemsRun() {
     n0 = g_notes.size();
     CHECK(selectRow("Register What I Have"), "Register What I Have");
     tap(VK_RETURN); frames(5);
-    CHECK(g_simColl[kGym] == 1 && notedSince("Registered 1", n0), "the membership you have, tracked and not found: registered (%d)", g_simColl[kGym]);
+    CHECK(g_simColl[kGymId] == 1 && notedSince("Registered 1", n0), "the membership you have, tracked and not found: registered (%d)", g_simColl[kGymId]);
+    CHECK(g_simColl.size() == 5 && g_simColl[kWatchId] == 0 && g_simColl[0x285B113Cu] == 0, "nothing else touched in the collection (%zu)",
+          g_simColl.size());
     CHECK(open("Story Items") && count(labels(), "Lucia's Chain"), "Story Items: Lucia's Chain");
     back();
     CHECK(open("Hidden & Unused") && count(labels(), "Unnamed Relic 1") && count(labels(), "Unnamed Voucher 1"), "Hidden & Unused: named by kind");
@@ -3236,7 +3247,7 @@ static int itemsRun() {
     n0 = g_notes.size();
     tap(VK_RETURN); frames(10);
     CHECK(notedSince("Only Jason and Lucia keep items", n0), "as someone else: the game has no inventory to give to, and it says so");
-    items::simGive = nullptr; g_simColl.clear(); g_simInvId = 0; g_simAddRefuse.clear(); g_simAddVanish.clear();
+    items::simGive = nullptr; items::simIds.clear(); g_simColl.clear(); g_simCollItem.clear(); g_simInvId = 0; g_simAddRefuse.clear(); g_simAddVanish.clear();
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
