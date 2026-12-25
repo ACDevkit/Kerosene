@@ -176,6 +176,11 @@ for mode in windows gamescope gamescope-set wayland driver; do
   [ "$mode" = wayland ] && KEROSENE_SIM_ROOT="$PWD/run_wine/" KEROSENE_SIM_WINE_RUN=$mode KEROSENE_SIM_WINE_SECOND=1 ./sim
 done
 rm -rf run_wine
+# Visuals > Ped ESP (0.15.1): Gang Name, Health Number, Visible Only, Scope Range, 3D Box; then a second start on the same folder.
+rm -rf run_esp && mkdir -p run_esp/mods/Kerosene && cp -r ../../data/* run_esp/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_esp/" KEROSENE_SIM_ESP=1 ./sim
+KEROSENE_SIM_ROOT="$PWD/run_esp/" KEROSENE_SIM_ESP=2 ./sim
+rm -rf run_esp
 # Remember Options (0.10.3): three sessions on one Kerosene folder.
 rm -rf run_remember && mkdir -p run_remember/mods/Kerosene && cp -r ../../data/* run_remember/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_remember/" KEROSENE_SIM_REMEMBER=1 ./sim

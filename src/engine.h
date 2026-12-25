@@ -102,6 +102,7 @@ Probe probe(Vec3 from, Vec3 to, Handle ignore, Vec3* hitAt, Handle* hitEntity);
 namespace screen {
 bool project(Vec3 w, float* x, float* y);           // window fractions 0..1 (origin top left); false: off screen
 Vec3 cameraPosition();                              // the camera the game rendered this frame
+float cameraFov();                                  // the rendered camera's field of view, top to bottom, in degrees (0: no answer)
 Vec3 gameplayCameraPosition();                      // the gameplay camera: where the crosshair's line starts
 float cameraYaw();                                  // radians; forward = (-sin yaw, cos yaw, 0)
 }  // namespace screen

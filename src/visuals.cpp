@@ -58,8 +58,10 @@ struct Settings {
     bool pedCat[PEDCAT_COUNT] = {true, true, true, false, true, true, true};
     bool pedHostileOnly = false, pedDead = false, pedInVehicles = false, pedArrows = true;
     int pedDist = 100, pedMax = 15;
-    int pedBox = 2;  // 0 off, 1 full, 2 corners
+    int pedBox = 2;  // 0 off, 1 full, 2 corners, 3 a box in 3D (0.15.1)
     bool pedType = true, pedName = false, pedDistance = true, pedHealth = true, pedTracer = false, pedHead = false;
+    bool pedVisibleOnly = false, pedGang = false;  // Visible Only, Gang Name (0.15.1)
+    int pedHealthNum = 0, pedScope = 0;            // Health Number: off, the value, percent; Scope Range: kScopeRange
     // Vehicle ESP
     bool veh = false;
     bool vehCat[VEHCAT_COUNT] = {true, true, true, true, true, false};
@@ -103,7 +105,7 @@ struct Settings {
 };
 Settings S;
 
-const char* const kBoxNames[] = {"Off", "Full Box", "Corners"};
+const char* const kBoxNames[] = {"Off", "Full Box", "Corners", "3D Box"};
 const char* const kTextNames[] = {"Small", "Medium", "Large"};
 const float kTextSizes[] = {0.0115f, 0.0135f, 0.0160f};
 const char* const kTracerNames[] = {"Bottom", "Centre", "Top"};
@@ -172,7 +174,8 @@ std::vector<BoolKey> boolKeys() {
         {"vis_ped", &S.ped}, {"vis_ped_hostile_only", &S.pedHostileOnly}, {"vis_ped_dead", &S.pedDead},
         {"vis_ped_in_vehicles", &S.pedInVehicles}, {"vis_ped_arrows", &S.pedArrows}, {"vis_ped_type", &S.pedType},
         {"vis_ped_name", &S.pedName}, {"vis_ped_distance", &S.pedDistance}, {"vis_ped_health", &S.pedHealth},
-        {"vis_ped_tracer", &S.pedTracer}, {"vis_ped_head", &S.pedHead},
+        {"vis_ped_tracer", &S.pedTracer}, {"vis_ped_head", &S.pedHead}, {"vis_ped_visible_only", &S.pedVisibleOnly},
+        {"vis_ped_gang_name", &S.pedGang},
         {"vis_veh", &S.veh}, {"vis_veh_name", &S.vehName}, {"vis_veh_distance", &S.vehDistance},
         {"vis_veh_health", &S.vehHealth}, {"vis_veh_tracer", &S.vehTracer},
         {"vis_wp", &S.wp}, {"vis_wp_distance", &S.wpDistance}, {"vis_wp_arrow", &S.wpArrow},
@@ -202,8 +205,9 @@ std::vector<BoolKey> boolKeys() {
 }
 std::vector<IntKey> intKeys() {
     std::vector<IntKey> k = {
-        {"vis_ped_dist", &S.pedDist, 10, 500}, {"vis_ped_max", &S.pedMax, 1, 64}, {"vis_ped_box", &S.pedBox, 0, 2},
-        {"vis_veh_dist", &S.vehDist, 10, 500}, {"vis_veh_max", &S.vehMax, 1, 48}, {"vis_veh_box", &S.vehBox, 0, 2},
+        {"vis_ped_dist", &S.pedDist, 10, 500}, {"vis_ped_max", &S.pedMax, 1, 64}, {"vis_ped_box", &S.pedBox, 0, 3},
+        {"vis_ped_health_number", &S.pedHealthNum, 0, 2}, {"vis_ped_scope_range", &S.pedScope, 0, 4},
+        {"vis_veh_dist", &S.vehDist, 10, 500}, {"vis_veh_max", &S.vehMax, 1, 48}, {"vis_veh_box", &S.vehBox, 0, 3},
         {"vis_ch_style", &S.chStyle, 0, 4}, {"vis_ch_size", &S.chSize, 1, 30}, {"vis_ch_thick", &S.chThick, 1, 6},
         {"vis_ch_gap", &S.chGap, 0, 16},
         {"vis_radar_place", &S.radarPlace, 0, 3}, {"vis_radar_size", &S.radarSize, 0, 2}, {"vis_radar_range", &S.radarRange, 0, 3},
@@ -270,6 +274,26 @@ std::pair<int, std::string> pedInfo(uint64_t key, const Handle& sample) {
     return g_pedInfo[key] = {cat, name};
 }
 
+// Gang Name (0.15.1): the gang a model's name gives (g_m_m_kingfishers_00), in the spelling of the game's own texts where it
+// has one (the guns' names: "Kingfishers Akulus", "San4San K17"). The other gang models stay "Gang": their names give a
+// place, or an abbreviation that nothing explains.
+const char* gangOf(uint64_t model) {
+    static const struct { const char* part; const char* name; } kGangs[] = {
+        {"_kingfishers_", "Kingfishers"}, {"_san4san_", "San4San"}, {"_polillanegra_", "La Polilla Negra"}, {"_finalchapter_", "Final Chapter"},
+        {"_guardia_", "Guardia"}, {"_m7mara_", "M7Mara"}, {"_koltandassoc_", "Koltandassoc"}, {"_cashcity_", "Cashcity"},
+        {"_italian_mafia_", "Italian Mafia"}, {"_coa_cartel_", "Coa Cartel"}};
+    static std::map<uint64_t, const char*> known;  // worked out once a model
+    const auto it = known.find(model);
+    if (it != known.end()) return it->second;
+    const char* gang = nullptr;
+    if (const models::Model* m = models::find(models::PEDS, model)) {
+        const std::string n = util::lower(m->name);
+        for (const auto& g : kGangs)
+            if (n.rfind("g_", 0) == 0 && n.find(g.part) != std::string::npos) gang = g.name;
+    }
+    return known[model] = gang;
+}
+
 std::pair<int, std::string> vehInfo(uint64_t key) {
     auto it = g_vehInfo.find(key);
     if (it != g_vehInfo.end()) return it->second;
@@ -288,6 +312,20 @@ std::pair<int, std::string> vehInfo(uint64_t key) {
 }
 
 float radarRange() { return kRanges[S.radarRange]; }
+
+// Scope Range (0.15.1): while the view is zoomed in as a scope does it, the Ped ESP reaches further than Max Distance.
+const char* const kScopeNames[] = {"Off", "x1.5", "x2", "x3", "x4"};
+const float kScopeRange[] = {1.f, 1.5f, 2.f, 3.f, 4.f};
+constexpr float kScopeFov = 30.f;  // degrees: narrower than this counts as zoomed in (on foot it's 50 or so, aiming 35 to 45)
+bool g_scoped = false;
+float pedRange() { return std::min(1000.f, float(S.pedDist) * (g_scoped ? kScopeRange[S.pedScope] : 1.f)); }
+void scopeTick(double now) {  // ten times a second
+    static double next = 0;
+    if (now < next) return;
+    next = now + 0.1;
+    const float fov = S.ped && S.pedScope ? engine::screen::cameraFov() : 0.f;
+    g_scoped = fov > 0.f && fov < kScopeFov;
+}
 
 // Finding what's around you. The player's own nearby list is short (the game keeps about 16 peds in it), so the
 // search spreads: your list, then each scan the lists of 6 live, human peds already found, in turn. What's found is
@@ -378,7 +416,7 @@ void scan() {
     if (!me.valid()) return;
     const Vec3 at = ent::position(me);
     float pedR = 0, vehR = 0;
-    if (S.ped) pedR = float(S.pedDist);
+    if (S.ped) pedR = pedRange();
     if (S.radar && S.radarPeds) pedR = std::max(pedR, radarRange());
     if (S.mm && S.mmPeds) pedR = std::max(pedR, kRanges[S.mmRange]);
     if (S.info && S.infoCounts) pedR = std::max(pedR, float(S.pedDist));
@@ -436,6 +474,56 @@ void scan() {
     std::sort(g_vehs.begin(), g_vehs.end(), [](const VehEntry& a, const VehEntry& b) { return a.d < b.d; });
 }
 
+// ---- Visible Only (Ped ESP, 0.15.1) -------------------------------------------------------------
+// One line through the world from the camera to a ped's chest (an animal's middle), as Aim Assist's line-of-sight check:
+// seen when nothing is in the way, or what is in the way is the ped, its car, you, or right beside that point. An answer
+// is kept kSeenKept seconds at least. kSeenPerFrame lines a frame at most, in turn: 200 people can be around you. Whoever
+// has waited longest is next, the nearer one of two, and somebody behind the camera waits four times as long. Only down
+// the list until Max Peds Drawn people are in sight. A ped not asked yet isn't drawn; one the game gives no answer for is.
+struct Seen { double at = -100; bool yes = false; Vec3 where{}; };  // where: they were at that time
+std::map<std::pair<uint64_t, uint64_t>, Seen> g_seen;
+constexpr double kSeenKept = 0.35;
+constexpr size_t kSeenPerFrame = 3;
+bool inSight(const PedEntry& e, Vec3 to, Vec3 cam, const Handle& me) {
+    Vec3 at;
+    to.z += e.cat == ANIMAL ? 0.15f : 0.5f;
+    Handle hit;
+    const Handle mine = engine::world::playerVehicle();
+    if (engine::world::probe(cam, to, mine.valid() ? mine : me, &at, &hit) != engine::world::Probe::Hit) return true;
+    return hit == e.h || hit == me || engine::dist(at, to) <= 0.65f || (e.inVeh && hit.valid() && engine::ped::vehicleUsing(e.h) == hit);
+}
+void seenTick(double now) {
+    if (!S.ped || !S.pedVisibleOnly || (ui::hidden() && !S.showInClean)) return g_seen.clear();
+    const Handle me = engine::world::player();
+    if (!me.valid()) return;
+    const Vec3 cam = engine::screen::cameraPosition();
+    const float yaw = engine::screen::cameraYaw();
+    struct Turn { double waited; const PedEntry* e; Seen* s; };
+    std::vector<Turn> turns;
+    int seen = 0;
+    for (const PedEntry& e : g_peds) {  // nearest first (scan() sorts it)
+        if (seen >= S.pedMax) break;
+        Seen& s = g_seen[{e.h.a, e.h.b}];
+        seen += s.yes;
+        const bool behind = (s.where.y - cam.y) * std::cos(yaw) < (s.where.x - cam.x) * std::sin(yaw);
+        if (now - s.at >= kSeenKept) turns.push_back({(now - s.at) * (behind ? 0.25 : 1.0), &e, &s});
+    }
+    std::stable_sort(turns.begin(), turns.end(), [](const Turn& a, const Turn& b) { return a.waited > b.waited; });
+    if (turns.size() > kSeenPerFrame) turns.resize(kSeenPerFrame);
+    for (const Turn& t : turns) {
+        t.s->at = now;
+        t.s->yes = ent::exists(t.e->h);
+        if (!t.s->yes) continue;
+        t.s->where = ent::position(t.e->h);
+        t.s->yes = inSight(*t.e, t.s->where, cam, me);
+    }
+    for (auto it = g_seen.begin(); it != g_seen.end();) it = now - it->second.at > 5.0 ? g_seen.erase(it) : std::next(it);
+}
+bool seenNow(const Handle& h) {
+    const auto it = g_seen.find({h.a, h.b});
+    return it != g_seen.end() && it->second.yes;
+}
+
 // ---- frame counter (Info panel) ---------------------------------------------------------------
 int g_frames = 0;
 double g_fpsSince = 0;
@@ -483,6 +571,26 @@ void boxShape(float x, float y, float w, float h, uint32_t c, float a, bool corn
     shape(0, 0, 0, 0, alpha(c, a));
 }
 
+// 3D Box (0.15.1): the 12 edges of a box around p, turned with the heading (radians). Bit 0 of a corner's number is its
+// front, bit 1 its right, bit 2 its top. An edge with an end the camera can't see is left out. false: this ViceHook has no
+// lines, so the flat box is drawn instead.
+bool box3d(Vec3 p, float heading, float length, float width, float bottom, float top, uint32_t c, float a) {
+    const float s = std::sin(heading), k = std::cos(heading);
+    float x[8], y[8];
+    bool on[8];
+    for (int i = 0; i < 8; ++i) {
+        const float l = (i & 1 ? 0.5f : -0.5f) * length, w = (i & 2 ? 0.5f : -0.5f) * width;
+        on[i] = engine::screen::project({p.x - s * l + k * w, p.y + k * l + s * w, p.z + (i & 4 ? top : bottom)}, &x[i], &y[i]);
+    }
+    auto edges = [&](int px, uint32_t col) {
+        for (int i = 0; i < 8; ++i)
+            for (int bit = 1; bit < 8; bit <<= 1)
+                if (!(i & bit) && on[i] && on[i | bit] && !ui::line(x[i], y[i], x[i | bit], y[i | bit], float(px), col)) return false;
+        return true;
+    };
+    return (!S.outline || edges(S.thick + 2, alpha(0x000000FF, 0.6f * a))) && edges(S.thick, alpha(c, a));
+}
+
 // A dotted line (the overlay draws rectangles only).
 void dotted(float x0, float y0, float x1, float y1, uint32_t c, float a) {
     const float px = (x1 - x0) / ui::PX(1), py = (y1 - y0) / ui::PY(1);
@@ -494,14 +602,26 @@ void dotted(float x0, float y0, float x1, float y1, uint32_t c, float a) {
     }
 }
 
+uint32_t healthColour(float share) { return share > 0.6f ? 0x4CE06AFF : share > 0.3f ? 0xFFE14AFF : 0xFF4848FF; }
+
 // Vertical health bar to the left of a box.
 void healthBar(float x, float y, float h, int hp, int maxHp, float a) {
     if (maxHp <= 0) return;
     const float f = std::max(0.f, std::min(1.f, float(hp) / float(maxHp)));
     const float w = ui::PX(3), gap = ui::PX(4);
-    const uint32_t c = f > 0.6f ? 0x4CE06AFF : f > 0.3f ? 0xFFE14AFF : 0xFF4848FF;
+    const uint32_t c = healthColour(f);
     ui::rect(x - gap - w - ui::PX(1), y - ui::PY(1), w + ui::PX(2), h + ui::PY(2), alpha(0x000000FF, 0.7f * a));
     ui::rect(x - gap - w, y + h * (1.f - f), w, h * f, alpha(c, a));
+}
+
+// Health Number: level with the box's top, left of the bar when it's on, in the bar's colour.
+void healthNumber(float x, float y, int hp, int maxHp, float a) {
+    if (maxHp <= 0) return;
+    const float f = std::max(0.f, std::min(1.f, float(hp) / float(maxHp)));
+    const std::string s = S.pedHealthNum == 2 ? util::fmt("%d%%", int(f * 100.f + 0.5f)) : util::fmt("%d", std::max(0, hp));
+    const float size = textSize() * 0.85f, right = x - ui::PX(S.pedHealth ? 11.f : 4.f), cy = y + size * 0.5f;
+    if (S.outline) ui::text(s, right + ui::PX(1), cy + ui::PY(1), size, alpha(0x000000FF, 0.75f * a), 2);
+    ui::text(s, right, cy, size, alpha(healthColour(f), a), 2);
 }
 
 void tracerOrigin(float* x, float* y) {
@@ -535,17 +655,19 @@ std::string metres(float d) { return d >= 1000.f ? util::fmt("%.1f km", d / 1000
 // ---- the parts ----------------------------------------------------------------------------------
 void drawPeds(Vec3 me) {
     int drawn = 0;
+    const float range = pedRange();
     float ox, oy;
     tracerOrigin(&ox, &oy);
     for (const PedEntry& e : g_peds) {
         if (drawn >= S.pedMax) break;
+        if (S.pedVisibleOnly && !seenNow(e.h)) continue;
         if (!ent::exists(e.h)) continue;
         const Vec3 p = ent::position(e.h);
         const float d = engine::dist(p, me);
-        if (d > float(S.pedDist)) continue;
+        if (d > range) continue;
         ++drawn;
         const uint32_t c = e.hostile ? colour(S.colHostile) : colour(S.colPed[e.cat]);
-        const float a = baseAlpha() * (S.fade ? fadeStep(1.f - 0.55f * d / float(S.pedDist)) : 1.f);
+        const float a = baseAlpha() * (S.fade ? fadeStep(1.f - 0.55f * d / range) : 1.f);
         float hx, hy, fx, fy;
         const bool headOk = engine::screen::project({p.x, p.y, p.z + 0.85f}, &hx, &hy);
         const bool footOk = engine::screen::project({p.x, p.y, p.z - 1.0f}, &fx, &fy);
@@ -555,16 +677,21 @@ void drawPeds(Vec3 me) {
         }
         const float h = std::max(ui::PY(6), fy - hy), w = h * 0.42f / ui::winAspect();
         const float x = (hx + fx) * 0.5f - w * 0.5f, y = hy;
-        if (S.pedBox) boxShape(x, y, w, h, c, a, S.pedBox == 2);
-        if (S.pedHealth) healthBar(x, y, h, ent::health(e.h), ent::maxHealth(e.h), a);
+        if (S.pedBox && !(S.pedBox == 3 && box3d(p, ent::heading(e.h), 0.6f, 0.6f, -1.f, 0.85f, c, a))) boxShape(x, y, w, h, c, a, S.pedBox == 2);
+        if (S.pedHealth || S.pedHealthNum) {
+            const int hp = ent::health(e.h), most = ent::maxHealth(e.h);
+            if (S.pedHealth) healthBar(x, y, h, hp, most, a);
+            if (S.pedHealthNum) healthNumber(x, y, hp, most, a);
+        }
         if (S.pedHead) ui::rect(hx - ui::PX(2), hy + h * 0.06f - ui::PY(2), ui::PX(4), ui::PY(4), alpha(c, a));
         if (S.pedTracer) dotted(ox, oy, (hx + fx) * 0.5f, S.tracerFrom == 2 ? hy : fy, c, a * 0.8f);
         // One label line (text is the overlay's costliest item): "Police  34 m", the model name on a second line.
         const float line = textSize() * 1.15f;
         std::string top;
-        if (S.pedType) {
-            const std::string kind = i18n::tr(kPedCatNames[e.cat]);
-            top = e.hostile ? util::fmt("%s (hostile)", kind.c_str()) : kind;
+        const char* gang = S.pedGang && e.cat == GANG ? gangOf(ent::model(e.h)) : nullptr;
+        if (S.pedType || gang) {
+            const std::string kind = gang ? std::string(gang) : i18n::tr(kPedCatNames[e.cat]);
+            top = S.pedType && e.hostile ? util::fmt("%s (hostile)", kind.c_str()) : kind;
         }
         if (S.pedDistance) top += (top.empty() ? "" : "  ") + metres(d);
         float ty = y - line * 0.6f;
@@ -602,7 +729,7 @@ void drawVehicles(Vec3 me) {
         }
         if (seen < 4) continue;
         const float w = x1 - x0, h = y1 - y0;
-        if (S.vehBox) boxShape(x0, y0, w, h, c, a, S.vehBox == 2);
+        if (S.vehBox && !(S.vehBox == 3 && box3d(p, hd, dim[0], dim[1], -0.6f, dim[2] - 0.6f, c, a))) boxShape(x0, y0, w, h, c, a, S.vehBox == 2);
         if (S.vehHealth) healthBar(x0, y0, h, ent::health(e.h), ent::maxHealth(e.h), a);
         if (S.vehTracer) dotted(ox, oy, x0 + w * 0.5f, S.tracerFrom == 2 ? y0 : y1, c, a * 0.8f);
         std::string top = S.vehName ? e.name : std::string();
@@ -1164,6 +1291,8 @@ void tick(double now) {
     } else if (S.mm && !g_mm.empty()) {
         mmFollow();
     }
+    scopeTick(now);
+    seenTick(now);
 }
 
 void draw() {
@@ -1191,6 +1320,8 @@ int buildMenu() {
                                                                   "only loads peds within a few hundred metres "
                                                                   "anyway.", sv)
         .integer("Max Peds Drawn", &S.pedMax, 1, 64, 1, "%d", "Only the nearest this many are drawn.", sv)
+        .list("Scope Range", &S.pedScope, names(kScopeNames, 5), "While you zoom in with a scope, Max Distance is this many times "
+              "further (up to 1000 m).", sv).markNew("0.15.1")
         .toggle("Police & Law", &S.pedCat[POLICE], "Show police, security and other law peds.", sv)
         .toggle("Gangs", &S.pedCat[GANG], "Show gang members.", sv)
         .toggle("Civilians & Workers", &S.pedCat[CIVIL], "Show ambient people and service workers.", sv)
@@ -1201,11 +1332,17 @@ int buildMenu() {
         .toggle("Only Hostile", &S.pedHostileOnly, "Only peds fighting you.", sv)
         .toggle("Include Dead", &S.pedDead, "Also draw dead peds.", sv)
         .toggle("Include Peds In Vehicles", &S.pedInVehicles, "Also draw drivers and passengers.", sv)
-        .list("Box", &S.pedBox, names(kBoxNames, 3), "A full box, corner brackets or none.", sv)
+        .toggle("Visible Only", &S.pedVisibleOnly, "Only peds the camera can see: nobody behind a wall, a car or other cover.", sv)
+        .markNew("0.15.1")
+        .list("Box", &S.pedBox, names(kBoxNames, 4), "A full box, corner brackets, a box in 3D or none.", sv)
         .toggle("Type", &S.pedType, "Police, Gang, Civilian... above the box (and \"hostile\" when fighting you).", sv)
+        .toggle("Gang Name", &S.pedGang, "A gang member's gang (Kingfishers, San4San, La Polilla Negra...) in place of \"Gang\", where "
+                "the ped's model says it.", sv).markNew("0.15.1")
         .toggle("Model Name", &S.pedName, "The ped's model name, when it's in the list.", sv)
         .toggle("Distance", &S.pedDistance, "Metres from you, beside the type.", sv)
         .toggle("Health Bar", &S.pedHealth, "Green to red, left of the box.", sv)
+        .list("Health Number", &S.pedHealthNum, {"Off", "Value", "Percent"}, "The health in figures, left of the box: the game's own value, "
+              "or the share of the maximum.", sv).markNew("0.15.1")
         .toggle("Tracer", &S.pedTracer, "A dotted line from the screen edge to the ped (origin in Colours & Style).", sv)
         .toggle("Head Dot", &S.pedHead, "A dot at the head.", sv)
         .toggle("Off-Screen Threat Arrows", &S.pedArrows, "Hostile peds you can't see show as a marker at the screen edge, toward them.", sv);
@@ -1221,7 +1358,7 @@ int buildMenu() {
         .toggle("Boats", &S.vehCat[BOATS], "Boats.", sv)
         .toggle("Emergency & Military", &S.vehCat[EMERGENCY], "Police cars, ambulances, fire trucks, military.", sv)
         .toggle("Trailers & Trains", &S.vehCat[TRAILERS], "Trailers, trains and carriages.", sv)
-        .list("Box", &S.vehBox, names(kBoxNames, 3), "A full box, corner brackets or none. Sized by the kind of vehicle and turned with it.", sv)
+        .list("Box", &S.vehBox, names(kBoxNames, 4), "A full box, corner brackets, a box in 3D or none. Sized by the kind of vehicle and turned with it.", sv)
         .toggle("Name", &S.vehName, "The vehicle's name.", sv)
         .toggle("Distance", &S.vehDistance, "Metres from you.", sv)
         .toggle("Health Bar", &S.vehHealth, "The vehicle's body health.", sv)
