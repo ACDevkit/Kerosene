@@ -198,6 +198,12 @@ KEROSENE_SIM_ROOT="$PWD/run_health/" KEROSENE_SIM_HEALTH=1 ./sim
 # Super Jump (0.10.3).
 rm -rf run_jump && mkdir -p run_jump/mods/Kerosene && cp -r ../../data/* run_jump/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_jump/" KEROSENE_SIM_JUMP=1 ./sim
+# Body State (0.15.1): every row and what goes back to the game (1), a game build without the natives (2).
+for m in 1 2; do
+  rm -rf run_bodystate && mkdir -p run_bodystate/mods/Kerosene && cp -r ../../data/* run_bodystate/mods/Kerosene/
+  KEROSENE_SIM_ROOT="$PWD/run_bodystate/" KEROSENE_SIM_BODYSTATE=$m ./sim
+done
+rm -rf run_bodystate
 # Remove All Ammo through the ammo records (0.12.1, #120): a fake weapon pool in memory.
 rm -rf run_ammo && mkdir -p run_ammo/mods/Kerosene && cp -r ../../data/* run_ammo/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_ammo/" KEROSENE_SIM_AMMO=1 ./sim

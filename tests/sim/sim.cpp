@@ -562,6 +562,29 @@ static void retVec(float x, float y, float z) { g_ret[0] = pack2(x, y); g_ret[1]
 static void retEnt(uint64_t a) { g_ret[0] = a; g_ret[1] = a ? 0xBEEF : 0; }
 static void writeFloat(uint64_t ptr, float v) { memcpy((void*)ptr, &v, 4); }
 
+// Body State (0.15.1), only when a test turns it on (g_simBodyOn): each ped's drunkness, its sweat (held at a value, or
+// the game's own), how wet it is, its transparency and whether it burns.
+struct SimBody { bool drunk = false, sweatHeld = false, fire = false; float drunkLevel = 0, sweat = 0, wet = 0; int alpha = 255; };
+static bool g_simBodyOn = false;
+static std::map<uint64_t, SimBody> g_simBodies;
+static bool simBodyStateNative(const std::string& n, const std::vector<uint64_t>& c) {
+    auto body = [&]() -> SimBody& { return g_simBodies[c[0]]; };
+    auto retFloat = [](float f) { memcpy(&g_ret[0], &f, 4); };
+    if (n == "_SET_PED_DRUNKNESS") { body().drunk = c[2] != 0; body().drunkLevel = std::clamp(fcell(c[3]), 0.f, 1.f); }
+    else if (n == "_GET_PED_DRUNKNESS") retFloat(body().drunkLevel);
+    else if (n == "_IS_PED_DRUNK") g_ret[0] = body().drunk;
+    else if (n == "SET_PED_SWEAT") { body().sweatHeld = fcell(c[2]) >= 0.f; if (body().sweatHeld) body().sweat = fcell(c[2]); }
+    else if (n == "_0x3EBFABE9D5A7677E") retFloat(body().sweat);
+    else if (n == "SET_PED_WETNESS_HEIGHT") body().wet = std::min(fcell(c[2]), 1.99f);
+    else if (n == "CLEAR_PED_WETNESS") body().wet = 0;
+    else if (n == "SET_ENTITY_ALPHA") body().alpha = int(c[2]);
+    else if (n == "RESET_ENTITY_ALPHA") body().alpha = 255;
+    else if (n == "IS_ENTITY_ON_FIRE") g_ret[0] = body().fire;
+    else if (n == "STOP_ENTITY_FIRE") body().fire = false;
+    else return false;
+    return true;
+}
+
 static bool g_simInAir = false;  // IS_ENTITY_IN_AIR for the player (No Ragdoll checks)
 static bool g_simJumping = false;  // IS_PED_JUMPING for the player (Super Jump)
 // Auto Drive (KEROSENE_SIM_DRIVE): the player in the driver's seat of g_playerVeh, the car's speed, the waypoint.
@@ -644,6 +667,7 @@ uint64_t* nativeCall() {
     auto E = [&](size_t i) { return c.size() > i ? c[i] : 0; };
     auto ent = [&](size_t i) -> Ent* { auto f = W.find(E(i)); return f == W.end() ? nullptr : &f->second; };
     if (g_tpWorld && tpNative(n, c, g_ret)) return g_ret;
+    if (g_simBodyOn && simBodyStateNative(n, c)) return g_ret;
     if (g_simWanted && simWantedNative(n, c)) return g_ret;
     if (n == "PLAYER_PED_ID") retEnt(g_playerPed);
     else if (n == "_GET_PERSCHAR_OUTFIT") g_ret[0] = E(0) == joaat("player_jason") ? g_simHeld : 0;
@@ -2275,6 +2299,112 @@ static int jumpRun() {
     t = g_simTime;
     jump(31.f, 30.f, 40);
     CHECK(mine("SET_ENTITY_VELOCITY", t) == 0 && mine("APPLY_FORCE_TO_ENTITY", t) == 0, "off again: a jump is the game's");
+    printf("== native argument counts vs NativeDB\n");
+    CHECK(g_argMismatch.empty(), "every native call pushed the cell count the NativeDB lists");
+    for (auto& [name, pe] : g_argMismatch) printf("    %s: pushed %d, expected %d\n", name.c_str(), pe.first, pe.second);
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
+// ------------------------------------------------------------------ 0.15.1: Body State (KEROSENE_SIM_BODYSTATE=1, =2)
+// Every row does what it says, and off, a body you leave, Turn Everything Off and a plugin reload give the game its own
+// back. 2: a game build without the natives, where the rows say so and call nothing.
+static int bodyRun(int phase) {
+    printf("== 0.15.1 Body State%s\n", phase == 2 ? " without its natives" : "");
+    g_simBodyOn = true;
+    W[PLAYER].model = PLAYER_KEY;
+    g_pedOk.insert(PLAYER_KEY);
+    g_simHuman.insert(PLAYER);
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
+    if (phase == 2)
+        for (uint64_t id : {0xA4FB052CBF9330AAull, 0xA69C82E0D84FBFA0ull, 0x2DA8E55FBB349BB8ull, 0xB88626548BB4610Bull, 0x3BF3E1677C6F8AE2ull})
+            g_ndb.erase(id);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    auto press = [](const char* label, int key = VK_RETURN) { const bool ok = selectRow(label, 60); tap(key); frames(3); return ok; };
+    tap(VK_F7); frames(10);
+    CHECK(open("Player") && open("Body State"), "Player > Body State");
+    if (phase == 2) {
+        const double t = g_simTime;
+        for (const std::string row : {"Drunk Mode", "Drunk Level", "Sweat", "Wet Clothes", "See-Through Me", "Transparency", "Put Out Fire"}) {
+            const size_t n = g_notes.size();
+            tap(row == "Drunk Level" || row == "Sweat" || row == "Transparency" ? VK_RIGHT : VK_RETURN); frames(3);
+            CHECK(notedSince(row + ": not available in this game build", n), "%s says this game build doesn't have it", row.c_str());
+            tap(VK_DOWN); frames(3);
+        }
+        frames(130);
+        CHECK(!countCalls("<unknown>", t), "and nothing the game doesn't have is called");
+        printf("\n%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+    SimBody& me = g_simBodies[PLAYER];
+    size_t n = g_notes.size();
+    me.fire = true;
+    CHECK(press("Put Out Fire") && !me.fire && notedSince("Fire put out", n), "Put Out Fire puts out the fire on you");
+    n = g_notes.size();
+    CHECK(press("Put Out Fire") && notedSince("You weren't on fire", n), "and says so when there was none");
+
+    CHECK(press("Drunk Mode") && me.drunk && me.drunkLevel == 0.5f, "Drunk Mode: drunk at 0.50 (%.2f)", me.drunkLevel);
+    CHECK(press("Drunk Level", VK_RIGHT) && std::fabs(me.drunkLevel - 0.55f) < 1e-4f, "Drunk Level counts at once (%.2f)", me.drunkLevel);
+    double t = g_simTime;
+    frames(200);
+    CHECK(!countCalls("_SET_PED_DRUNKNESS", t), "left alone while you stay drunk");
+    me.drunk = false; frames(70);
+    CHECK(me.drunk, "drunk again within a second when the game sobered you up");
+    CHECK(press("Drunk Mode") && !me.drunk, "off: sober");
+    me.drunk = true; me.drunkLevel = 0.25f;  // a drink of the story's
+    press("Drunk Mode");
+    CHECK(me.drunkLevel > 0.5f && press("Drunk Mode") && me.drunk && me.drunkLevel == 0.25f, "off gives the story's own drink back (%.2f)", me.drunkLevel);
+    press("Drunk Mode"); me.drunk = false; frames(70); press("Drunk Mode");
+    CHECK(!me.drunk, "but not one that wore off meanwhile");
+
+    me.sweat = 0.3f;
+    CHECK(press("Sweat", VK_RIGHT) && me.sweatHeld && me.sweat == 0.05f, "Sweat: 5 is held as 0.05, the game's scale (%.2f)", me.sweat);
+    CHECK(press("Sweat", VK_LEFT) && !me.sweatHeld && me.sweat == 0.3f, "0 gives it back to the game, as it was (%.2f)", me.sweat);
+
+    CHECK(press("Wet Clothes") && me.wet > 1.9f, "Wet Clothes: soaked (%.2f)", me.wet);
+    tap(VK_BACK); frames(3);
+    CHECK(press("Clean Up") && me.wet == 0.f && open("Body State"), "Player > Clean Up dries them at once");
+    n = g_notes.size();
+    g_simHuman.erase(PLAYER);  // an animal: no wetness record, and the native doesn't check
+    press("Wet Clothes");
+    g_simHuman.insert(PLAYER);
+    W[PLAYER].model = mkey("cs_tomas_kid");
+    press("Wet Clothes");
+    W[PLAYER].model = PLAYER_KEY;
+    CHECK(countCalls("SET_PED_WETNESS_HEIGHT", 0) == 1 && notedSince("Only while you're a grown-up person", n),
+          "never for an animal or a child, and it says so");
+
+    CHECK(press("See-Through Me") && me.alpha == 128, "See-Through Me: 50%% (alpha %d)", me.alpha);
+    CHECK(press("Transparency", VK_RIGHT) && me.alpha == 115, "Transparency counts at once (55%%: alpha %d)", me.alpha);
+    tap(VK_BACK); frames(3);
+    CHECK(open("Movement") && press("Noclip"), "Noclip on");
+    frames(130);
+    CHECK(me.alpha == 102, "while Noclip flies you the transparency is its own (60%%: alpha %d)", me.alpha);
+    press("Noclip"); frames(70);
+    CHECK(me.alpha == 115, "and See-Through Me is back after it (alpha %d)", me.alpha);
+    tap(VK_BACK); frames(3);
+
+    // Someone else now: the body you leave has its own back, the new one gets yours.
+    open("Body State"); press("Drunk Mode"); press("Sweat", VK_RIGHT);
+    const uint64_t other = newEnt(0, PLAYER_KEY, 110.f, 200.f, 30.f, 0.f);
+    g_simHuman.insert(other);
+    SimBody& you = g_simBodies[other];
+    you.sweat = 0.8f;
+    g_playerPed = other; frames(70);
+    CHECK(!me.drunk && !me.sweatHeld && me.sweat == 0.3f && me.alpha == 255, "a character switch: the body you left has its own back");
+    CHECK(you.drunk && you.sweatHeld && you.sweat == 0.05f && you.alpha == 115, "and the new one is as you set it");
+
+    // A plugin reload: nothing stays on you.
+    for (auto h : g_simUnloadHandlers) h();
+    CHECK(!you.drunk && !you.sweatHeld && you.sweat == 0.8f && you.alpha == 255, "a plugin reload gives everything back first");
+    frames(70);
+    CHECK(you.drunk && you.sweatHeld && you.alpha == 115, "(the options are still on)");
+    tap(VK_BACK); frames(3); tap(VK_BACK); frames(3);
+    CHECK(open("Settings") && selectRow("Turn Everything Off", 80), "Settings > Turn Everything Off");
+    tap(VK_RETURN); frames(130);
+    CHECK(!you.drunk && !you.sweatHeld && you.sweat == 0.8f && you.alpha == 255, "Turn Everything Off gives everything back, and it stays off");
+
     printf("== native argument counts vs NativeDB\n");
     CHECK(g_argMismatch.empty(), "every native call pushed the cell count the NativeDB lists");
     for (auto& [name, pe] : g_argMismatch) printf("    %s: pushed %d, expected %d\n", name.c_str(), pe.first, pe.second);
@@ -5737,6 +5867,7 @@ int main() {
     if (getenv("KEROSENE_SIM_HEAT")) return heatRun();
     if (getenv("KEROSENE_SIM_HEALTH")) return healthRun();
     if (getenv("KEROSENE_SIM_JUMP")) return jumpRun();
+    if (const char* b = getenv("KEROSENE_SIM_BODYSTATE")) return bodyRun(atoi(b));
     if (getenv("KEROSENE_SIM_AMMO")) return ammoRun();
     if (const char* e = getenv("KEROSENE_SIM_EJECTION")) return ejectionRun(atoi(e));
     if (getenv("KEROSENE_SIM_INDOOR")) return indoorRun();  // 0.14.0: #296 and #290

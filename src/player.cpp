@@ -1198,6 +1198,7 @@ void applyOffs(const State& b) {
 
 void reset() {
     trainingMenu::reset();
+    bodystate::reset();
     stopClearWanted(game::me());  // a Clear Wanted Level in progress
     releaseWantedLock();          // 0.14.2 (#348): put back by the next tick while Lock Wanted Level stays on
     State before = S;
@@ -1336,6 +1337,7 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
     ui::get(heatM).newIn = "0.11.0";  // NEW on the Heat link until it's opened
     ui::get(heatM).remember = false;  // a heat doesn't outlive the session: its switches never come back (Remember Options)
     const int criminalM = criminal::buildMenu();
+    const int bodyM = bodystate::buildMenu();
     const int relationM = relation::buildMenu();
     ui::get(id)
         .toggle("God Mode", &S.god, "You can't be hurt or killed. Reapplied every half second, since game scripts "
@@ -1355,6 +1357,7 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
         .val(wantedText)
         .link("Health & Abilities", abilitiesM, "Fast health regeneration, armour, No Ragdoll, unlimited stamina and "
               "Focus, invisibility, and being ignored.")
+        .link("Body State", bodyM, "Drunk, sweaty, soaked or see-through, and a fire on you put out.")
         .link("Movement", movementM, "Noclip, Run Speed up to 5x, Super Jump up to 50 m, and Freeze Player.")
         .link("Wardrobe", wardrobeM, "Your clothes, hair, tattoos and accessories from the game's whole catalog, "
               "plus Jason's and Lucia's Body Shape.")
