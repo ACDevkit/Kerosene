@@ -26,7 +26,8 @@
 //     surface. Ground below sea level with no water reported (the sea bed) counts as the sea.
 //  5. If the ground never comes (off the map), you're put back where you started, never left in the air or dropped.
 //  6. For 2.5 s after landing you're watched: if you sink through the ground anyway (collision still loading), you're
-//     put back on top and held again, twice at most, then taken back to where you started.
+//     put back on top and held again, twice at most, then taken back to where you started. 0.15.1: going off an edge isn't
+//     sinking, you're left to it; and a roof you fall through a second time gives way to the street beside it (tick, below).
 //
 // Exact spots (a bookmark, a fixed location, coordinates with a height, Undo) go straight to their spot, held there
 // until its collision has loaded, and get the same watch.
@@ -48,6 +49,8 @@ constexpr int kSettleMaxMs = 1500;      // ... and the game's "collision loaded"
 constexpr int kExactMinMs = 250;
 constexpr int kExactMaxMs = 3000;
 constexpr double kWatchSecs = 2.5;
+constexpr float kEdgeDrop = 15.f;       // off an edge with the ground this near: left alone
+constexpr float kNotDeep = -3.f;        // lower than this isn't taken for ground: the sea bed
 
 bool g_busy = false;
 uint32_t g_gen = 0;  // one per landing: a rescue queued for an older one does nothing
@@ -62,6 +65,7 @@ struct Watch {
     std::string label;
     double until = 0;
     int rescues = 0;
+    bool found = false;   // put on the surface the probe found, not on an exact spot
 };
 Watch g_watch;
 
@@ -84,6 +88,15 @@ void release(const Entity& e) {
 float lift(const Entity& e) {
     if (game::isPed(e)) return 1.0f;
     return vehicles::baseHeight(e) + 0.3f;
+}
+
+// The ground under a spot in the air (game::groundZ looks from 1,000 m down, so a roof hides what's under it).
+bool groundUnder(Vector3 from, float* z) {
+    alignas(16) float found[4] = {};
+    alignas(16) float normal[4] = {};
+    if (!MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(from, reinterpret_cast<Any>(found), reinterpret_cast<Any>(normal))) return false;
+    *z = found[0];
+    return std::isfinite(*z);
 }
 
 // The water surface at x, y above `ground`, if the game reports one there. The reference height is tried just above
@@ -334,6 +347,7 @@ void watch(const Entity& e, Vector3 at, float floor, Vector3 home, float homeHea
     g_watch.label = label;
     g_watch.until = util::now() + kWatchSecs;
     g_watch.rescues = 0;
+    g_watch.found = false;
 }
 
 }  // namespace
@@ -404,6 +418,7 @@ static Result landImpl(Request r) {
     util::log("teleport: %s: (%.1f, %.1f) ground %.1f%s found in %d ms (held at %.0f m, collision %s), put at %.1f", label.c_str(), x, y,
               L.ground, waterNote.c_str(), L.ms, L.heldAt, L.gameSaid ? "reported loaded" : "found by probe", at.z);
     watch(e, at, (L.water ? std::min(L.ground, L.z) - 10.f : surf.z - 4.f), home, homeHeading, label);
+    g_watch.found = !L.water;
     if (!r.quiet) util::notify(i18n::tr(L.water ? "Teleported to %s (in the water)" : "Teleported to %s").c_str(), label.c_str());
     out.ok = true;
     out.water = L.water;
@@ -424,21 +439,44 @@ bool busy() { return g_busy; }
 
 // UI fiber, every frame: the 2.5 s after a landing. Sinking through the ground puts you back on top, held until the
 // collision is in (as a job); a third time, or if the job can't run, takes you back where you started.
+// 0.15.1: but being lower than where you were put isn't always sinking through the map:
+//  - Off the edge of a roof or a ramp, or down a steep slope, with nothing over you and the ground within 15 m: left alone.
+//    Up to 0.14.5, driving off within 2.5 s got you put back up twice, then taken to where you came from.
+//  - Through a roof, with ground under it: the probe finds some that don't hold you (yet) although the game says their
+//    collision has loaded. After one more try on top, the street beside it, as for a Locations place on a roof. No street
+//    found: as before.
 void tick(double now) {
     if (!g_watch.on || g_busy) return;
     if (now > g_watch.until || !usable(g_watch.e) || noclip::active() || freecam::active()) { g_watch.on = false; return; }
     const Vector3 p = game::coords(g_watch.e);
     if (p.z >= g_watch.floor) return;
+    const float aside = std::hypot(p.x - g_watch.at.x, p.y - g_watch.at.y);
+    float top = 0.f, under = 0.f;
+    if (aside > 0.5f && game::groundZ(p, &top) && top < p.z && top > g_watch.at.z - kEdgeDrop && top > kNotDeep) {
+        util::log("teleport: %s: at z %.1f, %.1f m aside, over ground at %.1f: off the edge, left alone", g_watch.label.c_str(), p.z, aside, top);
+        g_watch.floor = top - 4.f;
+        return;
+    }
+    const bool roof = g_watch.found && g_watch.rescues == 1 && groundUnder(p, &under) && under > kNotDeep;
     const Watch w = g_watch;
     g_watch.on = false;
     g_busy = true;
-    util::log("teleport: %s: sank to z %.1f (floor %.1f): %s", w.label.c_str(), p.z, w.floor, w.rescues < 2 ? "put back on top" : "going back");
+    util::log("teleport: %s: sank to z %.1f (floor %.1f), %.1f m aside: %s%s", w.label.c_str(), p.z, w.floor, aside,
+              w.rescues < 2 ? "put back on top" : "going back", roof ? " (a roof: is there a street beside it?)" : "");
     const uint32_t gen = g_gen;
-    const bool posted = jobs::post("Teleporting", [w, gen] {
+    const bool posted = jobs::post("Teleporting", [w, gen, roof] {
         if (gen != g_gen) { g_busy = false; return; }
         Watch again = w;
         if (w.rescues < 2) {
             holdUntilLoaded(w.e, w.at, 500, kExactMaxMs, nullptr, nullptr);
+            Vector3 s;
+            if (roof && streetBeside(w.e, w.at.x, w.at.y, w.at.z - lift(w.e), true, &s)) {
+                again.at = game::vec(s.x, s.y, s.z + lift(w.e));
+                again.floor = s.z - 4.f;
+                holdUntilLoaded(w.e, again.at, 500, kExactMaxMs, nullptr, nullptr);
+                util::log("teleport: %s: the street at (%.1f, %.1f, %.1f) instead", w.label.c_str(), s.x, s.y, s.z);
+                util::notify(i18n::tr("%s: the roof there doesn't hold you, so you're on the street beside it").c_str(), w.label.c_str());
+            }
             release(w.e);
             again.rescues = w.rescues + 1;
             again.until = util::now() + kWatchSecs;
