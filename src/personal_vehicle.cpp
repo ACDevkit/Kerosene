@@ -3,7 +3,8 @@
 // vehicle: the registration is the game's own work, no garage value is written here.
 // The manager is a field of the story services object (the one Wardrobe Anywhere finds). The game keeps two records: the
 // vehicle equipped in the character's garage and the one the story tracks. The grant sets both, but the tracking can be
-// left behind, so the garage is read again until both name this vehicle, and the tracking is finished once if needed.
+// left behind, so the garage is read again until both name this vehicle. It only waits: in four
+// tests the vehicle was gone right after the game's own finishing call (0x3A1A82), until a save was loaded.
 // The functions and layouts were found by the scripthook-vi project; this code is Kerosene's own.
 // Build-specific: Xbox Series 1.0.2.1 only (see story_vm.h). No mission check is known: free roam only.
 #include "kerosene.h"
@@ -22,7 +23,10 @@ constexpr uint32_t kLists = 0xB6CB0CEB;
 constexpr uint32_t kItems = 0x48391B87;
 constexpr int kSerialDecor = 0x45EEBD7D;
 constexpr uint32_t kGrantReason = 0x8DDD3E99;
-constexpr DWORD kPollMs = 500, kFinishAfterMs = 1000, kTimeoutMs = 10000;
+constexpr DWORD kPollMs = 500, kTimeoutMs = 10000;
+// Once the vehicle is sent, only the rounds that could read the game's answer count: a character switch hides it for
+// several seconds. kGiveUpMs ends the wait anyway, the worker fiber has other jobs.
+constexpr DWORD kAnswers = kTimeoutMs / kPollMs, kGiveUpMs = 30000;
 
 bool g_running = false;
 
@@ -122,7 +126,7 @@ struct Session {
     }
 
     // Finds the equipped vehicle; its serial stays 0 when there is none. False when the garage can't be read.
-    bool equipped(uintptr_t manager, ItemId& item, uint32_t& serial) const {
+    bool equipped(uintptr_t manager, uint32_t& serial) const {
         uint64_t garage = 0, open = 0;
         call(kVehicles, 0x4C5B7, {manager, key, reinterpret_cast<uint64_t>(&garage), 0}, &open, 1);
         if (!uint32_t(open) || !garage) return false;
@@ -133,14 +137,12 @@ struct Session {
         std::vector<ItemId> candidates;
         const ItemId remembered{last[0], last[1]};
         if (remembered.valid()) {
-            item = remembered;
-            if ((serial = equippedSerial(garage, item)) != 0) return true;
+            if ((serial = equippedSerial(garage, remembered)) != 0) return true;
         }
         if (!items(garage, candidates)) return false;
         for (const ItemId& candidate : candidates) {
             if (!candidate.valid()) continue;
-            item = candidate;
-            if ((serial = equippedSerial(garage, item)) != 0) return true;
+            if ((serial = equippedSerial(garage, candidate)) != 0) return true;
         }
         return !storyVm::uncertain() && !remembered.valid();  // remembered, yet found nowhere: don't guess
     }
@@ -148,7 +150,6 @@ struct Session {
 
 struct Garage {
     bool readable = false;
-    ItemId item;
     uint32_t equipped = 0;  // the serial of the vehicle equipped in the garage, 0: none
     uint32_t tracked = 0;   // the serial the story tracks as the personal vehicle, 0: none
 };
@@ -159,22 +160,25 @@ Garage readGarage(const Session& s, uintptr_t manager) {
     if (!s.call(kVehicles, 0x2373F9, {manager, s.key}, &tracked, 1)) return g;
     if (uint32_t(tracked) != UINT32_MAX) g.tracked = uint32_t(tracked);
     const auto now = s.manager();  // that call may have moved it
-    g.readable = now && s.equipped(now, g.item, g.equipped);
+    g.readable = now && s.equipped(now, g.equipped);
     return g;
 }
 
 // Runs on the worker fiber. Returns what to tell the player.
 const char* registerVehicle(Session s, Vehicle v) {
     const DWORD start = GetTickCount();
-    DWORD granted = 0;
-    bool sent = false, finished = false;
-    uint32_t previous = 0;
-    const char* waiting = "Personal Vehicle: the game's vehicle manager is not ready";  // said if nothing could be sent
-    for (; GetTickCount() - start < kTimeoutMs; WAIT(kPollMs)) {
+    bool sent = false;
+    DWORD answers = 0;  // rounds since the grant that could read the garage
+    const char* waiting = "Personal Vehicle: the game's vehicle manager is not ready";  // said when time runs out
+    for (; answers < kAnswers && GetTickCount() - start < (sent ? kGiveUpMs : kTimeoutMs); WAIT(kPollMs)) {
         const bool here = !blocked() && playing() == s.key && game::exists(v);
         if (!sent && (!here || !game::driverSeat() || game::vehicle() != v))
             return "Personal Vehicle: stay at the wheel until it's done";
-        if (!here) continue;
+        if (!here) {
+            if (!blocked() && playing() == s.key)  // sent, and only the vehicle is missing
+                return "Personal Vehicle: the vehicle is gone; loading your save may bring it back";
+            continue;
+        }
         // The VM moves its objects: everything is found again at each round, and before a call that changes something.
         s.script = storyVm::current();
         const auto manager = s.script.shared ? s.manager() : 0;
@@ -182,35 +186,30 @@ const char* registerVehicle(Session s, Vehicle v) {
         const Garage g = readGarage(s, manager);
         if (storyVm::uncertain()) return "Personal Vehicle: the script call failed; restart the game";
         if (!g.readable) {
-            waiting = "Personal Vehicle: the garage can't be read";
+            if (!sent) waiting = "Personal Vehicle: the garage can't be read";
             continue;
         }
-        if (!sent) previous = g.tracked;
+        if (sent) ++answers;
         const uint32_t serial = serialOf(v);  // 0 until the game registers it
         util::log("Personal Vehicle: vehicle=%08X equipped=%08X tracked=%08X sent=%d", serial, g.equipped, g.tracked,
                   sent ? 1 : 0);
         if (serial && serial == g.equipped) {
             if (g.tracked == serial)
                 return sent ? "Personal Vehicle: this vehicle is now yours" : "Personal Vehicle: it's already yours";
-            if (finished || (sent && GetTickCount() - granted < kFinishAfterMs)) continue;
-            if (g.tracked && g.tracked != previous) return "Personal Vehicle: the game chose another vehicle meanwhile";
-            const auto now = s.manager();
-            if (!now) continue;
-            finished = sent = true;
-            if (!s.call(kVehicles, 0x3A1A82, {now, v.a, v.b, 1, serial, g.item.a, g.item.b, g.tracked,
-                                              g.tracked ? 1u : 0u}))
-                return "Personal Vehicle: the script call failed; restart the game";
+            // Equipped, the tracking still behind: only wait.
+            waiting = "Personal Vehicle: registered, but the game hasn't caught up; load your save";
             continue;
         }
         if (sent) continue;
         const auto now = s.manager();
         if (!now) continue;
         sent = true;
-        granted = GetTickCount();
+        waiting = "Personal Vehicle: the game didn't confirm it";
         if (!s.call(kVehicles, 0x3B079C, {now, v.a, v.b, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, kGrantReason}))
             return "Personal Vehicle: the script call failed; restart the game";
     }
-    return sent ? "Personal Vehicle: the game didn't confirm it" : waiting;
+    return sent && !answers ? "Personal Vehicle: couldn't check it; retry as the same character, in the same vehicle"
+                            : waiting;
 }
 }  // namespace
 
