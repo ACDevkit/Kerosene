@@ -98,6 +98,17 @@ std::vector<uint32_t> possible(const Vehicle& v) { return arrayCall(kPossible, v
 
 std::vector<uint32_t> items(const Vehicle& v) { return arrayCall(kItemsOn, v); }
 
+// 0.15.1: a vehicle needs the game's mod component to hold parts. kItemsOn looks for it first and hands a list over only
+// when it's there (one without parts too). The natives that fit a part (0xF8D9720AB9633C40) and take one off
+// (0xBAF45734DD937C4E) don't look (read in 1.0.2.1's code): without the component they fault inside the lock every native
+// takes, nobody gives it back, and the game freezes. False when this build doesn't have kItemsOn: it can't be told then.
+bool unmoddable(const Vehicle& v) {
+    if (!game::exists(v) || !game::nativeOk(kItemsOn)) return false;
+    alignas(16) uint64_t buf[8] = {};
+    vh::invoke<void>(kItemsOn, v, reinterpret_cast<Any>(buf));
+    return buf[0] == 0;
+}
+
 bool apply(const Vehicle& v, uint32_t preset) {
     if (!game::exists(v) || !preset || !game::nativeOk(kApply)) return false;
     vh::invoke<void>(kApply, v, uint64_t(preset));

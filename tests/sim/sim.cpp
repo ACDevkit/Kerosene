@@ -579,6 +579,8 @@ static float g_simCarVx = 0.f, g_simCarVy = 0.f, g_simCarHealth = 1.f;
 // Grip (KEROSENE_SIM_GRIP): the car's own state, and a game timer that stands while paused.
 static bool g_simCarAir = false, g_simCarWater = false, g_simPaused = false;
 static float g_simUpright = 1.f;
+static std::set<uint64_t> g_simBare;  // vehicles without a mod component (0.15.1): the fit and remove natives freeze the game on them
+static int g_simFrozen = 0;           // how often that would have happened
 static double g_simStep = 1.0 / 60.0, g_simGameMs = 500000.0;
 // Vehicle Jump (KEROSENE_SIM_VJUMP): the car's height and vertical speed; an upward kick lands in the next frame, and the
 // game takes only part of it (g_simKickTake; #71/#72 read 2.0 m/s from a kick of 3 on a standing Gauntlet).
@@ -750,6 +752,8 @@ uint64_t* nativeCall() {
     else if (n == "GET_ENTITY_SPEED_VECTOR") { if (E(0) == g_playerPed) retVec(g_simVx, g_simVy, g_simVz); else if (g_simCarPhys && E(0) == g_playerVeh) retVec(0, 0, g_simCarVz);
         else if (g_simCarMove && E(0) == g_playerVeh) retVec(g_simCarVx, g_simCarVy, 0.f); }
     else if (n == "SET_ENTITY_VELOCITY" && g_simCarMove && E(0) == g_playerVeh) { g_simCarVx = fcell(c[2]); g_simCarVy = fcell(c[2], 1); }
+    else if (g_simBare.count(E(0)) && (n == "_0xF8D9720AB9633C40" || n == "_0xBAF45734DD937C4E")) ++g_simFrozen;
+    else if (g_simBare.count(E(0)) && n == "_0xA94B764BC661FD57") {}  // no mod component: the cell stays as it was, no list
     else if (g_simShop && (n == "GET_VEHICLE_ENGINE_HEALTH" || n == "GET_VEHICLE_BODY_HEALTH" || n == "GET_VEHICLE_PETROL_TANK_HEALTH")) memcpy(&g_ret[0], &g_simCarHealth, 4);
     else if (g_simShop && n == "_0x5F92584040AFFA8B") { auto& f = g_simFitted[E(0)]; const uint32_t s = uint32_t(E(2));
         g_ret[0] = f.count(s) ? f[s] : 0; }
@@ -2462,6 +2466,36 @@ static int shopRun() {
     frames(40);
     CHECK(g_simFitted[car][kSpoiler] == topWing, "a part the kit doesn't list goes on with the game's add (%08X)", g_simFitted[car][kSpoiler]);
     back(); back(); back(); back();
+
+    printf("== 0.15.1 a vehicle without a mod component: the fit and remove natives would freeze the game\n");
+    {
+        const std::string fits = "_0xF8D9720AB9633C40";
+        const uint64_t bare = newEnt(1, mkey("rhode"), 120.f, 200.f, 30.f, 0.f);
+        vmods::simHooks([](uint64_t car, uint32_t item) { if (g_simItemSlot.count(item) && !g_simBare.count(car)) g_simFitted[car][g_simItemSlot[item]] = item; },
+                        [](uint64_t car) { std::vector<uint32_t> v; for (auto& [s, it] : g_simFitted[car]) if (it) v.push_back(it); return v; });
+        g_simBare.insert(bare); g_playerVeh = bare; frames(5);
+        n0 = g_notes.size();
+        CHECK(open("Mod Shop") && open("Body") && open("Spoiler") && press("Race Wing"), "Mod Shop > Body > Spoiler > Race Wing in one");
+        frames(60);
+        CHECK(!g_simFrozen && notedSince("The game didn't take Race Wing on this vehicle", n0), "a wing isn't fitted, and it says so");
+        back(); back();
+        CHECK(open("Vehicle Armour") && press("Remove Armour") && !g_simFrozen, "Vehicle Armour > Remove Armour: nothing taken off");
+        back(); back();
+        CHECK(open("Vehicle Modifications") && press("Nitrous"), "Vehicle Modifications > Nitrous");
+        frames(60);
+        CHECK(!g_simFrozen && notedSince("The game didn't take the nitrous on this vehicle", n0), "nitrous isn't fitted, and it says so");
+        CHECK(press("Remove Tracker"), "Remove Tracker");
+        frames(60);
+        CHECK(!g_simFrozen && notedSince(" has no tracker", n0), "it has none: nothing taken off");
+        CHECK(press("Unlimited Nitrous"), "Unlimited Nitrous");
+        frames(60);
+        CHECK(!g_simFrozen && countCalls("_0x20040CD6E8318D64") == 1, "no part: the vehicle gets a capacity of its own");
+        const int before = countCalls(fits);
+        g_playerVeh = car; frames(60);
+        CHECK(countCalls(fits) > before, "in the Banshee it still gets the shop's part");
+        press("Unlimited Nitrous"); frames(30);
+        back();
+    }
 
     printf("== 0.11.1 Saved Vehicles\n");
     CHECK(open("Saved Vehicles"), "Vehicle > Saved Vehicles");
