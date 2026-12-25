@@ -265,6 +265,8 @@ int addItemAt(const Ped& who, uint32_t item, const uint64_t parent[2], uint32_t 
 struct SlotOwner { uint64_t guid[2]; uint32_t slot; int64_t fits; };
 int slotOwners(const Ped& who, uint32_t item, uint32_t slot, SlotOwner* out, int max);
 }  // namespace wallet
+// Body State (bodystate.cpp, 0.15.1): Player > Body State, your own body: drunk, sweat, wet, see-through, a fire on you put out
+namespace bodystate { int buildMenu(); void tick(double now); void reset(); }
 // Vehicle mod parts read through the game's own code (vehmods.cpp): research for the lab command `vmod`.
 namespace vmods {
 struct Info { uint64_t entity = 0, vehicle = 0; uint32_t ecs = 0; uint64_t comp = 0, compC1E = 0; };
