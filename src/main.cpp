@@ -290,6 +290,7 @@ void uiMain() {
             PERF("updates::tick", updates::tick(now));
             PERF("workshop::tick", workshop::tick(now));  // the Workshop (0.13.5): its downloads' results, its start check
             PERF("weapons::tick", weapons::tick(now));
+            PERF("hostile::tick", hostile::tick(now));      // who is hostile (0.15.1): before Aim Assist, Visuals and Bodyguards ask
             PERF("aimassist::tick", aimassist::tick(now));  // Aim Assist (0.12.1, selebate's #29): after the menu read this frame's keys
             PERF("vehicles::tick", vehicles::tick(now));
             PERF("shots::tick", shots::tick(now));  // Take Screenshot (0.15.0)

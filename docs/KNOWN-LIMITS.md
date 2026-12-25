@@ -189,6 +189,11 @@ marked **N/A**, and say what to use instead.
   records, found by a search the first time in a session (a few seconds, when other jobs wait), and again after a load
   moves them. Throwables are left alone (at 0 the game takes them away). A weapon it emptied is filled again by Refill
   All Ammo, Infinite Ammo or giving it again (the game's own refill can't).
+- Who is hostile (0.15.1: Ped ESP, the radar and minimap, Aim Assist, Bodyguards) comes from what the game says about
+  each person, asked in turns: somebody who starts a fight can show half a second late, with hundreds of people around
+  up to a second. For a few people the game says "in combat" whoever you ask about; they count only once they shoot at
+  one of you or hurt you. When the game doesn't say whom somebody who shoots is fighting, they count while they face you
+  or your partner within 200 m, so a shot at somebody right in front of you can count too.
 - Aim Assist (0.12.1, #29): the head and chest are fixed heights above the ped's middle (the game's bone positions
   aren't confirmed yet), so a crouching, lying or seated person can be missed high in Bullet mode (Direct Hit takes its
   damage anyway). The lock follows a target between its 15 looks a second, so the person nearest the crosshair can
