@@ -1337,10 +1337,13 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
     ui::get(heatM).remember = false;  // a heat doesn't outlive the session: its switches never come back (Remember Options)
     const int criminalM = criminal::buildMenu();
     const int relationM = relation::buildMenu();
+    const int damageM = damage::buildMenu();
     ui::get(id)
         .toggle("God Mode", &S.god, "You can't be hurt or killed. Reapplied every half second, since game scripts "
                                     "reset it.",
                 changed(&State::god))
+        .link("Damage Types", damageM, "Protection from one kind of damage at a time (bullets, explosions, fire, falls, "
+              "drowning...), or less damage from every attack. God Mode stops it all.")
         .action("Heal & Restore Vitals", "Full health and all six vitals (armour too, while you wear a vest), and washes "
                 "off blood and dries you.", [] { heal(); util::notify("Healed"); })
         .action("Clean Up", "Washes off blood and dries you, without healing.", [] {

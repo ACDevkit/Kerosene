@@ -195,6 +195,11 @@ KEROSENE_SIM_ROOT="$PWD/run_heat/" KEROSENE_SIM_HEAT=1 ./sim
 # Fast Health Regeneration and Armour Vest (0.10.3).
 rm -rf run_health && mkdir -p run_health/mods/Kerosene && cp -r ../../data/* run_health/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_health/" KEROSENE_SIM_HEALTH=1 ./sim
+# Damage Types (0.15.1): the rows, then a game build without their natives.
+rm -rf run_damage && mkdir -p run_damage/mods/Kerosene && cp -r ../../data/* run_damage/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_damage/" KEROSENE_SIM_DAMAGE=1 ./sim
+KEROSENE_SIM_ROOT="$PWD/run_damage/" KEROSENE_SIM_DAMAGE=2 ./sim
+rm -rf run_damage
 # Super Jump (0.10.3).
 rm -rf run_jump && mkdir -p run_jump/mods/Kerosene && cp -r ../../data/* run_jump/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_jump/" KEROSENE_SIM_JUMP=1 ./sim

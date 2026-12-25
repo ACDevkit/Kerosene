@@ -282,6 +282,7 @@ void uiMain() {
             PERF("game::learnRotationUnits", game::learnRotationUnits());
             PERF("game::trackAim", game::trackAim(now));
             PERF("player::tick", player::tick(now));
+            PERF("damage::tick", damage::tick(now));
             PERF("trainingMenu::tick", trainingMenu::tick(now));
             PERF("criminal::tick", criminal::tick(now));
             PERF("relation::tick", relation::tick(now));

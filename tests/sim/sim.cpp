@@ -95,6 +95,8 @@ static int g_simLateExit = 0, g_simExitIn = 0;  // CLEAR_PED_TASKS_IMMEDIATELY g
 static uint64_t g_playerPed = 0x1000;  // CHANGE_PLAYER_PED moves this
 static std::map<uint64_t, uint32_t> g_brawl;          // brawling style per ped (0.11.0)
 static std::map<std::pair<uint64_t, int>, bool> g_pflags;  // ped config flags set by Kerosene
+static std::map<uint64_t, float> g_simAiDamage;  // 0.15.1, Damage Types: how much others' attacks do to each person (1 without an entry)
+static std::set<uint64_t> g_simSafe;             // and who is invincible
 static int g_simInterior = 0;  // 0.14.0: the interior the player stands in (0: outside)
 static std::set<uint64_t> g_simHuman;  // peds IS_PED_HUMAN says yes to (0.11.0: Play as Nearest NPC)
 static bool g_simRefuseSwitch = false;
@@ -463,6 +465,7 @@ static std::map<uint64_t, double> g_simKoAt;
 struct SimDims { float lo[3], hi[3]; };
 static std::map<uint64_t, SimDims> g_simDims;
 static std::map<uint64_t, float> g_simBody;
+static std::map<uint64_t, uint32_t> g_simProofs;  // each ped's proofs (GET_ENTITY_PROOFS, SET_ENTITY_PROOFS; 0.15.1)
 static std::map<std::pair<uint64_t, int>, float> g_vital, g_vitalMax;
 // Character attributes (Training Levels, 0.12.0): a lead's id from its character hash, then base ranks per id, and the
 // player ped's own ranks once something sets one (unset ped ranks read 0, as before).
@@ -667,8 +670,13 @@ uint64_t* nativeCall() {
     else if (n == "_GET_PED_BRAWLING_STYLE") g_ret[0] = g_brawl.count(E(0)) ? g_brawl[E(0)] : E(0) == PLAYER ? 0x5EEDB0B0u : 0x802C604Du;
     else if (n == "_SET_PED_BRAWLING_STYLE") g_brawl[E(0)] = uint32_t(E(2));
     else if (n == "GET_PED_CONFIG_FLAG") g_ret[0] = g_pflags.count({E(0), int(E(2))}) ? g_pflags[{E(0), int(E(2))}] : (E(2) == 25 && E(0) != PLAYER);
+    else if (n == "_GET_TOTAL_PED_DAMAGE_FROM_AI") { const float f = g_simAiDamage.count(E(0)) ? g_simAiDamage[E(0)] : 1.f; memcpy(&g_ret[0], &f, 4); }
+    else if (n == "_SET_TOTAL_PED_DAMAGE_FROM_AI") g_simAiDamage[E(0)] = fcell(E(2));
+    else if (n == "SET_ENTITY_INVINCIBLE") { if (E(2) & 1) g_simSafe.insert(E(0)); else g_simSafe.erase(E(0)); }
     else if (n == "SET_PED_CONFIG_FLAG") g_pflags[{E(0), int(E(2))}] = E(3) != 0;
     else if (n == "GET_INTERIOR_FROM_ENTITY") g_ret[0] = E(0) == g_playerPed ? g_simInterior : 0;  // 0.14.0: Sprint Indoors (#296)
+    else if (n == "GET_ENTITY_PROOFS") g_ret[0] = g_simProofs[E(0)];
+    else if (n == "SET_ENTITY_PROOFS") g_simProofs[E(0)] = uint32_t(E(2));
     else if (n == "GET_ENTITY_COORDS") { Ent* e = ent(0); if (E(0) == PLAYER && alive(g_playerVeh)) e = &W[g_playerVeh]; if (e) retVec(e->x, e->y, e->z); }
     else if (n == "GET_ENTITY_HEADING") { Ent* e = ent(0); if (e) { float h = e->h; memcpy(&g_ret[0], &h, 4); } }
     else if (n == "GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS") { Ent* e = ent(0); if (e) { float ox = fcell(c[2]), oy = fcell(c[2], 1), oz = fcell(c[3]);
@@ -2125,6 +2133,116 @@ static int healthRun() {
     CHECK(g_argMismatch.empty(), "every native call pushed the cell count the NativeDB lists");
     for (auto& [name, pe] : g_argMismatch) printf("    %s: pushed %d, expected %d\n", name.c_str(), pe.first, pe.second);
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
+// ------------------------------------------------------------------ 0.15.1: Damage Types (KEROSENE_SIM_DAMAGE=1, then =2)
+// Each proof is its own bit of the mask, what the game set itself stays, and a mask the game clears is set again. Damage
+// You Take is a part of the game's own number, Never Drown takes two flags off, No Fall Damage lasts from a fast drop to
+// after the landing. All of it beside God Mode, and given back on a character change, a reload and Turn Everything Off.
+// Second run: a game build without the natives.
+static int damageRun(int phase) {
+    printf("== 0.15.1 Damage Types, run %d\n", phase);
+    const uint64_t other = newEnt(0, PLAYER_KEY, 100, 200, 30, 0);
+    W[PLAYER] = W[other];
+    g_pedOk.insert(PLAYER_KEY);
+    for (uint64_t p : {uint64_t(PLAYER), other}) g_pflags[{p, 211}] = g_pflags[{p, 213}] = true;  // the game's own: you drown
+    if (phase == 2) for (uint64_t gone : {0x9076F4470511F663ull, 0xD60941296D371535ull, 0x376D4AEC811ACEE7ull}) g_ndb.erase(gone);
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    uint32_t& proofs = g_simProofs[PLAYER];
+    float& hits = g_simAiDamage[PLAYER] = 0.8f;  // the game's own
+    auto flip = [](const char* row) { const bool ok = selectRow(row, 60); tap(VK_RETURN); frames(3); return ok; };
+    auto near = [](float a, float b) { return std::fabs(a - b) < 0.001f; };
+    auto drowns = [](uint64_t p) { return int(g_pflags[{p, 211}]) + int(g_pflags[{p, 213}]); };
+    auto oneBack = [] { return g_pflags[{PLAYER, 211}] && !g_pflags[{PLAYER, 213}]; };
+    auto back = [] { tap(VK_BACK); frames(3); };
+    tap(VK_F7); frames(10);
+    CHECK(open("Player") && selectRow("God Mode", 20), "Player > God Mode");
+    tap(VK_DOWN);
+    CHECK(selectRow("Damage Types", 1) && open("Damage Types"), "Damage Types, right under it");
+
+    if (phase == 2) {  // greyed rows, found by their place on the page
+        const size_t n0 = g_notes.size();
+        tap(VK_LEFT); tap(VK_DOWN); tap(VK_RETURN); tap(VK_UP); tap(VK_UP); tap(VK_RETURN); frames(70);
+        for (const char* row : {"Damage You Take", "Bulletproof", "Never Drown"})
+            CHECK(notedSince(std::string(row) + ": not available in this game build", n0), "%s says it isn't in this build", row);
+        CHECK(countCalls("GET_ENTITY_PROOFS") == 0 && proofs == 0 && near(hits, 0.8f) && drowns(PLAYER) == 2, "and nothing is set");
+        printf("%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+
+    const struct { const char* row; uint32_t bit; } kRows[] = {{"Bulletproof", 0x01}, {"Explosion-Proof", 0x04},
+        {"Projectile-Proof", 0x80}, {"Fireproof", 0x02}, {"Melee-Proof", 0x10}, {"Crash-Proof", 0x08}};
+    proofs = 0x22;  // the game's own: fire and steam
+    frames(120);
+    CHECK(countCalls("SET_ENTITY_PROOFS") + countCalls("_SET_TOTAL_PED_DAMAGE_FROM_AI") == 0 && drowns(PLAYER) == 2, "all off: nothing is set");
+    for (auto& r : kRows) {
+        const bool on = flip(r.row) && proofs == (0x22u | r.bit);
+        CHECK(on && flip(r.row) && proofs == 0x22, "%s: its own bit (%02X), and off again the game's own is left", r.row, r.bit);
+    }
+    for (auto& r : kRows) flip(r.row);
+    CHECK(proofs == 0xBF, "all six at once, beside the game's steam (%02X)", proofs);
+    CHECK(simRemembered()["remember.damage_types.Bulletproof"] == "1", "kept in settings.ini");
+    proofs = 0; frames(70);
+    CHECK(proofs == 0x9F, "cleared by the game: the six are back within a second (%02X)", proofs);
+
+    CHECK(selectRow("Damage You Take", 60), "Damage You Take row");
+    for (int i = 0; i < 5; ++i) tap(VK_LEFT);
+    frames(3);
+    CHECK(near(hits, 0.4f), "0.5x: half of the game's own 0.8 (%.2f)", hits);
+    hits = 1.f; frames(70);
+    CHECK(near(hits, 0.5f), "the game sets its own again: half of that (%.2f)", hits);
+    for (int i = 0; i < 5; ++i) tap(VK_RIGHT);
+    frames(3);
+    CHECK(near(hits, 1.f), "1.0x: the game's own back (%.2f)", hits);
+    for (int i = 0; i < 9; ++i) tap(VK_LEFT);
+    frames(3);
+    CHECK(near(hits, 0.1f), "0.1x is the least (%.2f)", hits);
+
+    g_pflags[{PLAYER, 213}] = false;  // the game's own this time
+    CHECK(flip("Never Drown") && drowns(PLAYER) == 0, "Never Drown: both flags off");
+    CHECK(flip("Never Drown") && oneBack(), "off: only the one it took comes back");
+    flip("Never Drown");
+
+    CHECK(flip("No Fall Damage"), "No Fall Damage row");
+    g_simInAir = true; g_simVz = -4.f; frames(20);
+    CHECK(!g_simSafe.count(PLAYER), "a hop: left to the game");
+    g_simVz = -15.f; frames(20);
+    CHECK(g_simSafe.count(PLAYER), "falling fast: nothing hurts you");
+    g_simInAir = false; g_simVz = 0.f; frames(60);
+    CHECK(g_simSafe.count(PLAYER), "a second after landing: still safe");
+    frames(30);
+    CHECK(!g_simSafe.count(PLAYER), "then it's over");
+
+    // God Mode comes and goes: neither takes anything from the other.
+    back(); flip("God Mode"); frames(70);
+    CHECK(g_simSafe.count(PLAYER) && proofs == 0x9F, "God Mode on: the proofs stay (%02X)", proofs);
+    open("Damage Types"); flip("Bulletproof"); flip("No Fall Damage"); frames(70);
+    CHECK(g_simSafe.count(PLAYER) && proofs == 0x9E, "two rows off: God Mode stays (%02X)", proofs);
+    flip("Bulletproof"); flip("No Fall Damage");
+    g_simInAir = true; g_simVz = -15.f; frames(20);
+    back(); flip("God Mode");
+    CHECK(g_simSafe.count(PLAYER) && proofs == 0x9F, "God Mode off in the middle of a fall: the fall stays safe, the proofs stay");
+    g_simInAir = false; g_simVz = 0.f; frames(90);
+    CHECK(!g_simSafe.count(PLAYER) && proofs == 0x9F, "landed: only the proofs are left");
+
+    g_playerPed = other; frames(70);
+    CHECK(proofs == 0 && near(hits, 1.f) && oneBack(), "someone else now: the body you left has its own back");
+    CHECK(g_simProofs[other] == 0x9F && near(g_simAiDamage[other], 0.1f) && drowns(other) == 0, "and the new one is protected");
+    g_playerPed = PLAYER; frames(70);
+    CHECK(g_simProofs[other] == 0 && near(g_simAiDamage[other], 1.f) && drowns(other) == 2 && proofs == 0x9F, "and back again");
+    for (auto h : g_simUnloadHandlers) h();
+    CHECK(proofs == 0 && near(hits, 1.f) && oneBack(), "before a reload: everything back at once");
+    frames(70);
+    CHECK(proofs == 0x9F && drowns(PLAYER) == 0, "(the reload didn't happen: on again)");
+    back();
+    CHECK(open("Settings") && flip("Turn Everything Off"), "Settings > Turn Everything Off");
+    frames(70);
+    CHECK(proofs == 0 && near(hits, 1.f) && oneBack(), "and everything stays off");
+    CHECK(g_argMismatch.empty(), "every native call pushed the cell count the NativeDB lists");
+    printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
 
@@ -5736,6 +5854,7 @@ int main() {
     if (const char* r = getenv("KEROSENE_SIM_REMEMBER")) return rememberRun(atoi(r));
     if (getenv("KEROSENE_SIM_HEAT")) return heatRun();
     if (getenv("KEROSENE_SIM_HEALTH")) return healthRun();
+    if (const char* d = getenv("KEROSENE_SIM_DAMAGE")) return damageRun(atoi(d));
     if (getenv("KEROSENE_SIM_JUMP")) return jumpRun();
     if (getenv("KEROSENE_SIM_AMMO")) return ammoRun();
     if (const char* e = getenv("KEROSENE_SIM_EJECTION")) return ejectionRun(atoi(e));

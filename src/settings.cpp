@@ -782,6 +782,7 @@ int buildMenu() {
             freecam::setActive(false);
             noclip::off();
             spooner::off();
+            damage::reset();
             firstperson::off();
             player::reset();
             world::reset();
@@ -847,6 +848,7 @@ int buildMenu() {
             noclip::off();
             spooner::off();
             firstperson::off();
+            damage::reset();
             player::reset();
             world::reset();
             sandbox::reset();
