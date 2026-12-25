@@ -2925,6 +2925,124 @@ static int wmodsRun() {
     return g_fail ? 1 : 0;
 }
 
+// ------------------------------------------------------------------ 0.15.1: Hold to Keep Firing (KEROSENE_SIM_RAPID=1, then =2)
+// Hold to Keep Firing and Fast Reloads on stand-in items laid out as the game's: the hash at +0x20, the flags at +0x74 (with
+// the flags the game's own pistols and rifles have). That only the automatic flag is set, and that changing guns, off, an
+// unload and Turn Everything Off each leave the game's own. Session 2: a ViceHook that doesn't say when it unloads Kerosene.
+namespace ui { int testRowToggle(int menu, const char* key); }
+namespace holdfire { extern std::function<uintptr_t(uint32_t)> simItem; void shutdown(); }
+struct SimGunItem {
+    alignas(8) uint8_t item[0x80] = {};
+    SimGunItem(uint32_t hash, uint32_t f) { setHash(hash); flags() = f; }
+    void setHash(uint32_t hash) { memcpy(item + 0x20, &hash, 4); }
+    uint32_t& flags() { return *reinterpret_cast<uint32_t*>(item + 0x74); }
+    bool has(uint32_t f) {
+        if (flags() != f) printf("       flags %X, not %X\n", flags(), f);
+        return flags() == f;
+    }
+};
+static int holdFireRun(int phase) {
+    printf("== 0.15.1 Hold to Keep Firing, Fast Reloads, session %d\n", phase);
+    constexpr uint32_t kPistol = 0x1001u, kRifle = 0x1002u, kOdd = 0x1003u;
+    constexpr uint32_t kSingle = 0x06107971u, kHeld = 0x06107973u, kAuto = 0x0E107D73u;
+    SimGunItem pistol(kPistol, kSingle), moved(kPistol, kSingle), rifle(kRifle, kAuto), odd(0x9999u, kSingle);
+    W[PLAYER].model = PLAYER_KEY;
+    g_pedOk.insert(PLAYER_KEY);
+    if (phase == 1) simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
+    g_simCurrentWeapon = kPistol;
+    for (uint32_t w : {kPistol, kRifle, kOdd}) g_simWeaponGroup[w] = joaat("GROUP_PISTOL");
+    g_simWeaponGroup[0x5595784Fu] = joaat("GROUP_UNARMED");
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    tap(VK_F7); frames(10);
+    CHECK(open("Weapons") && open("Bullets & Gun Modes"), "Weapons > Bullets & Gun Modes");
+    const int page = ui::testPageByTitle("Bullets & Gun Modes");
+    auto press = [](const char* row) {
+        for (int i = 0; i < 40 && ui::testSelectedLabel() != row; ++i) tap(VK_DOWN);
+        const bool ok = ui::testSelectedLabel() == row;
+        tap(VK_RETURN); frames(20);
+        return ok;
+    };
+    auto on = [&](const char* row) { return ui::testRowToggle(page, row); };
+    const char* const kHold = "Hold to Keep Firing";
+    const char* const kFast = "Fast Reloads";
+    auto flag = [](uint64_t p) { auto it = g_pflags.find({p, 424}); return it != g_pflags.end() && it->second; };
+    CHECK(on(kHold) == 0 && on(kFast) == 0, "Hold to Keep Firing and Fast Reloads off");
+
+    if (phase == 2) {
+        holdfire::simItem = [&](uint32_t w) { return uintptr_t(w == kPistol ? pistol.item : nullptr); };
+        const size_t n = g_notes.size();
+        CHECK(press(kFast) && on(kFast) == 0 && !flag(PLAYER) && notedSince("Fast Reloads: Your ViceHook.dll is missing a part this needs", n),
+              "a ViceHook that doesn't say when it unloads Kerosene: Fast Reloads stays off and says why");
+        const bool held = press(kHold) && on(kHold) == 1 && pistol.has(kHeld);
+        holdfire::shutdown();
+        CHECK(held && pistol.has(kSingle), "Hold to Keep Firing works there: its flag goes back without a native");
+        holdfire::simItem = nullptr;
+        printf("\n%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+    for (const char* row : {kHold, kFast}) {
+        const size_t n = g_notes.size();
+        CHECK(press(row) && on(row) == 0 && notedSince(std::string(row) + ": not available in this game build", n), "another game build: %s says so and stays off", row);
+    }
+    uint8_t* pistolAt = pistol.item;
+    holdfire::simItem = [&](uint32_t w) { return uintptr_t(w == kPistol ? pistolAt : w == kRifle ? rifle.item : w == kOdd ? odd.item : nullptr); };
+    frames(20);
+    CHECK(pistol.has(kSingle), "off: the pistol's flags are left alone");
+
+    CHECK(press(kHold) && on(kHold) == 1 && pistol.has(kHeld), "on: the pistol gets the automatic flag, the others as they were");
+    g_simCurrentWeapon = kRifle; frames(20);
+    CHECK(pistol.has(kSingle) && rifle.has(kAuto), "another gun in your hands: the pistol's own flags are back; an automatic is left as it is");
+    g_simCurrentWeapon = kPistol; frames(20);
+    CHECK(rifle.has(kAuto) && pistol.has(kHeld), "back to the pistol: the rifle is still the automatic it was, the pistol keeps firing");
+    g_simCurrentWeapon = 0x5595784Fu; frames(20);
+    CHECK(pistol.has(kSingle), "no gun: the pistol's own flags are back");
+    g_simCurrentWeapon = kPistol; frames(20);
+    pistol.flags() = kSingle; frames(20);
+    CHECK(pistol.has(kHeld), "the game writes its own flags again: set again");
+    pistol.flags() |= 0x80000000u; frames(20);
+    CHECK(press(kHold) && on(kHold) == 0 && pistol.has(kSingle | 0x80000000u), "off: only that flag taken back, one the game set meanwhile stays");
+    pistol.flags() = kSingle;
+
+    CHECK(press(kHold) && pistol.has(kHeld), "on again");
+    pistol.setHash(0x7777u); pistolAt = moved.item; frames(20);
+    CHECK(pistol.has(kHeld) && moved.has(kHeld), "the item is somewhere else now: found again, what lies at the old place isn't written");
+    pistol.setHash(kPistol); pistol.flags() = kSingle; moved.setHash(0x7777u); pistolAt = pistol.item; frames(20);
+    const size_t calls = g_calls.size();
+    const bool wasOn = pistol.has(kHeld);
+    holdfire::shutdown();
+    CHECK(wasOn && pistol.has(kSingle) && g_calls.size() == calls, "Kerosene unloading: the game's own back without a native");
+    double t = g_simTime;
+    g_simCurrentWeapon = kOdd; frames(120);
+    CHECK(odd.has(kSingle) && loggedSince("hold to keep firing: weapon 0x00001003 left alone", t) == 1, "an item with another hash is never written (logged once)");
+    g_simCurrentWeapon = kPistol; frames(20);
+
+    CHECK(!flag(PLAYER) && press(kFast) && flag(PLAYER), "Fast Reloads: ped flag 424 on you");
+    const uint64_t other = newEnt(0, PLAYER_KEY, 0, 0, 0, 0);
+    g_playerPed = other; frames(20);
+    CHECK(!flag(PLAYER) && flag(other), "a character change: the old one given back, the new one on");
+    g_playerPed = PLAYER; frames(20);
+    const bool bothOn = flag(PLAYER) && pistol.has(kHeld);
+    for (auto h : g_simUnloadHandlers) h();
+    CHECK(bothOn && !flag(PLAYER) && !flag(other) && pistol.has(kSingle), "ViceHook's unload handler (a reload) gives the flag and the gun back at once");
+    frames(20);
+    CHECK(flag(PLAYER) && press(kFast) && !flag(PLAYER), "(the reload didn't happen: on again) and off gives it back");
+    g_pflags[{PLAYER, 424}] = true;
+    CHECK(press(kFast) && press(kFast) && flag(PLAYER), "a flag the game set itself is never cleared");
+    g_pflags[{PLAYER, 424}] = false;
+    press(kFast);
+    CHECK(flag(PLAYER) && pistol.has(kHeld), "both on");
+    for (int i = 0; i < 4; ++i) { tap(VK_BACK); frames(3); }
+    tap(VK_F7); frames(10);
+    CHECK(open("Settings") && selectRow("Turn Everything Off", 80), "Settings > Turn Everything Off");
+    tap(VK_RETURN); frames(20);
+    CHECK(pistol.has(kSingle) && !flag(PLAYER) && on(kHold) == 0 && on(kFast) == 0, "both off, everything the game's own");
+    CHECK(g_argMismatch.empty(), "native cell counts match NativeDB");
+    holdfire::simItem = nullptr;
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 // 0.13.0: Vehicle Pictures, from the game's own store (KEROSENE_SIM_TTPF: the real data\ttdb\ui\ttdb_ui.ttpf; skipped
 // without it). ViceHook's createTextureFromPixels / setTexturePixels are the simulator's.
 static std::mutex g_pxMutex;
@@ -5749,6 +5867,7 @@ int main() {
     if (getenv("KEROSENE_SIM_WEAPONS")) return weaponsRun();
     if (getenv("KEROSENE_SIM_ITEMS")) return itemsRun();
     if (getenv("KEROSENE_SIM_WMODS")) return wmodsRun();
+    if (const char* r = getenv("KEROSENE_SIM_RAPID")) return holdFireRun(atoi(r));
     if (getenv("KEROSENE_SIM_VPIC")) return vpicRun();
     if (const char* ws = getenv("KEROSENE_SIM_WORKSHOP")) return workshopRun(atoi(ws));
     if (getenv("KEROSENE_SIM_HUD")) return hudRun();

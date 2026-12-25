@@ -109,6 +109,9 @@ Relationship and Criminal Profile (MIT) - oakboat/gta6master (src/player_progres
   #35 and #55) picks gta6master's scores for each profile (0, -26, -56, -85). Kerosene's code (src/relationship.cpp,
   src/criminal.cpp) is its own. The name of the Irredeemable condition (3) is from worldsmith (above).
 
+Fast Reloads (MIT) - menyoo-dx12 4.3.1, Copyright (c) 2026 joeplenty (src/menu/mod.rs: ToggleFastReloadFlag)
+  Fast Reloads (0.15.1) sets the same ped flag (424). Kerosene's code (src/holdfire.cpp) is its own.
+
 Weapon carry limits (MIT) - letilav0/VISE (docs/re-deep/inventory-weapons-combat-1.0.2.1) and KillianG/gta6-cheat-menu.
   Loadouts and the lab's carry commands use VISE's finding of the weapon give request and the carry-limit fields
   for game build 1.0.2.1 (CInventory + 0x190: long guns +0x234, handguns +0x238, the third kind +0x244), and

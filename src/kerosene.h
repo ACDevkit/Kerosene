@@ -19,6 +19,7 @@
 //   firstperson.cpp First Person: the game's own first-person view (build 1.0.2.1)
 //   weapons.cpp    Weapons: loadouts (presets, your own, a builder), give one, ammo, gun modes
 //   carry.cpp      Weapon carry classes and limits (build 1.0.2.1)
+//   holdfire.cpp   Hold to Keep Firing, Fast Reloads (build 1.0.2.1)
 //   bookmarks.cpp  Coordinate bookmarks, waypoint, undo last teleport
 //   locations.cpp  1,400+ named places to teleport to (locations.txt)
 //   bodyguards.cpp Bodyguards (on the engine: core.h + engine.h, no hook code)
@@ -893,6 +894,14 @@ std::string encodeKit(const Kit& k);                             // "WEAPON:BASE
 bool decodeKit(const std::string& s, Kit* out);
 extern std::function<bool(uint32_t part, const uint64_t parent[2], uint32_t slot)> simFit;  // the simulator's transaction
 }  // namespace wmods
+// Hold to Keep Firing, Fast Reloads (holdfire.cpp, 0.15.1): the gun in your hands, one at a time.
+namespace holdfire {
+void rows(ui::Menu& m);              // Weapons > Bullets & Gun Modes
+void tick(double now);
+void reset();
+void shutdown();                     // DllMain detach: the gun's own flags back (no natives)
+extern std::function<uintptr_t(uint32_t weapon)> simItem;  // the simulator's weapon items
+}  // namespace holdfire
 // Weapon carry limits and classes (carry.cpp): the game's 2 long guns / 2 handguns / 1 melee. Raising the limits is lab research only.
 namespace carry {
 constexpr int kMost = 50;  // the game's own ceiling for long guns and handguns

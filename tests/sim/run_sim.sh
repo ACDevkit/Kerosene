@@ -236,6 +236,11 @@ rm -rf run_items
 rm -rf run_wmods && mkdir -p run_wmods/mods/Kerosene && cp -r ../../data/* run_wmods/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_wmods/" KEROSENE_SIM_WMODS=1 ./sim
 rm -rf run_wmods
+# Hold to Keep Firing, Fast Reloads (0.15.1).
+rm -rf run_rapid && mkdir -p run_rapid/mods/Kerosene && cp -r ../../data/* run_rapid/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_rapid/" KEROSENE_SIM_RAPID=1 ./sim
+KEROSENE_SIM_ROOT="$PWD/run_rapid/" KEROSENE_SIM_RAPID=2 ./sim
+rm -rf run_rapid
 # NEW tags (0.10.3): two sessions.
 rm -rf run_new && mkdir -p run_new/mods/Kerosene && cp -r ../../data/* run_new/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_new/" KEROSENE_SIM_NEW=1 ./sim
