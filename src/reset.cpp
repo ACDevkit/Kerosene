@@ -64,6 +64,7 @@ void effectsOff() {
     remember::beforeOff();
     freecam::ghost(false);
     freecam::setActive(false);
+    cinema::off();
     noclip::off();
     spooner::off();
     firstperson::off();

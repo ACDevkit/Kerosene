@@ -279,6 +279,18 @@ KEROSENE_SIM_ROOT="$PWD/run_keybinds/" KEROSENE_SIM_KEYBINDS=2 ./sim
 rm -rf run_noclip && mkdir -p run_noclip/mods/Kerosene && cp -r ../../data/* run_noclip/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_noclip/" KEROSENE_SIM_NOCLIP=1 ./sim
 rm -rf run_noclip
+# Cinematic Bars, No Camera Shake, Clear Screen Effects (0.15.1); 2: a game build without their natives.
+for m in 1 2; do
+  rm -rf run_cinema && mkdir -p run_cinema/mods/Kerosene && cp -r ../../data/* run_cinema/mods/Kerosene/
+  KEROSENE_SIM_ROOT="$PWD/run_cinema/" KEROSENE_SIM_CINEMA=$m ./sim
+done
+# The three picture switches (0.15.1), three sessions on one folder: 3 with ViceHook's picture values, 4 after a reload,
+# 5 with an older ViceHook.
+rm -rf run_cinema && mkdir -p run_cinema/mods/Kerosene && cp -r ../../data/* run_cinema/mods/Kerosene/
+for m in 3 4 5; do
+  KEROSENE_SIM_ROOT="$PWD/run_cinema/" KEROSENE_SIM_CINEMA=$m ./sim
+done
+rm -rf run_cinema
 # The update check (0.11.0): what the servers answer, and what the menu does with it.
 for m in newer:v99.0.0-alpha same:v0.11.0-alpha older:v0.10.2-alpha none: junk:latest off:v99.0.0-alpha; do
   rm -rf run_update && mkdir -p run_update/mods/Kerosene && cp -r ../../data/* run_update/mods/Kerosene/
