@@ -271,6 +271,9 @@ KEROSENE_SIM_ROOT="$PWD/run_padkeys/" KEROSENE_SIM_PADKEYS=2 ./sim
 # The pad works the menu (0.10.2), and Spooner Mode on a pad: flying, looking, the object browser, rotating (0.12.0).
 rm -rf run_pad && mkdir -p run_pad/mods/Kerosene && cp -r ../../data/* run_pad/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_pad/" KEROSENE_SIM_PAD=1 ./sim
+# Match PC Clock, Faster Clock and Random Weather (0.15.1): a game clock that runs, against the PC's.
+rm -rf run_clock && mkdir -p run_clock/mods/Kerosene && cp -r ../../data/* run_clock/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_clock/" KEROSENE_SIM_CLOCK=1 ./sim
 # Key Bindings and Reload Plugins (0.11.0, Gamen0ut's #109): two sessions.
 rm -rf run_keybinds && mkdir -p run_keybinds/mods/Kerosene && cp -r ../../data/* run_keybinds/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_keybinds/" KEROSENE_SIM_KEYBINDS=1 ./sim

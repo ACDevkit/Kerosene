@@ -397,6 +397,7 @@ static bool g_simRebuild = false;              // the way back (0.11.0): Jason's
 static std::function<void()> g_simOnRespawn;   // what the fresh build wears (simLook)
 namespace metaped { bool bodyPart(uint32_t category); }
 static float g_timeScale = 1.f; static int g_timeScaleCalls = 0;
+static double g_simClock = -1; static int g_simDay = 0; static bool g_simClockStops = false;  // 0.15.1: the game's clock in seconds since midnight (-1: 9:00, still), the days gone by, PAUSE_CLOCK
 // Weather (0.9.2): the game's previous / next weather and its freeze flag, as SET_WEATHER_TYPE's handler sets them.
 static uint32_t g_wPrev = 0x12345678, g_wNext = 0x12345678; static bool g_wFrozen = false; static float g_wRain = -0.01f;
 static uint32_t g_tcMod = 0; static int g_tcIdx = -1;  // the script timecycle modifier
@@ -899,7 +900,11 @@ uint64_t* nativeCall() {
     else if (n == "SET_ATTRIBUTE_BASE_RANK") g_pedAttr[{E(0), int(E(2))}] = int(E(3));
     else if (n == "VI_GET_PLAYER_CHARACTER_HASH") g_ret[0] = g_playerPed == 0x8899 ? joaat("player_lucia") : joaat("player_jason");
     else if (n == "IS_ENTITY_VISIBLE") g_ret[0] = alive(E(0)) && W[E(0)].visible;
-    else if (n == "GET_CLOCK_HOURS") g_ret[0] = 9;
+    else if (n == "GET_CLOCK_HOURS") g_ret[0] = g_simClock < 0 ? 9 : uint64_t(g_simClock) / 3600;
+    else if (n == "GET_CLOCK_MINUTES" && g_simClock >= 0) g_ret[0] = uint64_t(g_simClock) / 60 % 60;
+    else if (n == "GET_CLOCK_SECONDS" && g_simClock >= 0) g_ret[0] = uint64_t(g_simClock) % 60;
+    else if (n == "SET_CLOCK_TIME" && g_simClock >= 0) g_simClock = int(c[0]) % 24 * 3600 + int(c[1]) * 60 + int(c[2]);  // on the same day
+    else if (n == "PAUSE_CLOCK") g_simClockStops = uint32_t(c[0]) != 0;
     else if (n == "_INVENTORY_GET_INVENTORY_ID_FROM_PED") g_ret[0] = g_simInventory >= 0 ? uint64_t(g_simInventory) : g_inv.empty() ? uint64_t(-1) : g_simInvId ? uint64_t(int64_t(g_simInvId)) : 7;
     else if (n == "INVENTORY_GET_GUID_FROM_ITEMID") { for (auto& [id, r] : g_inv) if (r.item == uint32_t(E(2))) { uint64_t* o = (uint64_t*)E(4); o[0] = id; o[1] = 0x5151; g_ret[0] = 1; break; } }
     else if (n == "INVENTORY_GET_INVENTORY_ITEM") { auto f = g_inv.find(((uint64_t*)E(1))[0]); if (f != g_inv.end()) { invWrite(f->second, E(2)); g_ret[0] = 1; } }
@@ -5679,6 +5684,92 @@ static int shoelessRun() {
     return g_fail ? 1 : 0;
 }
 
+// ------------------------------------------------------------------ 0.15.1: Match PC Clock, Faster Clock, Random Weather
+// KEROSENE_SIM_CLOCK=1: World > Time & Weather with a game clock that runs, 30 game seconds a second, and counts its days.
+static int clockRun() {
+    printf("== 0.15.1 Match PC Clock and Faster Clock\n");
+    W[PLAYER].model = PLAYER_KEY; g_pedOk.insert(PLAYER_KEY);
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
+    g_simClock = 9 * 3600;
+    g_simFrameHook = [] { if (!g_simClockStops) g_simClock += 30.0 * g_simStep * g_timeScale; if (g_simClock >= 86400) { g_simClock -= 86400; ++g_simDay; } };
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    auto press = [](const char* label) { const bool ok = selectRow(label, 60); tap(VK_RETURN); frames(3); return ok; };
+    auto turn = [](const char* label, int steps) { const bool ok = selectRow(label, 60); for (int i = std::abs(steps); i > 0; --i) tap(steps < 0 ? VK_LEFT : VK_RIGHT); frames(2); return ok; };
+    auto sets = [](double since) { return countCalls("SET_CLOCK_TIME", since); };
+    auto near = [](double want, double by) { return std::fabs(g_simClock - want) <= by; };
+    auto pc = [] { const time_t t = time(nullptr); const tm* l = localtime(&t); return l->tm_hour * 3600.0 + l->tm_min * 60 + l->tm_sec; };
+    auto pcAt = [](int h, int m, int s) {  // the PC's time of day, through its time zone
+        const int off = ((h * 3600 + m * 60 + s - int(time(nullptr) % 86400)) % 86400 + 86400) % 86400; char tz[24];
+        snprintf(tz, sizeof tz, "SIM-%02d:%02d:%02d", off / 3600, off / 60 % 60, off % 60); setenv("TZ", tz, 1); tzset(); };
+
+    tap(VK_F7); frames(10);
+    CHECK(open("World") && open("Time & Weather"), "World > Time & Weather");
+    double t = g_simTime; frames(120);
+    CHECK(sets(t) == 0, "both off: the clock is left alone");
+    CHECK(turn("Faster Clock", 4), "Faster Clock, +10 min a second");
+    g_simClock = 10 * 3600; t = g_simTime; frames(600);
+    { double last = 0, most = 0; bool up = true;
+      for (auto& c : g_calls) if (c.t > t && c.name == "SET_CLOCK_TIME") { const double at = int(c.cells[0]) * 3600.0 + int(c.cells[1]) * 60 + int(c.cells[2]); up &= at > last; if (last > 0) most = std::max(most, at - last); last = at; }
+      CHECK(near(10 * 3600 + 6300, 90) && up && most <= 120, "10 s on: 100 minutes added to the 5 the game's clock went by itself (%.0f min), in steps of up to %.0f game seconds", (g_simClock - 36000) / 60, most); }
+    { press("Freeze Clock"); const double was = g_simClock; t = g_simTime; frames(120);
+      CHECK(sets(t) == 0 && g_simClock == was, "Freeze Clock stops it");
+      press("Freeze Clock"); frames(60); CHECK(near(was + 630, 90), "and it goes on from there when that's off"); }
+    { turn("Slow Motion Preset", 1); g_simClock = 8 * 3600; frames(240); CHECK(near(8 * 3600 + 1260, 60), "at half speed, half the minutes (%.0f)", (g_simClock - 28800) / 60); turn("Slow Motion Preset", -1); }
+    g_simClock = 23 * 3600 + 50 * 60; g_simDay = 0; frames(240);
+    CHECK(g_simDay == 1 && near(32 * 60, 120), "past midnight: the game's clock takes the step itself, one day on (%d), then goes on faster (%.0f min past)", g_simDay, g_simClock / 60);
+    turn("Slow Motion Preset", 3); g_simClock = 86390; g_simDay = 0; frames(240);
+    CHECK(g_simDay == 1 && near(242, 60), "and at 0.1x speed, where the last second takes a third of one: not held at 23:59:59 (%d day on, %.0f s past)", g_simDay, g_simClock);
+    turn("Slow Motion Preset", -3);
+
+    pcAt(15, 30, 0);
+    CHECK(press("Match PC Clock"), "Match PC Clock, with Faster Clock still at +10"); frames(30);
+    { double off = 0; for (int i = 0; i < 600; ++i) { frame(); off = std::max(off, std::fabs(g_simClock - pc())); }
+      CHECK(off <= 9, "the game's clock is the PC's, for 10 s never more than %.0f game seconds from it: it goes before Faster Clock", off); }
+    { press("Freeze Clock"); const double was = g_simClock; pcAt(18, 0, 0); t = g_simTime; frames(60);
+      CHECK(sets(t) == 0 && g_simClock == was, "Freeze Clock stops it too");
+      press("Freeze Clock"); frames(30); CHECK(near(pc(), 9), "and it's the PC's time again when that's off"); }
+    press("Noon 12:00"); frames(60);
+    CHECK(near(12 * 3600 + 630, 90), "Noon 12:00: a time you pick switches it off, and Faster Clock goes on from there (%.0f min past)", (g_simClock - 43200) / 60);
+    turn("Faster Clock", -4); press("Match PC Clock"); frames(30);
+    { const bool on = near(pc(), 9); turn("Time of Day", 1); frames(60); CHECK(on && near(13 * 3600 + 30, 40), "Time of Day does as well (%.0f min past 13:00)", (g_simClock - 46800) / 60); }
+    pcAt(23, 59, 57); press("Match PC Clock"); frames(12); g_simDay = 0; g_simClock = 86397; frames(180); pcAt(0, 0, 0); frames(30);
+    CHECK(g_simDay == 1 && near(pc(), 9), "the PC's midnight, the game's clock there first: one day on (%d), and the PC's time (%.0f s past)", g_simDay, g_simClock);
+    g_simDay = 0; g_simClock = 86390; pcAt(0, 0, 2); frames(60);
+    CHECK(g_simDay == 1 && near(pc(), 9), "the PC there first: the game's clock passes midnight by itself, one day on (%d), and the PC's time (%.0f s past)", g_simDay, g_simClock);
+    turn("Faster Clock", 4);
+    { auto kept = simRemembered(); bool none = true; for (auto& [k, v] : kept) none &= k.find("Match PC Clock") == std::string::npos && k.find("Faster Clock") == std::string::npos;
+      CHECK(none, "neither is kept for the next session, like the other clock rows"); }
+    world::reset(); frames(3); pcAt(4, 0, 0); t = g_simTime; frames(60);
+    CHECK(sets(t) == 0, "Turn Everything Off: both off");
+
+    printf("== 0.15.1 Random Weather\n");
+    auto minutes = [](double m) { const double was = g_simStep; g_simStep = 0.5; frames(int(m * 120)); g_simStep = was; };
+    auto wild = [] { return g_wNext == joaat("am_hurricane") || g_wNext == joaat("am_tropical_storm") || g_wNext == joaat("sandstorm"); };
+    const uint32_t own = g_wNext;
+    CHECK(press("Random Weather") && g_wNext != own && !wild(), "on: another weather at once");
+    { const Call* c = lastCall("SET_WEATHER_TYPE"); CHECK(c && uint32_t(c->cells[1]) == 1 && uint32_t(c->cells[2]) == 1, "set now, and it stays"); }
+    turn("New Weather Every", -4);
+    { int good = 0; for (int i = 0; i <= 10; ++i) { const uint32_t w = g_wNext; const double from = g_simTime; while (g_wNext == w && g_simTime - from < 120) minutes(0.02);
+          good += i > 0 && g_wNext != w && !wild() && std::fabs(g_simTime - from - 60) < 3; }
+      CHECK(good == 10, "New Weather Every 1 min: ten times in a row another one after a minute (%d)", good); }
+    { auto kept = simRemembered(); CHECK(kept["remember.time_weather.Random Weather"] == "1" && kept["remember.time_weather.New Weather Every"] == "1", "both rows kept for the next session"); }
+    { press("Keep This Weather"); const uint32_t w = g_wNext; minutes(5); CHECK(g_wNext == w && g_wFrozen, "Keep This Weather goes first: 5 minutes later still the same");
+      press("Keep This Weather"); minutes(0.9); const bool stayed = g_wNext == w; minutes(0.15); CHECK(stayed && g_wNext != w, "off: a minute more, then the next one"); }
+    { const uint32_t w = g_wNext; turn("Snow", 2); minutes(3); const bool snow = g_wNext == joaat("am_drizzle") && g_tcMod == joaat("w_mod_misc_hail"); turn("Snow", -2);
+      CHECK(snow && g_wNext == w, "Snow goes first too, and Off brings back the weather from before it"); }
+    { minutes(0.5); turn("Weather", 1); const uint32_t w = g_wNext; minutes(0.9); const bool stayed = g_wNext == w; t = g_simTime; press("Random Weather"); minutes(2);
+      CHECK(stayed && g_wNext == w && countCalls("CLEAR_WEATHER_TYPE_PERSIST", t) == 0, "a weather you pick stays its minute, and stays when Random Weather goes off"); }
+    { press("Random Weather"); t = g_simTime; press("Random Weather"); const int back = countCalls("CLEAR_WEATHER_TYPE_PERSIST", t); minutes(3);
+      CHECK(back == 1 && countCalls("SET_WEATHER_TYPE", t) == 0, "off with its own weather there: handed back to the game, and nothing more is set"); }
+    { press("Random Weather"); t = g_simTime; for (auto h : g_simUnloadHandlers) h(); CHECK(countCalls("CLEAR_WEATHER_TYPE_PERSIST", t) == 1, "before a plugin reload: handed back too"); }
+    { press("Back to Normal Weather"); t = g_simTime; minutes(3); CHECK(countCalls("SET_WEATHER_TYPE", t) == 0, "Back to Normal Weather switches it off"); }
+    { press("Random Weather"); turn("Snow", 2); press("Random Weather"); t = g_simTime; turn("Snow", -2);
+      CHECK(countCalls("CLEAR_WEATHER_TYPE_PERSIST", t) == 1, "switched off while it snows: Snow Off hands the weather to the game, not back to the random one"); }
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 int main() {
     for (auto& n : kNDB) g_ndb[n.id] = &n;
     if (getenv("KEROSENE_SIM_SHOELESS")) return shoelessRun();
@@ -5733,6 +5824,7 @@ int main() {
     if (const char* l = getenv("KEROSENE_SIM_LAYER")) return larpRun(l);
     if (getenv("KEROSENE_SIM_TP")) return tpRun();
     if (getenv("KEROSENE_SIM_PAD")) return padRun();
+    if (getenv("KEROSENE_SIM_CLOCK")) return clockRun();
     if (const char* r = getenv("KEROSENE_SIM_REMEMBER")) return rememberRun(atoi(r));
     if (getenv("KEROSENE_SIM_HEAT")) return heatRun();
     if (getenv("KEROSENE_SIM_HEALTH")) return healthRun();

@@ -84,6 +84,14 @@ int g_rain = 0, g_wind = 0, g_snow = 0;  // g_snow: the snow level in force (0 o
 int g_snowSel = 0;        // the Snow list's position
 int g_beforeSnow = -1;    // the weather before Snow took over
 bool g_keep = false;      // Keep This Weather
+// Random Weather (0.15.1): one of these every few minutes, the everyday ones of the main list (no hurricane or sandstorm).
+const char* const kEveryday[] = {"am_highpressure", "am_clear", "am_sunny", "am_scattered_clouds", "am_clouds", "am_mixed",
+                                 "am_overcast_light", "am_overcast", "am_haze", "am_misty", "am_fog", "am_drizzle",
+                                 "am_shower", "am_rain", "am_heavyrain", "am_thunder", "am_thunder_storm"};
+bool g_random = false;
+int g_randomMin = 5;      // minutes each one stays
+int g_drawn = -1;         // the one it set (kTypes index), -1 none
+double g_nextDraw = 0;
 uint32_t g_hash = 0;      // what we asked for
 uint32_t g_seen = 0;      // the type the game reports for it
 uint32_t g_gameHash = 0;  // the game's own weather when Kerosene first took over (it's in the cycle)
@@ -481,6 +489,7 @@ void apply(int i) {
     for (size_t r = 0; r < g_main.size(); ++r)
         if (g_main[r] == i) g_sel = int(r);
     g_check = util::now() + 0.5;
+    g_nextDraw = util::now() + g_randomMin * 60.0;  // Random Weather: this one stays its time, one you picked too
     if (g_tcHash) tcApply(0.5f);  // a weather change can drop the script modifier
 }
 
@@ -505,6 +514,26 @@ void releaseWeather() {
     }
     g_gameHash = 0;
 }
+
+// Random Weather, every frame. Keep This Weather and Snow go first: it waits, and its time starts when they let go.
+void drawWeather(double now) {
+    if (g_keep || g_snow) { g_nextDraw = now + g_randomMin * 60.0; return; }
+    if (now < g_nextDraw) return;
+    constexpr int n = int(sizeof(kEveryday) / sizeof(kEveryday[0]));
+    int k = rand() % n;
+    if (indexOf(kEveryday[k]) == g_cur) k = (k + 1 + rand() % (n - 1)) % n;  // always another one
+    g_drawn = indexOf(kEveryday[k]);
+    apply(g_drawn);
+}
+
+// The weather it set back to the game's own. One you picked since stays, and so does one Keep This Weather holds.
+void dropDrawn() {
+    if (g_drawn < 0) return;
+    if (g_snow) { if (g_beforeSnow == g_drawn) g_beforeSnow = -1; }  // Snow Off hands the weather to the game then
+    else if (g_cur == g_drawn && !g_keep) releaseWeather();
+    g_drawn = -1;
+}
+void unloadNow() { dropDrawn(); }  // before a plugin reload (world.cpp)
 
 // Snow on the Ground: what Snow and the list ask for, the snow level eased to it (tick), the look of the game's own
 // fallen snow, and winter held where the look can't be set.
@@ -571,6 +600,8 @@ void setRain(int i) {
 }
 
 void backToNormal() {
+    g_random = false;
+    g_drawn = -1;
     if (g_snow) snowOff();
     if (g_groundSel || g_groundNow) { g_groundSel = 0; groundUpdate(); }
     tcClear();
@@ -654,7 +685,7 @@ bool owned() { return g_cur >= 0 || g_keep || g_snow; }
 int hasFrozen() { return g_keep ? 2 : owned() ? 1 : 0; }
 
 void reset() {
-    if (g_cur >= 0 || g_keep || g_rain || g_wind || g_snow || g_tcHash || g_groundSel || g_groundNow) backToNormal();
+    if (g_cur >= 0 || g_keep || g_random || g_rain || g_wind || g_snow || g_tcHash || g_groundSel || g_groundNow) backToNormal();
 }
 
 // Lab (0.13.0): the fallen snow settings, one field of them, and Snow on the Ground by number.
@@ -799,6 +830,16 @@ void addItems(int menu) {
                     setFrozen(g_keep);
                     if (g_keep && g_cur < 0) apply(g_main.empty() ? 0 : g_main[size_t(g_sel)]);
                 })
+        .toggle("Random Weather", &g_random,
+                "Another everyday weather every few minutes: sun, clouds, fog, rain or thunder, no hurricane or sandstorm. "
+                "Waits while Keep This Weather or Snow is on. Off: the game's own weather goes on.",
+                [] { g_nextDraw = 0; if (!g_random) dropDrawn(); })
+        .exp()
+        .markNew("0.15.1")
+        .integer("New Weather Every", &g_randomMin, 1, 30, 1, "%d min",
+                 "How long Random Weather leaves each one. A weather you pick yourself stays that long too.",
+                 [] { g_nextDraw = std::min(g_nextDraw, util::now() + g_randomMin * 60.0); })
+        .markNew("0.15.1")
         .list("Rain", &g_rain, std::vector<std::string>(std::begin(kRainNames), std::end(kRainNames)),
               "Rain on top of any weather. Weather Decides hands it back. Rain and Snow take turns.",
               [] { setRain(g_rain); })
@@ -881,6 +922,7 @@ void tick(double now) {
                 util::log("weather: timecycle module 0x%08X put back (was index %d, now %d)", g_tcHash, idx, g_tcIndex);
         }
     }
+    if (g_random) drawWeather(now);
     if (g_cur < 0 || !g_keep || now < g_check) return;
     g_check = now + 0.5;
     const uint32_t prev = MISC::GET_PREV_WEATHER_TYPE_HASH_NAME(), next = MISC::GET_NEXT_WEATHER_TYPE_HASH_NAME();
