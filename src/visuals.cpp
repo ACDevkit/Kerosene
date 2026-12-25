@@ -21,6 +21,9 @@
 // removed for what leaves, and made again when their look changes. The game removes a pinned blip itself when its
 // entity goes. They are game objects, so Hide From Capture can't hide them; Clean Recording Mode removes them.
 //
+// Hits & Tracers (0.15.1): an X on the crosshair when your shot hurts or kills someone, and a line from your gun to where
+// the crosshair points. See shotsTick().
+//
 // Settings: settings.ini, keys vis_*.
 //
 // Translations (0.10.0): ESP, waypoint and info panel labels in the selected language, by xuanwoa (github.com/xuanwoa,
@@ -93,6 +96,9 @@ struct Settings {
     bool info = false, infoCoords = true, infoHeading = true, infoSpeed = true, infoTime = true, infoFps = true,
          infoWanted = false, infoCounts = false;
     int infoPlace = 0, infoUnits = 0;
+    // Hits & Tracers
+    bool hits = false, headshots = true, tracers = false;
+    int tracerTime = 2, colHit = 1, colTracer = 4;  // 1.5 s; White, Yellow
     // Style
     int textSize = 1, thick = 1, opacity = 100, tracerFrom = 0;
     bool outline = true, fade = true;
@@ -115,6 +121,8 @@ const char* const kRangeNames[] = {"50 m", "100 m", "200 m", "400 m"};
 const float kRanges[] = {50.f, 100.f, 200.f, 400.f};
 const char* const kInfoPlaceNames[] = {"Top Right", "Bottom Right", "Top Centre", "Bottom Centre"};
 const char* const kUnitNames[] = {"mph", "km/h"};
+const char* const kTracerTimeNames[] = {"0.5 s", "1 s", "1.5 s", "2 s", "3 s", "5 s"};
+const float kTracerTimes[] = {0.5f, 1.f, 1.5f, 2.f, 3.f, 5.f};
 
 // The game's own blip styles and icons. Names and what each style draws come from the game's
 // data/ui/loose/map/data/blip_data.zmt and main_colortable.zmt (research/map/BLIPS.md): a style sets the colour,
@@ -184,6 +192,7 @@ std::vector<BoolKey> boolKeys() {
         {"vis_info", &S.info}, {"vis_info_coords", &S.infoCoords}, {"vis_info_heading", &S.infoHeading},
         {"vis_info_speed", &S.infoSpeed}, {"vis_info_time", &S.infoTime}, {"vis_info_fps", &S.infoFps},
         {"vis_info_wanted", &S.infoWanted}, {"vis_info_counts", &S.infoCounts},
+        {"vis_hits", &S.hits}, {"vis_hits_headshot", &S.headshots}, {"vis_tracers", &S.tracers},
         {"vis_outline", &S.outline}, {"vis_fade", &S.fade},
         {"vis_hide_capture", &S.hideCapture}, {"vis_show_in_clean", &S.showInClean},
     };
@@ -211,7 +220,8 @@ std::vector<IntKey> intKeys() {
         {"vis_mm_size", &S.mmSize, 50, 200},
         {"vis_info_place", &S.infoPlace, 0, 3}, {"vis_info_units", &S.infoUnits, 0, 1},
         {"vis_text_size", &S.textSize, 0, 2}, {"vis_thickness", &S.thick, 1, 4}, {"vis_opacity", &S.opacity, 20, 100},
-        {"vis_tracer_from", &S.tracerFrom, 0, 2},
+        {"vis_tracer_from", &S.tracerFrom, 0, 2}, {"vis_tracer_time", &S.tracerTime, 0, 5},
+        {"vis_col_hit", &S.colHit, 0, kColourCount - 1}, {"vis_col_tracer", &S.colTracer, 0, kColourCount - 1},
         {"vis_col_hostile", &S.colHostile, 0, kColourCount - 1}, {"vis_col_vehicles", &S.colVeh, 0, kColourCount - 1},
         {"vis_col_waypoint", &S.colWaypoint, 0, kColourCount - 1}, {"vis_col_crosshair", &S.colCrosshair, 0, kColourCount - 1},
         {"vis_col_radar", &S.colRadar, 0, kColourCount - 1},
@@ -1069,7 +1079,116 @@ void drawInfo(Vec3 me, const Handle& player) {
         ui::text(lines[i], x + ui::PX(10), y + pad * 0.5f + line * (float(i) + 0.5f), size, alpha(0xFFFFFFFF, a), 0);
 }
 
-bool anyOn() { return S.ped || S.veh || S.wp || S.ch || S.radar || S.info || S.mm; }
+// ---- hit markers and bullet tracers (0.15.1) ---------------------------------------------------
+// A shot is IS_PED_SHOOTING, as for the gun modes. A hit is someone whose health drops within a second of one and whom
+// the game has down as damaged by you; a kill when that leaves them dead. A tracer runs from the gun in your hand to where
+// the crosshair's line ends, as the gun modes find it: that isn't always where a bullet with spread goes.
+struct Target { Handle h; int hp = 0; bool dead = false; };
+struct Tracer { Vec3 from, to; double at = 0; };
+struct HitMark { double at = -10; bool kill = false, head = false; };
+std::vector<Target> g_targets;
+std::vector<Tracer> g_tracers;
+HitMark g_hit;
+double g_shotAt = -10, g_nextTracer = 0, g_nextTargets = 0;
+
+void watch(const Handle& p) {
+    for (const Target& t : g_targets)
+        if (t.h == p) return;
+    if (p.valid() && ent::exists(p)) g_targets.push_back({p, ent::health(p), engine::ped::isKilled(p)});
+}
+
+void addTracer(double now, const Handle& me) {
+    const Handle gun = engine::weapon::object(me);
+    const Vec3 from = ent::exists(gun) ? ent::position(gun) : ent::offset(me, 0.25f, 0.3f, 0.45f);  // else your right shoulder
+    const Vec3 cam = engine::screen::gameplayCameraPosition(), d = engine::screen::gameplayCameraForward();
+    const Vec3 end{cam.x + d.x * 400.f, cam.y + d.y * 400.f, cam.z + d.z * 400.f};
+    const Handle car = engine::world::playerVehicle();
+    Vec3 at;
+    const bool hit = engine::world::probe(cam, end, car.valid() ? car : me, &at, nullptr) == engine::world::Probe::Hit;
+    if (g_tracers.size() >= 24) g_tracers.erase(g_tracers.begin());
+    g_tracers.push_back({from, hit ? at : end, now});
+}
+
+void shotsTick(double now, const Handle& me) {
+    if (!S.hits) g_targets.clear();
+    if (!S.tracers) g_tracers.clear();
+    if (!S.hits && !S.tracers) return;
+    if (engine::world::playerShooting()) {
+        g_shotAt = now;
+        if (S.tracers && now >= g_nextTracer) {  // at most 14 a second
+            g_nextTracer = now + 0.07;
+            addTracer(now, me);
+        }
+    }
+    if (!S.hits) return;
+    if (now - g_shotAt < 1.0)
+        for (Target& t : g_targets) {
+            if (t.dead || !ent::exists(t.h)) continue;
+            const int hp = ent::health(t.h);
+            if (hp < t.hp && ent::damagedBy(t.h, me)) {
+                t.dead = engine::ped::isKilled(t.h);
+                g_hit = {now, t.dead, t.dead && S.headshots && engine::ped::killedByHeadshot(t.h) == 1};
+            }
+            t.hp = hp;
+        }
+    if (now >= g_nextTargets) {  // the people near you, 4 times a second, and the one you aim at as soon as you do
+        g_nextTargets = now + 0.25;
+        g_targets.clear();
+        for (const Handle& p : engine::world::nearbyPeds(150.f, 24)) watch(p);
+    }
+    watch(engine::world::aimedPed());
+}
+
+void line(float x0, float y0, float x1, float y1, float px, uint32_t c, float a) {
+    if (!ui::line(x0, y0, x1, y1, px, alpha(c, a))) dotted(x0, y0, x1, y1, c, a);
+}
+
+// The part of a line that's on screen: its ends, or the first and last of 17 points along it that are. They lie closer
+// together near `from`, where a metre takes the most room.
+bool onScreen(const Tracer& t, float* x0, float* y0, float* x1, float* y1) {
+    const bool start = engine::screen::project(t.from, x0, y0), end = engine::screen::project(t.to, x1, y1);
+    if (start && end) return true;
+    int seen = 0;
+    for (int i = 0; i <= 16; ++i) {
+        const float k = float(i * i) / 256.f;
+        float x, y;
+        if (!engine::screen::project({t.from.x + (t.to.x - t.from.x) * k, t.from.y + (t.to.y - t.from.y) * k,
+                                      t.from.z + (t.to.z - t.from.z) * k}, &x, &y)) continue;
+        if (!seen++) { *x0 = x; *y0 = y; }
+        *x1 = x;
+        *y1 = y;
+    }
+    return seen > 1;
+}
+
+void drawTracers(double now) {
+    const float life = kTracerTimes[S.tracerTime];
+    g_tracers.erase(std::remove_if(g_tracers.begin(), g_tracers.end(), [&](const Tracer& t) { return now - t.at > life; }),
+                    g_tracers.end());
+    for (const Tracer& t : g_tracers) {
+        float x0, y0, x1, y1;
+        if (onScreen(t, &x0, &y0, &x1, &y1))
+            line(x0, y0, x1, y1, float(S.thick + 1), colour(S.colTracer), baseAlpha() * fadeStep(1.f - float(now - t.at) / life));
+    }
+}
+
+void drawHitMarker(double now) {
+    const float life = g_hit.kill ? 0.6f : 0.3f, age = float(now - g_hit.at);
+    if (age > life) return;
+    const float a = baseAlpha() * fadeStep(1.f - 0.7f * age / life), size = g_hit.kill ? 19.f : 14.f;
+    const uint32_t c = g_hit.kill ? 0xFF4848FF : colour(S.colHit);
+    for (int arm = 0; arm < 4; ++arm) {
+        const float dx = arm & 1 ? 0.7071f : -0.7071f, dy = arm & 2 ? 0.7071f : -0.7071f;
+        auto bar = [&](float r0, float r1, float px, uint32_t col, float al) {  // pixels from the centre
+            line(0.5f + ui::PX(dx * r0), 0.5f + ui::PY(dy * r0), 0.5f + ui::PX(dx * r1), 0.5f + ui::PY(dy * r1), px, col, al);
+        };
+        if (S.outline) bar(6.f, size + 1.f, 5.f, 0x000000FF, 0.6f * a);
+        bar(7.f, size, 3.f, c, a);
+    }
+    if (g_hit.head) label(i18n::tr("Headshot"), 0.5f, 0.5f + ui::PY(size + 14.f), c, a);
+}
+
+bool anyOn() { return S.ped || S.veh || S.wp || S.ch || S.radar || S.info || S.mm || S.hits || S.tracers; }
 std::vector<std::string> names(const char* const* a, int n) { return std::vector<std::string>(a, a + n); }
 }  // namespace
 
@@ -1116,7 +1235,7 @@ void dumpMinimap() {
 
 void reset() {
     const bool had = anyOn() || S.hideCapture;
-    S.ped = S.veh = S.wp = S.ch = S.radar = S.info = S.mm = false;
+    S.ped = S.veh = S.wp = S.ch = S.radar = S.info = S.mm = S.hits = S.tracers = false;
     mmClear();
     if (S.hideCapture) { S.hideCapture = false; ui::hideFromCapture(false); }
     g_peds.clear();
@@ -1150,10 +1269,13 @@ void tick(double now) {
         g_vehs.clear();
         g_knownPeds.clear();
         g_knownVehs.clear();
+        g_targets.clear();
+        g_tracers.clear();
         return;
     }
     if (g_readySince < 0) g_readySince = now;
     if (now - g_readySince < kSettle) return;
+    shotsTick(now, me);
     if (now >= g_nextScan) {
         g_nextScan = now + 0.25;
         scan();
@@ -1178,6 +1300,8 @@ void draw() {
     if (S.radar) drawRadar(at);
     if (S.info) drawInfo(at, me);
     if (S.ch) drawCrosshair();
+    if (S.tracers) drawTracers(util::now());
+    if (S.hits) drawHitMarker(util::now());
 }
 
 int buildMenu() {
@@ -1242,6 +1366,22 @@ int buildMenu() {
         .integer("Gap", &S.chGap, 0, 16, 1, "%d px", "Space in the middle.", sv)
         .toggle("Outline", &S.chOutline, "A dark edge so it shows on bright scenes.", sv)
         .toggle("Only When Aiming", &S.chAiming, "Only while you aim a weapon (IS_PLAYER_FREE_AIMING, not yet verified in GTA VI).", sv).exp();
+
+    const int shotM = ui::create("Hits & Tracers");
+    ui::get(shotM).newIn = "0.15.1";
+    ui::get(shotM)
+        .toggle("Hit Markers", &S.hits, "An X on the crosshair when your shot hurts someone, a bigger red one when it kills.", sv)
+        .toggle("Headshot Label", &S.headshots, "\"Headshot\" under the red X when the game counts the kill as one.", [] {
+            if (S.headshots && engine::ped::killedByHeadshot({}) < 0) {
+                S.headshots = false;
+                util::notify("%s: not available in this game build", i18n::tr("Headshot Label").c_str());
+            }
+            save();
+        })
+        .list("Hit Marker Colour", &S.colHit, colours, "Colour of the X for a hit. A kill's X is always red.", sv)
+        .toggle("Bullet Tracers", &S.tracers, "A line from your gun to where the crosshair points, for each shot. It fades away.", sv).exp()
+        .list("Tracer Time", &S.tracerTime, names(kTracerTimeNames, 6), "How long a tracer takes to fade.", sv)
+        .list("Tracer Colour", &S.colTracer, colours, "Colour of the tracers.", sv);
 
     auto labels = [](const GameName* t, int n) {
         std::vector<std::string> v;
@@ -1377,6 +1517,7 @@ int buildMenu() {
         .link("Vehicle ESP", vehM, "Boxes, names and distance over the vehicles you choose.")
         .link("Waypoint Marker", wpM, "Your map waypoint in the world, with distance.")
         .link("Crosshair", chM, "Your own crosshair: style, size, gap, colour.")
+        .link("Hits & Tracers", shotM, "A mark when your shot hits, and lines where your shots go.")
         .link("Radar", radarM, "Peds and vehicles on the game's own minimap as blips, and Kerosene's overlay radar.")
         .link("Info Panel", infoM, "Coordinates, heading, speed, game time, FPS.")
         .link("Colours & Style", styleM, "Colours by type, text size, thickness, opacity.")

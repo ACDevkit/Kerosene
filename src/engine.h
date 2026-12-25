@@ -103,6 +103,7 @@ namespace screen {
 bool project(Vec3 w, float* x, float* y);           // window fractions 0..1 (origin top left); false: off screen
 Vec3 cameraPosition();                              // the camera the game rendered this frame
 Vec3 gameplayCameraPosition();                      // the gameplay camera: where the crosshair's line starts
+Vec3 gameplayCameraForward();                       // the way it looks (unit length): where that line goes
 float cameraYaw();                                  // radians; forward = (-sin yaw, cos yaw, 0)
 }  // namespace screen
 
@@ -152,6 +153,7 @@ bool inCombatWith(Handle p, Handle target);
 bool isDown(Handle p);                              // dead or out of a fight (this build's rules: builds/)
 Handle vehicleUsing(Handle p);                      // in it, or getting in or out
 bool isKilled(Handle p);                            // dead as this build leaves them: flagged dead, or at or below down health
+int killedByHeadshot(Handle p);                     // the game's own record: 1 yes, 0 no, -1 not in this game build
 bool inAnyVehicle(Handle p);                        // sitting in one now (IS_PED_IN_ANY_VEHICLE, as Freeze World uses it)
 
 // Behaviour
@@ -197,6 +199,7 @@ void setGroupTeleport(Handle p, Handle group, bool allowed);  // the game's "pop
 // ---- weapons ---------------------------------------------------------------------------------
 namespace weapon {
 uint32_t held(Handle p);                            // the weapon in its hands (the unarmed hash with none)
+Handle object(Handle p);                            // that weapon as a thing in the world, or none
 bool isGun(uint32_t weapon);                        // fires bullets: not unarmed, melee, a throwable or a tool
 bool isMelee(uint32_t weapon);                      // a blade, bat or club (the game's melee group), not fists
 bool isLongGun(uint32_t weapon);                    // carried as a long gun, not a handgun (Kerosene's weapon list)

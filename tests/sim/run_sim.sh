@@ -228,6 +228,11 @@ rm -rf run_quick
 rm -rf run_weapons && mkdir -p run_weapons/mods/Kerosene && cp -r ../../data/* run_weapons/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_weapons/" KEROSENE_SIM_WEAPONS=1 ./sim
 rm -rf run_weapons
+# Visuals > Hits & Tracers (0.15.1): two sessions on the same folder.
+rm -rf run_hits && mkdir -p run_hits/mods/Kerosene && cp -r ../../data/* run_hits/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_hits/" KEROSENE_SIM_HITS=1 ./sim
+KEROSENE_SIM_ROOT="$PWD/run_hits/" KEROSENE_SIM_HITS=2 ./sim
+rm -rf run_hits
 # Spawner > Item Spawner (0.13.0, #17): the item catalog, what you have, giving, Missing Only, the collection, search.
 rm -rf run_items && mkdir -p run_items/mods/Kerosene && cp -r ../../data/* run_items/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_items/" KEROSENE_SIM_ITEMS=1 ./sim

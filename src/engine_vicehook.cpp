@@ -231,6 +231,7 @@ namespace screen {
 bool project(Vec3 w, float* x, float* y) { return game::worldToScreen(toVector3(w), x, y); }
 Vec3 cameraPosition() { return toVec3(CAM::GET_FINAL_RENDERED_CAM_COORD()); }
 Vec3 gameplayCameraPosition() { return toVec3(CAM::GET_GAMEPLAY_CAM_COORD()); }
+Vec3 gameplayCameraForward() { return toVec3(game::rotToDir(CAM::GET_GAMEPLAY_CAM_ROT(2))); }  // as weapons.cpp's aimHit
 float cameraYaw() {
     const Vector3 r = CAM::GET_FINAL_RENDERED_CAM_ROT(2);
     return game::rotIsDegrees() ? r.z * 0.01745329252f : r.z;  // the units game.cpp learns in game
@@ -362,6 +363,10 @@ bool isKilled(H p) {
     if (entity::health(p) <= down && entity::maxHealth(p) > down * 3) return true;
     return entity::isDead(p);
 }
+int killedByHeadshot(H p) {  // asked once per kill, never every tick (see isDown)
+    if (!game::nativeOk(0xCA87839BF9056B37ull)) return -1;
+    return p.valid() && PED::_PED_WAS_KILLED_BY_HEADSHOT(E(p)) != FALSE ? 1 : 0;
+}
 bool inAnyVehicle(H p) { return PED::IS_PED_IN_ANY_VEHICLE(E(p), FALSE, FALSE, FALSE) != FALSE; }
 
 void ignoreEvents(H p) {
@@ -459,6 +464,9 @@ uint32_t held(H p) {
     alignas(16) uint64_t out[2] = {};
     vh::invoke<uint64_t>(0x465FE2ABC5781BB4ull, E(p), out, 0, FALSE);  // GET_CURRENT_PED_WEAPON(ped, Hash*, int, bool)
     return uint32_t(out[0]);
+}
+H object(H p) {  // (ped, attach point) as in RDR2: 0 is the right hand
+    return game::nativeOk(0x650F4A03C4C6F56Cull) ? Hd(WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX(E(p), 0)) : H{};
 }
 bool isGun(uint32_t w) {
     if (!w || w == 0x5595784Fu) return false;  // nothing, or unarmed
