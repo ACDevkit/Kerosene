@@ -4387,6 +4387,85 @@ static int quickRun(int phase) {
     return g_fail ? 1 : 0;
 }
 
+// ------------------------------------------------------------------ Heavy Vehicle (0.15.1), beside the Handling Tuner (KEROSENE_SIM_HEAVY=1, then =2)
+// ViceHook's handling calls: every vehicle has 3000 kg by itself, and what's set stays on that one until its reset.
+static std::map<std::pair<uint64_t, uint32_t>, float> g_simHandling;
+static BOOL simHandlingGet(Vehicle v, uint32_t field, float* out) {
+    const auto set = g_simHandling.find({v.a, field});
+    *out = set != g_simHandling.end() ? set->second : field == VH_HANDLING_MASS ? 3000.f : field == VH_HANDLING_GEAR_COUNT ? 7.f : 1.f;
+    return alive(v.a);
+}
+static BOOL simHandlingSet(Vehicle v, uint32_t field, float value) {
+    if (alive(v.a)) g_simHandling[{v.a, field}] = value;
+    return alive(v.a);
+}
+static void simHandlingReset(Vehicle v) {
+    for (auto it = g_simHandling.begin(); it != g_simHandling.end();) it = it->first.first == v.a ? g_simHandling.erase(it) : std::next(it);
+}
+static int heavyRun(int phase) {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    for (const char* m : {"banshee", "bati", "dinghy"}) g_vehKeys.insert(mkey(m));
+    g_boats.insert(mkey("dinghy"));
+    simVhExports()["vehicleHandlingGet"] = reinterpret_cast<FARPROC>(&simHandlingGet);
+    simVhExports()["vehicleHandlingSet"] = reinterpret_cast<FARPROC>(&simHandlingSet);
+    simVhExports()["vehicleHandlingReset"] = reinterpret_cast<FARPROC>(&simHandlingReset);
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
+    auto kg = [](uint64_t vehicle) { Vehicle v; v.a = vehicle; float m = 0.f; simHandlingGet(v, VH_HANDLING_MASS, &m); return m; };
+    auto sit = [](const char* model) { g_playerVeh = newEnt(1, mkey(model), 100.f, 200.f, 30.f, 0.f); g_simSeat = true; frames(20); return g_playerVeh; };
+    auto press = [](const char* row) { const bool ok = selectRow(row, 80); tap(VK_RETURN); frames(3); return ok; };
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    if (phase == 1) {
+        printf("== 0.15.1 Heavy Vehicle\n");
+        const uint64_t car = sit("banshee"), other = newEnt(1, mkey("banshee"), 110.f, 200.f, 30.f, 0.f);
+        tap(VK_F7); frames(10);
+        CHECK(open("Vehicle") && open("Performance") && selectRow("Handling Tuner", 40), "Vehicle > Performance > Handling Tuner");
+        tap(VK_DOWN); frames(2);
+        CHECK(selectedRow().rfind("Heavy Vehicle", 0) == 0 && kg(car) == 3000.f, "Heavy Vehicle is right under it, and off (%s)", selectedRow().c_str());
+        tap(VK_RETURN); frames(3);
+        CHECK(kg(car) == 9000.f && kg(other) == 3000.f, "on, Mass 3.0x: 9000 kg, another one of its model keeps its own (%.0f, %.0f)", kg(car), kg(other));
+        CHECK(open("Handling Tuner") && selectRow("Weight", 20), "Handling Tuner > Weight");
+        for (int k = 0; k < 10; ++k) tap(VK_RIGHT);
+        frames(3);
+        CHECK(kg(car) == 18000.f, "Weight at 200%%: on top of it, 18000 kg (%.0f)", kg(car));
+        CHECK(press("Use My Handling") && kg(car) == 9000.f, "Use My Handling off: Heavy Vehicle stays (%.0f)", kg(car));
+        CHECK(press("Use My Handling") && kg(car) == 18000.f, "and on again (%.0f)", kg(car));
+        tap(VK_BACK); frames(3);
+        CHECK(press("Heavy Vehicle") && kg(car) == 6000.f, "switched off: the Tuner's 200%% is left (%.0f)", kg(car));
+        CHECK(open("Handling Tuner") && press("Reset This Vehicle") && kg(car) == 3000.f, "Reset This Vehicle: its own mass (%.0f)", kg(car));
+        tap(VK_BACK); frames(3);
+        CHECK(press("Heavy Vehicle") && selectRow("Mass", 5), "on again, and Mass is under it");
+        for (int k = 0; k < 14; ++k) tap(VK_RIGHT);
+        frames(3);
+        CHECK(kg(car) == 30000.f, "Mass 10.0x: 30000 kg (%.0f)", kg(car));
+        const uint64_t bike = sit("bati");
+        CHECK(kg(bike) == 30000.f && kg(car) == 3000.f, "you drive another: that's heavy, and the first has its own mass (%.0f, %.0f)", kg(bike), kg(car));
+        const uint64_t boat = sit("dinghy");
+        CHECK(kg(boat) == 3000.f, "a boat keeps its own (%.0f)", kg(boat));
+        g_simRiderSeat = 0;
+        const uint64_t taxi = sit("banshee");
+        CHECK(kg(taxi) == 3000.f, "so does a car you only ride in (%.0f)", kg(taxi));
+        g_simRiderSeat = -1; frames(20);
+        CHECK(kg(taxi) == 30000.f, "until you drive it (%.0f)", kg(taxi));
+        tap(VK_BACK); frames(3); tap(VK_BACK); frames(3);
+        CHECK(open("Settings") && press("Turn Everything Off") && kg(taxi) == 3000.f, "Turn Everything Off: its own mass (%.0f)", kg(taxi));
+        CHECK(kg(sit("banshee")) == 3000.f, "and Heavy Vehicle is off");
+        tap(VK_BACK); frames(3);
+        CHECK(open("Vehicle") && open("Performance") && press("Heavy Vehicle") && kg(g_playerVeh) == 30000.f, "on once more, for the next start");
+        frames(120);
+    } else {
+        printf("== 0.15.1 Heavy Vehicle, the next start\n");
+        const uint64_t car = sit("banshee");
+        frames(60 * 8);
+        CHECK(kg(car) == 30000.f, "Heavy Vehicle and Mass 10.0x are back, on the car you're in (%.0f)", kg(car));
+        for (auto h : g_simUnloadHandlers) h();
+        CHECK(!g_simUnloadHandlers.empty() && kg(car) == 3000.f, "before a plugin reload it has its own mass (%.0f)", kg(car));
+    }
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 // ------------------------------------------------------------------ Grip (0.11.0, from #71)
 // Isolate the per-contact decision from the Windows listener. Place the
 // three profiles in a different order than the menu and use two owners.
@@ -5730,6 +5809,7 @@ int main() {
     if (const char* u = getenv("KEROSENE_SIM_UPDATE")) return updateRun(u);
     if (const char* phase = getenv("KEROSENE_SIM_DRIVETRAIN")) return drivetrainRun(atoi(phase));
     if (getenv("KEROSENE_SIM_GRIP")) return gripRun();
+    if (const char* h = getenv("KEROSENE_SIM_HEAVY")) return heavyRun(atoi(h));
     if (const char* l = getenv("KEROSENE_SIM_LAYER")) return larpRun(l);
     if (getenv("KEROSENE_SIM_TP")) return tpRun();
     if (getenv("KEROSENE_SIM_PAD")) return padRun();

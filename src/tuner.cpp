@@ -8,6 +8,9 @@
 // (vehicles.cpp, downforce): more grip on the tires themselves tips a car over, and pressing it down doesn't.
 //
 // One car at a time: it stays on when you get out, and goes off when you drive another. UI fiber.
+//
+// Heavy Vehicle (0.15.1, on the Performance page) is one switch for every car you drive, on top of the Weight set for its
+// model here. The idea is menyoo-dx12's (MIT, joeplenty).
 #include "kerosene.h"
 #include "handling_tune.h"
 #include "undo.h"
@@ -32,6 +35,8 @@ uint64_t g_model = 0;
 bool g_driving = false;  // and you're in it now
 int g_tries = 0;         // left, when some of it didn't take
 double g_retry = 0, g_look = 0;
+bool g_heavy = false;    // Heavy Vehicle, and how many times the mass
+float g_times = 3.f;
 
 std::wstring path() { return util::dataDir() + L"vehicle_tunes.ini"; }
 void load() {
@@ -75,10 +80,11 @@ bool field(uint32_t hash, int percent, float low, float high) {
     return undo::same(undo::kKerosene, k, v) || undo::set(undo::kKerosene, k, v);
 }
 int apply() {  // how many didn't take
-    if (!g_on || g_now.stock()) return takeOff(), 0;
+    const Tune t = g_on ? g_now : Tune{};
+    if (t.stock() && !g_heavy) return takeOff(), 0;
     int no = 0;
-    const int* p = g_now.v;
-    no += !field(VH_HANDLING_MASS, p[tune::Weight], 10.f, 500000.f);
+    const int* p = t.v;
+    no += !field(VH_HANDLING_MASS, g_heavy ? tune::heavier(p[tune::Weight], g_times) : p[tune::Weight], 10.f, 500000.f);
     no += !field(VH_HANDLING_GRIP, std::min(100, p[tune::Grip]), 0.01f, 9.f);
     no += !field(VH_HANDLING_BRAKE_FORCE, p[tune::Brakes], 0.01f, 9.f);
     no += !field(VH_HANDLING_STEERING_LOCK, p[tune::Steering], 0.01f, 1.5f);
@@ -95,6 +101,7 @@ void put(const char* why) {
     g_tries = no && !g_tries ? 6 : g_tries;
     g_retry = util::now() + 0.5;
     if (why) util::log("handling tuner: %s (%s): %s%s, %d refused", nameOf(g_model).c_str(), why, tune::write(g_now).c_str(), g_on ? "" : ", off", no);
+    if (why && g_heavy) util::log("heavy vehicle: %.1f times the mass", g_times);
 }
 void sync() { g_setup = g_setupWas = tune::setupOf(g_now); }
 
@@ -121,7 +128,7 @@ void save() { write(); }
 
 void off() {  // Turn Everything Off, Reset Kerosene, Unload Kerosene. What you set stays kept
     load();
-    g_on = false;
+    g_on = g_heavy = false;
     g_tries = 0;
     takeOff();
 }
@@ -139,7 +146,7 @@ void tick(double now, const Vehicle& v, bool road) {
             g_now = k == g_kept.end() ? Tune{} : k->second.tune;
             sync();
             g_tries = 0;
-            if (!g_now.stock()) put("got in");
+            if (!g_now.stock() || g_heavy) put("got in");
             if (remember::hadGrip()) util::notify("Grip is in Vehicle > Performance > Handling Tuner now, set for each vehicle");
         }
     }
@@ -152,6 +159,17 @@ void tick(double now, const Vehicle& v, bool road) {
 }
 
 std::string status() { return g_driving && g_on && !g_now.stock() ? i18n::tr(g_setup == tune::kCustom ? "Custom" : tune::kSetups[g_setup].name) : std::string(); }
+
+void heavyRows(ui::Menu& m) {
+    const std::string why = vhx::why(vhx::Feature::Handling);
+    const auto again = [] { g_tries = 0; put("heavy vehicle"); };
+    m.toggle("Heavy Vehicle", &g_heavy, "Every car, truck and bike you drive weighs several times as much (Mass, below): it pushes traffic out of the way "
+             "and pulls away slower. On top of the Weight in the Handling Tuner. Not on boats, aircraft or trailers.", again)
+        .markNew("0.15.1").offIf(why)
+        .real("Mass", &g_times, 1.f, 10.f, 0.5f, "%.1fx", "How many times its own mass your vehicle weighs while Heavy Vehicle is on. 1x is its own.",
+              [again] { if (g_heavy) again(); })
+        .markNew("0.15.1").offIf(why);
+}
 
 int buildMenu() {
     const int id = ui::create("Handling Tuner");

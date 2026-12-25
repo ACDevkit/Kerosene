@@ -55,6 +55,8 @@ inline Tune read(const std::string& s) {
 }
 // What to set for a car that has OWN by itself, kept to what ViceHook takes.
 inline float value(float own, int percent, float low, float high) { return std::clamp(own * float(percent) / 100.f, low, high); }
+// Heavy Vehicle (0.15.1): the car's Weight, that many times over.
+inline int heavier(int weight, float times) { return int(std::lround(float(weight) * times)); }
 
 // A plate's text: A-Z, 0-9 and spaces, up to 8. False: it has another character, or too many. "" is fine: no plate.
 inline bool plate(const std::string& typed, std::string* out) {
