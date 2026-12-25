@@ -230,6 +230,11 @@ Probe probe(Vec3 from, Vec3 to, H ignore, Vec3* hitAt, H* hitEntity) {
 namespace screen {
 bool project(Vec3 w, float* x, float* y) { return game::worldToScreen(toVector3(w), x, y); }
 Vec3 cameraPosition() { return toVec3(CAM::GET_FINAL_RENDERED_CAM_COORD()); }
+float cameraFov() {
+    const float fov = CAM::GET_FINAL_RENDERED_CAM_FOV();
+    if (!(fov > 0.f && fov < 180.f)) return 0.f;
+    return fov < 3.2f ? fov * 57.29578f : fov;  // degrees, as game.cpp's own projection takes it; radians if it's this small
+}
 Vec3 gameplayCameraPosition() { return toVec3(CAM::GET_GAMEPLAY_CAM_COORD()); }
 float cameraYaw() {
     const Vector3 r = CAM::GET_FINAL_RENDERED_CAM_ROT(2);

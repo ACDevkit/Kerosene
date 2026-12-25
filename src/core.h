@@ -439,6 +439,7 @@ float menuY();
 float menuWidth();
 std::vector<std::string> testSounds();  // the simulator: the theme sounds played since the last call (sound_nav...)
 void rect(float x, float y, float w, float h, uint32_t rgba);
+bool line(float x0, float y0, float x1, float y1, float px, uint32_t rgba);  // 0.15.1: px pixels wide; false: not on this ViceHook
 bool takeDrew();  // whether rect or text drew anything since the last call (wine::frame)
 void noteDrew();  // 0.13.5: something else drew this frame (HUD widgets), for wine::frame
 void text(const std::string& s, float x, float cy, float size, uint32_t rgba, int align);

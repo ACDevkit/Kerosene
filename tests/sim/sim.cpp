@@ -447,6 +447,7 @@ static bool g_healthModel = false;
 // that hurt the ped they cross when g_simBulletsHit.
 static bool g_simAim = false, g_simBulletsHit = false;
 static std::set<uint64_t> g_simBehindWall;
+static float g_simFov = 0.f;  // GET_FINAL_RENDERED_CAM_FOV (0.15.1, the Ped ESP's run), and the camera is 4 m behind you; 0: no answer, as before
 static float g_simProbe[6];
 static int g_simInventory = -1;
 static std::function<void(uint32_t)> g_simOnWear;  // called after a piece is put on (0.13.1)
@@ -832,7 +833,8 @@ uint64_t* nativeCall() {
     else if (n == "RENDER_SCRIPT_CAMS") g_renderScript = E(0) && g_activeCam >= 0 && g_cams[g_activeCam] == joaat("DEFAULT_SCRIPTED_FLY_CAMERA");
     else if (n == "IS_CAM_RENDERING") g_ret[0] = g_renderScript && int(E(0)) == g_activeCam;
     else if (n == "DESTROY_CAM") { if (int(E(0)) == g_activeCam) { g_activeCam = -1; } g_cams.erase(int(E(0))); }
-    else if (n == "GET_FINAL_RENDERED_CAM_COORD") { if (g_renderScript) retVec(g_camPos[0], g_camPos[1], g_camPos[2]); else retVec(0, 0, 0); }
+    else if (n == "GET_FINAL_RENDERED_CAM_COORD") { if (g_simFov > 0.f && !g_renderScript) retVec(W[PLAYER].x, W[PLAYER].y - 4.f, W[PLAYER].z + 0.4f); else if (g_renderScript) retVec(g_camPos[0], g_camPos[1], g_camPos[2]); else retVec(0, 0, 0); }
+    else if (n == "GET_FINAL_RENDERED_CAM_FOV") memcpy(&g_ret[0], &g_simFov, 4);
     else if (n == "GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD") {
         if (!std::isnan(g_simGround)) { writeFloat(E(2), g_simGround); g_ret[0] = 1; }
         else if (++g_groundCalls >= 3) { writeFloat(E(2), 12.f); g_ret[0] = 1; }
@@ -4764,6 +4766,143 @@ static int aimRun(int phase) {
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
+// Visuals > Ped ESP (0.15.1): Gang Name, Health Number, Visible Only and Scope Range, read from the labels drawn over
+// the peds, and Box > 3D Box from ViceHook's lines. KEROSENE_SIM_ESP=1, then =2 on the same folder: all are in settings.ini.
+struct EspLine { float x0, y0, x1, y1; uint32_t c; };
+static std::vector<EspLine> g_espLines;
+static void espLine(float x0, float y0, float x1, float y1, float, uint32_t c) { g_espLines.push_back({x0, y0, x1, y1, c}); }
+// How many of the 12 edges of a box around somebody are among the lines of the last frame (the dark ones left out). The
+// camera is 4 m behind you and 0.4 m up.
+static int espBoxEdges(uint64_t id, float len, float wid, float bottom, float top) {
+    const Ent& e = W[id];
+    float x[8], y[8];
+    for (int i = 0; i < 8; ++i) {
+        const float l = i & 1 ? len / 2 : -len / 2, w = i & 2 ? wid / 2 : -wid / 2;
+        const float d = e.y + std::cos(e.h) * l + std::sin(e.h) * w - 196.f;
+        x[i] = 0.5f + (e.x - std::sin(e.h) * l + std::cos(e.h) * w - 100.f) / d / (2.f * 0.4663f * 16.f / 9.f);
+        y[i] = 0.5f - (e.z + (i & 4 ? top : bottom) - 30.4f) / d / (2.f * 0.4663f);
+    }
+    int n = 0;
+    for (int i = 0; i < 8; ++i)
+        for (int j : {i | 1, i | 2, i | 4})
+            if (j != i)
+                for (const EspLine& s : g_espLines)
+                    if (s.c >> 8 && std::fabs(s.x0 - x[i]) < 1e-4f && std::fabs(s.y0 - y[i]) < 1e-4f && std::fabs(s.x1 - x[j]) < 1e-4f && std::fabs(s.y1 - y[j]) < 1e-4f) { ++n; break; }
+    return n;
+}
+static int espRun(int phase) {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    g_simAim = true; g_healthModel = true; g_camYaw = 0.f; g_camPitch = 0.f; g_simFov = 50.f;
+    printf("== 0.15.1 Ped ESP: gang, health number, visible only, scope range, 3D box, phase %d\n", phase);
+    auto ped = [](const char* model, float x, float y) { uint64_t id = newEnt(0, mkey(model), x, y, 30.f, 0.f); g_simHuman.insert(id); return id; };
+    const uint64_t king = ped("g_m_m_kingfishers_00", 100.f, 230.f);  // a gang the model names, 30 m ahead
+    ped("g_m_m_cmp_ccart_00", 104.f, 236.f);                          // one named after a place, 36 m
+    const uint64_t civ = ped("a_m_m_aa_corporate_formal_mixed_high_00", 97.f, 225.f);  // 25 m, later behind a wall
+    ped("a_m_m_aa_corporate_formal_mixed_high_00", 100.f, 360.f);     // 160 m: past Max Distance (100 m)
+    g_hp[king] = 150;
+    auto drawn = [](const std::string& text) {  // is this text on the screen, as one whole label
+        const std::string tmp = g_root + "_esp.txt";
+        g_drawOut = fopen(tmp.c_str(), "w"); frame(); fclose(g_drawOut); g_drawOut = nullptr;
+        FILE* f = fopen(tmp.c_str(), "r"); char line[2048]; bool found = false;
+        while (fgets(line, sizeof line, f)) {
+            float x, y, sz; unsigned col; int al; char txt[1024] = {0};
+            if (sscanf(line, "T %f %f %f %x %d %1023[^\n]", &x, &y, &sz, &col, &al, txt) == 6 && text == txt) found = true;
+        }
+        fclose(f);
+        return found;
+    };
+    const char* const kLos = "START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE";
+    // ViceHook's list of everybody who's loaded (0.15.0); the game's own short one ends after 64 here
+    simVhExports()["worldGetAll"] = reinterpret_cast<FARPROC>(+[](int kind, Entity* out, int cap) -> int {
+        int n = 0;
+        for (const auto& [id, e] : W) if (e.kind == kind && !e.deleted) { if (n < cap) out[n] = Entity{id, 0xBEEF}; ++n; }
+        return n; });
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    if (phase == 2) {
+        g_simBehindWall.insert(civ);
+        frames(60 * 12);
+        CHECK(drawn("Kingfishers  30 m") && drawn("75%"), "the next start: Gang Name and Health Number (Percent) are back");
+        CHECK(!drawn("Civilian  25 m"), "and Visible Only");
+        g_simFov = 10.f; frames(60);
+        CHECK(drawn("Civilian  160 m"), "and Scope Range");
+        simVhExports()["drawLine"] = reinterpret_cast<FARPROC>(&espLine);
+        frames(60 * 6); g_espLines.clear(); frame();
+        CHECK(espBoxEdges(king, 0.6f, 0.6f, -1.f, 0.85f) == 12, "and the box in 3D");
+        printf("\n%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+    frames(60);
+    tap(VK_F7); frames(5);
+    CHECK(open("Visuals") && open("Ped ESP") && selectRow("Show Peds"), "Visuals > Ped ESP");
+    tap(VK_RETURN); frames(60 * 12);
+    CHECK(drawn("Gang  30 m") && drawn("Gang  36 m") && drawn("Civilian  25 m") && !drawn("150") && !drawn("75%"),
+          "as before: \"Gang\" for both gangs, no figures");
+    { const double t = g_simTime; frames(60); CHECK(countCalls(kLos, t) == 0 && countCalls("GET_FINAL_RENDERED_CAM_FOV", t) == 0, "nothing more asked of the game while the new rows are off"); }
+    CHECK(selectRow("Gang Name", 60), "Gang Name"); tap(VK_RETURN); frames(30);
+    CHECK(drawn("Kingfishers  30 m") && drawn("Gang  36 m"), "the gang its model names; the one named after a place stays \"Gang\"");
+    g_combat.insert({king, PLAYER}); frames(30);
+    CHECK(drawn("Kingfishers (hostile)  30 m"), "fighting you: \"Kingfishers (hostile)\"");
+    g_combat.erase({king, PLAYER}); frames(60 * 5);
+    CHECK(selectRow("Health Number", 60), "Health Number"); tap(VK_RIGHT); frames(5);
+    CHECK(drawn("150") && drawn("200") && !drawn("75%"), "Value: 150, and 200 for the unhurt");
+    tap(VK_RIGHT); frames(5);
+    CHECK(drawn("75%") && drawn("100%") && !drawn("150"), "Percent: 75%% of 200");
+    g_simBehindWall.insert(civ); frames(60);
+    CHECK(drawn("Civilian  25 m"), "one behind a wall: still drawn while Visible Only is off");
+    CHECK(selectRow("Visible Only", 60), "Visible Only"); tap(VK_RETURN); frames(60);
+    CHECK(!drawn("Civilian  25 m") && drawn("Kingfishers  30 m") && drawn("Gang  36 m"), "on: not that one; the two in sight are");
+    { const double t = g_simTime; frames(60); const int n = countCalls(kLos, t); CHECK(n >= 6 && n <= 12, "three people, each asked about three times a second (%d in 1 s)", n); }
+    g_simBehindWall.erase(civ); frames(30);
+    CHECK(drawn("Civilian  25 m"), "the wall gone: back within half a second");
+    { std::vector<uint64_t> crowd;  // a full street
+      for (int i = 0; i < 120; ++i) { crowd.push_back(ped("a_m_m_aa_corporate_formal_mixed_high_00", 70.f + 3.f * float(i % 20), 240.f + 3.f * float(i / 20))); g_simBehindWall.insert(crowd.back()); }
+      crowd.push_back(ped("a_m_m_aa_corporate_formal_mixed_high_00", 96.f, 290.f));
+      frames(90); const bool found = drawn("Civilian  90 m");
+      const double t = g_simTime; frames(60); const int n = countCalls(kLos, t);
+      CHECK(found && drawn("Civilian  90 m") && drawn("Civilian  25 m") && n <= 3 * 61, "120 people behind walls: the one in sight behind them all is drawn within 1.5 s, with three lines a frame at most (%d in 1 s)", n);
+      W[crowd.back()].x = 104.f; W[crowd.back()].y = 110.f; frames(60);  // behind you
+      const double u = g_simTime; frames(240); int fore = 0, back = 0;
+      for (const Call& c : g_calls) if (c.t >= u && c.name == kLos) (std::fabs(fcell(c.cells[2], 1) - 110.f) < 0.5f ? back : fore)++;
+      CHECK(back >= 1 && back <= 2, "one behind the camera is asked about less often, but asked (%d of %d lines in 4 s)", back, fore + back);
+      for (uint64_t id : crowd) W[id].deleted = true;
+      frames(60); }
+    CHECK(selectRow("Scope Range", 60), "Scope Range"); tap(VK_RIGHT); tap(VK_RIGHT); frames(60);
+    CHECK(!drawn("Civilian  160 m"), "x2, not zoomed in: 160 m is still too far");
+    g_simFov = 10.f; frames(60);
+    CHECK(drawn("Civilian  160 m"), "through a scope: up to 200 m");
+    g_simFov = 50.f; frames(30);
+    CHECK(!drawn("Civilian  160 m"), "the scope down: 100 m again");
+    g_simFov = 0.f; frames(30);
+    CHECK(!drawn("Civilian  160 m"), "no answer from the game: not zoomed in");
+    // Box > 3D Box, for people and for vehicles.
+    auto rects = [] { tap(VK_F7); frames(30); int n = g_drawCount; frame(); n = g_drawCount - n; tap(VK_F7); frames(5); return n; };
+    CHECK(selectRow("Box", 60), "Box");
+    tap(VK_LEFT); frames(5);
+    const int full = rects();
+    CHECK(selectRow("Box", 60), "Full Box"); tap(VK_RIGHT); tap(VK_RIGHT); frames(5);
+    CHECK(rects() == full, "3D Box on a ViceHook without lines: the full box instead (%d drawn)", full);
+    simVhExports()["drawLine"] = reinterpret_cast<FARPROC>(&espLine);
+    frames(60 * 6);  // looked for every 5 s
+    g_espLines.clear(); int flat = rects();
+    g_espLines.clear(); frame();
+    CHECK(flat < full && g_espLines.size() == 3 * 12 * 2, "with lines: 12 edges for each of the three, with a dark edge, and no flat box (%d lines)", int(g_espLines.size()));
+    CHECK(espBoxEdges(king, 0.6f, 0.6f, -1.f, 0.85f) == 12 && espBoxEdges(civ, 0.6f, 0.6f, -1.f, 0.85f) == 12, "around the person, from the feet to over the head");
+    W[king].h = 0.5f; g_espLines.clear(); frame();
+    CHECK(espBoxEdges(king, 0.6f, 0.6f, -1.f, 0.85f) == 12, "and turned with them");
+    W[king].x = 100.f + 0.4f + (0.4663f * 16.f / 9.f) * 34.f; W[king].h = 0.f; g_espLines.clear(); frame();
+    { const int n = espBoxEdges(king, 0.6f, 0.6f, -1.f, 0.85f); CHECK(n == 0, "half out of the picture: no edge to a corner that isn't on the screen (%d)", n); }
+    W[king].x = 100.f;
+    tap(VK_BACK); frames(5);
+    const uint64_t car = newEnt(1, mkey("banshee"), 103.f, 222.f, 30.f, 0.6f);
+    CHECK(open("Vehicle ESP") && selectRow("Show Vehicles"), "Vehicle ESP"); tap(VK_RETURN); frames(60);
+    g_espLines.clear(); frame();
+    CHECK(g_espLines.size() == 3 * 12 * 2 && drawn("Banshee  22 m"), "the car keeps its corners: Box is a row of its own here");
+    CHECK(selectRow("Box", 60), "Box"); tap(VK_RIGHT); frames(5); g_espLines.clear(); frame();
+    CHECK(g_espLines.size() == 4 * 12 * 2 && espBoxEdges(car, 4.6f, 2.f, -0.6f, 0.9f) == 12, "3D Box: as long, wide and high as a car, turned with it (%d)", espBoxEdges(car, 4.6f, 2.f, -0.6f, 0.9f));
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
 static int wineRun(const std::string& mode) {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
@@ -5722,6 +5861,7 @@ int main() {
     if (getenv("KEROSENE_SIM_DUMP")) return dumpRun();
     if (getenv("KEROSENE_SIM_OUTFITS")) return outfitNamesRun();
     if (const char* pk = getenv("KEROSENE_SIM_PADKEYS")) return padKeysRun(atoi(pk));
+    if (const char* e = getenv("KEROSENE_SIM_ESP")) return espRun(atoi(e));
     if (const char* kb = getenv("KEROSENE_SIM_KEYBINDS")) return keybindsRun(atoi(kb));
     if (getenv("KEROSENE_SIM_NOCLIP")) return noclipRun();
     if (const char* w = getenv("KEROSENE_SIM_WINE_RUN")) return wineRun(w);
