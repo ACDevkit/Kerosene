@@ -598,6 +598,10 @@ bool ghostTurnedIgnoreOn();  // Everyone Ignores You is on only because Ghost Ob
 bool position(Vector3* out);  // camera position while active
 void recoverAfterReload();
 }  // namespace freecam
+// Everyone Nearby (nearby.cpp, 0.15.1): World > Traffic & Peds > Everyone Nearby, with world.cpp's own search around you
+namespace nearby    { int buildMenu(); void tick(double now); void reset(); }
+namespace world     { void around(float r, size_t cap, std::vector<Ped>* peds, std::vector<Vehicle>* vehs);  // nullptr: not wanted
+                      bool isYours(const Ped& p); }  // you, your character under a model, your bodyguards, who rides with you
 // Spooner (spooner.cpp, 0.12.0, by Kyuhl, pull request #106; first released as the Spooner addon): Menyoo-style placing
 // of objects, vehicles and peds from a free camera.
 // How Kerosene's cameras feel (camera_feel.cpp, 0.15.0): one set for Spooner Mode, the Detached Freecam and Noclip.

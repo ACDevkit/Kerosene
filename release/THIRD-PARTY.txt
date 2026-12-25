@@ -59,6 +59,12 @@ Vehicle unlock without the Key Cloner (MIT) - oakboat/gta6master (src/vehicle_sp
   0xEF7185CF3B34C7C6 with FALSE to clear the two immobilizer bits. Kerosene's code (src/nokey.cpp) is its own.
   https://github.com/oakboat/gta6master
 
+Restrain Nearest Ped and Free Restrained Ped (MIT) - menyoo-dx12 4.3.1, Copyright (c) 2026 joeplenty (src/hook.rs,
+  apply_restrain_nearest_ped and apply_unrestrain_nearest_ped)
+  The steps (0.15.1) are from there: the nearest person within 14 m, hands up for a minute, handcuffs, held in place,
+  and all of it taken off again. Hands up for everyone nearby and blowing up the cars nearby are ideas from its World
+  page. Kerosene's code (src/nearby.cpp) is its own, on the game's natives.
+
 Fuel natives (MIT) - letilav0/VISE (docs/re-deep/vehicle-physics-controls-1.0.2.1.md)
   Refuel and Infinite Fuel (0.10.1, pull request #54) use the natives and argument meanings VISE records for game build
   1.0.2.1: _SET_PETROL_LEVEL_FRACTION 0x27AF2B2CB362AC7B, _SET_MIN_PETROL_LEVEL_FRACTION 0x6B5AE56CDDA2D72A and
