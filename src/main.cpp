@@ -296,6 +296,7 @@ void uiMain() {
             PERF("wardrobe::tick", wardrobe::tick(now));
             PERF("teleport::tick", teleport::tick(now));
             PERF("drive::tick", drive::tick(now));
+            PERF("holdfire::tick", holdfire::tick(now));
             PERF("speedometer::tick", speedometer::tick(now));
             PERF("visuals::tick", visuals::tick(now));
             PERF("peds::tick", peds::tick(now));
@@ -364,6 +365,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         weather::shutdown();      // the game's own snow cover look and snow level back (0.13.0)
         firstperson::shutdown();  // puts the game's camera call and view request back (no natives)
         wmods::shutdown();        // No Spread / No Recoil (Gamen0ut's #242): the game's values back (no natives)
+        holdfire::shutdown();     // Hold to Keep Firing: the gun's own flags back (no natives)
         vpreview::shutdown();     // the vehicle pictures' thread stops (no natives)
         workshop::shutdown();     // the Workshop's download thread is told to stop (no natives)
         keyboardHandlerUnregister(ui::onKeyboard);

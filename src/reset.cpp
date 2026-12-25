@@ -79,6 +79,7 @@ void effectsOff() {
     aimassist::off();
     surfaceGrip::off();
     wardrobe::alwaysShoelessOff();
+    holdfire::reset();
     addons::effectsOff();  // 0.15.0: what addons changed goes back, then they're told
 }
 
