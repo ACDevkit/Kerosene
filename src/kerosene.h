@@ -916,6 +916,8 @@ void readSettings(const util::Ini& ini);  // 0.15.0 (#407): settings.ini hair_co
 bool wardrobeClothing(uint32_t item);      // 0.15.0: a piece of the Wardrobe's clothing, whatever category the game files it under
 bool colourNeedsBuild(uint32_t item);      // 0.15.0 (#407): a hair or brow colour: it shows once the look is built again whole
 std::vector<uint32_t> wornItems(bool* ok = nullptr);  // what the wardrobe of the lead you are says they wear (items); *ok: it could be read
+// 0.15.1: the group of Extra Pieces a row kept by its name is on now (the tights were in Pants before): *group changed to it
+void movedGroup(const std::string& row, std::string* group);
 uint32_t heldOutfit();              // the outfit the game holds for the lead you are now (0 none)
 void clearHeldOutfit();             // the outfit the game holds for the lead you are cleared (kept for Restore Story Outfit)
 // 0.13.1: what p shows now kept as the outfits the game holds for story character `character` (Jason 0x072B3FF4, Lucia

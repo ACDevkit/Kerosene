@@ -46,14 +46,15 @@ marked **N/A**, and say what to use instead.
 - Hoods follow the game's own wardrobe, by what it does with each kind of headwear (in game, 2026-12-25): a hood up goes
   over a cap worn forwards, a beanie, a visor, a headscarf or a balaclava, but not with a cap worn backwards, a hat with a
   brim, a helmet, headphones or a mask of the whole head. The piece put on last wins: the hood goes down, the cap turns
-  round, or the hat comes off, and the notification says which. 10 NPC hoods have no version that's down and stay up. A
-  saved outfit goes on as it was saved.
+  round, or the hat comes off, and the notification says which. 10 NPC hoods have no version that's down: they stay up, and
+  it says that too. A saved outfit goes on as it was saved.
 - One row per piece in Clothing and Extra Pieces, its colors or styles picked on it: Favorites and Key Bindings keep the
   color or style they were added on, the ones saved when each had a row of its own included. A favorite in Extra Pieces
   still says Not found after a start until that page has been opened once, as before.
 - The game's own dressing leaves some catalog pieces out, and with some clothes together it puts none on (every other change
   of a ski mask on Jason). Kerosene then puts the piece on by its key and the rest back on. If that doesn't
-  show it, what was on goes back on, and the notification says so.
+  show it, what was on goes back on, and the notification says so. A piece the game doesn't take back is named there, and it's
+  in Wearing Now as Off, to put on from there.
 - The Motocross Jersey, Pants and Boots (part of a story outfit) go on together: the game takes them off when other tops,
   pants or shoes are put on next to them. Picking other clothes takes all three off and puts back what was on before
   them. After a load the game has them in other clothes again: pick one of the three to put the set back on.

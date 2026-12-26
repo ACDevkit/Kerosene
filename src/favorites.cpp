@@ -131,6 +131,7 @@ void load() {
         f.name = util::trim(p[3]);
         f.label = p[4];
         for (size_t i = 5; i < p.size(); ++i) f.ref.chain.push_back(p[i]);
+        if (!f.ref.chain.empty()) wardrobe::movedGroup(f.ref.key, &f.ref.chain.back());
         found.push_back({n, std::move(f)});
     }
     std::stable_sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });

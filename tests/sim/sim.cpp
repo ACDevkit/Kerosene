@@ -158,7 +158,10 @@ enum Kind { VEHICLES, PEDS };
 void load();
 std::vector<Model>& list(Kind k);
 }  // namespace models
-namespace wardrobe { void testWear(uint32_t id); void testRemove(uint32_t id); void testPedWear(const Ped& p, uint32_t id); void testPedTakeOff(const Ped& p, uint32_t id);
+namespace ui { std::string testPickKept(const std::string& page, const std::string& key); }
+namespace keybinds { void load(); }
+namespace wardrobe { void testWhoRow(int row); std::vector<uint64_t> testKitPins(uint32_t item); bool testLookDropsStyle(); void movedGroup(const std::string& row, std::string* group);
+                     void testWear(uint32_t id); void testRemove(uint32_t id); void testPedWear(const Ped& p, uint32_t id); void testPedTakeOff(const Ped& p, uint32_t id);
                      void testPedStrip(const Ped& p); void testWearTheirs(const Ped& p); void testPedRestore(const Ped& p); void testPedKeep(const Ped& p, bool on); bool testPedSaveOutfit(const Ped& p, int slot);
                      void testPedWearOutfit(const Ped& p, int slot); void testDressLikeMe(const Ped& p); int testPedState(const Ped& p, int what);
                      void testPedLook(const Ped& p, int index); int testPedLastLook(const Ped& p);
@@ -241,6 +244,7 @@ static std::map<uint32_t, uint32_t> g_pieceCat;  // item -> MetaPed category the
 // 0.13.0: the game's collectable registry (items it tracks -> found count); an item it doesn't track answers 0.
 static std::map<uint32_t, int> g_simColl;
 // 0.13.0: the game's add (0xBA84388F35C64927): items it refuses, and items it accepts and keeps nowhere (n more times).
+static std::string wholeFile(const std::wstring& path) { std::string all; for (const std::string& l : util::readLines(path)) all += l + "\n"; return all; }
 static std::set<uint32_t> g_simAddRefuse;
 static std::map<uint32_t, int> g_simAddVanish;
 static int g_simAdds = 0;
@@ -6325,6 +6329,92 @@ int main() {
             CHECK(on(tee2) && on(pants) && on(shoes) && on(hat) && !on(set[0]) && !on(set[1]) && !on(set[2]),
                   "another T-shirt: all three off, the pants and shoes from before back (%s)", metaped::list(metaped::simLook).c_str());
             CHECK(g_inv[8].worn && g_inv[6].worn && g_inv[23].worn && !g_inv[20].worn && !g_inv[21].worn && !g_inv[22].worn, "and in the wardrobe too");
+            {   // whatever way a piece goes on over the set, or doesn't
+                const uint32_t tee3 = simcat::pick("T-Shirts & Tops", 2), vest = 0x5DD8B88Bu;
+                g_pieceCat[tee3] = joaat("tshirts"); g_pieceCat[vest] = joaat("hats");
+                const auto set3 = [&] { return on(set[0]) && on(set[1]) && on(set[2]); };
+                const auto off3 = [&] { return !on(set[0]) && !on(set[1]) && !on(set[2]); };
+                const auto wearsAll = [&] { std::string s; for (uint64_t d : metaped::simDefs) s += wardrobe::testPieceName(uint32_t(d)) + ", "; return s; };
+                const auto look3 = metaped::simLook; const auto defs3 = metaped::simDefs;
+                // the wardrobe refuses the piece, and one it can't build with is on: it goes on the live look
+                wardrobe::testRemove(hat); frames(900);
+                wardrobe::testWear(set[1]); frames(2500);
+                wardrobe::testWearExtraStory(vest, 0); frames(900);
+                CHECK(set3(), "setup: the set, and a hat outside the wardrobe (%s)", wearsAll().c_str());
+                n = g_notes.size();
+                wardrobe::testWear(tee3); frames(4000);
+                CHECK(on(tee3) && on(pants) && on(shoes) && off3(), "a T-shirt the wardrobe refuses, on over the set: the pants and shoes from before are back (%s)", wearsAll().c_str());
+                wardrobe::testWear(set[1]); frames(2500);
+                for (uint32_t it : {tee3, tee}) metaped::simNoLoad.insert(it);
+                metaped::simRequests.clear();
+                n = g_notes.size();
+                wardrobe::testWear(tee3); frames(6000);
+                CHECK(set3() && !on(tee3) && !on(pants), "one that never loads: the set stays on (%s; %s)", wearsAll().c_str(), g_notes.back().c_str());
+                metaped::simNoLoad.clear();
+                wardrobe::testRemove(vest);
+                for (size_t i = metaped::simDefs.size(); i-- > 0;) if (metaped::simDefs[i] == vest) { metaped::simDefs.erase(metaped::simDefs.begin() + i); metaped::simLook.erase(metaped::simLook.begin() + i); }
+                // the pants from before don't load: it says so, and they're in Wearing Now
+                metaped::simNoLoad.insert(pants); metaped::simRequests.clear();
+                n = g_notes.size();
+                wardrobe::testWear(tee2); frames(6000);
+                const std::string pantsName = wardrobe::testPieceName(pants);
+                CHECK(on(tee2) && on(shoes) && !on(pants) && notedSince(("Not back on: " + pantsName).c_str(), n), "the pants from before don't load: it says so (%s)", g_notes.back().c_str());
+                metaped::simNoLoad.clear(); metaped::simRequests.clear();
+                wardrobe::testDressingReload();  // as after a restart
+                std::vector<std::string> rows;
+                wardrobe::testWearingNow(&rows, "");
+                CHECK(std::any_of(rows.begin(), rows.end(), [&](const std::string& r) { return r.find(pantsName) == 0 && r.find("Off") != std::string::npos; }), "and Wearing Now has them, Off, after a restart too");
+                wardrobe::testWearingNow(nullptr, pantsName); frames(2500);
+                CHECK(on(pants) && on(tee2), "from where they go back on (%s)", wearsAll().c_str());
+                // the same when a piece doesn't show and what was on should be back
+                {
+                    const auto hook = g_simFrameHook;
+                    g_simFrameHook = [&] { hook(); metaped::removeItem(Ped{}, tee, nullptr); };
+                    const auto dressNow = metaped::simDress;
+                    metaped::simDress = [&](const std::vector<uint32_t>&) { whole({}); };
+                    metaped::simNoLoad.insert(shoes); metaped::simRequests.clear();
+                    n = g_notes.size();
+                    wardrobe::testWear(tee); frames(8000);
+                    CHECK(on(tee2) && on(pants) && !on(shoes) && notedSince("left", n) && !notedSince("What was on is back", n) && notedSince("Not back on", n),
+                          "a T-shirt that never shows, and shoes that don't go back on: it doesn't say all is back (%s; %s)", wearsAll().c_str(), g_notes.back().c_str());
+                    metaped::simNoLoad.clear(); metaped::simRequests.clear();
+                    metaped::simDress = dressNow; g_simFrameHook = hook;
+                    wardrobe::testWearingNow(nullptr, wardrobe::testPieceName(shoes)); frames(2500);
+                }
+                // a hoodie from Extra Pieces takes the set off as one from the wardrobe does: the pants and shoes come back
+                {
+                    const uint32_t hoodie = 0x017E2AA8u;
+                    g_pieceCat[hoodie] = joaat("hoodies");
+                    wardrobe::testWear(set[1]); frames(2500);
+                    const bool was3 = set3();
+                    wardrobe::testWearExtraStory(hoodie, 0xA03CDD16u); frames(4000);
+                    CHECK(was3 && on(hoodie) && on(pants) && on(shoes) && off3() && g_inv[6].worn && g_inv[23].worn && !g_inv[20].worn,
+                          "a hoodie from Extra Pieces over the set: the pants and shoes from before are back (%s)", wearsAll().c_str());
+                    g_pieceCat.erase(hoodie);
+                    for (size_t i = metaped::simDefs.size(); i-- > 0;) if (metaped::simDefs[i] == hoodie) { metaped::simDefs.erase(metaped::simDefs.begin() + i); metaped::simLook.erase(metaped::simLook.begin() + i); }
+                }
+                // the Character row, or you, on Lucia while Jason is being dressed: still Jason's clothes and wardrobe
+                for (const bool you2 : {false, true}) {
+                    wardrobe::testWear(set[1]); frames(2500);
+                    const std::string kept = wholeFile(util::dataDir() + L"clothes_set.ini");
+                    n = g_notes.size();
+                    if (you2) W[0x8899] = W[0x8888];
+                    wardrobe::testWear(tee2); frames(3);
+                    if (you2) g_playerPed = 0x8899; else wardrobe::testWhoRow(2);
+                    frames(2500);
+                    CHECK(on(tee2) && on(pants) && on(shoes) && off3() && g_inv[8].worn && g_inv[6].worn && !g_inv[20].worn && notedSince("Jason: ", n) && !notedSince("Lucia", n),
+                          "%s Lucia while it goes on: it's still Jason's (%s; %s)", you2 ? "you become" : "the Character row on", wearsAll().c_str(), g_notes.back().c_str());
+                    CHECK(kept.find("Jason=") != std::string::npos && wholeFile(util::dataDir() + L"clothes_set.ini").find("Lucia=") == std::string::npos, "and so is what's kept for after the set");
+                    CHECK(wardrobe::testWhoMale() == 0, "and then the Wardrobe is hers");
+                    g_playerPed = 0x8888; W.erase(0x8899);
+                    wardrobe::testWhoRow(0); frames(5);
+                }
+                metaped::simLook = look3; metaped::simDefs = defs3;
+                g_inv[7].worn = true; g_inv[8].worn = true; g_inv[6].worn = true; g_inv[23].worn = true;
+                for (int i = 20; i < 23; ++i) g_inv[i].worn = false;
+                g_pieceCat.erase(tee3); g_pieceCat.erase(vest);
+                frames(600);  // written for the save
+            }
             for (int i = 20; i < 24; ++i) g_inv.erase(i);
             for (size_t i = metaped::simDefs.size(); i-- > 0;) if (metaped::simDefs[i] == shoes) { metaped::simDefs.erase(metaped::simDefs.begin() + i); metaped::simLook.erase(metaped::simLook.begin() + i); }
             for (uint32_t it : {set[0], set[1], set[2], shoes}) g_pieceCat.erase(it);
@@ -8093,7 +8183,7 @@ int main() {
                         for (int i = 0; i < 1500 && (jobs::busy() || i < 5); ++i) frame();
                         for (int i = 0; i < 60 * 30 && g_simHoldMs != 0; ++i) frame();
                         for (int i = 0; i < 3000 && jobs::busy(); ++i) frame();
-                        frames(30);
+                        for (int i = 0; i < 600 && g_simHoldMs != 0; ++i) frame();  // he's read once more after the last job
                         CHECK(!game::transformed() && g_simHoldMs == 0, "back as Jason: the saves go ahead (%u ms)", g_simHoldMs);
                     }
                     simVhExports().erase("holdGameSaves");
@@ -8624,7 +8714,13 @@ int main() {
                 looks::simPinned.clear();
                 int pins = 0;
                 const uint32_t last = ids.back(), mid = ids[ids.size() - 2];
-                looks::simPin = [&](uint64_t) { ++pins, metaped::simUnregistered.erase(last), metaped::simUnregistered.erase(mid); };
+                CHECK(wardrobe::testKitPins(0x9F7E1230u) == std::vector<uint64_t>{0x86BD08492508956Dull} && wardrobe::testKitPins(0xCE3C567Fu) == std::vector<uint64_t>{0x1AC332332A7E7C3Full},
+                      "colours: each is registered with the model whose kit has it");
+                auto pinOf = [](uint32_t it, uint64_t model) { const auto v = wardrobe::testKitPins(it); return std::find(v.begin(), v.end(), model) != v.end(); };
+                looks::simPin = [&](uint64_t model) {  // only the kit that defines a piece registers it
+                    ++pins;
+                    for (uint32_t it : {last, mid}) if (pinOf(it, model)) metaped::simUnregistered.erase(it);
+                };
                 for (uint32_t it : ids) g_pieceCat[it] = joaat("basebottoms");
                 auto wearsItem = [](uint32_t it) { return std::count(metaped::simDefs.begin(), metaped::simDefs.end(), uint64_t(it)) > 0; };
                 auto dropCat = [](const char* cat) { for (size_t k = metaped::simLook.size(); k-- > 0;) if (metaped::simLook[k] == joaat(cat)) {
@@ -8644,7 +8740,7 @@ int main() {
                 wardrobe::testExtraMove(group, row, n - 1); frames(6);
                 const int early = wears(t0);
                 frames(900);
-                CHECK(early == 0 && wears(t0) == 1 && wearsItem(last) && pins >= 1, "colours: five styles scrolled through: only the last goes on, its kit registered first (%d, %d wears, %d pins; %s)",
+                CHECK(early == 0 && wears(t0) == 1 && wearsItem(last) && std::any_of(looks::simPinned.begin(), looks::simPinned.end(), [&](uint64_t m) { return pinOf(last, m); }), "colours: five styles scrolled through: only the last goes on, its kit registered first (%d, %d wears, %d pins; %s)",
                       early, wears(t0), pins, metaped::list(metaped::simLook).c_str());
                 CHECK(int(std::count(metaped::simLook.begin(), metaped::simLook.end(), joaat("pants"))) == pants && has("bodylowers") == 1, "tights: the pants and the legs stay on");
                 // a change of character before it could go on, and anything else done to the clothes, drops the style
@@ -8657,6 +8753,13 @@ int main() {
                 g_playerPed = was; frames(300);
                 W.erase(0x8899);
                 CHECK(other == 0 && wears(t0) == 0, "colours: the character changed within 0.4 s: the style goes on nobody (%d wears)", wears(t0));
+                CHECK(wardrobe::testLookDropsStyle(), "colours: a Character Look for an NPC drops a style still waiting");
+                frames(300);
+                t0 = g_simTime;
+                wardrobe::testExtraMove(group, row, n - 2);
+                wardrobe::testStoryLiveOff(last); frames(300);
+                CHECK(wears(t0) == 0, "colours: so does a piece taken off in Wearing Now (%d wears)", wears(t0));
+                wardrobe::testExtraMove(group, row, n - 1); frames(900);
                 t0 = g_simTime;
                 wardrobe::testExtraMove(group, row, n - 2);
                 wardrobe::testTakeAll(); frames(900);
@@ -8755,6 +8858,39 @@ int main() {
                               "the pieces like one catalog piece are one row, each still found by its own name (%s)", like.c_str());
                         const std::string hat = wardrobe::testSavedRow(0, "Headwear", "Hat 57");
                         CHECK(hat.find("Hat 55 = 3 / 15; Hat 57") == 0, "a hat the game numbers apart in each color is one row too (%s)", hat.c_str());
+                        const std::string first = wardrobe::testSavedRow(0, "Headwear", "Hat 55");
+                        CHECK(first.find("Hat 55 = 1 / 15; Hat 55") == 0, "one saved on its first color, named as the row, finds that color, not the one the row is on (%s)", first.c_str());
+                        {   // a favorite picked in Key Bindings binds the style it was saved on, though the row is on another
+                            wardrobe::testExtraRows("Headwear", false, nullptr, "");  // that page built
+                            const std::string kept = ui::testPickKept("wardrobe_extra_group", "Hat 57");
+                            CHECK(kept == "Hat 57", "a favorite picked for a key binding keeps its own style (%s)", kept.c_str());
+                        }
+                        {   // the tights were in Pants before 0.15.1
+                            std::string a = "Pants", b = "Pants", c = "Pants", d = "Shoes";
+                            wardrobe::movedGroup("Tights Base Layer Bottoms 2", &a), wardrobe::movedGroup("Tights Base Layer Bottoms 8 (style 3)", &b);
+                            wardrobe::movedGroup("Pants 12", &c), wardrobe::movedGroup("Tights Base Layer Bottoms 2", &d);
+                            CHECK(a == "Leggings & Tights" && b == "Base Layer Leggings" && c == "Pants" && d == "Shoes", "a favorite on tights saved in Pants opens Leggings (%s, %s, %s, %s)",
+                                  a.c_str(), b.c_str(), c.c_str(), d.c_str());
+                            CHECK(wardrobe::testSavedRow(0, b, "Tights Base Layer Bottoms 8 (style 3)").find("Tights Base Layer Bottoms 8 = 3 / ") == 0, "and it's there");
+                        }
+                        {   // a key binding on a color runs that color, though the row is on another and the page isn't open
+                            wardrobe::testColourRows(shirt, "", 1);
+                            const std::wstring at = util::dataDir() + L"settings.ini";
+                            const std::string before = wholeFile(at);
+                            util::writeFile(at, before + "\nkeybind.1=J|none|0|1|wardrobe_category|" + name0 + "|T-Shirts\n");
+                            keybinds::load();
+                            const bool open = ui::isOpen();
+                            if (open) ui::close();
+                            frames(3);
+                            const size_t from = g_notes.size();
+                            tap('J'); frames(1500);
+                            CHECK(notedSince(name0.c_str(), from) && !notedSince(name1.c_str(), from), "a key bound to one color asks for that color, not the one the row was on (%s, %s: %s)", name0.c_str(),
+                                  name1.c_str(), g_notes.size() > from ? g_notes.back().c_str() : "nothing");
+                            util::writeFile(at, before);
+                            keybinds::load();
+                            if (open) ui::open();
+                            wardrobe::testTakeAll(); frames(900);
+                        }
                         const std::string mask = wardrobe::testSavedRow(0, "Tactical & Military Gear", "1 Hole Ski Mask (Black Rib Knit)");
                         CHECK(mask.find("1 Hole Ski Mask = Black Rib Knit; 1 Hole Ski Mask (Black Rib Knit)") == 0,
                               "a group's page (Tactical & Military Gear) has one row per catalog piece as well (%s)", mask.c_str());
@@ -8800,6 +8936,11 @@ int main() {
                         CHECK(in(hoodie) == up && !wearsItem(bucket) && said("came off"), "hood: put up, it takes the bucket hat off, and says so (%08X)", in(hoodie));
                         put(phones, 0);
                         CHECK(in(hoodie) == down && wearsItem(phones), "hood: headphones bring it down (%08X)", in(hoodie));
+                        wardrobe::testTakeAll(); frames(900);
+                        const uint32_t fixed = 0x21D58A7Eu;  // Zip Hoodie 3 (style 6): no version with its hood down
+                        g_pieceCat[fixed] = joaat("hoodies");
+                        put(fixed, down); put(phones, 0);
+                        CHECK(in(fixed) == down && wearsItem(phones) && said("keeps its hood up"), "hood: one that can't go down stays up, and it says so (%s)", g_notes.back().c_str());
                         wardrobe::testTakeAll(); frames(900);
                         metaped::simLook = look2; metaped::simDefs = defs2; g_pieceCat = cats2; metaped::simPacks.clear();
                         frames(5);

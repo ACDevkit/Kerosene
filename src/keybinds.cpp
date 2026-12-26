@@ -122,11 +122,10 @@ std::pair<int, int> locate(const Binding& b, int* option = nullptr) {
             if (ui::pageName(id) != b.page && m.title != b.page) continue;
             if (bool(m.rebuild) != (pass == 1)) continue;
             if (pass == 1) ui::rebuildMenu(id);
-            for (size_t i = 0; i < m.items.size(); ++i)
-                if (m.items[i].key == b.row || (m.items[i].optKey && ui::isRow(m.items[i], b.row, &o))) {
-                    if (option) *option = o;
-                    return {id, int(i)};
-                }
+            const int i = ui::rowByKey(m.items, b.row, &o);
+            if (i < 0) continue;
+            if (option) *option = o;
+            return {id, i};
         }
     }
     return {-1, -1};
@@ -300,6 +299,8 @@ void load() {
         b.keep = util::trim(f[at + 1]) != "0";
         b.row = util::trim(f[f.size() == 5 ? 4 : 5]);
         if (b.page.empty() || b.row.empty()) continue;
+        wardrobe::movedGroup(b.row, &b.page);
+        wardrobe::movedGroup(b.row, &b.title);
         if (int(g_binds.size()) >= kMax) {
             util::log("keybinds: more than %d bindings in settings.ini; the rest are skipped", kMax);
             break;

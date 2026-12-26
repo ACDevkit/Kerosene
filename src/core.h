@@ -350,6 +350,7 @@ struct Menu {
 int create(const char* title, const char* image = nullptr);
 std::string rowKey(const Item& it);                    // the row's key, as Favorites and Key Bindings keep it (Item::optKey)
 bool isRow(const Item& it, const std::string& key, int* option);  // key is this row's, or an option's of it (-1: the row's)
+int rowByKey(const std::vector<Item>& items, const std::string& key, int* option);  // the row isRow finds (-1: none), an option's before a row's
 void showOption(int menu, int index, int option);      // that option brought up, not used
 Menu& get(int id);
 void push(int id);
