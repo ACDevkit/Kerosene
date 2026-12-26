@@ -36,6 +36,9 @@
 #include "kerosene.h"
 #include "saved_lines.h"
 #include "undo.h"
+#include "rampage_gate.h"
+#include "driveby_gate.h"
+#include "rapid_extra.h"
 
 #include "weapons_catalog.inc"
 
@@ -69,6 +72,7 @@ const char* const kGroupNames[][2] = {
 
 // Options
 bool g_infAmmo = false, g_noReload = false, g_oneHit = false;
+bool g_rapidFire = false;
 int g_impact = 0;  // 0 none, 1 explosive, 2 incendiary, 3 teleport, 4 delete, 5 push
 const std::vector<std::string> kImpactNames = {"Off", "Explosive", "Incendiary", "Teleport Gun", "Delete Gun", "Force Gun"};
 int g_explosionType = 0;
@@ -127,6 +131,256 @@ const Weapon* find(uint32_t h) {
         if (w.hash == h) return &w;
     return nullptr;
 }
+// Separate vehicle-only adapter. Never block or override game input here.
+struct DriveByState {
+    drivebygate::Gate gate;
+    double logAt=0., windowAt=-60.;
+    unsigned lines=0, calls=0;
+    const char* lastReason="off";
+    void report(double now,const char* reason,int seat,uint32_t item,uint32_t action,
+                bool physical,bool logical,bool doing) {
+        if (now-windowAt>=60. || now<windowAt) { windowAt=now; lines=0; }
+        if (lines>=60 || (std::strcmp(reason,lastReason)==0 && now<logAt)) return;
+        ++lines; lastReason=reason; logAt=now+1.;
+        util::log("rampage driveby: %s seat=%d item=%08X action=%08X physical=%d logical=%d driveby=%d calls=%u inputOverride=0",
+                  reason,seat,item,action,physical,logical,doing,calls);
+    }
+    void stop(double now,const char* reason) {
+        if (gate.context.valid()) report(now,reason,gate.context.seat,gate.context.item,0,false,false,false);
+        gate.reset();
+    }
+};
+// Mounted shots only.
+struct ExtraFire {
+    rapidextra::Mounted mount;
+    Ped actor{};
+    bool vehicleApi=false, ignoreApi=false, newApi=false, planeApi=false, rendered=false;
+    double logAt=0;
+    Hash lastItem=0;
+    unsigned calls=0;
+    void reset() { mount={}; }
+    void init() {
+        *this={};
+        ignoreApi=game::nativeOk(0xF485D0741C588BD1ull);
+        newApi=game::nativeOk(0x8BF8F9B5401A8A91ull);
+        vehicleApi=game::nativeOk(0x32C7CD23EFE8A7D4ull);
+        planeApi=game::nativeOk(0x535078529427C5E3ull);
+        rendered=game::nativeOk(0x7A22D9359FD97A42ull);
+        util::log("rapid extra: vehicle=%d ignore=%d new=%d plane=%d",vehicleApi,ignoreApi,newApi,planeApi);
+    }
+    void send(Ped p,Vehicle v,Hash item,double now,int seat,Hash action) {
+        if (!v.valid() || rapidextra::throwable(item)) return;
+        const bool fixedWing=seat==-1 && planeApi &&
+            VEHICLE::IS_THIS_MODEL_A_PLANE(game::modelOf(v));
+        const Vector3 base=game::coords(v);
+        const Vector3 dir=game::rotToDir(fixedWing && rendered ?
+            CAM::GET_FINAL_RENDERED_CAM_ROT(2) : CAM::GET_GAMEPLAY_CAM_ROT(2));
+        if (!rampagegate::validRay(base.x,base.y,base.z,dir.x,dir.y,dir.z)) { reset(); return; }
+        const float offset=fixedWing?1.f:1.5f;
+        const float lift=fixedWing?0.f:1.1f;
+        const Vector3 from=game::vec(base.x+offset*dir.x,base.y+offset*dir.y,base.z+lift+offset*dir.z);
+        const float dist=500.f;
+        Vector3 to=game::vec(from.x+dist*dir.x,from.y+dist*dir.y,from.z+dist*dir.z);
+        bool centred=false;
+        if (fixedWing && rendered)
+            centred=rapidextra::cameraTarget(from,CAM::GET_FINAL_RENDERED_CAM_COORD(),dir,to);
+        if (lastItem!=item) {
+            lastItem=item; calls=0; logAt=0;
+        }
+        const Entity ignore=v;
+        const bool useNew=newApi && !ignoreApi;
+        const float speed=300.f;
+        if (useNew)
+            MISC::SHOOT_SINGLE_BULLET_BETWEEN_COORDS_IGNORE_ENTITY_NEW(from,to,60,TRUE,item,p,TRUE,speed,ignore,FALSE,FALSE,FALSE,Entity{});
+        else
+            MISC::SHOOT_SINGLE_BULLET_BETWEEN_COORDS_IGNORE_ENTITY(from,to,60,TRUE,item,p,TRUE,speed,FALSE,ignore,Entity{});
+        ++calls;
+        if (now>=logAt) {
+            logAt=now+1;
+            if (fixedWing) util::log("rapid extra: plane aim=%s centred=%d view=(%.3f,%.3f,%.3f) delta=(%.1f,%.1f,%.1f)",
+                rendered?"rendered":"gameplay",centred,dir.x,dir.y,dir.z,to.x-from.x,to.y-from.y,to.z-from.z);
+            util::log("rapid extra: mounted item=%08X seat=%d action=%08X plane=%d api=%s calls=%u",
+                item,seat,action,fixedWing,useNew?"new":"ignore",calls);
+        }
+    }
+    bool vehicle(Ped p,Vehicle v,int seat,Hash hand,double now) {
+        if (!vehicleApi || (!ignoreApi && !newApi) || seat==-2 || PED::IS_PED_DOING_DRIVEBY(p)) {
+            mount={}; return false;
+        }
+        alignas(16) uint64_t result[4]={};
+        const bool ok=vh::invoke<BOOL>(0x32C7CD23EFE8A7D4ull,p,result)!=FALSE;
+        const Hash item=Hash(result[0]);
+        const Hash actions[]={util::joaat(seat==-1?"INPUT_VEH_ATTACK":"INPUT_VEH_PASSENGER_ATTACK"),
+            util::joaat("INPUT_VEH_FLY_ATTACK"),util::joaat("INPUT_VEH_ATTACK2"),
+            util::joaat("INPUT_VEH_FLY_ATTACK2"),util::joaat("INPUT_VEH_ATTACK")};
+        Hash input=0;
+        for (Hash a:actions) if (PAD::IS_CONTROL_PRESSED(0,a) || PAD::GET_CONTROL_NORMAL(0,a)>.5f) { input=a; break; }
+        if (!ok || !item || item==kUnarmed || (item==hand && find(item))) {
+            if (input && now>=logAt) {
+                logAt=now+1;
+                util::log("rapid extra: no mounted selection ok=%d item=%08X hand=%08X seat=%d action=%08X",ok,item,hand,seat,input);
+            }
+            mount={}; return false;
+        }
+        const drivebygate::Identity id{p.a,p.b,v.a,v.b,seat,item,drivebygate::mappingForSeat(seat)};
+        if (mount.tick(id,input,now)) send(p,v,item,now,seat,input);
+        else if (input && !mount.gate.armed && now>=logAt) {
+            logAt=now+1; util::log("rapid extra: release mounted action item=%08X seat=%d",item,seat);
+        }
+        return true;
+    }
+};
+void tickDriveBy(DriveByState& d,ExtraFire& extra,const Ped& p,const Weapon* info,uint32_t w,bool held,double now,bool available) {
+    if (!available) {
+        extra.mount={};
+        if (held) d.report(now,"unavailable",-2,w,0,held,false,false);
+        d.gate.reset(); return;
+    }
+    const Vehicle v=PED::GET_VEHICLE_PED_IS_USING(p,FALSE);
+    if (!game::exists(v)) {
+        extra.mount={};
+        if (held) d.report(now,"vehicle-not-ready",-2,w,0,held,false,false);
+        d.gate.reset(); return;
+    }
+    // Existing GTA VI SDK seat convention: -1 driver, 0..15 passengers.
+    // A cached seat is verified every frame before deciding which action to read.
+    int seat=-2;
+    const auto& old=extra.mount.gate.context.valid()?extra.mount.gate.context:d.gate.context;
+    if (old.valid() && old.actorA==p.a && old.actorB==p.b && old.vehicleA==v.a && old.vehicleB==v.b &&
+        VEHICLE::GET_PED_IN_VEHICLE_SEAT(v,old.seat)==p) seat=old.seat;
+    else for (int s=-1;s<16;++s) if (VEHICLE::GET_PED_IN_VEHICLE_SEAT(v,s)==p) { seat=s; break; }
+    const auto mapping=drivebygate::mappingForSeat(seat);
+    if (extra.vehicle(p,v,seat,w,now)) { d.gate.reset(); return; }
+    if (mapping==drivebygate::Mapping::None || !info || !drivebygate::portableCategory(info->cat) ||
+        !WEAPON::IS_WEAPON_VALID(w) || !WEAPON::IS_PED_CARRYING_WEAPON(p,w)) {
+        if (held) d.report(now,"unsupported-seat-or-inventory",seat,w,0,held,false,false);
+        d.gate.reset(); return;
+    }
+    // Do not infer a fire action from a trigger button: RT can be acceleration.
+    // Read the appropriate *game action* for the actual seat, on every frame.
+    const Hash action=util::joaat(mapping==drivebygate::Mapping::Driver ? "INPUT_VEH_ATTACK" : "INPUT_VEH_PASSENGER_ATTACK");
+    const bool logical=PAD::IS_CONTROL_PRESSED(0,action) || PAD::GET_CONTROL_NORMAL(0,action)>.5f;
+    const bool doing=PED::IS_PED_DOING_DRIVEBY(p)!=FALSE;
+    const drivebygate::Identity id{p.a,p.b,v.a,v.b,seat,w,mapping};
+    if (!d.gate.step(true,id,held,logical,doing)) {
+        if (held || logical || doing)
+            d.report(now,!doing ? "waiting-on-game-driveby" : (!logical ? "waiting-on-seat-action" : "waiting-on-fresh-press"),seat,w,action,held,logical,doing);
+        else if (std::strcmp(d.lastReason,"idle")!=0) d.report(now,"idle",seat,w,action,held,logical,doing);
+        return;
+    }
+    // Use the existing game's visual effect. Retain the game's own native
+    // action; do not suppress a vehicle action or guess an ignore-entity API.
+    const Vector3 cam=CAM::GET_FINAL_RENDERED_CAM_COORD();
+    const Vector3 dir=game::rotToDir(CAM::GET_GAMEPLAY_CAM_ROT(2));
+    if (!rampagegate::validRay(cam.x,cam.y,cam.z,dir.x,dir.y,dir.z)) {
+        d.report(now,"invalid-camera",seat,w,action,held,logical,doing); d.gate.reset(); return;
+    }
+    const Vector3 from=game::vec(cam.x+dir.x,cam.y+dir.y,cam.z+dir.z);
+    const Vector3 to=game::vec(from.x+500.f*dir.x,from.y+500.f*dir.y,from.z+500.f*dir.z);
+    MISC::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(from,to,60,TRUE,w,p,TRUE,300.f,FALSE);
+    ++d.calls;
+    d.report(now,"active",seat,w,action,held,logical,doing);
+}
+// Rampage-style arcade effect for the offline GTA VI game only: one script bullet
+// each eligible script frame; no changes to native weapon timing or ammo records.
+void rampageRapidTick(const Ped& p, double now) {
+    static rampagegate::Gate gate;
+    static DriveByState driveBy;
+    static ExtraFire extra;
+    static bool enabled = false, available = false, driveAvailable = false;
+    static double lastTick = 0, logAt = 0, startedAt = 0;
+    static unsigned dispatched = 0, nativeShots = 0, blockedInput = 0;
+    static bool shooting = false;
+    static const char* lastReason = "off";
+    auto report = [&](const char* reason, uint32_t w) {
+        if (std::strcmp(reason, lastReason) != 0 || now >= logAt) {
+            const double dt = now - startedAt;
+            util::log("rampage rapid: %s weapon=%08X dispatches=%u nativeShotEdges=%u scopedInput=%u seconds=%.2f calls/s=%.1f",
+                      reason, w, dispatched, nativeShots, blockedInput, dt, dt > .01 ? dispatched / dt : 0.0);
+            lastReason = reason; logAt = now + 1.0;
+        }
+    };
+    if (!g_rapidFire) {
+        if (enabled) report("off", gate.weapon);
+        enabled = false; extra.reset(); gate.reset(); driveBy.stop(now,"off"); shooting = false; return;
+    }
+    if (!enabled) {
+        enabled = true; gate.reset(); driveBy={}; extra.init(); dispatched = nativeShots = blockedInput = 0;
+        lastTick = now; startedAt = now; logAt = now;
+        available = game::nativeOk(0x389F90D37989AB34ull) && // tested engine bullet API
+                    game::nativeOk(0x13D4BE90ACAD1FDAull) && game::nativeOk(0xA7D6A859FDAD2D4Aull) &&
+                    game::nativeOk(0x465FE2ABC5781BB4ull);
+        driveAvailable=available && game::nativeOk(0xE4070D404D3F7933ull) &&
+            game::nativeOk(0xE5D157829F6B52FEull) && game::nativeOk(0x8F49AC9944BF22DDull) &&
+            game::nativeOk(0x2BD74AAD0D65E791ull) && game::nativeOk(0x6A8DA5B50C5DE432ull) &&
+            game::nativeOk(0xACD84A9C13C36472ull);
+        util::log("rampage rapid: enabled natives=%d, mode=one-per-script-frame, driveby-natives=%d", available,driveAvailable);
+        if (!available) { g_rapidFire = false; util::notify("Rapid Fire unavailable in this build"); return; }
+    }
+    if (now - lastTick > .5 || now < lastTick || !std::isfinite(now)) { extra.reset(); gate.reset(); driveBy.stop(now,"frame-gap"); }
+    lastTick = now;
+    const bool mouse = keyIsDown(VK_LBUTTON) != FALSE;
+    const bool trigger = keyIsDown(VK_GAMEPAD_RIGHT_TRIGGER) != FALSE;
+    const bool held = mouse || trigger;
+    DWORD pid = 0;
+    HWND foreground = GetForegroundWindow();
+    if (foreground) GetWindowThreadProcessId(foreground, &pid);
+    const bool blocked = !p.valid() || !foreground || pid != GetCurrentProcessId() ||
+        ui::isOpen() || ui::textInputActive() || input::keyboardCaptured() ||
+        noclip::active() || freecam::active() || spooner::active() ||
+        gameState(nullptr) != 0 || !CAM::IS_GAMEPLAY_CAM_RENDERING() || CAM::IS_CINEMATIC_CAM_RENDERING() ||
+        CAM::IS_SCREEN_FADING_OUT() || CAM::IS_SCREEN_FADING_IN() || CAM::IS_SCREEN_FADED_OUT() || AUDIO::_0x5729033625EDA6F2();
+    if (blocked || PED::IS_PED_DEAD_OR_DYING(p, TRUE) ||
+        PED::IS_PED_RELOADING(p) || PED::IS_PED_RAGDOLL(p) || PED::IS_PED_CLIMBING(p) || PED::IS_PED_SWIMMING(p)) {
+        extra.reset(); gate.reset(); driveBy.stop(now,"blocked"); shooting = false; if (held || std::strcmp(lastReason, "blocked") != 0) report("blocked", 0); return;
+    }
+    alignas(16) uint64_t out[2] = {};
+    vh::invoke<uint64_t>(0x465FE2ABC5781BB4ull, p, out, 0, FALSE);
+    const uint32_t w = uint32_t(out[0]);
+    // Leave native throws untouched.
+    if (rapidextra::throwable(w)) {
+        extra.reset(); gate.reset(); driveBy.stop(now,"throwable"); shooting=false; return;
+    }
+    const Weapon* info = find(w);
+    if (!(extra.actor==p)) { extra.reset(); extra.actor=p; }
+    if (PED::IS_PED_IN_ANY_VEHICLE(p,FALSE,FALSE,FALSE)) {
+        // Foot and vehicle actions are independent gestures.
+        gate.reset(); shooting=false; lastReason="in-vehicle";
+        tickDriveBy(driveBy,extra,p,info,w,held,now,driveAvailable); return;
+    }
+    driveBy.stop(now,"left-vehicle");
+    const bool eligible = info && rampagegate::eligibleCategory(info->cat) &&
+        WEAPON::IS_WEAPON_VALID(w) != FALSE;
+    const Hash attack = util::joaat("INPUT_ATTACK");
+    const bool gameAttack = held && (PAD::IS_CONTROL_PRESSED(0, attack) || PAD::IS_CONTROL_JUST_PRESSED(0, attack) || PAD::GET_CONTROL_NORMAL(0, attack) > .5f);
+    extra.mount={};
+    const bool wasArmed = gate.armed;
+    if (!gate.tick(true, eligible, held, gameAttack, w)) {
+        shooting = false;
+        if (held || std::strcmp(lastReason, "idle") != 0) report(held ? "awaiting-release-or-attack" : "idle", w);
+        else lastReason = "idle";
+        return;
+    }
+    if (!wasArmed) { dispatched = nativeShots = blockedInput = 0; startedAt = now; logAt = now; shooting = false; }
+    const Vector3 cam = CAM::GET_FINAL_RENDERED_CAM_COORD();
+    const Vector3 dir = game::rotToDir(CAM::GET_GAMEPLAY_CAM_ROT(2));
+    if (!rampagegate::validRay(cam.x,cam.y,cam.z,dir.x,dir.y,dir.z)) { gate.reset(); report("invalid-camera", w); return; }
+    // Do not let the ordinary attack go through alongside the script effect.
+    // The same intentional input scope is used by our already-tested repeat mode.
+    if (mouse) blockGameKey(VK_LBUTTON);
+    blockedInput += restricted::rapidReleaseControl(attack);
+    PAD::SET_CONTROL_VALUE_NEXT_FRAME(0, attack, 0.f);
+    const bool isShooting = PED::IS_PED_SHOOTING(p) != FALSE;
+    if (isShooting && !shooting) ++nativeShots;
+    shooting = isShooting;
+    const Vector3 from = game::vec(cam.x+dir.x,cam.y+dir.y,cam.z+dir.z);
+    const Vector3 to = game::vec(from.x+500.f*dir.x,from.y+500.f*dir.y,from.z+500.f*dir.z);
+    // GTA VI's tested SDK signature differs from GTA V's thirteen scalar cells.
+    MISC::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(from,to,60,TRUE,w,p,TRUE,300.f,FALSE);
+    ++dispatched;
+    report("active", w);
+}
+
 const CatVariant* findVariant(uint32_t mod) {
     for (const CatVariant& v : kVariants)
         if (v.mod == mod) return &v;
@@ -1359,12 +1613,15 @@ int buildMenu() {
         .real("Explosion Size", &g_explosionSize, 0.1f, 10.f, 0.1f, "%.1fx", "Explosion scale.")
         .toggle("Explosion Sound", &g_explosionSound, "Audible explosions.")
         .toggle("One-Hit Kills", &g_oneHit, "Any ped you shoot dies at once.");
+    ui::get(gun).toggle("Rapid Fire", &g_rapidFire,
+        "Hold attack for rapid fire on foot, in a drive-by or with mounted weapons. Release and press again after switching weapons, changing seats or closing the menu.");
     wmods::gunplayRows(ui::get(gun));
     return id;
 }
 
 void tick(double now) {
     Ped p = game::me();
+    rampageRapidTick(p, now);
     if (!p.valid()) return;
     if (!g_validated && models::validationDone()) validate();  // once, after the model checks
     if (g_noReload) WEAPON::SET_PED_INFINITE_AMMO_CLIP(p, TRUE);

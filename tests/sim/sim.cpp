@@ -438,6 +438,10 @@ static FILE* g_drawOut = nullptr; static int g_drawCount = 0; static std::vector
 extern "C" {
 void scriptRegister(HMODULE, void (*main)()) { auto* s = new Script; s->main = main; s->stack.resize(1 << 20); g_scripts.push_back(s); }
 void scriptUnregister(HMODULE) {}
+// No physical trigger or blocked gameplay state in the simulated host.
+BOOL keyIsDown(int) { return FALSE; }
+void blockGameKey(int) {}
+uint32_t gameState(uint32_t* known) { if (known) *known = 0; return 0; }
 void scriptWait(DWORD ms) { Script* s = g_cur; s->wakeAt = g_simTime + ms / 1000.0; swapcontext(&s->ctx, &g_mainCtx); }
 static uint64_t g_nid; static std::vector<uint64_t> g_cells; static uint64_t g_ret[16];
 // Health and the six vitals, kept per ped only in the health test (KEROSENE_SIM_HEALTH): the other runs see 200 / 0 as before.
