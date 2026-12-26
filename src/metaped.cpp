@@ -210,6 +210,10 @@ const uint8_t kNopSig[] = {0xC3, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC,
 const uint8_t kResolveSig[] = {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8, 0x86, 0x8F, 0x1C, 0xFB, 0x48, 0x85};
 // One piece onto any ped (0.10.0): see the top of the file.
 constexpr uint64_t kKeyRva = 0x01A67930, kResidentRva = 0x019E4DD0, kRequestRva = 0x007A0E80;
+// ReleaseMetaPedAsset(key*): takes back one request for that key (research/wardrobe/NOTES.md, "requests are kept"), and
+// the pool of loaded parts it empties: a pointer to {items, u32 item size, u32 how many fit, i32 in use}.
+constexpr uint64_t kReleaseRva = 0x00C3C670, kPartPoolRva = 0x078A94E8;
+constexpr int kPartsLeft = 128;  // left for the game itself: with none free its next ped crashes it
 constexpr uint32_t kModelInfoOff = 0x20, kGenderOff = 0x264, kGenderOther = 0xF6A70676u;
 constexpr uint64_t kRemoveItemRva = 0x019E50C0;  // RemoveMetaPedItem(u32 ecs handle, u32 item, u32 hide proxy 0)
 const uint8_t kRemoveItemSig[] = {0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x44, 0x89, 0xC3, 0x89, 0xD6, 0x89, 0xCD, 0xE8};
@@ -218,6 +222,8 @@ const uint8_t kKeySig[] = {0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x44,
                            0x89, 0x11, 0x44, 0x89, 0x49, 0x04, 0x66, 0xC7, 0x41, 0x09};
 const uint8_t kResidentSig[] = {0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x89, 0xCE, 0x48, 0x8D, 0x7C, 0x24, 0x20,
                                 0x48, 0x89, 0xF9, 0x48, 0x89, 0xF2, 0xE8};
+const uint8_t kReleaseSig[] = {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x83, 0x39, 0x00, 0x0F, 0x84, 0x4B, 0x01, 0x00, 0x00,
+                               0x48, 0x89, 0xCE, 0x48, 0x8D, 0x4C, 0x24, 0x28, 0x48, 0x89, 0xF2};
 const uint8_t kRequestSig[] = {0x56, 0x57, 0x48, 0x83, 0xEC, 0x78, 0x4C, 0x89, 0xC8, 0x4C, 0x8B, 0x8C, 0x24, 0xB8, 0x00,
                                0x00, 0x00, 0x48, 0x89, 0xCF, 0x48, 0x8B, 0x8C, 0x24, 0xB0, 0x00, 0x00, 0x00};
 const uint8_t kMetaSig[] = {0x89, 0xC8, 0x25, 0x00, 0x00, 0x3E, 0x00, 0x3D, 0x00, 0x00, 0x06, 0x00};
@@ -244,6 +250,7 @@ using FillFn = uint64_t(__fastcall*)(uint32_t, uint64_t, const uint32_t*, uint64
 using BuildFn = uint8_t(__fastcall*)(uint32_t, uint8_t, const Delegate*, const Delegate*);
 using KeyFn = uint8_t*(__fastcall*)(uint8_t*, uint32_t, uint32_t, uint32_t);
 using ResidentFn = uint8_t(__fastcall*)(const uint8_t*);
+using ReleaseFn = void(__fastcall*)(const uint8_t*);
 using RequestFn = void*(__fastcall*)(uint8_t*, const uint8_t*, uint32_t, const float*, const Delegate*, const Delegate*);
 using RemoveItemFn = void(__fastcall*)(uint32_t, uint32_t, uint32_t);
 
@@ -627,6 +634,27 @@ int guardedRequest(const uint8_t* key) {
     }
 }
 
+// false: a fault (nothing is given back for the rest of the session; what the game holds stays loaded).
+bool guardedRelease(const uint8_t* key) {
+    __try {
+        reinterpret_cast<ReleaseFn>(g_base + kReleaseRva)(key);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+// How many more parts the game can hold, -1 when it can't be read.
+int guardedRoom() {
+    __try {
+        const uint64_t pool = *reinterpret_cast<const uint64_t*>(g_base + kPartPoolRva);
+        if (!readable(pool, 0x18)) return -1;
+        const int fit = *reinterpret_cast<const int*>(pool + 0x0C), used = *reinterpret_cast<const int*>(pool + 0x10);
+        return fit > 0 && fit < 0x20000 && used >= 0 && used <= fit ? fit - used : -1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
 // The ped's object and its MetaPed object, looked up again every time (a ped can be rebuilt or deleted).
 bool objects(const Ped& p, uint64_t* ped, uint64_t* meta, std::string* why) {
     *ped = *meta = 0;
@@ -809,14 +837,36 @@ int pieceLoaded(const PieceKey& k) {
     return guardedResident(key);
 }
 
+void noteAsked(const PieceKey& k);
+bool releasePiece(const PieceKey& k) {
+    static int ok = 0;
+    if (!canWear(nullptr)) return false;
+    if (!ok) ok = sameLogged("release", kReleaseRva, kReleaseSig, sizeof kReleaseSig) ? 1 : -1;
+    if (ok < 0) return false;
+    alignas(16) uint8_t key[16] = {};
+    memcpy(key, &k.lo, 8);
+    memcpy(key + 8, &k.hi, 4);
+    if (guardedRelease(key)) return true;
+    util::log("metaped: giving a piece back faulted; switched off");
+    ok = -1;
+    return false;
+}
 bool requestPiece(const PieceKey& k, std::string* why) {
     if (!canWear(why)) return false;
+    const int room = guardedRoom();
+    if (room >= 0 && room < kPartsLeft) {
+        static double said = -60;
+        if (util::now() - said > 10) said = util::now(), util::log("metaped: the game has room for %d more parts of looks: nothing more is asked for", room);
+        if (why) *why = "the game has no room for more clothes right now";
+        return false;
+    }
     alignas(16) uint8_t key[16] = {};
     memcpy(key, &k.lo, 8);
     memcpy(key + 8, &k.hi, 4);
     const int r = guardedRequest(key);
     if (r < 0) { if (why) *why = "the game's loader faulted (switched off for this session)"; util::log("metaped: request faulted; switched off"); return false; }
     if (!r && why) *why = "the game wouldn't load it";
+    if (r == 1) noteAsked(k);
     return r == 1;
 }
 
@@ -982,13 +1032,40 @@ int pieceLoaded(const PieceKey& k) {
     auto it = simRequests.find(uint32_t(k.lo));
     return it != simRequests.end() && it->second >= simLoadRequests ? 1 : 0;
 }
+void noteAsked(const PieceKey& k);
+std::map<uint32_t, int> simHeld;  // requests the game still holds, per piece
+bool releasePiece(const PieceKey& k) { --simHeld[uint32_t(k.lo)]; return true; }
 bool requestPiece(const PieceKey& k, std::string* why) {
     if (!supported(why)) return false;
     ++simRequests[uint32_t(k.lo)];
+    ++simHeld[uint32_t(k.lo)];
+    noteAsked(k);
     if (simUnregistered.count(uint32_t(k.lo))) simSpoiled.insert(uint32_t(k.lo));
     return true;
 }
 #endif
+
+// The game keeps a piece loaded for as long as a request for it isn't taken back, worn or not, and it holds 1,300 parts of
+// looks in all: after about a thousand different pieces in one session the next request crashed it (in game, 2026-12-26,
+// twice). So each request is counted here and taken back once the piece hasn't been asked for a while; what a ped wears
+// the game holds by itself. Pieces only (key type 1): a kit's requests are kept, its pieces need it.
+constexpr double kAskedKeep = 20.0;  // longer than any wait for a piece to load and go on
+struct Asked { PieceKey k; int n; double last; };
+std::vector<Asked> g_asked;
+void noteAsked(const PieceKey& k) {
+    if ((k.hi & 0xF) != 1) return;
+    for (Asked& a : g_asked)
+        if (a.k.lo == k.lo && a.k.hi == k.hi) { ++a.n; a.last = util::now(); return; }
+    g_asked.push_back({k, 1, util::now()});
+}
+void askedTick(double now) {
+    for (size_t i = 0; i < g_asked.size();) {
+        if (now - g_asked[i].last < kAskedKeep) { ++i; continue; }
+        const Asked a = g_asked[i];
+        g_asked.erase(g_asked.begin() + std::ptrdiff_t(i));
+        for (int n = 0; n < a.n && releasePiece(a.k); ++n) {}
+    }
+}
 
 // The game crashes when a 65th piece goes on a ped (in game, 2026-12-25: twice, Jason in one piece of every category):
 // at 64 nothing more is asked for, also not a piece that would take another's place, which is on beside it first.

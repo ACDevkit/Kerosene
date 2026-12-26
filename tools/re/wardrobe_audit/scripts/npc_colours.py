@@ -11,13 +11,14 @@ no record of its own, but a palette (c4d75d79, f4fb3dec, ab5d2a85: three palette
 a design (e13ebaf8: one hash shared by every piece in that print or colourway) and a colour tag (group e60617ae). In game
 (1.0.2.1) such an item goes on by its own key like any other, those with a design or a tag alone included.
 
-One entry per piece, material and colour: the same colour in another cut (tucked in, open, the hood up...) isn't listed
-again. An item's packs are its cuts, and any pack its record has goes on, worn by an NPC or not: the cut is the one nearest to
-the piece's first row, so a row's styles are worn the same way, the hood down. Colours a listed piece already has are left out.
+One entry per piece and colour: the same piece in another cut (tucked in, open, the hood up...) isn't listed again. An item's
+packs are its cuts, and any pack it or the items it's made from have a record for goes on, worn by an NPC or not: the cut is the
+one nearest to the piece's first row, so a row's styles are worn the same way, the hood down. In another pack an item can also
+be another piece (a tote bag with a second strap): that one has an entry of its own. Looks a listed piece already has are left out.
 
-What no outfit wears is listed too, from the ped kits and from Jason's and Lucia's own (character_kits_streamed.zmt), but
-for what the shops sell (the catalog) and the raw pieces others are made from. An item only their own kits define needs no
-ped kit registered (kit 65535).
+What no outfit wears is listed too, a piece's own plain colour included, from the ped kits and from Jason's and Lucia's own
+(character_kits_streamed.zmt). Not listed: what the shops sell (the catalog), templates (nothing shows), and the headbands that
+are part of a barber's hairstyle. An item only their own kits define needs no ped kit registered (kit 65535).
 
 What's left out is counted by reason and by family, so that nothing goes missing unseen: read it after a run.
 
@@ -46,6 +47,14 @@ NO_PALETTE = {(0, 0, 0), (255, 255, 255)}
 # What takes the hood down in the game's own wardrobe (Lucia's, 1.0.2.1), by drawable, and the catalog's pieces by name
 # (their kits aren't ped kits). Helmets and headphones are categories of their own, a cap worn backwards is a pack.
 NOT_WORN = re.compile(r'(player_\w+?_)?(mannequin|chingoatee)')  # shop window dummies, a beard
+# The headbands of the barber's hairstyles (Twin Bun & Tied Headband...): they bring hair of their own, so the game takes the
+# character's hair off for one, and it doesn't come back. The hairstyles are in Hair & Body.
+HAIRSTYLE_PART = (0x5438003C, 'bandanaheadband_')  # MetaPed category (hair accessories), drawable
+# Pieces in no color of their own that went on in game and showed nothing, twice; their other colors do show. Nothing in the
+# kits tells them from the 1,400 like them that show.
+SHOWS_NOTHING = {0x016E474B, 0x21913940, 0x3B2C7C94, 0x44C03DB6, 0x56FE96C3, 0x5C3F1439, 0x67CEEB4C}
+# Kits of models the game's model list doesn't have (IS_MODEL_VALID, all kits listed asked in game): the game can't load them.
+NO_MODEL = {0x2A45CF89E1C8B2F4}
 NO_HOOD = re.compile(r'hat(bucket|fedora|cowboy|campaign|sun|boater|tophat|novelty)_|helmet|masksnovelty_')
 NO_HOOD_NAMES = re.compile(r'(Bucket|Cowboy|Boonie|Fedora|Sun|Straw) Hat$|^Andres. Hat$|^(Old Person|Creepy Woman|Hockey|Bigness) Mask$')
 
@@ -115,6 +124,8 @@ def main():
         for f, d, used in pool.imap(read, files, 8):
             # a kit file is named by its model's key, a few by the model's name itself
             key = int(f, 16) if re.fullmatch(r'[0-9a-f]{16}', f) else N.name64(f)
+            if key in NO_MODEL:
+                continue
             for i, v in d.items():
                 defs.setdefault(i, v)
                 definers[i].add(key)
@@ -134,18 +145,20 @@ def main():
         return seen
 
     def record(item, pack):
-        """The record (item, pack) loads: its own, or its nearest ancestor's that has any."""
-        for i in chain(item):
-            if defs[i][5]:
-                return next((r for r in defs[i][5] if r[0] == pack), None)
-        return None
+        """The record (item, pack) loads: its own, or its nearest ancestor's that has that pack. An item's own records can
+        be for some of its packs only (a hoodie's for the hood up), so the first ancestor with any isn't enough."""
+        return next((r for i in chain(item) for r in defs[i][5] if r[0] == pack), None)
+
+    def packs_of(item):
+        """The packs an item has, but for those only a template has."""
+        return sorted({r[0] for i in chain(item) for r in defs[i][5] if r[1] and not record(item, r[0])[3]})
 
     def shown(item, pack):
-        """(drawable, materials) of (item, pack): an item whose own record is empty takes its parent's."""
-        for i in chain(item):
-            recs = defs[i][5]
-            r = next((r for r in recs if r[0] == pack), None) or next((r for r in recs if r[0] == N.BASE_PACK), None)
-            if r and r[1]:
+        """(drawable, materials) of (item, pack): an item whose own record is empty takes its parent's, and a pack it
+        doesn't have is its plain one. A template's only when there is nothing else."""
+        recs = [r for i in chain(item) for r in defs[i][5] if r[1]]
+        for r in sorted(recs, key=lambda r: (r[3], r[0] != pack, r[0] != N.BASE_PACK))[:1]:
+            if r[0] in (pack, N.BASE_PACK):
                 return r[1], r[2]
         return 0, None
 
@@ -172,10 +185,12 @@ def main():
     allnames = dnames
     up = {h for h in records if '_hu_' in dnames.get(h, '') + '_'}  # tops with the hood up
     dnames = {h: dnames[h] for h in wanted if h in dnames}
+    # A model with no name in the list isn't in the game's files: a piece with one goes on and shows nothing (in game, 28 of
+    # 28 with one of them and 2 of 2 with the other).
     names_of = {h: allnames[h] for h in records if h in allnames}
     hoods, no_hood = [], set()
     for i in defs:
-        recs = next((defs[c][5] for c in chain(i) if defs[c][5]), [])
+        recs = [(q, drawable(i, q)) for q in packs_of(i)]
         for r in recs:
             if r[1] in up:  # with the pack that has the same cut with the hood down (0: none)
                 a = set(names_of[r[1]].split('_')) - {'hu'}
@@ -222,8 +237,7 @@ def main():
             have.add(look(i, p))
     for i in catalog:
         if i in defs:
-            recs = next((defs[q][5] for q in chain(i) if defs[q][5]), [])
-            have.update(look(i, r[0]) for r in recs)
+            have.update(look(i, q) for q in packs_of(i))
 
     def nearest(p, item, pack):
         """The pack item is listed in: the one worn if it's the best cut already, else the one with the best cut."""
@@ -232,42 +246,34 @@ def main():
         def cut(q):
             b = set(dnames.get(drawable(item, q), '').split('_'))
             return 'hu' in b, 'alt' in b, len(a ^ b)
-        recs = next(defs[i][5] for i in chain(item) if defs[i][5])
-        packs = [r[0] for r in recs if r[1] and piece(r[1]) == p]
+        packs = [q for q in packs_of(item) if piece(drawable(item, q)) == p]
         best = min(packs, key=lambda q: (cut(q), q != N.BASE_PACK, q), default=pack)
         return best if cut(best) < cut(pack) else pack
 
-    # What no outfit wears: every other piece and colour the kits define. An item with a palette or a design is a colour of
-    # its own. One with neither is what others are made from, listed only when its material comes in no colour at all.
+    # What no outfit wears: every other piece and colour the kits define. An item can be another piece in another of its
+    # packs (a tote bag with a second kind of strap), and have none of its own in the plain one, so every pack is looked at.
     strs_of = {int(i, 16): strs[int(n)] for i, n in re.findall(r'\{0x(\w{8})u, \d+, (\d+), \d+, \d+, \d+, \d+\}', text)}
     sold_as = {}
     for i, n in strs_of.items():
         p = piece(drawable(i, N.BASE_PACK)) if i in defs else None
         if p and p[0].startswith('piercinginv'):
             sold_as.setdefault(p, n)  # the parlours' own name for it
-    done = {i for i, _ in keys}
-    taken = {k[:2] for k in have} | {look(i, p)[:2] for i, p in keys}
-    plain, unworn = {}, []
+    asked = {(i, piece(drawable(i, p))) for i, p in keys if not (record(i, p) or (0, 0, 0, True))[3]}
     for i in sorted(defs, reverse=True):
-        r = record(i, N.BASE_PACK)
-        if i in done or i in catalog or not r or r[3] or NOT_WORN.match(dnames.get(drawable(i, N.BASE_PACK), '')):
-            continue
-        k = look(i, N.BASE_PACK)
-        if colour(i)[0] == 'tags':
-            plain.setdefault(k[:2], i)
-        else:
-            unworn.append((i, N.BASE_PACK))
-            taken.add(k[:2])
-    keys += unworn + [(i, N.BASE_PACK) for k, i in plain.items() if k not in taken]
+        for q in sorted(packs_of(i), key=lambda q: (q != N.BASE_PACK, q)) if i not in catalog else []:
+            k = (i, piece(drawable(i, q)))
+            if k not in asked and not NOT_WORN.match(dnames.get(drawable(i, q), '')):
+                asked.add(k)
+                keys.append((i, q))
     skipped, looks, other = collections.Counter(), collections.defaultdict(list), collections.Counter()
-    listed_items = {i for i, _ in rows4 | extras}
     listed_rows = rows4 | extras
+    listed_pieces = {(i, piece(drawable(i, p or N.BASE_PACK))) for i, p in listed_rows if i in defs}
     seen = collections.Counter()
     for i, p in keys:
         n = worn.get((i, p), 0)
         if not record(i, p) and record(i, N.BASE_PACK):
             p = N.BASE_PACK  # worn in a cut the piece doesn't have: the game takes its plain one
-        if i in listed_items:
+        if (i, piece(drawable(i, p))) in listed_pieces:
             skipped['listed'] += 1
         elif not record(i, p):
             skipped['no record'] += 1
@@ -275,15 +281,21 @@ def main():
             skipped['a template'] += 1
         elif not drawable(i, p):
             skipped['no model at all (skin layers, make-up)'] += 1
+        elif not dnames.get(drawable(i, p)) and any(dnames.get(r[1]) or allnames.get(r[1]) for c in chain(i) for r in defs[c][5]):
+            skipped['a model the game has no file for'] += 1
         elif not dnames.get(drawable(i, p)):
             skipped["not named as a person's piece (animals, heads, eyes)"] += 1
             other[mcat.get(next((defs[c][1] for c in chain(i) if defs[c][1]), 0), '?')] += 1
         elif not clothing(i, drawable(i, p)):
             skipped['not clothing (hair, beards, nails...)'] += 1
+        elif i in SHOWS_NOTHING:
+            skipped['shows nothing in game'] += 1
+        elif dnames[drawable(i, p)].startswith(HAIRSTYLE_PART[1]) and HAIRSTYLE_PART[0] == next((defs[c][1] for c in chain(i) if defs[c][1]), 0):
+            skipped["part of a barber's hairstyle"] += 1
         else:
             p = nearest(piece(drawable(i, p)), i, p)
             k = look(i, p)
-            if k in have or (i, p) in listed_rows:
+            if k in have:
                 skipped['a colour a listed piece has'] += 1
             else:
                 seen['worn' if n else 'not worn'] += 1

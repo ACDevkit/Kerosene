@@ -271,7 +271,8 @@ BASE_LOOK = {'heads', 'eyes', 'hair', 'beard', 'teeth', 'fingernails', 'toenails
              'lashes', 'body', 'feet', 'hands', 'tags'}
 NOT_PIECE = re.compile(r'^(cr[a-z]_|legacyped|invisible_|gore)|hiddenpoly|_nude')  # animals, stand-ins, hidden meshes
 NOT_PIECE_FAMILY = re.compile(  # the family's own part (piece_names.own_family): base-look parts
-    r'^(head(?!phones)|eyes|eyecaps|teeth(?!accs)|tongue|hair(?!acc)|beard|stubble|chops|mustache|goatee|brows|lashes|body|feet|'
+    r'^(head(?!phones)|eyes|eyecaps|teeth(?!accs)|tongue|hair(?!acc)|beard|stubble|chops|mustache|goatee|brows|lashes|'
+    r'body(?!chains|piercings|suit)|feet|'
     r'hand|fingernails|toenails|chesthair|armpithair|genitalhair|leghair|legacy|scmouth|specialcase|gore)')
 ACCESSORY = re.compile(r'^(teeth|hair)acc')  # worn in the slot of a base-look part
 DRAWABLE = re.compile(r'^(?P<family>[a-z0-9_]+?)_(?P<body>[mf][rbok]1)_(?P<index>\d{3})(?:_(?P<rest>.*))?$')

@@ -103,6 +103,8 @@ HEADS = [
     # npc_colours.py: worn by NPCs, listed by neither the catalog nor npc_kits.py
     ('headphonesover', 'Over-Ear Headphones', 'Headphones & Earbuds'), ('headphonesinner', 'Earbuds', 'Headphones & Earbuds'),
     ('hairaccs', 'Hair Accessory', 'Other'), ('teethaccsgrills', 'Grills', 'Other'),
+    ('bodychains', 'Body Chain', 'Necklaces & Chains'), ('bodypiercingsmulti', 'Body Piercings', 'Piercings & Earrings'),
+    ('bodysuit', 'Bodysuit', 'Bodysuits & Swimsuits'),
 ]
 HEADS.sort(key=lambda h: -len(h[0]))
 # Style words of the rest of a family name (greedy longest match), with their display form.

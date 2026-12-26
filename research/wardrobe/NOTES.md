@@ -513,3 +513,19 @@ Asked for: one row that puts every catalog piece a story character doesn't own i
 
 What ships (0.14.2, ReSerendipity's #223; `wallet::addItems` already since 0.13.0): `addAllToWardrobe` (wardrobe.cpp),
 menu Wardrobe > Add All to Wardrobe (EXP). The simulator has no transaction code, so the row reports it unavailable there.
+
+## 2026-12-26: requests are kept, and the game crashes when it has no room for one
+
+In game twice, after about 850 and 1,150 different pieces put on in one session: the game's assertion at 0x00B46F7C (int3)
+in the request, 0x007A0E80 -> 0x007A0F00 -> 0x00B46A10. From the 1.0.2.1 executable, addresses are RVAs:
+
+- An asset map entry (0x480 bytes) comes from a pool of **1,300** (pointer at 0x078A94E8: +0x0C how many fit, +0x10 in use;
+  made at 0x0591FE90). With none free the request stops the game, whoever asks: also for its own next ped.
+- A request adds a handle to the entry, in the list for the highest LOD of key[10] (0x08: +0x424 / +0x444, 0x04: +0x434 /
+  +0x454, 0x02: +0x1C / +0x2C, 0x01: +0x404 / +0x414), and the entry goes once all of them are empty (0x027749A0 works out
+  what is wanted, +0x38; 0x0279E770 onwards frees). A piece a ped wears has a handle of its own.
+- **0x00C3C670 `(const key*)` takes one request back** (the game's own callers do so for each request). Kerosene never
+  did: 112 pieces put on and taken off again were all 112 still loaded 8 minutes later.
+- So metaped.cpp counts the pieces it asks for and takes each request back 20 s after the last one (`askedTick`), and
+  asks for nothing while fewer than 128 are free. Look keys (type 4, the kits) are kept as before: the pieces a kit defines
+  need it. In game after that: of 25 pieces put on and off, one was still loaded 28 s later.

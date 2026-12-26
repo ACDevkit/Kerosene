@@ -132,6 +132,20 @@ std::pair<int, int> locate(const Binding& b, int* option = nullptr) {
     return {-1, -1};
 }
 
+// The clothing category or Extra Pieces group a binding's row is in, on its page while the row is found and run; the one that
+// was there is listed again after (it may be on screen).
+struct RowGroup {
+    std::string page;
+    int was;
+    explicit RowGroup(const Binding& b) : page(b.page), was(wardrobe::showGroup(b.page, b.title)) {}
+    ~RowGroup() {
+        if (was == wardrobe::kNoGroup) return;
+        wardrobe::groupBack(page, was);
+        if (ui::isOpen()) ui::refresh();
+    }
+    RowGroup(const RowGroup&) = delete;
+};
+
 // A key a binding can't use: the emulator's or ViceHook's (reservedKey), a hotkey's (with any modifiers: the hotkey would
 // run too), another binding's with the same modifiers (`except`: the one being changed), or W, A, S or D alone (you walk
 // and drive with them).
@@ -437,6 +451,7 @@ int buildMenu() {
             if (!valid(g_edit)) return;
             const Binding b = g_binds[size_t(g_edit)];
             int option = -1;
+            const RowGroup group(b);
             const auto at = locate(b, &option);
             if (at.first >= 0) ui::showOption(at.first, at.second, option);
             if (at.first < 0 || !ui::runRow(at.first, at.second))
@@ -495,6 +510,7 @@ void tick(double) {
     if (run < 0) return;
     const Binding b = g_binds[size_t(run)];  // a copy: running the row can change the bindings
     int option = -1;
+    const RowGroup group(b);
     const auto at = locate(b, &option);
     util::log("keybinds: %s -> %s%s", inputText(b).c_str(), describe(b).c_str(), at.first < 0 ? " (not in the menu now)" : "");
     if (at.first < 0) return util::notify("%s: %s isn't in the menu now", inputText(b).c_str(), describe(b).c_str());

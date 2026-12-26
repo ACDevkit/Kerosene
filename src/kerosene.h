@@ -918,6 +918,11 @@ bool colourNeedsBuild(uint32_t item);      // 0.15.0 (#407): a hair or brow colo
 std::vector<uint32_t> wornItems(bool* ok = nullptr);  // what the wardrobe of the lead you are says they wear (items); *ok: it could be read
 // 0.15.1: the group of Extra Pieces a row kept by its name is on now (the tights were in Pants before): *group changed to it
 void movedGroup(const std::string& row, std::string* group);
+// A key bound to a row of a clothing category or of an Extra Pieces group: `title`'s is the one `page` lists now, so the row
+// is there whichever was open last. Returns the one it listed, for groupBack once the row has run (kNoGroup: no change).
+constexpr int kNoGroup = -1000;
+int showGroup(const std::string& page, const std::string& title);
+void groupBack(const std::string& page, int group);
 // A clothing category's names on Jason's and Lucia's pages, when `title` is one of them (else none): a favorite saved on one
 // is found on the other's.
 std::vector<std::string> categoryTitles(const std::string& title);
@@ -1052,6 +1057,7 @@ bool covers(uint32_t category);            // clothing that covers the body (onl
 int itemFits(uint32_t item, int gender);   // 1: the item has a version for that body (the game's key builder), 0 no, -1 unknown
 int pieceLoaded(const PieceKey& k);                                  // 1 loaded, 0 not yet, -1 unavailable
 bool requestPiece(const PieceKey& k, std::string* why = nullptr);    // ask the game to load it (nothing waits in the game)
+void askedTick(double now);                                          // every frame: requests not repeated for a while are taken back
 bool full(const Ped& p);                                            // it wears as many pieces as the game can hold: no more go on
 bool wearPiece(const Ped& p, const PieceKey& k);                     // a loaded piece on, through the game's script command
 void removePiece(const Ped& p, uint32_t item);                       // an item off, through the game's script command
