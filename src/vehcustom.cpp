@@ -153,12 +153,14 @@ void live(bool primary) {
     if (g_live && game::exists(game::vehicle())) paint(primary, !primary, false);
 }
 
-std::string nitrousState() {
+ui::Indicator nitrousState() {
     const Vehicle v = game::vehicle();
-    if (!game::exists(v)) return std::string();
-    if (!nitrousNatives()) return std::string("?");
-    if (game::nativeOk(kNitrousActive) && vh::invoke<bool>(kNitrousActive, v)) return i18n::tr("Firing");
-    return i18n::tr(vh::invoke<bool>(kHasNitrous, v) ? "Fitted" : "None");
+    if (!game::exists(v) || !nitrousNatives()) return ui::Indicator::NA;
+    if (vh::invoke<bool>(kHasNitrous, v) || (game::nativeOk(kNitrousActive) && vh::invoke<bool>(kNitrousActive, v)))
+        return ui::Indicator::On;
+    if (g_unlimited && g_nitroCar == v && g_nitroFitted && util::now() - g_nitroFitAt < 1.0)
+        return ui::Indicator::Working;
+    return natives() ? ui::Indicator::Off : ui::Indicator::NA;
 }
 
 // Takes back what Unlimited Nitrous gave a car.
@@ -179,14 +181,14 @@ void tickNitro(double now) {
     if (now < g_nextNitro || !nitrousNatives()) return;
     g_nextNitro = now + 0.25;
     const Vehicle v = game::vehicle();
+    if (!game::exists(v)) return releaseNitro();
     if (v != g_nitroCar) {
         releaseNitro();
-        if (!game::exists(v)) return;
         g_nitroCar = v;
         g_nitroFitAt = 0;
     }
     if (!vh::invoke<bool>(kHasNitrous, v)) {
-        if (!g_nitroFitted && !g_nitroOverridden && natives() && readSlot(v, kSlotBoost) <= 0) {
+        if (!g_nitroFitted && !g_nitroOverridden && natives() && readSlot(v, kSlotBoost) == 0) {
             fit(v, kNitrousBasic);  // the shop's part: the game's own nitrous, with its sound and its bar
             g_nitroFitted = true;
             g_nitroFitAt = now;
@@ -271,7 +273,9 @@ int buildMenu(const std::function<void(ui::Menu&)>& afterPaint) {
                 "the horn key on keyboard.", [] {
             const Vehicle v = inVehicle();
             if (!v.valid()) return;
+            if (g_unlimited) return util::notify("Turn Unlimited Nitrous off first");
             const int64_t cur = readSlot(v, kSlotBoost);
+            if (cur < 0) return util::notify("Cannot read the boost slot");
             if (cur > 0) {
                 remove(v, uint32_t(cur));
                 if (g_nitroCar == v) g_nitroFitted = false;  // yours now: Unlimited doesn't take it again
@@ -282,14 +286,16 @@ int buildMenu(const std::function<void(ui::Menu&)>& afterPaint) {
                 util::notify("Nitrous fitted");
             }
         })
-        .val(nitrousState)
+        .indicator(nitrousState)
         .toggle("Unlimited Nitrous", &g_unlimited, "Keeps your vehicle's nitrous full in any vehicle you get into. "
                 "Cars without nitrous get it while this is on.",
                 [] {
             if (g_unlimited && !nitrousNatives()) {
                 g_unlimited = false;
-                util::notify("Unlimited Nitrous needs natives this game build doesn't have");
+                return util::notify("Unlimited Nitrous needs natives this game build doesn't have");
             }
+            g_nextNitro = 0;
+            tickNitro(util::now());
         })
         .exp()
         .action("Refill Nitrous", "Fills the nitrous of the vehicle you're in once.", [] {
