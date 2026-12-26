@@ -1057,6 +1057,7 @@ bool covers(uint32_t category);            // clothing that covers the body (onl
 int itemFits(uint32_t item, int gender);   // 1: the item has a version for that body (the game's key builder), 0 no, -1 unknown
 int pieceLoaded(const PieceKey& k);                                  // 1 loaded, 0 not yet, -1 unavailable
 bool requestPiece(const PieceKey& k, std::string* why = nullptr);    // ask the game to load it (nothing waits in the game)
+double noRoomAt();                                                   // when a request was last refused because the game is nearly full (-1 never)
 void askedTick(double now);                                          // every frame: requests not repeated for a while are taken back
 bool full(const Ped& p);                                            // it wears as many pieces as the game can hold: no more go on
 bool wearPiece(const Ped& p, const PieceKey& k);                     // a loaded piece on, through the game's script command
