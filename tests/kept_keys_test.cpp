@@ -1,0 +1,142 @@
+// One press given to the menu by the window guard and by the host's key handler: counted once (src/kept_keys.h).
+//   cl /std:c++17 /EHsc /W4 /WX tests\kept_keys_test.cpp
+//   g++ -std=c++17 -Wall -Wextra -Werror tests/kept_keys_test.cpp
+#include "../src/kept_keys.h"
+#include <cstdio>
+
+static int g_pass = 0, g_fail = 0;
+static void check(bool ok, const char* what) {
+    ok ? ++g_pass : ++g_fail;
+    if (!ok) printf("FAILED: %s\n", what);
+}
+
+int main() {
+    const int kDown = 0x28, kF5 = 0x74;
+    {  // a host that reads the keyboard itself, the guard's copy first
+        keptkeys::Pairing p;
+        check(p.guardPress(kDown, 1000, 1005), "the guard's press, nothing from the host yet: counted");
+        check(!p.hostPress(kDown, 1010), "the host's copy of it, the key still held: not counted again");
+        p.guardRelease(kDown, 1100);
+        p.hostRelease(kDown, 1100);
+        check(p.guardPress(kDown, 1200, 1205), "the next press: counted");
+        check(!p.hostPress(kDown, 1900), "its copy after a frame of 0.7 s, the key still held: not counted again");
+    }
+    {  // a quick tap: let go before the host's copy comes
+        keptkeys::Pairing p;
+        check(p.guardPress(kDown, 1000, 1016), "a tap from the guard: counted");
+        p.guardRelease(kDown, 1016);
+        check(!p.hostPress(kDown, 1032), "the host's copy of the tap, just after its release: not counted again");
+        p.hostRelease(kDown, 1032);
+        check(p.hostPress(kDown, 1048), "a second press from the host right after: counted (the tap had its copy)");
+    }
+    {  // the host's copy first
+        keptkeys::Pairing p;
+        check(p.hostPress(kDown, 1000), "the host's press first: counted");
+        check(!p.guardPress(kDown, 990, 1005), "the guard's copy of it (the key went down just before): not counted again");
+        p.hostRelease(kDown, 1100);
+        p.guardRelease(kDown, 1100);
+        check(p.hostPress(kDown, 1300), "the next press, the host's first again: counted");
+        p.hostRelease(kDown, 1310);
+        check(!p.guardPress(kDown, 1295, 1320), "the guard's copy of that tap: not counted again");
+    }
+    {  // a host that hears its keys from the window: it never gives a press the guard kept
+        keptkeys::Pairing p;
+        check(p.hostPress(kF5, 1000), "the key that opens the menu, not kept: the host's, counted");
+        p.hostRelease(kF5, 1050);
+        check(p.guardPress(kF5, 1090, 1100), "pressed again 90 ms later, kept this time: another press, counted");
+        p.guardRelease(kF5, 1150);
+        check(p.guardPress(kF5, 1200, 1210), "and again: counted");
+        p.guardRelease(kF5, 1260);
+        check(p.hostPress(kF5, 1700), "the host's press of that key long after the kept one was let go: counted");
+    }
+    {  // each key by itself
+        keptkeys::Pairing p;
+        check(p.guardPress(kDown, 1000, 1005), "Down from the guard: counted");
+        check(p.hostPress(kF5, 1006), "F5 from the host meanwhile: counted");
+        check(!p.hostPress(kDown, 1010), "Down's copy from the host: not counted again");
+    }
+    {  // a host fed by the window, after a kept tap: its next press went to the window, so it is no copy
+        keptkeys::Pairing p;
+        check(p.guardPress(kF5, 1000, 1005, 3), "the key that closes the menu, kept: counted");
+        p.guardRelease(kF5, 1050);
+        check(p.hostPress(kF5, 1100, 4), "pressed again at once, the window got that press: the host's, counted");
+    }
+    {  // a host that reads the keyboard itself and missed a kept tap: the press it shows next is the window's new one
+        keptkeys::Pairing p;
+        check(p.guardPress(kDown, 1000, 1005, 0), "the guard's press: counted");
+        check(!p.hostPress(kDown, 1010, 0), "the host's copy with the key still kept: not counted again");
+        p.guardRelease(kDown, 1100);
+        p.hostRelease(kDown, 1100);
+        check(p.guardPress(kDown, 1200, 1205, 0), "a tap from the guard: counted");
+        p.guardRelease(kDown, 1216);
+        check(p.hostPress(kDown, 1232, 1), "the host's press just after, one having gone to the window since: that one, counted");
+        p.hostRelease(kDown, 1300);
+        check(p.guardPress(kDown, 1400, 1405, 1), "another tap from the guard: counted");
+        p.guardRelease(kDown, 1416);
+        check(!p.hostPress(kDown, 1432, 1), "its copy just after, nothing to the window since: not counted again");
+    }
+    {  // the guard's release comes after the host's next press of the key
+        keptkeys::Pairing p;
+        check(p.guardPress(kDown, 1000, 1005), "the guard's press: counted");
+        check(!p.hostPress(kDown, 1010), "the host's copy: not counted again");
+        check(!p.hostPressedSince(kDown, 1095), "let go at 1095, the host's press is older: the release is the key's");
+        p.hostRelease(kDown, 1100);
+        check(p.hostPress(kDown, 1120), "pressed again, the host's first: counted");
+        check(p.hostPressedSince(kDown, 1095), "the guard's release from 1095 comes now: the key is held anew");
+        p.guardRelease(kDown, 1130);
+        check(!p.guardPress(kDown, 1115, 1130), "the guard's copy of the new press: not counted again");
+    }
+    {  // the host's press is over, the kept one is still held: two presses
+        keptkeys::Pairing p;
+        check(p.hostPress(kF5, 1060), "the key that opens the menu, shown late by the host: counted");
+        p.hostRelease(kF5, 1060);
+        check(p.guardPress(kF5, 1070, 1075, 0, true), "pressed again at once and kept, still held: another press, counted");
+    }
+    {  // the kept key's release is still to come when the host shows a press the window got since
+        keptkeys::Pairing p;
+        check(p.guardPress(kF5, 1000, 1005, 3), "a kept press: counted");
+        check(p.hostPress(kF5, 1040, 4), "the host's press, one having gone to the window since: that one, counted");
+    }
+    {  // the host's next press in the clock step of the guard's release
+        keptkeys::Pairing p;
+        check(p.guardPress(kDown, 1000, 1005), "the guard's press: counted");
+        check(!p.hostPress(kDown, 1010), "the host's copy: not counted again");
+        p.hostRelease(kDown, 1095);
+        check(p.hostPress(kDown, 1095), "pressed again, the host's first: counted");
+        check(p.hostPressedSince(kDown, 1095), "the guard's release from that same step: the key is held anew");
+    }
+    {  // a tap the host shows and ends before the window's release message is taken (the window takes them once a frame)
+        keptkeys::Pairing p;
+        check(p.hostPress(kDown, 120), "pressed at 100, shown by the host at 120: counted");
+        p.hostRelease(kDown, 160);
+        check(!p.guardPress(kDown, 100, 160, 0, true), "the guard's copy, its release still to come: the host's began after it, not counted again");
+    }
+    {  // Alt by the key message's own word: F10 comes as a system key message with or without it
+        check(!keptkeys::messageAlt(0x00440001), "F10 alone: no Alt");
+        check(keptkeys::messageAlt(0x20440001), "Alt+F10: Alt");
+        check(!keptkeys::messageAlt(0xC0440001), "F10 let go, alone: no Alt");
+        check(keptkeys::messageAlt(0x20210001), "Alt+F: Alt");
+    }
+    {  // the modifiers of a kept press, from its message and the keys held then
+        check(keptkeys::pressMods(0x00440001, false, false, false) == 0, "F10 alone: none");
+        check(keptkeys::pressMods(0x00210001, true, false, false) == 1, "Ctrl+F: Ctrl");
+        check(keptkeys::pressMods(0x00210001, false, true, false) == 4, "Shift+F: Shift");
+        check(keptkeys::pressMods(0x20210001, false, false, false) == 2, "Alt+F, by the message: Alt");
+        check(keptkeys::pressMods(0x00210001, false, false, true) == 2, "F with the Alt key held, the message silent: Alt");
+        check(keptkeys::pressMods(0x20210001, true, true, true) == 7, "Ctrl+Alt+Shift+F: all three");
+    }
+    {  // a key of the menu's held: its release may have been lost
+        keptkeys::HeldLimit h;
+        check(h.within(kDown, true, true, 100.0, 8.0), "just pressed: counts");
+        check(h.within(kDown, true, false, 107.9, 8.0), "held 7.9 s: still counts");
+        check(!h.within(kDown, true, false, 108.1, 8.0), "held 8.1 s: its release was lost, no longer counts");
+        check(!h.within(kDown, true, false, 120.0, 8.0), "still down later: stays out");
+        check(h.within(kDown, true, true, 121.0, 8.0), "pressed anew with no release seen: counts again");
+        check(!h.within(kDown, true, false, 129.5, 8.0), "and that one held 8.5 s: out again");
+        check(!h.within(kDown, false, false, 130.0, 8.0), "let go: not down");
+        check(h.within(kDown, true, false, 131.0, 8.0), "down again after a release: counts");
+        check(h.within(kDown + 1, true, false, 131.0, 8.0), "another key: its own time");
+    }
+    printf("%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
