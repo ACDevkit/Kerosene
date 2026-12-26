@@ -37,8 +37,8 @@ marked **N/A**, and say what to use instead.
   0.12.0 saw them before you changed them; with no restore point yet they aren't changed (you're told). The game's own
   progress (cash, training levels, story) is never reset.
 - NPC pieces' colours (#306): a colour NPCs wear is an item of its own with no record of its model, only colour tags, and it
-  goes on by its own key once a ped kit that names it is registered (`src/wardrobe_colours.inc`: 19,176 colours and prints
-  of 1,706 pieces). They're styles of the piece in Extra Pieces, after the ones listed before; 148 of the pieces had no row
+  goes on by its own key once a ped kit that names it is registered (`src/wardrobe_colours.inc`: 19,740 colours and prints
+  of 1,711 pieces). They're styles of the piece in Extra Pieces, after the ones listed before; 147 of the pieces had no row
   there, or only one in Clothing, and have one of their own now. Over 1,000 are colours
   no NPC outfit wears; most of those are in Jason's and Lucia's own kits, so no ped kit is registered for them. What the
   shops sell in the same cut and colour isn't listed again. Style 1 of some pieces is
@@ -46,6 +46,12 @@ marked **N/A**, and say what to use instead.
   brown), so styles have numbers, not names. A piece's other cuts (the hood up, a
   shirt open or tucked in, a cap backwards) can't be picked yet: its colours are all worn the way of its first style. A
   piece copied from an NPC keeps its colour when it's one of these.
+- Most of what NPCs wear is one of those styles by another item number. Wearing Now names it by the style it is (`kWornAs`),
+  and what has no style, such as children's clothes, by its model (`kWornNamed`). The same style in another cut has the same
+  name. Taking it off, outfits and Favorites still go by the item itself.
+- Some 2,700 of the hats and glasses NPCs wear are such a copy for one outfit, with two amounts of its own, 0-255 each. In game
+  they're the same style, some of them more faded, and a few glasses with the lens tinted or mirrored differently. They're
+  named by the style and not listed apart.
 - Hoods follow the game's own wardrobe, by what it does with each kind of headwear (in game, 2026-12-25): a hood up goes
   over a cap worn forwards, a beanie, a visor, a headscarf or a balaclava, but not with a cap worn backwards, a hat with a
   brim, a helmet, headphones or a mask of the whole head. The piece put on last wins: the hood goes down, the cap turns
@@ -53,8 +59,8 @@ marked **N/A**, and say what to use instead.
   it says that too (kept on with other clothes over them, one can leave the chest bare). A saved outfit goes on as it was saved.
 - Many NPC tops are cut to be worn tucked in, and the game hides the body under them down to the waist. With nothing
   worn over that edge you can see through the character there. The list has them in that cut, as on 0.15.0.
-- A hair piece the game takes the hair off for (thin NPC headbands, with the salon's hairstyles) doesn't go on: the hair
-  comes back and the notification says so.
+- A hair piece the game takes the hair off for (thin NPC headbands, with the salon's hairstyles) doesn't go on: Kerosene
+  puts the hair back, and the notification says so, also when the game doesn't take it back (pick it again then).
 - Tights were listed in Pants before 0.15.1. A key bound to them is saved under Leggings now, so it does nothing after going
   back to an older Kerosene (bind it again there).
 - 762 of the 10,001 NPC kit pieces from 0.12.0 aren't listed any more: they're templates the kits' other items only inherit

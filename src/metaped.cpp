@@ -225,6 +225,7 @@ constexpr uint64_t kKeyRva = 0x01A67930, kResidentRva = 0x019E4DD0, kRequestRva 
 // ReleaseMetaPedAsset(key*): takes back one request for that key (research/wardrobe/NOTES.md, "requests are kept"), and
 // the pool of loaded parts it empties: a pointer to {items, u32 item size, u32 how many fit, i32 in use}.
 constexpr uint64_t kReleaseRva = 0x00C3C670, kPartPoolRva = 0x078A94E8;
+double g_noRoomAt = -1;
 constexpr int kPartsLeft = 128;  // left for the game itself: with none free its next ped crashes it
 constexpr uint32_t kModelInfoOff = 0x20, kGenderOff = 0x264, kGenderOther = 0xF6A70676u;
 constexpr uint64_t kRemoveItemRva = 0x019E50C0;  // RemoveMetaPedItem(u32 ecs handle, u32 item, u32 hide proxy 0)
@@ -867,6 +868,7 @@ bool requestPiece(const PieceKey& k, std::string* why) {
     if (!canWear(why)) return false;
     const int room = guardedRoom();
     if (room >= 0 && room < kPartsLeft) {
+        g_noRoomAt = util::now();
         static double said = -60;
         if (util::now() - said > 10) said = util::now(), util::log("metaped: the game has room for %d more parts of looks: nothing more is asked for", room);
         if (why) *why = "the game has no room for more clothes right now";
@@ -1046,9 +1048,12 @@ int pieceLoaded(const PieceKey& k) {
 }
 void noteAsked(const PieceKey& k);
 std::map<uint32_t, int> simHeld;  // requests the game still holds, per piece
+bool simNoRoom = false;           // the game is nearly full: it's asked for nothing more
+double g_noRoomAt = -1;
 bool releasePiece(const PieceKey& k) { --simHeld[uint32_t(k.lo)]; return true; }
 bool requestPiece(const PieceKey& k, std::string* why) {
     if (!supported(why)) return false;
+    if (simNoRoom) { g_noRoomAt = util::now(); if (why) *why = "the game has no room for more clothes right now"; return false; }
     ++simRequests[uint32_t(k.lo)];
     ++simHeld[uint32_t(k.lo)];
     noteAsked(k);
@@ -1061,6 +1066,7 @@ bool requestPiece(const PieceKey& k, std::string* why) {
 // looks in all: after about a thousand different pieces in one session the next request crashed it (in game, 2026-12-26,
 // twice). So each request is counted here and taken back once the piece hasn't been asked for a while; what a ped wears
 // the game holds by itself. Pieces only (key type 1): a kit's requests are kept, its pieces need it.
+double noRoomAt() { return g_noRoomAt; }
 constexpr double kAskedKeep = 20.0;  // longer than any wait for a piece to load and go on
 struct Asked { PieceKey k; int n; double last; };
 std::vector<Asked> g_asked;
