@@ -42,6 +42,7 @@
 #include <cstring>
 #include <set>
 #include <unordered_map>
+#include <utility>
 #include "natives.h"  // ViceHook SDK: includes main.h, types.h, nativecaller.h
 #include "../include/kerosene_addon.h"
 
@@ -524,6 +525,8 @@ std::string status();                                 // "Jason as Cal", "Lucia 
 uint64_t model();                                     // the model whose look your story character wears (0 none)
 int look();
 bool* match();                                        // Match Body: a woman's look on Lucia, a man's on Jason (switching first)
+bool* keepBody();                                     // Keep Detailed Body: swap NPC body layers for Jason's (male) / Lucia's (female) detailed body
+void onKeepBodyChanged();                             // UI callback: save keep_body and re-apply the active look
 char bodyOf(uint64_t model);                          // the model's body: m, f, M / F (XXL), b (bodybuilder), k, i (child); 0 unknown
 int start(uint64_t model, int index, std::string* why);   // worker fiber; 1 worn, 0 can't be worn (why: become it instead),
                                                           // -1 refused and said why (the switch to the right lead failed)
@@ -1019,6 +1022,12 @@ bool canDress(std::string* why = nullptr);
 bool dress(const Ped& p, const std::vector<uint32_t>& items, std::string* why = nullptr);
 // 0.13.1: the look p wears now built again as a whole, so the game hides the body under the clothes it wears now; asynchronous.
 bool rebuild(const Ped& p, std::string* why = nullptr);
+// Rebuild ped p's current look as a whole, adding extra {item, pack} pieces (pack 0 = default 0x44E21C90) into
+// the outfit collection before building. If allowGenitalsChar != 0 (0x072B3FF4 Jason/male or 0xD058819F Lucia/female),
+// registers that character's restricted anatomical assets in the game's allowlist (0x02773FF0) under the composer lock
+// first so ADD_PIECE (0x01D8E120) and recompute (0x027743B0 -> 0x05BEF260) accept and stamp them into the built outfit.
+bool rebuildWithPieces(const Ped& p, const std::vector<std::pair<uint32_t, uint32_t>>& addPieces,
+                       uint32_t allowGenitalsChar, int* addedOut = nullptr, std::string* why = nullptr);
 bool remove(const Ped& p, const std::vector<uint32_t>& categories, std::string* why = nullptr);
 StripResult plan(const std::vector<uint32_t>& categories, bool bodyKnown = false);  // what would come off (requested, base, leftOn): no game calls
 StripResult strip(const Ped& p, bool bodyKnown = false);              // worker fiber (waits ~4 s): every clothing category off, then checked
@@ -1027,6 +1036,7 @@ struct PieceKey { uint64_t lo = 0; uint32_t hi = 0; int gender = -1; };
 bool canWear(std::string* why = nullptr);
 // pack 0: the item's default pack (0x44E21C90); another pack keeps a piece from the game's own packs.
 bool pieceKey(const Ped& p, uint32_t item, PieceKey* out, std::string* why = nullptr, uint32_t pack = 0);  // false: no such piece for this body
+bool pieceKeyForGender(uint32_t item, int gender, PieceKey* out, std::string* why = nullptr, uint32_t pack = 0);  // explicit body gender (0 female, 1 male)
 // Every piece on the ped: its item and category, and its key when the game's record of it holds a valid one (keyAt >= 0).
 struct Worn { uint32_t item = 0, cat = 0; uint64_t def = 0; PieceKey key; int keyAt = -1; };
 bool worn(const Ped& p, std::vector<Worn>* out, std::string* why = nullptr);
@@ -1051,6 +1061,12 @@ void removePiece(const Ped& p, uint32_t item);                       // an item 
 bool hasBody(const std::vector<uint32_t>& categories);               // both body layers (basetops + basebottoms, or a story model's bodyuppers + bodylowers)
 std::string name(uint32_t category);          // "tshirts", or the hash
 std::string list(const std::vector<uint32_t>& categories);
+// Rebuild ped p's current look as a whole, adding extra {item, pack} pieces (pack 0 = default 0x44E21C90) into
+// the outfit collection before building. If allowGenitalsChar != 0 (0x072B3FF4 Jason/male or 0xD058819F Lucia/female),
+// registers that character's restricted anatomical assets in the game's allowlist (0x02773FF0) under the composer lock
+// first so ADD_PIECE (0x01D8E120) and recompute (0x027743B0 -> 0x05BEF260) accept and stamp them into the built outfit.
+bool rebuildWithPieces(const Ped& p, const std::vector<std::pair<uint32_t, uint32_t>>& addPieces,
+                       uint32_t allowGenitalsChar, int* addedOut = nullptr, std::string* why = nullptr);
 }  // namespace metaped
 // Restore Character (Failsafe) (failsafe.cpp, 0.12.0; #149, discussion #140, #101): a restore point per lead, taken when
 // a session starts and before its first change, only from a whole look (a head and a body), kept in restore_point.ini;
