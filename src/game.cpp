@@ -187,6 +187,7 @@ int leadOf(const Ped& p) {
     const uint32_t c = charOf(p);
     return c == kJason ? 1 : c == kLucia ? 0 : -1;
 }
+Ped storyPed(int lead) { return storyPedNow(lead ? kJason : kLucia); }
 // The leads' own bodies, known for sure (player_story000_00 / _01, in game): never taken for a model you became. Spawning
 // "Lucia (Player Model)" with Change Model put Lucia's own body on the became list, and from then on Kerosene never
 // learned it as hers (logged every 2 s) and took her own body for "not theirs" (0.13.1).

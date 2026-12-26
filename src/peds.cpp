@@ -105,6 +105,24 @@ void becomeLead(int want) {
 }
 void becomeModel(uint64_t key, const std::string& label, int look) {
     if (!game::modelIsPed(key)) return util::notify("%s is not a ped model in this game build", label.c_str());
+    const bool editOther = *wearlook::mode() == 0 && wearlook::targetingOther();
+    if (editOther) {
+        const int tw = wearlook::targetLead();
+        const char* who = tw ? "Jason" : "Lucia";
+        if (animalModel(key)) {
+            return util::notify("%s can't be worn as a look on %s", label.c_str(), i18n::tr(who).c_str());
+        }
+        if (const int asLead = game::leadOfModel(key); asLead == tw) {
+            wearlook::revertTarget();
+            return;
+        }
+        std::string why;
+        const int r = wearlook::startFor(tw, key, look, &why);
+        if (r == 0) {
+            util::notify("%s can't be worn on %s (%s)", label.c_str(), i18n::tr(who).c_str(), i18n::tr(why).c_str());
+        }
+        return;
+    }
     // 0.13.1 (#177): a lead's own body is that lead: the swap, then their look if one was picked (Character Looks)
     if (const int asLead = game::leadOfModel(key); asLead >= 0 && (game::transformed() || game::lead() != asLead)) {
         becomeLead(asLead);
@@ -585,7 +603,9 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
         std::string pretty = i18n::name("ped", m.name, label(m));
         const char* st = m.state > 0 ? "accepted by the game" : m.state < 0 ? "REJECTED by this game build" : "not checked yet";
         const bool spawn = g_spawnHere;
-        const std::string verb = i18n::tr(spawn ? "Spawn" : *wearlook::mode() == 0 ? "Wear the look of" : "Become");
+        const std::string verb = (!spawn && *wearlook::mode() == 0 && wearlook::targetingOther())
+            ? util::fmt("Edit %s as", wearlook::targetLead() ? "Jason" : "Lucia")
+            : i18n::tr(spawn ? "Spawn" : *wearlook::mode() == 0 ? "Wear the look of" : "Become");
         const std::string status = i18n::tr(st);
         menu.action(pretty, util::fmt("%s this ped. Model \"%s\", key 0x%016llX, %s.", verb.c_str(), m.name.c_str(), (unsigned long long)key, status.c_str()),
                     [key, pretty, spawn] { if (spawn) spawnBeside(key, pretty); else become(key, pretty); })
@@ -693,23 +713,40 @@ int buildMenu() {
     const int limits = ui::create("While You're a Model", "ped_model_limits");  // #41 and fighting as another ped (0.11.0)
     g_wearPage = ui::create("Wear Their Look", "ped_wear_look");                 // Jason or Lucia in another look (0.11.0)
     ui::get(g_wearPage).rebuild = [](ui::Menu& m) {
+        m.list("Target", wearlook::target(), {"Current Character", "Lucia", "Jason"},
+               "Who to edit. Pick Lucia while playing as Jason (or vice versa) to swap their character or outfit remotely without switching.",
+               [] { ui::refresh(); }).noSave();
         m.info("Now", "Who your story character looks like. To the game you're still Jason or Lucia, so the story "
-               "and your money stay yours.", [] { return wearlook::status(); });
+               "and your money stay yours.", [] { return wearlook::targetStatus(); });
         m.link("Pick a Character", g_changerMenu, "Choose a Model: pick anyone to wear their look (with Mode "
                "set to Wear Their Look).");
         m.action("Next Outfit", "The character's next look (each is a whole outfit, including ones the game only "
-                 "uses in scenes).", [] { wearlook::nextLook(+1); })
-            .val([] { return wearlook::model() ? util::fmt("%d", wearlook::look()) : std::string("-"); });
-        m.action("Previous Outfit", "The character's previous look.", [] { wearlook::nextLook(-1); });
+                 "uses in scenes).", [] { wearlook::nextLookTarget(+1); })
+            .val([] { return wearlook::targetModel() ? util::fmt("%d", wearlook::targetLook()) : std::string("-"); });
+        m.action("Previous Outfit", "The character's previous look.", [] { wearlook::nextLookTarget(-1); });
+        m.action("Edit Live Wardrobe (Nearby)", "Open piece-by-piece Wardrobe for the targeted other protagonist if they are spawned nearby.", [] {
+            const int tw = wearlook::targetLead();
+            const char* who = tw == 1 ? "Jason" : tw == 0 ? "Lucia" : "Target";
+            Ped p = wearlook::targetPed();
+            if (!game::exists(p)) {
+                return util::notify("%s isn't spawned nearby right now (Pick a Character and Next/Previous Outfit still work remotely)",
+                                    i18n::tr(who).c_str());
+            }
+            if (p == game::me()) {
+                return util::notify("Use the main Wardrobe menu for the character you're playing as");
+            }
+            wardrobe::pedClothingFor(p, "");
+            ui::push(wardrobe::pedClothingMenu());
+        });
         m.toggle("Match Body", wearlook::match(), "A woman's look goes on Lucia and a man's on Jason, switching "
                  "characters first if needed, so nothing stretches. Off: whoever you are wears it.", [] { wearlook::saveSettings(); })
             .noSave();
         m.toggle("Keep It On", wearlook::keep(), "When the game redresses Jason or Lucia (cutscene, safe house, "
                  "respawn, loading a save), the look goes back on within a few seconds.", [] { wearlook::saveSettings(); })
             .noSave();
-        m.action("Wear Again", "Put the look back on now, after the game took it off or a mission paused Keep It On.", [] { wearlook::again(); });
+        m.action("Wear Again", "Put the look back on now, after the game took it off or a mission paused Keep It On.", [] { wearlook::againTarget(); });
         m.action("Revert to Yourself", "Back to Jason's or Lucia's own look, exactly as before, with nothing of the "
-                 "other look left on.", [] { wearlook::revert(); });
+                 "other look left on.", [] { wearlook::revertTarget(); });
         m.info("Good to Know", "Jason and Lucia each keep their own look, even after loading a save. Revert before "
                "using the Wardrobe. Child or very large looks can still look off.");
     };

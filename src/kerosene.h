@@ -111,6 +111,7 @@ inline constexpr const char* kNpcInScene = "That ped is part of a story scene: M
 // If you are that character, control, position and seat come back to the new ped.
 // Waits: worker fiber only.
 bool rebuildStoryCharacter(uint32_t charHash);
+Ped storyPed(int lead);  // the ped the game has for lead 0 (Lucia) or 1 (Jason), if spawned
 bool transformed();                           // you're controlling another ped (a model change, or an NPC you took over)
 Ped basePed();                                // your story character, even while you're another ped
 uint32_t originalCharacter();                 // its persistent-character hash when known (0 if not)
@@ -523,6 +524,23 @@ bool active();                                        // the character you are w
 std::string status();                                 // "Jason as Cal", "Lucia as herself"...
 uint64_t model();                                     // the model whose look your story character wears (0 none)
 int look();
+// Remote Edit Other Lead (session-only selector; 0 Current, 1 Lucia, 2 Jason).
+int* target();
+int targetLead();                                     // 0 Lucia, 1 Jason, -1 unknown
+bool targetingOther();                                // true when targetLead() != current lead
+std::string targetStatus();
+uint64_t targetModel();
+int targetLook();
+Ped targetPed();
+int startFor(int w, uint64_t model, int index, std::string* why);  // worker fiber; edits lead w remotely if w != current
+void nextLookTarget(int dir);
+void againTarget();
+void revertTarget();
+bool activeFor(int w);                                // lead w (0 Lucia, 1 Jason) has a look saved on
+uint64_t modelFor(int w);
+int lookFor(int w);
+void setLookFor(int w, int index);                    // UI-callable: persist & apply look index for lead w (remote-safe)
+void revertLeadSync(int w);                           // worker fiber: clear lead w's look & rebuild if spawned
 bool* match();                                        // Match Body: a woman's look on Lucia, a man's on Jason (switching first)
 char bodyOf(uint64_t model);                          // the model's body: m, f, M / F (XXL), b (bodybuilder), k, i (child); 0 unknown
 int start(uint64_t model, int index, std::string* why);   // worker fiber; 1 worn, 0 can't be worn (why: become it instead),
@@ -1093,6 +1111,7 @@ void off();                            // Unload Kerosene: the character's own b
 void resetAll();                       // Reset Kerosene: both characters' own body, size, face, fit and bounce (saved)
 void shutdown(bool processExit);       // DllMain detach: our pose callbacks off (no game calls; waits unless the game is exiting)
 void simSet(bool on, int who);         // the simulator only: the menu acts as if the game were there (who 0 Jason, 1 Lucia)
+void setTarget(int who);               // 0 Automatic, 1 Jason, 2 Lucia (synced from Wardrobe > Character)
 }  // namespace bodyshape
 // Character looks (looks.cpp, 0.10.0, pull request #26 by dschmidt10): any ped in one of its own model's looks
 // (outfit:<model>#look=N), including looks the game never picks at random (cs_mandy's look 1). Build 1.0.2.1 only:

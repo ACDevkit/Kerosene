@@ -93,6 +93,7 @@ bool g_paused[2] = {false, false};
 bool g_keep = true;                 // Keep It On (the watcher)
 bool g_match = true;                // Match Body: a woman's look on Lucia, a man's on Jason (switching first)
 int g_mode = 0;                     // Model Changer > Mode: 0 Wear Their Look, 1 Become Them
+int g_target = 0;                   // Model Changer > Wear Their Look > Target: 0 Current, 1 Lucia, 2 Jason (session-only)
 bool g_loaded = false;
 double g_next = 0, g_lastApply = 0, g_winStart = 0, g_controlSince = 0;
 int g_winCount = 0;
@@ -1347,13 +1348,38 @@ bool active() {
     const int w = who(game::me());
     return w >= 0 && g_st[w].on;
 }
-std::string status() {
+std::string statusFor(int w) {
     load();
-    const int w = who(game::basePed());
-    if (w < 0) return i18n::tr("-");
+    if (w < 0 || w > 1) return i18n::tr("-");
     if (!g_st[w].on) return util::fmt(i18n::tr("%s as themselves").c_str(), i18n::tr(whoName(w)).c_str());
     return util::fmt(i18n::tr("%s as %s").c_str(), i18n::tr(whoName(w)).c_str(), modelLabel(g_st[w].model).c_str()) +
            (g_paused[w] ? " " + i18n::tr("(paused)") : std::string());
+}
+std::string status() {
+    return statusFor(who(game::basePed()));
+}
+int* target() { return &g_target; }
+int targetLead() { return g_target == 1 ? 0 : g_target == 2 ? 1 : who(game::basePed()); }
+bool targetingOther() {
+    const int w = targetLead();
+    const int cur = who(game::basePed());
+    return w >= 0 && w != cur;
+}
+std::string targetStatus() { return statusFor(targetLead()); }
+uint64_t targetModel() {
+    load();
+    const int w = targetLead();
+    return w >= 0 && g_st[w].on ? g_st[w].model : 0;
+}
+int targetLook() {
+    load();
+    const int w = targetLead();
+    return w >= 0 ? g_st[w].look : 0;
+}
+Ped targetPed() {
+    const int w = targetLead();
+    if (w < 0) return Ped{};
+    return w == who(game::me()) ? game::me() : game::storyPed(w);
 }
 uint64_t model() { load(); const int w = who(game::basePed()); return w >= 0 && g_st[w].on ? g_st[w].model : 0; }
 int look() { load(); const int w = who(game::basePed()); return w >= 0 ? g_st[w].look : 0; }
@@ -1528,6 +1554,170 @@ bool anyOn() {
 bool anyWorn() {
     load();
     return anyOn() || g_back[0].guard || g_back[1].guard;
+}
+
+// Remote Edit Other Lead (worker fiber): modifies lead w (0 Lucia, 1 Jason) without switching away from game::me().
+int startFor(int w, uint64_t model, int index, std::string* why) {
+    if (w < 0 || w > 1) {
+        if (why) *why = i18n::tr("pick Lucia or Jason first");
+        return 0;
+    }
+    if (w == who(game::me())) return start(model, index, why);
+    load();
+    Ped other = game::storyPed(w);
+    Ped probe = game::exists(other) ? other : game::me();
+    std::string lw;
+    const int n = looks::countOf(probe, model, &lw);
+    if (n <= 0) {
+        if (why) *why = n < 0 ? lw : i18n::tr("it has no look of its own in the game's outfit data");
+        return 0;
+    }
+    const int lookIdx = std::max(0, std::min(index, n - 1));
+    g_st[w] = {model, lookIdx, true};
+    g_paused[w] = false;
+    g_custom[w] = Custom{};
+    g_watching[w] = false;
+    g_expect[w].clear();
+    g_back[w].settled.clear();
+    g_back[w].lastFixed.clear();
+    g_back[w].sameAgain = 0;
+    g_back[w].cleanSig = 0;
+    g_back[w].guard = true;
+    save();
+    if (game::exists(other)) {
+        const bool liveOk = apply(w, other, false);
+        util::log("wear look: remote: %s as %s (look %d): %s", whoName(w), modelLabel(model).c_str(), lookIdx,
+                  liveOk ? "applied live" : "saved for next appearance/switch");
+        util::notify(liveOk ? "%s now looks like %s (look %d) [remote]"
+                            : "%s set to %s (look %d): applies on next appearance/switch",
+                     i18n::tr(whoName(w)).c_str(), modelLabel(model).c_str(), lookIdx);
+    } else {
+        util::log("wear look: remote: %s set to %s (look %d; parked)", whoName(w), modelLabel(model).c_str(), lookIdx);
+        util::notify("%s set to %s (look %d): applies when %s appears or you switch",
+                     i18n::tr(whoName(w)).c_str(), modelLabel(model).c_str(), lookIdx, i18n::tr(whoName(w)).c_str());
+    }
+    ui::refresh();
+    return 1;
+}
+
+void nextLookTarget(int dir) {
+    load();
+    const int w = targetLead();
+    if (w < 0 || w == who(game::me())) return nextLook(dir);
+    if (!g_st[w].on) {
+        return util::notify("%s has no Wear Their Look set yet: use Pick a Character first", i18n::tr(whoName(w)).c_str());
+    }
+    jobs::post(i18n::tr("Changing the look").c_str(), [w, dir] {
+        Ped other = game::storyPed(w);
+        Ped probe = game::exists(other) ? other : game::me();
+        const int n = looks::countOf(probe, g_st[w].model);
+        if (n <= 0) return util::notify("%s", i18n::tr("This character's looks can't be read right now").c_str());
+        g_st[w].look = ((g_st[w].look + dir) % n + n) % n;
+        g_paused[w] = false;
+        g_custom[w] = Custom{};
+        save();
+        const bool spawned = game::exists(other);
+        if (spawned) apply(w, other, false);
+        util::notify(spawned ? "%s (%s): look %d of %d"
+                             : "%s (%s): look %d of %d (applies when nearby/switched)",
+                     i18n::tr(whoName(w)).c_str(), modelLabel(g_st[w].model).c_str(), g_st[w].look, n);
+        ui::refresh();
+    });
+}
+
+void againTarget() {
+    load();
+    const int w = targetLead();
+    if (w < 0 || w == who(game::me())) return again();
+    if (!g_st[w].on) {
+        return util::notify("%s has no Wear Their Look set yet", i18n::tr(whoName(w)).c_str());
+    }
+    jobs::post(i18n::tr("Putting the look back").c_str(), [w] {
+        Ped other = game::storyPed(w);
+        if (game::exists(other)) {
+            apply(w, other, false);
+            util::notify("%s: re-applied %s (look %d)", i18n::tr(whoName(w)).c_str(), modelLabel(g_st[w].model).c_str(), g_st[w].look);
+        } else {
+            util::notify("%s: %s (look %d) queued for next appearance/switch", i18n::tr(whoName(w)).c_str(),
+                         modelLabel(g_st[w].model).c_str(), g_st[w].look);
+        }
+        ui::refresh();
+    });
+}
+
+void revertTarget() {
+    load();
+    const int w = targetLead();
+    if (w < 0 || w == who(game::me())) return revert();
+    if (!g_st[w].on) {
+        return util::notify(i18n::tr("%s already looks like themselves").c_str(), i18n::tr(whoName(w)).c_str());
+    }
+    g_st[w].on = false;
+    g_paused[w] = false;
+    g_expect[w].clear();
+    g_watching[w] = false;
+    g_custom[w] = Custom{};
+    save();
+    jobs::post(i18n::tr("Back to your own look").c_str(), [w] {
+        Ped other = game::storyPed(w);
+        if (game::exists(other)) {
+            game::rebuildStoryCharacter(w ? kJason : kLucia);
+            util::notify("%s reverted to their own look", i18n::tr(whoName(w)).c_str());
+        } else {
+            util::notify("%s reverted to their own look (applies on next appearance/switch)", i18n::tr(whoName(w)).c_str());
+        }
+        ui::refresh();
+    });
+}
+
+bool activeFor(int w) {
+    load();
+    return w >= 0 && w < 2 && g_st[w].on;
+}
+uint64_t modelFor(int w) {
+    load();
+    return w >= 0 && w < 2 && g_st[w].on ? g_st[w].model : 0;
+}
+int lookFor(int w) {
+    load();
+    return w >= 0 && w < 2 ? g_st[w].look : 0;
+}
+void setLookFor(int w, int index) {
+    load();
+    if (w < 0 || w > 1 || !g_st[w].on) return;
+    jobs::post(i18n::tr("Changing the look").c_str(), [w, index] {
+        Ped p = (w == who(game::me())) ? game::me() : game::storyPed(w);
+        Ped probe = game::exists(p) ? p : game::me();
+        const int n = looks::countOf(probe, g_st[w].model);
+        if (n <= 0) return util::notify("%s", i18n::tr("This character's looks can't be read right now").c_str());
+        const int clamped = std::max(0, std::min(index, n - 1));
+        g_st[w].look = clamped;
+        g_paused[w] = false;
+        g_custom[w] = Custom{};
+        save();
+        const bool spawned = game::exists(p);
+        if (spawned) apply(w, p, false);
+        util::notify(spawned ? "%s (%s): look %d of %d"
+                             : "%s (%s): look %d of %d (applies when nearby/switched)",
+                     i18n::tr(whoName(w)).c_str(), modelLabel(g_st[w].model).c_str(), g_st[w].look, n);
+        ui::refresh();
+    });
+}
+void revertLeadSync(int w) {
+    load();
+    if (w < 0 || w > 1 || !g_st[w].on) return;
+    if (w == who(game::me())) {
+        takeOff(nullptr, true);
+        return;
+    }
+    g_st[w].on = false;
+    g_paused[w] = false;
+    g_expect[w].clear();
+    g_watching[w] = false;
+    g_custom[w] = Custom{};
+    save();
+    Ped other = game::storyPed(w);
+    if (game::exists(other)) game::rebuildStoryCharacter(w ? kJason : kLucia);
 }
 
 // Restore Original Character (worker fiber, waits). A worn look is kept on purpose, across loads and restarts (Keep It
@@ -1763,6 +1953,27 @@ void tick(double now) {
     double t0 = timed ? util::now() : 0;
     backTick(now);  // the way back: a lead who wears no look kept in their own
     if (timed) perflog::add("wearlook: the way back", (util::now() - t0) * 1000.0);
+    // Also keep the other (non-controlled) protagonist's Wear Their Look on if they're spawned nearby.
+    if (g_keep && !g_applying && !jobs::busy() && now - g_lastApply >= kAgainAfter &&
+        !CAM::IS_SCREEN_FADED_OUT() && !STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS()) {
+        static double s_otherWinStart[2] = {};
+        static int s_otherWinCount[2] = {};
+        for (int ow = 0; ow < 2; ++ow) {
+            if (ow == w || !g_st[ow].on || g_paused[ow]) continue;
+            const Ped other = game::storyPed(ow);
+            if (!game::exists(other) || other == me || showing(ow, other)) continue;
+            if (now - s_otherWinStart[ow] > 60.0) s_otherWinStart[ow] = now, s_otherWinCount[ow] = 0;
+            if (++s_otherWinCount[ow] > kMostPerMinute) {
+                g_paused[ow] = true;
+                util::log("wear look: other lead %s redressed by game too often: paused", whoName(ow));
+                continue;
+            }
+            jobs::post(i18n::tr("Putting the look back").c_str(), [ow, other] {
+                if (game::exists(other) && other != game::me()) apply(ow, other, true);
+            });
+            break;
+        }
+    }
     if (w < 0 || !g_st[w].on || !g_keep || g_paused[w] || g_applying || jobs::busy()) return;
     if (now - g_controlSince < kAfterControl || now - g_lastApply < kAgainAfter) return;
     if (CAM::IS_SCREEN_FADED_OUT() || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS()) return;
