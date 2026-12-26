@@ -1417,18 +1417,18 @@ int buildOptions() {
             if (now >= s_next || v != s_v) { s_next = now + 0.5; s_v = v; s_text = vfuel::status(v); }
             return s_text;
         })
-        .real("Fuel Level", &g_fuelPct, 0.f, 100.f, 0.01f, "%.2f%%",
-              "Sets the tank of the vehicle you're in to this percent, to two decimals. Applies when you "
-              "change it; the Fuel Gauge shows the result.", [] { applyFuelLevel(); })
+        .real("Fuel Level", &g_fuelPct, -100.f, 200.f, 0.1f, "%.2f%%",
+              "Sets the tank of the vehicle you're in to this percent (-100 to 200), in tenths. Applies "
+              "when you change it; the Fuel Gauge shows the result.", [] { applyFuelLevel(); })
         .quietRestore()
-        .action("Set Fuel Exactly", "Type a fuel percent (0-100, up to two decimals) for the tank of the vehicle "
-                "you're in.", [] {
-            ui::textInput(i18n::tr("Fuel percent (0-100):"), util::fmt("%.2f", double(g_fuelPct)), [](const std::string& typed) {
+        .action("Set Fuel Exactly", "Type a fuel percent (-100 to 200, up to two decimals) for the tank of the "
+                "vehicle you're in.", [] {
+            ui::textInput(i18n::tr("Fuel percent (-100 to 200):"), util::fmt("%.2f", double(g_fuelPct)), [](const std::string& typed) {
                 char* end = nullptr;
                 const float pct = std::strtof(typed.c_str(), &end);
                 if (end == typed.c_str() || *end != '\0' || !std::isfinite(pct))
-                    return util::notify("Give a number from 0 to 100");
-                g_fuelPct = std::clamp(std::round(pct * 100.f) / 100.f, 0.f, 100.f);
+                    return util::notify("Give a number from -100 to 200");
+                g_fuelPct = std::clamp(std::round(pct * 100.f) / 100.f, -100.f, 200.f);
                 applyFuelLevel();
             });
         })
