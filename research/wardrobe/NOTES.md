@@ -513,3 +513,40 @@ Asked for: one row that puts every catalog piece a story character doesn't own i
 
 What ships (0.14.2, ReSerendipity's #223; `wallet::addItems` already since 0.13.0): `addAllToWardrobe` (wardrobe.cpp),
 menu Wardrobe > Add All to Wardrobe (EXP). The simulator has no transaction code, so the row reports it unavailable there.
+
+## 2026-12-26: requests are kept, and the game crashes when it has no room for one
+
+In game twice, after about 850 and 1,150 different pieces put on in one session: the game's assertion at 0x00B46F7C (int3)
+in the request, 0x007A0E80 -> 0x007A0F00 -> 0x00B46A10. From the 1.0.2.1 executable, addresses are RVAs:
+
+- An asset map entry (0x480 bytes) comes from a pool of **1,300** (pointer at 0x078A94E8: +0x0C how many fit, +0x10 in use;
+  made at 0x0591FE90). With none free the request stops the game, whoever asks: also for its own next ped.
+- A request adds a handle to the entry, in the list for the highest LOD of key[10] (0x08: +0x424 / +0x444, 0x04: +0x434 /
+  +0x454, 0x02: +0x1C / +0x2C, 0x01: +0x404 / +0x414), and the entry goes once all of them are empty (0x027749A0 works out
+  what is wanted, +0x38; 0x0279E770 onwards frees). A piece a ped wears has a handle of its own.
+- **0x00C3C670 `(const key*)` takes one request back** (the game's own callers do so for each request). Kerosene never
+  did: 112 pieces put on and taken off again were all 112 still loaded 8 minutes later.
+- So metaped.cpp counts the pieces it asks for and takes each request back 20 s after the last one (`askedTick`), and
+  asks for nothing while fewer than 128 are free. Look keys (type 4, the kits) are kept as before: the pieces a kit defines
+  need it. In game after that: of 25 pieces put on and off, one was still loaded 28 s later.
+
+## 2026-12-26: what an outfit in a kit lists
+
+An outfit's list (`fb5bb20d`) holds pieces, `(item, pack)`, and in most kits names of other outfits of the same kit as well, with
+pack 0: 2,697 numbers no kit defines as an item, about three to an outfit. They are the outfit's groups (its head, body and
+clothes), each an outfit with a list of its own, so nothing worn is missing when they're left out. Every number with a pack is
+defined as an item in some kit.
+
+## 2026-12-26: what makes two items look the same
+
+Compared in game in pairs (one, the other, the first again), as Jason and Lucia, for items with the same drawable:
+
+- **Different:** another palette or design (`e13ebaf8`), another base material (`ead733fc`: black and red headphones), or another tag of
+  group `d9f1087b`, the picture or text on it (STF, POLICE or SHERIFF on one vest). That tag can be all that differs.
+- **The same:** other tags (`e60617ae`, `4e31124a`, `c38b05c5` and the rest) with palette, design and picture alike; field `a41d353b`.
+- An item with no palette, design or colour tag shows those of the item it's made from (`080eec39`), and so on up. One with a
+  record of its own doesn't: it's the plain piece. One with a colour tag only doesn't either.
+- `9a289423` holds amounts, 0-255. Hats and glasses have two (groups `d0cb1e53`, `fc1147bd`), nearly every outfit its own: how faded a hat is, how
+  the lens of some glasses is tinted.
+- Shoes, boots, gloves, socks and earrings: packs `6fa34840` and `b8ccc339` put on only the left or the right one, with the
+  drawable of the pair. A watch goes on the other wrist by them.
