@@ -61,7 +61,7 @@ bool g_spawnJob = false;
 bool g_god = false, g_autoRepair = false, g_alwaysClean = false;
 int g_power = 0;       // index into kPower
 int g_topSpeed = 0;    // percent added (MODIFY_VEHICLE_TOP_SPEED)
-int g_fuelLevel = 100; // Fuel & Keys > Fuel Level: percent of the tank to set on change
+float g_fuelPct = 100.f; // Fuel & Keys > Fuel Level: percent of the tank to set on change
 double g_nextSlow = 0;
 const float kPower[] = {1.0f, 1.5f, 2.0f, 3.0f, 5.0f, 10.0f, 25.0f, 50.0f};
 const char* const kPowerNames[] = {"x1 (stock)", "x1.5", "x2", "x3", "x5", "x10", "x25", "x50"};
@@ -979,6 +979,15 @@ Vehicle needVehicle() {
     return v;
 }
 
+// Fuel & Keys > Fuel Level / Set Fuel Exactly: the tank of the vehicle you're in, as a fraction of its capacity.
+void applyFuelLevel() {
+    Vehicle v = needVehicle();
+    if (!v.valid()) return;
+    if (!vfuel::set(v, g_fuelPct / 100.f))
+        return util::notify("Setting fuel needs a native this game build doesn't have");
+    util::notify("Fuel set to %.2f%%", double(g_fuelPct));
+}
+
 // Vehicle Modifications > Next / Previous Preset: the presets of the car's current kit, in turn (a plain Lowline's 4 paint
 // and trim presets; a police Lowline's 6 police liveries).
 void cycleVersion(int dir) {
@@ -1408,16 +1417,21 @@ int buildOptions() {
             if (now >= s_next || v != s_v) { s_next = now + 0.5; s_v = v; s_text = vfuel::status(v); }
             return s_text;
         })
-        .integer("Fuel Level", &g_fuelLevel, 0, 100, 1, "%d%%",
-                 "Sets the tank of the vehicle you're in to this percent, in whole numbers. Applies when you "
-                 "change it; the Fuel Gauge shows the result.", [] {
-            Vehicle v = needVehicle();
-            if (!v.valid()) return;
-            if (!vfuel::set(v, g_fuelLevel / 100.f))
-                return util::notify("Setting fuel needs a native this game build doesn't have");
-            util::notify("Fuel set to %d%%", g_fuelLevel);
-        })
+        .real("Fuel Level", &g_fuelPct, 0.f, 100.f, 0.01f, "%.2f%%",
+              "Sets the tank of the vehicle you're in to this percent, to two decimals. Applies when you "
+              "change it; the Fuel Gauge shows the result.", [] { applyFuelLevel(); })
         .quietRestore()
+        .action("Set Fuel Exactly", "Type a fuel percent (0-100, up to two decimals) for the tank of the vehicle "
+                "you're in.", [] {
+            ui::textInput(i18n::tr("Fuel percent (0-100):"), util::fmt("%.2f", double(g_fuelPct)), [](const std::string& typed) {
+                char* end = nullptr;
+                const float pct = std::strtof(typed.c_str(), &end);
+                if (end == typed.c_str() || *end != '\0' || !std::isfinite(pct))
+                    return util::notify("Give a number from 0 to 100");
+                g_fuelPct = std::clamp(std::round(pct * 100.f) / 100.f, 0.f, 100.f);
+                applyFuelLevel();
+            });
+        })
         .toggle("Infinite Fuel", &vfuel::infinite(), "Keeps the tank full in any vehicle you get into. Off: it burns "
                 "fuel again.")
         .action("Unlock (No Key)", "Unlocks the car you're in and clears its immobilizer, so you can start it "
