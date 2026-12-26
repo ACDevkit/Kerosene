@@ -489,16 +489,37 @@ bool applyDetailedBody(int w, const Ped& p, bool stripFromExpect) {
         util::log("wear look: %s: skipping detailed body on fullbody-only model (no separate head)", whoName(w));
         return false;
     }
-    auto buildKeys = [&](const DetailedBodySet& s, metaped::PieceKey keys[5], bool have[5], bool triedAlt[5]) -> bool {
+    const int pedGender = metaped::bodyGender(p);
+    auto makePackedKey = [](uint32_t item, uint32_t pack, int g, metaped::PieceKey* out) {
+        *out = metaped::PieceKey{};
+        if (!item || !pack || g < 0 || g > 1) return false;
+        out->lo = uint64_t(item) | (uint64_t(pack) << 32);
+        out->hi = uint32_t((g << 4) | 1) | (0x04u << 8) | (0x0Fu << 16) | (0xFFu << 24);
+        out->gender = g;
+        return true;
+    };
+    auto buildKeys = [&](const DetailedBodySet& s, metaped::PieceKey keys[5], bool have[5], metaped::PieceKey* outGenDef, bool* outHaveGenDef) -> bool {
         bool any = false;
+        *outGenDef = metaped::PieceKey{};
+        *outHaveGenDef = false;
+        const uint32_t genItem = s.gen();
         for (int i = 0; i < s.count; ++i) {
             keys[i] = metaped::PieceKey{};
-            triedAlt[i] = false;
-            have[i] = metaped::pieceKeyForGender(s.items[i], s.lead, &keys[i]) ||
-                      metaped::pieceKey(p, s.items[i], &keys[i]);
-            if (!have[i] && s.altPack[i]) {
-                triedAlt[i] = true;
-                have[i] = metaped::pieceKeyForGender(s.items[i], s.lead, &keys[i], nullptr, s.altPack[i]);
+            if (s.altPack[i]) {
+                have[i] = metaped::pieceKey(p, s.items[i], &keys[i], nullptr, s.altPack[i]) ||
+                          makePackedKey(s.items[i], s.altPack[i], pedGender, &keys[i]) ||
+                          metaped::pieceKey(p, s.items[i], &keys[i]) ||
+                          metaped::pieceKeyForGender(s.items[i], 0, &keys[i]) ||
+                          metaped::pieceKeyForGender(s.items[i], 1, &keys[i]);
+                if (s.items[i] == genItem) {
+                    *outHaveGenDef = metaped::pieceKey(p, s.items[i], outGenDef) ||
+                                     metaped::pieceKeyForGender(s.items[i], 0, outGenDef) ||
+                                     metaped::pieceKeyForGender(s.items[i], 1, outGenDef);
+                }
+            } else {
+                have[i] = metaped::pieceKey(p, s.items[i], &keys[i]) ||
+                          metaped::pieceKeyForGender(s.items[i], 0, &keys[i]) ||
+                          metaped::pieceKeyForGender(s.items[i], 1, &keys[i]);
             }
             if (have[i]) any = true;
         }
@@ -506,38 +527,32 @@ bool applyDetailedBody(int w, const Ped& p, bool stripFromExpect) {
     };
     metaped::PieceKey keys[5] = {};
     bool have[5] = {};
-    bool triedAlt[5] = {};
-    bool anyKey = buildKeys(set, keys, have, triedAlt);
+    metaped::PieceKey genDefKey{};
+    bool haveGenDef = false;
+    bool anyKey = buildKeys(set, keys, have, &genDefKey, &haveGenDef);
     if (!anyKey && set.lead != w) {
         set = detailedBodyForLead(w);
         checkCur(set, &gotAll, nullptr, nullptr);
         if (gotAll) return false;
-        anyKey = buildKeys(set, keys, have, triedAlt);
+        anyKey = buildKeys(set, keys, have, &genDefKey, &haveGenDef);
     }
     if (!anyKey) {
         util::log("wear look: %s: couldn't build keys for detailed %s body (%08X, %08X, %08X)",
                   whoName(w), whoName(set.lead), set.up(), set.low(), set.gen());
         return false;
     }
+    const int genIdx = (set.lead == 1) ? 2 : 3;
     for (int i = 0; i < 40; ++i) {
-        if (i == 20) {
-            for (int j = 0; j < set.count; ++j) {
-                if (have[j] && set.altPack[j] && !triedAlt[j] && metaped::pieceLoaded(keys[j]) != 1) {
-                    metaped::PieceKey altK{};
-                    if (metaped::pieceKeyForGender(set.items[j], set.lead, &altK, nullptr, set.altPack[j])) {
-                        keys[j] = altK;
-                        triedAlt[j] = true;
-                        metaped::requestPiece(keys[j], nullptr);
-                    }
-                }
-            }
-        }
         bool waiting = false;
         for (int j = 0; j < set.count; ++j) {
             if (have[j] && metaped::pieceLoaded(keys[j]) == 0) {
                 waiting = true;
                 if (i % 10 == 0) metaped::requestPiece(keys[j], nullptr);
             }
+        }
+        if (haveGenDef && metaped::pieceLoaded(genDefKey) == 0) {
+            waiting = true;
+            if (i % 10 == 0) metaped::requestPiece(genDefKey, nullptr);
         }
         if (!waiting) break;
         WAIT(50);
@@ -548,6 +563,7 @@ bool applyDetailedBody(int w, const Ped& p, bool stripFromExpect) {
         ready[j] = have[j] && keys[j].lo && metaped::pieceLoaded(keys[j]) == 1;
         if (ready[j]) anyReady = true;
     }
+    const bool genDefReady = haveGenDef && genDefKey.lo && metaped::pieceLoaded(genDefKey) == 1;
     if (!anyReady) {
         util::log("wear look: %s: detailed body pieces didn't stream in (%08X, %08X, %08X)",
                   whoName(w), set.up(), set.low(), set.gen());
@@ -563,17 +579,31 @@ bool applyDetailedBody(int w, const Ped& p, bool stripFromExpect) {
         }
     }
     for (int i = 0; i < 2; ++i) WAIT(0);
+    bool wearOk[5] = {};
     for (int j = 0; j < set.count; ++j)
-        if (ready[j]) metaped::wearPiece(p, keys[j]);
-    WAIT(300);
+        if (ready[j]) wearOk[j] = metaped::wearPiece(p, keys[j]);
+    WAIT(150);
     std::vector<metaped::Worn> after;
     bool nowUp = false, nowLow = false, nowGen = false;
-    if (piecesOn(p, &after)) {
-        for (const metaped::Worn& x : after) {
-            if (x.item == set.up()) nowUp = true;
-            if (x.item == set.low()) nowLow = true;
-            if (x.item == set.gen()) nowGen = true;
+    auto scanAfter = [&] {
+        nowUp = nowLow = nowGen = false;
+        if (piecesOn(p, &after)) {
+            for (const metaped::Worn& x : after) {
+                if (x.item == set.up()) nowUp = true;
+                if (x.item == set.low()) nowLow = true;
+                if (x.item == set.gen()) nowGen = true;
+            }
         }
+    };
+    scanAfter();
+    if (!nowGen && genDefReady && (!ready[genIdx] || !wearOk[genIdx] || genDefKey.lo != keys[genIdx].lo)) {
+        const bool wrDef = metaped::wearPiece(p, genDefKey);
+        if (wrDef) wearOk[genIdx] = true;
+        WAIT(150);
+        scanAfter();
+    } else {
+        WAIT(150);
+        scanAfter();
     }
     util::log("wear look: %s: detailed %s body applied (up %08X=%d, low %08X=%d, gen %08X=%d)",
               whoName(w), whoName(set.lead), set.up(), nowUp ? 1 : 0, set.low(), nowLow ? 1 : 0, set.gen(), nowGen ? 1 : 0);
