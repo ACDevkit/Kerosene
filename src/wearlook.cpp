@@ -402,89 +402,159 @@ bool piecesOn(const Ped& p, std::vector<metaped::Worn>* out) {
     out->erase(std::remove_if(out->begin(), out->end(), [](const metaped::Worn& x) { return !x.item; }), out->end());
     return !out->empty();
 }
-// Protagonist detailed anatomical body items (default pack 0x44E21C90).
-constexpr uint32_t kJasonBodyUp  = 0xB9BAB173u;
-constexpr uint32_t kJasonBodyLow = 0x25789079u;
-constexpr uint32_t kLuciaBodyUp  = 0x492EEE75u;
-constexpr uint32_t kLuciaBodyLow = 0x07D27AF3u;
+// Protagonist detailed anatomical body items (default pack 0x44E21C90; Jason bodygenitals alt pack 0x339EBDBA).
+constexpr uint32_t kJasonBodyUp   = 0xB9BAB173u;
+constexpr uint32_t kJasonBodyLow  = 0x25789079u;
+constexpr uint32_t kJasonBodyGen  = 0x7D49E472u;  // bodygenitals (0x2A7A13A4); alt pack 0x339EBDBA
+constexpr uint32_t kJasonGenAltPk = 0x339EBDBAu;
+constexpr uint32_t kLuciaBodyUp   = 0x492EEE75u;
+constexpr uint32_t kLuciaBodyLow  = 0x07D27AF3u;
+constexpr uint32_t kLuciaBodyNip  = 0xC4A50FF5u;  // bodynipples (0x560BFB65)
+constexpr uint32_t kLuciaBodyGen2 = 0x5BA5864Bu;  // bodygenitals2 (0xC8BC4E01)
+constexpr uint32_t kLuciaBodyNip2 = 0x49400CA6u;  // bodynipples2 (0xDC6B933B)
 bool isBodyLayerCat(uint32_t c) {
     return c == 0x34596CE1u || c == 0x4E347DC1u || c == 0xB094E700u || c == 0x6EDE472Eu ||
            c == 0x05DCC7A8u || c == 0x121D2B2Bu ||  // basetops / basebottoms (alt, proxy)
            c == 0x3817131Du || c == 0x44925BFDu || c == 0xCFDFF07Du || c == 0x4B894C48u ||
            c == 0x71D870ADu || c == 0xA684DF51u ||  // bodyuppers / bodylowers (alt, proxy)
+           c == 0x2A7A13A4u || c == 0x9EEE9056u || c == 0x1AE76DA8u ||  // bodygenitals (alt, proxy)
+           c == 0xC8BC4E01u || c == 0x32C7CCC4u || c == 0x3D43DF46u ||  // bodygenitals2 (alt, proxy)
+           c == 0x560BFB65u || c == 0x92DB4508u || c == 0xD56E2C43u ||  // bodynipples (alt, proxy)
+           c == 0xDC6B933Bu || c == 0xD10A79DAu || c == 0x53598180u ||  // bodynipples2 (alt, proxy)
            c == 0xAC82AD6Bu || c == 0x20AAFA4Du || c == 0x5E03C64Bu;  // fullbody (alt, proxy)
 }
 bool isFullBodyCat(uint32_t c) {
     return c == 0xAC82AD6Bu || c == 0x20AAFA4Du || c == 0x5E03C64Bu;
 }
+struct DetailedBodySet {
+    uint32_t items[5] = {};
+    uint32_t altPack[5] = {};
+    int count = 0;
+    int lead = 0;
+    uint32_t up() const { return items[0]; }
+    uint32_t low() const { return items[1]; }
+    uint32_t gen() const { return lead == 1 ? items[2] : items[3]; }
+    bool contains(uint32_t item) const {
+        for (int i = 0; i < count; ++i) if (items[i] == item) return true;
+        return false;
+    }
+};
+DetailedBodySet detailedBodyForLead(int want) {
+    DetailedBodySet s;
+    s.lead = want;
+    if (want == 1) {
+        s.items[0] = kJasonBodyUp;  s.altPack[0] = 0u;
+        s.items[1] = kJasonBodyLow; s.altPack[1] = 0u;
+        s.items[2] = kJasonBodyGen; s.altPack[2] = kJasonGenAltPk;
+        s.count = 3;
+    } else {
+        s.items[0] = kLuciaBodyUp;   s.altPack[0] = 0u;
+        s.items[1] = kLuciaBodyLow;  s.altPack[1] = 0u;
+        s.items[2] = kLuciaBodyNip;  s.altPack[2] = 0u;
+        s.items[3] = kLuciaBodyGen2; s.altPack[3] = 0u;
+        s.items[4] = kLuciaBodyNip2; s.altPack[4] = 0u;
+        s.count = 5;
+    }
+    return s;
+}
 // Choose the detailed protagonist body matching the worn look's body type (falling back to lead w's own gender).
-void detailedBodyFor(int w, uint32_t* outUp, uint32_t* outLow, int* outLead = nullptr) {
+DetailedBodySet detailedBodyFor(int w) {
     const int fits = g_st[w].model ? leadFor(bodyOf(g_st[w].model)) : -1;
-    const int want = fits >= 0 ? fits : w;
-    if (outLead) *outLead = want;
-    *outUp  = (want == 1) ? kJasonBodyUp  : kLuciaBodyUp;
-    *outLow = (want == 1) ? kJasonBodyLow : kLuciaBodyLow;
+    return detailedBodyForLead(fits >= 0 ? fits : w);
 }
 // Worker fiber: replace NPC body layers on lead w (p) with Jason's (male) or Lucia's (female) detailed body layers.
 bool applyDetailedBody(int w, const Ped& p, bool stripFromExpect) {
     if (!g_keepBody || !game::exists(p) || !g_st[w].on) return false;
     std::vector<metaped::Worn> cur;
     if (!piecesOn(p, &cur)) return false;
-    uint32_t wantUp = 0, wantLow = 0;
-    int wantLead = w;
-    detailedBodyFor(w, &wantUp, &wantLow, &wantLead);
-    bool gotUp = false, gotLow = false, hasOtherBody = false, hasHead = false, hasFull = false;
-    for (const metaped::Worn& x : cur) {
-        if (x.item == wantUp) gotUp = true;
-        else if (x.item == wantLow) gotLow = true;
-        else if (isBodyLayerCat(x.cat)) hasOtherBody = true;
-        if (isHeadCat(x.cat)) hasHead = true;
-        if (isFullBodyCat(x.cat)) hasFull = true;
-    }
-    if (gotUp && gotLow && !hasOtherBody) return false;
+    DetailedBodySet set = detailedBodyFor(w);
+    auto checkCur = [&](const DetailedBodySet& s, bool* outAll, bool* outHead, bool* outFull) {
+        bool gUp = false, gLow = false, gGen = false, other = false, head = false, full = false;
+        for (const metaped::Worn& x : cur) {
+            if (x.item == s.up()) gUp = true;
+            else if (x.item == s.low()) gLow = true;
+            else if (x.item == s.gen()) gGen = true;
+            else if (isBodyLayerCat(x.cat) && !s.contains(x.item)) other = true;
+            if (isHeadCat(x.cat)) head = true;
+            if (isFullBodyCat(x.cat)) full = true;
+        }
+        *outAll = gUp && gLow && gGen && !other;
+        if (outHead) *outHead = head;
+        if (outFull) *outFull = full;
+    };
+    bool gotAll = false, hasHead = false, hasFull = false;
+    checkCur(set, &gotAll, &hasHead, &hasFull);
+    if (gotAll) return false;
     if (hasFull && !hasHead) {
         util::log("wear look: %s: skipping detailed body on fullbody-only model (no separate head)", whoName(w));
         return false;
     }
-    metaped::PieceKey kUp{}, kLow{};
-    bool haveUpKey = metaped::pieceKeyForGender(wantUp, wantLead, &kUp) || metaped::pieceKey(p, wantUp, &kUp);
-    bool haveLowKey = metaped::pieceKeyForGender(wantLow, wantLead, &kLow) || metaped::pieceKey(p, wantLow, &kLow);
-    if (!haveUpKey && !haveLowKey && wantLead != w) {
-        wantLead = w;
-        wantUp  = (w == 1) ? kJasonBodyUp  : kLuciaBodyUp;
-        wantLow = (w == 1) ? kJasonBodyLow : kLuciaBodyLow;
-        gotUp = gotLow = hasOtherBody = false;
-        for (const metaped::Worn& x : cur) {
-            if (x.item == wantUp) gotUp = true;
-            else if (x.item == wantLow) gotLow = true;
-            else if (isBodyLayerCat(x.cat)) hasOtherBody = true;
+    auto buildKeys = [&](const DetailedBodySet& s, metaped::PieceKey keys[5], bool have[5], bool triedAlt[5]) -> bool {
+        bool any = false;
+        for (int i = 0; i < s.count; ++i) {
+            keys[i] = metaped::PieceKey{};
+            triedAlt[i] = false;
+            have[i] = metaped::pieceKeyForGender(s.items[i], s.lead, &keys[i]) ||
+                      metaped::pieceKey(p, s.items[i], &keys[i]);
+            if (!have[i] && s.altPack[i]) {
+                triedAlt[i] = true;
+                have[i] = metaped::pieceKeyForGender(s.items[i], s.lead, &keys[i], nullptr, s.altPack[i]);
+            }
+            if (have[i]) any = true;
         }
-        if (gotUp && gotLow && !hasOtherBody) return false;
-        haveUpKey = metaped::pieceKeyForGender(wantUp, wantLead, &kUp) || metaped::pieceKey(p, wantUp, &kUp);
-        haveLowKey = metaped::pieceKeyForGender(wantLow, wantLead, &kLow) || metaped::pieceKey(p, wantLow, &kLow);
+        return any;
+    };
+    metaped::PieceKey keys[5] = {};
+    bool have[5] = {};
+    bool triedAlt[5] = {};
+    bool anyKey = buildKeys(set, keys, have, triedAlt);
+    if (!anyKey && set.lead != w) {
+        set = detailedBodyForLead(w);
+        checkCur(set, &gotAll, nullptr, nullptr);
+        if (gotAll) return false;
+        anyKey = buildKeys(set, keys, have, triedAlt);
     }
-    if (!haveUpKey && !haveLowKey) {
-        util::log("wear look: %s: couldn't build keys for detailed %s body (%08X, %08X)", whoName(w), whoName(wantLead), wantUp, wantLow);
+    if (!anyKey) {
+        util::log("wear look: %s: couldn't build keys for detailed %s body (%08X, %08X, %08X)",
+                  whoName(w), whoName(set.lead), set.up(), set.low(), set.gen());
         return false;
     }
     for (int i = 0; i < 40; ++i) {
-        const bool upWait = haveUpKey && metaped::pieceLoaded(kUp) == 0;
-        const bool lowWait = haveLowKey && metaped::pieceLoaded(kLow) == 0;
-        if (!upWait && !lowWait) break;
-        if (i % 10 == 0) {
-            if (upWait) metaped::requestPiece(kUp, nullptr);
-            if (lowWait) metaped::requestPiece(kLow, nullptr);
+        if (i == 20) {
+            for (int j = 0; j < set.count; ++j) {
+                if (have[j] && set.altPack[j] && !triedAlt[j] && metaped::pieceLoaded(keys[j]) != 1) {
+                    metaped::PieceKey altK{};
+                    if (metaped::pieceKeyForGender(set.items[j], set.lead, &altK, nullptr, set.altPack[j])) {
+                        keys[j] = altK;
+                        triedAlt[j] = true;
+                        metaped::requestPiece(keys[j], nullptr);
+                    }
+                }
+            }
         }
+        bool waiting = false;
+        for (int j = 0; j < set.count; ++j) {
+            if (have[j] && metaped::pieceLoaded(keys[j]) == 0) {
+                waiting = true;
+                if (i % 10 == 0) metaped::requestPiece(keys[j], nullptr);
+            }
+        }
+        if (!waiting) break;
         WAIT(50);
     }
-    const bool upReady = haveUpKey && kUp.lo && metaped::pieceLoaded(kUp) == 1;
-    const bool lowReady = haveLowKey && kLow.lo && metaped::pieceLoaded(kLow) == 1;
-    if (!upReady && !lowReady) {
-        util::log("wear look: %s: detailed body pieces didn't stream in (%08X, %08X)", whoName(w), wantUp, wantLow);
+    bool ready[5] = {};
+    bool anyReady = false;
+    for (int j = 0; j < set.count; ++j) {
+        ready[j] = have[j] && keys[j].lo && metaped::pieceLoaded(keys[j]) == 1;
+        if (ready[j]) anyReady = true;
+    }
+    if (!anyReady) {
+        util::log("wear look: %s: detailed body pieces didn't stream in (%08X, %08X, %08X)",
+                  whoName(w), set.up(), set.low(), set.gen());
         return false;
     }
     for (const metaped::Worn& x : cur) {
-        if (!isBodyLayerCat(x.cat) || x.item == wantUp || x.item == wantLow) continue;
+        if (!isBodyLayerCat(x.cat) || set.contains(x.item)) continue;
         metaped::removeItem(p, x.item, nullptr);
         if (stripFromExpect) {
             g_expect[w].erase(std::remove_if(g_expect[w].begin(), g_expect[w].end(), [&x](uint64_t d) {
@@ -493,20 +563,21 @@ bool applyDetailedBody(int w, const Ped& p, bool stripFromExpect) {
         }
     }
     for (int i = 0; i < 2; ++i) WAIT(0);
-    if (upReady) metaped::wearPiece(p, kUp);
-    if (lowReady) metaped::wearPiece(p, kLow);
+    for (int j = 0; j < set.count; ++j)
+        if (ready[j]) metaped::wearPiece(p, keys[j]);
     WAIT(300);
     std::vector<metaped::Worn> after;
-    bool nowUp = false, nowLow = false;
+    bool nowUp = false, nowLow = false, nowGen = false;
     if (piecesOn(p, &after)) {
         for (const metaped::Worn& x : after) {
-            if (x.item == wantUp) nowUp = true;
-            if (x.item == wantLow) nowLow = true;
+            if (x.item == set.up()) nowUp = true;
+            if (x.item == set.low()) nowLow = true;
+            if (x.item == set.gen()) nowGen = true;
         }
     }
-    util::log("wear look: %s: detailed %s body applied (up %08X=%d, low %08X=%d)",
-              whoName(w), whoName(wantLead), wantUp, nowUp ? 1 : 0, wantLow, nowLow ? 1 : 0);
-    return nowUp || nowLow;
+    util::log("wear look: %s: detailed %s body applied (up %08X=%d, low %08X=%d, gen %08X=%d)",
+              whoName(w), whoName(set.lead), set.up(), nowUp ? 1 : 0, set.low(), nowLow ? 1 : 0, set.gen(), nowGen ? 1 : 0);
+    return nowUp || nowLow || nowGen;
 }
 std::vector<uint32_t> itemsOf(const std::vector<metaped::Worn>& v, bool bodyOnly = false) {
     std::vector<uint32_t> out;
