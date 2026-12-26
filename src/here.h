@@ -138,6 +138,7 @@ inline bool g_grillz = false;      // a grill is the last thing put on the copy
 inline bool g_teethOff = false;    // the bared teeth would stay for seconds: the barber's face takes over, once
 constexpr uint32_t kTattooLucia = 0x3C360116u, kTattooJason = 0x5552F91Cu;
 uint32_t hairUpFor(uint32_t own);  // here_tattoo_views.cpp
+uint32_t hairTied(uint32_t own);   // the pack your own hairstyle is tied back in, 0: it has none
 void tattooTick(double now);
 void tattooPose(double now);
 void tattooOff();

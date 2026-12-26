@@ -276,7 +276,7 @@ void hereStart() {
     if (const int n = wardrobe::stockStore(store, jason)) util::log("%s: %d styles of passers-by on the shelves", shopName(), n);
     if (hereTattoo()) {
         if (!wardrobe::shopUnderwear()) util::log("%s", "Tattoo Anywhere: stays dressed");
-        wardrobe::shopHairUp(&hairUpFor);
+        wardrobe::shopHairUp(&hairUpFor, &hairTied);
         if (!g_parlour.on(script.shared)) return wardrobe::shopDressed(), say("this game build isn't supported");
     }
     if (!barberSync::install(image)) util::log("%s", "Here: the exit hook could not be placed (you'll be put back instead)");

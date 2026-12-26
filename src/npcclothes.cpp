@@ -22,6 +22,7 @@
 #include <set>
 
 #include "kitfiles.h"
+#include "ttpf.h"
 #include "npcclothes/kit_hook.h"
 
 namespace npcClothes {
@@ -206,7 +207,41 @@ bool swatchPut(uint8_t* t, uint32_t groups, const uint8_t* entry) {
         }
     return false;
 }
-int swatches(uintptr_t image) {
+// The pictures of the tattoos (src\npcclothes\pics.bin): which of the game's own pictures a tile shows and what colours it gets. Unpacked
+// size (u32), then a zlib stream: the number of them, then six u32 each, byte by byte in planes: item, picture (two), ink, second and third ink
+// (all 0: the picture has colours of its own).
+struct Pic { uint32_t item, tex[2], ink[3]; };
+std::vector<Pic> pictures(HMODULE self) {
+    const HRSRC res = FindResourceW(self, L"NPCPICS", MAKEINTRESOURCEW(10));
+    const HGLOBAL mem = res ? LoadResource(self, res) : nullptr;
+    const auto* at = mem ? static_cast<const uint8_t*>(LockResource(mem)) : nullptr;
+    const size_t size = at ? SizeofResource(self, res) : 0;
+    uint32_t whole = 0, n = 0;
+    if (size < 8) return {};
+    memcpy(&whole, at, 4);
+    std::vector<uint8_t> raw(whole >= 4 && whole < (1u << 24) ? whole : 0);
+    if (raw.empty() || !ttpf::inflate(at + 4, size - 4, raw.data(), raw.size())) return {};
+    memcpy(&n, raw.data(), 4);
+    if (raw.size() != 4 + uint64_t(n) * sizeof(Pic)) return {};
+    std::vector<Pic> all(n);
+    for (size_t k = 0; k < sizeof(Pic); ++k)
+        for (uint32_t i = 0; i < n; ++i) reinterpret_cast<uint8_t*>(&all[i])[k] = raw[4 + k * n + i];
+    return all;
+}
+// A tile's pattern object (88 bytes) and the tile of a shop's tattoo: the picture on the paper all of them have.
+constexpr size_t kPattern = 88;
+constexpr uint32_t kPaper = 0xDCA6C2D1u;
+void patternPut(uint8_t* o, const Pic& p) {
+    const uint32_t flags = p.ink[0] ? 0x940u : 0x9C0u;  // 0x80: colours of its own, 0x800: zoomed
+    const float wide = 1.0f, high = 0.9f, zoom = 1.1f;
+    memcpy(o + 0x20, p.tex, 8);
+    memcpy(o + 0x38, p.ink, 12);
+    memcpy(o + 0x44, &flags, 4);
+    memcpy(o + 0x4C, &wide, 4);
+    memcpy(o + 0x50, &high, 4);
+    memcpy(o + 0x54, &zoom, 4);
+}
+int swatches(uintptr_t image, HMODULE self) {
     uintptr_t root = 0;
     SwatchMap m{};
     if (!peek(image + kSwatches, root) || (root & 15) || !peek(root, m) || !m.at || m.groups < 16 || m.groups > 0x4000 || (m.groups & (m.groups - 1)) || m.count > m.groups * 16) return -1;
@@ -235,15 +270,31 @@ int swatches(uintptr_t image) {
         return at != have.end() && at->first == key ? at->second : nullptr;
     };
     int added = 0;
+    const std::vector<Pic> pics = pictures(self);  // by item
+    auto* patterns = pics.empty() ? nullptr : static_cast<uint8_t*>(VirtualAlloc(nullptr, pics.size() * kPattern, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));  // for good
+    size_t drawn = 0;
     for (const Piece& p : g_pieces) {
         if (find(p.item)) continue;
+        const auto pic = std::lower_bound(pics.begin(), pics.end(), p.item, [](const Pic& a, uint32_t b) { return a.item < b; });
+        const bool shown = patterns && pic != pics.end() && pic->item == p.item;
         const uint8_t* like = p.tile ? find(p.tile) : nullptr;
         const uint8_t* twin = like || p.colour ? nullptr : find(p.twin);
         uint8_t entry[40] = {};  // no pattern object: the tile is its colour, nothing else
         if (like || twin) memcpy(entry, like ? like : twin, 40);
         else if (p.colour) memcpy(entry + 8, &p.colour, 4);
-        else continue;
+        else if (!shown) continue;
         if (like && p.style && p.colour) memcpy(entry + 8, &p.colour, 4);  // the shop's strand of hair or nail, in the piece's colour
+        if (shown) {
+            uint8_t* o = patterns + size_t(pic - pics.begin()) * kPattern;
+            const uint64_t to = reinterpret_cast<uint64_t>(o);
+            const uint32_t last = 0x08000000u;
+            patternPut(o, *pic);
+            memset(entry, 0, sizeof entry);
+            memcpy(entry + 8, &kPaper, 4);
+            memcpy(entry + 24, &to, 8);
+            memcpy(entry + 36, &last, 4);
+            ++drawn;
+        }
         memcpy(entry, &p.item, 4);
         if (swatchPut(t, to.groups, entry)) ++added;
     }
@@ -253,6 +304,7 @@ int swatches(uintptr_t image) {
     memcpy(was, &m, 16);
     memcpy(now, &to, 16);
     if (!_InterlockedCompareExchange128(reinterpret_cast<volatile int64_t*>(root), now[1], now[0], was)) return -1;  // changed meanwhile
+    util::log("npcclothes: %zu tattoo tiles have a picture", drawn);
     return added;
 }
 // After a reload the copy before this one takes its hooks out only when it's unloaded, up to seconds later, and would take ours out
@@ -284,8 +336,8 @@ DWORD WINAPI worker(void* self) {
     const DWORD t0 = GetTickCount();
     if (!g_stop && !file.empty()) {
         uint32_t was = 0, since = GetTickCount();
-        while (!g_stop && GetTickCount() - t0 < 300000) {
-            Sleep(5);
+        while (!g_stop) {  // the tables come with the world: that can be long after the start, when the title screen is left open
+            Sleep(GetTickCount() - t0 < 300000 ? 5 : 50);
             uintptr_t a = 0, b = 0;
             uint16_t na = 0, nx = 0, nb = 0;
             peek(image + kTables[0].object, a);
@@ -311,7 +363,7 @@ DWORD WINAPI worker(void* self) {
     }
     g_state = state;
     for (int i = 0; state == 1 && !g_stop; ++i) {  // the tiles' table comes with other data
-        const int n = swatches(image);
+        const int n = swatches(image, static_cast<HMODULE>(self));
         if (n >= 0 || i == 600) {
             util::log("npcclothes: %d colour tiles", n);
             break;

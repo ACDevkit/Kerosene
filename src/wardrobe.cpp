@@ -7676,6 +7676,14 @@ bool shopUnderwear() {  // worker fiber; true: the outfit is on (otherwise you k
     util::log("wardrobe: shop: the Underwear outfit's handle %08X", uint32_t(handle));
     std::vector<uint32_t> kept;
     if (!handle || handle == -1 || !metaped::outfitItems(handle, &kept)) return shopBare(p, before, "the game keeps no Underwear outfit");
+    // Jason's holds running shorts, as the game made it: plain black boxers instead, unless the player has put underwear in there.
+    // The outfit itself stays as it is, and comes on should the boxers not.
+    std::vector<uint32_t> own;
+    constexpr uint32_t kBoxers = 0x2CB60E3Bu;  // ribbed black, a white word on the waistband
+    if (lead == 1 && npcClothes::has(kBoxers) && std::none_of(kept.begin(), kept.end(), [](uint32_t it) { const CatItem* c = catalog(it); return c && std::string(kCats[c->cat].name).rfind("Bikini Bottoms", 0) == 0; })) {
+        own = kept;
+        kept = {kBoxers};
+    }
     std::string ids;
     for (uint32_t it : kept) ids += util::fmt(" %08X", it) + (catalog(it) ? "(" + itemName(it) + ")" : "");
     util::log("wardrobe: shop: the Underwear outfit holds %zu items:%s", kept.size(), ids.c_str());
@@ -7706,6 +7714,7 @@ bool shopUnderwear() {  // worker fiber; true: the outfit is on (otherwise you k
     const auto allOn = [&] { return !kept.empty() && std::all_of(kept.begin(), kept.end(), [&](uint32_t it) { return holds(on, it); }); };
     // A piece the game still has to load can miss the first dressing (once in four): looked at again, then once more.
     for (int go = 0; go < 6 && !allOn(); ++go) {
+        if (go == 3 && !own.empty()) { util::log("%s", "wardrobe: shop: the boxers don't go on: the game's own shorts"); kept = own; }
         if (go) { util::log("wardrobe: shop: the Underwear outfit again (%d)", go + 1); metaped::look(p, &from, nullptr); }
         if (!metaped::dress(p, kept, &why)) { util::log("wardrobe: shop: the Underwear outfit didn't go on: %s", why.c_str()); WAIT(200); on = everyPiece(p); continue; }
         std::vector<metaped::Component> last = from;
@@ -7742,22 +7751,38 @@ bool shopUnderwear() {  // worker fiber; true: the outfit is on (otherwise you k
 }
 // After shopUnderwear, before the menu opens: the menu builds its copy of you anew with every piece it shows, so a hairstyle put on
 // that copy flickered. From your own look it comes with every build.
-bool shopHairUp(uint32_t (*pick)(uint32_t)) {
+bool shopHairUp(uint32_t (*pick)(uint32_t), uint32_t (*tie)(uint32_t)) {
     const Ped p = game::me();
     if (!alive(p) || wearlook::lookOn(p)) return false;
     const std::vector<metaped::Worn> now = keyedPieces(p);
     const auto own = std::find_if(now.begin(), now.end(), [](const metaped::Worn& x) { return x.item && x.cat == 0x864B03AEu; });  // hair
     if (own == now.end()) return false;
-    const uint32_t up = pick(own->item);
     metaped::PieceKey k;
+    const auto load = [&k] {
+        for (int i = 0; i < 60 && metaped::pieceLoaded(k) != 1; ++i) {
+            if (i % 10 == 0) metaped::requestPiece(k, nullptr);
+            WAIT(50);
+        }
+        return metaped::pieceLoaded(k) == 1;
+    };
+    const uint32_t tied = tie(own->item);
+    // yours, tied back: the same item in another pack, so its own key brings it back (shopDressed)
+    if (tied && (own->keyAt >= 0 || builtKey(p, own->item, &k)) && uint32_t((own->keyAt >= 0 ? own->key : k).lo >> 32) != tied &&
+        metaped::pieceKey(p, own->item, &k, nullptr, tied) && load()) {
+        if (g_shopBefore.empty()) { shopIs(p, now); wearlook::hold(true); }
+        const bool sent = metaped::wearPiece(p, k);
+        WAIT(300);
+        g_shopMid = everyPiece(p);
+        shopNoteWrite();
+        const bool on = sent && holds(g_shopMid, own->item);
+        util::log("wardrobe: shop: your hair %08X tied back for the menu: %s", own->item, on ? "on" : "NOT on");
+        if (on) return true;
+    }
+    const uint32_t up = pick(own->item);
     if (!up || up == own->item || !metaped::pieceKey(p, up, &k)) return false;
     if (own->keyAt < 0 && !builtKey(p, own->item, &k)) return util::log("wardrobe: shop: your hair %08X has no key: it stays", own->item), false;  // it couldn't be put back
     if (!metaped::pieceKey(p, up, &k)) return false;
-    for (int i = 0; i < 60 && metaped::pieceLoaded(k) != 1; ++i) {
-        if (i % 10 == 0) metaped::requestPiece(k, nullptr);
-        WAIT(50);
-    }
-    if (metaped::pieceLoaded(k) != 1) return util::log("wardrobe: shop: hairstyle %08X didn't load", up), false;
+    if (!load()) return util::log("wardrobe: shop: hairstyle %08X didn't load", up), false;
     if (g_shopBefore.empty()) { shopIs(p, now); wearlook::hold(true); }
     const bool sent = metaped::wearPiece(p, k);
     bool on = false;
@@ -7775,6 +7800,21 @@ void shopKept(const Ped& p) {
     if (!g_savePending[w]) keepLog("%s changed (a Here menu closed): kept for the save once it settles", w == 1 ? "Jason" : "Lucia");
     g_savePending[w] = true;
     g_saveDue[w] = util::now() + kSaveSettle;
+}
+// Your hair was only tied back: the same item, so nothing below misses it. Its own key lets it down again.
+void shopHairDown(const Ped& p, const std::vector<metaped::Worn>& before, const std::vector<metaped::Worn>& mid, const std::vector<metaped::Worn>& now) {
+    for (metaped::Worn x : before) {
+        if (x.cat != 0x864B03AEu || !x.item || !holds(mid, x.item) || !holds(now, x.item)) continue;
+        if (x.keyAt < 0 && !builtKey(p, x.item, &x.key)) continue;
+        const auto on = std::find_if(now.begin(), now.end(), [&x](const metaped::Worn& y) { return y.item == x.item; });
+        if (on->keyAt >= 0 && on->key.lo == x.key.lo) continue;  // as it was
+        for (int i = 0; i < 60 && metaped::pieceLoaded(x.key) != 1; ++i) {
+            if (i % 10 == 0) metaped::requestPiece(x.key, nullptr);
+            WAIT(50);
+        }
+        util::log("wardrobe: shop: your hair %08X down again: %s", x.item, metaped::wearPiece(p, x.key) ? "ok" : "FAILED");
+        WAIT(100);
+    }
 }
 bool shopOwed(double now) { return !g_shopBefore.empty() && g_shopNext > 0 && now >= g_shopNext; }
 void shopDressed() {  // worker fiber: the clothes from before, with whatever the shop changed (new tattoos, piercings, grills) kept
@@ -7815,6 +7855,7 @@ void shopDressed() {  // worker fiber: the clothes from before, with whatever th
     const bool dressed = std::any_of(before.begin(), before.end(), [&](const metaped::Worn& x) { return metaped::covers(x.cat) && !holds(now, x.item); });
     // A look's own clothes can be pieces the game knows only as part of that look: it goes on again as a whole first.
     if (dressed && wearlook::lookOn(p)) util::log("wardrobe: shop: the look on again as a whole: %d", wearlook::dressAgain(p) ? 1 : 0);
+    shopHairDown(p, before, mid, now);
     std::vector<metaped::Worn> left;
     bool ok = exactly(p, want, whoLabel(), &left);
     util::log("%s", "wardrobe: shop: your pieces on again");

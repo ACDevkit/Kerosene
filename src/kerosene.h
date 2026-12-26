@@ -978,7 +978,7 @@ bool uiTexts();  // the game's question for an article's texts goes through ours
 int stockStore(uint32_t store, bool male);  // the passers-by's styles onto a shop menu's shelves (once; the game's memory only); how many
 void clothesHere();    // worker fiber: everything into the wardrobe, then the game's own wardrobe screen
 bool shopUnderwear();  // worker fiber (Tattoo Anywhere): the game's Underwear outfit on you, what you wore kept
-bool shopHairUp(uint32_t (*pick)(uint32_t own));  // worker fiber: another hairstyle for the menu (pick: 0 keeps yours), back in shopDressed
+bool shopHairUp(uint32_t (*pick)(uint32_t own), uint32_t (*tie)(uint32_t own));  // worker fiber: your hair tied back for the menu (tie: its pack, 0: none), else another hairstyle (pick: 0 keeps yours), back in shopDressed
 bool shopOwed(double now);  // your clothes couldn't be put back yet: shopDressed again
 void shopDressed();    // worker fiber: your clothes back, new tattoos, piercings and grills kept
 void shopMenuIs(uint64_t ctl);   // the menu your clothes wait for, for the next copy of Kerosene should a reload come between
