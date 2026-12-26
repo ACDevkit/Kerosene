@@ -50,6 +50,9 @@ constexpr uint64_t kImageSize = 0x0B06D000;  // 1.0.2.1's image: only a range fo
 uint64_t g_defs[kCount] = {};
 uint64_t g_imageLo = 0, g_imageHi = 0;  // the game's image: a definition's type points into it
 bool g_busy = false;
+Vehicle g_checked, g_pending;
+double g_nextCheck = 0;
+ui::Indicator g_equipment = ui::Indicator::Unknown;
 
 // ---- guarded memory access. No C++ objects live in this function (SEH rules). ---------------------------------------
 bool guardedCopy(void* dst, uintptr_t src, size_t n) {
@@ -188,10 +191,15 @@ bool readCar(const Vehicle& v, vmods::Info* in, std::vector<vmods::Part>* parts)
     return game::exists(v) && vmods::inspect(v, in) && in->compC1E && vmods::parts(*in, parts);
 }
 
+int fitted(const std::vector<vmods::Part>& parts) {
+    return int(std::count_if(std::begin(kParts), std::end(kParts), [&](uint32_t p) { return has(parts, p); }));
+}
+
 void addTo(Vehicle v) {
     vmods::Info in;
     std::vector<vmods::Part> now;
     if (!readCar(v, &in, &now)) return util::notify("Police Siren: can't read this vehicle's parts");
+    if (game::vehicle() != v) return util::notify("Police Siren: the vehicle changed");
     if (!g_imageLo) {
         g_imageLo = reinterpret_cast<uint64_t>(getGameBase());
         g_imageHi = g_imageLo + kImageSize;
@@ -209,9 +217,9 @@ void addTo(Vehicle v) {
         // The search waited frames: the car may be gone, or its parts changed. Read it again.
         if (!readCar(v, &in, &now)) return util::notify("Police Siren: the vehicle is gone");
     }
-    int added = 0, had = 0, no = 0;
+    if (game::vehicle() != v || fitted(now)) return util::notify("Police Siren: the vehicle changed");
+    int added = 0, no = 0;
     for (int i = 0; i < kCount; ++i) {
-        if (has(now, kParts[i])) { ++had; continue; }
         if (!vmods::addPart(in, g_defs[i])) {
             util::log("siren: the game refused %08X", kParts[i]);
             ++no;
@@ -235,9 +243,9 @@ void addTo(Vehicle v) {
             }
     }
     if (!out.empty()) util::log("siren: it took the place of%s", out.c_str());
-    if (no) return util::notify(i18n::tr("Police Siren: the game refused a part (%d of 3 on)").c_str(), had + added);
-    util::log("siren: %d part(s) added, %d already on", added, had);
-    util::notify(added ? "Police siren added: the horn turns it on and off, and traffic stops for it" : "This vehicle already has a siren: use the horn");
+    util::log("siren: %d part(s) added, %d refused", added, no);
+    if (fitted(after) != kCount) return util::notify("Police Siren: couldn't confirm all three parts");
+    util::notify("Police siren added: the horn turns it on and off, and traffic stops for it");
 }
 
 // How many of the siren's parts it still has. -1: can't be read. -2: it's on, and without its parts nothing could turn it off.
@@ -251,15 +259,16 @@ int takeOff(const Vehicle& v) {
     vshop::forgetCar();
     waitFor(0.4);
     if (!readCar(v, &in, &now)) return -1;
-    return int(std::count_if(std::begin(kParts), std::end(kParts), [&](uint32_t p) { return has(now, p); }));
+    return fitted(now);
 }
 void removeFrom(Vehicle v) {
     vmods::Info in;
     std::vector<vmods::Part> now;
     if (!readCar(v, &in, &now)) return util::notify("Police Siren: can't read this vehicle's parts");
-    if (std::none_of(std::begin(kParts), std::end(kParts), [&](uint32_t p) { return has(now, p); })) return util::notify("This vehicle has no siren");
+    if (game::vehicle() != v) return util::notify("Police Siren: the vehicle changed");
+    if (!fitted(now)) return util::notify("This vehicle has no siren");
     int left = takeOff(v);
-    if (left > 0) left = takeOff(v);  // some need a second time
+    if (left > 0 && game::vehicle() == v) left = takeOff(v);  // some need a second time
     if (left == -2) return util::notify("Turn the siren off with the horn first");
     if (left < 0) return util::notify("Police Siren: the vehicle is gone");
     const auto at = std::find_if(g_pushed.begin(), g_pushed.end(), [&](const Pushed& p) { return p.v == v; });
@@ -280,26 +289,55 @@ void removeFrom(Vehicle v) {
     else util::notify(wanted && back == wanted ? "Police siren removed: the horn is a horn again" : "Police siren removed");
 }
 void post(const Vehicle& v, void (*job)(Vehicle)) {
-    if (!supported()) return util::notify("Police Siren: needs game build 1.0.2.1");
-    if (g_busy) return util::notify("Police Siren: a moment, still busy");
-    g_busy = true;
-    if (!jobs::post("police siren", [v, job] { job(v); g_busy = false; })) g_busy = false;
+    g_pending = v;
+    g_busy = jobs::post("police siren", [v, job] {
+        job(v);
+        g_busy = false;
+        g_nextCheck = 0;
+    });
 }
 }  // namespace
 
 bool supported() { return getGameVersion() == KEROSENE_GAME_BUILD; }
 
-void add(const Vehicle& v) { post(v, addTo); }
-void remove(const Vehicle& v) {
+ui::Indicator equipment() {
+    using ui::Indicator;
+    const Vehicle v = game::vehicle();
+    if (!supported() || !v.valid() || !game::nativeOk(kRemovePart) || !game::nativeOk(kSirenIsOn)) return Indicator::NA;
+    if (g_busy && v == g_pending) return Indicator::Working;
+    const double now = util::now();
+    if (v != g_checked || now >= g_nextCheck) {
+        g_checked = v;
+        g_nextCheck = now + 0.5;
+        vmods::Info in;
+        std::vector<vmods::Part> parts;
+        if (!readCar(v, &in, &parts))
+            return g_equipment = in.ecs && !in.compC1E ? Indicator::NA : Indicator::Unknown;
+        const int count = fitted(parts);
+        g_equipment = count == kCount ? Indicator::On : count ? Indicator::Partial : Indicator::Off;
+    }
+    return g_equipment;
+}
+
+void toggle(const Vehicle& v) {
+    if (!supported()) return util::notify("Police Siren: needs game build 1.0.2.1");
+    if (g_busy) return util::notify("Police Siren: a moment, still busy");
+    if (!game::nativeOk(kRemovePart) || !game::nativeOk(kSirenIsOn))
+        return util::notify("This game build doesn't have the mod item natives");
+    g_nextCheck = 0;  // Never decide from the display cache.
+    vmods::Info in;
+    std::vector<vmods::Part> parts;
+    if (!readCar(v, &in, &parts)) return util::notify("Police Siren: can't read this vehicle's parts");
+    if (v != game::vehicle()) return util::notify("Police Siren: the vehicle changed");
+    if (!fitted(parts)) return post(v, addTo);
     if (sounds(v)) return util::notify("Turn the siren off with the horn first");  // nothing could turn it off afterwards
-    if (!game::nativeOk(kRemovePart)) return util::notify("This game build doesn't have the mod item natives");
     post(v, removeFrom);
 }
 
 #else  // the simulator, and builds that aren't MSVC: no game memory to read
 bool supported() { return false; }
-void add(const Vehicle&) { util::notify("Police Siren: needs game build 1.0.2.1"); }
-void remove(const Vehicle&) { util::notify("Police Siren: needs game build 1.0.2.1"); }
+ui::Indicator equipment() { return ui::Indicator::NA; }
+void toggle(const Vehicle&) { util::notify("Police Siren: needs game build 1.0.2.1"); }
 #endif
 
 // ---- traffic stops for it
