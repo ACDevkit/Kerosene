@@ -61,6 +61,7 @@ bool g_spawnJob = false;
 bool g_god = false, g_autoRepair = false, g_alwaysClean = false;
 int g_power = 0;       // index into kPower
 int g_topSpeed = 0;    // percent added (MODIFY_VEHICLE_TOP_SPEED)
+int g_fuelLevel = 100; // Fuel & Keys > Fuel Level: percent of the tank to set on change
 double g_nextSlow = 0;
 const float kPower[] = {1.0f, 1.5f, 2.0f, 3.0f, 5.0f, 10.0f, 25.0f, 50.0f};
 const char* const kPowerNames[] = {"x1 (stock)", "x1.5", "x2", "x3", "x5", "x10", "x25", "x50"};
@@ -1312,7 +1313,8 @@ int buildOptions() {
         .link("Vehicle Jump", jumpM, "The vehicle you drive hops 1-10 m on a key you pick, the same height on a bike or a truck.")
         .link("Protection & Repair", protM, "Indestructible, kept repaired, and fixed tyres.")
         .val([] { return g_god ? i18n::tr("Indestructible") : std::string(); })
-        .link("Fuel & Keys", fuelM, "Refuel, Infinite Fuel, and starting any car without the Key Cloner.")
+        .link("Fuel & Keys", fuelM, "Refuel, setting the fuel level, Infinite Fuel, and starting any car without "
+              "the Key Cloner.")
         .link("Speedometer", speedo, "Your vehicle's speed on screen: units, position, peak speed and an accuracy check. Drivetrain & "
               "Sound's tachometer takes its place while it shows.")
         .val([] { return i18n::tr(speedometer::enabled() ? "On" : "Off"); })
@@ -1406,6 +1408,16 @@ int buildOptions() {
             if (now >= s_next || v != s_v) { s_next = now + 0.5; s_v = v; s_text = vfuel::status(v); }
             return s_text;
         })
+        .integer("Fuel Level", &g_fuelLevel, 0, 100, 1, "%d%%",
+                 "Sets the tank of the vehicle you're in to this percent, in whole numbers. Applies when you "
+                 "change it; the Fuel Gauge shows the result.", [] {
+            Vehicle v = needVehicle();
+            if (!v.valid()) return;
+            if (!vfuel::set(v, g_fuelLevel / 100.f))
+                return util::notify("Setting fuel needs a native this game build doesn't have");
+            util::notify("Fuel set to %d%%", g_fuelLevel);
+        })
+        .quietRestore()
         .toggle("Infinite Fuel", &vfuel::infinite(), "Keeps the tank full in any vehicle you get into. Off: it burns "
                 "fuel again.")
         .action("Unlock (No Key)", "Unlocks the car you're in and clears its immobilizer, so you can start it "

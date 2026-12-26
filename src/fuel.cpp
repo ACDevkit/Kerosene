@@ -47,11 +47,13 @@ std::string status(const Vehicle& v) {
     return util::fmt("%d%%", pct < 0 ? 0 : pct > 100 ? 100 : pct);
 }
 
-bool refuel(const Vehicle& v) {
+bool set(const Vehicle& v, float fraction) {
     if (!game::exists(v) || !game::nativeOk(kSetLevel)) return false;
-    vh::invoke<void>(kSetLevel, v, 1.0f);
+    vh::invoke<void>(kSetLevel, v, fraction);
     return true;
 }
+
+bool refuel(const Vehicle& v) { return set(v, 1.0f); }
 
 bool& infinite() { return g_infinite; }
 

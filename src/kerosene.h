@@ -415,6 +415,7 @@ namespace vfuel {
 bool supported();
 bool read(const Vehicle& v, float* capacity, float* level);
 std::string status(const Vehicle& v);  // "73%", "?" (can't read), "" (no vehicle)
+bool set(const Vehicle& v, float fraction);  // every tank = fraction x capacity (0..1)
 bool refuel(const Vehicle& v);
 bool& infinite();                      // Vehicle > Fuel & Keys > Infinite Fuel
 void tick(double now);
