@@ -349,15 +349,22 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
     case DLL_PROCESS_ATTACH:
         g_module = module;
         DisableThreadLibraryCalls(module);
+        clothingRoom::raise();    // room for every piece of clothing, before the game makes the pool (no natives)
         scriptRegister(module, uiMain);
         scriptRegister(module, jobs::workerMain);
         keyboardHandlerRegister(ui::onKeyboard);
+        npcClothes::start();      // the passers-by's clothes, into the item tables before a save loads (its own thread)
         break;
     case DLL_PROCESS_DETACH:
         if (!reserved) drive::detach();  // #211: the gearbox back to its own values, the exhaust hooks off (no natives)
         pads::shutdown();         // the game gets every pad button back; the HID reader ends (no natives)
         bodyshape::shutdown(reserved != nullptr);  // our pose callbacks off, once no game thread is inside them (no natives)
         restricted::shutdown(reserved != nullptr);  // No Restricted Areas: its stubs straight through, the game's bytes back (no natives)
+        clothingRoom::shutdown(); // the pool's configured size again, for a game that makes it later (no natives)
+        npcClothes::shutdown();   // the game's own clothing lookup again (no natives)
+        herePrices::restore();    // the item database's prices back (no natives)
+        modshopExtras::close();   // the mod shop's own list of tabs back in the game (no natives)
+        nhook::shutdown();        // Kerosene's jumps out of the game's native handlers (no natives)
         spooner::shutdown();      // the game window's messages stop coming to this DLL (no natives)
         ui::shutdownInput();      // the same for the text boxes' key-message guard (0.13.0)
         weatherfix::shutdown();   // Fix Game Weather's three bytes back as the game has them (0.13.0)

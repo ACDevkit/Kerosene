@@ -213,6 +213,8 @@ constexpr uint64_t kKeyRva = 0x01A67930, kResidentRva = 0x019E4DD0, kRequestRva 
 constexpr uint32_t kModelInfoOff = 0x20, kGenderOff = 0x264, kGenderOther = 0xF6A70676u;
 constexpr uint64_t kRemoveItemRva = 0x019E50C0;  // RemoveMetaPedItem(u32 ecs handle, u32 item, u32 hide proxy 0)
 const uint8_t kRemoveItemSig[] = {0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x44, 0x89, 0xC3, 0x89, 0xD6, 0x89, 0xCD, 0xE8};
+constexpr uint64_t kOutfitRva = 0x01143140;  // an outfit handle's record: +4 count, +8 {item, variant}[] (0x279EBA5C6B88DD2F reads it so)
+const uint8_t kOutfitSig[] = {0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x8D, 0x3D, 0x6B, 0x29, 0x75, 0x06, 0x89, 0xCE};
 constexpr uint32_t kItemOff = 0x50, kRecordOff = 0x08, kRecordScan = 0x20;
 const uint8_t kKeySig[] = {0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x44, 0x89, 0xC0, 0x44, 0x89, 0xC5,
                            0x89, 0x11, 0x44, 0x89, 0x49, 0x04, 0x66, 0xC7, 0x41, 0x09};
@@ -441,6 +443,19 @@ int guardedRebuild(uint64_t ped, const Ped* pedRef, int* step) {
         return 1;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_faulted = true;
+        return -1;
+    }
+}
+int guardedOutfit(uint32_t handle, uint32_t* out, uint32_t max) {
+    __try {
+        const uint64_t rec = reinterpret_cast<uint64_t(__fastcall*)(uint32_t)>(g_base + kOutfitRva)(handle);
+        if (!rec) return 0;
+        const uint32_t n = *reinterpret_cast<const uint32_t*>(rec + 4);
+        const uint32_t* list = *reinterpret_cast<const uint32_t* const*>(rec + 8);
+        if (!list || n > max) return 0;
+        for (uint32_t i = 0; i < n; ++i) out[i] = list[2 * i];
+        return int(n);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
         return -1;
     }
 }
@@ -717,6 +732,16 @@ bool dress(const Ped& p, const std::vector<uint32_t>& items, std::string* why) {
     return true;
 }
 
+// The items an outfit handle holds (0x0E21C2761D0FB0EB gives one for a lead's kept outfit). Script thread.
+bool outfitItems(int handle, std::vector<uint32_t>* out) {
+    out->clear();
+    if (!check() || (uint32_t(handle) & 0xFFFF) == 0xFFFF || !same(kOutfitRva, kOutfitSig, sizeof kOutfitSig)) return false;
+    uint32_t items[128];
+    const int n = guardedOutfit(uint32_t(handle), items, 128);
+    if (n > 0) out->assign(items, items + n);
+    return n > 0;
+}
+
 // 0.13.1: p's look built again as a whole from what it wears now (see guardedRebuild); asynchronous.
 bool rebuild(const Ped& p, std::string* why) {
     if (!canDress(why)) return false;
@@ -894,6 +919,7 @@ bool dress(const Ped&, const std::vector<uint32_t>& items, std::string* why) {
     return true;
 }
 int simRebuilds = 0;
+bool outfitItems(int, std::vector<uint32_t>* out) { out->clear(); return false; }
 std::function<bool(const Ped&)> simRebuild;  // what the game's rebuild does in the simulator (a test can refuse or change the look)
 bool rebuild(const Ped& p, std::string* why) {
     if (!supported(why)) return false;

@@ -97,6 +97,9 @@ bool padFollow(Pad* out);
 // Kerosene: natives work there, nothing may wait (ViceHook 0.10.0's unloadHandlerRegister). False: this ViceHook has
 // none (the module's DLL_PROCESS_DETACH is then all there is). Several may be registered; they run in that order.
 bool onPluginUnload(void (*handler)());
+// SIZE bytes that outlive this copy of Kerosene: the next one after a reload gets the same ones by the same NAME (zeros the first
+// time). For what a reload would otherwise leave half done in the game. nullptr: not available.
+void* keptMemory(const wchar_t* name, size_t size);
 int padFamily();  // the face-button style of the pad pressed last: 0 Xbox (A/B), 1 PlayStation (cross/circle), 2 Nintendo
 
 // key=value file with [no sections]; keeps unknown keys when saving.
@@ -147,6 +150,7 @@ void keepFromGame();    // this frame: the game's GameInput reading leaves out t
 // triggers and no left stick, and with rightStick no right stick either, so a frozen character doesn't walk on the spot;
 // Kerosene still reads them all (util::padState). Lapses 0.4 s after the last frame it's asked for.
 void keepCameraPad(bool rightStick);
+void keepTriggers();  // the triggers alone kept from the game, 0.2 s past the last call
 bool cameraPadKept();   // keepCameraPad reaches the game's pad reading (its stub is in): else the game still turns its camera
 // 0.13.0, the pad combo guard (ui.cpp, every frame): the game's pad reading leaves out `hide` (XInput bits) until the
 // next call, and gets `pass` for passMs from now (a button that turned out not to be a combo, handed on). False where

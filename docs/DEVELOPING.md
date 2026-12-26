@@ -9,6 +9,7 @@ How Kerosene is built and where its data comes from. For install and use, see th
 | `vehicles.txt`, `peds.txt` | `category|model name` (optional `|0xKEY`). `peds.txt` and `src/models_default.inc` are written by `tools/gen_ped_categories.py --dump peds.json --names names.txt.gz --write` (0.12.0: DurtyFree's gta-vi-data-dumps and the Vice Viewer VI name list; 27 categories). Missing files fall back to a built-in copy. A vehicle's optional 4th column is a version: `name=Police Lowline;presets=0x25A217E7,...` (the game's presets, the next one each spawn; `research/vehicles/NOTES.md`), or `title=` (0.11.1): the game's English name of a plain row, not a version |
 | `vehicle_parts.txt` | the Mod Shop's names (0.11.1, `tools/re/gen_vehicle_data.py`): `S|slot hash|group|name` (196 slots), `P|item hash|name` (13,101 parts), `K|model|kit|name|presets` (every kit of every model, its own first, and their presets) |
 | `vehicle_model_parts.txt` | `model|item,item,...`: each model's parts across all its kits' presets (Mod Shop > Parts for This Vehicle) |
+| `vehicle_upgrades.txt` | the full upgrades bought in Mod Shop Anywhere, the newest first (200 at most): `model|goal|before|parts|parts|parts`, each list `slot:item,...` (hex). What a car had before one is only known from here after a restart of the game |
 | `vehicles_saved.ini` | Saved Vehicles (0.11.1): `count=N` (10 to 200), `slot.N=name|model|key|kit|preset|dirt|slot:part,...|part,...` (hex) |
 | `vehicle_tunes.ini` | the Handling Tuner (0.15.0): `on=0/1` (Use My Handling), `car.<model key, 16 hex digits>=<name>\|weight,grip,brakes,steering,handbrake,gears` (percent) |
 | `radio\` | your songs for KERO Radio (0.15.0): MP3, WAV, FLAC, M4A, WMA, AAC |
@@ -121,6 +122,15 @@ turns a used-up share into `KEROSENE_LIMIT` and a log line. The game's own messa
 (`g_spawned`, by addon id). The numbers are the `kShare` table in `addons.cpp` and `kMost` in `undo.cpp`; the settings, the log and the Shared Limits page come from them. Nothing in the table may wait; a change that takes over 50 ms gets a line in ViceHook.log. API Test tries it through a private table, `examples/api-test-addon/undo_test.h`, at the end of
 `addons.cpp`'s services: its kinds must match (a `static_assert` says so). Handling, siren traffic, markers and messages have their real calls, so it can't change those any more, and it goes when all the 1.4 calls exist; `tests/undo_test.cpp` is
 `undo.cpp` alone, `tests/undo_addons_test.cpp` the test addons on the real `addons.cpp`, stopped in every way, and all of *Run All Automatic Tests*; `tests/street_race_test.cpp` drives whole races with `examples/street-race` on a stand-in Kerosene),
+the game's own menus where you stand (Barber, Nails, Tattoo, Clothes and Mod Shop Anywhere): `here.h` lists its files. The shop's
+script controller is started through the script VM, on the story script's thread, with a camera of Kerosene's own
+(`here_script.cpp`, `here_shop.cpp`, `here_camera.cpp`), `here_prices.cpp` (the prices, 0 while such a menu is open),
+`modshop_extras.h` (the mod shop's Extras tab and its files; its full upgrades are chosen by `vehperf.cpp`, the game's own rating of
+the car, and `allround.h` with `perf_parts.inc`, each part's measured effect; tests/allround_test.cpp, tests/modshop_upgrade_test.cpp), `nhook.cpp` (a stub over one of the game's native handlers),
+`barber/sync_hook.cpp` (you stay where you are when the menu ends), `nails/hand_mix.cpp` (her hand follows the stick),
+`clothing_room.cpp` (room for 30,000 owned pieces), `npcclothes.cpp` and `kitfiles.cpp` (the passers-by's clothes:
+`src/npcclothes/list.bin` says which, in numbers and names of Kerosene's own; their definitions are read from the player's
+packs.rpf at each start and put into the game's item tables),
 `main.cpp` (entry, two script fibers). Features on the
 engine can't call natives at all; `src/ENGINE.md` explains moving a feature, adding a build or swapping the hook,
 and `python tools/check_layers.py` shows how far the move has got. Slow work (spawning, model loading, ground

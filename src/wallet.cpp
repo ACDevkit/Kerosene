@@ -726,7 +726,7 @@ Result topUpBank(int64_t target, int64_t* beforeOut, int64_t* afterOut) {
 // categories, 2026-12-15: none kept, the inventory tree unchanged). One transaction holds the whole batch, committed
 // once: 25 pieces in one commit, so a bad batch costs 25, not 6,000.
 // 0 committed, 1 inventory not ready, 2 no transaction, 3 nothing to commit, 4 fault; -1/-2 not usable / no query.
-int addItems(const Ped& who, const uint32_t* items, int count, int* kept, int* refused) {
+int addItems(const Ped& who, const uint32_t* items, int count, int* kept, int* refused, bool quiet) {
     if (kept) *kept = 0;
     if (refused) *refused = 0;
     if (g_faulted) return -1;
@@ -737,7 +737,10 @@ int addItems(const Ped& who, const uint32_t* items, int count, int* kept, int* r
         if (!reinterpret_cast<ReadyFn>(g_base + kReadyRva)(p.id, p.storage)) return 1;
         const uint32_t none = *reinterpret_cast<const uint32_t*>(g_base + kNoTransactionRva);
         uint32_t transaction = none;
-        uint64_t tx = reinterpret_cast<NewTransactionFn>(g_base + kNewTransactionRva)(p.query, kPayReason, 0, 0);
+        // The reason decides whether the game shows "+ item" for each piece (shared script 0x6D9B77 lists the ones it shows, kPayReason
+        // is one); quiet books under one it doesn't list (Clothes Anywhere: 2,400 lines ran for minutes).
+        const uint32_t reason = quiet ? 0xE4DF46D5u : kPayReason;
+        uint64_t tx = reinterpret_cast<NewTransactionFn>(g_base + kNewTransactionRva)(p.query, reason, 0, 0);
         if (!tx) return 2;
         int added = 0, missed = 0;
         for (int i = 0; i < count; ++i) {
@@ -767,7 +770,7 @@ int addItems(const Ped& who, const uint32_t* items, int count, int* kept, int* r
             alignas(16) uint8_t change[0x200] = {};
             alignas(16) uint8_t id[16];
             memcpy(id, reinterpret_cast<const void*>(g_base + kNoItemIdRva), 16);
-            reinterpret_cast<MakeChangeFn>(g_base + kMakeChangeRva)(change, item, 1, slotCopy, slotId, 0, kPayReason, id,
+            reinterpret_cast<MakeChangeFn>(g_base + kMakeChangeRva)(change, item, 1, slotCopy, slotId, 0, reason, id,
                                                                    0, 1);
             reinterpret_cast<AddChangeFn>(g_base + kAddChangeRva)(tx, change, 0);
             reinterpret_cast<FreeChangeFn>(g_base + kFreeChangeRva)(change);
@@ -931,6 +934,8 @@ bool addSigsOk() {
     if (!g_base || getGameVersion() != KEROSENE_GAME_BUILD) return false;
     for (const Sig& s : kAddSigs) {
         uint8_t now[12] = {};
+        const bool lock = s.rva == kAddLock || s.rva == kAddUnlock;
+        if (peek(g_base + s.rva, now, 12) && lock && (now[0] == 0xE9 || (now[0] == 0xFF && now[1] == 0x25))) continue;  // the layer's own, faster lock
         if (!peek(g_base + s.rva, now, 12) || memcmp(now, s.b, 12) != 0) {
             util::log("wallet: addItemAt off: the bytes at RVA %08X don't match", s.rva);
             return false;
@@ -986,6 +991,67 @@ int addItemAt(const Ped& who, uint32_t item, const uint64_t parent[2], uint32_t 
     return r;
 }
 
+// ---- removeItemAt: a record out by its GUID ----
+// game+114A4C0(inventory, uint32* change id, GUID*, amount, reason): looks the record up and commits the change, as the
+// game's own swap does (game+1794D60, with this reason). The GUID is the engine's: game+10FF7B0 makes one of a script's.
+namespace {
+constexpr uint64_t kTakeOut = 0x0114A4C0, kGuidOf = 0x010FF7B0;
+constexpr uint32_t kTakeReason = 0x518E5C1Cu;
+const Sig kTakeSigs[] = {
+    {uint32_t(kTakeOut), {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x58, 0x48, 0x89, 0xCF}},
+    {uint32_t(kGuidOf), {0x44, 0x8B, 0x01, 0x48, 0x89, 0xD0, 0x8B, 0x51, 0x04, 0x44, 0x8B, 0x49}},
+};
+bool takeSigsOk() {
+    static int s_ok = 0;
+    if (s_ok) return s_ok > 0;
+    s_ok = -1;
+    if (!addSigsOk()) return false;
+    for (const Sig& s : kTakeSigs) {
+        uint8_t now[12] = {};
+        if (!peek(g_base + s.rva, now, 12) || memcmp(now, s.b, 12) != 0) {
+            util::log("wallet: removeItemAt off: the bytes at RVA %08X don't match", s.rva);
+            return false;
+        }
+    }
+    s_ok = 1;
+    return true;
+}
+int guardedTakeOut(int invId, const uint64_t guid[2]) {
+    __try {
+        void* const mutex = reinterpret_cast<void*>(g_base + kAddMutex);
+        reinterpret_cast<void (*)(void*)>(g_base + kAddLock)(mutex);
+        int r = -1;
+        __try {
+            void* const manager = *reinterpret_cast<void* const*>(g_base + kAddManager);
+            void* const inventory = manager ? reinterpret_cast<void* (*)(void*, int)>(g_base + kAddFind)(manager, invId) : nullptr;
+            if (inventory) {
+                alignas(16) uint64_t of[2] = {guid[0], guid[1]}, engine[2] = {};
+                reinterpret_cast<void (*)(const void*, void*)>(g_base + kGuidOf)(of, engine);
+                reinterpret_cast<void (*)()>(g_base + kAddThread)();
+                const uint32_t none = *reinterpret_cast<const uint32_t*>(g_base + kNoTransactionRva);
+                uint32_t id = none;
+                reinterpret_cast<void (*)(void*, uint32_t*, const void*, int64_t, uint32_t)>(g_base + kTakeOut)(inventory, &id, engine, 1, kTakeReason);
+                r = id == none ? 1 : 0;
+            }
+        } __finally {
+            reinterpret_cast<void (*)(void*)>(g_base + kAddUnlock)(mutex);
+        }
+        return r;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 4;
+    }
+}
+}  // namespace
+int removeItemAt(const Ped& who, uint32_t item, const uint64_t guid[2]) {
+    if (g_faulted || !check() || !takeSigsOk()) return -1;
+    const int inv = INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED(who);
+    if (inv == 0 || inv == -1) return -1;
+    const int r = guardedTakeOut(inv, guid);
+    util::log("wallet: removeItemAt %08X %016llX%016llX: %s", item, (unsigned long long)guid[0], (unsigned long long)guid[1],
+              r == 0 ? "queued" : r == 1 ? "refused" : r == 4 ? "fault" : "unavailable");
+    return r;
+}
+
 #else  // the simulator, and builds that aren't MSVC: nothing to call
 bool supported(std::string* why) {
     if (why) *why = "needs the MSVC build on Windows";
@@ -1002,9 +1068,10 @@ Result credit(const Ped&, int64_t, int64_t*, int64_t*) { return Result::Unsuppor
 bool bankCreditSupported(std::string* why) { return supported(why); }
 Result creditBank(int64_t, int64_t*, int64_t*) { return Result::Unsupported; }
 Result topUpBank(int64_t, int64_t*, int64_t*) { return Result::Unsupported; }
-int addItems(const Ped&, const uint32_t*, int, int*, int*) { return -3; }
+int addItems(const Ped&, const uint32_t*, int, int*, int*, bool) { return -3; }
 int addItemTo(const Ped&, uint32_t, const uint64_t*, uint32_t, int* offered) { if (offered) *offered = 0; return -3; }
 int addItemAt(const Ped&, uint32_t, const uint64_t*, uint32_t, int) { return -3; }
+int removeItemAt(const Ped&, uint32_t, const uint64_t*) { return -3; }
 int slotOwners(const Ped&, uint32_t, uint32_t, SlotOwner*, int) { return -1; }
 #endif
 
