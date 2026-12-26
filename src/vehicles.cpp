@@ -968,6 +968,7 @@ void unguard() {
 // ViceHook's unload handler (util::onPluginUnload): no car left indestructible (#275) or boosted (#320) by a reload. The
 // options themselves stay as they are: the reloaded Kerosene puts them back on the car you're in.
 void unloadNow() {
+    siren::clearDriverless();
     unguard();
     performance.clear();
 }
@@ -1263,16 +1264,12 @@ int buildOptions() {
             return s_text;
         })
         // 0.11.0, from Gamen0ut's #70: the siren parts every police preset shares, put on with the game's add routine.
-        .action("Police Siren", "Gives your car or bike a police siren, and its own lights flash (no light bar on the roof). The horn turns "
-                "it on and off, and traffic stops while it's on. Your license plate stays.", [] {
+        .action("Police Siren", "Fit or remove the siren and lights. ON means fitted. Use the horn to silence it before removal. "
+                "Partial removes the remaining parts. The plate stays and a displaced horn can come back this session.", [] {
             Vehicle v = needVehicle();
-            if (v.valid()) siren::add(v);
+            if (v.valid()) siren::toggle(v);
         })
-        .markNew("0.11.0")  // works in game (2026-12-11): no EXP
-        .action("Remove Police Siren", "Takes the siren and its lights off the vehicle you're in, a police car's own too. If you added it this session, the horn it replaced comes back.", [] {
-            Vehicle v = needVehicle();
-            if (v.valid()) siren::remove(v);
-        })
+        .indicator(siren::equipment)
         .markNew("0.15.0");
     });
     std::vector<std::string> powers(std::begin(kPowerNames), std::end(kPowerNames));

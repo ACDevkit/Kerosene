@@ -1461,6 +1461,7 @@ Menu& Menu::saveAs(std::string key) { if (!items.empty()) items.back().key = std
 Menu& Menu::setsHotkey(Hotkey h) { if (!items.empty()) items.back().hotkeyRow = int(h); return *this; }
 Menu& Menu::markNew(const char* version) { if (!items.empty()) items.back().newIn = version; return *this; }
 Menu& Menu::rememberUnder(const char* page) { if (!items.empty()) items.back().rememberAs = page; return *this; }
+Menu& Menu::indicator(std::function<Indicator()> state) { if (!items.empty()) items.back().indicator = std::move(state); return *this; }
 Menu& Menu::swatch(std::function<uint32_t()> c) { if (!items.empty()) items.back().swatch = std::move(c); return *this; }
 Menu& Menu::thing(const char* kind, std::string id) {
     if (!items.empty()) items.back().thing = std::make_shared<const Thing>(Thing{kind, std::move(id)});
@@ -5219,19 +5220,25 @@ float drawSwatch(uint32_t c, float right, float cy) {
 float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
     const uint32_t acc = accent();
     float end = right;
-    if (it.badge == Badge::NA) {
+    const Indicator stateNow = it.indicator ? it.indicator() : Indicator::None;
+    if (stateNow == Indicator::Working || stateNow == Indicator::Unknown || stateNow == Indicator::Partial) {
+        const auto label = i18n::tr(stateNow == Indicator::Working ? "Working..." : stateNow == Indicator::Partial ? "Partial" : "Unknown");
+        text(label, right, cy, th::TextSmall, th::TextMuted, 2);
+        return right - estW(label, th::TextSmall) - PX(8);
+    }
+    if (it.badge == Badge::NA || stateNow == Indicator::NA) {
         const std::string na = !it.offWhy.empty() && it.offWhy == i18n::tr(kSoon) ? i18n::tr("COMING SOON") : i18n::tr("N/A");
         badge(na.c_str(), right, cy, th::NA);
         return right - std::max(PX(52), estW(na, th::TextSmall) + PX(18));  // a longer translation (N/D, Н/Д...)
     }
-    switch (it.type) {
+    switch (stateNow == Indicator::None ? it.type : Type::Toggle) {
     case Type::Toggle: {
         // toggle_*: the track (its colour when off); toggle_on / toggle_off: each state's colour (the knob, the word, and
         // the track tinted with it when on). toggle_size: the track's height in pixels, toggle_width its width;
         // toggle_radius rounds both; toggle_text = none hides ON / OFF. Pictures (0.13.5): toggle_image over every track
         // (the knob on top); toggle_on_image / toggle_off_image the whole switch in that state (no knob over it).
         const Style &tg = S(PToggle), &tOn = S(PToggleOn), &tOff = S(PToggleOff);
-        const bool on = *it.b;
+        const bool on = stateNow == Indicator::None ? *it.b : stateNow == Indicator::On;
         const Style& statePic = on ? tOn : tOff;
         const bool wholePic = statePic.image >= 0;
         auto drawTogglePic = [&](const Style& shape, float px, float py, float pw, float ph) {
@@ -5242,7 +5249,9 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
             for (int c = 0; c < 4; ++c) pic.radius[c] = shape.radius[c];
             drawPicture(pic, px, py, pw, ph);
         };
-        const uint32_t stateCol = on ? tOn.color : tOff.color;
+        // The stock OFF colour is grey. Distinguish missing equipment from N/A, respecting custom themes.
+        const uint32_t stateCol = stateNow == Indicator::Off && !tOff.has(QColor) && tOff.color == 0x857C99FF
+                                      ? 0xFF5468FF : statePic.color;
         float tw = PX(30), tht = PY(14);
         if (tg.size >= 0.f) tht = PY(px1080(tg.size)), tw = PX(px1080(tg.size) * 2.15f);
         if (tg.width >= 0.f) tw = PX(px1080(tg.width));
