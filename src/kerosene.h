@@ -524,6 +524,8 @@ std::string status();                                 // "Jason as Cal", "Lucia 
 uint64_t model();                                     // the model whose look your story character wears (0 none)
 int look();
 bool* match();                                        // Match Body: a woman's look on Lucia, a man's on Jason (switching first)
+bool* keepBody();                                     // Keep Detailed Body: swap NPC body layers for Jason's (male) / Lucia's (female) detailed body
+void onKeepBodyChanged();                             // UI callback: save keep_body and re-apply the active look
 char bodyOf(uint64_t model);                          // the model's body: m, f, M / F (XXL), b (bodybuilder), k, i (child); 0 unknown
 int start(uint64_t model, int index, std::string* why);   // worker fiber; 1 worn, 0 can't be worn (why: become it instead),
                                                           // -1 refused and said why (the switch to the right lead failed)
@@ -1027,6 +1029,7 @@ struct PieceKey { uint64_t lo = 0; uint32_t hi = 0; int gender = -1; };
 bool canWear(std::string* why = nullptr);
 // pack 0: the item's default pack (0x44E21C90); another pack keeps a piece from the game's own packs.
 bool pieceKey(const Ped& p, uint32_t item, PieceKey* out, std::string* why = nullptr, uint32_t pack = 0);  // false: no such piece for this body
+bool pieceKeyForGender(uint32_t item, int gender, PieceKey* out, std::string* why = nullptr, uint32_t pack = 0);  // explicit body gender (0 female, 1 male)
 // Every piece on the ped: its item and category, and its key when the game's record of it holds a valid one (keyAt >= 0).
 struct Worn { uint32_t item = 0, cat = 0; uint64_t def = 0; PieceKey key; int keyAt = -1; };
 bool worn(const Ped& p, std::vector<Worn>* out, std::string* why = nullptr);

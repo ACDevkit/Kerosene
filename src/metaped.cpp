@@ -142,6 +142,10 @@ const Named kBody[] = {
     {0x05DCC7A8u, "proxybasetops"}, {0x121D2B2Bu, "proxybasebottoms"},
     {kBodyUppers, "bodyuppers"}, {kBodyLowers, "bodylowers"}, {0xCFDFF07Du, "altbodyuppers"}, {0x4B894C48u, "altbodylowers"},
     {0x71D870ADu, "proxybodyuppers"}, {0xA684DF51u, "proxybodylowers"},
+    {0x2A7A13A4u, "bodygenitals"}, {0x9EEE9056u, "altbodygenitals"}, {0x1AE76DA8u, "proxybodygenitals"},
+    {0xC8BC4E01u, "bodygenitals2"}, {0x32C7CCC4u, "altbodygenitals2"}, {0x3D43DF46u, "proxybodygenitals2"},
+    {0x560BFB65u, "bodynipples"}, {0x92DB4508u, "altbodynipples"}, {0xD56E2C43u, "proxybodynipples"},
+    {0xDC6B933Bu, "bodynipples2"}, {0xD10A79DAu, "altbodynipples2"}, {0x53598180u, "proxybodynipples2"},
     {0xAC82AD6Bu, "fullbody"}, {0x20AAFA4Du, "altfullbody"}, {0x5E03C64Bu, "proxyfullbody"},
     {0x378AD10Cu, "heads"}, {0xC43CD230u, "altheads"}, {0x61326BC9u, "proxyheads"},
     {0xEA24B45Eu, "eyes"}, {0x87BBF6B1u, "alteyes"}, {0x53A7715Fu, "proxyeyes"},
@@ -565,9 +569,9 @@ bool guardedRemoveItem(uint32_t ecs, uint32_t item) {
 }
 
 // The key builder alone (no ped): 1 ran, -1 a fault. An item with no version for that gender comes back zeroed.
-int guardedBuild(uint32_t item, uint32_t gender, uint8_t* key) {
+int guardedBuild(uint32_t item, uint32_t gender, uint8_t* key, uint32_t pack = 0) {
     __try {
-        reinterpret_cast<KeyFn>(g_base + kKeyRva)(key, item, gender, 0);
+        reinterpret_cast<KeyFn>(g_base + kKeyRva)(key, item, gender, pack);
         return 1;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_faulted = true;
@@ -797,6 +801,23 @@ bool pieceKey(const Ped& p, uint32_t item, PieceKey* out, std::string* why, uint
     return true;
 }
 
+bool pieceKeyForGender(uint32_t item, int gender, PieceKey* out, std::string* why, uint32_t pack) {
+    *out = PieceKey{};
+    if (!canWear(why)) return false;
+    if (gender < 0 || gender > 1) { if (why) *why = "invalid body gender"; return false; }
+    alignas(16) uint8_t key[16] = {};
+    const int r = guardedBuild(item, uint32_t(gender), key, pack);
+    if (r < 0) { if (why) *why = "the game's item key faulted (switched off for this session)"; util::log("metaped: item key faulted; switched off"); return false; }
+    key[10] = 0x0F;
+    uint32_t got = 0;
+    memcpy(&got, key, 4);
+    if (r == 0 || got != item) { if (why) *why = "the game has no such piece for this gender"; return false; }
+    memcpy(&out->lo, key, 8);
+    memcpy(&out->hi, key + 8, 4);
+    out->gender = gender;
+    return true;
+}
+
 int pieceLoaded(const PieceKey& k) {
     if (!canWear(nullptr) || !k.lo) return -1;
     alignas(16) uint8_t key[16] = {};
@@ -964,6 +985,17 @@ bool pieceKey(const Ped&, uint32_t item, PieceKey* out, std::string* why, uint32
     out->lo = item;
     out->hi = 0xFF0F0001u;
     out->gender = 1;
+    return true;
+}
+bool pieceKeyForGender(uint32_t item, int gender, PieceKey* out, std::string* why, uint32_t pack) {
+    *out = PieceKey{};
+    if (!supported(why)) return false;
+    if (gender < 0 || gender > 1) { if (why) *why = "invalid body gender"; return false; }
+    if (!item || simNoKey.count(item) || (pack && pack != 0x44E21C90u && simNoKey.count(pack)) ||
+        ((!pack || pack == 0x44E21C90u) && simDefaultPackOnly.count(item))) { if (why) *why = "the game has no such piece for this gender"; return false; }
+    out->lo = item;
+    out->hi = 0xFF0F0001u;
+    out->gender = gender;
     return true;
 }
 // 0.14.1 (#317): keys asked for while no registered kit defined their item. In game the entry fails for good (state 7)
