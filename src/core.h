@@ -165,8 +165,23 @@ constexpr uint32_t kBlockMenuKeys = 0x100;
 void block(uint32_t what);
 // This frame: the game doesn't get this one key (Key Bindings' Keep From Game, 0.11.0; lapses 0.4 s after the last
 // call). Only where the layer has a keyboard filter (the one kBlockMenuKeys uses): false where it hasn't, and nothing
-// is kept.
+// is kept but its press message, where those are (keyMessagesWanted).
 bool blockKey(int vk);
+// Any thread: the press messages of the menu's keys are kept from the game window's procedure here (a native build,
+// which shows the game the key presses its window gets; any layer with menu_key_messages=2). Kerosene's procedure has
+// to be in front of the window's for it (also with tap_rescue=0).
+bool keyMessagesWanted();
+// Any thread: this key's press message is to be kept now (keyMessagesWanted, and the menu or a Keep From Game binding
+// asked for the key last frame; 0.4 s at most where the frames stopped).
+bool keyMessageKept(int vk);
+// The menu's own keys, as bits (bit vk of 32 bytes) added to BITS: the ones block(kBlockMenuKeys) keeps.
+void menuKeys(uint8_t* bits);
+// Script thread, each frame from a press in the menu until kMenuActionsTail after it: the game's control actions for
+// buttons are off for the frame, where menu_control_actions says so (a native build; pads.cpp has the list).
+constexpr double kMenuActionsTail = 0.3;  // seconds
+void menuActionsOff();
+// This thread is inside menuActionsOff (restricted.cpp leaves those disables alone).
+bool switchingMenuActionsOff();
 void tick();            // script thread, every frame: the reader's log lines, the GameInput filter
 void shutdown();        // DllMain detach
 }  // namespace pads
