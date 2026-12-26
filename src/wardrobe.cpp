@@ -764,6 +764,11 @@ wardroberules::Layer bodyLayer(uint32_t cat) {
         if (n.find(name) != std::string::npos) return layer;
     return Layer::None;
 }
+// Whether an item no list has is, by its model, one that a list does have (kWornAs).
+bool wornAsListed(uint32_t item) {
+    const WornAs* at = std::lower_bound(std::begin(kWornAs), std::end(kWornAs), item, [](const WornAs& a, uint32_t b) { return a.item < b; });
+    return at != std::end(kWornAs) && at->item == item;
+}
 // Clothing the categories alone don't tell: a piece of the catalog or Extra Pieces in one of the body's own layers (tights,
 // base layer tops, overalls), anything in a category the game has no name for that only holds things to wear (metaped::gear:
 // glasses, belt gear, name tags, anklets), and an NPC kit piece or its colors in any other nameless one.
@@ -777,7 +782,7 @@ bool baseClothing(uint32_t item, uint32_t cat) {
         const ExtraItem* x = extra(item);
         return x && (x->kind == kExtraNpcKit || x->kind == kExtraNpcColour);
     }
-    return (l == Layer::Tops || l == Layer::Bottoms || l == Layer::Full) && !isBody(item) && (catalog(item) || extra(item));
+    return (l == Layer::Tops || l == Layer::Bottoms || l == Layer::Full) && !isBody(item) && (catalog(item) || extra(item) || wornAsListed(item));
 }
 // Such a piece, worn over a body (`on`: everything the ped has on): it's listed, taken off, saved and copied as clothing.
 bool overBody(const std::vector<metaped::Worn>& on, uint32_t item, uint32_t cat) {
@@ -3053,6 +3058,10 @@ std::vector<char> loadAll(const std::vector<metaped::PieceKey>& keys, double lim
     }
     const double t0 = util::now();
     double nextAsk = 0;
+    // Also the ones that are in: a piece that has just come off stays in for a moment with no request holding it, and was gone
+    // again before it went on (in game, 2026-12-26: Put Clothes Back left 2 to 5 of 9 off, in about one try of four).
+    for (size_t i = 0; i < keys.size(); ++i)
+        if (!refused[i] && metaped::pieceLoaded(keys[i]) == 1) metaped::requestPiece(keys[i], nullptr);
     for (;;) {
         bool all = true;
         for (size_t i = 0; i < keys.size(); ++i) {
@@ -3126,7 +3135,10 @@ std::vector<char> loadBest(const std::vector<metaped::PieceKey>& keys, const std
             waiting = waiting || (!ok[i] && mode[i] == 2);
         }
         if (any && firstIn < 0) firstIn = util::now();
-        if (best < keys.size() && ok[best]) break;
+        if (best < keys.size() && ok[best]) {
+            if (first) metaped::requestPiece(keys[best], nullptr);  // in already: held till it goes on, as in loadAll
+            break;
+        }
         if (!first && !waiting) break;
         if (any && util::now() - firstIn >= kLoadGrace) break;
         if (util::now() - t0 >= limit) { *timedOut = true; break; }

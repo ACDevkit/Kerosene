@@ -6391,6 +6391,14 @@ int main() {
                     wardrobe::testLoadAll({a.lo, b.lo}, &in, &done);
                     for (int i = 0; i < 60 * 30 && !done; ++i) frame();
                     CHECK(done && in == 1 && metaped::simHeld[0x12345678u] > 0, "a piece that's in stays in while another of its batch loads (%d held)", metaped::simHeld[0x12345678u]);
+                    // a batch that is all in already is asked for too: with no request held the game drops it before it goes on
+                    for (int i = 0; i < 10; ++i) metaped::requestPiece(a, nullptr);
+                    frames(60 * 25);
+                    const int none = metaped::simHeld[0x12345678u];
+                    done = false; in = 0;
+                    wardrobe::testLoadAll({a.lo}, &in, &done);
+                    for (int i = 0; i < 60 * 5 && !done; ++i) frame();
+                    CHECK(done && in == 1 && none == 0 && metaped::simHeld[0x12345678u] > 0, "a piece that's in with no request holding it is asked for before it goes on (%d, then %d held)", none, metaped::simHeld[0x12345678u]);
                     metaped::simNoLoad.erase(0x12345679u);
                 }
                 {   // the set takes nothing off when what was on can't be written down first; and it's written before
