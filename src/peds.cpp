@@ -704,6 +704,10 @@ int buildMenu() {
         m.toggle("Match Body", wearlook::match(), "A woman's look goes on Lucia and a man's on Jason, switching "
                  "characters first if needed, so nothing stretches. Off: whoever you are wears it.", [] { wearlook::saveSettings(); })
             .noSave();
+        m.toggle("Keep Detailed Body", wearlook::keepBody(), "Replaces the NPC's simplified body layers with "
+                 "Jason's (male) or Lucia's (female) detailed protagonist body so undressing keeps full anatomical "
+                 "detail. Off by default; skips single-mesh fullbody models.", [] { wearlook::onKeepBodyChanged(); })
+            .noSave();
         m.toggle("Keep It On", wearlook::keep(), "When the game redresses Jason or Lucia (cutscene, safe house, "
                  "respawn, loading a save), the look goes back on within a few seconds.", [] { wearlook::saveSettings(); })
             .noSave();
