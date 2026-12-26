@@ -32,6 +32,7 @@
 //   IGameInputReading   slot 2 Release, 22 GetGamepadState(GameInputGamepadState*) -> bool
 //   GameInputGamepadState.buttons (first field): A 0x4, B 0x8, d-pad up 0x40, down 0x80, left 0x100, right 0x200
 // settings.ini: pad_game_filter=0 turns the GameInput filter off (ViceHook's own XInput and SDL blocking stay).
+// settings.ini: menu_key_messages and menu_control_actions (0, 1, 2): a native build's keys and actions, below.
 // settings.ini: pad_input=0 leaves the pads to the game altogether: Kerosene reads none (no reader thread, no XInput,
 // nothing from ViceHook), so no pad button opens or moves the menu or fires a combo, and nothing here or in ViceHook
 // keeps a pad button, stick or trigger from the game. The menu and every hotkey are the keyboard's.
@@ -609,10 +610,26 @@ bool g_settingsRead = false;
 bool g_filterEnabled = true;     // settings.ini pad_game_filter
 bool g_emuEnabled = true;        // settings.ini pad_emulation
 bool g_keysEnabled = true;       // settings.ini menu_keys_only
+// A native build (the game's program run as the process's own, its input functions the layer's, no GameInput to reach)
+// shows the game every key press its window gets, and its own pad: nothing is left to filter on the way in. There the
+// menu's press messages are kept from the window (ui.cpp's guardProc) and the game's control actions are switched off
+// around a press in the menu. settings.ini menu_key_messages and menu_control_actions: 0 never, 1 in a native build,
+// 2 in every layer.
+std::atomic<int> g_keyMessagesMode{1};
+int g_actionsMode = 1;
+std::atomic<int> g_nativeBuild{0};           // 0 not looked at yet, 1 it is one, 2 it isn't
+bool gameIsOwnProgram() { return getGameBase() == static_cast<void*>(GetModuleHandleW(nullptr)); }  // no image a layer mapped
+thread_local bool t_menuActionsOff = false;  // this thread is inside menuActionsOff's calls (restricted.cpp's hooks ask)
+// The keys whose press messages are kept from the window: the menu's own (also when the whole keyboard is kept: the
+// layer's own keys are window messages too) and Keep From Game's. Asked for in a frame, published with the next.
+BYTE g_msgReq[32] = {};
+bool g_msgReqAny = false;
+volatile BYTE g_msgBits[32] = {};
+std::atomic<ULONGLONG> g_msgUntil{0};
 bool g_driveEnabled = true;      // settings.ini keyboard_driving
 bool g_padInput = true;          // settings.ini pad_input
 void* g_giInput = nullptr;       // the layer's IGameInput, created once through the game's import and kept
-bool g_giUnreachable = false;    // no GameInputCreate to be had (said in the log)
+std::atomic<bool> g_giUnreachable{false};  // no GameInputCreate to be had (said in the log); the window's thread asks too
 bool g_giPadDone = false;        // the gamepad reading's table has the pad filter (or it can't: said in the log)
 bool g_giKeysDone = false;       // the keyboard reading's table has the key filter (or it can't)
 ULONGLONG g_giNext = 0;
@@ -905,9 +922,16 @@ void addAllKeys(BYTE* bits) {
 bool keyFilterOn() { return g_keysEnabled && g_kb && (g_keyImports > 0 || g_giKeyTables > 0); }
 
 // Script thread, start of every frame: last frame's requests go into the block (they hold 0.4 s, renewed each frame).
+// The press messages (g_msgBits) are given back as soon as a frame asked for none: the window finishes the presses it
+// kept by itself (ui.cpp's guardProc), and the next press of a key nobody asked for is the game's. The 0.4 s are for
+// a script thread that stopped.
 void publishKeys() {
     g_allKeysLast = g_allKeysReq;
     g_allKeysReq = false;
+    for (int i = 0; i < 32; ++i) g_msgBits[i] = g_msgReq[i];
+    g_msgUntil = g_msgReqAny ? GetTickCount64() + 400 : 0;
+    std::memset(g_msgReq, 0, sizeof(g_msgReq));
+    g_msgReqAny = false;
     if (!g_kb) {
         g_keyReqAny = false;
         return;
@@ -1103,6 +1127,12 @@ void readSettings() {
     g_emuEnabled = emulation != 0;
     g_emuForce.store(emulation == 2);
     g_keysEnabled = ini.geti("menu_keys_only", 1) != 0;
+    g_actionsMode = ini.geti("menu_control_actions", 1);
+    g_keyMessagesMode = ini.geti("menu_key_messages", 1);
+    if (g_actionsMode == 0)
+        util::log("pads: menu_control_actions=0: the game's control actions are left on around a press in the menu");
+    if (g_keyMessagesMode == 0)
+        util::log("keyboard: menu_key_messages=0: the menu's key press messages are left to the game's window");
     g_driveEnabled = ini.geti("keyboard_driving", 1) != 0;
     g_padInput = ini.geti("pad_input", 1) != 0;
     if (!g_padInput) {
@@ -1131,7 +1161,9 @@ void readSettings() {
 // the filters in its readings, every 3 s until the layer has the reading to hand out (a gamepad reading only once it
 // sees a pad).
 void giInstall() {
-    if (g_giUnreachable || (!g_padSeen && !g_keysEnabled && !g_driveEnabled)) return;
+    // Nothing to filter and no pad yet: only tried to learn whether this is a native build, where one could be.
+    const bool nativeAsked = (g_actionsMode == 1 || g_keyMessagesMode == 1) && gameIsOwnProgram();
+    if (g_giUnreachable || (!g_padSeen && !g_keysEnabled && !g_driveEnabled && !nativeAsked)) return;
     const ULONGLONG now = GetTickCount64();
     if (now < g_giNext) return;
     g_giNext = now + 3000;
@@ -2544,7 +2576,90 @@ void tick() {
     driveAssist();
 }
 
+namespace {
+// What a press meant for the menu shouldn't start in the game. Off only while one of the menu's keys or buttons is
+// down and a moment after (ui.cpp), for the keyboard and the pad alike: an action has no device, so pad_input=0 doesn't
+// spare the pad's here. Moving, steering, the pedals, the camera, aiming and firing a gun are never in it; sprinting on
+// foot and melee are.
+const char* const kMenuActions[] = {
+    "INPUT_SPRINT", "INPUT_JUMP", "INPUT_ENTER", "INPUT_DUCK", "INPUT_COVER", "INPUT_DIVE", "INPUT_RELOAD", "INPUT_TALK",
+    "INPUT_PICKUP", "INPUT_ARREST", "INPUT_DETONATE", "INPUT_SCOPED_DETONATE", "INPUT_PHONE",
+    "INPUT_CELLPHONE_CANCEL", "INPUT_SPECIAL_ABILITY", "INPUT_SPECIAL_ABILITY_PC", "INPUT_CHARACTER_WHEEL",
+    "INPUT_SWITCH_CHARACTER", "INPUT_MULTIPLAYER_INFO", "INPUT_PLAYER_MENU", "INPUT_HUD_SPECIAL", "INPUT_REVEAL_HUD",
+    "INPUT_EXPAND_RADAR", "INPUT_DYNAMIC_SCENARIO", "INPUT_OPEN_EMOTE_WHEEL", "INPUT_EMOTE_ACTION", "INPUT_EMOTE_GREET",
+    "INPUT_EMOTE_COMM", "INPUT_CONTEXT", "INPUT_CONTEXT_SECONDARY", "INPUT_CONTEXT_A", "INPUT_CONTEXT_B",
+    "INPUT_CONTEXT_ACTION", "INPUT_INTERACT_LOCKON", "INPUT_INTERACT_LOCKON_NEG", "INPUT_INTERACT_LOCKON_ROB",
+    "INPUT_INTERACT_LOCKON_Y", "INPUT_INTERACT_LOCKON_A", "INPUT_INTERACT_OPTION1", "INPUT_INTERACT_OPTION2",
+    "INPUT_LOOT", "INPUT_LOOT2", "INPUT_LOOT3", "INPUT_LOOT_AMMO", "INPUT_LOOT_ALIVE_COMPONENT", "INPUT_FEED_INTERACT",
+    "INPUT_PICKUP_CARRIABLE", "INPUT_PICKUP_CARRIABLE2", "INPUT_PLACE_CARRIABLE_ONTO_PARENT", "INPUT_CARRIABLE_SUICIDE",
+    "INPUT_CARRIABLE_BREAK_FREE", "INPUT_INTERACT_HIT_CARRIABLE", "INPUT_SHOP_BUY", "INPUT_SHOP_SELL",
+    "INPUT_SHOP_SPECIAL", "INPUT_SHOP_INSPECT", "INPUT_SHOP_CHANGE_CURRENCY", "INPUT_MINIGAME_QUIT",
+    "INPUT_OPEN_WHEEL_MENU", "INPUT_SELECT_ITEM_WHEEL", "INPUT_SELECT_NEXT_WHEEL", "INPUT_QUICK_SELECT_INSPECT",
+    "INPUT_QUICK_SELECT_SECONDARY_NAV_NEXT", "INPUT_QUICK_SELECT_SECONDARY_NAV_PREV", "INPUT_HUD_QUICK_SELECT_NEXT_ITEM",
+    "INPUT_HUD_QUICK_SELECT_PREV_ITEM", "INPUT_QUICK_USE_ITEM", "INPUT_QUICK_EQUIP_ITEM", "INPUT_NEXT_WEAPON",
+    "INPUT_PREV_WEAPON", "INPUT_SELECT_NEXT_WEAPON", "INPUT_SELECT_PREV_WEAPON", "INPUT_SELECT_WEAPON_UNARMED",
+    "INPUT_SELECT_WEAPON_MELEE", "INPUT_SELECT_WEAPON_HANDGUN", "INPUT_SELECT_WEAPON_SHOTGUN", "INPUT_SELECT_WEAPON_SMG",
+    "INPUT_SELECT_WEAPON_AUTO_RIFLE", "INPUT_SELECT_WEAPON_SNIPER", "INPUT_SELECT_WEAPON_HEAVY",
+    "INPUT_SELECT_WEAPON_SPECIAL", "INPUT_TOGGLE_HOLSTER", "INPUT_VEH_TOGGLE_HOLSTER", "INPUT_DROP_WEAPON",
+    "INPUT_DROP_AMMO", "INPUT_SWITCH_SHOULDER", "INPUT_SWITCH_FIRING_MODE", "INPUT_WEAPON_SPECIAL",
+    "INPUT_WEAPON_SPECIAL_TWO", "INPUT_MELEE_ATTACK", "INPUT_MELEE_ATTACK_LIGHT", "INPUT_MELEE_ATTACK_HEAVY",
+    "INPUT_MELEE_BLOCK", "INPUT_MELEE_COUNTER", "INPUT_MELEE_GRAPPLE", "INPUT_MELEE_GRAPPLE_ATTACK", "INPUT_VEH_EXIT",
+    "INPUT_VEH_DUCK", "INPUT_VEH_HORN", "INPUT_VEH_HEADLIGHT", "INPUT_VEH_HEADLIGHT_NEXT", "INPUT_VEH_ROOF",
+    "INPUT_VEH_JUMP", "INPUT_VEH_GRAPPLING_HOOK", "INPUT_VEH_SHUFFLE", "INPUT_VEH_DROP_PROJECTILE",
+    "INPUT_VEH_NEXT_RADIO", "INPUT_VEH_PREV_RADIO", "INPUT_VEH_NEXT_RADIO_TRACK", "INPUT_VEH_PREV_RADIO_TRACK",
+    "INPUT_VEH_SELECT_NEXT_WEAPON", "INPUT_VEH_SELECT_PREV_WEAPON", "INPUT_VEH_FLY_SELECT_NEXT_WEAPON",
+    "INPUT_VEH_FLY_SELECT_PREV_WEAPON", "INPUT_VEH_FLY_SELECT_TARGET_LEFT", "INPUT_VEH_FLY_SELECT_TARGET_RIGHT",
+    "INPUT_VEH_FLY_VERTICAL_FLIGHT_MODE",
+    "INPUT_PARACHUTE_DEPLOY", "INPUT_PARACHUTE_DETACH", "INPUT_PARACHUTE_SMOKE", "INPUT_PARACHUTE_PRECISION_LANDING",
+    "INPUT_SCRIPT_RDOWN", "INPUT_SCRIPT_RRIGHT", "INPUT_SCRIPT_PAD_UP", "INPUT_SCRIPT_PAD_DOWN", "INPUT_SCRIPT_PAD_LEFT",
+    "INPUT_SCRIPT_PAD_RIGHT", "INPUT_CURSOR_ACCEPT", "INPUT_CURSOR_CANCEL", "INPUT_FRONTEND_UP", "INPUT_FRONTEND_DOWN",
+    "INPUT_FRONTEND_LEFT", "INPUT_FRONTEND_RIGHT", "INPUT_FRONTEND_ACCEPT", "INPUT_FRONTEND_CANCEL",
+    "INPUT_FRONTEND_NAV_UP", "INPUT_FRONTEND_NAV_DOWN", "INPUT_FRONTEND_NAV_LEFT", "INPUT_FRONTEND_NAV_RIGHT",
+    "INPUT_GAME_MENU_UP", "INPUT_GAME_MENU_DOWN", "INPUT_GAME_MENU_LEFT", "INPUT_GAME_MENU_RIGHT",
+    "INPUT_GAME_MENU_ACCEPT", "INPUT_GAME_MENU_CANCEL",
+};
+constexpr int kMenuActionCount = int(sizeof kMenuActions / sizeof kMenuActions[0]);
+// A native build: the game's program is the process's own (no image a layer mapped) and has no GameInput to reach.
+bool nativeBuild() {
+    int state = g_nativeBuild.load(std::memory_order_relaxed);
+    if (!state && g_giUnreachable.load(std::memory_order_relaxed)) {
+        state = gameIsOwnProgram() ? 1 : 2;
+        g_nativeBuild = state;
+    }
+    return state == 1;
+}
+bool wantedHere(int mode) { return mode == 2 || (mode != 0 && nativeBuild()); }  // a 0 / 1 / 2 setting, in this layer
+}  // namespace
+
+bool keyMessagesWanted() { return wantedHere(g_keyMessagesMode.load(std::memory_order_relaxed)); }
+bool switchingMenuActionsOff() { return t_menuActionsOff; }
+void menuKeys(uint8_t* bits) { addMenuKeys(bits); }
+
+// Script thread (natives), once a frame while ui.cpp asks: the game's actions are off for the frame (the game switches
+// them back on by itself with its next one), whatever way the press got to the game.
+void menuActionsOff() {
+    if (!wantedHere(g_actionsMode)) return;
+    static uint32_t hashes[kMenuActionCount];
+    static bool hashed = false;
+    if (!hashed) {
+        hashed = true;
+        for (int i = 0; i < kMenuActionCount; ++i) hashes[i] = util::joaat(kMenuActions[i]);
+        util::log("pads: while a key or button of the open menu is down, and %.1f s after, %d of the game's control actions "
+                  "are switched off, on the keyboard and the pad alike (moving, steering, the pedals, the camera, aiming and "
+                  "firing stay): %s. settings.ini menu_control_actions=0 leaves them on",
+                  kMenuActionsTail, kMenuActionCount,
+                  g_actionsMode == 2 ? "menu_control_actions=2" : "a native build shows the game its own pad and every key press");
+    }
+    t_menuActionsOff = true;
+    for (int i = 0; i < kMenuActionCount; ++i) PAD::DISABLE_CONTROL_ACTION(0, hashes[i], FALSE);
+    t_menuActionsOff = false;
+}
+
 void block(uint32_t what) {
+    if ((what & (VH_BLOCK_KEYBOARD | kBlockMenuKeys)) && keyMessagesWanted()) {  // with or without a key filter here
+        addMenuKeys(g_msgReq);
+        g_msgReqAny = true;
+    }
     if (!enabled()) what &= ~uint32_t(VH_BLOCK_PAD_NAV);  // settings.ini pad_input=0: neither ViceHook's block nor ours
     uint32_t vh = what & VH_BLOCK_PAD_NAV;
     if (what & VH_BLOCK_KEYBOARD) {
@@ -2567,10 +2682,22 @@ void block(uint32_t what) {
 
 // Key Bindings' Keep From Game (0.11.0): one key, this frame, through the same per-key filter as the open menu's keys.
 bool blockKey(int vk) {
-    if (vk <= 0 || vk >= 256 || !keyFilterOn()) return false;
+    if (vk <= 0 || vk >= 256) return false;
+    if (keyMessagesWanted()) {  // its press message, also where the layer has no key filter
+        g_msgReq[vk >> 3] |= BYTE(1 << (vk & 7));
+        g_msgReqAny = true;
+    }
+    if (!keyFilterOn()) return false;
     g_keyReq[vk >> 3] |= BYTE(1 << (vk & 7));
     g_keyReqAny = true;
     return true;
+}
+
+// The window's thread (ui.cpp's guardProc). A native build shows the game every press its window heard of for a frame,
+// also while its GetAsyncKeyState (the stub) says the key is up: each arrow or Enter in the menu was a tap in the game.
+bool keyMessageKept(int vk) {
+    if (vk <= 0 || vk >= 256 || !keyMessagesWanted()) return false;
+    return GetTickCount64() < g_msgUntil.load(std::memory_order_relaxed) && (g_msgBits[vk >> 3] >> (vk & 7) & 1) != 0;
 }
 
 void shutdown() {
@@ -2617,6 +2744,11 @@ bool blockKey(int vk) {
     g_simBlocked.push_back(vk);
     return true;
 }
+bool keyMessageKept(int) { return false; }  // the simulator has no window
+bool keyMessagesWanted() { return false; }
+bool switchingMenuActionsOff() { return false; }
+void menuActionsOff() {}
+void menuKeys(uint8_t*) {}
 bool drivingMask(unsigned int) { return false; }
 void shutdown() {}
 }  // namespace pads

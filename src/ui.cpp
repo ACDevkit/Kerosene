@@ -1877,6 +1877,10 @@ void noteWindowKey(int vk, bool down, uint32_t t) {
     if (g_msgEdges.up(vk, t, &tap) && g_rescueKey[vk].load(std::memory_order_relaxed) && g_tapQueue.size() < 256)
         g_tapQueue.push_back(tap);
 }
+bool windowKeyHeld(int vk) {  // by the window's own messages: its press came, its release hasn't
+    std::lock_guard<std::mutex> lk(g_tapMx);
+    return g_msgEdges.isDown(vk);
+}
 void forgetWindowKeys() {  // the window lost the keyboard: its releases won't come
     std::lock_guard<std::mutex> lk(g_tapMx);
     g_msgEdges.clear();
@@ -3209,6 +3213,46 @@ static bool anyMenuKeyHeld() {
         if (s.down) return true;
     return false;
 }
+// The keys and buttons of the menu's that are down or were just pressed: its buttons, its other keys (Search All,
+// Favorites) and the key or pad combo of Add / Remove Favorite, Search All and Favorites, wherever those were put (each
+// can close it). g_menuPressAt: when one last was, or a text box or a hotkey being set had the keys
+// (pads::menuActionsOff follows it).
+// Each key and each pad button by itself (Backspace and the pad's B are both Back, yet two presses).
+struct MenuPress {
+    uint8_t keys[32] = {};  // bit vk: the keyboard's keys, and the pad's buttons read as keys
+    WORD pad = 0;           // the pad's buttons of the menu's (g_padNow's bits)
+    WORD padAll = 0;        // every pad button down
+    bool any() const {
+        if (pad) return true;
+        for (uint8_t b : keys)
+            if (b) return true;
+        return false;
+    }
+    void keepOnly(const MenuPress& o) {  // what is still down, whatever it does by now
+        pad &= o.padAll;
+        for (int i = 0; i < 32; ++i) keys[i] &= o.keys[i];
+    }
+};
+static double g_menuPressAt = -1e9;
+static MenuPress g_menuPress;    // the ones followed
+static MenuPress menuPressNow() {
+    MenuPress p;
+    uint8_t keys[32] = {};
+    pads::menuKeys(keys);
+    for (int vk : kMenuNavKeys) keys[vk >> 3] |= uint8_t(1 << (vk & 7));  // the pad's d-pad, A and B as keys too
+    p.padAll = WORD(g_padNow & ~g_padSwallow);
+    WORD padMask = 0x300F;  // the d-pad, A and B
+    for (Hotkey h : {Hotkey::Menu, Hotkey::FavoriteRow, Hotkey::Search, Hotkey::Favorites}) {
+        const int vk = hotkey(h), combo = padCombo(h);  // held too, on the keyboard and the pad
+        if (vk > 0 && vk < 256) keys[vk >> 3] |= uint8_t(1 << (vk & 7));
+        if (padComboHeld(combo)) padMask |= WORD(combo);
+    }
+    p.pad = WORD(p.padAll & padMask);
+    for (int vk = 1; vk < 256; ++vk)
+        if ((keys[vk >> 3] >> (vk & 7) & 1) && !g_keyStale[vk] && (g_down[vk] || g_pressedNow[vk]))  // not one the menu leaves alone
+            p.keys[vk >> 3] |= uint8_t(1 << (vk & 7));
+    return p;
+}
 
 // ---------------------------------------------------------------------------------------------
 //  Text entry
@@ -3605,9 +3649,23 @@ LRESULT CALLBACK guardProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     }
     switch (m) {
     case WM_KEYDOWN: case WM_SYSKEYDOWN:
-        if (m == WM_SYSKEYDOWN && wp == VK_F4) break;  // Alt+F4 still closes the game
+        if (m == WM_SYSKEYDOWN && wp == VK_F4) {  // Alt+F4 still closes the game
+            if (mode == 0) g_guardAte[VK_F4] = false;  // and the window has the press now: its release too
+            break;
+        }
+        // A new press of a key still marked as kept: its release never came (the window had lost the focus), so the
+        // mark is the old press's. A key held across a focus loss keeps its mark: it only repeats.
+        if (!(lp & (1 << 30))) g_guardAte[vk] = false;
         if (mode == 1) { g_guardAte[vk] = true; return 0; }
-        if (mode == 2 && g_guardAte[vk].load()) return 0;  // a kept key's auto-repeat
+        if (g_guardAte[vk].load()) return 0;  // a kept key's auto-repeat
+        // A native build shows the game every press its window heard of: the press of a key of the open menu is kept
+        // from the window too, with its repeats (also once the key is no longer asked for) and its release. The mode
+        // stays as it is: no character is kept for it. With Alt held too (the layer hears those presses as well), but
+        // for Alt+Enter, the window's own, and Alt itself.
+        if ((m == WM_KEYDOWN || (vk != VK_RETURN && vk != VK_MENU)) && pads::keyMessageKept(vk)) {
+            if (!(lp & (1 << 30))) g_guardAte[vk] = true;  // a repeat of a press the window got: its release is the window's
+            return 0;
+        }
         break;
     case WM_KEYUP: case WM_SYSKEYUP:
         if (g_guardAte[vk].exchange(false)) return 0;
@@ -3714,8 +3772,8 @@ void typingGuard(bool typing) {
     // 0.14.2 (#335): on the game's window from the start (not only once a text box was used), so its key messages give
     // the menu the taps ViceHook's once-a-frame read missed; once a second while the game is in front.
     static DWORD s_attachAt = 0;
-    // 0.15.0 (#385): not with tap_rescue=0, which is as before 0.14.2.
-    if (!typing && tapRescueOn() && GetTickCount() - s_attachAt >= 1000) {
+    // 0.15.0 (#385): not with tap_rescue=0, which is as before 0.14.2, but where the menu's press messages are kept.
+    if (!typing && (tapRescueOn() || pads::keyMessagesWanted()) && GetTickCount() - s_attachAt >= 1000) {
         s_attachAt = GetTickCount();
         guardAttach(keyWindow());
     }
@@ -3724,9 +3782,19 @@ void typingGuard(bool typing) {
         g_guardMode = 1;
         return;
     }
-    if (g_guardMode.load() == 0) return;
-    for (int k = 0; k < 256; ++k)  // a key let go whose release message never came (the game lost the focus)
-        if (!g_down[k] && (g_guardAte[k].load() || g_guardAteRaw[k].load())) g_guardAte[k] = false, g_guardAteRaw[k] = false;
+    // With the mode off too where the menu's press messages are kept (pads::keyMessageKept): those don't change the mode.
+    const bool modeOff = g_guardMode.load() == 0;
+    if (modeOff && !pads::keyMessagesWanted()) return;
+    // A key let go whose release message never came (the game lost the focus). Not a key still asked for: its press
+    // may be newer than this frame's reading of the keyboard, and its release is still to come. Where the menu's
+    // press messages are kept, not a key the window still has down either (one that set a hotkey isn't in g_down):
+    // its repeats and release stay kept.
+    const bool byWindow = pads::keyMessagesWanted();
+    for (int k = 0; k < 256; ++k)
+        if (!g_down[k] && (g_guardAte[k].load() || g_guardAteRaw[k].load()) && !pads::keyMessageKept(k) &&
+            !(byWindow && windowKeyHeld(k)))
+            g_guardAte[k] = false, g_guardAteRaw[k] = false;
+    if (modeOff) return;
     bool any = false;
     for (int k = 0; k < 256 && !any; ++k) any = g_guardAte[k].load() || g_guardAteRaw[k].load();
     g_guardMode = any ? 2 : 0;
@@ -6842,6 +6910,18 @@ void tick(double now, float dt) {
     shadderInsertTick();
     displayCaptureTick(now);
     updateInput(now);
+    // Before this frame's press closes the menu or the text box, or picks the hotkey being set. The presses that open
+    // it too: its own, Search All's and Favorites'.
+    // Once it has closed, only what was down when it closed is followed, until let go (g_menuPress), for the actions
+    // only: a key or button pressed after that is the game's. Whatever closes it does so later in a frame, on the
+    // keys read just above: the set taken here that frame is the one it closed with.
+    {
+        const MenuPress p = menuPressNow();
+        if (g_open || g_btn[B_TOGGLE].pressed) g_menuPress = p;
+        else g_menuPress.keepOnly(p);
+    }
+    if (g_text.active || g_capturing || g_menuPress.any() || hotkeyPressed(Hotkey::Search) || hotkeyPressed(Hotkey::Favorites))
+        g_menuPressAt = now;
     captureTick(now);
 
     if (g_text.active && g_text.live && (!g_open || g_nav.empty() || !get(g_nav.back().menu).search))
@@ -6890,7 +6970,12 @@ void tick(double now, float dt) {
         } else {
             g_blockLinger = false;
         }
+        if (keepAll) g_menuPressAt = now;
     }
+    // The game's actions too, in a layer that shows it the press anyway (pads.cpp): only around a press of the menu's
+    // (the one that opened or closed it too), so the rest of the keyboard and pad still plays with the menu open; all
+    // the time while typing or setting a hotkey.
+    if (now - g_menuPressAt < pads::kMenuActionsTail) pads::menuActionsOff();
     typingGuard(g_text.active);
 
     // Animation

@@ -523,6 +523,16 @@ marked **N/A**, and say what to use instead.
   image) and the game's GameInput keyboard reading. A layer that reads the keyboard some other way could still see the
   arrows and Enter while you work the menu; if none of its keyboard imports is found at all, the menu keeps the whole
   keyboard from the game, as before (Kerosene's log says which: `keyboard:` lines). `menu_keys_only=0` keeps it whole anyway.
+- Native builds (0.15.x; the game's program run directly, not as an image inside a layer's): one has no GameInput
+  for Kerosene to filter, shows the game every key press its window heard of for a frame, and reads PlayStation pads
+  itself. There the press messages of the menu's keys (and of a Keep From Game binding's key) are kept from the
+  window, also with `tap_rescue=0` (`menu_key_messages=0`: not, `=2`: in every layer). And while a key or button of the menu is down, and 0.3 s after, the game's own control actions for
+  buttons are off (`PAD::DISABLE_CONTROL_ACTION`; all the time while you type or set a hotkey; `menu_control_actions=0`:
+  not, `=2`: in every layer). An action has no device: sprint, jump, enter and the like miss on the keyboard and the pad
+  alike in that moment, also with `pad_input=0`. What still gets through: an action that isn't in Kerosene's list, the
+  press message that opens the menu, whatever the game reads of a press before scripts run in that frame, and with Freecam,
+  Noclip or the Spooner the presses of their own keys (W, A, S, D and the like: held they are kept, each press is a
+  one-frame tap).
 - A key Windows reads as held (0.13.1, #260, #252): when Windows loses a key's release (Shift with a numpad key and
   NumLock on), every program reads it as held. The menu leaves such a key alone and says which one, but can't release
   it: the game still reads it as held (Shift stuck) until you press that key and let go.
