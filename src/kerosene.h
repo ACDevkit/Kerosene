@@ -546,7 +546,11 @@ void resume(int mask);                                // 0.13.1: those looks on 
 void adopt(int w, const std::vector<metaped::Worn>& pieces);  // lead w (1 Jason, 0 Lucia) is this now: their clean state (_before, _self)
 // 0.13.1: the Wardrobe changes a look (worker fiber): kept with it and put back on whenever it goes on again.
 void pieceOn(const Ped& p, const metaped::Worn& piece);       // a piece put on p over their look (item: the one picked; key: as it went on)
-void pieceOff(const Ped& p, uint32_t item);                   // a piece taken off p (one put on over the look, or the look's own)
+void pieceOff(const Ped& p, uint32_t item, const metaped::Worn* taken = nullptr);  // a piece taken off p (one put on over the look, or the look's own); taken: listed Off
+std::vector<metaped::Worn> takenOff(const Ped& p);            // what you took off p's look, for Wearing Now's Off rows
+bool ownTaken(const Ped& p, uint32_t item);                   // you took this piece of the look itself off
+void lookPieceBack(const Ped& p, uint32_t item);              // it is on again: the look's own, not a change of yours
+bool putLookOn(const Ped& p);                                 // worker fiber: p's look on again whole, with your other changes
 bool customized();                                            // the lead you are wears a look you changed
 bool lookOn(const Ped& p);                                    // lead p wears a look (0.13.1)
 void recordBack(int w);                                       // 0.14.0: lead w's own head and body written back into what the game keeps for them (worker fiber)
@@ -1053,6 +1057,7 @@ bool buildPart(uint32_t category);         // of the body parts, the ones only a
 bool bodyPart(uint32_t category);          // body layers, head, eyes, teeth, lashes, nails, a story model's skin tone and make-up: never listed or taken off
 bool hair(uint32_t category);              // hair and beards (a ped's own hair may have no key: only replaced, never just taken off)
 bool listable(uint32_t category);          // clothing, accessories, hair and beards: a piece in it can be listed and taken off without baring the body
+bool gear(uint32_t category);              // things to wear the game files outside its named categories (glasses, bracelets, belt gear...)
 bool covers(uint32_t category);            // clothing that covers the body (only taken off a ped with a body under it)
 int itemFits(uint32_t item, int gender);   // 1: the item has a version for that body (the game's key builder), 0 no, -1 unknown
 int pieceLoaded(const PieceKey& k);                                  // 1 loaded, 0 not yet, -1 unavailable

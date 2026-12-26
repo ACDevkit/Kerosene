@@ -135,6 +135,17 @@ const Named kAccessories[] = {
 // hashing candidates).
 constexpr uint32_t kBaseTops = 0x34596CE1u, kBaseBottoms = 0x4E347DC1u;        // joaat("basetops"), joaat("basebottoms")
 constexpr uint32_t kBodyUppers = 0x3817131Du, kBodyLowers = 0x44925BFDu;       // joaat("bodyuppers"), joaat("bodylowers")
+// Things to wear in categories the game's table has no name for (669 of them). In the game's own files every model in these
+// 26 is one: no skin, hair or body part is filed there.
+const Named kGear[] = {
+    {0xAA762282u, "glasses"}, {0x192E2C0Bu, "bracelets"}, {0xCB9390D3u, "belt gear"}, {0xF964BFB7u, "name tags"},
+    {0xB1B19590u, "grills"}, {0xC612EE21u, "anklets"}, {0x62835DE4u, "armor loadouts"}, {0x96B79275u, "bodices"},
+    {0x800930D2u, "body piercings"}, {0x93D8D754u, "towels"}, {0x30A19102u, "body chains"}, {0xB4489362u, "pasties"},
+    {0xCC2298F7u, "piercings"}, {0x0F327CC6u, "piercings"}, {0xDF1E409Bu, "piercings"}, {0x93D0787Eu, "piercings"},
+    {0x3F69BB8Eu, "piercings"}, {0xC003799Bu, "piercings"}, {0x5C2426FAu, "piercings"}, {0xB0BE5649u, "caps"},
+    {0xA618C5C9u, "dressings"}, {0x5438003Cu, "headbands"}, {0x0BEFAAF4u, "holsters"}, {0xE6D5B700u, "gun straps"},
+    {0x25584DB6u, "helmet cameras"}, {0xD26C92CCu, "capes"},
+};
 // The person: never listed in Wearing Now, never taken off, never counted as clothes. Taking one off a ped leaves a hole
 // where that part of the body was (in game, 2026-12-08: Mandy's skin parts were listed and came off).
 const Named kBody[] = {
@@ -175,6 +186,7 @@ std::string name(uint32_t h) {
     if (const Named* n = find(std::begin(kAccessories), std::end(kAccessories), h)) return n->name;
     if (const Named* n = find(std::begin(kBody), std::end(kBody), h)) return n->name;
     if (const Named* n = find(std::begin(kHair), std::end(kHair), h)) return n->name;
+    if (const Named* n = find(std::begin(kGear), std::end(kGear), h)) return n->name;
     return util::fmt("%08X", h);
 }
 
@@ -1100,6 +1112,7 @@ bool buildPart(uint32_t c) {
     return std::find(std::begin(built), std::end(built), c) != std::end(built);
 }
 bool hair(uint32_t c) { return find(std::begin(kHair), std::end(kHair), c) != nullptr; }
+bool gear(uint32_t c) { return find(std::begin(kGear), std::end(kGear), c) != nullptr; }
 bool listable(uint32_t c) { return covering(c) || accessory(c) || find(std::begin(kHair), std::end(kHair), c) != nullptr; }
 bool hasBody(const std::vector<uint32_t>& categories) {
     return (has(categories, kBaseTops) && has(categories, kBaseBottoms)) || (has(categories, kBodyUppers) && has(categories, kBodyLowers));

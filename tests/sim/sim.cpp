@@ -183,6 +183,7 @@ extern int simDresses, simAsks, simDressCalls;
 extern std::set<uint64_t> simPinned; extern std::function<void(uint64_t)> simPin;  // kit pins (0.12.0)
 }
 namespace wardrobe { int testPins(uint64_t model); bool saveWritePending(int w); }
+namespace wardrobe { bool testLiveWearing(const Ped& p, bool self, std::vector<std::string>* rows, const std::string& select); void testPedsReload(const char* run = nullptr); std::string testMoreFromNpcs(const char* cat, const Ped* npc); }
 namespace items { extern std::function<bool(uint32_t, int, std::string*)> simGive; const int& testAmount(); }  // 0.13.0: the Item Spawner's give, here
 namespace hashspawn { enum { kAuto = 0, kVehicle, kPed, kObject, kClothing, kPart, kWeapon, kPreset, kItem };
                       void testSet(const std::string& text, int kind); int testFoundKind(); std::string testFoundLabel(); std::string testFoundWhy(); size_t testResults(); }  // kit pins: how many are kept (+1000 when `model` is one)
@@ -7005,6 +7006,19 @@ int main() {
                 const bool maskOff = !wears(mask) && std::count(after.begin(), after.end(), maskName + "|Off") == 1;
                 wardrobe::testWearingNow(nullptr, maskName); frames(900);
                 CHECK(maskOff && wears(mask), "the game's mask: off from its row, listed Off, and back on from it");
+                {   // a wardrobe piece the game files in another category, next to a piece of its own there (ear studs and a nose
+                    // ring, both among the piercings): only the one picked comes off, and it does
+                    const uint32_t ring = 0x5A5A0201u;
+                    for (size_t i = 0; i < metaped::simDefs.size(); ++i) if (metaped::simDefs[i] == hat3) metaped::simLook[i] = joaat("piercings");
+                    metaped::simLook.push_back(joaat("piercings")); metaped::simDefs.resize(metaped::simLook.size() - 1); metaped::simDefs.push_back(ring);
+                    wardrobe::testWearingNow(nullptr, hatName); frames(600);
+                    after.clear();
+                    wardrobe::testWearingNow(&after, "");
+                    const bool studsOff = !wears(hat3) && wears(ring) && std::count(after.begin(), after.end(), hatName + "|Off") == 1;
+                    wardrobe::testWearingNow(nullptr, hatName); frames(900);
+                    CHECK(studsOff && wears(hat3), "two pieces in one category: the one picked comes off alone, and goes back on (%s)", metaped::list(metaped::simLook).c_str());
+                    metaped::removeItem(Ped{}, ring, nullptr); frames(5);
+                }
                 // changing into an outfit clears what's kept
                 wardrobe::testWearingNow(nullptr, hatName); frames(600);
                 wardrobe::testApplyStoryList(saved); frames(1500);
@@ -7148,6 +7162,109 @@ int main() {
                 CHECK(headIs(calHead) && onNow(calChain) && loggedSince("went with your changes", t0) >= 1,
                       "0.13.1: a change that lets the game put his own head back: the look on again, nothing taken off it");
                 frames(60 * 6);
+            }
+            {   // 0.15.1: Wearing Now in a look: what comes off is listed Off and goes back on, the look's own piece as the look's,
+                // yours as yours, after a restart too; the wardrobe's clothes, which aren't on, are not listed
+                auto wait = [] { for (int i = 0; i < 900 && (jobs::busy() || i < 5); ++i) frame(); frames(10); };
+                auto rowOf = [&](uint32_t id) {
+                    std::vector<std::string> rows;
+                    wardrobe::testWearingNow(&rows, "");
+                    const std::string l = wardrobe::testPieceName(id) + "|";
+                    for (const std::string& r : rows) if (r.compare(0, l.size(), l) == 0 || r.find(hex8(id)) != std::string::npos) return r;
+                    return std::string("|none");
+                };
+                auto value = [&](uint32_t id) { const std::string r = rowOf(id); return r.substr(r.find('|') + 1); };
+                auto select = [&](uint32_t id) { const std::string r = rowOf(id); wardrobe::testWearingNow(nullptr, r.substr(0, r.find('|'))); wait(); };
+                wardrobe::testWear(over); wait();
+                bool listed = true;
+                for (const auto& [n, r] : g_inv) if (r.worn && !onNow(r.item) && value(r.item) != "none") listed = false;
+                CHECK(listed && value(calChain) == "Own" && value(over) != "none", "Wearing Now in a look: what's on, not the wardrobe's clothes (chain %s, yours %s)", value(calChain).c_str(), value(over).c_str());
+                select(calChain);
+                const std::string offIni = wlIni("jason_off");
+                CHECK(!onNow(calChain) && value(calChain) == "Off" && offIni == hex8(calChain) && !wlIni("jason_taken").empty(), "the look's chain taken off there: Off (%s)", value(calChain).c_str());
+                wearlook::testReset(); setHead(ownHead); frames(60 * 8); wait();
+                CHECK(headIs(calHead) && !onNow(calChain) && value(calChain) == "Off", "and still Off after a restart (%s)", value(calChain).c_str());
+                {   // the game still dresses him while the look is built after a load, and the piece comes back with it
+                    int again = 1;
+                    metaped::simRebuild = [&](const Ped&) {
+                        if (again-- > 0) metaped::simDefs.resize(metaped::simLook.size()), metaped::simLook.push_back(joaat("necklaces")), metaped::simDefs.push_back(calChain);
+                        return true;
+                    };
+                    t0 = g_simTime;
+                    wearlook::testReset(); setHead(ownHead); frames(60 * 8); wait();
+                    metaped::simRebuild = nullptr;
+                    CHECK(again <= 0 && !onNow(calChain) && value(calChain) == "Off" && loggedSince("had come back: off again", t0) == 1,
+                          "Off too when the game puts it back while the look is built after a load (%s)", value(calChain).c_str());
+                }
+                {   // a file of an earlier version, which kept only what's off by its number: listed Off too
+                    std::ifstream in(g_root + "mods/Kerosene/wear_look.ini");
+                    std::string all, l;
+                    while (std::getline(in, l)) if (l.rfind("jason_taken=", 0) != 0) all += l + "\n";
+                    in.close();
+                    std::ofstream(g_root + "mods/Kerosene/wear_look.ini") << all;
+                    wearlook::testReset(); setHead(ownHead); frames(60 * 8); wait();
+                    CHECK(!onNow(calChain) && value(calChain) == "Off", "Off with a wear_look.ini from before this list too (%s)", value(calChain).c_str());
+                }
+                select(calChain);
+                CHECK(headIs(calHead) && onNow(calChain) && value(calChain) == "Own" && wlIni("jason_off").empty() && wlIni("jason_taken").empty() &&
+                          wlIni("jason_add").find(hex8(calChain)) == std::string::npos,
+                      "selected again: back on, the look's own again (off=%s add=%s)", wlIni("jason_off").c_str(), wlIni("jason_add").c_str());
+                select(over);
+                const bool off = !onNow(over) && value(over) == "Off" && wlIni("jason_add").empty();
+                select(over);
+                CHECK(off && onNow(over) && value(over) != "Off" && wlIni("jason_add").find(hex8(over)) != std::string::npos, "yours off and on again: kept with the look again (add=%s)", wlIni("jason_add").c_str());
+                // no key for it, none the game builds: it comes back with the look
+                metaped::simKeyless.insert(calChain), metaped::simNoKey.insert(calChain);
+                select(calChain);
+                const bool gone = !onNow(calChain) && value(calChain) == "Off";
+                select(calChain);
+                CHECK(gone && headIs(calHead) && onNow(calChain) && onNow(over) && wlIni("jason_off").empty(), "a keyless piece of the look: back with the look, yours still over it");
+                metaped::simKeyless.erase(calChain), metaped::simNoKey.erase(calChain);
+                // with a key that works: on by it, and still the look's own, not one of yours over the look
+                const bool known = g_pieceCat.count(calChain) != 0;
+                g_pieceCat[calChain] = joaat("necklaces");
+                select(calChain);
+                const bool keyedOff = !onNow(calChain) && value(calChain) == "Off";
+                t0 = g_simTime;
+                select(calChain);
+                CHECK(keyedOff && onNow(calChain) && value(calChain) == "Own" && loggedSince("by its own key", t0) >= 1 && wlIni("jason_off").empty() && wlIni("jason_add").find(hex8(calChain)) == std::string::npos,
+                      "a piece of the look with a key: on by it, the look's own again (%s, add=%s)", value(calChain).c_str(), wlIni("jason_add").c_str());
+                {   // Take Off Everything in a look: its clothes too when it has a body under them, else its accessories alone
+                    const uint32_t coat = 0x0C4A1703u;
+                    g_pieceCat[coat] = joaat("coats");
+                    setPiece("coats", coat, true);
+                    wardrobe::testTakeAll(); wait();
+                    const bool bare = onNow(coat) && !onNow(over) && !onNow(calChain) && value(calChain) == "Off" && value(coat) == "Own";
+                    select(calChain), select(over);
+                    setPiece("basetops", 0x0C4A1701u, true), setPiece("basebottoms", 0x0C4A1702u, true);
+                    const int rb = metaped::simRebuilds;
+                    wardrobe::testTakeAll(); wait();
+                    CHECK(bare && !onNow(coat) && !onNow(over) && !onNow(calChain) && value(coat) == "Off" && value(over) == "Off" && value(calChain) == "Off" && headIs(calHead) && has("basetops") == 1 && metaped::simRebuilds == rb + 1,
+                          "Take Off Everything in a look: its clothes and accessories, each listed Off, the look built once (%d, %s, %d)", int(bare), value(coat).c_str(), metaped::simRebuilds - rb);
+                    wearlook::testReset(); setHead(ownHead); frames(60 * 8); wait();
+                    const bool stays = headIs(calHead) && !onNow(coat) && value(coat) == "Off" && !onNow(over) && !onNow(calChain) && value(over) == "Off" && value(calChain) == "Off";
+                    select(coat), select(over), select(calChain);
+                    CHECK(stays && onNow(coat) && value(coat) == "Own" && onNow(over) && onNow(calChain) && value(calChain) == "Own" && value(over) != "Off", "still off after a restart, and back on one at a time (%d, %s, %s)", int(stays), value(over).c_str(), value(calChain).c_str());
+                    {   // a build that comes out without the head, once: built again, and the change holds
+                        int bad = 1;
+                        metaped::simRebuild = [&](const Ped&) { if (bad-- > 0) setPiece("heads", uint32_t(calHead), false); return true; };
+                        select(coat);
+                        metaped::simRebuild = nullptr;
+                        CHECK(bad == -1 && headIs(calHead) && !onNow(coat) && value(coat) == "Off", "a build without the head, once: built again, the piece stays off (%d, %s)", bad, value(coat).c_str());
+                        select(coat);
+                    }
+                    // the game won't build the look that way: it's back as it was, not left half undressed
+                    metaped::simRebuild = [](const Ped&) { return false; };
+                    wardrobe::testTakeAll(); wait();
+                    metaped::simRebuild = nullptr;
+                    CHECK(headIs(calHead) && onNow(calChain) && wlIni("jason_off").empty(), "a build the game refuses: the look back as it was (off=%s)", wlIni("jason_off").c_str());
+                    setPiece("coats", coat, false), g_pieceCat.erase(coat);
+                    wardrobe::testWear(over); wait();
+                    setPiece("basetops", 0x0C4A1701u, false), setPiece("basebottoms", 0x0C4A1702u, false);
+                }
+                if (!known) g_pieceCat.erase(calChain);
+                wardrobe::testRemove(over); wait();
+                select(calChain);
             }
             // Put Clothes Back: the look as the game makes it, the changes dropped
             m = g_notes.size();
@@ -9718,6 +9835,98 @@ int main() {
         wardrobe::testPedRestore(q); frames(600);
         CHECK(onPed(jacket) == 1 && onPed(jeans) == 1 && onPed(npcShoes) == 1 && onPed(0x5A5A0004u) == 1 && !onPed(tee) && wardrobe::testPedState(q, 1) == 0 &&
               notedSince("back in its own clothes", n), "Put Clothes Back: its own four pieces back on (with their own keys), Kerosene's T-shirt off (%s)", metaped::list(metaped::simLook).c_str());
+        for (const bool self : {false, true}) {  // 0.15.1: Wearing Now of any ped: what comes off is listed Off on its row, and goes back on as it was
+            const auto look0 = metaped::simLook; const auto defs0 = metaped::simDefs;
+            const uint32_t glasses = 0x5A5A0101u, own = 0x5A5A0004u;
+            g_pieceCat[glasses] = 0xAA762282u;
+            const uint64_t e4 = newEnt(0, mkey("a_m_y_beach_01"), 21.f, 20.f, 5.f, 0.f), me0 = g_playerPed;
+            Ped o; o.a = e4; o.b = 0xBEEF;
+            if (self) g_playerPed = e4;
+            const char* mode = self ? "Become Them" : "NPC";
+            dress({{"heads", 0}, {"basetops", 0}, {"basebottoms", 0}, {"tshirts", own}, {"pants", jeans}});
+            metaped::simLook.push_back(0xAA762282u), metaped::simDefs.push_back(glasses);
+            auto hex8 = [](uint32_t v) { char b[16]; snprintf(b, sizeof b, "%08X", v); return std::string(b); };
+            auto rowOf = [&](uint32_t id) {  // the row's place and label
+                const std::string l = wardrobe::testPieceName(id) + "|";
+                std::vector<std::string> v; wardrobe::testLiveWearing(o, self, &v, "");
+                for (size_t i = 0; i < v.size(); ++i) if (v[i].compare(0, l.size(), l) == 0 || v[i].find(hex8(id)) != std::string::npos) return std::pair<int, std::string>{int(i), v[i]};
+                return std::pair<int, std::string>{-1, "|none"};
+            };
+            auto value = [&](uint32_t id) { const std::string r = rowOf(id).second; return r.substr(r.find('|') + 1); };
+            auto place = [&](uint32_t id) { return rowOf(id).first; };
+            auto select = [&](uint32_t id) { const std::string r = rowOf(id).second; wardrobe::testLiveWearing(o, self, nullptr, r.substr(0, r.find('|'))); frames(400); };
+            CHECK(value(glasses) == "Own" && value(own) == "Own" && value(jeans) == "Own", "%s: glasses in a category the game has no name for are listed (%s)", mode, value(glasses).c_str());
+            const int was = place(glasses);
+            select(glasses);
+            CHECK(!onPed(glasses) && value(glasses) == "Off" && place(glasses) == was && onPed(own) == 1, "%s: taken off: Off, on the same row (%s)", mode, value(glasses).c_str());
+            wardrobe::testPedsReload(); frames(30);
+            CHECK(value(glasses) == "Off" && wardrobe::testPedState(o, 0) == 3, "%s: and after Insert, with the clothes to put back (%d)", mode, wardrobe::testPedState(o, 0));
+            select(glasses);
+            CHECK(onPed(glasses) == 1 && value(glasses) == "Own", "%s: selected again: back on, its own (%s)", mode, value(glasses).c_str());
+            {   // another model picked before the piece is back, and before it's off: neither is the new one's
+                const uint64_t m0 = W[e4].model, m1 = mkey("a_m_y_golfer_01");
+                auto pick = [&](uint32_t id) { const std::string r = rowOf(id).second; wardrobe::testLiveWearing(o, self, nullptr, r.substr(0, r.find('|'))); };
+                select(glasses);
+                pick(glasses); W[e4].model = m1; frames(400);
+                const bool stays = !onPed(glasses) && value(glasses) == "none";
+                W[e4].model = m0; metaped::simLook.push_back(0xAA762282u), metaped::simDefs.push_back(glasses); frames(30);
+                pick(glasses);
+                for (int i = 0; i < 400 && onPed(glasses); ++i) frame();
+                W[e4].model = m1; frames(400);
+                const std::string v = value(glasses);
+                CHECK(stays && !onPed(glasses) && v == "none", "%s: another model in the middle: the last one's piece isn't put on it or listed Off (%s)", mode, v.c_str());
+                W[e4].model = m0; metaped::simLook.push_back(0xAA762282u), metaped::simDefs.push_back(glasses); frames(30);
+                wardrobe::testPedStrip(o); wardrobe::testPedRestore(o); frames(500);
+            }
+            wardrobe::testPedWear(o, tee); frames(400);
+            const bool mine = value(tee) == "Put On" && !onPed(own);
+            select(tee);
+            const bool off = !onPed(tee) && value(tee) == "Off";
+            select(tee);
+            CHECK(mine && off && onPed(tee) == 1 && value(tee) == "Put On", "%s: a piece of Kerosene's off and on: still Kerosene's (%s)", mode, value(tee).c_str());
+            select(tee);
+            wardrobe::testPedWear(o, tee); frames(400);  // back on from a Clothing page instead
+            {
+                std::vector<std::string> v;
+                wardrobe::testLiveWearing(o, self, &v, "");
+                const std::string l = wardrobe::testPieceName(tee) + "|";
+                const auto rows = std::count_if(v.begin(), v.end(), [&l](const std::string& r) { return r.compare(0, l.size(), l) == 0; });
+                CHECK(onPed(tee) == 1 && rows == 1, "%s: an Off piece put on from its Clothing page: one row, not Off (%d)", mode, int(rows));
+            }
+            wardrobe::testPedStrip(o); frames(400);
+            CHECK(value(tee) == "Off" && value(jeans) == "Off" && value(glasses) == "Off" && !onPed(jeans) && !onPed(tee) && !onPed(glasses), "%s: Take Off Everything: every piece listed Off", mode);
+            wardrobe::testPedsReload(); frames(30);
+            select(jeans);
+            wardrobe::testPedWear(o, tee); frames(400);
+            g_pieceCat[0x5A5A0102u] = joaat("tshirts");
+            metaped::simLook.push_back(joaat("hats")), metaped::simDefs.push_back(0x5A5A0103u); g_pieceCat[0x5A5A0103u] = joaat("hats");
+            select(0x5A5A0103u);
+            const uint32_t hat2 = simcat::pick("Hats & Caps", 0); g_pieceCat[hat2] = joaat("hats");
+            wardrobe::testPedWear(o, hat2); frames(400);
+            select(0x5A5A0103u);
+            CHECK(onPed(jeans) == 1 && onPed(0x5A5A0103u) == 1 && !onPed(hat2) && has("hats") == 1, "%s: an Off hat back on takes the place of the one put on since (%s)", mode, metaped::list(metaped::simLook).c_str());
+            // refused: said, still Off
+            select(jeans);
+            metaped::simNoLoad.insert(jeans);
+            const size_t nr = g_notes.size();
+            select(jeans); frames(800);
+            CHECK(!onPed(jeans) && value(jeans) == "Off" && notedSince("didn't go on", nr), "%s: one the game won't load: it says so, and stays Off", mode);
+            metaped::simNoLoad.erase(jeans);
+            wardrobe::testPedsReload(); frames(30);
+            wardrobe::testPedRestore(o); frames(900);
+            std::vector<std::string> left; wardrobe::testLiveWearing(o, self, &left, "");
+            bool none = true; for (const std::string& r : left) none = none && r.find("|Off") == std::string::npos;
+            CHECK(none && onPed(own) == 1 && onPed(jeans) == 1 && onPed(glasses) == 1 && !onPed(tee), "%s: Put Clothes Back after Insert: its own clothes, nothing Off (%s)", mode, metaped::list(metaped::simLook).c_str());
+            const std::string npcPage = wardrobe::testMoreFromNpcs("Hats & Caps", &o), leadPage = wardrobe::testMoreFromNpcs("Hats & Caps", nullptr);
+            CHECK(!npcPage.empty() && npcPage == leadPage && npcPage == "Headwear", "More from NPCs at the end of a Clothing page opens the same category (%s)", npcPage.c_str());
+            // a file from another run of the game says nothing of its peds: a handle is somebody else's by then
+            select(glasses);
+            const bool wasOff = value(glasses) == "Off";
+            wardrobe::testPedsReload("another"); frames(30);
+            CHECK(wasOff && value(glasses) == "none", "%s: a wardrobe_peds.ini from another run of the game isn't used", mode);
+            g_playerPed = me0; frames(5);
+            metaped::simLook = look0; metaped::simDefs = defs0;
+        }
         {   // 0.13.1: NPC Inspector > Clothing > Wear Their Clothes: what the ped has on goes on the character you control
             // (the sim's pieces are one look for every ped, so this checks the path: the ped's pieces are read, keys left to
             // be built for your body, the outfit path run, and the page's own guards)

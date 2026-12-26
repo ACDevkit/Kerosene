@@ -96,8 +96,9 @@ marked **N/A**, and say what to use instead.
   item that comes in several packs is listed once per pack, with the same name and a style number. Tights, base layer tops
   and overalls are in the slots of the body's own layers: they can be taken off, and are listed in Wearing Now, only where
   the ped has its own legs and / or torso under them (Jason, Lucia and every NPC checked have; otherwise the piece is the
-  body and stays). NPC pieces in a category Kerosene has no name for (glasses, belt gear, name tags, anklets) are known by
-  the piece: listed in Wearing Now, not in Body Layers, and taken off with the rest. The
+  body and stays). The 26 categories the game has no name for that hold only things to wear (glasses, bracelets, belt gear,
+  name tags, anklets, holsters, piercings) are known by their number: any piece in one is listed in Wearing Now, not in Body
+  Layers, and taken off with the rest. The
   game's own pieces (a shop or mission mask) are kept over a Wardrobe change, Put Clothes Back and saved outfits by
   their key or one built for them; one the game has no key for on that body can't be put back (the log names it).
 - **Body Layers** (Wardrobe, 0.12.1, EXP, from Syarx's #66): Jason and Lucia only. Layers the game has no name for show
@@ -113,7 +114,10 @@ marked **N/A**, and say what to use instead.
   cs_mandy's looks under larp); on NPCs it is the same call on another ped. A story model's own clothes have no key the
   game keeps: Put Clothes Back can only put such a ped back into the look it wore once Kerosene has seen that look (put
   it on once); until then it says to pick the look in Character Looks. Wearing Now leaves out pieces in categories
-  Kerosene can't name (they may be the body), so an NPC piece in such a category isn't listed.
+  Kerosene can't name (they may be the body) unless the piece itself is known.
+- Wearing Now's Off rows on any ped: they last until the piece is on again, Put Clothes Back, or the ped or the game is gone
+  (they come back after Insert, from `wardrobe_peds.ini`). A story model's own piece can have no key the game builds: it
+  goes back on with the whole look it belongs to, so the ped is dressed again for a moment.
 - Armour Vest (0.11.0): checked in game as Jason (the vest gave 150 / 150 armour; the armour profile alone gave none).
   On a model you became the vest goes on its look: whether that gives armour isn't checked yet. If it ends with "No
   armour", ViceHook.log has every vital before and after each step (`armour:` lines): please send it.
@@ -506,7 +510,10 @@ marked **N/A**, and say what to use instead.
   (pick it again in Model Changer); Put Clothes Back dresses Jason or Lucia in their wardrobe outfit in place (since
   0.14.0, #83: in everything Take Off Everything took off, when it was used; a piece the game won't put back keeps that
   set for another press). A wardrobe piece put on over a story outfit's clothes still builds the look from the wardrobe,
-  and those clothes give way to it. Wearing Now's Off rows wait while a look from Wear Their Look is on. Take Off
+  and those clothes give way to it. A look from Wear Their Look has Off rows
+  of its own, kept with it (`wear_look.ini`); the ones of your own clothes wait until you're out of it. Take Off
+  Everything takes a look's clothes too, and builds the look again without them; a look with no body under its clothes
+  only loses its accessories. Stay Undressed isn't for a look. Take Off
   Everything is one pass: a safe house, an interior or a respawn dresses the character again. Stay Undressed (0.9.2,
   EXP) checks twice a second and takes the clothes off again; it is session only and switches itself off when you dress.
   0.13.1: when the game keeps putting a lead's clothes back (it fills them from the outfit it keeps for them), Take Off
@@ -719,7 +726,7 @@ marked **N/A**, and say what to use instead.
   (Jason in one of Jason's looks) the guard steps aside: its pieces are their own (0.11.1, #124). A piece with no key of its own on this body (some of a story model's
   own) can't be put back by itself (logged). Looks worn before this build have no "before": the first Restore builds the
   lead afresh from their record and wardrobe instead. Every step and piece is in ViceHook.log (`way back:`).
-  0.13.1: the Wardrobe changes a look while it's on: accessories and hair on over it, its accessories off, and clothes
+  0.13.1: the Wardrobe changes a look while it's on: accessories and hair on over it, any piece of it off, and clothes
   (tops, hoodies, trousers, shoes), after which the game builds the look again as a whole so the body is hidden under
   what's worn now (not yet checked in game; if the build can't hold a change the look goes back as it was, with a
   notification, accessories and hair kept). The
