@@ -17,6 +17,7 @@ bool poseHookFirst();
 // waits (undo_body.inl): the player's own setting wins.
 bool holdsControl(Ped ped, uint32_t control);  // one of a body part's controls. True as well until the game's own value is back on it
 bool holdsBone(Ped ped, int tag);              // face, clothes fit, bounce, and the legs of a body that was made taller
+void setTarget(int who);                       // 0 Automatic, 1 Jason, 2 Lucia (matches Wardrobe > Character)
 
 #if defined(_WIN32) && defined(_MSC_VER)
 // Unwinds C to the game's code that called the stub at [stub, stubEnd). While a bone is changed ViceHook's hook is between

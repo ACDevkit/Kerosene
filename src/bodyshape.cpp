@@ -211,7 +211,8 @@ struct Shape {
     float own = 0.f;           // the character's own size factor (0: not read yet)
 };
 Shape g_s[2];
-int g_who = -1;                // whose body is on screen now: JASON, LUCIA, or -1 (none: another model, no game)
+int g_who = -1;                // whose body is being edited: JASON, LUCIA, or -1 (none: another model, no game)
+int g_target = 0;              // UI selector: 0 Automatic, 1 Jason, 2 Lucia (session-only)
 Shape& cur() { return g_s[g_who == JASON ? JASON : LUCIA]; }
 const char* whoKey(int w) { return w == JASON ? "jason" : "lucia"; }
 const char* whoName(int w) { return w == JASON ? "Jason" : "Lucia"; }
@@ -220,7 +221,24 @@ double g_saveAt = 0;
 float g_macro[2] = {};         // the Body Fat and Body Muscle rows (an average, set from the controls when a page opens)
 int g_presetMenu = -1;
 int g_root = -1, g_groupMenu[G_COUNT] = {}, g_faceMenu = -1, g_faceSect[S_COUNT] = {}, g_fitMenu = -1, g_bounceMenu = -1;
-bool g_faceDirty = true, g_fitDirty = true, g_bounceDirty = true, g_bodyDirty = true;
+
+struct LeadRt {
+    uintptr_t ped = 0;
+    std::map<uint32_t, float> written;
+    std::map<uint32_t, std::pair<int, double>> fights;
+    std::set<uint32_t> letGo;
+    bool sizeWritten = false, baseRead = false, said = false;
+    double nextBind = 0, lastBind = -1;
+    uintptr_t boundSkel = 0;
+    int boundSlots = 0;
+    bool bodyDirty = true, faceDirty = true, fitDirty = true, bounceDirty = true;
+};
+LeadRt g_rt[2];
+inline int editIdx() { return g_who == JASON ? JASON : LUCIA; }
+inline void markBodyDirty() { g_rt[editIdx()].bodyDirty = true; }
+inline void markFaceDirty() { g_rt[editIdx()].faceDirty = true; }
+inline void markFitDirty() { g_rt[editIdx()].fitDirty = true; }
+inline void markBounceDirty() { g_rt[editIdx()].bounceDirty = true; }
 
 std::wstring iniPath() { return util::dataDir() + L"bodyshape.ini"; }
 
@@ -778,9 +796,9 @@ template <class T> struct Ring {
 // ---- face shape -----------------------------------------------------------------------------
 struct FaceEnt { int slot = -1, bone = -1; float t[3] = {0, 0, 0}, s[3] = {1, 1, 1}, lt[3] = {}, bt[3] = {}, ls[3] = {}, bs[3] = {1, 1, 1}; bool seen = false; };
 struct FaceSet { uintptr_t skel = 0; int n = 0, slots = 0; FaceEnt e[40]; };
-Ring<FaceSet> g_face;
-void facePose(uintptr_t skel) {
-    FaceSet* S = g_face.live.load(std::memory_order_acquire);
+Ring<FaceSet> g_face[2];
+void facePose(int w, uintptr_t skel) {
+    FaceSet* S = g_face[w].live.load(std::memory_order_acquire);
     if (!S || S->skel != skel) return;
     const uintptr_t buf = *reinterpret_cast<uintptr_t*>(skel);
     const int n = *reinterpret_cast<int32_t*>(skel + 0x1D8);
@@ -801,9 +819,9 @@ void facePose(uintptr_t skel) {
     }
     reinterpret_cast<UpdateFn>(g_base + kSkelUpdate)(skel);
 }
-// (Re)binds the face offsets to the player's skeleton; false when none could be bound.
-bool faceBind(uintptr_t ped, const Shape& sh) {
-    if (!anyFace(sh)) { g_face.live.store(nullptr, std::memory_order_release); return true; }
+// (Re)binds the face offsets to the character's skeleton; false when none could be bound.
+bool faceBind(int w, uintptr_t ped, const Shape& sh) {
+    if (!anyFace(sh)) { g_face[w].live.store(nullptr, std::memory_order_release); return true; }
     Skel s;
     if (!openSkel(ped, s)) return false;
     auto idx = [&](const char* nm) { return boneIndex(s.obj, nm); };
@@ -827,8 +845,8 @@ bool faceBind(uintptr_t ped, const Shape& sh) {
     const float em[3] = {(el[0] + er[0]) / 2 - hd[0], (el[1] + er[1]) / 2 - hd[1], (el[2] + er[2]) / 2 - hd[2]};
     if (fwd[0] * em[0] + fwd[1] * em[1] + fwd[2] * em[2] < 0) fwd[0] = -fwd[0], fwd[1] = -fwd[1], fwd[2] = -fwd[2];
     const float* dir[3] = {side, up, fwd};
-    FaceSet* live = g_face.live.load();
-    FaceSet* S = g_face.fresh();
+    FaceSet* live = g_face[w].live.load();
+    FaceSet* S = g_face[w].fresh();
     S->skel = s.obj, S->slots = s.n;
     auto entry = [&](const char* bone) -> FaceEnt* {
         const int b = idx(bone), slot = slotOf(s, b);
@@ -882,23 +900,21 @@ bool faceBind(uintptr_t ped, const Shape& sh) {
             }
         }
     }
-    g_face.live.store(S, std::memory_order_release);
+    g_face[w].live.store(S, std::memory_order_release);
     return true;
 }
 
 // ---- bounce -----------------------------------------------------------------------------------
 struct BounceEnt { int slot = -1, pslot = -1, grp = 0, side = 0; float bt[3] = {}, lt[3] = {}, x[3] = {}, v[3] = {}; bool seen = false, init = false; };
 struct BounceSet { uintptr_t skel = 0; int n = 0, slots = 0; float amt[2] = {}, k = 0, c = 0; int64_t last = 0; BounceEnt e[4]; };
-Ring<BounceSet> g_bounce;
+Ring<BounceSet> g_bounce[2];
 constexpr float kBounceMax = 0.05f;  // metres a bone may leave its place
-// This pass's swing per spring (left / right breast, left / right butt), in object space: the clothes over them get the
-// same push. Written by the bounce and read by the fit in the same pass, on the thread posing the player's skeleton.
-// (Plain globals, not thread_local: larp redirects the game's thread-local storage.)
-float g_swing[4][3];
-std::atomic<uintptr_t> g_swingSkel{0};
-void bouncePose(uintptr_t skel) {
-    BounceSet* S = g_bounce.live.load(std::memory_order_acquire);
-    if (g_swingSkel.load(std::memory_order_relaxed) == skel) g_swingSkel.store(0, std::memory_order_relaxed);
+// This pass's swing per lead and spring (left / right breast, left / right butt), in object space.
+float g_swing[2][4][3];
+std::atomic<uintptr_t> g_swingSkel[2];
+void bouncePose(int w, uintptr_t skel) {
+    BounceSet* S = g_bounce[w].live.load(std::memory_order_acquire);
+    if (g_swingSkel[w].load(std::memory_order_relaxed) == skel) g_swingSkel[w].store(0, std::memory_order_relaxed);
     if (!S || S->skel != skel) return;
     const uintptr_t buf = *reinterpret_cast<uintptr_t*>(skel);
     const int n = *reinterpret_cast<int32_t*>(skel + 0x1D8);
@@ -919,7 +935,7 @@ void bouncePose(uintptr_t skel) {
     const auto upd = reinterpret_cast<UpdateFn>(g_base + kSkelUpdate);
     upd(skel);  // this pose's object-space transforms (the parents' places are read from them)
     bool wrote = false;
-    memset(g_swing, 0, sizeof g_swing);
+    memset(g_swing[w], 0, sizeof g_swing[w]);
     for (int i = 0; i < S->n; ++i) {
         BounceEnt& e = S->e[i];
         if (e.slot < 0 || e.slot >= n || e.pslot < 0 || e.pslot >= n) continue;
@@ -948,7 +964,7 @@ void bouncePose(uintptr_t skel) {
         float len = vlen(off);
         if (!std::isfinite(len)) { e.init = false; continue; }
         if (len > kBounceMax) for (float& o : off) o *= kBounceMax / len;
-        memcpy(g_swing[(e.grp * 2 + e.side) & 3], off, 12);
+        memcpy(g_swing[w][(e.grp * 2 + e.side) & 3], off, 12);
         const float qc[4] = {-P[0], -P[1], -P[2], P[3]};
         float lo[3];
         qrot(qc, off, lo);
@@ -960,21 +976,21 @@ void bouncePose(uintptr_t skel) {
         e.seen = true;
         wrote = true;
     }
-    g_swingSkel.store(skel, std::memory_order_relaxed);
+    g_swingSkel[w].store(skel, std::memory_order_relaxed);
     if (wrote) upd(skel);
 }
-bool bounceBind(uintptr_t ped, const Shape& sh) {
-    if (!anyBounce(sh)) { g_bounce.live.store(nullptr, std::memory_order_release); return true; }
+bool bounceBind(int w, uintptr_t ped, const Shape& sh) {
+    if (!anyBounce(sh)) { g_bounce[w].live.store(nullptr, std::memory_order_release); return true; }
     Skel s;
     if (!openSkel(ped, s)) return false;
-    BounceSet* live = g_bounce.live.load();
-    BounceSet* S = g_bounce.fresh();
+    BounceSet* live = g_bounce[w].live.load();
+    BounceSet* S = g_bounce[w].fresh();
     S->skel = s.obj, S->slots = s.n;
     S->amt[0] = std::min(2.f, std::max(0.f, sh.bounce[0] / 100.f)), S->amt[1] = std::min(2.f, std::max(0.f, sh.bounce[1] / 100.f));
     const float hz = 6.0f - 3.5f * std::min(1.f, std::max(0.f, sh.bounce[2] / 100.f));      // softer: slower
     const float zeta = 0.45f - 0.37f * std::min(1.f, std::max(0.f, sh.bounce[3] / 100.f));  // settling: swings on
-    const float w = 6.2831853f * hz;
-    S->k = w * w, S->c = 2.f * zeta * w;
+    const float omega = 6.2831853f * hz;
+    S->k = omega * omega, S->c = 2.f * zeta * omega;
     for (int g = 0; g < 2; ++g)
         for (int k = 0; k < 2 && S->amt[g] > 0; ++k) {
             const int b = boneIndex(s.obj, kBounceBone[g][k]);
@@ -986,14 +1002,14 @@ bool bounceBind(uintptr_t ped, const Shape& sh) {
                 for (int i = 0; i < live->n; ++i)
                     if (live->e[i].slot == sl) e = live->e[i], e.grp = g, e.side = k, e.pslot = ps;
         }
-    g_bounce.live.store(S, std::memory_order_release);
+    g_bounce[w].live.store(S, std::memory_order_release);
     return true;
 }
 
 // ---- clothes fit ------------------------------------------------------------------------------
 struct FitEnt { int slot = -1, grp = 0, pslot = -1, follow = -1; float fw = 0, bt[3] = {}, lt[3] = {}; bool seen = false; };
 struct FitSet { uintptr_t skel = 0; int n = 0, slots = 0; float off[NFIT] = {}; FitEnt e[NFB]; };
-Ring<FitSet> g_fit;
+Ring<FitSet> g_fit[2];
 // Which bounce spring a garment bone lies over (0/1 breasts, 2/3 butt; -1 none), and how much of its swing it takes.
 int followOf(const char* name, float& w) {
     const std::string s = name;
@@ -1009,13 +1025,13 @@ int followOf(const char* name, float& w) {
     if (has("pelvis_rb") || has("gm_u01_r_thigh01_cb") || has("gm_l01_r_thigh01_cb")) return 3;
     return -1;
 }
-void fitPose(uintptr_t skel) {
-    FitSet* S = g_fit.live.load(std::memory_order_acquire);
+void fitPose(int w, uintptr_t skel) {
+    FitSet* S = g_fit[w].live.load(std::memory_order_acquire);
     if (!S || S->skel != skel) return;
     const uintptr_t buf = *reinterpret_cast<uintptr_t*>(skel);
     const int n = *reinterpret_cast<int32_t*>(skel + 0x1D8);
     if (!buf || n != S->slots) return;
-    const bool swing = g_swingSkel.load(std::memory_order_relaxed) == skel;  // g_swing is of this pass
+    const bool swing = g_swingSkel[w].load(std::memory_order_relaxed) == skel;  // g_swing[w] is of this pass
     bool wrote = false;
     for (int i = 0; i < S->n; ++i) {
         FitEnt& e = S->e[i];
@@ -1024,7 +1040,7 @@ void fitPose(uintptr_t skel) {
         if (swing && e.follow >= 0 && e.pslot >= 0 && e.pslot < n) {
             const float* P = reinterpret_cast<const float*>(buf + size_t(n + 1 + e.pslot) * 48);
             const float qc[4] = {-P[0], -P[1], -P[2], P[3]};
-            const float wo[3] = {g_swing[e.follow][0] * e.fw, g_swing[e.follow][1] * e.fw, g_swing[e.follow][2] * e.fw};
+            const float wo[3] = {g_swing[w][e.follow][0] * e.fw, g_swing[w][e.follow][1] * e.fw, g_swing[w][e.follow][2] * e.fw};
             qrot(qc, wo, jl);
             for (int a = 0; a < 3; ++a) jl[a] = std::fabs(P[8 + a]) > 1e-3f ? jl[a] / P[8 + a] : 0.f;
             if (!std::isfinite(jl[0] + jl[1] + jl[2])) jl[0] = jl[1] = jl[2] = 0;
@@ -1055,12 +1071,12 @@ void fitPose(uintptr_t skel) {
     }
     if (wrote) reinterpret_cast<UpdateFn>(g_base + kSkelUpdate)(skel);
 }
-bool fitBind(uintptr_t ped, const Shape& sh) {
-    if (!anyFit(sh) && !anyBounce(sh)) { g_fit.live.store(nullptr, std::memory_order_release); return true; }
+bool fitBind(int w, uintptr_t ped, const Shape& sh) {
+    if (!anyFit(sh) && !anyBounce(sh)) { g_fit[w].live.store(nullptr, std::memory_order_release); return true; }
     Skel s;
     if (!openSkel(ped, s)) return false;
-    FitSet* live = g_fit.live.load();
-    FitSet* S = g_fit.fresh();
+    FitSet* live = g_fit[w].live.load();
+    FitSet* S = g_fit[w].fresh();
     S->skel = s.obj, S->slots = s.n;
     for (int c = 0; c < NFIT; ++c) S->off[c] = std::min(kFitHi, std::max(kFit[c].lo, sh.fit[c])) * 0.01f;
     for (const FitBone& b : kFitBones) {
@@ -1079,68 +1095,66 @@ bool fitBind(uintptr_t ped, const Shape& sh) {
                 if (live->e[i].slot == slot) e = live->e[i];
         e.slot = slot, e.grp = b.grp, e.pslot = pslot, e.follow = follow, e.fw = fw;
     }
-    g_fit.live.store(S, std::memory_order_release);
+    g_fit[w].live.store(S, std::memory_order_release);
     return true;
 }
 
 // ---- standing height ----------------------------------------------------------------------------
-// The game holds the hips at the rig's own height whatever size the body has, so a bigger body stands on bent knees.
-// The root is lifted by the share its legs are longer by, the legs are straightened so the feet stay where they were,
-// and the lift goes into the frame the skeleton was posed from and its copies (hair, lashes and cloth are worked out
-// from those).
-std::atomic<uintptr_t> g_hlSkel{0};
-std::atomic<int> g_hlSlot{-1};
-std::atomic<float> g_hlOff{0};       // share of the hip height to lift by; 0 = off
-int g_hlLeg[2][3] = {{-1, -1, -1}, {-1, -1, -1}};  // thigh, calf, foot slots (written before g_hlSkel)
-float g_hlLast[3] = {};
-bool g_hlSeen = false;
-std::atomic<uintptr_t> g_hlOwner{0}, g_hlMap{0};
-std::atomic<float> g_hlNow{0};       // the lift of the last pass (metres)
-uintptr_t g_hlWork[32] = {};         // working frames: the ones the skeleton was posed from
-std::atomic<int> g_hlWorkN{0};
-std::atomic<uintptr_t> g_hlState{0};
-constexpr float kHlRate = 0.003f;    // metres the lift may change per pass
+constexpr float kHlRate = 0.003f;
 struct HlFr { uintptr_t f; float z, lift; };
-HlFr g_hlFr[16] = {};
-int g_hlFrNext = 0;
-std::atomic_flag g_hlLock = ATOMIC_FLAG_INIT;
-struct HlLock {
-    HlLock() { while (g_hlLock.test_and_set(std::memory_order_acquire)) _mm_pause(); }
-    ~HlLock() { g_hlLock.clear(std::memory_order_release); }
+struct HipState {
+    std::atomic<uintptr_t> skel{0};
+    std::atomic<int> slot{-1};
+    std::atomic<float> off{0};
+    int leg[2][3] = {{-1, -1, -1}, {-1, -1, -1}};
+    float last[3] = {};
+    bool seen = false;
+    std::atomic<uintptr_t> owner{0}, map{0};
+    std::atomic<float> now{0};
+    uintptr_t work[32] = {};
+    std::atomic<int> workN{0};
+    std::atomic<uintptr_t> state{0};
+    HlFr fr[16] = {};
+    int frNext = 0;
+    std::atomic_flag lock = ATOMIC_FLAG_INIT;
 };
-inline bool hlIsWork(uintptr_t f) {
-    const int n = std::min(g_hlWorkN.load(std::memory_order_acquire), 32);
+HipState g_hl[2];
+struct HlLock {
+    std::atomic_flag& fl;
+    explicit HlLock(std::atomic_flag& f) : fl(f) { while (fl.test_and_set(std::memory_order_acquire)) _mm_pause(); }
+    ~HlLock() { fl.clear(std::memory_order_release); }
+};
+inline bool hlIsWork(const HipState& H, uintptr_t f) {
+    const int n = std::min(H.workN.load(std::memory_order_acquire), 32);
     for (int i = 0; i < n; ++i)
-        if (g_hlWork[i] == f) return true;
+        if (H.work[i] == f) return true;
     return false;
 }
-inline void hlNoteWork(uintptr_t f) {
-    if (hlIsWork(f)) return;
-    const int n = g_hlWorkN.load(std::memory_order_relaxed);
+inline void hlNoteWork(HipState& H, uintptr_t f) {
+    if (hlIsWork(H, f)) return;
+    const int n = H.workN.load(std::memory_order_relaxed);
     if (n < 32) {
-        g_hlWork[n] = f;
-        g_hlWorkN.store(n + 1, std::memory_order_release);
+        H.work[n] = f;
+        H.workN.store(n + 1, std::memory_order_release);
     }
 }
-inline float hlFrGet(uintptr_t f, float z) {  // lock held: the lift a frame holds (0: none, or its height isn't ours)
-    for (const HlFr& e : g_hlFr)
+inline float hlFrGet(const HipState& H, uintptr_t f, float z) {
+    for (const HlFr& e : H.fr)
         if (e.f == f) return memcmp(&e.z, &z, 4) == 0 ? e.lift : 0.f;
     return 0;
 }
-inline void hlFrSet(uintptr_t f, float z, float lift) {
-    for (HlFr& e : g_hlFr)
+inline void hlFrSet(HipState& H, uintptr_t f, float z, float lift) {
+    for (HlFr& e : H.fr)
         if (e.f == f) { e.z = z, e.lift = lift; return; }
-    g_hlFr[g_hlFrNext] = {f, z, lift};
-    g_hlFrNext = (g_hlFrNext + 1) % 16;
+    H.fr[H.frNext] = {f, z, lift};
+    H.frNext = (H.frNext + 1) % 16;
 }
-inline float* hlFrameZ(uintptr_t frame, uintptr_t map, size_t lim) {  // the root's height in a frame, or null
+inline float* hlFrameZ(uintptr_t frame, uintptr_t map, size_t lim) {
     if (frame < 0x10000 || map < 0x10000 || (frame & 3)) return nullptr;
     const uint16_t ix = *reinterpret_cast<const uint16_t*>(map);
     if (ix == 0xFFFF || (lim && size_t(ix & 0x7FFF) * 4 + 12 > lim)) return nullptr;
     return reinterpret_cast<float*>(frame + size_t(ix & 0x7FFF) * 4) + 2;
 }
-// The frame this skeleton was posed from: the pose job holds it in rsi and the bone -> frame map in rdi across the call
-// at 0x048AB43B; they're read back by unwinding out of the stub. Nothing unless the caller is exactly that call.
 bool hlJobFrame(uintptr_t skel, uintptr_t& frame, uintptr_t& map) {
     const Hook* h = g_sites[H_POSE].h;
     if (!h) return false;
@@ -1153,65 +1167,62 @@ bool hlJobFrame(uintptr_t skel, uintptr_t& frame, uintptr_t& map) {
     map = uintptr_t(c.Rdi);
     return frame > 0x10000 && map > 0x10000 && (frame & 15) == 0;
 }
-// After the game's pose job: which character's jobs are the player's.
-void hlPoseJob(uintptr_t job) {
-    if (g_hlOff.load(std::memory_order_relaxed) == 0) return;
+void hlPoseJob(HipState& H, uintptr_t job) {
+    if (H.off.load(std::memory_order_relaxed) == 0) return;
     const uintptr_t skel = *reinterpret_cast<const uintptr_t*>(job + 0x30);
-    if (!skel || skel != g_hlSkel.load(std::memory_order_acquire)) return;
-    g_hlMap.store(*reinterpret_cast<const uintptr_t*>(job + 0x38), std::memory_order_relaxed);
-    g_hlOwner.store(*reinterpret_cast<const uintptr_t*>(job + 0x40), std::memory_order_relaxed);
+    if (!skel || skel != H.skel.load(std::memory_order_acquire)) return;
+    H.map.store(*reinterpret_cast<const uintptr_t*>(job + 0x38), std::memory_order_relaxed);
+    H.owner.store(*reinterpret_cast<const uintptr_t*>(job + 0x40), std::memory_order_relaxed);
 }
-// After one of the game's frame copies: a copy of the player's frame carries the lift (the input the movement works
-// from never does: lifting that sank the body into the ground).
-void hlCopyJob(uintptr_t job) {
-    if (g_hlOff.load(std::memory_order_relaxed) == 0) return;
+void hlCopyJob(HipState& H, uintptr_t job) {
+    if (H.off.load(std::memory_order_relaxed) == 0) return;
     const uintptr_t owner = *reinterpret_cast<const uintptr_t*>(job + 0x58);
-    if (owner < 0x10000 || owner != g_hlOwner.load(std::memory_order_relaxed)) return;
-    if (!*reinterpret_cast<const uint8_t*>(job + 0x40)) return;  // another layout: not a plain copy
+    if (owner < 0x10000 || owner != H.owner.load(std::memory_order_relaxed)) return;
+    if (!*reinterpret_cast<const uint8_t*>(job + 0x40)) return;
     const uintptr_t to = *reinterpret_cast<const uintptr_t*>(job + 0x28), from = *reinterpret_cast<const uintptr_t*>(job + 0x30);
-    const uintptr_t map = g_hlMap.load(std::memory_order_relaxed);
+    const uintptr_t map = H.map.load(std::memory_order_relaxed);
     const size_t lim = *reinterpret_cast<const uint32_t*>(job + 0x50);
     float* zt = hlFrameZ(to, map, lim);
     const float* zf = hlFrameZ(from, map, lim);
     if (!zt || !zf || lim < 16) return;
-    const float lift = g_hlNow.load(std::memory_order_relaxed);
+    const float lift = H.now.load(std::memory_order_relaxed);
     const float vt = *zt, vf = *zf;
-    int role = 1;  // 1 output, 2 stored state, 3 input
-    if (hlIsWork(to)) {
+    int role = 1;
+    if (hlIsWork(H, to)) {
         role = 3;
-        g_hlState.store(from, std::memory_order_relaxed);
-    } else if (to == g_hlState.load(std::memory_order_relaxed))
+        H.state.store(from, std::memory_order_relaxed);
+    } else if (to == H.state.load(std::memory_order_relaxed))
         role = 2;
-    if (role == 3) {  // the input never carries a lift: when the stored state still holds ours, it comes out
+    if (role == 3) {
         float had = 0;
         if (memcmp(&vt, &vf, 4) == 0) {
-            HlLock lk;
-            had = hlFrGet(from, vf);
+            HlLock lk(H.lock);
+            had = hlFrGet(H, from, vf);
         }
         if (had > 0) *zt = vt - had;
         return;
     }
-    if (!hlIsWork(from)) return;
-    HlLock lk;
-    const float had = memcmp(&vt, &vf, 4) == 0 ? hlFrGet(from, vf) : 0.f;
+    if (!hlIsWork(H, from)) return;
+    HlLock lk(H.lock);
+    const float had = memcmp(&vt, &vf, 4) == 0 ? hlFrGet(H, from, vf) : 0.f;
     if (had > 0)
-        hlFrSet(to, vt, had);  // a copy of a frame that is lifted already
+        hlFrSet(H, to, vt, had);
     else if (lift >= 0.002f && lift <= 0.5f && std::isfinite(vt)) {
         *zt = vt + lift;
-        hlFrSet(to, vt + lift, lift);
+        hlFrSet(H, to, vt + lift, lift);
     } else
-        hlFrSet(to, vt, 0);
+        hlFrSet(H, to, vt, 0);
 }
-void hipPose(uintptr_t skel) {
-    const float off = g_hlOff.load(std::memory_order_relaxed);
-    const int slot = g_hlSlot.load(std::memory_order_relaxed);
-    if (off == 0 || slot < 0 || skel != g_hlSkel.load(std::memory_order_acquire)) return;
+void hipPose(HipState& H, uintptr_t skel) {
+    const float off = H.off.load(std::memory_order_relaxed);
+    const int slot = H.slot.load(std::memory_order_relaxed);
+    if (off == 0 || slot < 0 || skel != H.skel.load(std::memory_order_acquire)) return;
     float liftOut = 0;
-    struct Out { float& v; ~Out() { g_hlNow.store(v, std::memory_order_relaxed); } } out{liftOut};  // the copies of the next pass get this pass's lift
+    struct Out { std::atomic<float>& dst; float& v; ~Out() { dst.store(v, std::memory_order_relaxed); } } out{H.now, liftOut};
     const uintptr_t buf = *reinterpret_cast<uintptr_t*>(skel);
     const int n = *reinterpret_cast<int32_t*>(skel + 0x1D8);
     if (!buf || slot >= n) return;
-    for (auto& lg : g_hlLeg)
+    for (auto& lg : H.leg)
         for (int sl : lg)
             if (sl < 0 || sl >= n) return;
     const auto L = [&](int sl) { return reinterpret_cast<float*>(buf + size_t(sl) * 48); };
@@ -1223,35 +1234,32 @@ void hipPose(uintptr_t skel) {
     float pre = 0;
     if (hlJobFrame(skel, frame, fmap)) fz = hlFrameZ(frame, fmap, 0);
     if (fz) {
-        hlNoteWork(frame);
+        hlNoteWork(H, frame);
         const float v = *fz;
         {
-            HlLock lk;
-            pre = hlFrGet(frame, v);
+            HlLock lk(H.lock);
+            pre = hlFrGet(H, frame, v);
         }
         if (!(pre > 0 && std::fabs(d[6] - v) < 1e-4f)) pre = 0;
-    } else if (g_hlSeen && d[4] == g_hlLast[0] && d[5] == g_hlLast[1] && d[6] == g_hlLast[2]) {
-        liftOut = g_hlNow.load(std::memory_order_relaxed);
-        return;  // still our own pose: the game hasn't written a new one
+    } else if (H.seen && d[4] == H.last[0] && d[5] == H.last[1] && d[6] == H.last[2]) {
+        liftOut = H.now.load(std::memory_order_relaxed);
+        return;
     }
-    if (pre > 0) {  // posed from a frame we lifted already: out first
+    if (pre > 0) {
         d[6] -= pre;
         upd(skel);
     }
     const float base[3] = {d[4], d[5], d[6]};
-    // before: where the feet are (they stay there), and how high the hips stand over the lower foot
     float F[2][3], Qf[2][4], T0[2][3];
     for (int k = 0; k < 2; ++k) {
-        memcpy(F[k], G(g_hlLeg[k][2]) + 4, 12);
-        memcpy(Qf[k], G(g_hlLeg[k][2]), 16);
-        memcpy(T0[k], G(g_hlLeg[k][0]) + 4, 12);
+        memcpy(F[k], G(H.leg[k][2]) + 4, 12);
+        memcpy(Qf[k], G(H.leg[k][2]), 16);
+        memcpy(T0[k], G(H.leg[k][0]) + 4, 12);
     }
     const float hip = std::min(T0[0][2], T0[1][2]) - std::min(F[0][2], F[1][2]);
-    // only a body standing on its legs is lifted (seated, in a car, lying or swimming the hips are where they belong),
-    // and never further than both legs reach
     float cap = 1e9f, legs = 0;
     for (int k = 0; k < 2; ++k) {
-        const float* K = G(g_hlLeg[k][1]) + 4;
+        const float* K = G(H.leg[k][1]) + 4;
         const float a[3] = {K[0] - T0[k][0], K[1] - T0[k][1], K[2] - T0[k][2]}, b[3] = {F[k][0] - K[0], F[k][1] - K[1], F[k][2] - K[2]};
         const float reach = (vlen(a) + vlen(b)) * 0.995f;
         const float dx = F[k][0] - T0[k][0], dy = F[k][1] - T0[k][1], dz = T0[k][2] - F[k][2];
@@ -1260,27 +1268,26 @@ void hipPose(uintptr_t skel) {
         legs = std::max(legs, reach);
     }
     if (!(legs > 0.05f)) return;
-    const float up = std::min(1.f, std::max(0.f, (hip * (1.f + off) / legs - 0.62f) / 0.14f));  // 0 seated .. 1 standing
+    const float up = std::min(1.f, std::max(0.f, (hip * (1.f + off) / legs - 0.62f) / 0.14f));
     float lift = std::min(off * hip * up * up * (3 - 2 * up), cap);
-    const float prev = g_hlNow.load(std::memory_order_relaxed);
-    if (std::isfinite(lift)) lift = prev + std::min(kHlRate, std::max(-kHlRate, lift - prev));  // no judder within a stride
+    const float prev = H.now.load(std::memory_order_relaxed);
+    if (std::isfinite(lift)) lift = prev + std::min(kHlRate, std::max(-kHlRate, lift - prev));
     if (!std::isfinite(lift) || lift < 0.002f || lift > 0.5f) {
-        g_hlSeen = false;
+        H.seen = false;
         return;
     }
     d[6] = base[2] + lift;
     if (fz && std::fabs(*fz - (base[2] + pre)) < 1e-4f) {
         *fz = d[6];
-        HlLock lk;
-        hlFrSet(frame, d[6], lift);
+        HlLock lk(H.lock);
+        hlFrSet(H, frame, d[6], lift);
     }
     liftOut = lift;
-    g_hlLast[0] = d[4], g_hlLast[1] = d[5], g_hlLast[2] = d[6];
-    g_hlSeen = true;
+    H.last[0] = d[4], H.last[1] = d[5], H.last[2] = d[6];
+    H.seen = true;
     upd(skel);
-    // the legs: two-bone reach back to where each foot was
     for (int k = 0; k < 2; ++k) {
-        const int st = g_hlLeg[k][0], sc = g_hlLeg[k][1], sf = g_hlLeg[k][2];
+        const int st = H.leg[k][0], sc = H.leg[k][1], sf = H.leg[k][2];
         float T[3], K[3], E[3], Qt[4], Qc[4];
         memcpy(T, G(st) + 4, 12), memcpy(K, G(sc) + 4, 12), memcpy(E, G(sf) + 4, 12);
         memcpy(Qt, G(st), 16), memcpy(Qc, G(sc), 16);
@@ -1293,7 +1300,7 @@ void hipPose(uintptr_t skel) {
         const float dir[3] = {tf[0] / dist, tf[1] / dist, tf[2] / dist};
         if (dist > reach) dist = reach;
         const float ad = a[0] * dir[0] + a[1] * dir[1] + a[2] * dir[2];
-        float pole[3] = {a[0] - dir[0] * ad, a[1] - dir[1] * ad, a[2] - dir[2] * ad};  // the knee stays on its side
+        float pole[3] = {a[0] - dir[0] * ad, a[1] - dir[1] * ad, a[2] - dir[2] * ad};
         float pl = vlen(pole);
         if (pl < 1e-4f) {
             const float bd = b[0] * dir[0] + b[1] * dir[1] + b[2] * dir[2];
@@ -1317,7 +1324,7 @@ void hipPose(uintptr_t skel) {
         float* lf = L(sf);
         float qp[4], inv[4], o[4];
         const float ltc[4] = {-lt[0], -lt[1], -lt[2], lt[3]};
-        qmul(Qt, ltc, qp);  // the thigh's parent, in object space
+        qmul(Qt, ltc, qp);
         inv[0] = -qp[0], inv[1] = -qp[1], inv[2] = -qp[2], inv[3] = qp[3];
         qmul(inv, nQt, o);
         if (!std::isfinite(o[0] + o[1] + o[2] + o[3])) continue;
@@ -1331,10 +1338,9 @@ void hipPose(uintptr_t skel) {
     }
     upd(skel);
 }
-// "" or why not.
-std::string hipBind(uintptr_t ped, float off) {
+std::string hipBind(HipState& H, uintptr_t ped, float off) {
     if (off == 0) {
-        g_hlOff.store(0);
+        H.off.store(0);
         return "";
     }
     Skel s;
@@ -1346,18 +1352,18 @@ std::string hipBind(uintptr_t ped, float off) {
         for (int j = 0; j < 3; ++j)
             if ((leg[k][j] = slotOf(s, boneIndex(s.obj, names[k][j]))) < 0) return std::string("no bone ") + names[k][j];
     if (slot < 0) return "no root bone";
-    if (g_hlSkel.load() != s.obj || g_hlSlot.load() != slot) {
-        g_hlOff.store(0);
-        g_hlSkel.store(0);
-        g_hlOwner.store(0);
-        g_hlState.store(0);
-        g_hlWorkN.store(0);
-        g_hlSeen = false;
-        memcpy(g_hlLeg, leg, sizeof leg);
-        g_hlSlot.store(slot);
-        g_hlSkel.store(s.obj, std::memory_order_release);
+    if (H.skel.load() != s.obj || H.slot.load() != slot) {
+        H.off.store(0);
+        H.skel.store(0);
+        H.owner.store(0);
+        H.state.store(0);
+        H.workN.store(0);
+        H.seen = false;
+        memcpy(H.leg, leg, sizeof leg);
+        H.slot.store(slot);
+        H.skel.store(s.obj, std::memory_order_release);
     }
-    g_hlOff.store(std::min(0.45f, std::max(0.f, off)));
+    H.off.store(std::min(0.45f, std::max(0.f, off)));
     return "";
 }
 
@@ -1365,54 +1371,49 @@ std::string hipBind(uintptr_t ped, float off) {
 std::atomic<int> g_poseFault{0};  // 1: a fault inside the pose callback switched the pose features off
 void poseCallback(uintptr_t skel) {
     __try {
-        hipPose(skel);
-        facePose(skel);
-        bouncePose(skel);
-        fitPose(skel);
+        for (int w = 0; w < 2; ++w) {
+            hipPose(g_hl[w], skel);
+            facePose(w, skel);
+            bouncePose(w, skel);
+            fitPose(w, skel);
+        }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        g_face.live.store(nullptr);
-        g_bounce.live.store(nullptr);
-        g_fit.live.store(nullptr);
-        g_hlOff.store(0);
+        for (int w = 0; w < 2; ++w) {
+            g_face[w].live.store(nullptr);
+            g_bounce[w].live.store(nullptr);
+            g_fit[w].live.store(nullptr);
+            g_hl[w].off.store(0);
+        }
         g_poseFault.store(1);
     }
 }
 void copyJobCallback(uintptr_t job) {
     __try {
-        hlCopyJob(job);
+        for (int w = 0; w < 2; ++w) hlCopyJob(g_hl[w], job);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        g_hlOff.store(0);
+        g_hl[0].off.store(0);
+        g_hl[1].off.store(0);
         g_poseFault.store(1);
     }
 }
 void poseJobCallback(uintptr_t job) {
     __try {
-        hlPoseJob(job);
+        for (int w = 0; w < 2; ++w) hlPoseJob(g_hl[w], job);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        g_hlOff.store(0);
+        g_hl[0].off.store(0);
+        g_hl[1].off.store(0);
         g_poseFault.store(1);
     }
 }
 #endif  // _WIN32 && _MSC_VER
 
 // ============================================================================================
-//  Applying: UI fiber, every frame
+//  Applying: UI fiber, every frame (dual-protagonist: Jason and Lucia both stay active live)
 // ============================================================================================
-uintptr_t g_ped = 0;            // the ped the values were last written to
-int g_pedWho = -1;
-std::map<uint32_t, float> g_written;  // body controls we wrote, and what
-std::map<uint32_t, std::pair<int, double>> g_fights;
-std::set<uint32_t> g_letGo;
-bool g_sizeWritten = false;
 bool g_poseOk = false;          // the pose hook is in place and the callbacks attached
 int g_poseTries = 0;
 double g_poseRetryAt = 0;
 bool g_hipJobs = false;         // the two job hooks for standing height
-double g_nextBind = 0;
-uintptr_t g_boundSkel = 0;
-int g_boundSlots = 0;
-bool g_said = false;
-bool g_baseRead = false;        // this character's own body was read on this ped
 double g_heldSaid = -100;       // another mod sets the body too: said at most every 10 s
 
 // The values each control should have for this character: base + the slider (more / less), clamped.
@@ -1467,18 +1468,28 @@ int playedWho() {
     return who;
 }
 
+Ped pedFor(int w) {
+    if (w < 0 || w > 1) return Ped{};
+    if (w == playedWho() && game::exists(game::me())) return game::me();
+    return game::storyPed(w == JASON ? 1 : 0);
+}
+uint64_t pedObjectFor(int w) {
+    const Ped p = pedFor(w);
+    return game::exists(p) ? metaped::pedObject(p) : 0;
+}
+
 bool ours(uint32_t id) {
     for (const Control& c : kControls)
         if (c.more == id || (c.less && c.less == id)) return true;
     return false;
 }
-void readBase(uintptr_t store, Shape& sh, int who) {
+void readBase(const Ped& p, uintptr_t store, Shape& sh, int who) {
     dofsOf(store, g_dofs);
     int added = 0;
     for (const Dof& d : g_dofs)
         if (d.has && ours(d.id) && !sh.base.count(d.id)) {
             float own = d.value;
-            undo::bodyOwn(game::me(), d.id, &own);  // an addon's value on it now isn't the character's: this is saved
+            undo::bodyOwn(p, d.id, &own);  // an addon's value on it now isn't the character's: this is saved
             sh.base[d.id] = std::min(kCtlMax, std::max(kCtlMin, own));
             ++added;
         }
@@ -1533,7 +1544,8 @@ void sayHeld(size_t values, double now) {
 }
 
 // Every frame while there's something to hold: the body controls, put back when the game resets them.
-void applyBody(uintptr_t ped, const Shape& sh, double now) {
+void applyBody(int w, uintptr_t ped, const Shape& sh, double now) {
+    LeadRt& rt = g_rt[w];
     const uintptr_t store = storeOf(ped);
     if (!store) return;
     dofsOf(store, g_dofs);
@@ -1542,69 +1554,64 @@ void applyBody(uintptr_t ped, const Shape& sh, double now) {
     for (const Dof& d : g_dofs) present.emplace_back(d.id, d.has);
     std::map<uint32_t, float> want;
     wanted(sh, present, want);
-    // a control we wrote that is back at its start: the character's own value goes back once, then it's the game's
-    for (auto it = g_written.begin(); it != g_written.end();) {
+    for (auto it = rt.written.begin(); it != rt.written.end();) {
         if (want.count(it->first)) { ++it; continue; }
         auto b = sh.base.find(it->first);
         if (b != sh.base.end()) guardedSet(store, it->first, b->second);
-        it = g_written.erase(it);
+        it = rt.written.erase(it);
     }
     std::vector<std::pair<uint32_t, float>> put;
     size_t lost = 0;
-    for (const auto& w : want) {
-        if (g_letGo.count(w.first)) continue;
+    for (const auto& kv : want) {
+        if (rt.letGo.count(kv.first)) continue;
         const Dof* d = nullptr;
-        for (const Dof& x : g_dofs) if (x.id == w.first) { d = &x; break; }
+        for (const Dof& x : g_dofs) if (x.id == kv.first) { d = &x; break; }
         if (!d) continue;
-        if (d->has && std::fabs(d->value - w.second) <= 1e-4f) continue;
-        // a control the game sets back again and again is one its animation drives: holding it makes the body twitch
-        auto& f = g_fights[w.first];
+        if (d->has && std::fabs(d->value - kv.second) <= 1e-4f) continue;
+        auto& f = rt.fights[kv.first];
         if (now - f.second > 3.0) f = {0, now};
         if (++f.first > 45) {
-            g_letGo.insert(w.first);
+            rt.letGo.insert(kv.first);
             ++lost;
-            util::log("bodyshape: the game keeps setting control %08X back (%d times in %.1f s): left to the game", w.first, f.first, now - f.second);
+            util::log("bodyshape: %s: the game keeps setting control %08X back (%d times in %.1f s): left to the game", whoName(w), kv.first, f.first, now - f.second);
             continue;
         }
-        if (guardedSet(store, w.first, w.second)) {
-            g_written[w.first] = w.second;
-            put.push_back(w);
+        if (guardedSet(store, kv.first, kv.second)) {
+            rt.written[kv.first] = kv.second;
+            put.push_back(kv);
         }
     }
     const bool hooked = (lost >= 6 || put.size() >= 6) && setterHooked();
     if (hooked && lost >= 6) return sayHeld(lost, now);
     if (!hooked || put.size() < 6) return;
-    // Read straight back: when most aren't what was just written, another mod sits in the game's setter and puts its own body
-    // in (Heavy Weight). Writing them again every frame can't win, so they're left to it, and you're told why.
     dofsOf(store, g_dofs);
     size_t other = 0;
-    for (const auto& w : put)
+    for (const auto& kv : put)
         for (const Dof& d : g_dofs)
-            if (d.id == w.first) other += std::fabs(d.value - w.second) > 0.01f;
+            if (d.id == kv.first) other += std::fabs(d.value - kv.second) > 0.01f;
     if (other * 2 <= put.size()) return;
-    for (const auto& w : want) g_letGo.insert(w.first);
+    for (const auto& kv : want) rt.letGo.insert(kv.first);
     sayHeld(other, now);
 }
 
-// The pose features (face, bounce, fit, standing): bound again when a value changed, and once a second if the
-// skeleton changed (a load, a model change, other clothes).
-void applyPose(uintptr_t ped, const Shape& sh, double now, bool changed) {
+// The pose features (face, bounce, fit, standing) per lead.
+void applyPose(int w, uintptr_t ped, const Shape& sh, double now, bool changed) {
+    LeadRt& rt = g_rt[w];
     const float own = sh.own > 0 ? sh.own : 1.f;
     const float onPed = sizeNow(ped);
     const float hipShare = sh.stand && onPed > 0 ? std::max(0.f, onPed / own - 1.f) : 0.f;
     const bool need = anyFace(sh) || anyBounce(sh) || anyFit(sh) || hipShare >= 0.01f;
     if (!need) {
-        if (g_face.live.load() || g_bounce.live.load() || g_fit.live.load() || g_hlOff.load() != 0) {
-            g_face.live.store(nullptr);
-            g_bounce.live.store(nullptr);
-            g_fit.live.store(nullptr);
-            g_hlOff.store(0);
+        if (g_face[w].live.load() || g_bounce[w].live.load() || g_fit[w].live.load() || g_hl[w].off.load() != 0) {
+            g_face[w].live.store(nullptr);
+            g_bounce[w].live.store(nullptr);
+            g_fit[w].live.store(nullptr);
+            g_hl[w].off.store(0);
         }
         return;
     }
     if (!g_poseWhy.empty() || g_poseFault.load()) return;
     if (!g_poseOk) {
-        // a game thread can be inside the routine's first bytes at that moment: tried again a few times, 5 s apart
         if (now < g_poseRetryAt) return;
         const std::string why = installHook(H_POSE);
         if (!why.empty()) {
@@ -1622,7 +1629,7 @@ void applyPose(uintptr_t ped, const Shape& sh, double now, bool changed) {
         g_poseOk = true;
     }
     if (hipShare >= 0.01f && !g_hipJobs) {
-        g_hipJobs = true;  // tried once
+        g_hipJobs = true;
         std::string why = installHook(H_COPY);
         if (why.empty()) why = installHook(H_POSEJOB);
         if (why.empty()) {
@@ -1632,26 +1639,24 @@ void applyPose(uintptr_t ped, const Shape& sh, double now, bool changed) {
             util::log("bodyshape: standing height: hair and lashes may not follow a taller body: %s", why.c_str());
     }
     bool again = changed;
-    if (now >= g_nextBind) {
-        g_nextBind = now + 1.0;
+    if (now >= rt.nextBind) {
+        rt.nextBind = now + 1.0;
         Skel s;
-        if (openSkel(ped, s) && (s.obj != g_boundSkel || s.n != g_boundSlots)) {
-            g_boundSkel = s.obj, g_boundSlots = s.n;
+        if (openSkel(ped, s) && (s.obj != rt.boundSkel || s.n != rt.boundSlots)) {
+            rt.boundSkel = s.obj, rt.boundSlots = s.n;
             again = true;
         }
-        if (std::fabs(g_hlOff.load() - std::min(0.45f, hipShare)) > 0.002f) again = true;
+        if (std::fabs(g_hl[w].off.load() - std::min(0.45f, hipShare)) > 0.002f) again = true;
     }
     if (!again) return;
-    // a drag moves a slider every frame: bind at most every 100 ms (the ring's set a pose thread still reads is safe)
-    static double lastBind = -1;
-    if (now - lastBind < 0.1) { g_bodyDirty = true; return; }
-    lastBind = now;
-    const bool face = faceBind(ped, sh), bounce = bounceBind(ped, sh), fit = fitBind(ped, sh);  // all three, whatever one says
+    if (now - rt.lastBind < 0.1) { rt.bodyDirty = true; return; }
+    rt.lastBind = now;
+    const bool face = faceBind(w, ped, sh), bounce = bounceBind(w, ped, sh), fit = fitBind(w, ped, sh);
     const bool ok = face && bounce && fit;
-    hipBind(ped, hipShare >= 0.01f ? hipShare : 0.f);
-    if (!ok && !g_said) {
-        g_said = true;
-        util::log("bodyshape: this body has no skeleton to shape yet (loading?): tried again in a second");
+    hipBind(g_hl[w], ped, hipShare >= 0.01f ? hipShare : 0.f);
+    if (!ok && !rt.said) {
+        rt.said = true;
+        util::log("bodyshape: %s's body has no skeleton to shape yet (loading?): tried again in a second", whoName(w));
     }
 }
 #endif
@@ -1686,17 +1691,19 @@ bool poseHookFirst() {
     return true;
 #endif
 }
+void setTarget(int who) { g_target = (who == 1 || who == 2) ? who : 0; }
 bool holdsControl(Ped ped, uint32_t control) {
 #if defined(_WIN32) && defined(_MSC_VER)
-    if (!(ped == game::me())) return false;
     load();
     if (!check() || g_coreFault.load()) return false;
+    const int who = whoOf(ped);
+    if (who < 0) return false;
+    const uintptr_t pobj = uintptr_t(metaped::pedObject(ped));
     for (int i = 0; i < NC; ++i) {
         const Control& c = kControls[i];
         if (c.more != control && (!c.less || c.less != control)) continue;
-        if ((g_written.count(c.more) || g_written.count(c.less)) && g_ped == uintptr_t(pedObject())) return true;
-        const int who = playedWho();
-        return who >= 0 && g_s[who].body[i] != 0;
+        if ((g_rt[who].written.count(c.more) || g_rt[who].written.count(c.less)) && g_rt[who].ped == pobj) return true;
+        return g_s[who].body[i] != 0;
     }
 #else
     (void)ped, (void)control;
@@ -1705,10 +1712,9 @@ bool holdsControl(Ped ped, uint32_t control) {
 }
 bool holdsBone(Ped ped, int tag) {
 #if defined(_WIN32) && defined(_MSC_VER)
-    if (!(ped == game::me())) return false;
     load();
     if (!check() || !g_poseWhy.empty() || g_poseFault.load()) return false;
-    const int who = playedWho();
+    const int who = whoOf(ped);
     if (who < 0) return false;
     const Shape& sh = g_s[who];
     for (int i = 0; i < NF; ++i)
@@ -1724,7 +1730,7 @@ bool holdsBone(Ped ped, int tag) {
             const int follow = followOf(b.name, share);
             if (sh.fit[b.grp] != 0 || (follow >= 0 && sh.bounce[follow / 2] > 0)) return true;
         }
-    if (g_hlOff.load() != 0)
+    if (g_hl[who].off.load() != 0)
         for (const char* bone : {"skel_root", "skel_l_thigh", "skel_l_calf", "skel_l_foot", "skel_r_thigh", "skel_r_calf", "skel_r_foot"})
             if (boneTag(bone) == tag) return true;
 #else
@@ -1759,8 +1765,6 @@ void tick(double now) {
         util::log("bodyshape: a fault inside the game's pose: face, fit, bounce and standing are off until you restart");
         util::toast("Body Shape: face, fit and bounce switched off after a fault (ViceHook.log)");
     }
-    // One of our pages is open: who is played is followed even with nothing set, so a page opened before the character
-    // was there doesn't stay on "Not Available".
     bool ours = false;
     if (g_root >= 0 && ui::isOpen()) {
         const int m = ui::currentMenu();
@@ -1768,86 +1772,93 @@ void tick(double now) {
         for (int g : g_groupMenu) ours = ours || m == g;
         for (int g : g_faceSect) ours = ours || m == g;
     }
-    // The character the open page shows. Only this function sets it: g_who also moves when a row's text is drawn, or when
-    // the search index or Key Bindings builds one of these pages.
-    static int shown = -2;  // -2: none of our pages is open
+    static int shown = -2;
     if (!ours) shown = -2;
-    // Nothing set for either character and nothing of ours on the game: nothing to do (not even asking who is played).
-    if (!ours && !anyActive(g_s[0]) && !anyActive(g_s[1]) && g_written.empty() && !g_sizeWritten && !g_face.live.load() && !g_bounce.live.load() &&
-        !g_fit.live.load() && g_hlOff.load() == 0)
-        return;
-    const int who = playedWho();
-    g_who = who;
-    if (ours && who != shown) {  // also once as a page of ours opens
-        shown = who;
+    bool anyLive = false;
+    for (int w = 0; w < 2; ++w)
+        if (anyActive(g_s[w]) || !g_rt[w].written.empty() || g_rt[w].sizeWritten || g_face[w].live.load() || g_bounce[w].live.load() ||
+            g_fit[w].live.load() || g_hl[w].off.load() != 0)
+            anyLive = true;
+    if (!ours && !anyLive) return;
+    const int played = playedWho();
+    static int prevPlayed = -2;
+    if (played != prevPlayed) {
+        prevPlayed = played;
+        for (int w = 0; w < 2; ++w)
+            g_rt[w].bodyDirty = g_rt[w].faceDirty = g_rt[w].fitDirty = g_rt[w].bounceDirty = true;
+    }
+    g_who = (g_target == 1) ? JASON : (g_target == 2) ? LUCIA : played;
+    if (ours && g_who != shown) {
+        shown = g_who;
         ui::refresh();
     }
-    if (who < 0) {  // another model: its skeleton isn't shaped
-        if (g_face.live.load() || g_bounce.live.load() || g_fit.live.load()) {
-            g_face.live.store(nullptr);
-            g_bounce.live.store(nullptr);
-            g_fit.live.store(nullptr);
+    const uintptr_t mePedObj = (played >= 0) ? uintptr_t(metaped::pedObject(game::me())) : 0;
+    for (int w : {JASON, LUCIA}) {
+        Shape& sh = g_s[w];
+        LeadRt& rt = g_rt[w];
+        const Ped p = pedFor(w);
+        const uintptr_t ped = game::exists(p) ? uintptr_t(metaped::pedObject(p)) : 0;
+        if (w != played && ped && ped == mePedObj) continue;
+        if (!ped) {
+            g_face[w].live.store(nullptr);
+            g_bounce[w].live.store(nullptr);
+            g_fit[w].live.store(nullptr);
+            g_hl[w].off.store(0);
+            rt.ped = 0;
+            rt.written.clear();
+            rt.fights.clear();
+            rt.letGo.clear();
+            rt.sizeWritten = false;
+            rt.baseRead = false;
+            rt.boundSkel = 0;
+            rt.bodyDirty = true;
+            continue;
         }
-        g_hlOff.store(0);
-        return;
-    }
-    Shape& sh = g_s[who];
-    const uintptr_t ped = uintptr_t(pedObject());
-    if (!ped) return;
-    if (ped != g_ped || who != g_pedWho) {
-        // Jason and Lucia can share one ped: what was written for the one played before goes back to that one's own
-        if (ped == g_ped && g_pedWho >= 0 && !g_written.empty()) {
-            const uintptr_t store = storeOf(ped);
-            for (const auto& w : g_written) {
-                auto b = g_s[g_pedWho].base.find(w.first);
-                if (store && b != g_s[g_pedWho].base.end()) guardedSet(store, w.first, b->second);
+        if (ped != rt.ped) {
+            rt.written.clear();
+            rt.fights.clear();
+            rt.letGo.clear();
+            rt.sizeWritten = false;
+            rt.ped = ped;
+            rt.boundSkel = 0;
+            rt.bodyDirty = true;
+            rt.baseRead = false;
+        }
+        if (!anyActive(sh) && rt.written.empty() && !rt.sizeWritten && !g_face[w].live.load() && !g_bounce[w].live.load() &&
+            !g_fit[w].live.load() && g_hl[w].off.load() == 0)
+            continue;
+        if (sh.own <= 0 && anyActive(sh)) {
+            const float s = sizeNow(ped);
+            if (s > 0.8f && s < 1.25f) {
+                sh.own = s;
+                util::log("bodyshape: %s's own size is %.3f", whoName(w), s);
+                touch();
             }
         }
-        if (ped == g_ped && g_pedWho >= 0 && g_sizeWritten && g_s[g_pedWho].own > 0) sizeSet(ped, g_s[g_pedWho].own - 1.f);
-        g_written.clear();
-        g_fights.clear();
-        g_letGo.clear();
-        g_sizeWritten = false;
-        g_ped = ped, g_pedWho = who;
-        g_boundSkel = 0;
-        g_bodyDirty = true;
-        g_baseRead = false;
-    }
-    // the character's own size and body, read the first time something is set, before anything of ours is on them
-    // (kept in bodyshape.ini, so later starts and an Insert reload use the same)
-    if (sh.own <= 0 && anyActive(sh)) {
-        const float s = sizeNow(ped);
-        if (s > 0.8f && s < 1.25f) {
-            sh.own = s;
-            util::log("bodyshape: %s's own size is %.3f", whoName(who), s);
-            touch();
+        if (!rt.baseRead && anyBody(sh)) {
+            if (const uintptr_t store = storeOf(ped)) {
+                readBase(p, store, sh, w);
+                rt.baseRead = true;
+            }
         }
-    }
-    if (!g_baseRead && anyBody(sh)) {
-        if (const uintptr_t store = storeOf(ped)) {
-            readBase(store, sh, who);
-            g_baseRead = true;
+        if (rt.bodyDirty) {
+            rt.letGo.clear();
+            rt.fights.clear();
         }
+        if ((anyBody(sh) && rt.baseRead) || !rt.written.empty()) applyBody(w, ped, sh, now);
+        const float own = sh.own > 0 ? sh.own : 1.f;
+        const float want = std::min(kMaxSize, std::max(own, own * sh.size / 100.f));
+        if (sh.own > 0 && want > own + 1e-4f) {
+            sizeSet(ped, want - 1.f);
+            rt.sizeWritten = true;
+        } else if (rt.sizeWritten) {
+            sizeSet(ped, own - 1.f);
+            rt.sizeWritten = false;
+        }
+        const bool changed = rt.bodyDirty || rt.faceDirty || rt.fitDirty || rt.bounceDirty;
+        rt.bodyDirty = rt.faceDirty = rt.fitDirty = rt.bounceDirty = false;
+        applyPose(w, ped, sh, now, changed);
     }
-    if (g_bodyDirty) {  // a slider moved: controls the game took back are tried again
-        g_letGo.clear();
-        g_fights.clear();
-    }
-    if ((anyBody(sh) && g_baseRead) || !g_written.empty()) applyBody(ped, sh, now);
-    // size: held every frame (the game puts its own back); back to the character's own once. Not before the
-    // character's own size is known (it's the floor).
-    const float own = sh.own > 0 ? sh.own : 1.f;
-    const float want = std::min(kMaxSize, std::max(own, own * sh.size / 100.f));
-    if (sh.own > 0 && want > own + 1e-4f) {
-        sizeSet(ped, want - 1.f);
-        g_sizeWritten = true;
-    } else if (g_sizeWritten) {
-        sizeSet(ped, own - 1.f);
-        g_sizeWritten = false;
-    }
-    const bool changed = g_bodyDirty || g_faceDirty || g_fitDirty || g_bounceDirty;
-    g_bodyDirty = g_faceDirty = g_fitDirty = g_bounceDirty = false;
-    applyPose(ped, sh, now, changed);
 #else
     (void)now;
 #endif
@@ -1855,23 +1866,25 @@ void tick(double now) {
 
 void off() {
 #if defined(_WIN32) && defined(_MSC_VER)
-    if (g_state > 0 && g_ped && g_pedWho >= 0) {
-        if (const uintptr_t store = storeOf(g_ped))
-            for (const auto& w : g_written) {
-                auto b = g_s[g_pedWho].base.find(w.first);
-                if (b != g_s[g_pedWho].base.end()) guardedSet(store, w.first, b->second);
-            }
-        if (g_sizeWritten && g_s[g_pedWho].own > 0) sizeSet(g_ped, g_s[g_pedWho].own - 1.f);
-        util::log("bodyshape: the character's own body put back");
+    for (int w = 0; w < 2; ++w) {
+        LeadRt& rt = g_rt[w];
+        if (g_state > 0 && rt.ped) {
+            if (const uintptr_t store = storeOf(rt.ped))
+                for (const auto& kv : rt.written) {
+                    auto b = g_s[w].base.find(kv.first);
+                    if (b != g_s[w].base.end()) guardedSet(store, kv.first, b->second);
+                }
+            if (rt.sizeWritten && g_s[w].own > 0) sizeSet(rt.ped, g_s[w].own - 1.f);
+        }
+        rt.written.clear();
+        rt.sizeWritten = false;
+        g_face[w].live.store(nullptr);
+        g_bounce[w].live.store(nullptr);
+        g_fit[w].live.store(nullptr);
+        g_hl[w].off.store(0);
+        rt.ped = 0;
     }
-    g_written.clear();
-    g_sizeWritten = false;
-    g_face.live.store(nullptr);
-    g_bounce.live.store(nullptr);
-    g_fit.live.store(nullptr);
-    g_hlOff.store(0);
-    g_ped = 0;
-    g_pedWho = -1;
+    if (g_state > 0) util::log("bodyshape: the characters' own bodies put back");
 #endif
     if (g_dirtySave) {
         g_dirtySave = false;
@@ -1881,12 +1894,12 @@ void off() {
 
 void shutdown(bool processExit) {
 #if defined(_WIN32) && defined(_MSC_VER)
-    // DllMain: no game calls. The stubs stay (they're never freed); only our callbacks go, once no thread is inside
-    // them. When the whole game is exiting its other threads are gone already: nothing to wait for.
-    g_face.live.store(nullptr);
-    g_bounce.live.store(nullptr);
-    g_fit.live.store(nullptr);
-    g_hlOff.store(0);
+    for (int w = 0; w < 2; ++w) {
+        g_face[w].live.store(nullptr);
+        g_bounce[w].live.store(nullptr);
+        g_fit[w].live.store(nullptr);
+        g_hl[w].off.store(0);
+    }
     if (g_state > 0) detachAll(!processExit);
 #else
     (void)processExit;
@@ -1900,10 +1913,12 @@ namespace {
 void refreshWho(bool fresh = false) {  // fresh: the game is asked now, not the answer kept for 2 s
 #if defined(_WIN32) && defined(_MSC_VER)
     if (fresh) g_whoPed = Ped{};
+    if (g_target == 1) { g_who = JASON; return; }
+    if (g_target == 2) { g_who = LUCIA; return; }
     if (check()) g_who = playedWho();
 #else
     (void)fresh;
-    g_who = g_simOn ? g_simWho : -1;
+    g_who = g_target == 1 ? JASON : g_target == 2 ? LUCIA : (g_simOn ? g_simWho : -1);
 #endif
 }
 std::string status() {
@@ -1945,9 +1960,17 @@ std::set<uint32_t> presentControls() {
     std::set<uint32_t> out;
 #if defined(_WIN32) && defined(_MSC_VER)
     if (!check() || g_coreFault.load()) return out;
-    if (const uintptr_t store = storeOf(uintptr_t(pedObject()))) {
-        dofsOf(store, g_dofs);
-        for (const Dof& d : g_dofs) out.insert(d.id);
+    const uintptr_t ped = uintptr_t(pedObjectFor(g_who));
+    if (ped) {
+        if (const uintptr_t store = storeOf(ped)) {
+            dofsOf(store, g_dofs);
+            for (const Dof& d : g_dofs) out.insert(d.id);
+        }
+        return out;
+    }
+    for (const Control& c : kControls) {
+        out.insert(c.more);
+        if (c.less) out.insert(c.less);
     }
 #endif
     return out;
@@ -2037,13 +2060,13 @@ void groupPage(ui::Menu& m, int g) {
                          : c.kind == 2 ? "Muscle here: right is more. Body Muscle moves it with the rest."
                          : pair ? "Right is more, left is less than the character's own."
                                 : "Right is more than the character's own.";
-        m.real(c.label, &s.body[i], pair ? -100.f : -50.f, 150.f, 5.f, "%+.0f%%", desc, [] { g_bodyDirty = true; touch(); }).exp();
+        m.real(c.label, &s.body[i], pair ? -100.f : -50.f, 150.f, 5.f, "%+.0f%%", desc, [] { markBodyDirty(); touch(); }).exp();
     }
     m.action("Reset This Page", "Every slider on this page back to the character's own.", [g] {
         Shape& s = cur();
         for (int i = 0; i < NC; ++i)
             if (kControls[i].group == g) s.body[i] = 0;
-        g_bodyDirty = true;
+        markBodyDirty();
         touch();
         ui::refresh();
     });
@@ -2055,7 +2078,7 @@ void facePage(ui::Menu& m, int sect) {
     for (int i = 0; i < NF; ++i) {
         if (kFace[i].section != sect) continue;
         m.real(kFace[i].label, &s.face[i], -100.f, 100.f, 5.f, "%+.0f%%", "Right is more, left is less. 0 is the character's own.",
-               [] { g_faceDirty = true; touch(); }).exp();
+               [] { markFaceDirty(); touch(); }).exp();
     }
 }
 }  // namespace
@@ -2079,10 +2102,10 @@ int buildMenu() {
                                                   "Cheek fullness, out, height.", "Eye size, spacing, height and depth; iris and pupil size.",
                                                   "Ear size, out, height; earlobes, ear tips.", "Teeth size, throat, neck sides."};
         for (int f = 0; f < S_COUNT; ++f) m.link(kFaceSection[f], g_faceSect[f], desc[f]);
-        m.action("Random Face", "A random face shape (again for another one).", [] { randomFace(cur()); g_faceDirty = true; touch(); ui::refresh(); }).exp();
+        m.action("Random Face", "A random face shape (again for another one).", [] { randomFace(cur()); markFaceDirty(); touch(); ui::refresh(); }).exp();
         m.action("Reset Face", "Every face slider back to the character's own.", [] {
             for (float& v : cur().face) v = 0;
-            g_faceDirty = true;
+            markFaceDirty();
             touch();
             ui::refresh();
         });
@@ -2092,10 +2115,10 @@ int buildMenu() {
         if (!header(m)) return;
         Shape& s = cur();
         for (int i = 0; i < NFIT; ++i)
-            m.real(kFit[i].label, &s.fit[i], kFit[i].lo, kFitHi, 0.5f, "%+.1f cm", kFit[i].desc, [] { g_fitDirty = true; touch(); }).exp();
+            m.real(kFit[i].label, &s.fit[i], kFit[i].lo, kFitHi, 0.5f, "%+.1f cm", kFit[i].desc, [] { markFitDirty(); touch(); }).exp();
         m.action("Reset Clothes Fit", "Everything back to the game's own fit.", [] {
             for (float& v : cur().fit) v = 0;
-            g_fitDirty = true;
+            markFitDirty();
             touch();
             ui::refresh();
         });
@@ -2105,11 +2128,11 @@ int buildMenu() {
         if (!header(m)) return;
         Shape& s = cur();
         for (int i = 0; i < 4; ++i)
-            m.real(kBounce[i].label, &s.bounce[i], 0.f, kBounce[i].hi, i < 2 ? 10.f : 5.f, "%.0f%%", kBounce[i].desc, [] { g_bounceDirty = true; touch(); }).exp();
+            m.real(kBounce[i].label, &s.bounce[i], 0.f, kBounce[i].hi, i < 2 ? 10.f : 5.f, "%.0f%%", kBounce[i].desc, [] { markBounceDirty(); touch(); }).exp();
         m.action("Bounce Off", "Back to the game's own motion.", [] {
             Shape& s = cur();
             for (int i = 0; i < 4; ++i) s.bounce[i] = kBounce[i].def;
-            g_bounceDirty = true;
+            markBounceDirty();
             touch();
             ui::refresh();
         });
@@ -2133,7 +2156,7 @@ int buildMenu() {
                          // the other character since the page was built: its Active mark first, then you pick again
                          if (g_who != builtFor) return ui::refresh();
                          applyBodyPreset(cur(), *pp);
-                         g_bodyDirty = true;
+                         markBodyDirty();
                          touch();
                          ui::refresh();
                          util::log("bodyshape: preset %s on %s", pp->label, whoName(g_who));
@@ -2143,8 +2166,12 @@ int buildMenu() {
         }
     };
     ui::get(g_root).rebuild = [](ui::Menu& m) {
-        m.info("Character", "Body Shape works on the story character you play. Jason and Lucia keep separate "
-                            "settings, put back every time you play them.", [] { return i18n::tr(status()); });
+        static const std::vector<std::string> kTarget = {"Automatic", "Jason", "Lucia"};
+        m.list("Character", &g_target, kTarget,
+               "Whose body shape to edit. Automatic follows who you play as; pick Jason or Lucia to reshape them remotely (updates live when nearby, saved when parked).",
+               [] { refreshWho(true); ui::refresh(); }).noSave();
+        m.info("Editing", "Active profile being edited (Jason and Lucia both stay active live in-game).",
+               [] { return i18n::tr(status()); });
         if (!header(m)) return;
         Shape& s = cur();
         g_macro[0] = avgOf(s, 1);
@@ -2152,17 +2179,17 @@ int buildMenu() {
         m.real("Body Fat", &g_macro[0], -100.f, 120.f, 5.f, "%+.0f%%", "More (right) or less (left) fat everywhere "
                                                                        "at once. The pages below fine-tune each "
                                                                        "part.",
-               [] { setAll(cur(), 1, g_macro[0]); g_bodyDirty = true; touch(); }).exp();
+               [] { setAll(cur(), 1, g_macro[0]); markBodyDirty(); touch(); }).exp();
         m.real("Body Muscle", &g_macro[1], -40.f, 120.f, 5.f, "%+.0f%%", "Muscle on every body part at once. The pages below fine-tune each part.",
-               [] { setAll(cur(), 2, g_macro[1]); g_bodyDirty = true; touch(); }).exp();
+               [] { setAll(cur(), 2, g_macro[1]); markBodyDirty(); touch(); }).exp();
         const float own = s.own > 0 ? s.own : 1.f;
         const float maxPct = std::floor(kMaxSize / own * 100.f);
         m.real("Body Size", &s.size, 100.f, maxPct, 1.f, "%.0f%%", "The whole body bigger, as a share of the "
                                                                    "character's own size (100%). It never goes "
                                                                    "smaller.",
-               [] { g_bodyDirty = true; touch(); }).exp();
+               [] { markBodyDirty(); touch(); }).exp();
         m.toggle("Stand Straight When Taller", &s.stand, "A taller body stands on bent knees in this game. This "
-                 "raises the hips and straightens the legs so the feet stay on the ground.", [] { g_bodyDirty = true; touch(); }).exp();
+                 "raises the hips and straightens the legs so the feet stay on the ground.", [] { markBodyDirty(); touch(); }).exp();
         m.link("Body Presets", g_presetMenu, "Ready-made body types: Slim, Athletic, Bodybuilder, Latina Curves, Hourglass, Full Bust, Pear and more.").markNew("0.15.0");
         for (int g = 0; g < G_COUNT; ++g) m.link(kGroupName[g], g_groupMenu[g], kGroupDesc[g]);
         m.link("Face Shape", g_faceMenu, "Head, jaw, chin, cheeks, eyes, ears, teeth and neck.");
@@ -2170,7 +2197,7 @@ int buildMenu() {
         m.link("Bounce", g_bounceMenu, "Breast and butt bounce, softness and settling.");
         m.action("Random Body", "A random body: fat, muscle and shape (again for another one).", [] {
             randomBody(cur());
-            g_bodyDirty = true;
+            markBodyDirty();
             touch();
             ui::refresh();
         }).exp();
@@ -2178,7 +2205,7 @@ int buildMenu() {
             Shape& s = cur();
             for (float& v : s.body) v = 0;
             s.size = 100.f;
-            g_bodyDirty = true;
+            markBodyDirty();
             touch();
             ui::refresh();
         });
@@ -2188,7 +2215,10 @@ int buildMenu() {
             const float own = s.own;
             s = Shape{};
             s.base = base, s.own = own;
-            g_bodyDirty = g_faceDirty = g_fitDirty = g_bounceDirty = true;
+            markBodyDirty();
+            markFaceDirty();
+            markFitDirty();
+            markBounceDirty();
             touch();
             ui::refresh();
             util::notify("Body Shape: %s's own body is back", i18n::tr(whoName(g_who)).c_str());
@@ -2200,13 +2230,13 @@ int buildMenu() {
 
 // Reset Kerosene (0.12.0, #101): both characters' body, size, face, fit and bounce back to their own, saved at once.
 void resetAll() {
-    for (Shape& s : g_s) {
-        const auto base = s.base;
-        const float own = s.own;
-        s = Shape{};
-        s.base = base, s.own = own;
+    for (int w = 0; w < 2; ++w) {
+        const auto base = g_s[w].base;
+        const float own = g_s[w].own;
+        g_s[w] = Shape{};
+        g_s[w].base = base, g_s[w].own = own;
+        g_rt[w].bodyDirty = g_rt[w].faceDirty = g_rt[w].fitDirty = g_rt[w].bounceDirty = true;
     }
-    g_bodyDirty = g_faceDirty = g_fitDirty = g_bounceDirty = true;
     g_dirtySave = true;
     g_saveAt = util::now();
 }
