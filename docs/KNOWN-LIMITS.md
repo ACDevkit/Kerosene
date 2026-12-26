@@ -37,8 +37,11 @@ marked **N/A**, and say what to use instead.
   0.12.0 saw them before you changed them; with no restore point yet they aren't changed (you're told). The game's own
   progress (cash, training levels, story) is never reset.
 - NPC pieces' colours (#306): a colour NPCs wear is an item of its own with no record of its model, only colour tags, and it
-  goes on by its own key once a ped kit that names it is registered (`src/wardrobe_colours.inc`: 17,226 colours and prints
-  of 1,500 pieces). They're styles of the piece in Extra Pieces, after the ones listed before. Style 1 of some pieces is
+  goes on by its own key once a ped kit that names it is registered (`src/wardrobe_colours.inc`: 18,606 colours and prints
+  of 1,634 pieces). They're styles of the piece in Extra Pieces, after the ones listed before; 100 of the pieces had no row
+  there, or only one in Clothing, and have one of their own now. Over 1,000 are colours
+  no NPC outfit wears; most of those are in Jason's and Lucia's own kits, so no ped kit is registered for them. What the
+  shops sell in the same cut and colour isn't listed again. Style 1 of some pieces is
   still the plain grey one the game keeps in no colour. The game's files name some colours badly (a "purple" that is dark
   brown), so styles have numbers, not names. A piece's other cuts (the hood up, a
   shirt open or tucked in, a cap backwards) can't be picked yet: its colours are all worn the way of its first style. A
@@ -46,8 +49,12 @@ marked **N/A**, and say what to use instead.
 - Hoods follow the game's own wardrobe, by what it does with each kind of headwear (in game, 2026-12-25): a hood up goes
   over a cap worn forwards, a beanie, a visor, a headscarf or a balaclava, but not with a cap worn backwards, a hat with a
   brim, a helmet, headphones or a mask of the whole head. The piece put on last wins: the hood goes down, the cap turns
-  round, or the hat comes off, and the notification says which. 10 NPC hoods have no version that's down: they stay up, and
+  round, or the hat comes off, and the notification says which. 3 NPC hoods have no version that's down: they stay up, and
   it says that too. A saved outfit goes on as it was saved.
+- 762 of the 10,001 NPC kit pieces from 0.12.0 aren't listed any more: they're templates the kits' other items only inherit
+  from, no outfit wears them, and the game takes them and shows nothing (`kBlank` in `src/wardrobe_colours.inc`). The styles
+  left keep their numbers, so Favorites and Key Bindings still find them, and a notification can name a style 10 where
+  the row says 1 / 8. 242 more are templates too, but another item puts their look on, so they stay.
 - One row per piece in Clothing and Extra Pieces, its colors or styles picked on it: Favorites and Key Bindings keep the
   color or style they were added on, the ones saved when each had a row of its own included. A favorite in Extra Pieces
   still says Not found after a start until that page has been opened once, as before.

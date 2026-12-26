@@ -40,16 +40,19 @@ struct CatItem { uint32_t id; uint16_t cat; uint16_t name, variant; uint8_t gend
 // outfit sets, put on the live look by key (item, pack), and the phone cases (inventory items in the phone's slot).
 struct ExtraItem { uint32_t item, pack; int16_t cat; uint16_t name, variant; uint8_t gender, kind; uint16_t style = 0; };
 enum : uint8_t { kExtraStory = 1, kExtraKit = 2, kExtraPhone = 3, kExtraNpcKit = 4, kExtraNpcColour = 5 };
-// NPC colours: the other colours and prints NPCs wear of an NPC kit piece (its first row in kExtras, by item and pack),
-// each an item of its own, with the kit that defines it (an index into kColourKits).
+// NPC colours: the other colours and prints NPCs wear of an NPC kit piece or a hat or glasses of the kit table (its first
+// row in kExtras, by item and pack), each an item of its own, with the kit that defines it (an index into kColourKits;
+// 0xFFFF: Jason's and Lucia's own kits, which are always registered).
 struct ColourModel { uint32_t item, pack; uint16_t count; };
 struct ExtraColour { uint32_t item, pack; uint16_t kit; };
+struct NewPiece { const char* name; uint16_t variant; int16_t cat; uint8_t gender; uint16_t count; };  // a piece with no row in kExtras
 struct HoodUp { uint32_t item, pack, down; };  // a top worn with its hood up, and the pack with it down (0: none)
 // Extra Pieces groups across categories (Novelty Masks, Tactical & Military Gear...): catalog pieces (extra 0) and extra
 // pieces (extra 1, by item and pack), each still listed in its own category too.
 struct ThemeItem { uint32_t item, pack; uint8_t theme, extra; };
 // NPC kit pieces (0.12.0): other items for the same look and pack, best first, tried when a piece's key loads or shows nothing.
 struct KitAlt { uint32_t item, pack, alt; };
+struct KitStyle { uint32_t item, pack; };
 // Kit pins (0.12.0): a ped model whose kit defines an item outside the catalog (its key: kit files are named by it).
 struct KitPin { uint32_t item; uint64_t model; };
 // A piece the game's outfits always put on with another: an animal costume and its head (a novelty mask), 0.12.0.
@@ -304,6 +307,9 @@ std::string catTitle(int c, bool male) {
 }
 const int kCatalogExtras = int(sizeof(kExtras) / sizeof(kExtras[0]));
 const int kColourCount = int(sizeof(kColours) / sizeof(kColours[0]));
+const int kStrCount = int(sizeof(kStr) / sizeof(kStr[0]));
+// An extra piece's name or variant: the ones of kNewPieces come after kStr.
+const char* xstr(uint16_t i) { return i < kStrCount ? kStr[i] : kNewPieces[i - kStrCount].name; }
 // "big body, style 3" -> 3, and "big body" (the body a piece was made for, when it isn't the regular one).
 int styleIn(const char* variant) {
     const char* at = strstr(variant, "style ");
@@ -317,16 +323,17 @@ std::string bodyIn(const char* variant) {
 // one row too. "" for the others.
 std::string likeName(const ExtraItem& e) {
     if (strncmp(kStr[e.variant], "like ", 5) != 0) return std::string();
-    std::string n = kStr[e.name];
+    std::string n = xstr(e.name);
     while (!n.empty() && (isdigit(static_cast<unsigned char>(n.back())) || n.back() == ' ')) n.pop_back();
     return n;
 }
 // The pieces of one name (Loafers 3), body and gender: one row on Extra Pieces' pages, its styles picked on it.
-struct StyleGroup { std::vector<int> rows; };
+struct StyleGroup { std::vector<int> rows; };  // without the blank ones
 struct Extras {
     std::vector<ExtraItem> list;     // kExtras, then kColours: a colour is numbered on from its piece's last style
     std::vector<StyleGroup> groups;  // the NPC kit pieces and their colours
     std::vector<int> groupOf;        // row of list -> its group (-1: a piece with no styles to pick from)
+    std::vector<char> blank;         // row of list -> in kBlank: never shows, so no page lists it
 };
 std::vector<uint32_t> kitAlts(uint32_t item, uint32_t pack);  // below
 const Extras& extras() {
@@ -359,7 +366,8 @@ const Extras& extras() {
             x.groupOf[size_t(i)] = int(at);
             x.groups[at].rows.push_back(i);
             last[at] = std::max(last[at], std::max(1, styleIn(kStr[e.variant])));
-            if (e.kind == kExtraNpcKit) rowOf.emplace(std::make_pair(e.item, e.pack), i);  // colours are an NPC kit piece's
+            if (e.kind == kExtraKit) last[at] = int(x.groups[at].rows.size());  // these are named by their place on the row
+            if (e.kind == kExtraNpcKit || e.kind == kExtraKit) rowOf.emplace(std::make_pair(e.item, e.pack), i);
         }
         int c = 0;
         for (const ColourModel& m : kColourModels) {
@@ -378,12 +386,30 @@ const Extras& extras() {
                 x.list.push_back(e);
             }
         }
+        for (const NewPiece& n : kNewPieces) {
+            const int g = int(x.groups.size());
+            x.groups.emplace_back();
+            for (int k = 0; k < n.count && c < kColourCount; ++k, ++c) {
+                x.groupOf[x.list.size()] = g;
+                x.groups[size_t(g)].rows.push_back(int(x.list.size()));
+                x.list.push_back({kColours[c].item, kColours[c].pack, n.cat, uint16_t(kStrCount + int(&n - kNewPieces)), n.variant, n.gender,
+                                  kExtraNpcColour, uint16_t(n.count > 1 ? k + 1 : 0)});
+            }
+        }
+        // Last, so the styles and colours after a blank one keep their numbers (Favorites, Key Bindings), and a piece whose
+        // own styles are all blank keeps its colours.
+        x.blank.assign(x.list.size(), 0);
+        for (const KitStyle& k : kBlank) if (const auto r = rowOf.find({k.item, k.pack}); r != rowOf.end()) x.blank[size_t(r->second)] = 1;
+        for (StyleGroup& g : x.groups)
+            g.rows.erase(std::remove_if(g.rows.begin(), g.rows.end(), [&x](int i) { return x.blank[size_t(i)] != 0; }), g.rows.end());
         return x;
     }();
     return all;
 }
 int extraCount() { return int(extras().list.size()); }
 const ExtraItem& extraAt(int row) { return extras().list[size_t(row)]; }
+bool blank(int row) { return extras().blank[size_t(row)] != 0; }
+bool blank(const ExtraItem& x) { return blank(int(&x - extras().list.data())); }
 const int kThemeCount = int(sizeof(kThemes) / sizeof(kThemes[0]));
 const int kThemeItemCount = int(sizeof(kThemeItems) / sizeof(kThemeItems[0]));
 const int kKitAltCount = int(sizeof(kKitAlts) / sizeof(kKitAlts[0]));
@@ -414,13 +440,14 @@ std::vector<uint64_t> kitPins(uint32_t item) {
             return c;
         }();
         const auto c = std::lower_bound(colours.begin(), colours.end(), std::make_pair(item, uint16_t(0)));
-        if (c != colours.end() && c->first == item) v.push_back(kColourKits[c->second]);
+        if (c != colours.end() && c->first == item && c->second != 0xFFFF) v.push_back(kColourKits[c->second]);  // 0xFFFF: Jason's and Lucia's own kits have it
     }
     return v;
 }
 std::string xlabel(const ExtraItem& x) {
-    std::string n = kStr[x.name];
+    std::string n = xstr(x.name);
     if (x.style) {
+        if (const std::string like = likeName(x); !like.empty()) return like + " (" + kStr[x.variant] + util::fmt(", style %d)", int(x.style));
         const std::string body = bodyIn(kStr[x.variant]);
         return n + " (" + (body.empty() ? "" : body + ", ") + util::fmt("style %d)", int(x.style));
     }
@@ -436,7 +463,7 @@ std::string xshown(const ExtraItem& x) {
     if (rows.size() < 2) return xlabel(x);
     const std::string like = likeName(x);
     const int k = int(std::find(rows.begin(), rows.end(), row) - rows.begin()) + 1;
-    return (like.empty() ? std::string(kStr[extraAt(rows.front()).name]) + " (" : like + " (" + kStr[x.variant] + ", ") + util::fmt("style %d)", k);
+    return (like.empty() ? std::string(xstr(extraAt(rows.front()).name)) + " (" : like + " (" + kStr[x.variant] + ", ") + util::fmt("style %d)", k);
 }
 // An extra piece by item (and pack: a kit item can come in several; 0 the first one listed). 0.12.0: indexed, the NPC
 // kit pieces made the list five times longer and the group pages look each of their pieces up.
@@ -506,14 +533,19 @@ std::string label(const CatItem& c) {
 }
 
 // The rows of a clothing category's page, one per piece: a piece with several colors is a list of them by name, starting
-// at the one worn, else one owned. Select does what the color's own row did (what it does is in the row's text). Hair,
-// makeup and the rest of Hair & Body keep a row each.
+// at the one worn, else one owned. Select does what the color's own row did (what it does is in the row's text). The
+// piercings, earrings and grillz of Hair & Body are accessories and pick their color too; hair, makeup, tattoos and the
+// rest of that page keep a row each.
+bool pickCategory(int cat) {
+    const std::string n = kCats[cat].name;
+    return kCats[cat].group == 0 || n == "Piercings & Earrings" || n == "Grills";
+}
 struct ColourRows {
     struct Colour { const CatItem* c; std::string label, desc, state; int rank; std::function<void()> act; };  // rank: 2 worn, 1 owned
     std::vector<std::vector<Colour>> pieces;
     std::map<std::pair<int, int>, size_t> at;  // {name, gender} -> pieces
     void add(Colour x) {
-        const bool alone = kCats[x.c->cat].group != 0 || !kStr[x.c->variant][0];
+        const bool alone = !pickCategory(x.c->cat) || !kStr[x.c->variant][0];
         const auto [i, fresh] = at.try_emplace({alone ? -int(pieces.size()) - 1 : int(x.c->name), x.c->gender}, pieces.size());
         if (fresh) pieces.emplace_back();
         pieces[i->second].push_back(std::move(x));
@@ -618,7 +650,11 @@ bool reload() {
 struct Whose {
     const int keep = g_who;
     explicit Whose(int lead) { set(lead); }
-    ~Whose() { set(keep); }
+    ~Whose() {
+        const int was = g_male;
+        set(keep);
+        if (g_male != was) ui::refresh();  // Automatic, and you switched meanwhile: the page is the other one's now
+    }
     static void set(int who) {
         g_who = who;
         if (g_male != whoMale()) reload();
@@ -5060,7 +5096,7 @@ void wearExtra(uint32_t id, uint32_t pack, std::string l) {
 bool themeFits(const ThemeItem& t, bool male, bool both, int key) {
     if (t.extra) {
         const ExtraItem* x = extra(t.item, t.pack);
-        return x && x->kind != kExtraPhone && (both || x->gender == (male ? 1 : 2));
+        return x && x->kind != kExtraPhone && !blank(*x) && (both || x->gender == (male ? 1 : 2));
     }
     const CatItem* c = catalog(t.item);
     return c && !isBody(c->id) && (both || genderFits(*c, male, key));
@@ -5074,6 +5110,30 @@ struct ExtraLists {
     std::vector<std::vector<int>> themes;       // group -> its kThemeItems rows that fit
 };
 int g_extraScans = 0;  // full passes over the lists (the simulator checks a page opened again makes none)
+// A piece of kNewPieces listed among the others of its kind: Rectangle Glasses 4 after 1, before 7 (else at the end).
+void sortNew(std::vector<int>& rows) {
+    auto split = [](int row) {
+        const std::string n = xstr(extraAt(row).name);
+        const size_t at = n.rfind(' ');
+        return std::make_pair(n.substr(0, at), at == std::string::npos ? 0 : atoi(n.c_str() + at));
+    };
+    const auto isNew = [](int row) { return extraAt(row).name >= kStrCount; };
+    const auto from = std::find_if(rows.begin(), rows.end(), isNew);  // they're the last of extras()
+    const std::vector<int> fresh(from, rows.end());
+    rows.erase(from, rows.end());
+    std::vector<std::pair<std::string, int>> names;
+    for (int r : rows) names.push_back(split(r));
+    for (int r : fresh) {
+        const auto me = split(r);
+        size_t to = rows.size();
+        for (size_t i = 0; i < rows.size(); ++i) {
+            if (names[i].first != me.first || extraAt(rows[i]).gender != extraAt(r).gender || extraAt(rows[i]).kind == kExtraKit) continue;
+            if (names[i].second > me.second) { to = i; break; }
+            to = i + 1;
+        }
+        rows.insert(rows.begin() + long(to), r), names.insert(names.begin() + long(to), me);
+    }
+}
 const ExtraLists& extraLists(bool story, bool male, bool both, int key) {
     static std::map<int, ExtraLists> cache;
     const int id = (story ? 1 : 0) | (male ? 2 : 0) | (both ? 4 : 0) | ((key + 1) << 3);
@@ -5084,9 +5144,10 @@ const ExtraLists& extraLists(bool story, bool male, bool both, int key) {
     for (int i = 0; i < extraCount(); ++i) {
         const ExtraItem& x = extraAt(i);
         if (x.kind == kExtraPhone && !story) continue;  // a phone case goes on Jason's or Lucia's phone
-        if (!both && x.gender != (male ? 1 : 2)) continue;
+        if (blank(i) || (!both && x.gender != (male ? 1 : 2))) continue;
         l.rows[x.kind == kExtraPhone ? -3 : x.kind == kExtraStory ? -2 : x.cat].push_back(i);
     }
+    for (auto& page : l.rows) sortNew(page.second);
     l.themes.assign(size_t(kThemeCount), {});
     for (int i = 0; i < kThemeItemCount; ++i)
         if (kThemeItems[i].theme < kThemeCount && themeFits(kThemeItems[i], male, both, key)) l.themes[kThemeItems[i].theme].push_back(i);
@@ -5149,8 +5210,15 @@ struct PieceRows {
             const int row = int(x - extras().list.data()), g = extras().groupOf[size_t(row)];
             if (g < 0) continue;
             const std::vector<int>& rows = extras().groups[size_t(g)].rows;
-            wearing[g] = int(std::find(rows.begin(), rows.end(), row) - rows.begin());
+            if (const auto at = std::find(rows.begin(), rows.end(), row); at != rows.end()) wearing[g] = int(at - rows.begin());
         }
+    }
+    std::string title(const ExtraItem& x) const {  // the piece's name, its style aside
+        const std::string body = bodyIn(kStr[x.variant]), like = likeName(x);
+        std::string l = like.empty() ? xstr(x.name) : like + " (" + kStr[x.variant] + ")";
+        if (!body.empty()) l += " (" + body + ")";
+        if (both) l += " " + i18n::tr(x.gender == 1 ? "(Men's)" : "(Women's)");
+        return l;
     }
     bool matches(int row) const { return filter.empty() || xname(row, true).find(filter) != std::string::npos; }
     void add(int row) {
@@ -5159,7 +5227,8 @@ struct PieceRows {
         if (!rows || rows->size() < 2) {
             if (!matches(row)) return;
             const ExtraItem& x = extraAt(row);
-            m.action(xrow(row, both), util::fmt(put.c_str(), x.item, x.pack ? x.pack : 0x44E21C90u), [row] { wearRow(row); });
+            m.action(rows && (x.style || styleIn(kStr[x.variant])) ? title(x) : xrow(row, both), util::fmt(put.c_str(), x.item, x.pack ? x.pack : 0x44E21C90u), [row] { wearRow(row); })
+                .saveAs(xrow(row, both));  // the one style left of a piece keeps the name it's saved by
             return;
         }
         if (done.count(g) || (!filter.empty() && std::none_of(rows->begin(), rows->end(), [this](int k) { return matches(k); }))) return;
@@ -5167,12 +5236,7 @@ struct PieceRows {
         static std::vector<int> at(extras().groups.size(), 0);  // the style each piece's row is on
         int* now = &at[size_t(g)];
         if (const auto w = wearing.find(g); w != wearing.end()) *now = w->second;
-        const ExtraItem& x = extraAt(rows->front());
-        const std::string body = bodyIn(kStr[x.variant]);
-        const std::string like = likeName(x);
-        std::string l = like.empty() ? kStr[x.name] : like + " (" + kStr[x.variant] + ")";
-        if (!body.empty()) l += " (" + body + ")";
-        if (both) l += " " + i18n::tr(x.gender == 1 ? "(Men's)" : "(Women's)");
+        const std::string l = title(extraAt(rows->front()));
         const int n = int(rows->size());
         std::vector<std::string> opts;
         opts.reserve(rows->size());
@@ -6960,6 +7024,14 @@ void tick(double now) {
 }
 
 // Wear Their Look's way back: what the wardrobe of the lead you are says they wear (items; none when you aren't one).
+std::vector<std::string> categoryTitles(const std::string& title) {
+    for (const CatCategory& c : kCats) {
+        const int i = int(&c - kCats);
+        const std::vector<std::string> v = {c.male, c.female, catTitle(i, true), catTitle(i, false)};
+        if (std::find(v.begin(), v.end(), title) != v.end()) return v;
+    }
+    return {};
+}
 void movedGroup(const std::string& row, std::string* group) {
     static const std::string kTights = "Tights Base Layer Bottoms ";
     if (row.compare(0, kTights.size(), kTights)) return;
@@ -7706,7 +7778,7 @@ std::vector<std::pair<uint32_t, std::string>> findItems(const std::string& text,
         if (matchesLower(catLower[size_t(i)]) && seen.insert(kItems[i].id).second) out.emplace_back(kItems[i].id, label(kItems[i]));
     for (int i = 0; i < extraCount() && out.size() < most; ++i) {
         const ExtraItem& x = extraAt(i);
-        if (x.kind == kExtraPhone || seen.count(x.item)) continue;
+        if (x.kind == kExtraPhone || blank(i) || seen.count(x.item)) continue;
         if (matchesLower(xname(i, true)) && seen.insert(x.item).second) out.emplace_back(x.item, xname(i));
     }
     // then the pieces of an Extra Pieces group whose name has every word ("tactical", "novelty masks")
@@ -7715,7 +7787,7 @@ std::vector<std::pair<uint32_t, std::string>> findItems(const std::string& text,
         if (!matches(kThemes[t.theme]) || seen.count(t.item)) continue;
         const CatItem* c = t.extra ? nullptr : catalog(t.item);
         const ExtraItem* x = t.extra ? extra(t.item, t.pack) : nullptr;
-        if ((c || x) && seen.insert(t.item).second) out.emplace_back(t.item, c ? label(*c) : xlabel(*x));
+        if ((c || (x && !blank(*x))) && seen.insert(t.item).second) out.emplace_back(t.item, c ? label(*c) : xlabel(*x));
     }
     return out;
 }
@@ -7903,6 +7975,54 @@ bool testOpenWardrobePage(int i, uint32_t catItem) {
 bool testTakesPlace(uint32_t id, uint32_t item, uint32_t cat) { return takesPlaceOf(id, item, cat); }
 // The simulator: the row a favorite or a key binding saved before 0.15.1 (the name of one color's or style's own row) finds
 // on catItem's page (0: the Extra Pieces group's): "row = option; the name kept for it now", with that option brought up.
+// The simulator: the page in view tells `built` whose wardrobe the menu worked on each time its rows are built (null: no more).
+void testPageBuilt(int* built) {
+    static std::function<void(ui::Menu&)> was;
+    static int page = -1;
+    if (built) {
+        page = ui::currentMenu(), was = ui::get(page).rebuild;
+        ui::get(page).rebuild = [built, w = was](ui::Menu& m) { *built = whoMale(); if (w) w(m); };
+    } else if (page >= 0) {
+        ui::get(page).rebuild = was, page = -1;
+    }
+}
+// The simulator: a favorite on a row of an Extra Pieces group with Both Genders on, gone to as Favorites does: that page's title.
+std::string testGoTo(const std::vector<std::string>& way, const std::string& row) {
+    ui::RowRef r;
+    r.page = "wardrobe_extra_group", r.key = row, r.chain = way;
+    const bool keep = g_allGenders;
+    g_allGenders = true;
+    const bool ok = ui::goToRef(r, false);
+    const std::string out = ok ? ui::get(ui::currentMenu()).title : "not found";
+    g_allGenders = keep;
+    return out;
+}
+// The simulator: how many colours no page lists, and how many share the name another style on their page is saved by.
+std::pair<int, int> testLostColours() {
+    int lost = 0, twice = 0;
+    std::set<std::tuple<int, int, std::string>> names, shown;
+    for (int i = 0; i < extraCount(); ++i) {
+        const ExtraItem& x = extraAt(i);
+        if (x.kind == kExtraPhone || blank(i)) continue;
+        const int g = extras().groupOf[size_t(i)];
+        const bool fresh = names.insert({x.cat, x.gender, xname(i)}).second & shown.insert({x.cat, x.gender, xshown(x)}).second;  // on its page, and in Wearing Now
+        if (x.kind != kExtraNpcColour) continue;
+        if (!fresh) ++twice;
+        if (g < 0 || x.cat < 0 || std::count(extras().groups[size_t(g)].rows.begin(), extras().groups[size_t(g)].rows.end(), i) != 1) ++lost;
+    }
+    return {lost, twice};
+}
+// The simulator: how many styles never show, and how many of them a page or the search still lists.
+std::pair<int, int> testBlank() {
+    int n = 0, listed = 0;
+    std::set<int> on;
+    const ExtraLists& l = extraLists(true, true, true, 0);
+    for (const auto& kv : l.rows) on.insert(kv.second.begin(), kv.second.end());
+    for (const auto& v : l.themes) for (int i : v) if (kThemeItems[i].extra) on.insert(int(extra(kThemeItems[i].item, kThemeItems[i].pack) - extras().list.data()));
+    for (const StyleGroup& g : extras().groups) on.insert(g.rows.begin(), g.rows.end());
+    for (int i = 0; i < extraCount(); ++i) if (blank(i)) ++n, listed += int(on.count(i));
+    return {n, listed};
+}
 std::string testSavedRow(uint32_t catItem, const std::string& group, const std::string& key) {
     int page = g_catMenu;
     if (const CatItem* c = catItem ? catalog(catItem) : nullptr) g_cat = int(c->cat);

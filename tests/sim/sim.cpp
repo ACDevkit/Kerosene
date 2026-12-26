@@ -160,7 +160,7 @@ std::vector<Model>& list(Kind k);
 }  // namespace models
 namespace ui { std::string testPickKept(const std::string& page, const std::string& key); }
 namespace keybinds { void load(); }
-namespace wardrobe { void testWhoRow(int row); std::vector<uint64_t> testKitPins(uint32_t item); bool testLookDropsStyle(); void movedGroup(const std::string& row, std::string* group);
+namespace wardrobe { void testPageBuilt(int* built); std::string testGoTo(const std::vector<std::string>& way, const std::string& row); std::pair<int, int> testBlank(); std::pair<int, int> testLostColours(); void testWhoRow(int row); std::vector<uint64_t> testKitPins(uint32_t item); bool testLookDropsStyle(); void movedGroup(const std::string& row, std::string* group);
                      void testWear(uint32_t id); void testRemove(uint32_t id); void testPedWear(const Ped& p, uint32_t id); void testPedTakeOff(const Ped& p, uint32_t id);
                      void testPedStrip(const Ped& p); void testWearTheirs(const Ped& p); void testPedRestore(const Ped& p); void testPedKeep(const Ped& p, bool on); bool testPedSaveOutfit(const Ped& p, int slot);
                      void testPedWearOutfit(const Ped& p, int slot); void testDressLikeMe(const Ped& p); int testPedState(const Ped& p, int what);
@@ -6399,13 +6399,16 @@ int main() {
                     const std::string kept = wholeFile(util::dataDir() + L"clothes_set.ini");
                     n = g_notes.size();
                     if (you2) W[0x8899] = W[0x8888];
+                    int whose = -1;
+                    wardrobe::testPageBuilt(&whose);
                     wardrobe::testWear(tee2); frames(3);
                     if (you2) g_playerPed = 0x8899; else wardrobe::testWhoRow(2);
                     frames(2500);
                     CHECK(on(tee2) && on(pants) && on(shoes) && off3() && g_inv[8].worn && g_inv[6].worn && !g_inv[20].worn && notedSince("Jason: ", n) && !notedSince("Lucia", n),
                           "%s Lucia while it goes on: it's still Jason's (%s; %s)", you2 ? "you become" : "the Character row on", wearsAll().c_str(), g_notes.back().c_str());
                     CHECK(kept.find("Jason=") != std::string::npos && wholeFile(util::dataDir() + L"clothes_set.ini").find("Lucia=") == std::string::npos, "and so is what's kept for after the set");
-                    CHECK(wardrobe::testWhoMale() == 0, "and then the Wardrobe is hers");
+                    wardrobe::testPageBuilt(nullptr);
+                    CHECK(wardrobe::testWhoMale() == 0 && whose == 0, "and then the Wardrobe is hers, the page in view too (%d)", whose);
                     g_playerPed = 0x8888; W.erase(0x8899);
                     wardrobe::testWhoRow(0); frames(5);
                 }
@@ -8312,7 +8315,7 @@ int main() {
                   "extras: the groups across categories are on Jason's Extra Pieces page, with a note on the NPC kit pieces (%zu rows)", top.size());
             wardrobe::testExtraRows("Novelty Masks", true, &masks, "");
             CHECK(!rowWith(masks, "Senator Mask").empty() && !rowWith(masks, "Luchador Mask").empty() && !rowWith(masks, "Creepy Man Mask").empty()
-                  && !rowWith(masks, "Hockey Mask").empty() && !rowWith(masks, "Novelty Mask 45").empty() && masks.size() == 80 && masks[0] == "Search in Novelty Masks",
+                  && !rowWith(masks, "Hockey Mask").empty() && !rowWith(masks, "Novelty Mask 45").empty() && masks.size() == 73 && masks[0] == "Search in Novelty Masks",
                   "extras: Novelty Masks lists the Senator, Luchador, Creepy and Hockey masks, the kit mask like them and the NPC kits' novelty masks (%zu rows, its search first)", masks.size());
             wardrobe::testExtraRows("Tactical & Military Gear", true, &tac, "");
             const std::string tacHat = rowWith(tac, "(like Army Cap)");
@@ -8697,7 +8700,7 @@ int main() {
             }
             {   // NPC colours (#306): the colours and prints NPCs wear are styles of their piece, each put on by its own key with the
                 // kit that defines it registered. A style goes on once its row has rested on it.
-                CHECK(wardrobe::testExtraCount(5) == 17226, "colours: 17,226 colours and prints NPCs wear (%d)", wardrobe::testExtraCount(5));
+                CHECK(wardrobe::testExtraCount(5) == 18606, "colours: 18,606 colours and prints NPCs wear (%d)", wardrobe::testExtraCount(5));
                 const char* group = "Base Layer Leggings";
                 const std::string row = "Tights Base Layer Bottoms 8";
                 std::vector<std::string> names;
@@ -8707,14 +8710,14 @@ int main() {
                 for (const std::string& r : names) if (r.rfind(row + " (", 0) == 0) styles.push_back(r);
                 const int n = int(styles.size());
                 for (int k = 0; k < n; ++k) { uint32_t it = 0, pk = 0; wardrobe::testExtraMove(group, row, k, &it, &pk); ids.push_back(it); }
-                CHECK(n == 9 && wardrobe::testExtraMove(group, row, 0) == n && styles.back() == row + " (style 9)",
-                      "colours: the men's tights are one row with %d styles, the 6 from before first (%s ... %s)", n, n ? styles.front().c_str() : "", n ? styles.back().c_str() : "");
+                CHECK(n == 7 && wardrobe::testExtraMove(group, row, 0) == n && styles.back() == row + " (style 9)",
+                      "colours: the men's tights are one row with %d styles, the ones from before first (%s ... %s)", n, n ? styles.front().c_str() : "", n ? styles.back().c_str() : "");
                 const bool looksWas = looks::simOn;
                 looks::simOn = true;
                 looks::simPinned.clear();
                 int pins = 0;
                 const uint32_t last = ids.back(), mid = ids[ids.size() - 2];
-                CHECK(wardrobe::testKitPins(0x9F7E1230u) == std::vector<uint64_t>{0x86BD08492508956Dull} && wardrobe::testKitPins(0xCE3C567Fu) == std::vector<uint64_t>{0x1AC332332A7E7C3Full},
+                CHECK(wardrobe::testKitPins(0x9F7E1230u) == std::vector<uint64_t>{0x86BD08492508956Dull} && wardrobe::testKitPins(0xFE96B833u) == std::vector<uint64_t>{0x1AC332332A7E7C3Full},
                       "colours: each is registered with the model whose kit has it");
                 auto pinOf = [](uint32_t it, uint64_t model) { const auto v = wardrobe::testKitPins(it); return std::find(v.begin(), v.end(), model) != v.end(); };
                 looks::simPin = [&](uint64_t model) {  // only the kit that defines a piece registers it
@@ -8850,8 +8853,8 @@ int main() {
                         CHECK(name0 != name1 && name0.find("Ammotional Support Tank (") == 0 && back == at0 && g_notes.size() == said,
                               "a favorite saved on one color finds it, brings it up and puts nothing on (%s, %s -> %s)", name1.c_str(), name0.c_str(), back.c_str());
                         CHECK(wardrobe::testSavedRow(shirt, "", "Ammotional Support Tank (No Such Color)") == "not found", "and a color that isn't there finds nothing");
-                        const std::string style = wardrobe::testSavedRow(0, "Hoodies", "Pullover Hoodie 4 (style 3)");
-                        CHECK(style.find("Pullover Hoodie 4 = 3 / ") == 0 && style.find("; Pullover Hoodie 4 (style 3)") != std::string::npos,
+                        const std::string style = wardrobe::testSavedRow(0, "Hoodies", "Pullover Hoodie 4 (style 10)");
+                        CHECK(style.find("Pullover Hoodie 4 = 1 / ") == 0 && style.find("; Pullover Hoodie 4 (style 10)") != std::string::npos,
                               "one saved on a style in Extra Pieces finds it too (%s)", style.c_str());
                         const std::string like = wardrobe::testSavedRow(0, "Footwear", "Shoe 41 (like Classic Sneakers, pack C90F7944)");
                         CHECK(like.find("Shoe (like Classic Sneakers, pack C90F7944) = ") == 0 && like.find("; Shoe 41 (like") != std::string::npos,
@@ -8873,6 +8876,64 @@ int main() {
                                   a.c_str(), b.c_str(), c.c_str(), d.c_str());
                             CHECK(wardrobe::testSavedRow(0, b, "Tights Base Layer Bottoms 8 (style 3)").find("Tights Base Layer Bottoms 8 = 3 / ") == 0, "and it's there");
                         }
+                        {   // colours of pieces Extra Pieces had no NPC kit row for
+                            const auto [lost, twice] = wardrobe::testLostColours();
+                            CHECK(lost == 0 && twice == 0, "every color is on a page (%d aren't), under a name of its own (%d share one)", lost, twice);
+                            const std::string hat = wardrobe::testSavedRow(0, "Headwear", "Cowboy Hat 5 (style 2)"), suit = wardrobe::testSavedRow(0, "Coveralls & Hazmat Suits", "Boilersuit 4");
+                            CHECK(hat.rfind("Cowboy Hat 5 = 2 / 7; Cowboy Hat 5 (style 2)", 0) == 0 && suit.rfind("Boilersuit 4; Boilersuit 4", 0) == 0, "a piece with no row before has one, and is found by its style (%s; %s)", hat.c_str(), suit.c_str());
+                            std::vector<std::string> her;
+                            wardrobe::testExtraRows("Headwear", true, &her, "");
+                            const auto visors = std::count_if(her.begin(), her.end(), [](const std::string& n) { return n.find("(like Visor, style ") != std::string::npos; });
+                            if (visors != 45) for (const std::string& n : her) if (n.find("like Visor") != std::string::npos) printf("    %s\n", n.c_str());
+                            const std::string first = wardrobe::testSavedRow(0, "Headwear", "Hat 117 (like Raffia Panama Hat)");
+                            CHECK(visors == 45 && first.rfind("Hat (like Raffia Panama Hat) = 1 / 16; Hat 117 (like Raffia Panama Hat)", 0) == 0, "the kit table's hats keep their row and names (%d colors of the visors, %s)", int(visors), first.c_str());
+                            std::vector<std::string> eyes;
+                            wardrobe::testExtraRows("Eyewear", true, &eyes, "");
+                            const auto at = [&](const char* r) { return std::find(eyes.begin(), eyes.end(), std::string(r)) - eyes.begin(); };
+                            CHECK(at("Rectangle Glasses 1 (Women's)") < at("Rectangle Glasses 4 (style 1) (Women's)") && at("Rectangle Glasses 4 (style 1) (Women's)") < at("Rectangle Glasses 7 (Women's)") && at("Rectangle Glasses 7 (Women's)") < long(eyes.size()),
+                                  "and it's listed among the others of its kind (%d, %d, %d)", int(at("Rectangle Glasses 1 (Women's)")), int(at("Rectangle Glasses 4 (style 1) (Women's)")), int(at("Rectangle Glasses 7 (Women's)")));
+                            CHECK(!wardrobe::findItems("cowboy hat 5 (style 2)", 5).empty(), "the search finds them");
+                            // the tattoo parlours' piercings in what they don't sell: some only Jason's and Lucia's own kits have, with no NPC kit to register
+                            const std::string stud = wardrobe::testSavedRow(0, "Piercings & Earrings", "Earlobe Studs (style 2)"), hoop = wardrobe::testSavedRow(0, "Piercings & Earrings", "Earlobe Hoops 3");
+                            CHECK(stud.rfind("Earlobe Studs = 2 / 2; Earlobe Studs (style 2)", 0) == 0 && hoop.rfind("Earlobe Hoops 3; Earlobe Hoops 3", 0) == 0, "the piercings are listed by the parlours' names (%s; %s)", stud.c_str(), hoop.c_str());
+                            const auto studs = wardrobe::testColourRows(0x1C69E1D1u, "", -1), full = wardrobe::testColourRows(0x1C69E1D1u, "nose ring", -1);
+                            CHECK(studs.size() == 1 && studs[0].rfind("Earlobe Studs = ", 0) == 0 && studs[0].find(" of 2: ") != std::string::npos, "the parlours' own piercings are one row each, with their metals to pick (%zu, %s)", studs.size(), studs.empty() ? "" : studs[0].c_str());
+                            CHECK(full.empty(), "and the search still narrows them");
+                            CHECK(wardrobe::testKitPins(0x37BD560Cu).empty() && wardrobe::testKitPins(0xCC65BA0Eu).empty() && wardrobe::testKitPins(0x888FF1EFu).size() == 1, "one from their own kits asks for no NPC kit");
+                        }
+                        {   // styles the game takes and never shows (kBlank) aren't listed, the others keep their names
+                            const auto [n, listed] = wardrobe::testBlank();
+                            CHECK(n == 762 && listed == 0, "Extra Pieces: none of the %d styles that never show is listed (%d)", n, listed);
+                            const std::string one = wardrobe::testSavedRow(0, "Hoodies", "Pullover Hoodie 10 (style 1)"), two = wardrobe::testSavedRow(0, "Hoodies", "Pullover Hoodie 10 (style 2)"),
+                                              four = wardrobe::testSavedRow(0, "Hoodies", "Pullover Hoodie 10 (style 4)"), colour = wardrobe::testSavedRow(0, "Hoodies", "Pullover Hoodie 10 (style 5)");
+                            CHECK(one.find("Pullover Hoodie 10 = 1 / 6; ") == 0 && two == "not found" && four.find("Pullover Hoodie 10 = 2 / 6; Pullover Hoodie 10 (style 4)") == 0 &&
+                                  colour.find("Pullover Hoodie 10 = 3 / 6; Pullover Hoodie 10 (style 5)") == 0, "its row has the ones that show, by the numbers they had (%s; %s; %s; %s)", one.c_str(), two.c_str(), four.c_str(), colour.c_str());
+                            const std::string left = wardrobe::testSavedRow(0, "Shirts", "Duty Shirt 6 (style 2)");
+                            CHECK(left == "Duty Shirt 6; Duty Shirt 6 (style 2)", "a piece with one style left is a plain row, found by the name it had (%s)", left.c_str());
+                            std::vector<std::string> her;
+                            wardrobe::testExtraRows("Pants", true, &her, "");
+                            const auto has2 = [&](const char* r) { return std::find(her.begin(), her.end(), std::string(r)) != her.end(); };
+                            CHECK(!has2("Leggings 2 (style 1) (Women's)") && has2("Leggings 2 (style 4) (Women's)"), "a piece whose own styles never show still has its colors");
+                            CHECK(wardrobe::findItems("pullover hoodie 10 (style 2)", 5).empty() && !wardrobe::findItems("pullover hoodie 10 (style 1)", 5).empty(), "the search leaves them out too");
+                        }
+                        {   // a favorite saved on Lucia's page is found on Jason's, and the other way round, with Both Genders on
+                            const bool open = ui::isOpen();
+                            const std::vector<std::string> way = {"Player", "Wardrobe", "Clothing", "Extra Pieces"};
+                            auto go = [&](const char* row, std::string group) {
+                                wardrobe::movedGroup(row, &group);
+                                auto to = way;
+                                to.push_back(group);
+                                return wardrobe::testGoTo(to, row);
+                            };
+                            const std::string his = go("Tights Base Layer Bottoms 8 (style 3) (Men's)", "Pants"), hers = go("Tights Base Layer Bottoms 2 (Women's)", "Pants"),
+                                              page = go("Pullover Hoodie 10 (style 1) (Men's)", "Hoodies"), top = go("Tights Base Layer Bottoms 8 (style 3) (Men's)", "Leggings & Tights");
+                            CHECK(his == "Base Layer Leggings" && hers == "Base Layer Leggings" && top == "Base Layer Leggings" && page == "Hoodies",
+                                  "a favorite saved on the other character's page is found, tights saved in Pants too (%s, %s, %s, %s)", his.c_str(), hers.c_str(), top.c_str(), page.c_str());
+                            for (int i = 0; i < 5; ++i) tap(VK_BACK);  // back to where the tests after these expect to be
+                            ::open("Player"); ::open("Wardrobe");
+                            if (!open) ui::close();
+                            frames(3);
+                        }
                         {   // a key binding on a color runs that color, though the row is on another and the page isn't open
                             wardrobe::testColourRows(shirt, "", 1);
                             const std::wstring at = util::dataDir() + L"settings.ini";
@@ -8882,10 +8943,18 @@ int main() {
                             const bool open = ui::isOpen();
                             if (open) ui::close();
                             frames(3);
-                            const size_t from = g_notes.size();
+                            const size_t from = g_notes.size(), logged = g_logs.size();
                             tap('J'); frames(1500);
-                            CHECK(notedSince(name0.c_str(), from) && !notedSince(name1.c_str(), from), "a key bound to one color asks for that color, not the one the row was on (%s, %s: %s)", name0.c_str(),
+                            const bool dressed = loggedSince("wardrobe: " + name0, logged);  // it was put on, not just named
+                            CHECK(notedSince(name0.c_str(), from) && !notedSince(name1.c_str(), from) && !notedSince("isn't in the menu", from) && dressed, "a key bound to one color asks for that color, not the one the row was on (%s, %s: %s)", name0.c_str(),
                                   name1.c_str(), g_notes.size() > from ? g_notes.back().c_str() : "nothing");
+                            // one saved by the page's title, as the first versions did, on tights as Lucia's page names them
+                            wardrobe::testExtraRows("Base Layer Leggings", false, nullptr, "");  // Jason's page built
+                            util::writeFile(at, before + "\nkeybind.1=J|none|0|1|Leggings & Tights|Tights Base Layer Bottoms 8 (style 3)|Leggings & Tights\n");
+                            keybinds::load();
+                            const size_t from2 = g_notes.size();
+                            tap('J'); frames(1500);
+                            CHECK(!notedSince("isn't in the menu", from2), "a key saved by the other character's page title finds its row (%s)", g_notes.size() > from2 ? g_notes.back().c_str() : "nothing");
                             util::writeFile(at, before);
                             keybinds::load();
                             if (open) ui::open();

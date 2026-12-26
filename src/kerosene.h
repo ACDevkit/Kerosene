@@ -918,6 +918,9 @@ bool colourNeedsBuild(uint32_t item);      // 0.15.0 (#407): a hair or brow colo
 std::vector<uint32_t> wornItems(bool* ok = nullptr);  // what the wardrobe of the lead you are says they wear (items); *ok: it could be read
 // 0.15.1: the group of Extra Pieces a row kept by its name is on now (the tights were in Pants before): *group changed to it
 void movedGroup(const std::string& row, std::string* group);
+// A clothing category's names on Jason's and Lucia's pages, when `title` is one of them (else none): a favorite saved on one
+// is found on the other's.
+std::vector<std::string> categoryTitles(const std::string& title);
 uint32_t heldOutfit();              // the outfit the game holds for the lead you are now (0 none)
 void clearHeldOutfit();             // the outfit the game holds for the lead you are cleared (kept for Restore Story Outfit)
 // 0.13.1: what p shows now kept as the outfits the game holds for story character `character` (Jason 0x072B3FF4, Lucia

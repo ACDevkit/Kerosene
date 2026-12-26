@@ -4988,6 +4988,9 @@ bool sameKey(const std::string& a, const std::string& b) {
 int linkByKey(const std::vector<Item>& items, const std::string& key) {
     for (size_t i = 0; i < items.size(); ++i)
         if (items[i].type == Type::Link && sameKey(items[i].key, key)) return int(i);
+    for (const std::string& k : wardrobe::categoryTitles(key))
+        for (size_t i = 0; i < items.size(); ++i)
+            if (items[i].type == Type::Link && sameKey(items[i].key, k)) return int(i);
     return -1;
 }
 // Builds a dynamic page's rows now, once a frame (findRef of many rows on one page builds it once).

@@ -116,10 +116,11 @@ void save() {
 // built first, so the row is current (and there at all).
 std::pair<int, int> locate(const Binding& b, int* option = nullptr) {
     int o = -1;
+    const std::vector<std::string> titles = wardrobe::categoryTitles(b.page);  // a category has two: Jason's and Lucia's
     for (int pass = 0; pass < 2; ++pass) {
         for (int id = 0; id < ui::menuCount(); ++id) {
             ui::Menu& m = ui::get(id);
-            if (ui::pageName(id) != b.page && m.title != b.page) continue;
+            if (ui::pageName(id) != b.page && m.title != b.page && std::find(titles.begin(), titles.end(), m.title) == titles.end()) continue;
             if (bool(m.rebuild) != (pass == 1)) continue;
             if (pass == 1) ui::rebuildMenu(id);
             const int i = ui::rowByKey(m.items, b.row, &o);
