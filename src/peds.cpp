@@ -704,6 +704,8 @@ int buildMenu() {
         m.toggle("Match Body", wearlook::match(), "A woman's look goes on Lucia and a man's on Jason, switching "
                  "characters first if needed, so nothing stretches. Off: whoever you are wears it.", [] { wearlook::saveSettings(); })
             .noSave();
+        m.toggle("Keep Detailed Body", wearlook::keepBody(), "Keeps the character's own body and adds male/female anatomical detail (works with Wear Their Look).", [] { wearlook::onKeepBodyChanged(); })
+            .noSave();
         m.toggle("Keep It On", wearlook::keep(), "When the game redresses Jason or Lucia (cutscene, safe house, "
                  "respawn, loading a save), the look goes back on within a few seconds.", [] { wearlook::saveSettings(); })
             .noSave();

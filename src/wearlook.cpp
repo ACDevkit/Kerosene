@@ -92,6 +92,7 @@ bool g_watching[2];                 // the look went on this session (g_expect i
 bool g_paused[2] = {false, false};
 bool g_keep = true;                 // Keep It On (the watcher)
 bool g_match = true;                // Match Body: a woman's look on Lucia, a man's on Jason (switching first)
+bool g_keepBody = false;            // Keep Detailed Body: swap NPC body layers for Jason's (male) / Lucia's (female) detailed body (opt-in)
 int g_mode = 0;                     // Model Changer > Mode: 0 Wear Their Look, 1 Become Them
 bool g_loaded = false;
 double g_next = 0, g_lastApply = 0, g_winStart = 0, g_controlSince = 0;
@@ -181,6 +182,7 @@ void load() {
     }
     g_keep = ini.geti("keep", 1) != 0;
     g_match = ini.geti("match", 1) != 0;
+    g_keepBody = ini.geti("keep_body", 0) != 0;
     g_mode = ini.geti("mode", 0) == 1 ? 1 : 0;
     auto pieces = [&ini](const std::string& k) {  // item:category[:key lo:key hi:gender],...
         std::vector<metaped::Worn> v;
@@ -244,6 +246,7 @@ void save() {
     }
     ini.seti("keep", g_keep ? 1 : 0);
     ini.seti("match", g_match ? 1 : 0);
+    ini.seti("keep_body", g_keepBody ? 1 : 0);
     ini.seti("mode", g_mode);
     auto list = [](const std::vector<uint32_t>& v) {
         std::string out;
@@ -398,6 +401,153 @@ bool piecesOn(const Ped& p, std::vector<metaped::Worn>* out) {
     if (!game::exists(p) || !metaped::worn(p, out, nullptr)) return false;
     out->erase(std::remove_if(out->begin(), out->end(), [](const metaped::Worn& x) { return !x.item; }), out->end());
     return !out->empty();
+}
+// Protagonist anatomical detail items (default pack 0x44E21C90).
+// Kept separate from bodyuppers/bodylowers so each character keeps their own body & skin tone.
+constexpr uint32_t kDefaultPack   = 0x44E21C90u;
+constexpr uint32_t kJasonBodyGen  = 0x7D49E472u;  // bodygenitals (0x2A7A13A4)
+constexpr uint32_t kLuciaBodyNip  = 0xC4A50FF5u;  // bodynipples (0x560BFB65)
+constexpr uint32_t kLuciaBodyGen2 = 0x5BA5864Bu;  // bodygenitals2 (0xC8BC4E01)
+constexpr uint32_t kLuciaBodyNip2 = 0x49400CA6u;  // bodynipples2 (0xDC6B933B)
+bool isFullBodyCat(uint32_t c) {
+    return c == 0xAC82AD6Bu || c == 0x20AAFA4Du || c == 0x5E03C64Bu;
+}
+bool catMatchesAnatSlot(uint32_t c, uint32_t slot) {
+    if (slot == 0x2A7A13A4u) return c == 0x2A7A13A4u || c == 0x9EEE9056u || c == 0x1AE76DA8u;  // bodygenitals
+    if (slot == 0x560BFB65u) return c == 0x560BFB65u || c == 0x92DB4508u || c == 0xD56E2C43u;  // bodynipples
+    if (slot == 0xC8BC4E01u) return c == 0xC8BC4E01u || c == 0x32C7CCC4u || c == 0x3D43DF46u;  // bodygenitals2
+    if (slot == 0xDC6B933Bu) return c == 0xDC6B933Bu || c == 0xD10A79DAu || c == 0x53598180u;  // bodynipples2
+    return c == slot;
+}
+struct DetailedBodySet {
+    uint32_t items[3] = {};
+    uint32_t packs[3] = {};
+    uint32_t cats[3] = {};
+    int count = 0;
+    int lead = 0;
+    uint32_t allowChar = 0;
+    uint32_t gen() const { return lead == 1 ? items[0] : items[1]; }
+    uint32_t genCat() const { return lead == 1 ? cats[0] : cats[1]; }
+};
+// Choose the anatomical detail set matching the worn look's body gender (falling back to lead w's own gender).
+// Preserves the NPC's own bodyuppers/bodylowers/skintone intact and ONLY adds missing anatomical detail pieces
+// through the game's outfit composer with the corresponding character's allowlist (0x02773FF0).
+DetailedBodySet detailedBodyForLead(int want) {
+    DetailedBodySet s;
+    s.lead = want;
+    if (want == 1) {
+        s.allowChar = kJason;  // 0x072B3FF4: registers 0x7D49E472:0x44E21C90 in the composer allowlist
+        s.items[0] = kJasonBodyGen;  s.packs[0] = kDefaultPack; s.cats[0] = 0x2A7A13A4u;
+        s.count = 1;
+    } else {
+        s.allowChar = kLucia;  // 0xD058819F: registers 0x5BA5864B:0x44E21C90 in the composer allowlist
+        s.items[0] = kLuciaBodyNip;  s.packs[0] = kDefaultPack; s.cats[0] = 0x560BFB65u;
+        s.items[1] = kLuciaBodyGen2; s.packs[1] = kDefaultPack; s.cats[1] = 0xC8BC4E01u;
+        s.items[2] = kLuciaBodyNip2; s.packs[2] = kDefaultPack; s.cats[2] = 0xDC6B933Bu;
+        s.count = 3;
+    }
+    return s;
+}
+DetailedBodySet detailedBodyFor(int w) {
+    const int fits = g_st[w].model ? leadFor(bodyOf(g_st[w].model)) : -1;
+    return detailedBodyForLead(fits >= 0 ? fits : w);
+}
+std::vector<std::pair<uint32_t, uint32_t>> missingAnatPieces(const std::vector<metaped::Worn>& cur,
+                                                             const DetailedBodySet& set,
+                                                             bool* outHasHead = nullptr,
+                                                             bool* outHasFull = nullptr) {
+    bool head = false, full = false;
+    for (const metaped::Worn& x : cur) {
+        if (isHeadCat(x.cat)) head = true;
+        if (isFullBodyCat(x.cat)) full = true;
+    }
+    if (outHasHead) *outHasHead = head;
+    if (outHasFull) *outHasFull = full;
+    std::vector<std::pair<uint32_t, uint32_t>> missing;
+    for (int i = 0; i < set.count; ++i) {
+        const bool present = std::any_of(cur.begin(), cur.end(), [&](const metaped::Worn& x) {
+            return x.item == set.items[i] || catMatchesAnatSlot(x.cat, set.cats[i]);
+        });
+        if (!present) missing.emplace_back(set.items[i], set.packs[i]);
+    }
+    return missing;
+}
+// Worker fiber: keep the NPC's own body intact and add only missing male/female anatomical detail pieces via
+// metaped::rebuildWithPieces (which copies currently worn pieces via 0x01AD8A60 FIRST, then registers set.allowChar
+// in 0x02773FF0, runs ADD_PIECE 0x01D8E120, and builds via 0x027993D0 -> recompute/0x05BEF260).
+bool applyDetailedBody(int w, const Ped& p, bool /*stripFromExpect*/) {
+    if (!g_keepBody || !game::exists(p) || !g_st[w].on) return false;
+    struct ApplyingGuard {
+        bool prev;
+        ApplyingGuard() : prev(g_applying) { g_applying = true; }
+        ~ApplyingGuard() { g_applying = prev; }
+    } guard;
+    std::vector<metaped::Worn> cur;
+    if (!piecesOn(p, &cur)) return false;
+    const DetailedBodySet set = detailedBodyFor(w);
+    bool hasHead = false, hasFull = false;
+    auto missing = missingAnatPieces(cur, set, &hasHead, &hasFull);
+    if (hasFull && !hasHead) {
+        util::log("wear look: %s: skipping anatomical detail on fullbody-only model (no separate head)", whoName(w));
+        return false;
+    }
+    if (missing.empty()) return false;
+    std::vector<metaped::PieceKey> keys;
+    keys.reserve(missing.size());
+    for (const auto& mp : missing) {
+        metaped::PieceKey k{};
+        if (metaped::pieceKey(p, mp.first, &k) ||
+            metaped::pieceKeyForGender(mp.first, set.lead == 1 ? 1 : 0, &k) ||
+            metaped::pieceKeyForGender(mp.first, 0, &k) ||
+            metaped::pieceKeyForGender(mp.first, 1, &k)) {
+            keys.push_back(k);
+        }
+    }
+    for (int i = 0; i < 30; ++i) {
+        bool waiting = false;
+        for (const metaped::PieceKey& k : keys) {
+            if (k.lo && metaped::pieceLoaded(k) == 0) {
+                waiting = true;
+                if (i % 10 == 0) metaped::requestPiece(k, nullptr);
+            }
+        }
+        if (!waiting) break;
+        WAIT(50);
+    }
+    std::vector<metaped::Component> pre, now;
+    metaped::look(p, &pre, nullptr);
+    int added = 0;
+    std::string rw;
+    const bool started = metaped::rebuildWithPieces(p, missing, set.allowChar, &added, &rw);
+    if (started) {
+        const double t0 = util::now();
+        for (int i = 0; i < 45 && util::now() - t0 < 4.5; ++i) {
+            WAIT(100);
+            if (!game::exists(p) || !metaped::look(p, &now, nullptr)) continue;
+            if (metaped::differs(pre, now) && util::now() - t0 > 0.3) break;
+        }
+        std::vector<metaped::Component> a, b;
+        if (metaped::look(p, &a, nullptr)) {
+            for (int i = 0, still = 0; i < 20; ++i) {
+                WAIT(150);
+                if (!game::exists(p) || !metaped::look(p, &b, nullptr)) break;
+                still = metaped::differs(a, b) ? 0 : still + 1;
+                a = b;
+                if (still >= 4) break;
+            }
+        }
+    }
+    std::vector<metaped::Worn> after;
+    bool nowGen = false;
+    if (game::exists(p) && piecesOn(p, &after)) {
+        for (const metaped::Worn& x : after) {
+            if (x.item == set.gen() || catMatchesAnatSlot(x.cat, set.genCat())) nowGen = true;
+        }
+    }
+    util::log("wear look: %s: anatomical %s detail applied: started=%d (%s) added=%d/%zu, %zu -> %zu pieces, gen %08X=%d",
+              whoName(w), whoName(set.lead), started ? 1 : 0, rw.empty() ? "ok" : rw.c_str(),
+              added, missing.size(), cur.size(), after.size(), set.gen(), nowGen ? 1 : 0);
+    return started && nowGen;
 }
 std::vector<uint32_t> itemsOf(const std::vector<metaped::Worn>& v, bool bodyOnly = false) {
     std::vector<uint32_t> out;
@@ -1295,19 +1445,28 @@ bool apply(int w, const Ped& p, bool quiet) {
                 }
             }
         }
+        // 0.13.1: swap NPC body layers for Jason's / Lucia's detailed body before the whole-look rebuild
+        bool swappedBody = false;
+        if (g_keepBody) swappedBody = applyDetailedBody(w, p, true);
         // 0.13.1: changes to its clothes: the look built again as a whole, so the body is hidden under what's worn now
         const bool clothes = coversAny(g_custom[w]) || !g_custom[w].off.empty();
-        if (clothes || coloured(g_custom[w])) {  // 0.15.0 (#407): and so a hair colour of yours shows
+        const bool col = coloured(g_custom[w]);
+        if (clothes || col || swappedBody) {  // 0.15.0 (#407): and so a hair colour of yours shows
             std::string bw;
             if (!bakeInner(w, p, &bw)) {
-                util::log("wear look: %s: the look wouldn't build with your %s (%s): the look as the game makes it, %s dropped", whoName(w),
-                          clothes ? "clothes" : "hair colour", bw.c_str(), clothes ? "clothes" : "the colour");
-                if (clothes) dropClothes(w);
-                else dropColours(w);
-                looks::wearFrom(p, st.model, st.look, &why);
-                wardrobe::dressOverLook(p, g_custom[w].add, {});
-                save();
-                if (clothes) util::notify("%s", i18n::tr("Wear Their Look: these clothes can't be built into this look. The look is back as it was (accessories and hair are kept)").c_str());
+                if (clothes || col) {
+                    util::log("wear look: %s: the look wouldn't build with your %s (%s): the look as the game makes it, %s dropped", whoName(w),
+                              clothes ? "clothes" : "hair colour", bw.c_str(), clothes ? "clothes" : "the colour");
+                    if (clothes) dropClothes(w);
+                    else dropColours(w);
+                    looks::wearFrom(p, st.model, st.look, &why);
+                    wardrobe::dressOverLook(p, g_custom[w].add, {});
+                    if (g_keepBody) applyDetailedBody(w, p, true);
+                    save();
+                    if (clothes) util::notify("%s", i18n::tr("Wear Their Look: these clothes can't be built into this look. The look is back as it was (accessories and hair are kept)").c_str());
+                } else {
+                    util::log("wear look: %s: rebuild after detailed body skipped (%s); keeping direct-equipped body", whoName(w), bw.c_str());
+                }
             }
         }
         g_back[w].guard = true;  // the look's own pieces are read when it's taken off (know)
@@ -1340,6 +1499,7 @@ bool apply(int w, const Ped& p, bool quiet) {
 int* mode() { load(); return &g_mode; }
 bool* keep() { load(); return &g_keep; }
 bool* match() { load(); return &g_match; }
+bool* keepBody() { load(); return &g_keepBody; }
 void saveSettings() { save(); }
 
 bool active() {
@@ -1812,6 +1972,14 @@ void again() {
     jobs::post(i18n::tr("Putting the look back").c_str(), [w] { apply(w, game::me(), false); ui::refresh(); });
 }
 
+void onKeepBodyChanged() {
+    load();
+    save();
+    const int w = who(game::me());
+    if (w < 0 || !g_st[w].on) return;
+    again();
+}
+
 // The restore failsafe (failsafe.cpp, 0.12.0): is a look on p; the looks stood down while it restores a lead; and what it
 // restored kept as them, so the guard never puts back a look without a head or body.
 int lookLeft(const Ped& p) {
@@ -1973,5 +2141,5 @@ void resetLook() {
 }
 
 // The simulator: forget what was loaded (a new session).
-void testReset() { g_custom[0] = g_custom[1] = Custom{}; for (Back& b : g_back) b = Back{}; g_loaded = false; g_st[0] = g_st[1] = State{}; g_expect[0].clear(); g_expect[1].clear(); g_expectHead[0] = g_expectHead[1] = 0; g_learned.clear(); g_lasted[0].clear(); g_lasted[1].clear(); g_watching[0] = g_watching[1] = false; g_paused[0] = g_paused[1] = false; }
+void testReset() { g_custom[0] = g_custom[1] = Custom{}; for (Back& b : g_back) b = Back{}; g_loaded = false; g_keepBody = false; g_st[0] = g_st[1] = State{}; g_expect[0].clear(); g_expect[1].clear(); g_expectHead[0] = g_expectHead[1] = 0; g_learned.clear(); g_lasted[0].clear(); g_lasted[1].clear(); g_watching[0] = g_watching[1] = false; g_paused[0] = g_paused[1] = false; }
 }  // namespace wearlook

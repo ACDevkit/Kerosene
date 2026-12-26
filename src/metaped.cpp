@@ -142,6 +142,10 @@ const Named kBody[] = {
     {0x05DCC7A8u, "proxybasetops"}, {0x121D2B2Bu, "proxybasebottoms"},
     {kBodyUppers, "bodyuppers"}, {kBodyLowers, "bodylowers"}, {0xCFDFF07Du, "altbodyuppers"}, {0x4B894C48u, "altbodylowers"},
     {0x71D870ADu, "proxybodyuppers"}, {0xA684DF51u, "proxybodylowers"},
+    {0x2A7A13A4u, "bodygenitals"}, {0x9EEE9056u, "altbodygenitals"}, {0x1AE76DA8u, "proxybodygenitals"},
+    {0xC8BC4E01u, "bodygenitals2"}, {0x32C7CCC4u, "altbodygenitals2"}, {0x3D43DF46u, "proxybodygenitals2"},
+    {0x560BFB65u, "bodynipples"}, {0x92DB4508u, "altbodynipples"}, {0xD56E2C43u, "proxybodynipples"},
+    {0xDC6B933Bu, "bodynipples2"}, {0xD10A79DAu, "altbodynipples2"}, {0x53598180u, "proxybodynipples2"},
     {0xAC82AD6Bu, "fullbody"}, {0x20AAFA4Du, "altfullbody"}, {0x5E03C64Bu, "proxyfullbody"},
     {0x378AD10Cu, "heads"}, {0xC43CD230u, "altheads"}, {0x61326BC9u, "proxyheads"},
     {0xEA24B45Eu, "eyes"}, {0x87BBF6B1u, "alteyes"}, {0x53A7715Fu, "proxyeyes"},
@@ -196,6 +200,13 @@ constexpr uint64_t kResolveRva = 0x0526E340, kMetaRva = 0x00FE83B0, kRemoveRva =
 constexpr uint64_t kNewInvRva = 0x01AD8D40, kAttachRva = 0x01AD8A60, kFillRva = 0x02772770, kBuildRva = 0x027993D0,
                    kBuiltRva = 0x0384FD20, kCopy20Rva = 0x02FA9450, kFailedRva = 0x02799220, kCopy4Rva = 0x013B41F0,
                    kNopRva = 0x00004380, kPedPoolRva = 0x0ABB6918;
+constexpr uint64_t kComposerLockRva = 0x07895AB8;
+constexpr uint64_t kLockRva = 0x00004B40, kUnlockRva = 0x04D9DAB0;
+constexpr uint64_t kAllowGenitalsRva = 0x02773FF0, kAddPieceRva = 0x01D8E120;
+const uint8_t kUnlockSig[] = {0x48, 0x8B, 0x01, 0xFF, 0x49, 0x10, 0x75, 0x2A, 0x49, 0xB8, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF};
+const uint8_t kAllowGenitalsSig[] = {0x48, 0x83, 0xEC, 0x28, 0x81, 0xF9, 0x9F, 0x81, 0x58, 0xD0, 0x74, 0x43, 0x81, 0xF9, 0xF4, 0x3F};
+const uint8_t kAddPieceSig[] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x28,
+                                0x48, 0x89, 0xCE, 0x48, 0x8D, 0x0D, 0x7E, 0x79};
 const uint8_t kNewInvSig[] = {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xCE};
 const uint8_t kAttachSig[] = {0x41, 0xB0, 0x02, 0xE9, 0xA8, 0x03, 0x00, 0x00};
 const uint8_t kFillSig[] = {0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0xA8};
@@ -242,6 +253,9 @@ using NewInvFn = uint64_t(__fastcall*)(uint32_t*, uint8_t*, uint8_t);
 using AttachFn = uint8_t(__fastcall*)(uint64_t, uint32_t);
 using FillFn = uint64_t(__fastcall*)(uint32_t, uint64_t, const uint32_t*, uint64_t, uint64_t, uint32_t);
 using BuildFn = uint8_t(__fastcall*)(uint32_t, uint8_t, const Delegate*, const Delegate*);
+using LockFn = void(__fastcall*)(uint64_t);
+using AllowGenitalsFn = void(__fastcall*)(uint32_t);
+using AddPieceFn = uint8_t(__fastcall*)(const uint32_t*, uint32_t, uint8_t, uint8_t);
 using KeyFn = uint8_t*(__fastcall*)(uint8_t*, uint32_t, uint32_t, uint32_t);
 using ResidentFn = uint8_t(__fastcall*)(const uint8_t*);
 using RequestFn = void*(__fastcall*)(uint8_t*, const uint8_t*, uint32_t, const float*, const Delegate*, const Delegate*);
@@ -444,6 +458,59 @@ int guardedRebuild(uint64_t ped, const Ped* pedRef, int* step) {
         return -1;
     }
 }
+void guardedAllowGenitals(uint32_t allowChar) {
+    const uint64_t lock = g_base + kComposerLockRva;
+    reinterpret_cast<LockFn>(g_base + kLockRva)(lock);
+    __try {
+        reinterpret_cast<AllowGenitalsFn>(g_base + kAllowGenitalsRva)(allowChar);
+    } __finally {
+        reinterpret_cast<LockFn>(g_base + kUnlockRva)(lock);
+    }
+}
+int guardedRebuildWithPieces(uint64_t ped, const uint32_t* pairs, uint32_t count,
+                             uint32_t allowChar, int* addedOut, int* step) {
+    if (addedOut) *addedOut = 0;
+    __try {
+        *step = 0;
+        const uint64_t pool = *reinterpret_cast<const uint64_t*>(g_base + kPedPoolRva);
+        if (!pool) return 0;
+        const uint64_t base = *reinterpret_cast<const uint64_t*>(pool);
+        const uint32_t size = *reinterpret_cast<const uint32_t*>(pool + 8);
+        const uint64_t flags = *reinterpret_cast<const uint64_t*>(pool + 0x28);
+        if (!base || !size || !flags || ped < base) return 0;
+        const uint32_t idx = uint32_t((ped - base) / size) & 0x1FFFF;
+        const uint32_t handle = (*reinterpret_cast<const uint32_t*>(flags + uint64_t(idx) * 4) & 0xFFFE0000u) | idx;
+        *step = 1;  // a collection
+        const uint32_t inv = uint32_t(vh::invoke<int>(0xF3C87E2F9F2FF6B1ull));
+        if ((inv & 0xFFFF) == 0xFFFF || !inv) return 0;
+        *step = 2;  // copy all currently worn pieces + MetaPed overrides into inv (0x01AD8A60 calls 0x027750B0 to clear inv first)
+        if (!reinterpret_cast<AttachFn>(g_base + kAttachRva)(ped, inv)) {
+            vh::invoke<void>(0x8D7FC24751107432ull, int(inv));
+            return 0;
+        }
+        *step = 3;  // register allowlist, then add extra {item, pack} pieces WITHOUT holding the composer lock (ADD_PIECE locks it itself)
+        if (allowChar != 0) guardedAllowGenitals(allowChar);
+        int added = 0;
+        for (uint32_t i = 0; i < count; ++i) {
+            if (reinterpret_cast<AddPieceFn>(g_base + kAddPieceRva)(pairs + 2 * i, inv, 0, 0)) ++added;
+        }
+        if (addedOut) *addedOut = added;
+        *step = 4;  // built, then put on by the game's own completion
+        BuiltCtx built{handle, inv, 0, {0, 0}, {0u, 0u}};
+        const uint32_t failedCtx = inv;
+        const Delegate onBuilt{&built, g_base + kBuiltRva, g_base + kCopy20Rva, g_base + kNopRva};
+        const Delegate onFailed{&failedCtx, g_base + kFailedRva, g_base + kCopy4Rva, g_base + kNopRva};
+        if (!reinterpret_cast<BuildFn>(g_base + kBuildRva)(inv, 1, &onBuilt, &onFailed)) {
+            vh::invoke<void>(0x8D7FC24751107432ull, int(inv));
+            return 0;
+        }
+        *step = 5;
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_faulted = true;
+        return -1;
+    }
+}
 bool guardedRemove(uint64_t ped, const Slice* s) {
     __try {
         reinterpret_cast<RemoveFn>(g_base + kRemoveRva)(ped, s, nullptr, kFlags);
@@ -565,9 +632,9 @@ bool guardedRemoveItem(uint32_t ecs, uint32_t item) {
 }
 
 // The key builder alone (no ped): 1 ran, -1 a fault. An item with no version for that gender comes back zeroed.
-int guardedBuild(uint32_t item, uint32_t gender, uint8_t* key) {
+int guardedBuild(uint32_t item, uint32_t gender, uint8_t* key, uint32_t pack = 0) {
     __try {
-        reinterpret_cast<KeyFn>(g_base + kKeyRva)(key, item, gender, 0);
+        reinterpret_cast<KeyFn>(g_base + kKeyRva)(key, item, gender, pack);
         return 1;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_faulted = true;
@@ -739,6 +806,57 @@ bool rebuild(const Ped& p, std::string* why) {
     return true;
 }
 
+bool canComposePieces(std::string* why) {
+    if (!canDress(why)) return false;
+    static int ok = 0;
+    if (!ok) {
+        const bool okUnlock = sameLogged("unlock", kUnlockRva, kUnlockSig, sizeof kUnlockSig);
+        const bool okAllow = sameLogged("allow genitals", kAllowGenitalsRva, kAllowGenitalsSig, sizeof kAllowGenitalsSig);
+        const bool okAdd = sameOrDetoured("add piece", kAddPieceRva, kAddPieceSig, sizeof kAddPieceSig, 16);
+        const bool okLock = readable(g_base + kLockRva, 5);
+        if (!okLock) util::log("metaped: lock at game+0x%llX unreadable", (unsigned long long)kLockRva);
+        ok = (okUnlock && okAllow && okAdd && okLock) ? 1 : -1;
+    }
+    if (ok < 0) {
+        if (why) *why = "the game's outfit composer routines aren't where 1.0.2.1 has them";
+        return false;
+    }
+    return true;
+}
+
+bool rebuildWithPieces(const Ped& p, const std::vector<std::pair<uint32_t, uint32_t>>& addPieces,
+                       uint32_t allowGenitalsChar, int* addedOut, std::string* why) {
+    if (addedOut) *addedOut = 0;
+    if (!canComposePieces(why)) return false;
+    uint64_t ped = 0, meta = 0;
+    if (!objects(p, &ped, &meta, why)) return false;
+    std::vector<uint32_t> pairs;
+    pairs.reserve(addPieces.size() * 2);
+    for (const auto& ap : addPieces) {
+        if (!ap.first) continue;
+        pairs.push_back(ap.first);
+        pairs.push_back(ap.second ? ap.second : 0x44E21C90u);
+    }
+    int step = 0;
+    int added = 0;
+    const int r = guardedRebuildWithPieces(ped, pairs.empty() ? nullptr : pairs.data(),
+                                           uint32_t(pairs.size() / 2), allowGenitalsChar, &added, &step);
+    if (addedOut) *addedOut = added;
+    static const char* const kStep[] = {"no ped slot", "no collection", "the game wouldn't copy the ped", "add pieces",
+                                        "the game didn't start the build", "started"};
+    if (r < 0) {
+        if (why) *why = std::string("the game's rebuildWithPieces faulted at ") + kStep[step] + " (switched off for this session)";
+        util::log("metaped: rebuildWithPieces faulted at step %d; switched off", step);
+        return false;
+    }
+    if (r == 0) {
+        if (why) *why = kStep[step];
+        util::log("metaped: rebuildWithPieces: %s", kStep[step]);
+        return false;
+    }
+    return true;
+}
+
 bool look(const Ped& p, std::vector<Component>* out, std::string* why) {
     out->clear();
     uint64_t ped = 0, meta = 0;
@@ -794,6 +912,23 @@ bool pieceKey(const Ped& p, uint32_t item, PieceKey* out, std::string* why, uint
     memcpy(&out->lo, key, 8);
     memcpy(&out->hi, key + 8, 4);
     out->gender = int(gender);
+    return true;
+}
+
+bool pieceKeyForGender(uint32_t item, int gender, PieceKey* out, std::string* why, uint32_t pack) {
+    *out = PieceKey{};
+    if (!canWear(why)) return false;
+    if (gender < 0 || gender > 1) { if (why) *why = "invalid body gender"; return false; }
+    alignas(16) uint8_t key[16] = {};
+    const int r = guardedBuild(item, uint32_t(gender), key, pack);
+    if (r < 0) { if (why) *why = "the game's item key faulted (switched off for this session)"; util::log("metaped: item key faulted; switched off"); return false; }
+    key[10] = 0x0F;
+    uint32_t got = 0;
+    memcpy(&got, key, 4);
+    if (r == 0 || got != item) { if (why) *why = "the game has no such piece for this gender"; return false; }
+    memcpy(&out->lo, key, 8);
+    memcpy(&out->hi, key + 8, 4);
+    out->gender = gender;
     return true;
 }
 
@@ -901,6 +1036,24 @@ bool rebuild(const Ped& p, std::string* why) {
     if (simRebuild && !simRebuild(p)) { if (why) *why = "the game didn't start the build"; return false; }
     return true;
 }
+bool rebuildWithPieces(const Ped& p, const std::vector<std::pair<uint32_t, uint32_t>>& addPieces,
+                       uint32_t, int* addedOut, std::string* why) {
+    if (addedOut) *addedOut = 0;
+    if (!supported(why)) return false;
+    ++simRebuilds;
+    if (simRebuild && !simRebuild(p)) { if (why) *why = "the game didn't start the build"; return false; }
+    int added = 0;
+    for (const auto& ap : addPieces) {
+        if (!ap.first) continue;
+        if (std::find(simDefs.begin(), simDefs.end(), uint64_t(ap.first)) == simDefs.end()) {
+            simLook.push_back(ap.first);
+            simDefs.push_back(uint64_t(ap.first));
+        }
+        ++added;
+    }
+    if (addedOut) *addedOut = added;
+    return true;
+}
 // A ped other than the one simLook stands for (a hidden ped Kerosene makes to read a look): its look, when a test gives one.
 std::function<bool(const Ped&, std::vector<Component>*)> simLookOf;
 bool look(const Ped& p, std::vector<Component>* out, std::string* why) {
@@ -964,6 +1117,17 @@ bool pieceKey(const Ped&, uint32_t item, PieceKey* out, std::string* why, uint32
     out->lo = item;
     out->hi = 0xFF0F0001u;
     out->gender = 1;
+    return true;
+}
+bool pieceKeyForGender(uint32_t item, int gender, PieceKey* out, std::string* why, uint32_t pack) {
+    *out = PieceKey{};
+    if (!supported(why)) return false;
+    if (gender < 0 || gender > 1) { if (why) *why = "invalid body gender"; return false; }
+    if (!item || simNoKey.count(item) || (pack && pack != 0x44E21C90u && simNoKey.count(pack)) ||
+        ((!pack || pack == 0x44E21C90u) && simDefaultPackOnly.count(item))) { if (why) *why = "the game has no such piece for this gender"; return false; }
+    out->lo = item;
+    out->hi = 0xFF0F0001u;
+    out->gender = gender;
     return true;
 }
 // 0.14.1 (#317): keys asked for while no registered kit defined their item. In game the entry fails for good (state 7)
