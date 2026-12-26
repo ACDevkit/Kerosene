@@ -40,10 +40,12 @@ uint64_t detour(uint64_t c, uint64_t a2, uint64_t a3, uint64_t a4) {
 
 bool install(uintptr_t gameBase) {
     if (g_hook) return true;
-    auto h = safetyhook::create_inline(reinterpret_cast<void*>(gameBase + kSync), reinterpret_cast<void*>(&detour));
+    auto h = safetyhook::create_inline(reinterpret_cast<void*>(gameBase + kSync), reinterpret_cast<void*>(&detour), safetyhook::InlineHook::StartDisabled);
     if (!h) return false;
-    g_hook = std::move(h);
-    return true;
+    g_hook = std::move(h);  // in its place before it goes on: the game may call it at once
+    if (g_hook.enable()) return true;
+    g_hook = {};
+    return false;
 }
 void arm(uint64_t playerEntity) { g_entity = playerEntity; g_replaced = false; g_armed = playerEntity != 0; }
 void disarm() { g_armed = false; }

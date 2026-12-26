@@ -25,7 +25,9 @@ marked **N/A**, and say what to use instead.
   for motorcycles; its full upgrades are chosen by an estimate from measured parts, so another part can rate a few points
   better on some cars. Opening Clothes Anywhere adds one piece for good for each shelf you own nothing of (the game hides an
   empty shelf). A menu opened within a few seconds of a teleport or a switch of the lead can close by itself: open it again.
-  A few masks of the game's story (a diving mask) are refused by the game itself.
+  A few masks of the game's story (a diving mask) are refused by the game itself. Some tattoos have no picture of their own in
+  the game's files: their tile stays plain. A part picked by hand within two seconds of a full upgrade can be replaced by the
+  upgrade's: pick it again. Where the layer reads the pad itself (no GameInput, as on darner), the shop's own camera hears LT / RT too.
 - Police Siren (#126): traffic stops for it since 0.15.0, but cars haven't been seen pulling over neatly to the side.
 - Spawning many peds (0.13.1): the game has room for only so many people and animals at once. With about 120 spawned,
   a new one may not be made: Kerosene waits 12 s, then says the game may have no room (Ped Spawner > Delete All Spawned

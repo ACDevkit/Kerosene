@@ -126,6 +126,10 @@ void putOn() {
     Parts parts = wholeFor(g_goal);
     std::vector<uint32_t> refused;
     const int n = vshop::putParts(g_car, parts, &refused);
+    if (n < 0) {  // this ViceHook can't change parts: nothing went on
+        g_goal = g_goalOn = 0;
+        return util::log("%s", "extras: full upgrade: this ViceHook has no way to change a car's parts");
+    }
     util::log("extras: full upgrade %d (was %d): %d of %zu slots changed, %zu refused", g_goal, g_goalOn, n, parts.size(), refused.size());
     for (const uint32_t slot : refused) {
         if (g_goal != kStockGoal) g_plan[g_goal - 1].erase(slot);

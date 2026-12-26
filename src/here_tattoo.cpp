@@ -153,7 +153,7 @@ void tattooOff() {
     g_tatPose = g_tatPosed = {};
     g_tatPosedOn = g_double = Ped{};
     g_grillz = g_teethOff = g_headOn = false;
-    jobs::post("Tattoo Anywhere", [] { wardrobe::shopDressed(); });
+    if (!jobs::post("Tattoo Anywhere", [] { wardrobe::shopDressed(); })) wardrobe::shopOwe();
 }
 void tattooViewAnew() { g_tatNew = true; }
 Vector3 tattooTarget(Ped me, double now, float dt, float* view, float* away) {

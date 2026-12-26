@@ -74,7 +74,7 @@ void put(const Player* p, Stack* s, uint64_t c, uint64_t d) {
 }  // namespace
 
 bool install(uintptr_t gameBase) {
-    if (g_hook) return true;
+    if (g_hook) return bool(g_hook.enable());  // (one that remove() had to keep)
     const auto at = reinterpret_cast<void*>(gameBase + kPut);
     if (!gameBase || memcmp(at, kFirst, sizeof kFirst) != 0) return false;
     auto h = safetyhook::create_inline(at, reinterpret_cast<void*>(&put), safetyhook::InlineHook::StartDisabled);
@@ -88,7 +88,7 @@ void remove() {
     (void)g_hook.disable();
     for (int i = 0; i < 200 && g_inside.load() > 0; ++i) Sleep(1);  // a thread may still be on its way through
     Sleep(5);
-    g_hook = {};
+    if (g_inside.load() == 0) g_hook = {};  // else it stays, switched off: that thread still goes on through it
 }
 bool knows(int clip) {
     if (clip < 0 || clip >= kClips) return false;

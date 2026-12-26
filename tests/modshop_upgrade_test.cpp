@@ -20,6 +20,7 @@ int main() {
                             "4A107770FE63D53A|2||1:2||1:2", "nothing|1||1:2|1:2|1:2", "4A107770FE63D53A|1||xyz|1:2|1:2"})
         CHECK(!carFrom(bad, &back), bad);
     CHECK((listFrom("1:2,,junk,3,40665BB5:0,FFFFFFFFFF:1") == Parts{{1u, 2u}, {0x40665BB5u, 0u}}), "only whole pairs count");
+    CHECK((listFrom("40665BB5:100000000,40665BB6:5AA7D621x,40665BB7:,40665BB8:-1,40665BB9:FFFFFFFF") == Parts{{0x40665BB9u, 0xFFFFFFFFu}}), "a part that is no number of 32 bits is left out, not taken for an empty slot");
     CHECK(withCar(car, {}) == line + "\n", "the first car");
     CHECK(withCar(car, {"a", line, "", "b"}) == line + "\na\nb\n", "on top, once, without empty lines");
     const std::string full = withCar(car, std::vector<std::string>(500, "x"));

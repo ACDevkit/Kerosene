@@ -84,8 +84,7 @@ void standTick(double now) {
         if (now - g_standOk < 0.4) return;
         util::log("Here: standing after %.1f s", t);
         const auto then = g_standThen;
-        g_standThen = nullptr;
-        jobs::post("Here", then);
+        if (jobs::post("Here", then)) g_standThen = nullptr;  // (the queue can be full: again next frame)
         return;
     }
     g_standOk = 0;

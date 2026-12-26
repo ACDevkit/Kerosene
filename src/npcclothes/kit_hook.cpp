@@ -101,8 +101,11 @@ bool install(uintptr_t gameBase, const Entry* entries, int count, const uint32_t
     g_unlocks = gameBase + kUnlocks;
     g_pieceCount = pieceCount;
     g_pieces.store(pieces, std::memory_order_release);
-    g_listedHook = safetyhook::create_inline(reinterpret_cast<void*>(gameBase + kListed), reinterpret_cast<void*>(&listedDetour));
-    g_flagsHook = safetyhook::create_inline(reinterpret_cast<void*>(gameBase + kFlags), reinterpret_cast<void*>(&flagsDetour));
+    // each in its place before it goes on: the game may call it at once
+    g_listedHook = safetyhook::create_inline(reinterpret_cast<void*>(gameBase + kListed), reinterpret_cast<void*>(&listedDetour), safetyhook::InlineHook::StartDisabled);
+    if (g_listedHook && !g_listedHook.enable()) g_listedHook = {};
+    g_flagsHook = safetyhook::create_inline(reinterpret_cast<void*>(gameBase + kFlags), reinterpret_cast<void*>(&flagsDetour), safetyhook::InlineHook::StartDisabled);
+    if (g_flagsHook && !g_flagsHook.enable()) g_flagsHook = {};
     return bool(g_hook.enable());
 }
 bool addTexts(uintptr_t gameBase, const Text* texts, int count) {

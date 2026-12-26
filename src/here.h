@@ -108,6 +108,7 @@ bool camLeaving();
 bool camLeave(double now);              // every frame then; true: there
 bool camAway();                         // a camera of the shop's is still far off
 void camTakeBack();
+bool viewTaken();  // Detached Freecam or Spooner Mode has the view
 void camOff();
 // ---- here_room.cpp
 bool wallBetween(Vector3 from, Vector3 to, int what, Ped but, Vector3* at);  // what: 1 the world, 2 vehicles, 16 objects, -1 all

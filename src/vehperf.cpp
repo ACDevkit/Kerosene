@@ -71,9 +71,9 @@ int run(uint64_t vehicle, bool fresh, Rating* out, bool dirt) {
     }
     memcpy(&out->overall, g_request + 2, 5 * sizeof(float));
     memcpy(&out->durability, g_request + 7, sizeof(float));
-    if (!(out->brake < kNever)) out->brake = kNever;
     out->durability *= 1000.f;  // the game holds it as 0 to 1
     memcpy(&out->top, g_request + 8, 7 * sizeof(float));
+    if (!(out->brake < kNever)) out->brake = kNever;
     return 1;
 }
 #endif

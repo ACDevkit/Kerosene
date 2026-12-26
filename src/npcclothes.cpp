@@ -326,7 +326,16 @@ void waitForLast() {
         Sleep(20);
     }
     if (GetTickCount() - t0 > 100) util::log("npcclothes: waited %u ms for the copy before this one", GetTickCount() - t0);
-    if (!g_stop) g_here = CreateEventW(nullptr, TRUE, FALSE, name);
+    while (!g_stop) {  // whoever makes it has the turn; one that is there already is another copy's
+        const HANDLE mine = CreateEventW(nullptr, TRUE, FALSE, name);
+        if (!mine) break;
+        if (GetLastError() != ERROR_ALREADY_EXISTS) {
+            g_here = mine;
+            break;
+        }
+        CloseHandle(mine);
+        Sleep(20);
+    }
 }
 DWORD WINAPI worker(void* self) {
     waitForLast();

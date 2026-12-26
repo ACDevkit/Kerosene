@@ -167,7 +167,7 @@ void CodeSet::off() {
 }
 bool CodeSet::on(uintptr_t shared) {
     static const bool s_unload = util::onPluginUnload(&codeSetsOff);
-    (void)s_unload;
+    if (!s_unload) return util::log("Here: %s: left alone, this ViceHook can't tell before a reload (nothing would put them back)", what), false;
     off();
     code = shared ? read<uintptr_t>(shared + 0xE8) : 0;
     if (!code) return false;

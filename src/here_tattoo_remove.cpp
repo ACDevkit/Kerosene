@@ -111,12 +111,12 @@ void afterPurchase(double now) {
     g_had = on;
     g_known = true;
     if (g_settled <= 0 || now < g_settled) return;
-    g_settled = 0;
-    g_look = 0;
-    jobs::post("Tattoo Anywhere", [gone = g_gone] {
+    if (!jobs::post("Tattoo Anywhere", [gone = g_gone] {
         putBack(gone);
         if (!tilesAgain()) util::log("Tattoo Anywhere: the tiles stay as they were");
-    });
+    })) return;  // the queue is full: again with the next look
+    g_settled = 0;
+    g_look = 0;
     g_gone.clear();
 }
 void takeOff(uint32_t item) {
@@ -125,7 +125,8 @@ void takeOff(uint32_t item) {
     inv::Found f;
     const bool owned = youOwn(item, &f);
     std::string why;
-    const bool off = metaped::removeItem(me, item, &why);
+    const bool worn = youWear(item), off = metaped::removeItem(me, item, &why);
+    if (worn && !off) return util::log("Tattoo Anywhere: %08X didn't come off you: %s. It stays yours", item, why.c_str());
     const int out = owned ? wallet::removeItemAt(me, item, f.guid) : -2;
     if (owned && out != 0) wardrobe::equip(inv, f.guid, false, 0xC2BB4AFAu);  // kept, but not worn
     // the page takes the same item for bought already
@@ -154,9 +155,8 @@ void tattooRemoveTick(double now) {
     }
     if (shown(p) != g_yours || (g_yours && g_textOn != p.model)) {
         if (g_yours && g_noText) return;
-        g_busy = true;
         const bool on = g_yours;
-        jobs::post("Tattoo Anywhere", [on] {
+        g_busy = jobs::post("Tattoo Anywhere", [on] {
             const Page q = pageNow();
             if (q.model && q.item == g_item) prompt(q, on);
             g_busy = false;
@@ -169,9 +169,8 @@ void tattooRemoveTick(double now) {
     const bool press = held && !s_held;
     s_held = held;
     if (!press || !g_yours) return;
-    g_busy = true;
     g_look = 0;
-    jobs::post("Tattoo Anywhere", [item = p.item] {
+    g_busy = jobs::post("Tattoo Anywhere", [item = p.item] {
         takeOff(item);
         for (int i = 0; i < 20 && youWear(item); ++i) WAIT(50);
         g_busy = false;

@@ -225,7 +225,7 @@ void beforeStoryChange(const char* what) {
     g_saveDue[w] = util::now() + kSaveSettle;
 }
 void startSaveWrite(int w, const char* why);  // below, with keepInSave
-bool shopUndressed();                         // below: a Here menu has your clothes off
+bool shopUndressed(int w);                    // below: a Here menu has their clothes off
 const char* g_saveWait[2] = {nullptr, nullptr};  // why the write waits, said once each time it changes
 void saveChangesTick(double now) {
     for (int w = 0; w < 2; ++w) {
@@ -247,7 +247,7 @@ void saveChangesTick(double now) {
         // as wearlook's apply() does with your changes. Before, it waited for the look to come off, so the game dressed
         // them from the look as it first went on: a face washed brought the look's own hair and beard back.
         const char* wait = jobs::busy()                                         ? "a Kerosene job is running"
-                         : shopUndressed()                                      ? "a Here menu has their clothes off"
+                         : shopUndressed(w)                                     ? "a Here menu has their clothes off"
                          : wearlook::active() && !wearlook::recordHolds(me)     ? "a look from Wear Their Look is on"
                          : game::lead() != w                                    ? "another character is played"
                          : !game::exists(me) || game::basePed() != me           ? "you aren't them now (another model)"
@@ -5759,9 +5759,11 @@ constexpr uintptr_t kShopCatalog = 0xABB8E50;
 constexpr uint32_t kWardrobeMenuJason = 0x584369CB, kWardrobeMenuLucia = 0xD1F7F979;
 #ifdef _MSC_VER
 bool memGet(uintptr_t at, void* to, size_t n) { return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(at), to, n, nullptr) != 0; }
+void* kept16(size_t size) { return _aligned_malloc(size, 16); }  // for the game to read: never freed
 bool memPut(uintptr_t at, const void* from, size_t n) { return WriteProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(at), from, n, nullptr) != 0; }
 #else  // the simulator has no game memory
 bool memGet(uintptr_t, void*, size_t) { return false; }
+void* kept16(size_t) { return nullptr; }
 bool memPut(uintptr_t, const void*, size_t) { return false; }
 #endif
 template <typename T> bool shelfRead(uintptr_t at, T& v) { return at && memGet(at, &v, sizeof v); }
@@ -6105,7 +6107,7 @@ std::set<uint32_t> stockShelves(bool male) {
         const auto n4 = npc.find(s);
         const size_t extraCount = n4 == npc.end() ? 0 : n4->second.size();
         if (extraCount) list.insert(list.end(), n4->second.begin(), n4->second.end());
-        void* own = _aligned_malloc(list.size() * 24, 16);  // never freed: the game reads it as long as it runs
+        void* own = kept16(list.size() * 24);  // never freed: the game reads it as long as it runs
         if (!own) break;
         memcpy(own, list.data(), list.size() * 24);
         const uint16_t n[2] = {uint16_t(list.size()), uint16_t(list.size())};
@@ -6145,7 +6147,7 @@ int stockStore(uint32_t store, bool male) {
     for (const auto& [s, more] : add) {
         auto list = shelves[s].items;
         list.insert(list.end(), more.begin(), more.end());
-        void* own = _aligned_malloc(list.size() * 24, 16);  // never freed: the game reads it as long as it runs
+        void* own = kept16(list.size() * 24);  // never freed: the game reads it as long as it runs
         if (!own) break;
         memcpy(own, list.data(), list.size() * 24);
         const uint16_t n[2] = {uint16_t(list.size()), uint16_t(list.size())};
@@ -6773,7 +6775,7 @@ bool bodyItem(uint32_t item) { return isBody(item); }
 void pinPiece(uint32_t item) { pinPieceKits(item); }
 std::vector<uint32_t> itemParts(uint32_t item) { return partsOf(item); }
 // (Not while a Here menu has your clothes off: what you wear then must not get into the save, so the save goes ahead without.)
-bool saveWritePending(int w) { return w >= 0 && w < 2 && (g_saveWriting || (g_saveChanges && g_savePending[w] && !shopUndressed())); }
+bool saveWritePending(int w) { return w >= 0 && w < 2 && (g_saveWriting || (g_saveChanges && g_savePending[w] && !shopUndressed(w))); }
 // Kerosene\keep_changes.log: Keep Changes in Save's steps, and when the game saves, kept across restarts (ViceHook.log
 // starts afresh at each start, so a load in a new session hid what the save before it did). Over 256 KB it starts again.
 void keepLog(const char* fmt, ...) {
@@ -6842,7 +6844,7 @@ void writeRounds(int w) {
     keepLog("%s's look didn't hold after 3 writes: the save keeps the last one", who);
 }
 void startSaveWrite(int w, const char* why) {
-    if (g_saveWriting || w < 0 || w > 1 || !g_savePending[w] || shopUndressed() || jobs::busy()) return;
+    if (g_saveWriting || w < 0 || w > 1 || !g_savePending[w] || shopUndressed(w) || jobs::busy()) return;
     g_saveWriting = true;
     keepLog("%s's changes written for the save (%s)", w == 1 ? "Jason" : "Lucia", why);
     if (!jobs::post("Keeping your clothes for the save", [w] {
@@ -7545,10 +7547,10 @@ namespace {
 constexpr uint64_t kOutfitHandle = 0x0E21C2761D0FB0EBull;  // the outfit a lead keeps in a named slot (-1: none)
 Ped g_shopPed{};
 std::vector<metaped::Worn> g_shopBefore;  // everything on you before (empty: nothing to put back)
-bool shopUndressed() { return !g_shopBefore.empty(); }
 std::vector<metaped::Worn> g_shopMid;     // and in the underwear, as the menu opened
 std::vector<metaped::Worn> g_shopWant;    // what has to be on again, worked out at the first try
 int g_shopLead = -1, g_shopTries = 0;
+bool shopUndressed(int w) { return !g_shopBefore.empty() && g_shopLead == w; }  // the other lead's changes don't wait for it
 double g_shopNext = 0, g_shopSince = 0;   // it didn't work yet, or you're someone else now: again then
 void shopIs(const Ped& p, const std::vector<metaped::Worn>& before) {
     g_shopPed = p;
@@ -7816,6 +7818,7 @@ void shopHairDown(const Ped& p, const std::vector<metaped::Worn>& before, const 
         WAIT(100);
     }
 }
+void shopOwe() { if (!g_shopBefore.empty() && g_shopNext <= 0) g_shopNext = util::now(); }
 bool shopOwed(double now) { return !g_shopBefore.empty() && g_shopNext > 0 && now >= g_shopNext; }
 void shopDressed() {  // worker fiber: the clothes from before, with whatever the shop changed (new tattoos, piercings, grills) kept
     if (g_shopBefore.empty()) return;

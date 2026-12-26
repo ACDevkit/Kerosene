@@ -54,8 +54,7 @@ void hereUnload() {  // Kerosene unloaded (Insert) with a menu open: the menu go
 // End a session that never got ready: it stays at flags 4 and blocks every later start. With the session's real end (89FC5C, as the early end):
 // the controller's abort (8C26EC) left every later session without menu entries.
 void hereAbort() {
-    g_here.aborted = true;
-    jobs::post("Here", [] {
+    g_here.aborted = jobs::post("Here", [] {  // (the queue can be full: again next frame)
         const auto s = hereSession();
         if (s) util::log("%s: ended before it could be used (%d)", shopName(), callShared(0x89FC5C, {s}, 1) ? 1 : 0);
     });
@@ -110,6 +109,11 @@ void hereAgain(double now) {
 void hereCamBack(double now) {
     static double s_quiet = 0;
     if (g_camUntil <= 0) return;
+    if (viewTaken()) {  // Freecam came on during the way back: nothing left to hand over
+        camOff();
+        g_camUntil = s_quiet = 0;
+        return;
+    }
     const bool back = camLeave(now);
     if (camAway()) s_quiet = 0;
     else if (s_quiet == 0) s_quiet = now;
@@ -122,8 +126,7 @@ void hereCamBack(double now) {
 void hereSteps(double now, uint32_t flags) {
     if ((flags & kVisible) != 0) g_here.shown = true;
     if (!g_here.shown && (flags & kReady) != 0) {  // ready, but its show step never came (Lucia)
-        g_here.shown = true;
-        jobs::post("Here", [] {
+        g_here.shown = jobs::post("Here", [] {
             const bool ok = callShared(0x17C225, {hereSession()}, 1);
             camTakeBack();  // the show step turns the session's camera at the shop's chair on: ours again at once
             util::log("Here: show step %s", ok ? "run" : "FAILED");
@@ -132,8 +135,7 @@ void hereSteps(double now, uint32_t flags) {
     // Leaving, the game waits 4 to 5 s before it ends the session and gives control back: the real end (89FC5C) now. Not while flag 2 is
     // still set (it crashed with 2F, never with 2D). Our camera stays on until the session is over, else the shop's shows.
     if (!g_here.ended && (flags & kLeaving) != 0 && (flags & 2) == 0) {
-        g_here.ended = true;
-        jobs::post("Here", [] { if (const auto s = hereSession()) util::log("Here: early end %s", callShared(0x89FC5C, {s}) ? "run" : "FAILED"); });
+        g_here.ended = jobs::post("Here", [] { if (const auto s = hereSession()) util::log("Here: early end %s", callShared(0x89FC5C, {s}) ? "run" : "FAILED"); });
     }
 }
 void hereOver(double now) {  // the session is gone: everything as before it
@@ -311,6 +313,4 @@ void hereStart() {
 }
 }  // namespace
 }  // namespace nativeWardrobe
-#else
-namespace nativeWardrobe { bool menuOpen() { return false; } void hereOpen(uint64_t) {} void hereTick(double) {} }  // the simulator
-#endif
+#endif  // (the simulator's: native_wardrobe.cpp)

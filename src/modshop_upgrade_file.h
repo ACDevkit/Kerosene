@@ -3,6 +3,7 @@
 // the three goals. A part list says which item goes in which slot, 0: none.
 // Plain C++ without the game (tests/modshop_upgrade_test.cpp).
 #pragma once
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -41,7 +42,10 @@ inline Parts listFrom(const std::string& text) {
     for (const std::string& one : cut(text, ',')) {
         char* end = nullptr;
         const unsigned long long slot = std::strtoull(one.c_str(), &end, 16);
-        if (slot && slot <= 0xFFFFFFFFull && *end == ':') out[uint32_t(slot)] = uint32_t(std::strtoull(end + 1, nullptr, 16));
+        if (!slot || slot > 0xFFFFFFFFull || *end != ':' || !std::isxdigit(static_cast<unsigned char>(end[1]))) continue;
+        const char* from = end + 1;
+        const unsigned long long item = std::strtoull(from, &end, 16);
+        if (*end == 0 && item <= 0xFFFFFFFFull) out[uint32_t(slot)] = uint32_t(item);  // 0: the slot is empty
     }
     return out;
 }

@@ -80,7 +80,8 @@ bool vccCall(uint32_t at, uint64_t* r) {
 }
 bool vccStart(uintptr_t image, ScriptContext script, uintptr_t ctl) {
     const Vehicle v = game::vehicle();
-    if (!game::exists(v) || !vccEnlist(image, script, ctl)) return false;
+    // looked at again: up to 5 s have gone by since the row was pressed
+    if (!game::exists(v) || VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, -1) != game::me() || !vccEnlist(image, script, ctl)) return false;
     g_vccCtl = ctl;
     g_vccCar = v;
     g_modShopLoad.on(script.shared);

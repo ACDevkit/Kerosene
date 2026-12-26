@@ -33,12 +33,13 @@ void sunOn() {
     g_sunOn = vhx::calls().timecycleVarSet(kExposureMax, hour < 8 || hour > 17 ? high + 1.2f : high) != FALSE;
 }
 }  // namespace
+bool viewTaken() { return freecam::active() || spooner::active(); }  // theirs is the view (#378)
 void camOff() {
     sunOff();
     if (g_cam < 0) return;
     CAM::SET_CAM_ACTIVE(g_cam, FALSE);
     CAM::DESTROY_CAM(g_cam, FALSE);
-    CAM::RENDER_SCRIPT_CAMS(FALSE, FALSE, 0, TRUE, FALSE, 0);
+    if (!viewTaken()) CAM::RENDER_SCRIPT_CAMS(FALSE, FALSE, 0, TRUE, FALSE, 0);
     g_cam = -1;
 }
 namespace {
@@ -231,7 +232,7 @@ Vector3 calmly(Vector3 from, Vector3 to, float near_, float dt) {
     return game::vec(from.x + (to.x - from.x) * go, from.y + (to.y - from.y) * go, from.z + (to.z - from.z) * go);
 }
 void camTick(double now) {
-    if (freecam::active() || spooner::active()) return;  // theirs is the view (#378)
+    if (viewTaken()) return;
     const Ped me = hereShown(now);  // the copy the menu shows, you when there is none
     const float k = 0.01745329252f;
     if (g_cam < 0) {
