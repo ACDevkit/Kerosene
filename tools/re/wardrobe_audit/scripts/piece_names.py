@@ -72,12 +72,16 @@ HEADS = [
     ('gilet', 'Vest', 'Vests & Gilets'), ('vest', 'Vest', 'Vests & Gilets'), ('coat', 'Coat', 'Jackets & Coats'),
     ('jacket', 'Jacket', 'Jackets & Coats'), ('dress', 'Dress', 'Dresses & Jumpsuits'), ('bra', 'Bra', 'Bras & Bikini Tops'),
     ('backpack', 'Backpack', 'Bags'), ('bagclip', 'Bag Clip', 'Bags'), ('bagstrap', 'Bag Strap', 'Bags'), ('bag', 'Bag', 'Bags'),
-    ('gunstraps', 'Gun Sling', 'Other'), ('slings', 'Sling', 'Other'), ('wrap', 'Wrap', 'Other'),
+    ('gunstraps', 'Gun Sling', 'Other'), ('capehero', 'Hero Cape', 'Other'), ('slings', 'Sling', 'Other'), ('wrap', 'Wrap', 'Other'),
     ('medical', 'Medical', 'Other'), ('watch', 'Watch', 'Watches'), ('strap', 'Strap', 'Bags'),
     # 0.12.0: the NPC kit pieces' families (npc_kits.py)
     ('necklace', 'Necklace', 'Necklaces & Chains'), ('neckweartie', 'Tie', 'Necklaces & Chains'),
     ('neckwearbowtie', 'Bow Tie', 'Necklaces & Chains'), ('neckwearsailortie', 'Sailor Tie', 'Necklaces & Chains'),
-    ('neckwear', 'Neckwear', 'Necklaces & Chains'), ('piercings', 'Piercing', 'Piercings & Earrings'),
+    ('neckwear', 'Neckwear', 'Necklaces & Chains'),
+    # the parlours' piercings, for the few they don't sell
+    ('piercinginvearlobeshoop', 'Earlobe Hoops', 'Piercings & Earrings'), ('piercinginvliphoop', 'Lip Ring', 'Piercings & Earrings'),
+    ('piercinginvnosehoop', 'Nose Ring', 'Piercings & Earrings'), ('piercinginvnosestud', 'Nose Stud', 'Piercings & Earrings'),
+    ('piercings', 'Piercing', 'Piercings & Earrings'),
     ('rings', 'Ring', 'Rings'), ('skirt', 'Skirt', 'Skirts'), ('socks', 'Socks', 'Socks'),
     ('sweatshirt', 'Sweatshirt', 'Sweatshirts'), ('swimsuit', 'Swimsuit', 'Bodysuits & Swimsuits'),
     ('tanktop', 'Tank Top', 'T-Shirts & Tops'), ('undies', 'Underwear', 'Bikini Bottoms & Leggings'),
@@ -92,8 +96,15 @@ HEADS = [
     ('leggings', 'Leggings', 'Leggings'), ('sandals', 'Sandals', 'Shoes'), ('sneakers', 'Sneakers', 'Shoes'),
     ('earmuffs', 'Earmuffs', 'Headphones & Earbuds'), ('scarf', 'Scarf', 'Necklaces & Chains'),
     ('bracelet', 'Bracelet', 'Bracelets'), ('basebottoms', 'Base Layer Bottoms', 'Pants'),
+    # worn under pants and skirts: listed as Pants they took the place of the pants
+    ('basebottomstights', 'Tights Base Layer Bottoms', 'Leggings'),
     ('basetops', 'Base Layer Top', 'T-Shirts & Tops'), ('earrings', 'Earrings', 'Piercings & Earrings'),
     ('piercing', 'Piercing', 'Piercings & Earrings'),
+    # npc_colours.py: worn by NPCs, listed by neither the catalog nor npc_kits.py
+    ('headphonesover', 'Over-Ear Headphones', 'Headphones & Earbuds'), ('headphonesinner', 'Earbuds', 'Headphones & Earbuds'),
+    ('hairaccs', 'Hair Accessory', 'Other'), ('teethaccsgrills', 'Grills', 'Other'),
+    ('bodychains', 'Body Chain', 'Necklaces & Chains'), ('bodypiercingsmulti', 'Body Piercings', 'Piercings & Earrings'),
+    ('bodysuit', 'Bodysuit', 'Bodysuits & Swimsuits'),
 ]
 HEADS.sort(key=lambda h: -len(h[0]))
 # Style words of the rest of a family name (greedy longest match), with their display form.

@@ -36,9 +36,52 @@ marked **N/A**, and say what to use instead.
   Lucia go back to the first whole look Kerosene saw of them, which is their look from before Kerosene only if Kerosene
   0.12.0 saw them before you changed them; with no restore point yet they aren't changed (you're told). The game's own
   progress (cash, training levels, story) is never reset.
-- NPC pieces' colours (#306, 0.14.2): some NPC pieces come out in one flat dark grey (a white medical coat, scrubs,
-  gloves on a spawned NPC). Their colour is in tags on the game's child versions of the item, and Kerosene puts on the
-  parent the game can load by key, which carries none. No colour can be picked yet.
+- NPC pieces' colours (#306): a colour NPCs wear is an item of its own with no record of its model, only colour tags, and it
+  goes on by its own key once a ped kit that names it is registered (`src/wardrobe_colours.inc`: 19,740 colours and prints
+  of 1,711 pieces). They're styles of the piece in Extra Pieces, after the ones listed before; 147 of the pieces had no row
+  there, or only one in Clothing, and have one of their own now. Over 1,000 are colours
+  no NPC outfit wears; most of those are in Jason's and Lucia's own kits, so no ped kit is registered for them. What the
+  shops sell in the same cut and colour isn't listed again. Style 1 of some pieces is
+  still the plain grey one the game keeps in no colour. The game's files name some colours badly (a "purple" that is dark
+  brown), so styles have numbers, not names. A piece's other cuts (the hood up, a
+  shirt open or tucked in, a cap backwards) can't be picked yet: its colours are all worn the way of its first style. A
+  piece copied from an NPC keeps its colour when it's one of these.
+- Most of what NPCs wear is one of those styles by another item number. Wearing Now names it by the style it is (`kWornAs`),
+  and what has no style, such as children's clothes, by its model (`kWornNamed`). The same style in another cut has the same
+  name. Taking it off, outfits and Favorites still go by the item itself.
+- Some 2,700 of the hats and glasses NPCs wear are such a copy for one outfit, with two amounts of its own, 0-255 each. In game
+  they're the same style, some of them more faded, and a few glasses with the lens tinted or mirrored differently. They're
+  named by the style and not listed apart.
+- Hoods follow the game's own wardrobe, by what it does with each kind of headwear (in game, 2026-12-25): a hood up goes
+  over a cap worn forwards, a beanie, a visor, a headscarf or a balaclava, but not with a cap worn backwards, a hat with a
+  brim, a helmet, headphones or a mask of the whole head. The piece put on last wins: the hood goes down, the cap turns
+  round, or the hat comes off, and the notification says which. A few NPC hoods have no version that's down: they stay up, and
+  it says that too (kept on with other clothes over them, one can leave the chest bare). A saved outfit goes on as it was saved.
+- Many NPC tops are cut to be worn tucked in, and the game hides the body under them down to the waist. With nothing
+  worn over that edge you can see through the character there. The list has them in that cut, as on 0.15.0.
+- A hair piece the game takes the hair off for (thin NPC headbands, with the salon's hairstyles) doesn't go on: Kerosene
+  puts the hair back, and the notification says so, also when the game doesn't take it back (pick it again then).
+- Tights were listed in Pants before 0.15.1. A key bound to them is saved under Leggings now, so it does nothing after going
+  back to an older Kerosene (bind it again there).
+- 762 of the 10,001 NPC kit pieces from 0.12.0 aren't listed any more: they're templates the kits' other items only inherit
+  from, no outfit wears them, and the game takes them and shows nothing (`kBlank` in `src/wardrobe_colours.inc`). The styles
+  left keep their numbers, so Favorites and Key Bindings still find them, and a notification can name a style 10 where
+  the row says 1 / 8. 242 more are templates too, but another item puts their look on, so they stay.
+- One row per piece in Clothing and Extra Pieces, its colors or styles picked on it: Favorites and Key Bindings keep the
+  color or style they were added on, the ones saved when each had a row of its own included. A favorite in Extra Pieces
+  still says Not found after a start until that page has been opened once, as before.
+- The game's own dressing leaves some catalog pieces out, and with some clothes together it puts none on (every other change
+  of a ski mask on Jason). Kerosene then puts the piece on by its key and the rest back on. If that doesn't
+  show it, what was on goes back on, and the notification says so. A piece the game doesn't take back is named there, and it's
+  in Wearing Now as Off, to put on from there.
+- The Motocross Jersey, Pants and Boots (part of a story outfit) go on together: the game takes them off when other tops,
+  pants or shoes are put on next to them. Picking other clothes takes all three off and puts back what was on before
+  them. After a load the game has them in other clothes again: pick one of the three to put the set back on.
+- After a load, most NPC kit pieces are off Jason and Lucia even with Keep Changes in Save on (in game: a beanie came back,
+  a backpack, glasses, a name tag and tights didn't), probably because the game dresses them before Kerosene has
+  registered the kits that define those pieces. Wear the saved outfit again: it puts them back.
+- A ped can wear 64 pieces at once, the parts of the body included (Jason and Lucia have about 30 of their own): the game
+  crashes on the next one, so Kerosene puts no more on and says so.
 - Add All to Wardrobe (0.14.2, EXP, #223): about 3,000 pieces through the game's own transaction, 25 to a commit,
   600 ms apart (about a minute, while Kerosene's other jobs wait); what it adds stays in the save. Hairstyles, hair
   colours, facial hair and brow colours are left out: the game offers them only slots with no room (`fits = 0`), where
@@ -56,7 +99,12 @@ marked **N/A**, and say what to use instead.
   and 6 (style 2) have no head in the game; the game's NPCs also wear gloves and shoes with some suits, which Kerosene
   leaves to you. Costume sets are checked in the simulator, not yet in game. The women's
   animal costume is in no kit, so it has no item id and isn't listed (the men's is). There are no radios in any kit. An
-  item that comes in several packs is listed once per pack, with the same name and a style number. The
+  item that comes in several packs is listed once per pack, with the same name and a style number. Tights, base layer tops
+  and overalls are in the slots of the body's own layers: they can be taken off, and are listed in Wearing Now, only where
+  the ped has its own legs and / or torso under them (Jason, Lucia and every NPC checked have; otherwise the piece is the
+  body and stays). The 26 categories the game has no name for that hold only things to wear (glasses, bracelets, belt gear,
+  name tags, anklets, holsters, piercings) are known by their number: any piece in one is listed in Wearing Now, not in Body
+  Layers, and taken off with the rest. The
   game's own pieces (a shop or mission mask) are kept over a Wardrobe change, Put Clothes Back and saved outfits by
   their key or one built for them; one the game has no key for on that body can't be put back (the log names it).
 - **Body Layers** (Wardrobe, 0.12.1, EXP, from Syarx's #66): Jason and Lucia only. Layers the game has no name for show
@@ -72,7 +120,10 @@ marked **N/A**, and say what to use instead.
   cs_mandy's looks under larp); on NPCs it is the same call on another ped. A story model's own clothes have no key the
   game keeps: Put Clothes Back can only put such a ped back into the look it wore once Kerosene has seen that look (put
   it on once); until then it says to pick the look in Character Looks. Wearing Now leaves out pieces in categories
-  Kerosene can't name (they may be the body), so an NPC piece in such a category isn't listed.
+  Kerosene can't name (they may be the body) unless the piece itself is known.
+- Wearing Now's Off rows on any ped: they last until the piece is on again, Put Clothes Back, or the ped or the game is gone
+  (they come back after Insert, from `wardrobe_peds.ini`). A story model's own piece can have no key the game builds: it
+  goes back on with the whole look it belongs to, so the ped is dressed again for a moment.
 - Armour Vest (0.11.0): checked in game as Jason (the vest gave 150 / 150 armour; the armour profile alone gave none).
   On a model you became the vest goes on its look: whether that gives armour isn't checked yet. If it ends with "No
   armour", ViceHook.log has every vital before and after each step (`armour:` lines): please send it.
@@ -465,7 +516,10 @@ marked **N/A**, and say what to use instead.
   (pick it again in Model Changer); Put Clothes Back dresses Jason or Lucia in their wardrobe outfit in place (since
   0.14.0, #83: in everything Take Off Everything took off, when it was used; a piece the game won't put back keeps that
   set for another press). A wardrobe piece put on over a story outfit's clothes still builds the look from the wardrobe,
-  and those clothes give way to it. Wearing Now's Off rows wait while a look from Wear Their Look is on. Take Off
+  and those clothes give way to it. A look from Wear Their Look has Off rows
+  of its own, kept with it (`wear_look.ini`); the ones of your own clothes wait until you're out of it. Take Off
+  Everything takes a look's clothes too, and builds the look again without them; a look with no body under its clothes
+  only loses its accessories. Stay Undressed isn't for a look. Take Off
   Everything is one pass: a safe house, an interior or a respawn dresses the character again. Stay Undressed (0.9.2,
   EXP) checks twice a second and takes the clothes off again; it is session only and switches itself off when you dress.
   0.13.1: when the game keeps putting a lead's clothes back (it fills them from the outfit it keeps for them), Take Off
@@ -678,7 +732,7 @@ marked **N/A**, and say what to use instead.
   (Jason in one of Jason's looks) the guard steps aside: its pieces are their own (0.11.1, #124). A piece with no key of its own on this body (some of a story model's
   own) can't be put back by itself (logged). Looks worn before this build have no "before": the first Restore builds the
   lead afresh from their record and wardrobe instead. Every step and piece is in ViceHook.log (`way back:`).
-  0.13.1: the Wardrobe changes a look while it's on: accessories and hair on over it, its accessories off, and clothes
+  0.13.1: the Wardrobe changes a look while it's on: accessories and hair on over it, any piece of it off, and clothes
   (tops, hoodies, trousers, shoes), after which the game builds the look again as a whole so the body is hidden under
   what's worn now (not yet checked in game; if the build can't hold a change the look goes back as it was, with a
   notification, accessories and hair kept). The

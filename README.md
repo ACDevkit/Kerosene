@@ -127,7 +127,7 @@ or `INSTALL.txt` in the zip ([release/INSTALL.txt](release/INSTALL.txt); larp an
   lock), Heat, Criminal Profile, Training Levels, Relationship, Swap Character, Noclip, First Person, cash and BuckMe
 - **Model Changer:** become any of 2,540 peds, 304 animals among them (with controls to attack, jump, call and fly);
   Wear Their Look, Play as or Copy the Nearest NPC, Saved NPCs, Saved Character Looks, Restore Character
-- **Wardrobe:** the game's whole 6,311-piece catalog for Jason, Lucia and any ped, plus 10,001 NPC pieces (police, SWAT
+- **Wardrobe:** the game's whole 6,311-piece catalog for Jason, Lucia and any ped, plus 9,239 NPC pieces (police, SWAT
   and military gear, novelty masks, animal costumes); outfits saved 1:1, changes kept in your save, Add All to
   Wardrobe, Character Looks, Take Off Everything, Body Layers, Body Shape (EXP) with Body Presets, Clothes Only outfits, Always Shoeless
 - **Weapons:** all 130 weapons and their 130 unique variants, with pictures; Customize Weapons (every part, finish,

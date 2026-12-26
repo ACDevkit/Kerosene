@@ -65,4 +65,14 @@ inline Sort sortOf(bool wardrobeClothing, bool buildPart, bool bodyPart, bool li
     return listable ? Sort::Clothing : Sort::Other;
 }
 
+// The game files some clothing under the body's own layers (basebottoms: tights and bike shorts, basetops: base layer
+// tops, fullbody: overalls and boilersuits). Whether such a piece is worn over a body, so it can be listed and taken off
+// like any other: it's a piece Kerosene knows as clothing, and the ped has the legs (bodylowers) and / or torso
+// (bodyuppers) under it. Without them the piece is all there is, and taking it off would leave a hole.
+enum class Layer { None, Tops, Bottoms, Full, Uppers, Lowers };  // None: not one of the body's layers
+inline bool overBody(Layer slot, bool knownClothing, bool uppers, bool lowers) {
+    if (!knownClothing) return false;
+    return slot == Layer::Tops ? uppers : slot == Layer::Bottoms ? lowers : slot == Layer::Full && uppers && lowers;
+}
+
 }  // namespace wardroberules

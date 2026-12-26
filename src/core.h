@@ -288,6 +288,11 @@ struct Item {
     std::shared_ptr<const Thing> thing;  // 0.13.0: the thing this row stands for (Menu::thing), if any
     int hotkeyRow = -1;                  // 0.15.0 (#411): the Hotkey this row picks a key for (setsHotkey()), or -1
     std::function<uint32_t()> swatch;    // 0.13.5: a colour drawn as a small chip before its value (the Theme Studio)
+    // A list whose options used to be rows of their own (a clothing piece's colors): the name each one's row had, and what
+    // brings an option up without using it. Favorites and Key Bindings keep that name, so those saved before still work
+    // and a new one is for the color it was added on.
+    std::function<std::string(int)> optKey;
+    std::function<void(int)> showOpt;
     std::string offWhy;                  // 0.15.0: why the row can't be used (offIf()), shown with its N/A badge; "" when it can
     bool adjustable() const { return type == Type::Toggle || type == Type::Int || type == Type::Float || type == Type::List; }
 };
@@ -332,6 +337,7 @@ struct Menu {
     Menu& onEnter(std::function<void()> fn);     // the last item (a list): run fn on select, not on each change
     Menu& noSave();                              // the last item isn't remembered between sessions (Remember Options)
     Menu& quietRestore();                        // the last item comes back without its change code running (Remember Options)
+    Menu& optionKeys(std::function<std::string(int)> key, std::function<void(int)> show = nullptr);  // Item::optKey, showOpt
     Menu& keyNames();                            // the last List's options are key names: shown as on the key ("None" translated)
     Menu& saveAs(std::string key);               // the last item's name in settings.ini, when its label is built or translated
     Menu& setsHotkey(Hotkey h);                  // the last item picks that hotkey's key: Key Bindings can't bind it (#411)
@@ -342,6 +348,10 @@ struct Menu {
 };
 
 int create(const char* title, const char* image = nullptr);
+std::string rowKey(const Item& it);                    // the row's key, as Favorites and Key Bindings keep it (Item::optKey)
+bool isRow(const Item& it, const std::string& key, int* option);  // key is this row's, or an option's of it (-1: the row's)
+int rowByKey(const std::vector<Item>& items, const std::string& key, int* option);  // the row isRow finds (-1: none), an option's before a row's
+void showOption(int menu, int index, int option);      // that option brought up, not used
 Menu& get(int id);
 void push(int id);
 void pop();

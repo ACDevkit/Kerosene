@@ -453,6 +453,7 @@ bool restoreHere(int w, bool golden, bool automatic = false) {
     util::log("failsafe: %s built afresh from their story record: %s", whoName(w), built ? "ok" : "FAILED");
     WAIT(300);
     Ped me = game::me();
+    const double t0 = util::now();
     // 3. the head and body, if the record didn't bring them (a save that baked the damage in)
     repairBody(w, me, s.empty() ? nullptr : &s);
     // 4. every saved piece, 1:1 (body parts are never taken off; hair only once the saved hair is on)
@@ -487,6 +488,11 @@ bool restoreHere(int w, bool golden, bool automatic = false) {
             util::notify(i18n::tr("%s had no head or body (a save made in another look): Kerosene put them back as at %s.%s").c_str(), i18n::tr(whoName(w)).c_str(),
                          dateOf(s).c_str(), (" " + i18n::tr(kept ? "Your next save keeps it." : "Save the game so it stays.")).c_str());
         return true;
+    }
+    if (!ok && metaped::noRoomAt() >= t0) {  // not the save's fault: what they need couldn't be asked for
+        util::notify(i18n::tr("Restore Character: %s still has %s. The game has no room to load more clothes right now: try again in a minute, or restart the game").c_str(),
+                     i18n::tr(whoName(w)).c_str(), i18n::tr(missingText(h, w, false)).c_str());
+        return false;
     }
     if (!ok) {
         util::notify(i18n::tr("Restore Character: %s still has %s. The save's record of them is damaged: load an earlier save (ViceHook.log, \"failsafe\")").c_str(),

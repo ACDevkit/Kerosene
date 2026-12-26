@@ -546,7 +546,11 @@ void resume(int mask);                                // 0.13.1: those looks on 
 void adopt(int w, const std::vector<metaped::Worn>& pieces);  // lead w (1 Jason, 0 Lucia) is this now: their clean state (_before, _self)
 // 0.13.1: the Wardrobe changes a look (worker fiber): kept with it and put back on whenever it goes on again.
 void pieceOn(const Ped& p, const metaped::Worn& piece);       // a piece put on p over their look (item: the one picked; key: as it went on)
-void pieceOff(const Ped& p, uint32_t item);                   // a piece taken off p (one put on over the look, or the look's own)
+void pieceOff(const Ped& p, uint32_t item, const metaped::Worn* taken = nullptr);  // a piece taken off p (one put on over the look, or the look's own); taken: listed Off
+std::vector<metaped::Worn> takenOff(const Ped& p);            // what you took off p's look, for Wearing Now's Off rows
+bool ownTaken(const Ped& p, uint32_t item);                   // you took this piece of the look itself off
+void lookPieceBack(const Ped& p, uint32_t item);              // it is on again: the look's own, not a change of yours
+bool putLookOn(const Ped& p);                                 // worker fiber: p's look on again whole, with your other changes
 bool customized();                                            // the lead you are wears a look you changed
 bool lookOn(const Ped& p);                                    // lead p wears a look (0.13.1)
 void recordBack(int w);                                       // 0.14.0: lead w's own head and body written back into what the game keeps for them (worker fiber)
@@ -916,6 +920,16 @@ void readSettings(const util::Ini& ini);  // 0.15.0 (#407): settings.ini hair_co
 bool wardrobeClothing(uint32_t item);      // 0.15.0: a piece of the Wardrobe's clothing, whatever category the game files it under
 bool colourNeedsBuild(uint32_t item);      // 0.15.0 (#407): a hair or brow colour: it shows once the look is built again whole
 std::vector<uint32_t> wornItems(bool* ok = nullptr);  // what the wardrobe of the lead you are says they wear (items); *ok: it could be read
+// 0.15.1: the group of Extra Pieces a row kept by its name is on now (the tights were in Pants before): *group changed to it
+void movedGroup(const std::string& row, std::string* group);
+// A key bound to a row of a clothing category or of an Extra Pieces group: `title`'s is the one `page` lists now, so the row
+// is there whichever was open last. Returns the one it listed, for groupBack once the row has run (kNoGroup: no change).
+constexpr int kNoGroup = -1000;
+int showGroup(const std::string& page, const std::string& title);
+void groupBack(const std::string& page, int group);
+// A clothing category's names on Jason's and Lucia's pages, when `title` is one of them (else none): a favorite saved on one
+// is found on the other's.
+std::vector<std::string> categoryTitles(const std::string& title);
 uint32_t heldOutfit();              // the outfit the game holds for the lead you are now (0 none)
 void clearHeldOutfit();             // the outfit the game holds for the lead you are cleared (kept for Restore Story Outfit)
 // 0.13.1: what p shows now kept as the outfits the game holds for story character `character` (Jason 0x072B3FF4, Lucia
@@ -1028,7 +1042,8 @@ bool canWear(std::string* why = nullptr);
 // pack 0: the item's default pack (0x44E21C90); another pack keeps a piece from the game's own packs.
 bool pieceKey(const Ped& p, uint32_t item, PieceKey* out, std::string* why = nullptr, uint32_t pack = 0);  // false: no such piece for this body
 // Every piece on the ped: its item and category, and its key when the game's record of it holds a valid one (keyAt >= 0).
-struct Worn { uint32_t item = 0, cat = 0; uint64_t def = 0; PieceKey key; int keyAt = -1; };
+// pack: the pack it shows in (the game may show a piece in another than the one asked for: a hood down under a hat); 0 unknown.
+struct Worn { uint32_t item = 0, cat = 0; uint64_t def = 0; PieceKey key; int keyAt = -1; uint32_t pack = 0; };
 bool worn(const Ped& p, std::vector<Worn>* out, std::string* why = nullptr);
 // The raw bytes behind every piece (lab `mped raw`, 0.12.1): the component's entry (0x28 bytes), the record the entry points to
 // (0x60 bytes) and the piece's definition (0x60 bytes). For pieces whose record holds no key `worn` can read.
@@ -1042,10 +1057,14 @@ bool buildPart(uint32_t category);         // of the body parts, the ones only a
 bool bodyPart(uint32_t category);          // body layers, head, eyes, teeth, lashes, nails, a story model's skin tone and make-up: never listed or taken off
 bool hair(uint32_t category);              // hair and beards (a ped's own hair may have no key: only replaced, never just taken off)
 bool listable(uint32_t category);          // clothing, accessories, hair and beards: a piece in it can be listed and taken off without baring the body
+bool gear(uint32_t category);              // things to wear the game files outside its named categories (glasses, bracelets, belt gear...)
 bool covers(uint32_t category);            // clothing that covers the body (only taken off a ped with a body under it)
 int itemFits(uint32_t item, int gender);   // 1: the item has a version for that body (the game's key builder), 0 no, -1 unknown
 int pieceLoaded(const PieceKey& k);                                  // 1 loaded, 0 not yet, -1 unavailable
 bool requestPiece(const PieceKey& k, std::string* why = nullptr);    // ask the game to load it (nothing waits in the game)
+double noRoomAt();                                                   // when a request was last refused because the game is nearly full (-1 never)
+void askedTick(double now);                                          // every frame: requests not repeated for a while are taken back
+bool full(const Ped& p);                                            // it wears as many pieces as the game can hold: no more go on
 bool wearPiece(const Ped& p, const PieceKey& k);                     // a loaded piece on, through the game's script command
 void removePiece(const Ped& p, uint32_t item);                       // an item off, through the game's script command
 bool hasBody(const std::vector<uint32_t>& categories);               // both body layers (basetops + basebottoms, or a story model's bodyuppers + bodylowers)
