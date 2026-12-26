@@ -427,6 +427,7 @@ bool supported();
 ui::Indicator equipment();
 void toggle(const Vehicle& v);
 void tick(double now, const Vehicle& v);  // traffic stops for the car you drive while its siren is on
+void clearDriverless();  // release the per-car permission on unload
 void trafficOff();  // and for the car you're in not again before its siren has been off
 }  // namespace siren
 // KERO Radio (keroradio.cpp, 0.15.0): the songs in mods\Kerosene\radio as a station of the car's radio.

@@ -340,6 +340,34 @@ ui::Indicator equipment() { return ui::Indicator::NA; }
 void toggle(const Vehicle&) { util::notify("Police Siren: needs game build 1.0.2.1"); }
 #endif
 
+// Allow an already sounding siren to continue when the driver steps out. Never start it
+// here: the horn stays in charge, including when the player turns it off just before leaving.
+namespace {
+constexpr uint64_t kNoDriver = 0x4691430DE010F97Cull;  // SET_SIREN_WITH_NO_DRIVER
+std::vector<Vehicle> g_allowed;
+
+void driverless(const Vehicle& v, bool driving) {
+    if (!supported() || !game::nativeOk(kNoDriver)) return;
+    g_allowed.erase(std::remove_if(g_allowed.begin(), g_allowed.end(), [&](const Vehicle& car) {
+        if (!game::exists(car)) return true;
+        const auto driver = VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1);
+        if ((!driver.valid() || driver == game::me()) && sounds(car)) return false;
+        AUDIO::SET_SIREN_WITH_NO_DRIVER(car, FALSE);
+        return true;
+    }), g_allowed.end());
+    if (!driving || std::find(g_allowed.begin(), g_allowed.end(), v) != g_allowed.end()) return;
+    if (equipment() != ui::Indicator::On) return;
+    AUDIO::SET_SIREN_WITH_NO_DRIVER(v, TRUE);
+    g_allowed.push_back(v);
+}
+}  // namespace
+
+void clearDriverless() {
+    for (const Vehicle& car : g_allowed)
+        if (game::exists(car)) AUDIO::SET_SIREN_WITH_NO_DRIVER(car, FALSE);
+    g_allowed.clear();
+}
+
 // ---- traffic stops for it
 namespace {
 Vehicle g_stops;  // the car it stops for
@@ -353,6 +381,7 @@ static void goOn() {
     g_stops = {};
 }
 void trafficOff() {
+    clearDriverless();
     goOn();
     g_quiet = g_in;
     g_look = util::now() + 1;
@@ -363,13 +392,15 @@ void tick(double now, const Vehicle& v) {
     g_in = v;
     if (g_quiet.valid() && !sounds(g_quiet)) g_quiet = {};
     const bool here = v.valid() && sounds(v) && VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, -1) == game::me();
+    driverless(v, here && v != g_quiet);
     if (g_stops.valid() && ((here && v != g_stops) || !sounds(g_stops))) {
         util::log("siren: traffic goes on");
         goOn();
     }
-    if (!here || v == g_quiet || g_stops.valid() || !vhx::ready(vhx::Feature::SirenTraffic)) return;
+    static double retryTraffic = 0;
+    if (now < retryTraffic || !here || v == g_quiet || g_stops.valid() || !vhx::ready(vhx::Feature::SirenTraffic)) return;
     if (undo::set(undo::kKerosene, undo::sirenTraffic(v), {})) g_stops = v, util::log("siren: on, and traffic stops for it");
-    else g_look = now + 5;
+    else retryTraffic = now + 5;
 }
 
 }  // namespace siren

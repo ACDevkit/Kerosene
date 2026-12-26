@@ -968,6 +968,7 @@ void unguard() {
 // ViceHook's unload handler (util::onPluginUnload): no car left indestructible (#275) or boosted (#320) by a reload. The
 // options themselves stay as they are: the reloaded Kerosene puts them back on the car you're in.
 void unloadNow() {
+    siren::clearDriverless();
     unguard();
     performance.clear();
 }
