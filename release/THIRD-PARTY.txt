@@ -85,6 +85,12 @@ Vehicle Pictures: rANS model tables and lane decoder (MIT) - Microsoft silicon-r
   MIT License, Copyright (c) Microsoft Corporation; the full notice is in src/ttpf.cpp.
   https://github.com/microsoft/silicon-rans
 
+Passers-by's clothes: the archive reader (MIT) - vicerpf by Ethan Aldrich
+  src/kitfiles.cpp reads the player's own packs.rpf the way vicerpf's docs/FORMAT.md and core/src/rpf.rs describe RPF9
+  archives (header, table of contents, ciphers, chunks). No key and no content of the game is included.
+  MIT License, Copyright (c) 2026 Ethan Aldrich.
+  https://github.com/0x000NULL/vicerpf
+
 MurmurHash3 (public domain) - Austin Appleby: the name hash of the game's texture names (src/ttpf.cpp).
 
 No Spread / No Recoil - Gamen0ut, pull request #242 (Kerosene's own contributor; README, Credits).

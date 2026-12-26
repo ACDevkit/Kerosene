@@ -522,6 +522,19 @@ bool util::onPluginUnload(void (*handler)()) {
     return true;
 }
 
+void* util::keptMemory(const wchar_t* name, size_t size) {
+#if defined(_WIN32)
+    wchar_t full[80];
+    swprintf_s(full, L"Kerosene.%ls.%lu", name, GetCurrentProcessId());
+    // neither the handle nor the view is ever given back: that is what keeps it for the next copy
+    const HANDLE h = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, DWORD(size), full);
+    return h ? MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, size) : nullptr;
+#else
+    (void)name, (void)size;
+    return nullptr;  // the simulator: nothing outlives a copy
+#endif
+}
+
 namespace {
 // The pads through ViceHook's getPadState when it has one (XInput, and the layer's SDL3 pads), else XInput's own, merged
 // into *out. 0.14.5 (#341): out of padState, for padFollow.

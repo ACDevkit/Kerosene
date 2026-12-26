@@ -373,8 +373,7 @@ const std::vector<uint32_t>& modelParts(uint32_t slot) {
                 int n = 0;
                 for (const std::string& h : util::split(l.substr(prefix.size()), ',')) {
                     const uint32_t item = uint32_t(strtoul(h.c_str(), nullptr, 16));
-                    if (!item) continue;
-                    const uint32_t s = vh::invoke<uint32_t>(kItemSlot, uint64_t(item));
+                                const uint32_t s = vh::invoke<uint32_t>(kItemSlot, uint64_t(item));
                     if (s && s != item) g_modelParts[s].push_back(item), ++n;
                 }
                 util::log("mod shop: %s: %d parts of its kits in %zu slots", m->name.c_str(), n, g_modelParts.size());
@@ -548,6 +547,7 @@ void fullUpgrade() {
     for (uint32_t s : c.slots) {
         if (!upgradeSlot(s) || listed(s).empty()) continue;
         const uint32_t item = best(listed(s));
+        if (!item) continue;
         util::log("mod shop: Full Upgrade: %s (%08X): %s (%08X) of %zu", slotName(s).c_str(), s, partName(item).c_str(), item, listed(s).size());
         if (readSlot(v, s) == int64_t(item)) { ++already; continue; }
         fit(v, s, item, false);
@@ -555,6 +555,58 @@ void fullUpgrade() {
     }
     endBatch();
     if (!n) util::notify(already ? i18n::tr("Already fully upgraded (%d slots)").c_str() : i18n::tr("The game lists no upgrade parts for this vehicle").c_str(), already);
+}
+
+// Mod Shop Anywhere's full upgrades: the parts that rate best together (vperf::allround, from the measured effect of every
+// part). A vehicle that can't be rated, or one that isn't a car or truck, gets the highest stages the game lists.
+constexpr uint32_t kSlotGrip = 0x40665BB5, kSlotHandling = 0xFB1F80FF, kSlotAero = 0xF6A0EA1C, kSlotEngine = 0x1324C9DA, kSlotTransmission = 0x03BC4FB4,
+                   kSlotAirFilter = 0x235E97C9, kSlotManifold = 0x845694EE, kSlotRacePrep = 0x8A4A3454;
+// The highest "Stage N" / "Level N" / "Tier N" of a slot's parts, 0 when none has one: the order the game lists them in says nothing
+// (the last Race Prep part of a Tailgater S is a lift kit), so that slot is left as it is.
+uint32_t bestStage(const std::vector<uint32_t>& parts) {
+    const uint32_t item = best(parts);
+    const std::string n = util::lower(partName(item));
+    for (const char* w : {"stage ", "level ", "tier "})
+        if (item && n.find(w) != std::string::npos) return item;
+    return 0;
+}
+
+// What goes in each slot. False: the parts list can't be read.
+bool upgradeParts(const Vehicle& v, bool rated, vperf::Goal goal, std::map<uint32_t, uint32_t>* out) {
+    const Car& c = car(true);
+    if (!c.readable) return false;
+    const bool measured = rated && vehicles::drivetrainSupported(c.model);
+    std::map<uint32_t, uint32_t>& put = *out;
+    std::set<uint32_t> chosen;  // the slots the figures decide
+    if (measured) {
+        const bool engine = !listed(kSlotEngine).empty();
+        std::vector<vperf::Choice> choices;
+        for (uint32_t s : vperf::slots()) {
+            const bool any = s == kSlotGrip || s == kSlotHandling || s == kSlotAero;  // nothing to see, and they fit every car
+            const bool air = s == kSlotAirFilter || s == kSlotManifold;               // the same, for a car with an engine
+            if (!any && !air && !upgradeSlot(s)) continue;                            // spoilers and windows are looks
+            std::vector<uint32_t> from;
+            if (!any)
+                for (uint32_t item : listed(s))
+                    if (vperf::measured(item)) from.push_back(item);
+            if (any || (air && engine && from.empty())) from = vperf::partsOf(s);
+            if (from.empty()) continue;
+            choices.push_back({s, uint32_t(std::max<int64_t>(0, readSlot(v, s))), from});
+        }
+        put = vperf::allround(choices, goal);
+        for (const vperf::Choice& ch : choices) chosen.insert(ch.slot);
+        // The figures know each part alone. A tuned engine runs out of gears in the lower transmissions: with one the highest is the
+        // best for all (a Buffalo with everything else the same: 912 / 711 instead of 907 / 665).
+        if (const auto e = put.find(kSlotEngine); (e != put.end() ? int64_t(e->second) : readSlot(v, kSlotEngine)) > 0)
+            if (const uint32_t item = bestStage(listed(kSlotTransmission))) put[kSlotTransmission] = item;
+    }
+    for (uint32_t s : c.slots) {
+        if (!upgradeSlot(s) || listed(s).empty() || chosen.count(s)) continue;
+        if (s == kSlotHandling) continue;              // no stages: without the figures the one it has stays
+        if (measured && s == kSlotRacePrep) continue;  // a whole set: its own tires and handling would undo the choice
+        if (const uint32_t item = bestStage(listed(s))) put[s] = item;
+    }
+    return true;
 }
 
 void backToStock() {
@@ -1046,6 +1098,12 @@ int64_t readSlot(const Vehicle& v, uint32_t slot) {
     return got;
 }
 
+size_t partsSignature(const Vehicle& v) {
+    size_t h = 1469598103u;
+    for (uint32_t id : nowParts(v).ids) h = (h ^ id) * 1099511628211ull;
+    return h;
+}
+
 void forgetCar() {
     g_info = InfoCache{};
     forgetNowParts();
@@ -1094,6 +1152,31 @@ void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart) {
     g_pending.push_back({v, slot, item, util::now() + 0.4, added || !item, g_openBatch});
     for (Batch& b : g_batches) if (b.id == g_openBatch) ++b.total;
     if (g_cur.v == v && g_cur.slot == slot) g_cur.at = 0;  // the page reads it again
+}
+
+std::map<uint32_t, uint32_t> stockParts(const Vehicle& v, bool upgrades) {
+    std::map<uint32_t, uint32_t> out;
+    if (const Stock* s = stockOf(v, false))
+        for (const auto& [slot, item] : s->items) if (!upgrades || upgradeSlot(slot)) out[slot] = item;
+    return out;
+}
+// Mod Shop Anywhere's Extras tab: the parts of a full upgrade for each goal, and parts put on without a word (a preview).
+bool upgradePlan(const Vehicle& v, int goal, std::map<uint32_t, uint32_t>* out) {
+    out->clear();
+    return upgradeParts(v, vperf::ready(v), vperf::Goal(goal), out);
+}
+int putParts(const Vehicle& v, const std::map<uint32_t, uint32_t>& parts, std::vector<uint32_t>* refused) {
+    int n = 0;
+    if (!apiParts() || !game::exists(v)) return -1;
+    for (const auto& [slot, item] : parts) {
+        const int64_t cur = readSlot(v, slot);
+        if (cur < 0 || cur == int64_t(item)) continue;
+        rememberStock(v, slot, cur);
+        if (item ? api().add(v, item) : api().remove(v, uint32_t(cur))) ++n;
+        else refused->push_back(slot);
+    }
+    forgetNowParts();
+    return n;
 }
 
 int buildMenu() {

@@ -16,6 +16,7 @@
 
 #include <map>
 
+namespace nativeWardrobe { void modShopHere(); }  // here_modshop.cpp
 namespace vehicles {
 namespace {
 // ---- spawner state ----
@@ -1287,10 +1288,12 @@ int buildOptions() {
             Vector3 r = ENTITY::GET_ENTITY_ROTATION(v, 2);
             ENTITY::SET_ENTITY_ROTATION(v, game::vec(0, 0, r.z), 2, TRUE);
         })
-        .action("Mod Shop Anywhere", "The game's own mod shop menu on the car you sit in, right where you are.", [] {}).soon()
         .link("Mod Shop", shop, "Every slot and part the game lists for the vehicle you're in: engine, brakes, body "
               "kit, rims, liveries, lights... Full Upgrade, Random Look and Back to Stock too.")
         .markNew("0.11.1")
+        .action("Mod Shop Anywhere", "As Jason or Lucia: the game's own mod shop menu on the vehicle you sit in, where you stand, with the parts and "
+                "exclusive builds of every mod shop, free of charge. Stop first. Hold the back key to leave.",
+                [] { nativeWardrobe::modShopHere(); ui::close(); }).exp()
         .link("Wheels & Tires", wheels, "Rims, tires, wheel size, width, camber, ride height, tire grip and more; "
               "Bulletproof Tires.")
         .markNew("0.11.1")
@@ -1426,6 +1429,7 @@ void tick(double now) {
     vautodrive::tick(now);
     vcustom::tick(now);
     vshop::tick(now);
+    vperf::tick(now);
     // A vehicle that sinks through the ground in its first second is put back where it was made, once.
     for (size_t i = 0; i < g_watch.size();) {
         Watch& w = g_watch[i];

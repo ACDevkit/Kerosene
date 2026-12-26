@@ -1525,6 +1525,8 @@ bool anyOn() {
     load();
     return g_st[0].on || g_st[1].on;
 }
+bool g_held = false;  // hold()
+void hold(bool on) { g_held = on; g_controlSince = util::now(); }  // (after it: a moment, as after a switch)
 bool anyWorn() {
     load();
     return anyOn() || g_back[0].guard || g_back[1].guard;
@@ -1754,6 +1756,7 @@ void tick(double now) {
 #ifdef KEROSENE_LAB
     labSample(now);
 #endif
+    if (g_held) return;
     if (now < g_next) return;
     g_next = now + kEvery;
     const Ped me = game::me();
@@ -1939,6 +1942,11 @@ bool lookOn(const Ped& p) {
     return w >= 0 && g_st[w].on;
 }
 bool applying() { return g_applying; }
+bool dressAgain(const Ped& p) {
+    load();
+    const int w = who(p);
+    return w >= 0 && g_st[w].on && !g_applying && apply(w, p, true);
+}
 // 0.14.0: the failsafe, before it builds lead w afresh: their own head and body written back first (ownRecordBack)
 void recordBack(int w) {
     load();

@@ -527,10 +527,23 @@ void ensureThread() {
 //   inj: cmp rax,[r10+20h] / jae zero / movss xmm0,[rsi+4] / maxss xmm0,[r10+28h] / movss [rsi+4],xmm0 /
 //   movss xmm0,[rsi+8] / maxss xmm0,[r10+2Ch] / movss [rsi+8],xmm0 / zero: cmp rax,[r10+30h] / jae zeroR / xor r11d,r11d /
 //   mov [rsi+4],r11 / mov [rsi+0Ch],r11 / zeroR: cmp rax,[r10+38h] / jae done / xor r11d,r11d / mov [rsi+14h],r11 /
+//   (zeroR's jae and fall-through go to zeroT: cmp rax,[r10+58h] / jae done / xor r11d,r11d / mov [rsi+4],r11: the triggers
+//   alone, keepTriggers) /
 //   done: mov eax,ebx / add rsp,28h / pop rbx / pop rsi / ret
 // The three zeroed imm64 fields take d's address (kStubImm). (A stub of 0.10.2's first builds, without the triggers,
 // is left in place after a hot reload and called by the new one.)
 const unsigned char kStub[] = {
+    0x56, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x89, 0xD6, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x41,
+    0xFF, 0x12, 0x89, 0xC3, 0x84, 0xDB, 0x74, 0x03, 0x48, 0x85, 0xF6, 0x0F, 0x84, 0x90, 0x00, 0x00, 0x00, 0x49, 0xBA, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x41, 0xFF, 0x52, 0x10, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x49, 0x3B, 0x42, 0x08, 0x73, 0x07, 0x45, 0x8B, 0x5A, 0x18, 0x44, 0x21, 0x1E, 0x49, 0x3B, 0x42, 0x50, 0x73, 0x14,
+    0x45, 0x8B, 0x5A, 0x40, 0x44, 0x21, 0x1E, 0x49, 0x3B, 0x42, 0x48, 0x73, 0x07, 0x45, 0x8B, 0x5A, 0x44, 0x44, 0x09, 0x1E,
+    0x49, 0x3B, 0x42, 0x20, 0x73, 0x20, 0xF3, 0x0F, 0x10, 0x46, 0x04, 0xF3, 0x41, 0x0F, 0x5F, 0x42, 0x28, 0xF3, 0x0F, 0x11,
+    0x46, 0x04, 0xF3, 0x0F, 0x10, 0x46, 0x08, 0xF3, 0x41, 0x0F, 0x5F, 0x42, 0x2C, 0xF3, 0x0F, 0x11, 0x46, 0x08, 0x49, 0x3B,
+    0x42, 0x30, 0x73, 0x0B, 0x45, 0x31, 0xDB, 0x4C, 0x89, 0x5E, 0x04, 0x4C, 0x89, 0x5E, 0x0C, 0x49, 0x3B, 0x42, 0x38, 0x73,
+    0x07, 0x45, 0x31, 0xDB, 0x4C, 0x89, 0x5E, 0x14, 0x49, 0x3B, 0x42, 0x58, 0x73, 0x07, 0x45, 0x31, 0xDB, 0x4C, 0x89, 0x5E, 0x04, 0x89, 0xD8, 0x48, 0x83, 0xC4, 0x28, 0x5B, 0x5E, 0xC3};
+// 0.13.1 to 0.14.x (no triggers-only zeroing): told apart after a hot reload, and replaced (hookReadingTable).
+const unsigned char kStubV4[] = {
     0x56, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x89, 0xD6, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x41,
     0xFF, 0x12, 0x89, 0xC3, 0x84, 0xDB, 0x74, 0x03, 0x48, 0x85, 0xF6, 0x0F, 0x84, 0x83, 0x00, 0x00, 0x00, 0x49, 0xBA, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x41, 0xFF, 0x52, 0x10, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -586,15 +599,18 @@ struct StubData {
     volatile uint32_t orBits;       // +68 0.13.0: buttons handed to the game ...
     volatile ULONGLONG orUntil;     // +72 ... while GetTickCount64() is below this
     volatile ULONGLONG gUntil;      // +80 0.13.1: gkeep and orBits apply only while GetTickCount64() is below this (#258)
+    volatile ULONGLONG zeroTUntil;  // +88 the triggers alone read 0 while below this (a shop menu opened here: keepTriggers)
 };
 static_assert(offsetof(StubData, until) == 8 && offsetof(StubData, now) == 16 && offsetof(StubData, keep) == 24 &&
                   offsetof(StubData, injUntil) == 32 && offsetof(StubData, injLT) == 40 && offsetof(StubData, injRT) == 44 &&
                   offsetof(StubData, zeroUntil) == 48 && offsetof(StubData, zeroRUntil) == 56 && offsetof(StubData, gkeep) == 64 &&
-                  offsetof(StubData, orBits) == 68 && offsetof(StubData, orUntil) == 72 && offsetof(StubData, gUntil) == 80,
+                  offsetof(StubData, orBits) == 68 && offsetof(StubData, orUntil) == 72 && offsetof(StubData, gUntil) == 80 &&
+                  offsetof(StubData, zeroTUntil) == 88,
               "the stub reads these offsets");
 constexpr size_t kStubV1DataSize = 48;  // an older copy's data block ends before zeroUntil
 constexpr size_t kStubV2DataSize = 64;  // 0.12.x's ends before gkeep
 constexpr size_t kStubV3DataSize = 80;  // 0.13.0's ends before gUntil
+constexpr size_t kStubV4DataSize = 88;  // 0.13.1's ends before zeroTUntil
 // 0.13.1 (#258): the combo guard holds this long past Kerosene's last frame. Longer than any frame of play, so a stutter
 // doesn't let a combo's first button through; short enough that a button pressed in the game's pause menu (which
 // stops Kerosene's frames) reaches it.
@@ -666,12 +682,17 @@ void* stubV3Orig(void* code) {  // 0.13.0's stub (a combo guard with no end, #25
     auto* d = static_cast<StubData*>(stubDataOf(code, kStubV3, sizeof(kStubV3), kStubOldImm, 3));
     return d && readable(d, kStubV3DataSize) && d->magic == kMagic ? d->orig : nullptr;
 }
+void* stubV4Orig(void* code) {  // 0.13.1's stub (the triggers only with the left stick)
+    auto* d = static_cast<StubData*>(stubDataOf(code, kStubV4, sizeof(kStubV4), kStubImm, 3));
+    return d && readable(d, kStubV4DataSize) && d->magic == kMagic ? d->orig : nullptr;
+}
 // The layer's own function under any stub of Kerosene's.
 void* layerFn(void* fn) {
     if (StubData* d = stubAt(fn)) return d->orig;
     if (void* o = stubV1Orig(fn)) return o;
     if (void* o = stubV2Orig(fn)) return o;
     if (void* o = stubV3Orig(fn)) return o;
+    if (void* o = stubV4Orig(fn)) return o;
     return fn;
 }
 
@@ -708,6 +729,7 @@ StubData* makeStub(void* orig, void** codeOut) {
     d->orBits = 0;
     d->orUntil = 0;
     d->gUntil = 0;
+    d->zeroTUntil = 0;
     void* code = d->now ? makeCode(kStub, sizeof(kStub), kStubImm, 3, d) : nullptr;
     if (!code) {
         VirtualFree(d, 0, MEM_RELEASE);
@@ -936,6 +958,7 @@ bool hookReadingTable(void** vtbl) {
     // place, calling what it called (the old one stays in memory, unused).
     if (void* o = stubV1Orig(cur)) cur = o;
     else if (void* o2 = stubV2Orig(cur)) cur = o2;  // 0.13.0: 0.12.x's can't guard a combo: replaced the same way
+    else if (void* o4 = stubV4Orig(cur)) cur = o4;
     else if (void* o3 = stubV3Orig(cur)) {           // 0.13.1: 0.13.0's guard never lapses (#258): replaced too,
         static_cast<StubData*>(stubDataOf(cur, kStubV3, sizeof(kStubV3), kStubOldImm, 3))->gkeep = ~0u;  // let go first
         cur = o3;
@@ -2455,6 +2478,14 @@ void keepCameraPad(bool rightStick) {
     g_camEmuUntil.store(until);
 }
 
+// Only the triggers: the shop menus opened here zoom with them, and the game's own shop camera took the picture every other frame
+// while one was held. Its menu needs everything else, the left stick too.
+void keepTriggers() {
+    if (!g_padInput || !g_filterEnabled) return;  // settings.ini pad_input=0: the pad is the game's
+    const ULONGLONG until = GetTickCount64() + 200;
+    for (StubData* d : g_stubs) d->zeroTUntil = until;
+}
+
 bool cameraPadKept() { return g_padInput && g_filterEnabled && !g_stubs.empty(); }
 
 // 0.13.0, the pad combo guard (ui.cpp, every frame): XInput bits to GameInput's, and back (layerButtons).
@@ -2603,6 +2634,7 @@ bool guardPad(uint32_t hide, uint32_t pass, uint32_t passMs) { g_simGuardHide = 
 uint32_t g_simLayerButtons = 0;  // 0.13.1: what the simulated layer hands the game beyond the pad (its stand-in pad)
 bool g_simLayerPad = false;      // ... and whether it has a gamepad reading at all
 bool layerButtons(uint32_t* xinput) { *xinput = g_simLayerPad ? g_simLayerButtons : 0; return g_simLayerPad; }
+void keepTriggers() {}
 bool cameraPadKept() { return true; }  // the simulated game reads no pad of its own: nothing turns twice
 void tick() {}
 void block(uint32_t what) {  // the simulator: ViceHook's flags (no keyboard filter here, so the menu's keys are every key)

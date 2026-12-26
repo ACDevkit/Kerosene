@@ -16,6 +16,16 @@ marked **N/A**, and say what to use instead.
   aren't decoded yet. Part names are the game's English ones in every language; the game names only the 11,461 parts its shops sell. A colour without a name shows by its colour and hex, and a model's own part with no name anywhere in the game's files (about 15,900) as its slot and place, "Spoiler 3 (factory)". Saved Vehicles can't save the dirt
   (no getter in this build) beyond a dirt slot, or a plate's text (My License Plate, if you set one, goes on it instead). Unlimited Nitrous is EXP: its natives come from VISE's static research, not yet
   checked in game here.
+- The shops' menus where you stand (Barber, Nails, Tattoo, Clothes and Mod Shop Anywhere; EXP, build 1.0.2.1 only): free roam
+  only, on foot (Mod Shop Anywhere: in the driver's seat). Pieces only passers-by wear exist for the game while Kerosene runs:
+  without it, or with a version that doesn't know them, the ones you own are gone after the next save (a message says so when
+  they couldn't be read). The game's room for owned clothing is raised from 5,700 to 30,000 pieces when the game starts with
+  Kerosene (not by a reload into this version: restart the game once); with more than 5,700 owned, a start without it drops
+  the rest. Nails Anywhere is Lucia's only (the game has no manicure for Jason). Mod Shop Anywhere's Extras tab isn't there
+  for motorcycles; its full upgrades are chosen by an estimate from measured parts, so another part can rate a few points
+  better on some cars. Opening Clothes Anywhere adds one piece for good for each shelf you own nothing of (the game hides an
+  empty shelf). A menu opened within a few seconds of a teleport or a switch of the lead can close by itself: open it again.
+  A few masks of the game's story (a diving mask) are refused by the game itself.
 - Police Siren (#126): traffic stops for it since 0.15.0, but cars haven't been seen pulling over neatly to the side.
 - Spawning many peds (0.13.1): the game has room for only so many people and animals at once. With about 120 spawned,
   a new one may not be made: Kerosene waits 12 s, then says the game may have no room (Ped Spawner > Delete All Spawned
