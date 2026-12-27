@@ -2272,10 +2272,57 @@ const char* layerName() {
         default: return "VIctory";
     }
 }
+
+// The hotkey layer groups several launchers together. Only refine the name for Discord.
+// Return fixed labels, never the program path, a directory name or the contents of a file.
 const char* presenceLayer() {
-    // Unknown programs use VIctory's keys. That fallback isn't a launcher identification.
-    if (layer() == Layer::Victory && !programIs(L"victory")) return "";
-    return layerName();
+    static const char* const detected = []() -> const char* {
+        std::wstring folder, name;
+        programPath(folder, name);
+        if (name.empty()) return "";
+        const auto is = [&](const wchar_t* exe) {
+            return _wcsnicmp(name.c_str(), exe, name.size() + 1) == 0;
+        };
+        const auto beside = [&](const wchar_t* file) {
+            if (folder.empty()) return false;
+            const DWORD a = GetFileAttributesW((folder + file).c_str());
+            return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+        };
+        if (is(L"foxhound.exe")) return "foxhound";
+        if (is(L"OceanDrive.exe")) return "Ocean Drive";
+        if (is(L"Nerr.exe") || is(L"Nerr Launcher.exe"))
+            return beside(L"runtime\\bin\\hustler_game.dll") ? "Nerr 7" : "Nerr (larp)";
+        if (is(L"LarpSandwich.exe")) return "LarpSandwich";
+        if (is(L"CoinTosser.exe")) return "CoinTosser";
+        // Unknown programs use VIctory's keys, but shouldn't advertise VIctory.
+        if (layer() == Layer::Victory && !programIs(L"victory")) return "";
+        if (underNerr7()) return "Nerr 7";
+        const char* label = layerName();
+        if (std::string_view(label) != "larp (CNF)") return label;
+
+        // Several distributions ship bin\larp.exe. Prefer package headers to GPU or folder guesses.
+        if (!folder.empty()) {
+            for (const wchar_t* file : {L"BUILD.txt", L"..\\BUILD.txt"}) {
+                FILE* f = _wfopen((folder + file).c_str(), L"rb");
+                if (!f) continue;
+                char buf[512] = {};
+                const size_t n = fread(buf, 1, sizeof buf - 1, f);
+                fclose(f);
+                const char* h = buf;
+                if (n >= 3 && std::memcmp(h, "\xef\xbb\xbf", 3) == 0) h += 3;
+                const auto starts = [h](const char* s) { return _strnicmp(h, s, std::strlen(s)) == 0; };
+                if (starts("LarpCity")) return "LarpCity";
+                if (starts("larp-dilih") || starts("dilih-stable")) return "larp-dilih";
+                if (starts("larp-amd") || starts("larp.exe built from github.com/iceboerg00/larp-amd")) return "larp-amd";
+                if (starts("GIMZZY")) return "Larp (GIMZZY)";
+                if (starts("larp (CNF)") || starts("CNF")) return "larp (CNF)";
+            }
+        }
+        if (beside(L"..\\dilih-stable.exe")) return "larp-dilih";
+        if (beside(L"..\\play.cmd") && !beside(L"..\\series-x.cmd")) return "Larp (GIMZZY)";
+        return "Larp";  // shared runtime, no reliable fork marker
+    }();
+    return detected;
 }
 std::string keyName(int vk) {
     for (const KeyName& k : kKeyNames) if (k.vk == vk) return k.name;

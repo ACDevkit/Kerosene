@@ -7,18 +7,40 @@
 
 namespace discordPresence {
 namespace {
-bool g_enabled = false;
+bool g_enabled = true;
 
 #ifdef _WIN32
 // Public application ID used by Kerosene Multi for the fork preview. Confirm with the maintainer before release.
 constexpr char kClientId[] = "1584092694882418691";
+constexpr char kTitle[] = "Grand Theft Auto VI";
+constexpr char kKerosene[] = "https://kerosene.gg/Kerosene-K-512.png";
+constexpr char kGameIcon[] = "https://logos-world.net/wp-content/uploads/2024/10/Gta-6-Logo.png";
+
+// Fixed public artwork only. Discord fetches the images and places the small badge at the lower right.
+// Keep each launcher's branding tied to a known version. Never turn an executable path into a URL.
+const char* launcherIcon(std::string_view layer) {
+    if (layer == "LarpCity" || layer == "larp (CNF)" || layer == "Larp")
+        return "https://git.larpcity.xyz/api/v1/repos/larpcity/larp/raw/apps/launcher/assets/"
+               "badge-256.png?ref=ebb48959a3fd4e74c106b553cb2f05758caab261";
+    if (layer == "Vodka")
+        return "https://git.gtahub.st/api/v1/repos/github/git.vodka.build--skuza--vodka/raw/"
+               "launcher/src-tauri/icons/icon.png?ref=330ec3044bb28214297d22537148ecd81efd78fd";
+    if (layer == "SHADDER (larp)")
+        return "https://raw.githubusercontent.com/shadder6/SHADDER/e138276cfdd5c07e180d91d4556ef5abef6020ec/"
+               "shadder-launcher/assets/shadder_logo_transparent.png";
+    return kGameIcon;
+}
+
+std::string displayName(std::string_view layer) {
+    if (layer == "larp (CNF)") return "Larp (CNF)";
+    if (layer == "Vodka") return "VODKA";
+    if (layer == "darner") return "Darner";
+    return std::string(layer);
+}
 
 std::string details(std::string_view layer) {
     if (layer.empty()) return "Playing with Kerosene";
-    if (layer == "larp (CNF)") layer = "Larp (CNF)";
-    if (layer == "Vodka") layer = "VODKA";
-    if (layer == "darner") layer = "Darner";
-    return "Playing " + std::string(layer) + " with Kerosene";
+    return "Playing " + displayName(layer) + " with Kerosene";
 }
 
 std::string activity(std::string_view layer, std::time_t start) {
@@ -27,9 +49,15 @@ std::string activity(std::string_view layer, std::time_t start) {
     args.set("pid", V::number(GetCurrentProcessId()));
     if (start) {
         V& card = args.set("activity", V::object());
-        card.set("type", V::number(0));  // Playing. Discord controls the app title.
+        card.set("type", V::number(0));  // Playing
+        card.set("name", V::string(kTitle));
         card.set("details", V::string(details(layer)));
         card.set("timestamps", V::object()).set("start", V::number(double(start)));
+        V& art = card.set("assets", V::object());
+        art.set("large_image", V::string(launcherIcon(layer)));
+        art.set("large_text", V::string(layer.empty() ? kTitle : displayName(layer)));
+        art.set("small_image", V::string(kKerosene));
+        art.set("small_text", V::string("Kerosene"));
         V button = V::object();
         button.set("label", V::string("Get Kerosene"));
         button.set("url", V::string("https://kerosene.gg"));
@@ -134,12 +162,19 @@ struct Session {
         json::Value reply;
         if (!json::parse(packet, &reply) || reply.s("evt") == "ERROR") return false;
         if (phase == Waiting && reply.s("evt") == "READY") {
+            // Multi can start between the last ownership check and Discord's reply.
+            if (multiSharing()) return false;
             if (!send(Frame, activity(ui::presenceLayer(), start))) return false;
             phase = Sent;
             deadline = now + 5;
         } else if (phase == Sent && reply.s("cmd") == "SET_ACTIVITY" && reply.s("nonce") == "show") {
             phase = Active;
             deadline = 0;
+            // An acknowledgement confirms delivery, not rendering. Don't log Discord's user or asset data.
+            const auto* data = reply.get("data");
+            const std::string name = data ? data->s("name") : "";
+            util::log("Discord RPC: activity accepted (title: %s)",
+                      name.empty() ? "not returned" : name == kTitle ? "matched" : "different");
         }
         return true;
     }
@@ -189,7 +224,7 @@ void stop() {
 void tick(double now) {
 #ifdef _WIN32
     if (!g_enabled) {
-        if (g_checkMulti) stop();
+        if (g_session.start || g_checkMulti) stop();
         return;
     }
     if (now >= g_checkMulti) {

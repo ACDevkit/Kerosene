@@ -18,9 +18,19 @@ std::string fmt(const char* format, ...) {
 }
 std::wstring moduleDir() { std::abort(); }
 void notify(const char*, ...) { std::abort(); }
+std::string lastLog;
+void log(const char* format, ...) {
+    char text[256];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(text, sizeof text, format, args);
+    va_end(args);
+    lastLog = text;
+}
 }  // namespace util
 
-const char* ui::presenceLayer() { return "larp (CNF)"; }
+static const char* testLayer = "larp (CNF)";
+const char* ui::presenceLayer() { return testLayer; }
 
 namespace {
 using namespace discordPresence;
@@ -62,12 +72,20 @@ struct Peer {
     }
 };
 
-void checkCard(const json::Value& request, const std::string& expected, std::time_t start) {
+void checkCard(const json::Value& request, const std::string& expected, std::time_t start,
+               const char* logoPath, const char* hover) {
     assert(request.s("cmd") == "SET_ACTIVITY" && request.s("nonce") == "show");
     const auto* args = request.get("args");
     assert(args && args->obj.size() == 2 && args->n("pid") == GetCurrentProcessId());
     const auto* card = args->get("activity");
-    assert(card && card->obj.size() == 4 && card->n("type", -1) == 0 && card->s("details") == expected);
+    assert(card && card->obj.size() == 6 && card->n("type", -1) == 0 && card->s("details") == expected);
+    assert(card->s("name") == "Grand Theft Auto VI");
+    const auto* art = card->get("assets");
+    assert(art && art->s("large_text") == hover);
+    const std::string k = "https://kerosene.gg/Kerosene-K-512.png";
+    assert(art->obj.size() == 4 && art->s("large_image").find("https://") == 0);
+    assert(art->s("large_image").find(logoPath) != std::string::npos);
+    assert(art->s("small_image") == k && art->s("small_text") == "Kerosene");
     assert(card->get("timestamps") && card->get("timestamps")->n("start") == double(start));
     const auto& buttons = card->list("buttons");
     assert(buttons.size() == 1 && buttons[0].s("label") == "Get Kerosene" && buttons[0].s("url") == "https://kerosene.gg");
@@ -76,7 +94,11 @@ void checkCard(const json::Value& request, const std::string& expected, std::tim
 
 int main() {
     using namespace discordPresence;
-    assert(!enabled());
+    assert(enabled());
+    enabled() = false;
+    tick(1);
+    assert(!g_session.start && g_session.pipe == INVALID_HANDLE_VALUE);
+    enabled() = true;
     // Read only a synthetic copy of the public Multi switch. D closes and removes the temporary file.
     const std::string fixture = "build/presence-switch-" + std::to_string(GetCurrentProcessId()) + ".tmp";
     auto multi = [&](const char* text) {
@@ -94,10 +116,21 @@ int main() {
     assert(details("") == "Playing with Kerosene");
     assert(details("darner") == "Playing Darner with Kerosene");
     assert(details("Vodka") == "Playing VODKA with Kerosene");
-    for (const char* name : {"VIctory", "MiniXS (larp)", "Nerr (larp)", "DarlingLucia", "SHADDER (larp)",
-                             "Tequila (Vodka)", "Vodka Continued", "VIctory Bogdy", "larp-more-better (larp)",
-                             "bandaid (larp)", "vodka-rdna (Vodka)"}) {
-        assert(details(name) == std::string("Playing ") + name + " with Kerosene");
+    json::Value sample;
+    assert(json::parse(activity("", 42), &sample));
+    checkCard(sample, "Playing with Kerosene", 42, "Gta-6-Logo.png", "Grand Theft Auto VI");
+    assert(json::parse(activity("darner", 42), &sample));
+    checkCard(sample, "Playing Darner with Kerosene", 42, "Gta-6-Logo.png", "Darner");
+    assert(json::parse(activity("LarpCity", 42), &sample));
+    checkCard(sample, "Playing LarpCity with Kerosene", 42, "larp/raw/apps/launcher/assets/badge-256.png", "LarpCity");
+    assert(json::parse(activity("SHADDER (larp)", 42), &sample));
+    checkCard(sample, "Playing SHADDER (larp) with Kerosene", 42, "shadder_logo_transparent.png", "SHADDER (larp)");
+    for (const char* name : {"VIctory", "foxhound", "Ocean Drive", "Larp (GIMZZY)", "larp-amd", "larp-dilih",
+                             "MiniXS (larp)", "Nerr (larp)", "Nerr 7", "DarlingLucia", "Tequila (Vodka)",
+                             "Vodka Continued", "VIctory Bogdy", "larp-more-better (larp)", "bandaid (larp)",
+                             "vodka-rdna (Vodka)", "LarpSandwich", "CoinTosser"}) {
+        assert(json::parse(activity(name, 42), &sample));
+        checkCard(sample, std::string("Playing ") + name + " with Kerosene", 42, "Gta-6-Logo.png", name);
     }
 
     const std::wstring prefix = LR"(\\.\pipe\kerosene-presence-test-)" + std::to_wstring(GetCurrentProcessId()) + L"-";
@@ -127,13 +160,14 @@ int main() {
         peer.empty();
         peer.put(ready.data() + 6, h.size - 6);
         step(11.6);
-        checkCard(peer.request(Frame), "Playing Larp (CNF) with Kerosene", started);
+        checkCard(peer.request(Frame), "Playing Larp (CNF) with Kerosene", started, "larp/raw/apps/launcher/assets/badge-256.png", "Larp (CNF)");
         peer.send(Frame, R"({"cmd":"SET_ACTIVITY","nonce":"other"})");
         step(12);
         assert(s.phase == Session::Sent);
-        peer.send(Frame, R"({"cmd":"SET_ACTIVITY","nonce":"show","evt":null})");
+        peer.send(Frame, R"({"cmd":"SET_ACTIVITY","nonce":"show","evt":null,"data":{"name":"Grand Theft Auto VI"}})");
         step(13);
         assert(s.phase == Session::Active);
+        assert(util::lastLog == "Discord RPC: activity accepted (title: matched)");
         peer.send(Ping, "hello");
         step(14);
         assert(peer.receive(Pong) == "hello");
@@ -144,11 +178,12 @@ int main() {
     assert(s.pipe == INVALID_HANDLE_VALUE);
     {
         Peer peer(prefix);
+        testLayer = "Vodka";
         step(88);
         peer.request(Handshake);
         peer.send(Frame, R"({"evt":"READY"})");
         step(89);
-        checkCard(peer.request(Frame), "Playing Larp (CNF) with Kerosene", started);
+        checkCard(peer.request(Frame), "Playing VODKA with Kerosene", started, "vodka/raw/launcher/src-tauri/icons/icon.png", "VODKA");
         s.stop(true);  // disable before acknowledgement
         auto clear = peer.request(Frame);
         assert(clear.s("nonce") == "clear" && clear.get("args")->get("activity")->type == json::Value::Null);
@@ -181,5 +216,21 @@ int main() {
         assert(!ReadFile(peer.pipe, data, sizeof data, &n, nullptr) && !n);
         assert(g_session.pipe == INVALID_HANDLE_VALUE);
     }
-    puts("Discord presence: launcher text, button, IPC handshake, split reads, ping, reconnect, clear and error handling passed.");
+    {
+        Peer peer(prefix);
+        g_session.tick(1, clientPrefix.c_str());
+        peer.request(Handshake);
+        peer.send(Frame, R"({"evt":"READY"})");
+        g_session.tick(2, clientPrefix.c_str());
+        peer.request(Frame);
+        peer.send(Frame, R"({"cmd":"SET_ACTIVITY","nonce":"show"})");
+        g_session.tick(3, clientPrefix.c_str());
+        assert(g_session.phase == Session::Active);
+        enabled() = false;
+        tick(4);
+        auto clear = peer.request(Frame);
+        assert(clear.s("nonce") == "clear" && clear.get("args")->get("activity")->type == json::Value::Null);
+        assert(!g_session.start && g_session.pipe == INVALID_HANDLE_VALUE);
+    }
+    puts("Discord presence: default on, opt-out, launcher artwork, GTA VI fallback, K badge, button and IPC checks passed.");
 }

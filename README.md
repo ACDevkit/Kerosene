@@ -160,10 +160,15 @@ Experimental Options can lock them); **N/A** means the game has no function for 
 
 ## Discord Rich Presence
 
-Turn on **Settings > Advanced > Discord Rich Presence** to share a line like **Playing VODKA with Kerosene**,
-elapsed time and one [Get Kerosene](https://kerosene.gg) button. The setting is off by default.
-Kerosene uses the launcher name it already knows. If it can't identify the launcher, the line reads
-**Playing with Kerosene**. Discord controls the application title and who can see the activity.
+**Discord Rich Presence is on by default.** To stop sharing, turn it off in **Settings > Advanced**.
+Kerosene remembers that choice across launches and updates. With activity sharing enabled in Discord,
+friends can see **Grand Theft Auto VI**, a line like **Playing VODKA with Kerosene**, elapsed time
+and a [Get Kerosene](https://kerosene.gg) button.
+
+Kerosene uses the [supported launcher names](https://kerosene.gg/docs/#install-hand) and checks local
+package markers when multiple builds share an executable. An unmarked Larp build shows **Larp**.
+An unknown launcher shows **Playing with Kerosene**. Discord displays the Kerosene badge over the
+launcher icon when available, or over the GTA VI logo otherwise.
 
 Use Discord desktop on Windows, or a working Discord IPC bridge under Wine. You can start Discord after the game.
 If you use Multi, turn off **Addons > Multiplayer > Display > Discord Rich Presence** first. Kerosene leaves

@@ -554,7 +554,8 @@ void load() {
     s.experimental = ini.geti("experimental", s.experimental) != 0;
     s.newTags = ini.geti("new_tags", s.newTags) != 0;
     updates::enabled() = ini.geti("update_check", 1) != 0;
-    discordPresence::enabled() = ini.geti("discord_presence", 0) == 1;
+    // Default on only when the key is absent. Keep an explicit opt-out across upgrades.
+    discordPresence::enabled() = ini.get("discord_presence", "1") == "1";
     vehicles::setPlate(ini.get("vehicle_plate"));
     keroradio::read(ini);
     ui::setSeenNewList(ini.get("new_seen"));
