@@ -183,6 +183,12 @@ theme_test=$(mktemp)
 trap 'rm -f -- "$theme_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../theme_delete_test.cpp -o "$theme_test" && "$theme_test"
 )
+# Stop Time Except You: held poses, the game's ped and vehicle pools, who stands still and how far around you.
+(
+pose_test=$(mktemp)
+trap 'rm -f -- "$pose_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -I../../src ../pose_hold_test.cpp -o "$pose_test" && "$pose_test"
+)
 # Saved loadouts of any length, and the ones 0.14.5 cut read back (0.15.0, #413).
 (
 loadouts_test=$(mktemp)

@@ -1635,4 +1635,17 @@ void tick(double now) {
     if (S.stamina) PED::_RESTORE_PED_STAMINA(p, 100.f);
 }
 
+// Stop Time Except You: nobody new notices you meanwhile. Off: as Everyone Ignores You and Police Ignore You are set.
+void unnoticed(bool on) {
+    static Ped s_who;  // it was put on
+    const Ped p = game::me();
+    if (s_who.valid() && s_who != p && game::exists(s_who)) {  // you're somebody else since: that one is noticed again
+        setIgnore(kEveryoneIgnore, s_who, false);
+        setIgnore(kPoliceIgnore, s_who, false);
+    }
+    s_who = on ? p : Ped{};
+    if (!game::exists(p)) return;
+    setIgnore(kEveryoneIgnore, p, on || S.everyoneIgnore);
+    setIgnore(kPoliceIgnore, p, on || S.policeIgnore);
+}
 }  // namespace player

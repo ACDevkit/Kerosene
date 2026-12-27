@@ -219,6 +219,7 @@ int hasRider(const Ped& p);  // No Vehicle Ejection
 // then the character swap. Worker fiber. 1 swapped (or brought back into them), 0 you're them already, -1 couldn't (why).
 int swapTo(int want, std::string* why = nullptr);
 void swapNotify(int want, int result, const std::string& why);  // what that swap says: done, already, or why not
+void unnoticed(bool on);  // Stop Time Except You: nobody new notices you while it runs
 }  // namespace player
 // Story-mode cash through the game's own inventory code (wallet.cpp). Build 1.0.2.1 only: every call is
 // signature-checked and guarded, and a fault switches it off for the session.
@@ -658,7 +659,7 @@ namespace weatherfix { void addItems(int timeMenu); void tick(double now); bool 
 namespace restricted { void addItems(int worldMenu); void tick(double now); void off(); void shutdown(bool processExit); }
 // Open Nearest Vault (vault.cpp, World): the nearest bank vault door within 10 m swings open (1.0.2.1 only).
 namespace vault     { void openNearest(); }
-namespace world     { int buildWorld(int timeM); int buildTime(); int buildMission(); void tick(double now); void reset(); void labArea(float r, uint32_t flags); bool pedsFlee();
+namespace world     { int buildWorld(int timeM); int buildTime(); int buildMission(); void tick(double now); void reset(); void labArea(float r, uint32_t flags); bool pedsFlee(); bool clockFrozen(); bool frozen(const Entity& e);  // frozen: by Freeze Traffic & Peds
                        void clockOff(); }  // 0.15.5: Match PC Clock and Faster Clock, the game's own pace back
 // Pause Mission Timers (mtimers.cpp, 0.15.5): the clock the game's scripts are told stands still. Build 1.0.2.1 only.
 namespace mtimers {
@@ -666,6 +667,8 @@ void addItems(int missionMenu);
 void tick(double now);
 void off(bool atOnce = false);  // the scripts' clock goes on and catches up later; at once: it jumps on now (Unload Kerosene)
 }  // namespace mtimers
+// Stop Time Except You (stoptime.cpp): everything around you stands still, you don't.
+namespace stoptime  { void rows(ui::Menu& m); void tick(double now); void off(); bool on(); }
 namespace freecam {
 int buildMenu();
 void tick(double now, float dt);
@@ -858,7 +861,7 @@ void tick(double now);
 // Inverter, Vehicle Gun, Car / Ped Rain, Meteor Shower, Ejector Seat, Tornado, Black Hole, Telekinesis, Fire Trail, Freeze /
 // Gravity Gun, Chain Explosions, Zombie Mode, Super Punch, Dash, Ignition Touch, Ragdoll Gun, Money Gun, Earthquake,
 // Low-Gravity Cars, Ground Slam. UI fiber.
-namespace sandbox { int buildMenu(); void tick(double now); void reset(); void recoverAfterReload(); }
+namespace sandbox { int buildMenu(); void tick(double now); void reset(); void recoverAfterReload(); bool frozen(const Entity& e); }  // frozen: by the Freeze Gun
 namespace selftest  { void tick(double now); }
 namespace lab       { void tick(double now); }
 namespace anims     { int buildMenu(); }  // scenario animations (animations.cpp)

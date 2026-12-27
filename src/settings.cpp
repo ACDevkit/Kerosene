@@ -917,6 +917,7 @@ int buildMenu() {
             {H::VehicleJump, "Your vehicle hops."},
             {H::RestoreCharacter, "Back to Jason or Lucia as they were (Restore Original Character)."},
             {H::Screenshot, "Saves the game's picture as a PNG, without the menu. A key works in Photo Mode too, a pad combo doesn't."},
+            {H::StopTime, "Everyone and everything around you stands still, and you don't. Again: time goes on."},
             {H::ReloadPlugins, ""},
         };
         static_assert(std::size(kOrder) == size_t(H::Count), "every hotkey on the page");
@@ -942,6 +943,7 @@ int buildMenu() {
                 h == ui::Hotkey::VehicleJump || h == ui::Hotkey::RestoreCharacter)
                 m.markNew("0.11.0");
             if (ui::noclipSpeedKey(h) || h == ui::Hotkey::Screenshot) m.markNew("0.15.0");
+            if (h == ui::Hotkey::StopTime) m.markNew("0.15.6");
             if (h == ui::Hotkey::Spooner) m.markNew("0.12.0");  // Kyuhl's #106
             if (h == ui::Hotkey::Search || h == ui::Hotkey::Favorites || h == ui::Hotkey::FavoriteRow) m.markNew("0.13.0");
         }
