@@ -1212,8 +1212,9 @@ bool setPlate(const std::string& typed) { return tune::plate(typed, &g_plate); }
 
 // Turn Everything Off, Reset Kerosene and Unload Kerosene (0.14.1): Indestructible and Auto Repair off and the car
 // Indestructible protected given back (#266, #275); Engine Power and Top Speed Boost back to stock and taken off the
-// car they were on (Daniel210191's pull request #320).
+// car they were on (Daniel210191's pull request #320). 0.15.1: and everything on Lights & Tricks.
 void reset() {
+    vtricks::reset();
     g_god = false;
     g_autoRepair = g_alwaysClean = false;
     unguard();
@@ -1238,6 +1239,7 @@ int buildOptions() {
     const int saved = vsaved::buildMenu();
     const int autoDrive = vautodrive::buildMenu();
     const int perfM = ui::create("Performance", "vehicle_performance");
+    const int tricks = vtricks::buildMenu();
     const int jumpM = ui::create("Vehicle Jump", "vehicle_jump");
     const int protM = ui::create("Protection & Repair", "vehicle_protection");
     const int fuelM = ui::create("Fuel & Keys", "vehicle_fuel");
@@ -1310,6 +1312,9 @@ int buildOptions() {
         .markNew("0.15.0")
         .link("Performance", perfM, "The Handling Tuner, engine power, top speed, Max Performance, a speed boost and a dead stop.")
         .link("Vehicle Jump", jumpM, "The vehicle you drive hops 1-10 m on a key you pick, the same height on a bike or a truck.")
+        .link("Lights & Tricks", tricks, "For the vehicle you're in: hazard lights, the light inside, a siren without sound, a "
+              "burnout, rainbow paint, dirt and smashed windows.")
+        .markNew("0.15.1")
         .link("Protection & Repair", protM, "Indestructible, kept repaired, and fixed tyres.")
         .val([] { return g_god ? i18n::tr("Indestructible") : std::string(); })
         .link("Fuel & Keys", fuelM, "Refuel, Infinite Fuel, and starting any car without the Key Cloner.")

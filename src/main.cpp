@@ -295,6 +295,7 @@ void uiMain() {
             PERF("shots::tick", shots::tick(now));  // Take Screenshot (0.15.0)
             PERF("wardrobe::tick", wardrobe::tick(now));
             PERF("teleport::tick", teleport::tick(now));
+            PERF("vtricks::tick", vtricks::tick(now));  // Lights & Tricks (0.15.1)
             PERF("drive::tick", drive::tick(now));
             PERF("speedometer::tick", speedometer::tick(now));
             PERF("visuals::tick", visuals::tick(now));
