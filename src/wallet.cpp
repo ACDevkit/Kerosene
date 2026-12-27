@@ -10,7 +10,7 @@
 //
 // What keeps it from hurting anything:
 //  - nothing is called unless the image has this build's timestamp, AND the first bytes of every game
-//    function used match what the two projects recorded;
+//    function used match what the two projects recorded (the item lookup may also start with another mod's hook);
 //  - every call into the game and every raw read is under SEH, and a fault switches the feature off for the session;
 //  - the item is checked before anything is written (its definition's type hash is the cash item, the balance is
 //    plausible), and the write is read back;
@@ -203,6 +203,19 @@ bool peek(uint64_t p, void* out, size_t n) {
     return true;
 }
 
+// Another mod may have hooked the item lookup: a jmp rel32 to its own code over the first 5 bytes, with the rest as the game has
+// it. WardrobeStudio does, and after a ViceHook reload (Insert) it can load before this check runs. The game's own callers go
+// through that hook too, and calling it from here does the same.
+bool lookupHooked(const Sig& s, const uint8_t (&now)[12]) {
+    if (s.rva != kItemLookupRva || now[0] != 0xE9 || memcmp(now + 5, s.b + 5, sizeof(now) - 5) != 0) return false;
+    int32_t rel = 0;
+    memcpy(&rel, now + 1, 4);
+    const uint64_t to = g_base + s.rva + 5 + static_cast<int64_t>(rel);
+    MEMORY_BASIC_INFORMATION mi;
+    return VirtualQuery(reinterpret_cast<void*>(to), &mi, sizeof(mi)) && mi.State == MEM_COMMIT && (mi.Protect & 0xF0) &&
+           !(mi.Protect & PAGE_GUARD);
+}
+
 // Is this the build the addresses are for, and does every function start with the bytes recorded for it?
 bool check() {
     if (g_state) return g_state > 0;
@@ -219,7 +232,12 @@ bool check() {
     }
     for (const Sig& s : kSigs) {
         uint8_t now[12] = {};
-        if (!peek(g_base + s.rva, now, 12) || memcmp(now, s.b, 12) != 0) {
+        const bool read = peek(g_base + s.rva, now, 12);
+        if (read && lookupHooked(s, now)) {
+            util::log("wallet: the item lookup at RVA %08X is hooked by another mod: used through it", s.rva);
+            continue;
+        }
+        if (!read || memcmp(now, s.b, 12) != 0) {
             g_why = util::fmt("the game's code at %08X isn't the expected one", s.rva);
             util::log("wallet: locked: the bytes at RVA %08X don't match", s.rva);
             return false;
