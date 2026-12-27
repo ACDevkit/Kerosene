@@ -2272,6 +2272,11 @@ const char* layerName() {
         default: return "VIctory";
     }
 }
+const char* presenceLayer() {
+    // Unknown programs use VIctory's keys. That fallback isn't a launcher identification.
+    if (layer() == Layer::Victory && !programIs(L"victory")) return "";
+    return layerName();
+}
 std::string keyName(int vk) {
     for (const KeyName& k : kKeyNames) if (k.vk == vk) return k.name;
     return "";

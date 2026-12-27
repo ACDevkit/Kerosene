@@ -158,6 +158,18 @@ No badge means checked in game; **EXP** means built on game functions not yet co
 Experimental Options can lock them); **N/A** means the game has no function for it yet in 1.0.2.1. *Settings > Advanced
 > Diagnostics* checks them live.
 
+## Discord Rich Presence
+
+Turn on **Settings > Advanced > Discord Rich Presence** to share a line like **Playing VODKA with Kerosene**,
+elapsed time and one [Get Kerosene](https://kerosene.gg) button. The setting is off by default.
+Kerosene uses the launcher name it already knows. If it can't identify the launcher, the line reads
+**Playing with Kerosene**. Discord controls the application title and who can see the activity.
+
+Use Discord desktop on Windows, or a working Discord IPC bridge under Wine. You can start Discord after the game.
+If you use Multi, turn off **Addons > Multiplayer > Display > Discord Rich Presence** first. Kerosene leaves
+that addon's settings alone and pauses its own card while Multi's switch is on. Turning off Kerosene's option
+clears its card. The card never includes a username, local path, lobby code or game location.
+
 ## Languages
 
 English, 简体中文, 한국어, Français, Deutsch, Italiano, Polski, Español (Latinoamérica), Português (Brasil), Русский and
