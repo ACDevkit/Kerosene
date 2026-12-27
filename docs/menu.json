@@ -29050,6 +29050,7 @@
 "m249":{"title":"Advanced","items":[
 {"label":"Check for Updates","desc":"Checks for a new Kerosene version when the game starts. Green version in the banner: up to date. Red: an update is out. Nothing is downloaded or sent.","type":"toggle","on":true},
 {"label":"Latest Release","desc":"The latest release, as git.kerosene.gg or GitHub said at this start. Press to check again.","type":"action","info":"soon"},
+{"label":"Discord Rich Presence","desc":"Show your launcher, time played and a Get Kerosene button on Discord. Turn off Multiplayer's Discord Rich Presence first if you use both.","type":"toggle","on":true},
 {"label":"Addon Settings","desc":"Switch addons on and off, rescan for new ones, their limits.","type":"link","to":"m235"},
 {"label":"Workshop","desc":"Themes and addons from kerosene.gg: on or off, automatic updates, the picture cache.","type":"link","to":"m244"},
 {"label":"Diagnostics","desc":"What this game build supports, checked live.","type":"link","to":"m250"},

@@ -158,6 +158,23 @@ No badge means checked in game; **EXP** means built on game functions not yet co
 Experimental Options can lock them); **N/A** means the game has no function for it yet in 1.0.2.1. *Settings > Advanced
 > Diagnostics* checks them live.
 
+## Discord Rich Presence
+
+**Discord Rich Presence is on by default.** To stop sharing, turn it off in **Settings > Advanced**.
+Kerosene remembers that choice across launches and updates. With activity sharing enabled in Discord,
+friends can see **Grand Theft Auto VI**, a line like **Playing VODKA with Kerosene**, elapsed time
+and a [Get Kerosene](https://kerosene.gg) button.
+
+Kerosene uses the [supported launcher names](https://kerosene.gg/docs/#install-hand) and checks local
+package markers when multiple builds share an executable. An unmarked Larp build shows **Larp**.
+An unknown launcher shows **Playing with Kerosene**. Discord displays the Kerosene badge over the
+launcher icon when available, or over the GTA VI logo otherwise.
+
+Use Discord desktop on Windows, or a working Discord IPC bridge under Wine. You can start Discord after the game.
+If you use Multi, turn off **Addons > Multiplayer > Display > Discord Rich Presence** first. Kerosene leaves
+that addon's settings alone and pauses its own card while Multi's switch is on. Turning off Kerosene's option
+clears its card. The card never includes a username, local path, lobby code or game location.
+
 ## Languages
 
 English, 简体中文, 한국어, Français, Deutsch, Italiano, Polski, Español (Latinoamérica), Português (Brasil), Русский and

@@ -199,6 +199,7 @@ void uiMain() {
     surfaceGrip::init(g_module);
     srand(GetTickCount());
     settingsm::load();
+    util::onPluginUnload(&discordPresence::stop);
     vhx::start();  // 0.15.0: ViceHook's newer calls, before the modules load and the menus ask which rows are off
     undo::start();  // 0.15.0: what addons change in the game, and the way back: before any addon starts
     {
@@ -245,6 +246,7 @@ void uiMain() {
         const float dt = float(std::min(0.1, std::max(0.0, now - last)));
         last = now;
         if (!instance::heartbeat(now)) {  // another copy took this game over: stand by until it's ours again
+            discordPresence::yieldToOwner();
             instance::waitForTurn();
             last = util::now();
             continue;
@@ -288,6 +290,7 @@ void uiMain() {
             PERF("heat::tick", heat::tick(now));
             PERF("remember::tick", remember::tick(now));
             PERF("updates::tick", updates::tick(now));
+            if (!g_unloaded) { PERF("discordPresence::tick", discordPresence::tick(now)); }
             PERF("workshop::tick", workshop::tick(now));  // the Workshop (0.13.5): its downloads' results, its start check
             PERF("weapons::tick", weapons::tick(now));
             PERF("aimassist::tick", aimassist::tick(now));  // Aim Assist (0.12.1, selebate's #29): after the menu read this frame's keys

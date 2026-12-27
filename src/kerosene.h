@@ -759,6 +759,12 @@ std::string status();         // the row's value: "v0.10.2-alpha (up to date)", 
 bool newer(const std::string& a, const std::string& b);  // version a after b (tests)
 bool valid(const std::string& tag);
 }  // namespace updates
+namespace discordPresence {
+bool& enabled();
+void tick(double now);
+void stop();
+void yieldToOwner();
+}  // namespace discordPresence
 namespace remember {
 bool& enabled();          // Settings > Remember Options
 void setEnabled(bool on);

@@ -554,6 +554,8 @@ void load() {
     s.experimental = ini.geti("experimental", s.experimental) != 0;
     s.newTags = ini.geti("new_tags", s.newTags) != 0;
     updates::enabled() = ini.geti("update_check", 1) != 0;
+    // Default on only when the key is absent. Keep an explicit opt-out across upgrades.
+    discordPresence::enabled() = ini.get("discord_presence", "1") == "1";
     vehicles::setPlate(ini.get("vehicle_plate"));
     keroradio::read(ini);
     ui::setSeenNewList(ini.get("new_seen"));
@@ -631,6 +633,7 @@ void save() {
     ini.seti("experimental", s.experimental);
     ini.seti("new_tags", s.newTags);
     ini.seti("update_check", updates::enabled());
+    ini.seti("discord_presence", discordPresence::enabled());
     ini.set("new_seen", ui::seenNewList());
     for (int i = 0; i < int(ui::Hotkey::Count); ++i) {
         if (i != int(ui::Hotkey::ReloadPlugins))  // ViceHook keeps that key (ViceHook.ini [keys] reload_key)
@@ -765,6 +768,9 @@ int buildMenu() {
             util::notify("Checking for updates...");
         })
         .val([] { return updates::status(); })
+        .toggle("Discord Rich Presence", &discordPresence::enabled(),
+                "Show your launcher, time played and a Get Kerosene button on Discord. "
+                "Turn off Multiplayer's Discord Rich Presence first if you use both.", persist)
         .link("Addon Settings", addons::settingsMenu(), "Switch addons on and off, rescan for new ones, their limits.")
         .link("Workshop", workshop::settingsMenu(), "Themes and addons from kerosene.gg: on or off, automatic updates, "
               "the picture cache.")
@@ -801,6 +807,7 @@ int buildMenu() {
             studio::flush();
             ui::close();
             g_unloaded = true;
+            discordPresence::stop();
             util::notify("Kerosene unloaded");
         });
     // 0.13.0, by what's reached for most: how the menu looks and the keys first, then the language, what's kept between
@@ -857,6 +864,7 @@ int buildMenu() {
             vehicles::reset();  // 0.14.1: Indestructible, Auto Repair (#266, #275), Engine Power and Top Speed Boost (#320)
             vtuner::save();     // 0.15.0: the Handling Tuner stays off at the next start too
             keroradio::switchOff();
+            discordPresence::enabled() = false;
             save();
             aimassist::off();
             surfaceGrip::off();
