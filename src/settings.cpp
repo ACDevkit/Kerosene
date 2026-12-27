@@ -543,6 +543,7 @@ void load() {
     s.snow = ini.geti("snow2", s.snow) != 0;
     s.themeAnimations = ini.geti("theme_animations", s.themeAnimations ? 1 : 0) != 0;  // 0.13.5
     s.showHints = ini.geti("show_hints", s.showHints) != 0;
+    s.startupNotification = ini.geti("startup_notification", s.startupNotification) != 0;
     s.menuSounds = ini.geti("menu_sounds", s.menuSounds) != 0;
     s.menuSoundVolume = std::max(0, std::min(100, ini.geti("menu_sound_volume", s.menuSoundVolume)));
     s.warnings = ini.geti("warning_notifications", s.warnings) != 0;  // 0.13.1
@@ -619,6 +620,7 @@ void save() {
     ini.seti("snow2", s.snow);
     ini.seti("theme_animations", s.themeAnimations);
     ini.seti("show_hints", s.showHints);
+    ini.seti("startup_notification", s.startupNotification);
     ini.seti("menu_sounds", s.menuSounds);
     ini.seti("menu_sound_volume", s.menuSoundVolume);
     ini.seti("warning_notifications", s.warnings);
@@ -722,6 +724,8 @@ int buildMenu() {
                 "and its animated pictures (GIFs). Off: none of them move, so the menu stays still.", persist)
         .markNew("0.13.5")
         .toggle("Footer Key Hints", &s.showHints, "Show the controls under the menu.", persist)
+        .toggle("Show Startup Notification", &s.startupNotification, "Show the ready message when Kerosene starts. "
+                "Turning this off keeps the log entry and game version warnings.", persist)
         .toggle("Warning & Error Notifications", &s.warnings, "Notifications that say why something didn't work or what to "
                 "watch out for. Off: only confirmations show, and ViceHook.log keeps every message.", persist)
         .markNew("0.13.1")

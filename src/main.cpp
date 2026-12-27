@@ -233,7 +233,7 @@ void uiMain() {
     if (const uint32_t size = gameImageSize()) util::log("game image: %08X bytes (the Xbox file has 0B06D000)", size);
     if (ver != KEROSENE_GAME_BUILD)
         util::toast("Kerosene v%s: untested game build %u (made for %s)", KEROSENE_VERSION_STRING, ver, KEROSENE_GAME_BUILD_STR);
-    else
+    else if (ui::settings.startupNotification)
         util::toast("Kerosene v%s ready: %s opens the menu (pad: %s)", KEROSENE_VERSION_STRING, key.c_str(),
                     ui::padComboName(ui::padCombo(ui::Hotkey::Menu)).c_str());
     wine::startup();  // Linux (0.12.1): Wine, Proton and Gamescope; nothing on Windows
