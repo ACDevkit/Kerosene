@@ -71,6 +71,7 @@ void effectsOff() {
     world::reset();
     sandbox::reset();
     visuals::reset();
+    carriedguns::reset();
     npc::reset();
     drive::off();
     vautodrive::reset();
