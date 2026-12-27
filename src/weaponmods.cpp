@@ -27,13 +27,38 @@ std::function<bool(uint32_t, const uint64_t*, uint32_t)> simFit;
 namespace {
 constexpr uint32_t kLockerSlots[] = {0x7A78C04Du, 0xB0D77466u, 0x1D2757A5u};  // where the weapon locker keeps guns
 bool lockerSlot(uint32_t s) { return s == kLockerSlots[0] || s == kLockerSlots[1] || s == kLockerSlots[2]; }
+constexpr uint32_t kWeaponLocker = 0x7A2BBA25u;
+constexpr uint32_t kWardrobeItem = 0x350BCC77u;
+constexpr uint32_t kCharacterItem = 0x4F31C2D3u;
 // Every copy of `item` under `from` (not inside another copy): each Give Weapon adds one, so there can be many.
 struct Copy { uint64_t g[2]; uint32_t slot; bool worn; };
 int g_forceCopy = -1;  // readGun reads this copy (an index of gunCopies) when set: a fitting done on every carried copy
 int gunCopies(int inv, const uint64_t from[2], uint32_t item, Copy* out, int max) {
     struct Node { uint64_t g[2]; int depth; };
-    std::vector<Node> stack{{{from[0], from[1]}, 0}};
+    std::vector<Node> stack, lockers;
     int n = 0, visited = 0;
+    // Check the weapon locker before pockets or other branches, and skip the wardrobe (thousands of clothing records).
+    PartRec rootRec;
+    if (recOf(inv, from, &rootRec)) {
+        for (uint32_t i = 0; i < rootRec.kids() && i < 512; ++i) {
+            PartRec c;
+            if (!childOf(inv, from, i, &c)) continue;
+            ++visited;
+            if (c.item() == item) {
+                if (n < max) memcpy(out[n].g, c.b, 16), out[n].slot = c.slot(), out[n].worn = c.b[0x28] != 0;
+                ++n;
+                continue;
+            }
+            if (c.item() == kWardrobeItem || !c.kids()) continue;
+            Node k;
+            memcpy(k.g, c.b, 16);
+            k.depth = 1;
+            if (c.item() == kWeaponLocker) lockers.push_back(k);
+            else stack.push_back(k);
+        }
+        // LIFO stack: push lockers last so they are popped first.
+        for (const Node& lk : lockers) stack.push_back(lk);
+    }
     while (!stack.empty() && visited < 30000) {
         const Node nd = stack.back();
         stack.pop_back();
@@ -48,6 +73,7 @@ int gunCopies(int inv, const uint64_t from[2], uint32_t item, Copy* out, int max
                 ++n;
                 continue;
             }
+            if (c.item() == kWardrobeItem) continue;
             if (c.kids() && nd.depth < 6) {
                 Node k;
                 memcpy(k.g, c.b, 16);
@@ -57,6 +83,34 @@ int gunCopies(int inv, const uint64_t from[2], uint32_t item, Copy* out, int max
         }
     }
     return n;
+}
+// Looks under the active character node first. If not found there, only falls back to the other character node(s)
+// under the inventory root when the game confirms this ped actually carries or has the weapon (avoids falsely showing
+// another lead's uncarried weapon as yours while still letting you customize a weapon you got from the menu if
+// characterNode picked the wrong node).
+int findGunCopies(const Ped& p, int inv, const uint64_t ch[2], uint32_t weapon, Copy* out, int max, bool* fromOtherNode = nullptr) {
+    if (fromOtherNode) *fromOtherNode = false;
+    int n = gunCopies(inv, ch, weapon, out, max);
+    if (n > 0) return n;
+    const bool heldOrGot = WEAPON::IS_PED_CARRYING_WEAPON(p, weapon) != FALSE || WEAPON::HAS_PED_GOT_WEAPON(p, weapon, 0, FALSE) != FALSE;
+    if (!heldOrGot) return 0;
+    uint64_t root[2];
+    if (!rootOf(inv, root)) return 0;
+    PartRec r;
+    if (!recOf(inv, root, &r)) return 0;
+    for (uint32_t i = 0; i < r.kids() && i < 64; ++i) {
+        PartRec k;
+        if (!childOf(inv, root, i, &k) || k.item() != kCharacterItem) continue;
+        uint64_t kg[2];
+        memcpy(kg, k.b, 16);
+        if (kg[0] == ch[0] && kg[1] == ch[1]) continue;
+        n = gunCopies(inv, kg, weapon, out, max);
+        if (n > 0) {
+            if (fromOtherNode) *fromOtherNode = true;
+            return n;
+        }
+    }
+    return 0;
 }
 }  // namespace
 
@@ -76,10 +130,14 @@ bool readGun(const Ped& p, uint32_t weapon, Gun* g, std::string* why) {
     // Which copy: the one in your hands. Of every copy (in game, 16 Dec: parts fitted fine but on another copy of the gun
     // than the one held), a carried one (in the weapon locker's gun slots) marked equipped, else a carried one, else any.
     Copy copies[64];
-    const int n = gunCopies(g->inv, ch, weapon, copies, 64);
+    bool fromOtherNode = false;
+    const int n = findGunCopies(p, g->inv, ch, weapon, copies, 64, &fromOtherNode);
     if (n <= 0) {
         if (why) *why = "gun";
         return false;
+    }
+    if (fromOtherNode) {
+        util::log("wmods: %08X is carried/owned by you but wasn't under the selected character node; found under another character node", weapon);
     }
     int pick = -1;
     for (int i = 0; i < n && i < 64 && pick < 0; ++i)
@@ -133,7 +191,7 @@ std::vector<int> carriedCopies(const Ped& p, uint32_t weapon) {
     uint64_t ch[2];
     if (inv == 0 || inv == -1 || !characterNode(p, inv, ch)) return out;
     Copy copies[64];
-    const int n = gunCopies(inv, ch, weapon, copies, 64);
+    const int n = findGunCopies(p, inv, ch, weapon, copies, 64);
     for (int i = 0; i < n && i < 64; ++i)
         if (lockerSlot(copies[i].slot)) out.push_back(i);
     return out;
@@ -1064,7 +1122,11 @@ void buildGun(ui::Menu& m) {
             const uint32_t w = g_weapon;
             m.action("Give It to Me", "Into your hands, as Give Weapons gives it; then its parts can be fitted.", [w] {
                 weapons::giveMe(w);
-                jobs::post("Reading the weapon", [] { ui::refresh(); });
+                jobs::post("Reading the weapon", [w] {
+                    Gun g;
+                    for (int i = 0; i < 10 && !readGun(game::me(), w, &g); ++i) WAIT(50);
+                    ui::refresh();
+                });
             });
         }
     } else {
