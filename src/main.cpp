@@ -132,6 +132,7 @@ void buildMenus() {
                 "Hotkeys.")
         .noSave();  // always starts off, so a fresh game never hides the menu's notifications
     settingsm::hotkeyRow(ui::get(creator), ui::Hotkey::CleanMode, "Clean Recording Hotkey");
+    cinema::addItems(creator);
     settingsm::hotkeyRow(ui::get(creator), ui::Hotkey::Ghost, "Ghost Observer Hotkey");
     ui::get(home).rebuild = [=](ui::Menu& m) {
         // 0.13.0: Search All and Favorites at the top.
@@ -261,6 +262,7 @@ void uiMain() {
                 recovered = true;
             }
             PERF("pads::tick", pads::tick());       // the pad reader's log lines; the game's GameInput filter (pads.cpp)
+            PERF("cinema::draw", cinema::draw());  // Cinematic Bars (0.15.1): the first, so all Kerosene draws lies over them
             PERF("hud::draw", hud::draw(now));    // 0.13.5: addons' HUD widgets, first, so the menu is drawn over them
             PERF("ui::tick", ui::tick(now, dt));  // input first: features below read this frame's keys
             if (ui::hotkeyPressed(ui::Hotkey::CleanMode)) {
@@ -310,6 +312,7 @@ void uiMain() {
             PERF("noclip::tick", noclip::tick(now, dt));
             PERF("animals::tick", animals::tick(now));
             PERF("freecam::tick", freecam::tick(now, dt));
+            PERF("cinema::tick", cinema::tick(now));  // No Camera Shake and the picture switches (0.15.1)
             PERF("spooner::tick", spooner::tick(now, dt));
             PERF("vspawn::tickLate", vspawn::tickLate(now));  // 0.13.1: what a create given up on makes is removed  // Spooner (0.12.0, Kyuhl's #106): after the freecam
             PERF("firstperson::tick", firstperson::tick(now));
