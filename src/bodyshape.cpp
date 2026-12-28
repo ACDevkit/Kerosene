@@ -797,8 +797,8 @@ template <class T> struct Ring {
     T* fresh() { T* s = &sets[next]; next = (next + 1) % 3; *s = T{}; return s; }
 };
 
-// The body's own directions in the world right now: side (to the left), up, forward. Steers the face offsets and the
-// clothes bulge, which both work in the body's frame rather than the world's.
+// The face's own directions in the world right now: side (to the left), up, forward. Steers the face offsets, which
+// work in the head's frame rather than the world's.
 bool bodyAxes(const Skel& s, float side[3], float up[3], float fwd[3]) {
     auto idx = [&](const char* nm) { return boneIndex(s.obj, nm); };
     float el[3], er[3], hd[3], nk[3];
@@ -821,6 +821,39 @@ bool bodyAxes(const Skel& s, float side[3], float up[3], float fwd[3]) {
     fwd[0] = side[1] * up[2] - side[2] * up[1], fwd[1] = side[2] * up[0] - side[0] * up[2], fwd[2] = side[0] * up[1] - side[1] * up[0];
     const float em[3] = {(el[0] + er[0]) / 2 - hd[0], (el[1] + er[1]) / 2 - hd[1], (el[2] + er[2]) / 2 - hd[2]};
     if (fwd[0] * em[0] + fwd[1] * em[1] + fwd[2] * em[2] < 0) fwd[0] = -fwd[0], fwd[1] = -fwd[1], fwd[2] = -fwd[2];
+    return true;
+}
+
+// The pelvis's forward direction in the world right now, for the clothes bulge: the pelvis, the spine joint above it
+// and the two hip joints form a frame that follows the pelvis, so head and upper-body turns do not steer it.
+bool pelvisForward(const Skel& s, float fwd[3]) {
+    auto idx = [&](const char* nm) { return boneIndex(s.obj, nm); };
+    float p[3], sp[3], lt[3], rt[3];
+    if (!worldPos(s.obj, idx("skel_pelvis"), p) || !worldPos(s.obj, idx("skel_spine0"), sp) || !worldPos(s.obj, idx("skel_l_thigh"), lt) ||
+        !worldPos(s.obj, idx("skel_r_thigh"), rt))
+        return false;
+    auto norm = [](float* v) {
+        const float l = vlen(v);
+        if (!(l > 1e-6f)) return false;
+        v[0] /= l, v[1] /= l, v[2] /= l;
+        return true;
+    };
+    float side[3] = {lt[0] - rt[0], lt[1] - rt[1], lt[2] - rt[2]};
+    float up[3] = {sp[0] - p[0], sp[1] - p[1], sp[2] - p[2]};
+    if (!norm(side)) return false;
+    const float du = up[0] * side[0] + up[1] * side[1] + up[2] * side[2];
+    for (int i = 0; i < 3; ++i) up[i] -= side[i] * du;
+    if (!norm(up)) return false;
+    fwd[0] = side[1] * up[2] - side[2] * up[1], fwd[1] = side[2] * up[0] - side[0] * up[2], fwd[2] = side[0] * up[1] - side[1] * up[0];
+    // side (left) x up is forward on a right-handed rig; if a rig mirrors it, the front pelvis helper settles the sign.
+    float front[3], back[3];
+    const bool hasFront = worldPos(s.obj, idx("gm_l01_c_pelvis_cf"), front) || worldPos(s.obj, idx("bm_pelvisfront"), front) ||
+                          worldPos(s.obj, idx("mh_l_hipfront"), front) || worldPos(s.obj, idx("mh_r_hipfront"), front);
+    const bool hasBack = worldPos(s.obj, idx("gm_l01_c_pelvis_cb"), back) || worldPos(s.obj, idx("skel_pelvis"), back);
+    if (hasFront && hasBack) {
+        const float d[3] = {front[0] - back[0], front[1] - back[1], front[2] - back[2]};
+        if (fwd[0] * d[0] + fwd[1] * d[1] + fwd[2] * d[2] < 0) fwd[0] = -fwd[0], fwd[1] = -fwd[1], fwd[2] = -fwd[2];
+    }
     return true;
 }
 
@@ -1027,6 +1060,13 @@ bool bounceBind(uintptr_t ped, const Shape& sh) {
 struct FitEnt { int slot = -1, grp = 0, pslot = -1, follow = -1; float fw = 0, bt[3] = {}, lt[3] = {}, bl[3] = {}; bool seen = false; };
 struct FitSet { uintptr_t skel = 0; int n = 0, slots = 0; float off[NFIT] = {}; FitEnt e[NFB + 8]; };
 Ring<FitSet> g_fit;
+// Garments with the GM_L01 rig have their own front pelvis bones; garments skinned only to the body (briefs, swimwear)
+// follow the body's front pelvis helper bones instead. These body bones are gated on covered clothes in fitBind, so they
+// never push bare skin out.
+struct BulgeBone { const char* name; float w; };
+const BulgeBone kBulgeGm[] = {{"gm_l01_c_pelvis_cf", 1.f}, {"gm_l01_c_pelvis_lf", 0.35f}, {"gm_l01_c_pelvis_rf", 0.35f}};
+const BulgeBone kBulgeBody[] = {{"bm_pelvisfront", 1.f}, {"mh_l_hipfront", 0.5f}, {"mh_r_hipfront", 0.5f}};
+bool bulgeUsesGm(const Skel& s) { return slotOf(s, boneIndex(s.obj, kBulgeGm[0].name)) >= 0; }
 // Which bounce spring a garment bone lies over (0/1 breasts, 2/3 butt; -1 none), and how much of its swing it takes.
 int followOf(const char* name, float& w) {
     const std::string s = name;
@@ -1116,15 +1156,9 @@ bool fitBind(uintptr_t ped, const Shape& sh) {
     }
     if (bulge) {
         const float cm = std::min(kIntimate[I_BULGE].hi, std::max(0.f, sh.intimate[I_BULGE])) * 0.01f;
-        float side[3], up[3], fwd[3];
-        if (cm > 0 && bodyAxes(s, side, up, fwd)) {
-            // Garments with the GM_L01 rig have their own front pelvis bones; garments skinned only to the body (briefs,
-            // swimwear) follow the body's front pelvis helper bones instead. These body bones are gated on covered
-            // clothes above, so they never push bare skin out.
-            struct BulgeBone { const char* name; float w; };
-            static const BulgeBone kGm[] = {{"gm_l01_c_pelvis_cf", 1.f}, {"gm_l01_c_pelvis_lf", 0.35f}, {"gm_l01_c_pelvis_rf", 0.35f}};
-            static const BulgeBone kBody[] = {{"bm_pelvisfront", 1.f}, {"mh_l_hipfront", 0.5f}, {"mh_r_hipfront", 0.5f}};
-            const bool gm = slotOf(s, boneIndex(s.obj, kGm[0].name)) >= 0;
+        float fwd[3];
+        if (cm > 0 && pelvisForward(s, fwd)) {
+            const bool gm = bulgeUsesGm(s);
             auto addBulge = [&](const BulgeBone* list, int count) {
                 for (int k = 0; k < count; ++k) {
                     const BulgeBone& bb = list[k];
@@ -1151,8 +1185,8 @@ bool fitBind(uintptr_t ped, const Shape& sh) {
                     e->bl[0] = lv[0], e->bl[1] = lv[1], e->bl[2] = lv[2];
                 }
             };
-            if (gm) addBulge(kGm, int(sizeof kGm / sizeof kGm[0]));
-            else addBulge(kBody, int(sizeof kBody / sizeof kBody[0]));
+            if (gm) addBulge(kBulgeGm, int(sizeof kBulgeGm / sizeof kBulgeGm[0]));
+            else addBulge(kBulgeBody, int(sizeof kBulgeBody / sizeof kBulgeBody[0]));
         }
     }
     g_fit.live.store(S, std::memory_order_release);
@@ -1886,16 +1920,38 @@ bool holdsBone(Ped ped, int tag) {
             const int follow = followOf(b.name, share);
             if (sh.fit[b.grp] != 0 || (follow >= 0 && sh.bounce[follow / 2] > 0)) return true;
         }
-    if (anyGenital(sh)) {
-        if ((sh.intimate[I_LENGTH] != 0 || sh.intimate[I_GIRTH] != 0) && boneTag("mh_c_penisbase") == tag) return true;
-        if (sh.intimate[I_HEAD] != 0 && boneTag("mh_c_penishead") == tag) return true;
-        if (sh.intimate[I_BALLS] != 0)
-            for (const char* bone : {"mh_c_scrotum", "mh_l_testicle", "mh_r_testicle"})
-                if (boneTag(bone) == tag) return true;
+    const bool jason = g_who == JASON && who == JASON;
+    if (jason && !g_crotchCovered && anyGenital(sh)) {
+        const uintptr_t pedObj = uintptr_t(pedObject());
+        Skel s;
+        if (pedObj && openSkel(pedObj, s)) {
+            auto present = [&](const char* bone) { return slotOf(s, boneIndex(s.obj, bone)) >= 0; };
+            if ((sh.intimate[I_LENGTH] != 0 || sh.intimate[I_GIRTH] != 0) && present("mh_c_penisbase") && boneTag("mh_c_penisbase") == tag) return true;
+            if (sh.intimate[I_HEAD] != 0 && present("mh_c_penishead") && boneTag("mh_c_penishead") == tag) return true;
+            if (sh.intimate[I_BALLS] != 0) {
+                if (present("mh_c_scrotum")) {
+                    if (boneTag("mh_c_scrotum") == tag) return true;
+                } else {
+                    for (const char* bone : {"mh_l_testicle", "mh_r_testicle"})
+                        if (present(bone) && boneTag(bone) == tag) return true;
+                }
+            }
+        }
     }
-    if (anyBulge(sh))
-        for (const char* bone : {"gm_l01_c_pelvis_cf", "gm_l01_c_pelvis_lf", "gm_l01_c_pelvis_rf", "bm_pelvisfront", "mh_l_hipfront", "mh_r_hipfront"})
-            if (boneTag(bone) == tag) return true;
+    if (jason && g_crotchCovered && anyBulge(sh)) {
+        const uintptr_t pedObj = uintptr_t(pedObject());
+        Skel s;
+        if (pedObj && openSkel(pedObj, s)) {
+            float fwd[3];
+            if (pelvisForward(s, fwd)) {
+                const bool gm = bulgeUsesGm(s);
+                const BulgeBone* list = gm ? kBulgeGm : kBulgeBody;
+                const int count = int(gm ? sizeof kBulgeGm / sizeof kBulgeGm[0] : sizeof kBulgeBody / sizeof kBulgeBody[0]);
+                for (int i = 0; i < count; ++i)
+                    if (slotOf(s, boneIndex(s.obj, list[i].name)) >= 0 && boneTag(list[i].name) == tag) return true;
+            }
+        }
+    }
     if (g_hlOff.load() != 0)
         for (const char* bone : {"skel_root", "skel_l_thigh", "skel_l_calf", "skel_l_foot", "skel_r_thigh", "skel_r_calf", "skel_r_foot"})
             if (boneTag(bone) == tag) return true;
