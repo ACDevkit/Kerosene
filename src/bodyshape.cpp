@@ -1105,7 +1105,7 @@ Ring<FitSet> g_fit;
 // spread of the side-front bones. The clothes bulge lives in the intimate pose set below, which also carries its jiggle.
 struct BulgeBone { const char* name; float w; float hang; float out; };
 const BulgeBone kBulgeGm[] = {{"gm_l01_c_pelvis_cf", 1.f, 1.f, 0.f}, {"gm_l01_c_pelvis_lf", 0.35f, 0.60f, 1.f}, {"gm_l01_c_pelvis_rf", 0.35f, 0.60f, -1.f}};
-const BulgeBone kBulgeBody[] = {{"bm_pelvisfront", 1.f, 1.f, 0.f}, {"mh_l_hipfront", 0.5f, 0.55f, 1.f}, {"mh_r_hipfront", 0.5f, 0.55f, -1.f}};
+const BulgeBone kBulgeBody[] = {{"bm_pelvisfront", 0.80f, 1.f, 0.f}, {"mh_l_hipfront", 0.55f, 0.55f, 1.f}, {"mh_r_hipfront", 0.55f, 0.55f, -1.f}};
 bool bulgeUsesGm(const Skel& s) { return slotOf(s, boneIndex(s.obj, kBulgeGm[0].name)) >= 0; }
 struct BulgeProfile { float reach, droop, jiggle, spread; };
 BulgeProfile bulgeProfile() {
@@ -1124,12 +1124,13 @@ bool bulgeValues(const Shape& sh, BulgeValues& v) {
     if (!(v.cm > 0)) return false;
     const float metres = v.cm * 0.01f;
     const BulgeProfile prof = bulgeProfile();
-    const float droopFactor = std::min(2.f, std::max(0.f, sh.bulgeDroop)) / 100.f;
-    v.reach = metres * (1.f - 0.03f * v.cm) * prof.reach;
-    // Bigger bulges hang much more: the downward pull grows from 35% of the forward reach at 1 cm to over 100% at
-    // 6 cm, clamped so even the extreme drape/200% settings stay within the rig.
-    v.droop = std::min(0.09f, metres * (0.35f + 0.15f * v.cm) * prof.droop * droopFactor);
-    v.spread = metres * (0.12f + 0.015f * v.cm) * prof.spread;
+    const float droopFactor = std::min(200.f, std::max(0.f, sh.bulgeDroop)) / 100.f;
+    // The body-helper bones also hold the lower belly and pubic skin, so the forward push is compressed instead of
+    // moving the whole front of the pelvis a full slider centimetre. Larger bulges spend more of the movement on droop
+    // and only a little on sideways spread, keeping the stomach from ballooning.
+    v.reach = metres * (0.78f - 0.045f * v.cm) * prof.reach;
+    v.droop = std::min(0.05f, metres * (0.22f + 0.065f * v.cm) * prof.droop * droopFactor);
+    v.spread = metres * (0.05f + 0.008f * v.cm) * prof.spread;
     return std::isfinite(v.reach + v.droop + v.spread);
 }
 // Where one bulge bone moves in its parent's space. False when the bind would skip the bone (missing slot, unreadable
