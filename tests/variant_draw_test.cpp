@@ -107,7 +107,8 @@ bool readGun(Ped, uint32_t, Gun* g, std::string*) {
     g->guid[0] = s.copyId;
     return true;
 }
-std::string fit(Ped, uint32_t, uint32_t, uint32_t, std::string*) {
+std::string fit(Ped, uint32_t, uint32_t, uint32_t, std::string*, const Gun* pinned) {
+    CHECK(pinned && pinned->guid[0] == s.copyId && pinned->guid[1] == 11 && pinned->copies == s.copies);
     ++s.fits;
     if (s.onFit) s.onFit();
     return {};
@@ -260,9 +261,44 @@ int main() {
     closeMenu();
     runJob(nullptr);
     CHECK(s.selected == target);
+    // The menu blocks drawing, not fitting the copy selected by the inventory.
+    for (bool lab : {false, true}) {
+        s = {};
+        s.copies = 2;
+        CHECK(fitAndDraw(game::me(), variant, lab) == "pending");
+        CHECK(s.fits == 1 && s.visible);
+        closeMenu();
+        runJob(lab ? nullptr : drawn);
+        CHECK(s.selected == target);
+    }
     s = {};
     s.copies = 2;
-    CHECK(fitAndDraw(game::me(), variant) == "verify" && !s.fits);
+    s.onWait = [] { ++s.copyId; };
+    CHECK(!fitAndDraw(game::me(), variant).empty() && !s.fits && !pendingDraw.weapon);
+
+    // The menu reopens after our holster. An unsuccessful rebuild must
+    // not keep permission to draw from empty hands on a later menu close.
+    s = {};
+    s.menu = false;
+    s.onHolster = [] { s.menu = true; };
+    CHECK(fitAndDraw(game::me(), variant) == "undrawn");
+    CHECK(s.selected == kUnarmed && !pendingDraw.weapon && s.visible);
+    s.draws = 0;
+    closeMenu();
+    tick();
+    CHECK(!s.draws && s.selected == kUnarmed && s.fits == 1);
+
+    // Expire during an equip retry, on the way to holster, and during holster.
+    for (int phase = 0; phase < 3; ++phase) {
+        start();
+        closeMenu();
+        s.block = phase == 0;
+        auto expire = [] { s.time = pendingDraw.until; };
+        if (phase == 2) s.onHolster = expire;
+        else s.onWait = expire;
+        runJob(expired);
+        CHECK(s.draws == (phase == 2 ? 2 : 1));
+    }
     s = {};
     s.menu = false;
     CHECK(fitAndDraw(game::me(), variant).empty());

@@ -27,7 +27,7 @@ int row(int page, const char* label) {
 }
 }  // namespace
 
-void hashTest(int phase, void (*frames)(int)) {
+bool hashTest(int phase, void (*frames)(int)) {
     using namespace hashspawn;
     simTap(ui::hotkey(ui::Hotkey::Menu));
     frames(10);
@@ -50,8 +50,7 @@ void hashTest(int phase, void (*frames)(int)) {
         frames(3);
         check(ui::currentMenu() == page && testFoundKind() == kVehicle, "a Recent row loads its hash back into the page");
         printf("Spawn by Hash session 2: %d failed\n", failures);
-        if (failures) exit(1);
-        return;
+        return failures == 0;
     }
 
     printf("== Spawn by Hash: parsing\n");
@@ -230,5 +229,5 @@ void hashTest(int phase, void (*frames)(int)) {
     testSet("0x63EEBFA8", kClothing);
     check(testFoundKind() == kClothing, "Wear by Hash: Type Clothing & Accessory");
     printf("Spawn by Hash session 1: %d failed\n", failures);
-    if (failures) exit(1);
+    return failures == 0;
 }

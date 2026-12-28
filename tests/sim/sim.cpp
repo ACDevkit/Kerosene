@@ -5610,7 +5610,7 @@ static int dumpRun() {
 
 int simPedAttr(int which) { auto f = g_pedAttr.find({g_playerPed, which}); return f != g_pedAttr.end() ? f->second : 0; }
 void trainingTest(int phase, void (*frames)(int));
-void hashTest(int phase, void (*frames)(int));
+bool hashTest(int phase, void (*frames)(int));
 // Spawn by Hash's test (hashspawn_test.cpp): what the game has, and what it was asked.
 void simAddObjectModel(uint64_t key) { g_objKeys.insert(key); }
 void simAddWeapon(uint32_t hash) { g_weaponOk.insert(hash); }
@@ -5811,11 +5811,17 @@ static int shoelessRun() {
 #if defined(__linux__)
 namespace vpreview { void finishCatalogSimulation(); }
 #endif
+static int runSimulation();
 int main() {
+    const int result = runSimulation();
 #if defined(__linux__)
-    // hashTest can call exit(1), which skips automatic destructors.
-    if (std::atexit(vpreview::finishCatalogSimulation) != 0) return EXIT_FAILURE;
+    // Join the catalog work while dataDir() and the simulated exports still
+    // exist, regardless of which function-local statics were initialized last.
+    vpreview::finishCatalogSimulation();
 #endif
+    return result;
+}
+static int runSimulation() {
     for (auto& n : kNDB) g_ndb[n.id] = &n;
     if (getenv("KEROSENE_SIM_SHOELESS")) return shoelessRun();
     if (const char* phase = getenv("KEROSENE_SIM_TRAINING")) {
@@ -5846,7 +5852,7 @@ int main() {
         g_pedOk.insert(mkey("crr_caiman_spectacled_m_00"));
         DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
         frames(60);
-        hashTest(atoi(phase), frames);
+        if (!hashTest(atoi(phase), frames)) return 1;
         // The Mod Shop's fit pushes four cells on purpose (vehicle, item, false: vehcustom.cpp, checked in game), one more
         // than the NativeDB lists: Fit to Your Vehicle goes through it. Any other mismatch fails.
         g_argMismatch.erase("_0xF8D9720AB9633C40");

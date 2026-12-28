@@ -10,6 +10,8 @@ struct VariantDraw {
     unsigned generation=0;
     bool lab=false;
 
+    bool expired() const { return until > 0 && util::now() >= until; }
+
     // While waiting, a transition from an armed selection to empty hands
     // retires the request. A request made empty-handed still works.
     bool accepts(uint32_t held) const {
@@ -137,7 +139,7 @@ static EquipState settleDraw(VariantDraw& d,VariantMask& mask,bool first,bool fi
     Entity last{};
     int stable=0;
     for(int frame=0;frame<75;++frame){
-        if(!samePlayer(d)||PED::IS_PED_SHOOTING(d.ped))return EquipState::cancelled;
+        if (d.expired() || !samePlayer(d) || PED::IS_PED_SHOOTING(d.ped)) return EquipState::cancelled;
         auto h=currentWeapon(d.ped);
         if(!d.accepts(h))return EquipState::cancelled;
         if(h==d.weapon){
@@ -157,7 +159,7 @@ static EquipState settleDraw(VariantDraw& d,VariantMask& mask,bool first,bool fi
             if(frame>=45)return EquipState::blocked;
             if(frame%10==0){
                 // WAIT may have changed the inventory even with the same gun selected.
-                if (!copyPresent(d) || (fitted && !checkPart(d, false))) return EquipState::cancelled;
+                if (!copyPresent(d) || (fitted && !checkPart(d, false)) || d.expired()) return EquipState::cancelled;
                 drawCopy(d,frame/10);
                 if(currentWeapon(d.ped)==d.weapon) {
                     d.original=d.weapon;
@@ -182,15 +184,15 @@ static bool showVariant(VariantDraw& d,VariantMask& mask,bool settled){
     // may have created it from the stock part before the inventory mutation.
     int away=0;
     for(int i=0;i<32 && away<2;++i){
-        if(!samePlayer(d)||PED::IS_PED_SHOOTING(d.ped))return false;
+        if (d.expired() || !samePlayer(d) || PED::IS_PED_SHOOTING(d.ped)) return false;
         const auto h=currentWeapon(d.ped);
         if(h && h!=kUnarmed && h!=d.weapon)return false;
         if(h==d.weapon && i%12==0){
-            if (!checkPart(d, true) || !copyPresent(d)) return false;
+            if (!checkPart(d, true) || !copyPresent(d) || d.expired()) return false;
             WEAPON::SET_CURRENT_PED_WEAPON(d.ped,kUnarmed,TRUE,0,FALSE,FALSE,0);
         }
         WAIT(0);
-        if (!samePlayer(d) || PED::IS_PED_SHOOTING(d.ped)) return false;
+        if (d.expired() || !samePlayer(d) || PED::IS_PED_SHOOTING(d.ped)) return false;
         const auto after=currentWeapon(d.ped);
         if(after && after!=kUnarmed && after!=d.weapon)return false;
         away=(!after||after==kUnarmed)?away+1:0;
@@ -198,9 +200,10 @@ static bool showVariant(VariantDraw& d,VariantMask& mask,bool settled){
     }
     if(away<2||!checkPart(d,false))return false;
     // We requested this holster ourselves. Only this redraw may start empty-handed.
-    d.original=kUnarmed;
+    auto redraw = d;
+    redraw.original = kUnarmed;
     mask.reset();
-    const auto result=settleDraw(d,mask,false,true);
+    const auto result=settleDraw(redraw,mask,false,true);
     util::log("variant rebuild %08X/%08X: holster=1 redraw=%d slot=%08X",d.weapon,d.mod,int(result==EquipState::ready),d.slot);
     return result == EquipState::ready && sameCopy(d);
 }
@@ -279,12 +282,13 @@ static void resumeVariant(double now, const Ped& p) {
         // Keep the request owned by cancelDraw even while this worker yields.
         auto d = pendingDraw;
         drawing = true;
-        if (util::now() >= d.until) return finishDraw(d, DrawOutcome::expired);
+        if (d.expired()) return finishDraw(d, DrawOutcome::expired);
         if (interrupted(d) || !sameCopy(d) || !checkPart(d, false)) return finishDraw(d, DrawOutcome::cancelled);
         VariantMask mask;
         const bool drawn = showVariant(d, mask, false);
         mask.reset();
         if (generation != drawGeneration) return;  // cancelled while suspended
+        if (!drawn && d.expired()) return finishDraw(d, DrawOutcome::expired);
         if (interrupted(d) || !copyPresent(d)) return finishDraw(d, DrawOutcome::cancelled);
         finishDraw(d, drawn ? DrawOutcome::drawn : DrawOutcome::failed);
     });
@@ -304,11 +308,11 @@ static std::string fitAndDraw(const Ped& p,const CatVariant& v,bool lab=false) {
     VariantMask mask;
     const auto landed=settleDraw(d,mask,initial!=v.base,false);
     if(landed==EquipState::cancelled||!samePlayer(d)||PED::IS_PED_SHOOTING(d.ped))return "gun";
-    if(landed==EquipState::blocked && d.copies>1)return "verify";
-    // Recheck the copy after the equip animation. Never fit another copy.
-    if (!sameCopy(d)) return "verify";
+    // The menu may block drawing even though the locker has a stable target.
+    // Keep the same copy through fitting and redraw, including duplicate guns.
+    if (!copyPresent(d)) return "verify";
     std::string how;
-    const auto result=wmods::fit(p,v.base,v.mod,v.slot,&how);
+    const auto result=wmods::fit(p,v.base,v.mod,v.slot,&how,&g);
     if(!result.empty())return result;
     for(int i=0;i<8&&!checkPart(d,false);++i) {
         if(!samePlayer(d)||PED::IS_PED_SHOOTING(d.ped))return "verify";
@@ -317,6 +321,7 @@ static std::string fitAndDraw(const Ped& p,const CatVariant& v,bool lab=false) {
     if(!checkPart(d,false))return "verify";
     util::log("variant fit %08X/%08X: verified copy %d/%d slot %08X, %s",d.weapon,d.mod,g.copy+1,g.copies,d.slot,how.c_str());
     if (interrupted(d) || !sameCopy(d)) return "undrawn";
+    if (currentWeapon(p) == d.weapon) d.original = d.weapon;
     const bool settled = landed == EquipState::ready;
     if (settled && currentWeapon(d.ped) != d.weapon) return "undrawn";
     // The menu may have closed while the attachment was being verified.

@@ -255,13 +255,18 @@ bool childIn(int inv, const uint64_t owner[2], uint32_t item, uint32_t slot, Fou
 }
 
 // Worker fiber. "" when the part is on the gun, fitted; else what stopped it ("inventory", "gun", "slot", "noslot", "equip").
-std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std::string* how) {
+std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std::string* how, const Gun* target) {
     Gun g;
     std::string why;
     if (!readGun(p, weapon, &g, &why)) {
         util::log("wmods: fit %08X on %08X: %s", part, weapon, why == "gun" ? "the gun isn't in your inventory" : "not a story character");
         return why;
     }
+    auto matches = [target](const Gun& gun) {
+        return !target || (gun.inv == target->inv && gun.weapon == target->weapon && gun.copies == target->copies &&
+                           gun.guid[0] == target->guid[0] && gun.guid[1] == target->guid[1]);
+    };
+    if (!matches(g)) return "verify";
     const Part* had = slot ? partIn(g, slot) : nullptr;
     const uint32_t before = had ? had->item : 0;
     // Parts and finishes hang under the gun's base part (its one child in the gun's own slot), and only there are they
@@ -367,6 +372,8 @@ std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std
     bool on = f.worn;
     int r1 = -99;
     if (!on) {
+        if (target && (INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED(p) != g.inv ||
+                       !hasGunCopy(p, g.inv, weapon, g.copies, g.guid))) return "verify";
         r1 = wardrobe::equip(g.inv, f.guid, true, f.slot);
         for (int i = 0; i < 10 && !on; ++i) {
             WAIT(i ? 50 : 0);
@@ -378,7 +385,7 @@ std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std
     int offs = 0;
     if (on) {
         Gun now;
-        if (readGun(p, weapon, &now))
+        if (readGun(p, weapon, &now) && matches(now))
             for (const Part& o : now.parts)
                 if (o.slot == f.slot && o.fitted && (o.guid[0] != f.guid[0] || o.guid[1] != f.guid[1])) {
                     wardrobe::equip(g.inv, o.guid, false, 0);
@@ -388,7 +395,8 @@ std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std
     util::log("wmods: fit %08X on %08X: in slot %08X (held %08X before, %d taken off), %s, equip %d, %s", part, weapon, f.slot, before,
               offs, steps.c_str(), r1, on ? "fitted" : "not fitted");
     if (how) *how = steps;
-    if (on && WEAPON::HAS_PED_GOT_WEAPON(p, weapon, 0, FALSE)) WEAPON::SET_CURRENT_PED_WEAPON(p, weapon, TRUE, 0, FALSE, FALSE, 0);
+    if (on && !target && WEAPON::HAS_PED_GOT_WEAPON(p, weapon, 0, FALSE))
+        WEAPON::SET_CURRENT_PED_WEAPON(p, weapon, TRUE, 0, FALSE, FALSE, 0);
     return on ? "" : "equip";
 }
 

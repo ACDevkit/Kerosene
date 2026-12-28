@@ -871,7 +871,8 @@ bool readGun(const Ped& p, uint32_t weapon, Gun* g, std::string* why = nullptr);
 bool hasGunCopy(const Ped& p, int inv, uint32_t weapon, int count, const uint64_t guid[2]);
 const Part* partIn(const Gun& g, uint32_t slot);                                   // what a slot holds (fitted first)
 const Part* basePart(const Gun& g);                                                // its base part (parts hang under it)
-std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std::string* how = nullptr);  // worker fiber
+// A variant pins the inventory copy and handles its own draw by GUID.
+std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std::string* how = nullptr, const Gun* target = nullptr);
 void whole(const Ped& p, uint32_t weapon);   // worker fiber: a gun just given that has no base part can't be seen: it gets its standard one
 void redraw(const Ped& p, uint32_t weapon);  // worker fiber: the gun, if in your hands, put away and drawn again (its new parts shown)
 std::string takeOff(const Ped& p, uint32_t weapon, const uint64_t guid[2]);       // worker fiber
