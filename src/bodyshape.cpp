@@ -426,6 +426,7 @@ bool check() {
         }
     g_state = 1;
     util::log("bodyshape: bound (image %llX)%s", (unsigned long long)g_base, g_poseWhy.empty() ? "" : "; pose features off");
+    util::log("bodyshape: built %s %s", __DATE__, __TIME__);
     return true;
 }
 
