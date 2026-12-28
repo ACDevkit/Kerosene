@@ -5447,7 +5447,8 @@ static int dumpRun() {
                 if (a == std::string::npos) continue;
                 std::string m = s.substr(a + 1, s.find('|', a + 1) == std::string::npos ? std::string::npos : s.find('|', a + 1) - a - 1);
                 while (!m.empty() && (m.back() == '\n' || m.back() == '\r' || m.back() == ' ')) m.pop_back();
-                const uint64_t k = mkey(m);
+                // a ped whose name nobody knows is listed by its key
+                const uint64_t k = m.rfind("0x", 0) == 0 ? strtoull(m.c_str(), nullptr, 16) : mkey(m);
                 if (std::string(list) == "vehicles.txt") g_vehKeys.insert(k);
                 else if (std::string(list) == "peds.txt") g_pedOk.insert(k);
                 else g_objKeys.insert(k);

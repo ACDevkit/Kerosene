@@ -253,7 +253,7 @@ def unnamed_rows():
     for l in read_lines(UNNAMED)[0]:
         if l and not l.startswith("#"):
             cat, key, body, shown = l.split("|")
-            assert cat in ORDER and re.match(r"^0x[0-9A-F]{16}$", key) and body in "mfMFb", l
+            assert cat in ORDER and re.match(r"^0x[0-9A-F]{16}$", key) and body in ("m", "f", "M", "F", "b"), l
             rows.setdefault(cat, []).append(f"{cat}|{key}|{key}|name={shown};body={body}")
     return rows
 
@@ -307,11 +307,11 @@ def main():
     count = Counter(cats.values())
     print("categories:")
     for c in ORDER:
-        print(f"  {count[c]:5d}  {c}")
+        print(f"  {count[c] + len(unnamed_out.get(c, [])):5d}  {c}")
     print(f"  {len(animals):5d}  Animals (kept from peds.txt)")
     nameless = sum(map(len, unnamed_out.values()))
     print(f"  {nameless:5d}  without a known name (tools/unnamed_peds.txt), in the categories above")
-    print("models:", len(humans) + nameless + len(animals), "humans:", len(humans), "animals:", len(animals))
+    print("models:", len(humans) + nameless + len(animals), "humans:", len(humans) + nameless, "animals:", len(animals))
     print("dump: %d records, %d named, %d unnamed of which %d named from the name list, %d left unnamed"
           % (len(dump), len(named), len(unnamed), len(matched), len(unnamed) - len(matched)))
     print("added:", ", ".join(f"{n} ({'dump name' if n in named else 'name list'}, {cats[n]})" for n in added) or "none")
