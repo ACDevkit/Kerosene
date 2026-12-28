@@ -200,6 +200,7 @@ void uiMain() {
     srand(GetTickCount());
     settingsm::load();
     vhx::start();  // 0.15.0: ViceHook's newer calls, before the modules load and the menus ask which rows are off
+    highcontrast::start();  // native High Contrast Shaders: hook the settings copy before the menus ask about it
     undo::start();  // 0.15.0: what addons change in the game, and the way back: before any addon starts
     {
         util::Ini ini;
@@ -298,6 +299,7 @@ void uiMain() {
             PERF("drive::tick", drive::tick(now));
             PERF("speedometer::tick", speedometer::tick(now));
             PERF("visuals::tick", visuals::tick(now));
+            PERF("highcontrast::tick", highcontrast::tick(now));
             PERF("peds::tick", peds::tick(now));
             PERF("wearlook::tick", wearlook::tick(now));  // Wear Their Look: the look put back when the game dresses Jason or Lucia again (0.11.0)
             PERF("failsafe::tick", failsafe::tick(now));  // Restore Character (Failsafe): each lead's restore point, once a session (0.12.0)
@@ -362,6 +364,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         ui::shutdownInput();      // the same for the text boxes' key-message guard (0.13.0)
         weatherfix::shutdown();   // Fix Game Weather's three bytes back as the game has them (0.13.0)
         weather::shutdown();      // the game's own snow cover look and snow level back (0.13.0)
+        highcontrast::shutdown(); // High Contrast Shaders override off (ViceHook takes the hook away)
         firstperson::shutdown();  // puts the game's camera call and view request back (no natives)
         wmods::shutdown();        // No Spread / No Recoil (Gamen0ut's #242): the game's values back (no natives)
         vpreview::shutdown();     // the vehicle pictures' thread stops (no natives)

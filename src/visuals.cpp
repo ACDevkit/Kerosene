@@ -29,6 +29,7 @@
 #include "engine.h"
 
 namespace shots { void rows(ui::Menu& m); }  // shots.cpp: Take Screenshot
+namespace highcontrast { int buildMenu(); }  // highcontrast.cpp: native High Contrast Shaders
 #include <algorithm>
 #include <map>
 
@@ -1371,6 +1372,7 @@ int buildMenu() {
 
     shots::rows(ui::get(recM));  // 0.15.0 (#305)
 
+    const int hcM = highcontrast::buildMenu();
     const int id = ui::create("Visuals");
     ui::get(id)
         .link("Ped ESP", pedM, "Boxes, type, name, distance, health and tracers over the peds you choose.")
@@ -1381,6 +1383,7 @@ int buildMenu() {
         .link("Info Panel", infoM, "Coordinates, heading, speed, game time, FPS.")
         .link("Colours & Style", styleM, "Colours by type, text size, thickness, opacity.")
         .link("Recording & Capture", recM, "Take Screenshot, Hide From Capture, and visuals in Clean Recording Mode.")
+        .link("High Contrast Shaders", hcM, "The game's own Display > High Contrast Shaders as a switch and hotkey.")
         .action("Turn All Visuals Off", "Switches every visual off (your settings stay).", [] {
             const bool cap = S.hideCapture;
             reset();
