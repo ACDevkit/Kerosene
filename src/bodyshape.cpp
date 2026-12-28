@@ -1084,12 +1084,16 @@ Ring<FitSet> g_fit;
 // follow the body's front pelvis helper bones instead. These body bones are only used while covered clothes are worn, so
 // they never push bare skin out. w is the forward share, hang the downward share of the droop (the centre front hangs
 // more than the sides, so the pouch rounds and sags instead of moving straight out as one block), out is the sideways
-// spread of the side-front bones. The clothes bulge lives in the intimate pose set below, which also carries its jiggle.
-struct BulgeBone { const char* name; float w; float hang; float out; };
-const BulgeBone kBulgeGm[] = {{"gm_l01_c_pelvis_cf", 1.f, 1.f, 0.f}, {"gm_l01_c_pelvis_lf", 0.35f, 0.60f, 1.f}, {"gm_l01_c_pelvis_rf", 0.35f, 0.60f, -1.f}};
-// The center body helper also weights the lower belly, so the body branch leans on the two front hip helpers and keeps
-// the center share and downward pull smaller: the pouch grows and hangs without dragging the stomach with it.
-const BulgeBone kBulgeBody[] = {{"bm_pelvisfront", 0.50f, 0.65f, 0.f}, {"mh_l_hipfront", 0.65f, 0.60f, 1.f}, {"mh_r_hipfront", 0.65f, 0.60f, -1.f}};
+// spread of the side-front bones, and pitch is how much of the bulge's counter-pitch rotation the bone takes.
+// The clothes bulge lives in the intimate pose set below, which also carries its jiggle.
+struct BulgeBone { const char* name; float w; float hang; float out; float pitch; };
+const BulgeBone kBulgeGm[] = {{"gm_l01_c_pelvis_cf", 1.f, 1.f, 0.f, 0.f}, {"gm_l01_c_pelvis_lf", 0.35f, 0.60f, 1.f, 0.f},
+                              {"gm_l01_c_pelvis_rf", 0.35f, 0.60f, -1.f, 0.f}};
+// Body-helper garments (briefs, swimwear): the two hip-front helpers pivot about 15 cm forward and 7 cm above the
+// pelvis, on the lower belly/hip shelf, so pushing them forward balloons the stomach. Only the centre front bone is
+// used; it sits near the pelvis root, so pitching it about the pelvis lateral axis swings the pouch below forward while
+// tipping the lower belly above it back (a lever arm that tucks instead of ballooning).
+const BulgeBone kBulgeBody[] = {{"bm_pelvisfront", 0.28f, 0.38f, 0.f, 1.f}};
 bool bulgeUsesGm(const Skel& s) { return slotOf(s, boneIndex(s.obj, kBulgeGm[0].name)) >= 0; }
 struct BulgeProfile { float reach, droop, jiggle, spread; };
 BulgeProfile bulgeProfile() {
@@ -1102,25 +1106,27 @@ BulgeProfile bulgeProfile() {
 }
 // The bulge's world-space amounts, from the effective centimetres and the garment's drape class. Shared by the bind and
 // the bone hold query so both agree on which bones are actually written.
-struct BulgeValues { float cm, reach, droop, spread; };
+struct BulgeValues { float cm, reach, droop, spread, pitchDeg; };
 bool bulgeValues(const Shape& sh, BulgeValues& v) {
     v.cm = effectiveBulge(sh);
     if (!(v.cm > 0)) return false;
     const float metres = v.cm * 0.01f;
     const BulgeProfile prof = bulgeProfile();
     const float droopFactor = std::min(200.f, std::max(0.f, sh.bulgeDroop)) / 100.f;
-    // The body-helper bones also hold the lower belly and pubic skin, so the forward push is compressed instead of
-    // moving the whole front of the pelvis a full slider centimetre. Larger bulges spend more of the movement on droop
-    // and only a little on sideways spread, keeping the stomach from ballooning.
     v.reach = metres * (0.78f - 0.045f * v.cm) * prof.reach;
     v.droop = std::min(0.05f, metres * (0.30f + 0.08f * v.cm) * prof.droop * droopFactor);
     v.spread = metres * (0.05f + 0.008f * v.cm) * prof.spread;
-    return std::isfinite(v.reach + v.droop + v.spread);
+    // Negative pitch (about the character's left axis) moves the part below the pivot forward and the part above it
+    // back. Bulge Droop scales it together with the downward offset; 0% leaves the old straight-out shape.
+    v.pitchDeg = -std::min(38.f, 4.8f * v.cm) * std::min(2.f, droopFactor);
+    return std::isfinite(v.reach + v.droop + v.spread + v.pitchDeg);
 }
 // Where one bulge bone moves in its parent's space. False when the bind would skip the bone (missing slot, unreadable
-// parent rotation, or a non-finite offset), so holdsBone claims only bones this exact test accepts.
+// parent rotation, or a non-finite offset), so holdsBone claims only bones this exact test accepts. rq receives a
+// parent-local rotation delta (identity when the bone does not pitch).
 bool bulgeOffset(const Skel& s, const BulgeBone& bb, const BulgeValues& v, const float fwd[3], const float down[3], const float left[3],
-                 int& pslot, float lv[3]) {
+                 int& pslot, float lv[3], float rq[4]) {
+    rq[0] = rq[1] = rq[2] = 0.f, rq[3] = 1.f;
     const int bi = boneIndex(s.obj, bb.name);
     if (slotOf(s, bi) < 0) return false;
     float q[4];
@@ -1136,6 +1142,20 @@ bool bulgeOffset(const Skel& s, const BulgeBone& bb, const BulgeValues& v, const
     qrot(qc, wv, out);
     if (!std::isfinite(out[0] + out[1] + out[2])) return false;
     lv[0] = out[0], lv[1] = out[1], lv[2] = out[2];
+    if (bb.pitch != 0.f && v.pitchDeg != 0.f) {
+        float axis[3];
+        qrot(qc, left, axis);
+        const float al = vlen(axis);
+        if (!(al > 1e-6f) || !std::isfinite(al)) return false;
+        for (float& a : axis) a /= al;
+        const float half = v.pitchDeg * bb.pitch * 3.14159265f / 360.f;
+        const float sn = std::sin(half);
+        rq[0] = axis[0] * sn, rq[1] = axis[1] * sn, rq[2] = axis[2] * sn, rq[3] = std::cos(half);
+        if (!std::isfinite(rq[0] + rq[1] + rq[2] + rq[3])) {
+            rq[0] = rq[1] = rq[2] = 0.f, rq[3] = 1.f;
+            return false;
+        }
+    }
     return true;
 }
 // Which bounce spring a garment bone lies over (0/1 breasts, 2/3 butt; -1 none), and how much of its swing it takes.
@@ -1245,7 +1265,9 @@ struct IntimateEnt {
     int slot = -1, pslot = -1;
     float s[3] = {1, 1, 1}, ls[3] = {1, 1, 1}, bs[3] = {1, 1, 1};
     float bl[3] = {}, bt[3] = {}, lt[3] = {}, jw = 0;
-    bool xlate = false, release = false, seen = false;
+    // Clothed bulge counter-pitch: parent-local rotation delta on top of the game's local rotation.
+    float rot[4] = {0, 0, 0, 1}, br[4] = {0, 0, 0, 1}, lr[4] = {0, 0, 0, 1};
+    bool rotOn = false, xlate = false, release = false, seen = false;
 };
 struct IntimateSet {
     uintptr_t skel = 0; int n = 0, slots = 0;
@@ -1319,11 +1341,13 @@ void intimatePose(uintptr_t skel) {
         float* d = reinterpret_cast<float*>(buf + size_t(e.slot) * 48);
         if (!e.seen || d[8] != e.ls[0] || d[9] != e.ls[1] || d[10] != e.ls[2]) e.bs[0] = d[8], e.bs[1] = d[9], e.bs[2] = d[10];
         if (e.xlate && (!e.seen || d[4] != e.lt[0] || d[5] != e.lt[1] || d[6] != e.lt[2])) e.bt[0] = d[4], e.bt[1] = d[5], e.bt[2] = d[6];
+        if (e.rotOn && (!e.seen || memcmp(d, e.lr, 16) != 0)) memcpy(e.br, d, 16);
         if (e.release) {
             // No longer driven (reset, covered/uncovered switch, or a control back to zero): put the game's own values
             // back through the pose pass, in case the engine keeps our last output between passes.
             const float rb[3] = {e.bs[0], e.bs[1], e.bs[2]};
             if (std::isfinite(rb[0] + rb[1] + rb[2])) {
+                if (e.rotOn) memcpy(d, e.br, 16);
                 if (e.xlate) d[4] = e.bt[0], d[5] = e.bt[1], d[6] = e.bt[2];
                 d[8] = rb[0], d[9] = rb[1], d[10] = rb[2];
                 wrote = true;
@@ -1335,6 +1359,14 @@ void intimatePose(uintptr_t skel) {
         }
         const float ns[3] = {e.bs[0] * e.s[0], e.bs[1] * e.s[1], e.bs[2] * e.s[2]};
         if (!std::isfinite(ns[0] + ns[1] + ns[2])) continue;
+        if (e.rotOn) {
+            float q[4];
+            qmul(e.rot, e.br, q);
+            if (std::isfinite(q[0] + q[1] + q[2] + q[3])) {
+                memcpy(d, q, 16);
+                memcpy(e.lr, q, 16);
+            }
+        }
         if (e.xlate) {
             float jl[3] = {0, 0, 0};
             if (jig && e.jw > 0 && e.pslot >= 0 && e.pslot < n) {
@@ -1386,6 +1418,8 @@ bool intimateBind(uintptr_t ped, const Shape& sh) {
         e.s[0] = e.s[1] = e.s[2] = 1.f;
         e.bl[0] = e.bl[1] = e.bl[2] = 0.f;
         e.jw = 0.f;
+        e.rot[0] = e.rot[1] = e.rot[2] = 0.f, e.rot[3] = 1.f;
+        e.rotOn = false;
         e.xlate = false;
         e.release = false;
         return &e;
@@ -1429,8 +1463,9 @@ bool intimateBind(uintptr_t ped, const Shape& sh) {
             util::log("bodyshape diag: intimateBind bulge cm=%.2f pel=%d wear=%d gm=%d droopPct=%.0f", cm, pelOk ? 1 : 0, g_bulgeWear,
                       bulgeUsesGm(s) ? 1 : 0, sh.bulgeDroop);
             if (pelOk)
-                util::log("bodyshape diag: axes fwd=(%.2f,%.2f,%.2f) down=(%.2f,%.2f,%.2f) left=(%.2f,%.2f,%.2f) reach=%.3f droop=%.3f spread=%.3f",
-                          fwd[0], fwd[1], fwd[2], down[0], down[1], down[2], left[0], left[1], left[2], bv.reach, bv.droop, bv.spread);
+                util::log("bodyshape diag: axes fwd=(%.2f,%.2f,%.2f) down=(%.2f,%.2f,%.2f) left=(%.2f,%.2f,%.2f) reach=%.3f droop=%.3f spread=%.3f pitch=%.1f",
+                          fwd[0], fwd[1], fwd[2], down[0], down[1], down[2], left[0], left[1], left[2], bv.reach, bv.droop, bv.spread,
+                          bv.pitchDeg);
         }
         if (pelOk) {
             // Larger bulges hang: some of the push goes downward, growing faster than the reach, so the pouch
@@ -1441,13 +1476,15 @@ bool intimateBind(uintptr_t ped, const Shape& sh) {
                 for (int k = 0; k < count; ++k) {
                     const BulgeBone& bb = list[k];
                     int pslot = -1;
-                    float lv[3];
-                    if (!bulgeOffset(s, bb, bv, fwd, down, left, pslot, lv)) continue;
+                    float lv[3], rq[4];
+                    if (!bulgeOffset(s, bb, bv, fwd, down, left, pslot, lv, rq)) continue;
                     IntimateEnt* e = add(bb.name);
                     if (!e) continue;
                     e->pslot = pslot;
                     e->s[0] = e->s[1] = e->s[2] = 1.f;
                     e->bl[0] = lv[0], e->bl[1] = lv[1], e->bl[2] = lv[2];
+                    memcpy(e->rot, rq, 16);
+                    e->rotOn = rq[0] != 0.f || rq[1] != 0.f || rq[2] != 0.f || rq[3] != 1.f;
                     e->jw = bb.hang;
                     e->xlate = true;
                     if (S->janchor < 0 && pslot >= 0) {
@@ -2261,8 +2298,8 @@ bool holdsBone(Ped ped, int tag) {
                 const BulgeBone& bb = list[i];
                 if (boneTag(bb.name) != tag) continue;
                 int pslot = -1;
-                float lv[3];
-                if (bulgeOffset(sk, bb, bv, fwd, down, left, pslot, lv)) return true;
+                float lv[3], rq[4];
+                if (bulgeOffset(sk, bb, bv, fwd, down, left, pslot, lv, rq)) return true;
             }
         }
     }
