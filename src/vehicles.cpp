@@ -16,6 +16,7 @@
 #include "vhx.h"
 
 #include <map>
+#include <set>
 
 namespace vehicles {
 namespace {
@@ -914,16 +915,14 @@ VehicleGroups vehicleGroups() {
             ++g.baseTotal;
         }
     }
-    std::map<std::pair<uint64_t, std::string>, bool> seenVersion;
+    std::set<std::pair<uint64_t, std::string>> seenVersion;
     for (size_t i = 0; i < all.size(); ++i) {
         const models::Model& m = all[size_t(i)];
         if (!shown(m) || m.setup.empty() || m.category == "Captured") continue;
-        auto base = baseCategory.find(m.key);
-        if (base == baseCategory.end()) continue;
-        const std::pair<uint64_t, std::string> id(m.key, m.setup);
-        if (seenVersion.count(id)) continue;  // a runtime Boats copy of a version row
-        seenVersion[id] = true;
-        g.special[base->second].push_back(int(i));
+        if (!seenVersion.emplace(m.key, m.setup).second) continue;  // runtime Boats duplicate
+        const auto base = baseCategory.find(m.key);
+        // Custom lists may supply only a preset for this model.
+        g.special[base == baseCategory.end() ? m.category : base->second].push_back(int(i));
         ++g.specialTotal;
     }
     return g;

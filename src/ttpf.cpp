@@ -1640,10 +1640,6 @@ const uint8_t BC1_ALPHABET_BITS[12] = {7, 7, 4, 5, 4, 4, 5, 4, 7, 7, 7, 7};
 const uint8_t BC1_ENDPOINT_WIDTHS[6] = {5, 6, 5, 5, 6, 5};
 #include "bc1_tables.inc"
 
-inline unsigned bc1BackDistance(uint16_t v) {
-    unsigned t = v & 0xFF;
-    return (t & 1) ? 255u - (t >> 1) : t >> 1;
-}
 inline uint32_t bc1CodesToLines(uint32_t w) {  // BC1 codes 0,1,2,3 -> endpoint-line positions 0,3,1,2
     static const unsigned c2l[4] = {0, 3, 1, 2};
     uint32_t o = 0;
@@ -1685,8 +1681,9 @@ bool bcpackBc1(const uint8_t* data, size_t len, size_t blocks, uint8_t* out, std
     std::memset(iTaint, 0, sizeof iTaint);
     static const unsigned QX[4] = {0, 2, 0, 2}, QY[4] = {0, 0, 2, 2};
     for (size_t i = 0; i < blocks; i++) {
-        unsigned d = bc1BackDistance(l0[i]);
-        unsigned x = l1[i] & 0xFF;
+        // Lane 0 is the signed endpoint delta relative to the index reference (lane 1).
+        const unsigned x = l1[i] & 0xFF;
+        const unsigned d = (x + unsigned(unzigzag(l0[i]))) & 0xFF;
         uint8_t pred[6] = {0, 0, 0, 0, 0, 0};
         bool et = false;
         if (d != 0) {

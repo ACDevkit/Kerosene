@@ -435,6 +435,8 @@ static std::vector<KeyboardHandler> g_handlers;
 
 // ------------------------------------------------------------------ draw recording
 static FILE* g_drawOut = nullptr; static int g_drawCount = 0; static std::vector<std::string> g_texPaths;
+static std::mutex g_pxMutex; // the picture decoder also appends to g_texPaths
+static bool g_watchPicture = false, g_pictureDrawn = false;
 
 extern "C" {
 void scriptRegister(HMODULE, void (*main)()) { auto* s = new Script; s->main = main; s->stack.resize(1 << 20); g_scripts.push_back(s); }
@@ -484,8 +486,25 @@ static int g_lingerPx = 0;  // wine.cpp: the alpha-1 pixel drawn under Gamescope
 static int g_aimRingPx = 0;  // aimassist.cpp: the FOV circle's dots (either colour, 0.12.1)
 void drawRect(float x, float y, float w, float h, uint32_t c) { ++g_drawCount; if (c == 0x00000001u) ++g_lingerPx; if (c == 0xE1E8EF68u || c == 0x91DDC695u) ++g_aimRingPx; if (g_drawOut) fprintf(g_drawOut, "R %f %f %f %f %08x\n", x, y, w, h, c); }
 void drawText(const char* s, float x, float y, float sz, uint32_t c, int a) { ++g_drawCount; if (g_drawOut) fprintf(g_drawOut, "T %f %f %f %08x %d %s\n", x, y, sz, c, a, s); }
-int createTexture(const char* p) { std::string s(p); for (char& ch : s) if (ch == 0x5C) ch = 0x2F; FILE* f = fopen(s.c_str(), "rb"); if (!f) return -1; fclose(f); g_texPaths.push_back(s); return int(g_texPaths.size() - 1); }
-void drawImage(int t, float x, float y, float w, float h, float o) { ++g_drawCount; if (g_drawOut && t >= 0 && size_t(t) < g_texPaths.size()) fprintf(g_drawOut, "I %s %f %f %f %f %f\n", g_texPaths[size_t(t)].c_str(), x, y, w, h, o); }
+int createTexture(const char* p) {
+    std::string s(p);
+    for (char& ch : s) if (ch == 0x5C) ch = 0x2F;
+    FILE* f = fopen(s.c_str(), "rb");
+    if (!f) return -1;
+    fclose(f);
+    std::lock_guard<std::mutex> lk(g_pxMutex);
+    g_texPaths.push_back(s);
+    return int(g_texPaths.size() - 1);
+}
+void drawImage(int t, float x, float y, float w, float h, float o) {
+    ++g_drawCount;
+    if ((!g_drawOut && !g_watchPicture) || t < 0) return;
+    std::lock_guard<std::mutex> lk(g_pxMutex);
+    if (size_t(t) >= g_texPaths.size()) return;
+    const auto& path = g_texPaths[size_t(t)];
+    if (g_watchPicture && (path.rfind("mem:", 0) == 0 || path.rfind("/tmp/vpic_tex", 0) == 0)) g_pictureDrawn = true;
+    if (g_drawOut) fprintf(g_drawOut, "I %s %f %f %f %f %f\n", path.c_str(), x, y, w, h, o);
+}
 static std::vector<double> g_noteT, g_logT;
 void showNotification(const char* s) { g_notes.push_back(s); g_noteT.push_back(g_simTime); printf("    [notify] %s\n", s); }
 BOOL spawnObject(uint64_t key, Vector3 p, Object* out) {
@@ -2975,8 +2994,11 @@ static int wmodsRun() {
 
 // 0.13.0: Vehicle Pictures, from the game's own store (KEROSENE_SIM_TTPF: the real data\ttdb\ui\ttdb_ui.ttpf; skipped
 // without it). ViceHook's createTextureFromPixels / setTexturePixels are the simulator's.
-static std::mutex g_pxMutex;
 static std::vector<std::pair<int, int>> g_pxSizes;  // per texture made from pixels: its size
+static size_t pictureCount() {
+    std::lock_guard<std::mutex> lk(g_pxMutex);
+    return g_pxSizes.size();
+}
 static std::vector<uint32_t> g_pxSample;            // its middle pixel
 static int simCreatePx(const uint32_t* px, int w, int h) {
     std::lock_guard<std::mutex> lk(g_pxMutex);
@@ -3029,13 +3051,13 @@ static int vpicRun() {
             return left;
         };
         for (auto name : {"tempesta", "emerus", "growler", "elegy", "thrax", "schafters"}) {
-            const size_t before = g_pxSizes.size();
+            const size_t before = pictureCount();
             bool visible = false;
             for (int i = 0; i < 250 && !visible; ++i) {
                 visible = phoneImage(mkey(name));
                 if (!visible) { frames(1); std::this_thread::sleep_for(std::chrono::milliseconds(2)); }
             }
-            CHECK(visible && g_pxSizes.size() > before, "phone: new 512x256 picture on left for %s", name);
+            CHECK(visible && pictureCount() > before, "phone: new 512x256 picture on left for %s", name);
         }
         CHECK(!phoneImage(0) && !phoneImage(0xFFFFFFull), "no stale image for a closed app or unknown model");
         CHECK(phoneImage(mkey("tempesta")), "Tempesta instantly available when scrolling back");
@@ -3069,18 +3091,31 @@ static int vpicRun() {
     }
     tap(VK_F7); frames(10);
     printf("== 0.13.0 Vehicle Pictures\n");
-    auto pictureFor = [](const char* search, const char* row) {
+    // Typing "lazer" can queue "blazer4" first. Wait for the selected row to
+    // draw its card rather than counting unrelated background decodes.
+    auto showsPicture = [](int limit) {
+        g_pictureDrawn = false;
+        g_watchPicture = true;
+        for (int i = 0; i < limit && !g_pictureDrawn; ++i) {
+            frame();
+            if (!g_pictureDrawn) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        g_watchPicture = false;
+        return g_pictureDrawn;
+    };
+    auto pictureFor = [&](const char* search, const char* row) {
         tap(VK_OEM_2); frames(2);
         g_pending.push_back({VK_CONTROL, true}); frame(); tap('A'); g_pending.push_back({VK_CONTROL, false}); frame();
         type(search); tap(VK_ESCAPE); frames(2);
-        const bool sel = selectRow(row, 60);
-        const size_t before = g_pxSizes.size();
-        for (int i = 0; i < 200 && g_pxSizes.size() == before; ++i) { frames(1); std::this_thread::sleep_for(std::chrono::milliseconds(2)); }
-        frames(3);
-        return sel && g_pxSizes.size() > before;
+        return selectRow(row, 60) && showsPicture(200);
     };
     CHECK(pictureFor("banshee", "Banshee"), "Search All \"banshee\": its picture decoded (zlib, BC7)");
-    CHECK(g_pxSizes.back() == std::make_pair(512, 256) && (g_pxSample.back() >> 24) > 0xC0, "512 x 256, opaque (middle pixel %08X)", g_pxSample.back());
+    {
+        std::lock_guard<std::mutex> lk(g_pxMutex);
+        const auto pixel = g_pxSample.empty() ? 0u : g_pxSample.back();
+        CHECK(!g_pxSizes.empty() && g_pxSizes.back() == std::make_pair(512, 256) && (pixel >> 24) > 0xC0,
+              "512 x 256, opaque (middle pixel %08X)", pixel);
+    }
 
     g_drawOut = fopen("/tmp/vpic_draw.txt", "w"); frames(2); fclose(g_drawOut); g_drawOut = nullptr;
     { FILE* f = fopen("/tmp/vpic_draw.txt", "r"); char line[512]; bool drawn = false;
@@ -3091,8 +3126,9 @@ static int vpicRun() {
     tap(VK_OEM_2); frames(2);
     g_pending.push_back({VK_CONTROL, true}); frame(); tap('A'); g_pending.push_back({VK_CONTROL, false}); frame();
     type("baletrailer"); tap(VK_ESCAPE); frames(2);
-    { const size_t before = g_pxSizes.size(); selectRow("Bale Trailer", 60); for (int i = 0; i < 50; ++i) { frames(1); std::this_thread::sleep_for(std::chrono::milliseconds(2)); }
-      CHECK(g_pxSizes.size() == before, "a vehicle the game has no picture of: none made"); }
+    { const size_t before = pictureCount();
+      CHECK(selectRow("Bale Trailer", 60) && !showsPicture(50) && pictureCount() == before,
+            "a vehicle the game has no picture of: none made or drawn"); }
     {   // Settings > Appearance > Picture Previews off: no card at all
         tap(VK_ESCAPE); frames(2);
         while (ui::testCurrentTitle() != "Main Menu" && ui::testCurrentTitle() != "") { tap(VK_BACK); frames(3); }
@@ -5554,8 +5590,16 @@ uint64_t simLastEntity(int kind) { uint64_t last = 0; for (auto& [id, e] : W) if
 // The checks are in workshop_test.cpp (it includes Kerosene's own headers); here, the simulator's side of it.
 #include "workshop_harness.h"
 FILE* simDrawFile() { return g_drawOut; }
-std::string simTexturePath(int id) { return id >= 0 && size_t(id) < g_texPaths.size() ? g_texPaths[size_t(id)] : std::string(); }  // hud_test.cpp
-int simAddTexturePath(const std::string& p) { g_texPaths.push_back(p); return int(g_texPaths.size() - 1); }  // hud_test.cpp's pictures  // hud_test.cpp's overlay calls write into the frame's drawing too
+// hud_test.cpp uses the same texture list as the preview worker.
+std::string simTexturePath(int id) {
+    std::lock_guard<std::mutex> lk(g_pxMutex);
+    return id >= 0 && size_t(id) < g_texPaths.size() ? g_texPaths[size_t(id)] : std::string();
+}
+int simAddTexturePath(const std::string& p) {
+    std::lock_guard<std::mutex> lk(g_pxMutex);
+    g_texPaths.push_back(p);
+    return int(g_texPaths.size() - 1);
+}
 static void fillHarness(WsHarness& h);
 static int workshopRun(int phase) {
     WsHarness h;

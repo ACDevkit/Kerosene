@@ -598,9 +598,9 @@ void init() {
         if (split!=16 || id.find_first_not_of("0123456789abcdefABCDEF")!=split) return false;
         auto key=strtoull(id.substr(0,split).c_str(),nullptr,16);
         auto setup=id.substr(split+1);
-        const auto* m=models::find(models::VEHICLES,key);
-        if (!m || m->category=="Captured") return fill(id,c);
         const auto* v=cards::standout(key,setup);
+        const auto* m=models::find(models::VEHICLES,key);
+        if (!v && (!m || m->category=="Captured")) return fill(id,c);
         if (!v && !setup.empty()) {
             const auto& all=models::list(models::VEHICLES);
             auto exact=std::find_if(all.begin(),all.end(),[&](const auto& row) {
@@ -609,9 +609,10 @@ void init() {
             if (exact==all.end()) return false;
             m=&*exact;
         }
-        auto category=i18n::name("category",m->category,m->category);
-        c->detail=cards::vehicle(m->name,category,setup,v);
-        if (c->detail.kind==cards::Data::None) return fill(id,c);
+        // A capture may be the only row left for this model. It doesn't describe the named preset.
+        const auto category = m && m->category != "Captured" ? i18n::name("category",m->category,m->category) : std::string{};
+        c->detail=cards::vehicle(v ? v->model : m->name,category,setup,v);
+        if (c->detail.kind==cards::Data::None) return !v && fill(id,c);
         const auto kit=v ? 0 : cards::kitPicture(m->name,setup);
         const bool ready=(v || kit) ? fillTexture(v?v->texture:kit,c,false) : setup.empty() && fillVehicle(m,c,true);
         if (c->loading) return false;

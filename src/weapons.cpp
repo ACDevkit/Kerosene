@@ -134,7 +134,7 @@ const CatVariant* findVariant(uint32_t mod) {
         if (v.mod == mod) return &v;
     return nullptr;
 }
-std::string giveVariant(const Ped& p, const CatVariant& v);  // below, with the Give Weapons pages
+std::string giveVariant(const Ped& p, const CatVariant& v, bool lab = false);
 }  // namespace
 std::string pictureCategory(uint32_t hash) {
     for (auto& w : kCatalog) if (w.hash == hash)
@@ -1066,8 +1066,10 @@ std::string variantLab(uint32_t mod) {
     validate();
     const CatVariant* v = findVariant(mod);
     if (!v) return util::fmt("wvar: %08X isn't a unique variant Kerosene knows", mod);
-    const std::string r = giveVariant(game::me(), *v);
-    return util::fmt("wvar %s: %s", v->name, r.empty() ? "part on" : ("stopped at " + r).c_str());
+    const std::string r = giveVariant(game::me(), *v, true);
+    if (r == "pending") return util::fmt("wvar %s: fitted, draw pending until menu closes", v->name);
+    if (r == "undrawn") return util::fmt("wvar %s: fitted, draw unconfirmed", v->name);
+    return util::fmt("wvar %s: %s", v->name, r.empty() ? "fitted and drawn" : ("stopped at " + r).c_str());
 }
 
 std::string inventory(const Ped& p) {
@@ -1107,14 +1109,13 @@ std::string rowDesc(const Weapon& w) {
 }
 static void cancelDraw();
 void giveJob(uint32_t h, std::string nm) {
-    cancelDraw();
-    jobs::post(util::fmt("Giving %s", nm.c_str()).c_str(), [h, nm] {
+    if (jobs::post(util::fmt("Giving %s", nm.c_str()).c_str(), [h, nm] {
         bool held = true;
         if (!give(game::me(), h, true, &held)) return util::notify("The game didn't take the %s (the log says why)", nm.c_str());
         g_bodyAt = -1;
         if (held) util::notify("%s", nm.c_str());
         else util::notify("%s: it's yours, but the game won't put it in your hands here (try the weapon wheel)", nm.c_str());
-    });
+    })) cancelDraw();
 }
 // Weapons the game won't put in your hands from a menu (0.13.0, checked in game 15 Dec): given, carried, in the inventory,
 // and SET_CURRENT_PED_WEAPON and SET_CURRENT_PED_WEAPON_BY_GUID both leave you unarmed. Shown grayed out, with EXP.
@@ -1135,21 +1136,21 @@ void giveRow(ui::Menu& m, const Weapon& w) {
 
 // Keep the selected inventory copy through equip, part verification and re-draw.
 #include "variant_draw.inc"
-std::string giveVariant(const Ped& p,const CatVariant& v) {return fitAndDraw(p,v);}
+std::string giveVariant(const Ped& p,const CatVariant& v,bool lab) {return fitAndDraw(p,v,lab);}
 void variantJob(const CatVariant* v) {
     const std::string nm = cards::itemName(v->mod, i18n::nameHash("weapon",v->mod,v->name)), gun = shownName(v->base);
-    jobs::post(util::fmt("Giving %s", nm.c_str()).c_str(), [v, nm, gun] {
+    if (jobs::post(util::fmt("Giving %s", nm.c_str()).c_str(), [v, nm, gun] {
         const std::string r = giveVariant(game::me(), *v);
         util::log("variant draw %08X/%08X: %s",v->base,v->mod,r.empty()?"slot and draw confirmed":r.c_str());
         g_bodyAt = -1;
         if (r.empty()) util::notify("%s", nm.c_str());
-        else if (r == "pending") util::notify("%s fitted. Close the menu to draw it.", nm.c_str());
+        else if (r == "pending") util::notify("%s fitted. Close the menu within 30 seconds to try drawing it.", nm.c_str());
         else if (r == "undrawn") util::notify("%s fitted but not drawn.", nm.c_str());
         else if (r == "verify") util::notify("Could not verify %s.", nm.c_str());
         else if (r == "gun") util::notify("The game didn't take the %s (the log says why)", gun.c_str());
         else if (r == "inventory") util::notify("%s: only Jason and Lucia keep weapon parts", nm.c_str());
         else util::notify("%s given; the game wouldn't fit the %s part (the log says why)", gun.c_str(), nm.c_str());
-    });
+    })) cancelDraw();
 }
 void variantRow(ui::Menu& m, const CatVariant& v) {
     const std::string nm = cards::itemName(v.mod, i18n::nameHash("weapon",v.mod,v.name)), gun = shownName(v.base);
@@ -1187,7 +1188,7 @@ int buildMenu() {
     g_catMenu = ui::create("Category", "weapon_category");
     const int ordinary = ui::create("Standard Weapons", "standard_weapons");
     g_varMenu = ui::create("Unique Weapons", "weapon_variants");
-    g_varCatPage = ui::create("Category", "weapon_category");
+    g_varCatPage = ui::create("Category", "weapon_variant_category");
     g_varGunPage = ui::create("Variants", "weapon_variants_of");
     g_makerMenu = ui::create("By Manufacturer", "weapon_makers");
     g_makerPage = ui::create("Manufacturer", "weapon_maker");
@@ -1469,11 +1470,8 @@ std::string label(uint32_t w) {
     return find(w) ? shownName(w) : std::string();
 }
 void giveMe(uint32_t w) {
-    const std::string nm = label(w).empty() ? util::fmt("0x%08X", w) : label(w);
-    jobs::post(util::fmt("Giving %s", nm.c_str()).c_str(), [w, nm] {
-        if (give(game::me(), w, true)) { g_bodyAt = -1; util::notify("%s", nm.c_str()); }
-        else util::notify("The game didn't take the %s (the log says why)", nm.c_str());
-    });
+    auto nm = label(w);
+    giveJob(w, nm.empty() ? util::fmt("0x%08X", w) : nm);
 }
 int variantsMenu() { return g_varMenu; }
 // Weapon customization (0.13.0) links a gun's own variants: the page, set to that gun; *count how many it has.

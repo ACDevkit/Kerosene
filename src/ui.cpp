@@ -6608,7 +6608,8 @@ void drawMenu() {
             const auto ref = cur->preview ? cur->preview() : m.pagePicture;
             if (!ref.kind) g_cardShown = CardShown{};
             else {
-                const bool model = !std::strcmp(ref.kind, "ped") || !std::strcmp(ref.kind, "spooner");
+                const bool model = !std::strcmp(ref.kind, "ped") || !std::strcmp(ref.kind, "spooner") ||
+                                   !std::strcmp(ref.kind, "vehicle") || !std::strcmp(ref.kind, "base_vehicle");
                 const Thing target{ref.kind, util::fmt(model ? "%016llX" : "%08llX", (unsigned long long)ref.key)};
                 drawPictureCard(&target, ref.title.empty() ? cur->label : ref.title, x, w, menuTop + th::BannerH);
             }
