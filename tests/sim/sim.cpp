@@ -7075,6 +7075,111 @@ int main() {
             }
             metaped::removeItem(Ped{}, mask, nullptr); metaped::removeItem(Ped{}, kit, nullptr); frames(5);
             metaped::simKeyless.erase(mask); metaped::simKeyless.erase(kit);
+            {   // underwear Off, then clothes on: the game's dressing brings the story outfit's own pair (Lucia's dress, in game
+                // 2026-12-28), another item than the one that's Off. By both ways of dressing: one build of the look, and the
+                // wardrobe's (a piece outside the catalog on, which the build can't make again).
+                const uint32_t mine = 0x5A5A0301u, story = 0x5A5A0302u, other = 0x5A5A0303u, gloves = 0x5A5A0304u, odd = 0x7AC4E771u;
+                for (uint32_t u : {mine, story, other}) g_pieceCat[u] = joaat("undies");
+                g_pieceCat[odd] = joaat("jackets"); g_pieceCat[gloves] = joaat("gloves");
+                const std::string mineName = "undies piece 5A5A0301";
+                const auto dressWas = metaped::simDress;
+                uint32_t brings = story;
+                metaped::simDress = [&](const std::vector<uint32_t>& items) {  // what the change leaves empty, from the story outfit
+                    std::vector<uint32_t> with = items;
+                    with.push_back(brings);
+                    if (brings == story) with.push_back(gloves);
+                    dressWas(with);
+                };
+                auto drop = [&](uint32_t it) { while (wears(it)) metaped::removeItem(Ped{}, it, nullptr); };
+                for (const bool wardrobeWay : {false, true}) {
+                    const char* way = wardrobeWay ? "the wardrobe's dressing" : "one build";
+                    for (uint32_t it : {mine, story, other, gloves}) drop(it);
+                    if (wardrobeWay && !wears(odd)) gamePuts(odd, "jackets");
+                    double t = g_simTime; const int d2 = dresses;
+                    brings = story;
+                    wardrobe::testWear(tee); frames(1200);
+                    CHECK(wears(tee) && wears(story) && dresses > d2 && (loggedSince("in one build", t) > 0) == !wardrobeWay,
+                          "underwear, %s: nothing Off, so what the game puts on with the clothes stays (%s)", way, metaped::list(metaped::simLook).c_str());
+                    drop(story); drop(gloves); gamePuts(mine, "undies");
+                    if (wardrobeWay && !wears(odd)) gamePuts(odd, "jackets");
+                    wardrobe::testWearingNow(nullptr, mineName); frames(600);
+                    const bool off = !wears(mine) && wardrobe::testOutfitsKey("jason_wearing_off").find("=5A5A0301:") != std::string::npos;
+                    wardrobe::testDressingReload();
+                    wardrobe::testWear(tee2); frames(1200);
+                    CHECK(off && wears(tee2) && !wears(story) && !wears(mine) && wears(gloves),
+                          "underwear, %s: Off, and the pair the game puts on with a T-shirt comes off, the gloves it adds stay (%s)", way, metaped::list(metaped::simLook).c_str());
+                    if (wardrobeWay && !wears(odd)) gamePuts(odd, "jackets");
+                    brings = mine;
+                    wardrobe::testWear(tee); frames(1200);
+                    std::vector<std::string> now;
+                    wardrobe::testWearingNow(&now, "");
+                    CHECK(wears(tee) && !wears(mine) && std::count(now.begin(), now.end(), mineName + "|Off") == 1,
+                          "underwear, %s: the same pair brought back comes off too, and is still listed Off (%s)", way, metaped::list(metaped::simLook).c_str());
+                    if (wardrobeWay && !wears(odd)) gamePuts(odd, "jackets");
+                    gamePuts(other, "undies"); brings = other;  // another pair, on before the change
+                    wardrobe::testWear(tee2); frames(1200);
+                    CHECK(wears(tee2) && wears(other) && !wears(mine), "underwear, %s: another pair that was on stays on (%s)", way, metaped::list(metaped::simLook).c_str());
+                    drop(other); brings = story;
+                    if (wardrobeWay && !wears(odd)) gamePuts(odd, "jackets");
+                    wardrobe::testWearingNow(nullptr, mineName); frames(900);  // on again from its row
+                    const bool again = wears(mine);
+                    drop(gloves);
+                    wardrobe::testWear(tee); frames(1200);
+                    CHECK(again && wears(tee) && wears(story), "underwear, %s: on again from its row, so nothing is taken off any more (%s)", way, metaped::list(metaped::simLook).c_str());
+                }
+                for (uint32_t it : {mine, story, other, gloves, odd}) drop(it);
+                {   // a pair the wardrobe has on, and one that shows up late
+                    const auto look0 = metaped::simLook; const auto defs0 = metaped::simDefs; const auto inv0 = g_inv;
+                    gamePuts(mine, "undies");
+                    wardrobe::testWearingNow(nullptr, mineName); frames(600);
+                    brings = story;
+                    invAdd(60, 3, story, true);
+                    wardrobe::testWear(tee); frames(1200);
+                    CHECK(wears(tee) && !wears(story) && !g_inv[60].worn && wears(gloves),
+                          "underwear: the game's pair is marked worn in the wardrobe: off there too, or it would keep coming back (%s)", metaped::list(metaped::simLook).c_str());
+                    g_inv.erase(60); drop(story); drop(gloves); brings = gloves;
+                    wardrobe::testWear(tee2);
+                    const int d3 = dresses; double at = 0; const auto hook = g_simFrameHook;
+                    g_simFrameHook = [&] {
+                        if (!at && dresses > d3) at = g_simTime + 0.8;
+                        if (at > 0 && g_simTime > at) gamePuts(story, "undies"), at = -1;
+                    };
+                    frames(1200); g_simFrameHook = hook;
+                    CHECK(at < 0 && wears(tee2) && !wears(story), "underwear: the game's pair that shows up a moment after the clothes comes off too (%s)", metaped::list(metaped::simLook).c_str());
+                    wardrobe::testWearingNow(nullptr, mineName); frames(900);
+                    {   // a load: the game fills the empty place too. mine is Off, and what's on was written for the save
+                        drop(mine); drop(story); drop(gloves);
+                        gamePuts(mine, "undies"); brings = gloves;
+                        wardrobe::testWear(tee); frames(2400);
+                        gamePuts(mine, "undies"); while (std::count(metaped::simDefs.begin(), metaped::simDefs.end(), uint64_t(mine)) > 1) metaped::simLook.pop_back(), metaped::simDefs.pop_back();
+                        const double t = g_simTime;
+                        wardrobe::testWearingNow(nullptr, mineName); frames(2400);  // off, and nothing else changed
+                        CHECK(loggedSince("look kept for the save", t) > 0 && !wardrobe::testOutfitsKey("jason_wearing_saved").empty(),
+                              "underwear: what's on when the look is written for the save is kept with the Off rows (%s)", wardrobe::testOutfitsKey("jason_wearing_saved").c_str());
+                        gamePuts(story, "undies"); wardrobe::testDressingReload(); frames(1200);
+                        CHECK(!wears(story) && wears(tee), "underwear: after a load, the pair the game brings comes off again (%s)", metaped::list(metaped::simLook).c_str());
+                        gamePuts(story, "undies"); invAdd(61, 3, story, true); wardrobe::testDressingReload(); frames(1200);
+                        CHECK(wears(story), "underwear: after a load, a pair the wardrobe has on stays: picked in the game's own (%s)", metaped::list(metaped::simLook).c_str());
+                        g_inv.erase(61); drop(tee); wardrobe::testDressingReload(); frames(1200);
+                        CHECK(wears(story), "underwear: other clothes than those written (another save): nothing is taken off (%s)", metaped::list(metaped::simLook).c_str());
+                        gamePuts(tee, "tshirts"); frames(1200);
+                        CHECK(wears(story), "underwear: and it's looked at once a load, not again later (%s)", metaped::list(metaped::simLook).c_str());
+                        drop(story); wardrobe::testWearingNow(nullptr, mineName); frames(900);
+                    }
+                    metaped::simLook = look0, metaped::simDefs = defs0, g_inv = inv0;  // as they were
+                    frames(5);
+                }
+                const uint32_t hair = 0x5A5A0305u;  // undressed, they still have pieces that can be read
+                gamePuts(hair, "hair");
+                gamePuts(mine, "undies"); brings = story;  // Take Off Everything, then one piece
+                wardrobe::testTakeAll(); frames(600);
+                wardrobe::testWear(tee2); frames(1200);
+                CHECK(wears(tee2) && !wears(story) && !wears(mine), "underwear: after Take Off Everything, a T-shirt goes on without any (%s)", metaped::list(metaped::simLook).c_str());
+                wardrobe::testPutBack(); frames(1800);
+                CHECK(wears(mine) && wardrobe::testOutfitsKey("jason_undressed").empty(), "underwear: Put Clothes Back puts their own pair back on (%s)", metaped::list(metaped::simLook).c_str());
+                for (uint32_t it : {mine, story, other, gloves, odd, hair}) drop(it);
+                metaped::simDress = dressWas;
+            }
         }
         {   // Wear Their Look (0.11.0): Jason in another character's look, still Jason to the game. The look's head, body
             // and hair are watched; when the game dresses him again they go back on; the Wardrobe is paused meanwhile.

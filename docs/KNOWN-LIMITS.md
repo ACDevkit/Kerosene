@@ -121,6 +121,10 @@ marked **N/A**, and say what to use instead.
   game keeps: Put Clothes Back can only put such a ped back into the look it wore once Kerosene has seen that look (put
   it on once); until then it says to pick the look in Character Looks. Wearing Now leaves out pieces in categories
   Kerosene can't name (they may be the body) unless the piece itself is known.
+- Jason and Lucia: the game fills an empty place with a piece of their story outfit whenever it dresses them, so a dress
+  brought back underwear that was Off (0.15.0 too). Kerosene takes it off again once the clothes are on, so it can show for
+  about a second. After a load it does so only when they wear what was last written for the save. A saved outfit, Put
+  Clothes Back and Restore Story Outfit still clear the Off rows.
 - Wearing Now's Off rows on any ped: they last until the piece is on again, Put Clothes Back, or the ped or the game is gone
   (they come back after Insert, from `wardrobe_peds.ini`). A story model's own piece can have no key the game builds: it
   goes back on with the whole look it belongs to, so the ped is dressed again for a moment.
