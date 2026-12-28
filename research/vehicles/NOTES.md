@@ -125,6 +125,17 @@ Candidates, cheapest test first:
   Gruppe Sechs van, and the Tempesta a plain black one with no lights or siren: the game has no police look for them,
   so 0.10.0 calls them Gruppe Sechs Stockade and Tempesta (Black).
 
+## Standout vehicles
+- The game's standouts (Bareback Cypher, Raul's Tempesta...) are presets in the same table of their model's `vehicleinfo.zmt`.
+  gen_vehicle_data.py skips them: it wants +0x04 of the entry to be 0, and here it's the hash of a catalog item (type
+  336F2D56, whose +40 is the preset).
+- The name is the text with the label joaat(preset's name + `_name`). The preset's joaat can be undone to its last step and
+  carried on with `_name`, so the preset's own name isn't needed.
+- 285 presets have such a name. The 286th, Independence Boomazoom (F7F4B8EE), has it through its catalog item instead.
+- The model hash in the entry (+0x0C) isn't joaat of the folder's name for blazer4's three, Venturas BLVD Elegy and
+  Speedy Boomazoom.
+- Valiant Tempesta 1F500350 is on kit BADBDC96 and doesn't list the body 5CB36189, like 691E2C3B: it's in kBodyless.
+
 ## 2026-12-07: trackers (0.9.2, "spawned cars have trackers")
 - A tracker is a part: joaat names `basic_tracker` 8BC8BE8D, `integrated_tracker` 3A402C7E, `advanced_tracker` BCD8A25F,
   `military_tracker` 6CFDDD3E (VISE's fifth, 2147F71C, has no known name and no vehicleinfo uses it). The slot is

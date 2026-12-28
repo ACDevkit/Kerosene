@@ -2575,6 +2575,8 @@ static int shopRun() {
     back(); back();
     CHECK(open("Police & Service") && selectRow("Police Rhode", 120) && selectRow("Lifeguard Verus", 120),
           "the kit versions the catalog sells are listed (Police Rhode, Lifeguard Verus)");
+    back();
+    CHECK(open("Standout Vehicles") && selectRow("Bareback Cypher", 300) && selectRow("Valiant Tempesta", 300), "the game's standout vehicles are listed");
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

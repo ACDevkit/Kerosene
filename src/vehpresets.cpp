@@ -14,13 +14,14 @@
 //   0xA94B764BC661FD57 _GET_MOD_ITEMS_ON_VEHICLE (vehicle, out*): the parts fitted now (same array layout)
 // Every call is checked with nativeExists first; arrays are read only after VirtualQuery says the memory is there.
 //
-// Presets that leave the car without a body (0.10.0): every preset of two police kits, Stockade's 0x9E5792E8 (0x526BC3A0
-// police, 0x6459677B harpoons) and Tempesta's 0xBADBDC96 (0x691E2C3B). In GTA VI the body is a part too (the plain
-// Stockade's D4F4F125), and applying a preset takes off every part the preset doesn't list (0x03815BE0); these presets
-// don't list the body, so only the wheels, lights and their own parts were left (in game 2026-12-07: a plain Stockade
-// has D4F4F125 9ECDD611 D055CA61 240DEA09, after 0x526BC3A0 9ECDD611 D055CA61 240DEA09 A47C7007). applyKeepingBody puts
-// the parts it took off back on with the game's own add routine (vmods::addPart). The tracker-free fallback never
-// picks one of these for a plain car (trackers.cpp).
+// Presets that leave the car without a body (0.10.0): every preset of two police kits, Stockade's 0x9E5792E8
+// (0x526BC3A0 police, 0x6459677B harpoons) and Tempesta's 0xBADBDC96 (0x691E2C3B, and the standout Valiant Tempesta
+// 0x1F500350). In GTA VI the body is a part too (the plain Stockade's D4F4F125), and applying a preset takes off
+// every part the preset doesn't list (0x03815BE0); these presets don't list the body, so only the wheels, lights and
+// their own parts were left (in game 2026-12-07: a plain Stockade has D4F4F125 9ECDD611 D055CA61 240DEA09, after
+// 0x526BC3A0 9ECDD611 D055CA61 240DEA09 A47C7007). applyKeepingBody puts the parts it took off back on with the
+// game's own add routine (vmods::addPart). The tracker-free fallback never picks one of these for a plain car
+// (trackers.cpp).
 #include "kerosene.h"
 
 #include <algorithm>
@@ -30,7 +31,7 @@ namespace {
 constexpr uint64_t kPossible = 0xC16C62D9131B10A7ull;
 constexpr uint64_t kApply = 0x6641A3E95C5A9BCFull;
 constexpr uint64_t kItemsOn = 0xA94B764BC661FD57ull;
-constexpr uint32_t kBodyless[] = {0x526BC3A0u, 0x6459677Bu, 0x691E2C3Bu};  // sorted (binary search)
+constexpr uint32_t kBodyless[] = {0x1F500350u, 0x526BC3A0u, 0x6459677Bu, 0x691E2C3Bu};  // sorted (binary search)
 // What each of them must keep: the parts of the model's plain kit that its police kit doesn't have at all (each kit's
 // item list in vehicleinfo.zmt, research/vehicles/NOTES.md). Everything else the preset takes off (the plain livery
 // and trim: D7D5E0F2 C4DEF766 4C36BF72 on a Stockade) is meant to go, and putting it back gave a Gruppe Sechs van.
@@ -44,6 +45,7 @@ constexpr Keep kKeep[] = {
     {0x6459677Bu, {0xD4F4F125u, 0x88201601u, 0xF4E59FE4u, 0x44FD5428u, 0x41158B4Cu, 0x720D918Du, 0xF53E76ADu, 0xBE101AADu,
                    0xE2FFD230u, 0x004DED54u, 0x7633AF9Du}},
     {0x691E2C3Bu, {0x5CB36189u, 0xF4594156u}},
+    {0x1F500350u, {0x5CB36189u, 0xF4594156u}},
 };
 bool keeps(uint32_t preset, uint32_t item) {
     for (const Keep& k : kKeep)
