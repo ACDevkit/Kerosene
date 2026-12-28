@@ -85,6 +85,7 @@ static std::map<uint32_t, uint32_t> g_simWeaponGroup;  // GET_WEAPONTYPE_GROUP's
 static std::map<uint32_t, int> g_simMaxAmmo;           // GET_MAX_AMMO's answers (the ammo run; none: the default 0)
 static uint64_t g_simAimPed = 0;                    // GET_ENTITY_PLAYER_IS_FREE_AIMING_AT's answer when set (#90's run)
 static uint32_t g_simCurrentWeapon = 0;                // GET_CURRENT_PED_WEAPON's answer (the ammo run)
+static bool g_simBlockDraw = false;
 static uint64_t g_weaponObject = 0;  // a drawn weapon's render entity, in the weapon catalog run
 static std::set<uint64_t> g_lazyPeds, g_requested;  // peds the game knows only once they've been requested (REQUEST_MODEL)
 static uint64_t newEnt(int kind, uint64_t model, float x, float y, float z, float h) { uint64_t id = g_nextId++; Ent e; e.kind = kind; e.model = model; e.x = x; e.y = y; e.z = z; e.h = h; W[id] = e; return id; }
@@ -720,6 +721,7 @@ uint64_t* nativeCall() {
     else if (n == "GET_CURRENT_PED_WEAPON_ENTITY_INDEX" && g_weaponObject)
         retEnt(g_simCurrentWeapon && g_simCurrentWeapon != 0x5595784Fu ? g_weaponObject : 0);
     else if (n == "IS_ENTITY_AN_OBJECT") g_ret[0] = alive(E(0)) && W[E(0)].kind == 2;
+    else if (g_simBlockDraw && (n == "SET_CURRENT_PED_WEAPON" || n == "SET_CURRENT_PED_WEAPON_BY_GUID")) {}
     else if (n == "SET_CURRENT_PED_WEAPON" && !g_simCarried.empty() && g_simCarried.count(uint32_t(E(2))) && uint32_t(E(2)) != 0xD17E2826u)
         g_simCurrentWeapon = uint32_t(E(2));
     else if (n == "SET_CURRENT_PED_WEAPON_BY_GUID" && !g_simCarried.empty()) { auto f = g_inv.find(((uint64_t*)E(2))[0]); if (f != g_inv.end()) g_simCurrentWeapon = f->second.item; }
@@ -2816,6 +2818,7 @@ static int weaponsRun() {
     CHECK(selectRow("Nightmare KZ-59"), "Nightmare KZ-59");
     tap(VK_RETURN); frames(200);
     CHECK(notedSince("wouldn't fit the Nightmare KZ-59 part", n0), "no part: the gun is given and the notification says so");
+    const auto locker = g_inv;
     printf("== 0.13.0 the Metal Detector: grayed out, EXP\n");
     g_inv.clear();
     invAdd(1, 0, 0xAAAA0001u, false);
@@ -2836,6 +2839,40 @@ static int weaponsRun() {
     chord(VK_CONTROL, 'Y'); frames(5);
     CHECK(ui::testCurrentTitle() == "Duke 1922" && count(labels(), "The Silver 1922") == 1,
           "the pistol binding still opens the Duke variants after visiting rifles and gadgets");
+    // An explicit loadout can keep the same gun in hand. The parked draw
+    // cannot infer that newer choice from a change of weapon hash.
+    constexpr uint32_t rifle = 0x5DD5E66Du, pistol = 0x63701876u;
+    g_inv = locker;
+    invAdd(36, 4, pistol, false); g_inv[36].slot = 0xB0D77466u;
+    invAdd(37, 36, 0x3CA840BDu, true); g_inv[37].slot = 0x5EA59A44u;
+    g_inv[5].worn = false;
+    g_inv[8].worn = g_inv[9].worn = true;
+    g_simCarried = {rifle, pistol, 0x5595784Fu};
+    g_simCurrentWeapon = rifle;
+    g_simBlockDraw = true;
+    n0 = g_notes.size();
+    CHECK(selectRow("The Silver 1922"), "select a variant while the menu blocks drawing");
+    key(VK_RETURN, true);
+    for (int i = 0; i < 10 && !g_inv[5].worn; ++i) frame();
+    CHECK(g_inv[5].worn && g_inv[9].worn, "first Duke fitted before old part cleanup");
+    // A different locker copy becomes preferred during the fitter's WAIT.
+    g_inv[8].worn = false;
+    g_inv[36].worn = true;
+    key(VK_RETURN, false);
+    frames(100);
+    g_simBlockDraw = false;
+    CHECK(g_inv[5].worn && !g_inv[9].worn && g_inv[37].worn, "cleanup stayed on the first Duke");
+    CHECK(notedSince("Close the menu", n0) && g_simCurrentWeapon == rifle, "draw deferred with the rifle still held");
+    for (int i = 0; i < 8 && ui::testCurrentTitle() != "Main Menu" && ui::isOpen(); ++i) back();
+    if (!ui::isOpen()) { tap(VK_F7); frames(5); }
+    CHECK(open("Weapons") && open("Loadouts") && open("Build a Loadout") && selectRow("Equip This Loadout"),
+          "equip the current loadout again");
+    tap(VK_RETURN); frames(90);
+    if (ui::isOpen()) tap(VK_F7);
+    frames(120);
+    CHECK(notedSince("Draw cancelled", n0) && g_simCurrentWeapon == rifle && g_inv[5].worn,
+          "the loadout wins on menu close and keeps the fitted pistol");
+
     g_inv.clear(); g_simCarried.clear(); g_simCurrentWeapon = 0;
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

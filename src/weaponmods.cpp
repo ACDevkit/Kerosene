@@ -58,21 +58,27 @@ int gunCopies(int inv, const uint64_t from[2], uint32_t item, Copy* out, int max
     }
     return n;
 }
+// A gun may move between locker slots. A tool stored elsewhere must
+// still be in its original slot. Never substitute a similar weapon.
+int findCopy(const Copy* copies, int count, const uint64_t guid[2], uint32_t slot) {
+    for (int i = 0; i < count; ++i)
+        if (copies[i].g[0] == guid[0] && copies[i].g[1] == guid[1] &&
+            (copies[i].slot == slot || (lockerSlot(slot) && lockerSlot(copies[i].slot)))) return i;
+    return -1;
+}
 }  // namespace
 
 // A holstered gun need not be the first copy readGun would select. Check
 // membership directly, without walking the parts of an unrelated copy.
-bool hasGunCopy(const Ped& p, int inv, uint32_t weapon, int count, const uint64_t guid[2]) {
+bool hasGunCopy(const Ped& p, int inv, uint32_t weapon, int count, const uint64_t guid[2], uint32_t slot) {
     uint64_t ch[2];
     Copy copies[64];
     if (count <= 0 || count > 64 || !characterNode(p, inv, ch) ||
         gunCopies(inv, ch, weapon, copies, 64) != count) return false;
-    for (int i = 0; i < count; ++i)
-        if (copies[i].g[0] == guid[0] && copies[i].g[1] == guid[1]) return true;
-    return false;
+    return findCopy(copies, count, guid, slot) >= 0;
 }
 
-bool readGun(const Ped& p, uint32_t weapon, Gun* g, std::string* why) {
+static bool readCopy(const Ped& p, uint32_t weapon, Gun* g, std::string* why, const Gun* target) {
     *g = Gun{};
     g->weapon = weapon;
     g->inv = INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED(p);
@@ -94,12 +100,23 @@ bool readGun(const Ped& p, uint32_t weapon, Gun* g, std::string* why) {
         return false;
     }
     int pick = -1;
-    for (int i = 0; i < n && i < 64 && pick < 0; ++i)
-        if (lockerSlot(copies[i].slot) && copies[i].worn) pick = i;
-    for (int i = 0; i < n && i < 64 && pick < 0; ++i)
-        if (lockerSlot(copies[i].slot)) pick = i;
-    if (pick < 0) pick = 0;
-    if (g_forceCopy >= 0 && g_forceCopy < n && g_forceCopy < 64) pick = g_forceCopy;
+    if (target) {
+        // A fit can yield. Locker order and the preferred copy may change
+        // before cleanup. Always walk the parts of the original GUID.
+        if (target->inv == g->inv && target->weapon == weapon && target->copies == n && n <= 64)
+            pick = findCopy(copies, n, target->guid, target->slot);
+        if (pick < 0) {
+            if (why) *why = "verify";
+            return false;
+        }
+    } else {
+        for (int i = 0; i < n && i < 64 && pick < 0; ++i)
+            if (lockerSlot(copies[i].slot) && copies[i].worn) pick = i;
+        for (int i = 0; i < n && i < 64 && pick < 0; ++i)
+            if (lockerSlot(copies[i].slot)) pick = i;
+        if (pick < 0) pick = 0;
+        if (g_forceCopy >= 0 && g_forceCopy < n && g_forceCopy < 64) pick = g_forceCopy;
+    }
     memcpy(g->guid, copies[pick].g, 16);
     g->slot = copies[pick].slot;
     g->copies = n;
@@ -136,6 +153,9 @@ bool readGun(const Ped& p, uint32_t weapon, Gun* g, std::string* why) {
         }
     }
     return true;
+}
+bool readGun(const Ped& p, uint32_t weapon, Gun* g, std::string* why) {
+    return readCopy(p, weapon, g, why, nullptr);
 }
 // The carried copies of a gun (in the weapon locker's gun slots), as gunCopies numbers them: the one in your hands is
 // one of these. Empty when it can't be read.
@@ -258,15 +278,11 @@ bool childIn(int inv, const uint64_t owner[2], uint32_t item, uint32_t slot, Fou
 std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std::string* how, const Gun* target) {
     Gun g;
     std::string why;
-    if (!readGun(p, weapon, &g, &why)) {
+    if (!readCopy(p, weapon, &g, &why, target)) {
+        if (target) return "verify";
         util::log("wmods: fit %08X on %08X: %s", part, weapon, why == "gun" ? "the gun isn't in your inventory" : "not a story character");
         return why;
     }
-    auto matches = [target](const Gun& gun) {
-        return !target || (gun.inv == target->inv && gun.weapon == target->weapon && gun.copies == target->copies &&
-                           gun.guid[0] == target->guid[0] && gun.guid[1] == target->guid[1]);
-    };
-    if (!matches(g)) return "verify";
     const Part* had = slot ? partIn(g, slot) : nullptr;
     const uint32_t before = had ? had->item : 0;
     // Parts and finishes hang under the gun's base part (its one child in the gun's own slot), and only there are they
@@ -373,7 +389,7 @@ std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std
     int r1 = -99;
     if (!on) {
         if (target && (INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED(p) != g.inv ||
-                       !hasGunCopy(p, g.inv, weapon, g.copies, g.guid))) return "verify";
+                       !hasGunCopy(p, g.inv, weapon, g.copies, g.guid, g.slot))) return "verify";
         r1 = wardrobe::equip(g.inv, f.guid, true, f.slot);
         for (int i = 0; i < 10 && !on; ++i) {
             WAIT(i ? 50 : 0);
@@ -385,7 +401,7 @@ std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std
     int offs = 0;
     if (on) {
         Gun now;
-        if (readGun(p, weapon, &now) && matches(now))
+        if (readCopy(p, weapon, &now, nullptr, target))
             for (const Part& o : now.parts)
                 if (o.slot == f.slot && o.fitted && (o.guid[0] != f.guid[0] || o.guid[1] != f.guid[1])) {
                     wardrobe::equip(g.inv, o.guid, false, 0);
@@ -414,7 +430,7 @@ void redraw(const Ped& p, uint32_t weapon) {
 }
 
 // 0.15.0: the base part is the gun you see, and its other parts hang under it (gun_base.h).
-void whole(const Ped& p, uint32_t weapon) {
+void whole(const Ped& p, uint32_t weapon, bool draw) {
     const WmWeapon* w = nullptr;
     for (const WmWeapon& x : kWmWeapons) if (x.weapon == weapon) w = &x;
     Gun g;
@@ -423,8 +439,8 @@ void whole(const Ped& p, uint32_t weapon) {
     std::vector<gunbase::Base> held;
     for (const Part& x : g.parts) if (x.depth == 0 && x.slot == w->baseSlot) held.push_back({x.item, x.fitted, false});
     if (!gunbase::missing(w->basePart, held)) return;
-    const std::string r = fit(p, weapon, w->basePart, w->baseSlot, &how);
-    redraw(p, weapon);
+    const std::string r = fit(p, weapon, w->basePart, w->baseSlot, &how, draw ? nullptr : &g);
+    if (draw) redraw(p, weapon);
     util::log("wmods: %08X was given without its base part %08X, so it couldn't be seen: %s (%s)", weapon, w->basePart, r.empty() ? "fitted" : r.c_str(), how.c_str());
 }
 
@@ -819,6 +835,7 @@ std::string stopText(const std::string& r) {
 }
 void applyJob(uint32_t weapon, int slotIndex, uint32_t hash, std::string shown) {
     jobs::post(util::fmt("Fitting %s", shown.c_str()).c_str(), [weapon, slotIndex, hash, shown] {
+        weapons::cancelVariantDraw();
         std::string note;
         std::string r = "gun";
         uint32_t cameOff = 0;
@@ -837,6 +854,7 @@ void applyJob(uint32_t weapon, int slotIndex, uint32_t hash, std::string shown) 
 // A whole setup (slot -> part, 0 off), one slot after another, in one job.
 void setupJob(uint32_t weapon, std::vector<std::pair<int, uint32_t>> plan, std::string label) {
     jobs::post(util::fmt("Fitting %s", label.c_str()).c_str(), [weapon, plan, label] {
+        weapons::cancelVariantDraw();
         int ok = 0, no = 0;
         for (const auto& [si, h] : plan) {
             bool any = false;
@@ -983,6 +1001,7 @@ void putOnJob(int i) {
     if (i < 0 || i >= kWMax || g_saved[size_t(i)].empty()) return;
     const Saved sv = g_saved[size_t(i)];
     jobs::post(util::fmt("Fitting %s", sv.name.c_str()).c_str(), [sv] {
+        weapons::cancelVariantDraw();
         const Ped me = game::me();
         Gun g;
         if (!readGun(me, sv.kit.weapon, &g)) {

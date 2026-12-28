@@ -784,6 +784,7 @@ namespace anims     { int buildMenu(); }  // scenario animations (animations.cpp
 namespace weapons  {
 int buildMenu();
 void stopVariantDraws();  // Unload Kerosene: retire pending work before the UI tick stops
+void cancelVariantDraw();  // a newer loadout or weapon choice supersedes a pending draw
 std::vector<uint32_t> carriedList(const Ped& p);  // the weapons on p's body (what its wheel shows)
 bool giveTo(const Ped& p, uint32_t weapon);        // worker fiber: one weapon onto p's body (no swap, nothing thrown)
 enum class Given { Yes, No, NoRoom, Away, Gone };       // Away: p owns it, but not on the body. Gone: p is
@@ -868,12 +869,12 @@ namespace wmods {
 struct Part { uint32_t item = 0, slot = 0, owner = 0, rootSlot = 0; bool fitted = false; int depth = 0; uint64_t guid[2] = {}, parent[2] = {}; };
 struct Gun { int inv = -1; uint32_t weapon = 0, slot = 0; uint64_t guid[2] = {}; std::vector<Part> parts; int copies = 0, copy = 0; std::string copyText; };
 bool readGun(const Ped& p, uint32_t weapon, Gun* g, std::string* why = nullptr);  // why: "inventory" / "gun"
-bool hasGunCopy(const Ped& p, int inv, uint32_t weapon, int count, const uint64_t guid[2]);
+bool hasGunCopy(const Ped& p, int inv, uint32_t weapon, int count, const uint64_t guid[2], uint32_t slot);
 const Part* partIn(const Gun& g, uint32_t slot);                                   // what a slot holds (fitted first)
 const Part* basePart(const Gun& g);                                                // its base part (parts hang under it)
 // A variant pins the inventory copy and handles its own draw by GUID.
 std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std::string* how = nullptr, const Gun* target = nullptr);
-void whole(const Ped& p, uint32_t weapon);   // worker fiber: a gun just given that has no base part can't be seen: it gets its standard one
+void whole(const Ped& p, uint32_t weapon, bool draw);  // repair a missing base part, optionally without equipping
 void redraw(const Ped& p, uint32_t weapon);  // worker fiber: the gun, if in your hands, put away and drawn again (its new parts shown)
 std::string takeOff(const Ped& p, uint32_t weapon, const uint64_t guid[2]);       // worker fiber
 std::string treeLab();

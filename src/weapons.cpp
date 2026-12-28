@@ -259,7 +259,8 @@ int clearGhosts(const Ped& p, uint32_t w) {
 // *inHand (0.13.0): whether it's in your hands after (the game owns some tools, the Metal Detector among them, and still
 // won't put them there: checked in game 15 Dec, SET_CURRENT_PED_WEAPON is ignored for it).
 // REPLACE false: nothing is taken away, no ghost record either, and *noRoom says when that was why.
-bool give(const Ped& p, uint32_t w, bool equip, bool* inHand = nullptr, bool replace = true, bool* noRoom = nullptr) {
+enum class GiveMode { Carry, Equip, FitVariant };
+bool give(const Ped& p, uint32_t w, GiveMode mode, bool* inHand = nullptr, bool replace = true, bool* noRoom = nullptr) {
     std::string why;
     if (!carried(p, w)) {
         auto attempt = [&] {
@@ -280,11 +281,11 @@ bool give(const Ped& p, uint32_t w, bool equip, bool* inHand = nullptr, bool rep
             util::log("give weapon %08X: %s", w, why.empty() ? replace ? "not carried" : "no room, and nothing was to be replaced" : why.c_str());
             return false;
         }
-        if (p == game::me()) wmods::whole(p, w);  // only a fresh one: their own stays as it is
+        if (p == game::me()) wmods::whole(p, w, mode != GiveMode::FitVariant);
     }
     if (p == game::me()) undo::nowTheirs(w);  // one that an addon lent them stays now
     fillAmmo(p, w);
-    if (equip) {
+    if (mode == GiveMode::Equip) {
         WEAPON::SET_CURRENT_PED_WEAPON(p, w, TRUE, 0, FALSE, FALSE, 0);
         if (inHand) {
             bool held = false;
@@ -514,7 +515,7 @@ bool carryOne(const Ped& p, uint32_t w) {
 void apply(Loadout lo, bool keepRest) {
     if (g_applying || jobs::busy()) { util::notify("Still working on the last request"); return; }
     g_applying = true;
-    jobs::post("Equipping loadout", [lo, keepRest] {
+    if (jobs::post("Equipping loadout", [lo, keepRest] {
         Ped p = game::me();
         if (!p.valid()) { g_applying = false; util::notify("No player character right now"); return; }
         classify();
@@ -580,7 +581,8 @@ void apply(Loadout lo, bool keepRest) {
                              : util::fmt(". Parts and finishes: %d set", kitChanged);
         util::notify("%s", msg.c_str());
         util::log("weapons: loadout \"%s\": %d changes, %zu failed", lo.name.c_str(), changed, failed.size());
-    });
+    })) cancelVariantDraw();
+    else g_applying = false;
 }
 
 // What you carry, 1:1: each weapon with its setup, and the one in your hands.
@@ -1117,7 +1119,7 @@ static void cancelDraw();
 void giveJob(uint32_t h, std::string nm) {
     if (jobs::post(util::fmt("Giving %s", nm.c_str()).c_str(), [h, nm] {
         bool held = true;
-        if (!give(game::me(), h, true, &held)) return util::notify("The game didn't take the %s (the log says why)", nm.c_str());
+        if (!give(game::me(), h, GiveMode::Equip, &held)) return util::notify("The game didn't take the %s (the log says why)", nm.c_str());
         g_bodyAt = -1;
         if (held) util::notify("%s", nm.c_str());
         else util::notify("%s: it's yours, but the game won't put it in your hands here (try the weapon wheel)", nm.c_str());
@@ -1224,6 +1226,7 @@ void buildVariantPages() {
 }  // namespace
 
 void stopVariantDraws() { stopDraws(); }
+void cancelVariantDraw() { cancelDraw(); }
 
 int buildMenu() {
     int id = ui::create("Weapons", "weapons");
@@ -1420,14 +1423,15 @@ void tick(double now) {
 
 // The ped you become (asplayer.cpp, 0.11.0): your carried weapons go with you.
 std::vector<uint32_t> carriedList(const Ped& p) { return game::exists(p) ? carriedAll(p) : std::vector<uint32_t>{}; }
-bool giveTo(const Ped& p, uint32_t w) { return game::exists(p) && give(p, w, false); }
+bool giveTo(const Ped& p, uint32_t w) { return game::exists(p) && give(p, w, GiveMode::Carry); }
 // For addons (0.15.0).
 Given giveFor(const Ped& p, uint32_t w, bool replace, bool hand) {
     bool held = false, noRoom = false;
     if (!game::exists(p)) return Given::Gone;
+    if (hand && p == game::me()) cancelDraw();
     const bool away = !carried(p, w) && has(p, w);  // before: a give that fails can leave a record
     // Never replace then: that would clear their own from the locker, its parts and all (clearGhosts), for a plain new one.
-    if (give(p, w, hand, hand ? &held : nullptr, replace && !away, &noRoom)) return Given::Yes;
+    if (give(p, w, hand ? GiveMode::Equip : GiveMode::Carry, hand ? &held : nullptr, replace && !away, &noRoom)) return Given::Yes;
     return !game::exists(p) ? Given::Gone : away ? Given::Away : noRoom ? Given::NoRoom : Given::No;
 }
 uint32_t inHand(const Ped& p) { return game::exists(p) ? currentWeapon(p) : 0; }
@@ -1483,6 +1487,7 @@ bool longGun(uint32_t w) { return kindOf(w) == kLong; }
 // unarmed in game). Asked again every 15 frames, half a second at most. Worker fiber.
 bool equip(const Ped& p, uint32_t w) {
     if (!game::exists(p) || !carried(p, w)) return false;
+    if (p == game::me()) cancelDraw();
     for (int i = 0; i < 4; ++i) {
         WEAPON::SET_CURRENT_PED_WEAPON(p, w, TRUE, 0, FALSE, FALSE, 0);
         for (int f = 0; f < 15; ++f) {

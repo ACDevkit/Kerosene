@@ -32,7 +32,8 @@ namespace i18n { std::string nameHash(const char*, uint32_t, const char* name) {
 struct State {
     Ped player{1};
     bool menu = true, shooting = false, block = false, visible = true, validPart = true;
-    bool rejectPost = false;
+    bool rejectPost = false, preferOther = false;
+    int visibilityWrites = 0;
     uint32_t selected = original;
     uint64_t copyId = 10, model = 100;
     int fits = 0, draws = 0, copies = 1;
@@ -49,7 +50,7 @@ namespace ENTITY {
 bool IS_ENTITY_DEAD(Ped) { return false; }
 bool IS_ENTITY_AN_OBJECT(Entity) { return true; }
 bool IS_ENTITY_VISIBLE(Entity) { return s.visible; }
-void SET_ENTITY_VISIBLE(Entity, bool value) { s.visible = value; }
+void SET_ENTITY_VISIBLE(Entity, bool value) { ++s.visibilityWrites; s.visible = value; }
 }
 namespace INVENTORY { int _INVENTORY_GET_INVENTORY_ID_FROM_PED(Ped) { return 1; } }
 namespace PED { bool IS_PED_SHOOTING(Ped) { return s.shooting; } }
@@ -69,7 +70,10 @@ void log(const char*, ...) {}
 }
 void equip(uint32_t gun) {
     ++s.draws;
-    if (!s.menu && !s.block) s.selected = gun;
+    if (!s.menu && !s.block) {
+        s.selected = gun;
+        if (gun == target) s.preferOther = false;
+    }
     if (gun == kUnarmed) s.onWait = s.onHolster;
 }
 namespace WEAPON {
@@ -81,7 +85,11 @@ void WAIT(int) {
     s.time += .01;
     if (s.onWait) { auto fn = s.onWait; s.onWait = {}; fn(); }
 }
-bool give(Ped, uint32_t, bool) { return true; }
+enum class GiveMode { Carry, Equip, FitVariant };
+bool give(Ped, uint32_t, GiveMode mode) {
+    CHECK(mode == GiveMode::FitVariant);
+    return true;
+}
 uint32_t currentWeapon(Ped) { return s.selected; }
 bool carried(Ped, uint32_t) { return true; }
 struct PartRec {
@@ -98,13 +106,14 @@ bool childOf(int, const uint64_t*, uint32_t, PartRec* r) {
     return s.validPart;
 }
 namespace wmods {
-bool hasGunCopy(Ped, int inv, uint32_t gun, int count, const uint64_t guid[2]) {
+bool hasGunCopy(Ped, int inv, uint32_t gun, int count, const uint64_t guid[2], uint32_t slot) {
+    CHECK(slot == 12);
     return inv == 1 && gun == target && count == s.copies && guid[0] == s.copyId && guid[1] == 11;
 }
-struct Gun { int inv = 1, copies = 1, copy = 0; uint64_t guid[2]{10, 11}; };
+struct Gun { int inv = 1, copies = 1, copy = 0; uint64_t guid[2]{10, 11}; uint32_t slot = 12; };
 bool readGun(Ped, uint32_t, Gun* g, std::string*) {
     g->copies = s.copies;
-    g->guid[0] = s.copyId;
+    g->guid[0] = s.preferOther ? 42 : s.copyId;
     return true;
 }
 std::string fit(Ped, uint32_t, uint32_t, uint32_t, std::string*, const Gun* pinned) {
@@ -273,8 +282,12 @@ int main() {
     }
     s = {};
     s.copies = 2;
+    s.onFit = [] { ++s.copyId; };
+    CHECK(fitAndDraw(game::me(), variant) == "undrawn" && !s.draws && !pendingDraw.weapon);
+    s = {};
+    s.copies = 2;
     s.onWait = [] { ++s.copyId; };
-    CHECK(!fitAndDraw(game::me(), variant).empty() && !s.fits && !pendingDraw.weapon);
+    CHECK(fitAndDraw(game::me(), variant) == "undrawn" && s.fits == 1 && !pendingDraw.weapon);
 
     // The menu reopens after our holster. An unsuccessful rebuild must
     // not keep permission to draw from empty hands on a later menu close.
@@ -329,22 +342,43 @@ int main() {
     s.onWait = [] { ++s.copies; };
     runJob(cancelled);
     CHECK(s.draws == 1);
-    // A reload discards the suspended fiber without unwinding its stack.
-    for (bool reused : {false, true}) {
+    // Locker order can change without changing either inventory identity.
+    for (bool lab : {false, true}) {
         s = {};
-        VariantMask mask;
-        mask.update({9, 17});
-        CHECK(!s.visible);
-        mask.hidden = {};
-        if (reused) ++s.model;
-        reload();
-        CHECK(s.visible == !reused);
+        s.copies = 2;
+        s.onFit = [] { s.preferOther = true; };
+        CHECK(fitAndDraw(game::me(), variant, lab) == "pending");
+        closeMenu();
+        runJob(lab ? nullptr : drawn);
+        CHECK(s.selected == target && !s.preferOther);
+    }
+    // A deliberate switch to the other Duke is different from a change of
+    // locker order: do not holster it, or draw over the player's selection.
+    s = {};
+    s.copies = 2;
+    CHECK(fitAndDraw(game::me(), variant) == "pending");
+    s.draws = 0;
+    s.selected = target;
+    s.preferOther = true;
+    closeMenu();
+    runJob(cancelled);
+    CHECK(!s.draws && s.preferOther);
+    // The host may discard a suspended worker at any WAIT. No replacement
+    // script should have to make an object visible, even if its model changed.
+    for (bool visible : {true, false}) {
+        s = {};
+        s.visible = visible;
+        s.menu = false;
+        s.onFit = [] { CHECK(!s.draws); };
+        s.onWait = [] { ++s.model; };
+        CHECK(fitAndDraw(game::me(), variant).empty());
+        CHECK(s.visible == visible && !s.visibilityWrites);
     }
     for (int stage = 0; stage < 3; ++stage) {
         start();
         if (stage) closeMenu();
         if (stage == 2) s.onWait = [] {
-            CHECK(!s.visible);
+            CHECK(s.visible);
             stopDraws();
             CHECK(s.visible);
         };
