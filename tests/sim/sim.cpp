@@ -85,6 +85,7 @@ static std::map<uint32_t, uint32_t> g_simWeaponGroup;  // GET_WEAPONTYPE_GROUP's
 static std::map<uint32_t, int> g_simMaxAmmo;           // GET_MAX_AMMO's answers (the ammo run; none: the default 0)
 static uint64_t g_simAimPed = 0;                    // GET_ENTITY_PLAYER_IS_FREE_AIMING_AT's answer when set (#90's run)
 static uint32_t g_simCurrentWeapon = 0;                // GET_CURRENT_PED_WEAPON's answer (the ammo run)
+static uint64_t g_weaponObject = 0;  // a drawn weapon's render entity, in the weapon catalog run
 static std::set<uint64_t> g_lazyPeds, g_requested;  // peds the game knows only once they've been requested (REQUEST_MODEL)
 static uint64_t newEnt(int kind, uint64_t model, float x, float y, float z, float h) { uint64_t id = g_nextId++; Ent e; e.kind = kind; e.model = model; e.x = x; e.y = y; e.z = z; e.h = h; W[id] = e; return id; }
 static bool alive(uint64_t a) { auto it = W.find(a); return it != W.end() && !it->second.deleted; }
@@ -688,6 +689,9 @@ uint64_t* nativeCall() {
     else if (n == "IS_PED_CARRYING_WEAPON" && !g_simCarried.empty()) g_ret[0] = g_simCarried.count(uint32_t(E(2)));
     // The weapon catalog run: SET_CURRENT_PED_WEAPON takes any carried weapon but the Metal Detector, which only the
     // GUID way puts in your hands (as in game, 15 Dec).
+    else if (n == "GET_CURRENT_PED_WEAPON_ENTITY_INDEX" && g_weaponObject)
+        retEnt(g_simCurrentWeapon && g_simCurrentWeapon != 0x5595784Fu ? g_weaponObject : 0);
+    else if (n == "IS_ENTITY_AN_OBJECT") g_ret[0] = alive(E(0)) && W[E(0)].kind == 2;
     else if (n == "SET_CURRENT_PED_WEAPON" && !g_simCarried.empty() && g_simCarried.count(uint32_t(E(2))) && uint32_t(E(2)) != 0xD17E2826u)
         g_simCurrentWeapon = uint32_t(E(2));
     else if (n == "SET_CURRENT_PED_WEAPON_BY_GUID" && !g_simCarried.empty()) { auto f = g_inv.find(((uint64_t*)E(2))[0]); if (f != g_inv.end()) g_simCurrentWeapon = f->second.item; }
@@ -2567,13 +2571,13 @@ static int shopRun() {
     back(); back();
 
     printf("== 0.11.1 Every vehicle and every version\n");
-    CHECK(open("Spawner") && open("Vehicle Spawner") && open("Sports"), "Spawner > Vehicle Spawner > Sports");
+    CHECK(open("Spawner") && open("Vehicle Spawner") && open("Standard Vehicles") && open("Sports"), "Spawner > Vehicle Spawner > Standard Vehicles > Sports");
     CHECK(selectRow("Elegy (1990)", 80) && selectRow("Comet S2", 80), "the game's own names (Elegy (1990), Comet S2), not Elegy / Comet7");
     CHECK(selectRow("Elegy (1990)", 80), "Elegy (1990)");
     tap(VK_RIGHT); frames(5);
     CHECK(selectRow("Elegy (1990) 19", 60) && selectRow("Elegy (1990) (as the game makes it)", 60), "Right: its Versions page, all 19 presets of its kit");
-    back(); back();
-    CHECK(open("Police & Service") && selectRow("Police Rhode", 120) && selectRow("Lifeguard Verus", 120),
+    back(); back(); back();
+    CHECK(open("Special Variants") && selectRow("Police Rhode", 120) && selectRow("Lifeguard Verus", 120),
           "the kit versions the catalog sells are listed (Police Rhode, Lifeguard Verus)");
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
@@ -2585,7 +2589,7 @@ static int shopRun() {
 namespace simcat {
 #include "../../src/weapons_catalog.inc"
 }
-namespace ui { std::vector<std::string> testRowLabels(); std::string testCurrentTitle(); std::string testSelectedLabel(); bool textInputLiveActive(); int testPageByTitle(const char* title); std::string testRowValue(int menu, const char* key); }
+namespace ui { int currentMenu(); std::vector<std::string> testRowLabels(); std::string testCurrentTitle(); std::string testSelectedLabel(); bool textInputLiveActive(); int testPageByTitle(const char* title); std::string testRowValue(int menu, const char* key); }
 static int weaponsRun() {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
@@ -2611,14 +2615,20 @@ static int weaponsRun() {
     CHECK(open("Weapons") && open("Give Weapons"), "Weapons > Give Weapons");
     const int give = ui::testPageByTitle("Give Weapons");
     std::vector<std::string> rows = labels();
-    int cats = 0;
-    for (const char* c : simcat::kCatNames) cats += count(rows, c);
-    CHECK(cats == 17 && count(rows, "Unique Variants") && count(rows, "By Manufacturer") && count(rows, "Weapons Found"),
-          "17 categories, Unique Variants, By Manufacturer, Weapons Found (%d categories, %zu rows)", cats, rows.size());
+    CHECK(count(rows, "Standard Weapons") == 1 && count(rows, "Unique Weapons") == 1 &&
+          count(rows, "By Manufacturer") && count(rows, "Weapons Found"), "standard, unique and maker links, Weapons Found");
     CHECK(ui::testRowValue(give, "Weapons Found") == "129 / 130", "Weapons Found: the game's yes of all the catalog has (%s)",
           ui::testRowValue(give, "Weapons Found").c_str());
-    CHECK(ui::testRowValue(give, "Pistols") == "8" && ui::testRowValue(give, "Hidden & Unused") == "12" &&
-          ui::testRowValue(give, "Unique Variants") == "130", "counts: Pistols 8, Hidden & Unused 12 (one refused), Unique Variants 130");
+    CHECK(ui::testRowValue(give, "Standard Weapons") == "129" && ui::testRowValue(give, "Unique Weapons") == "130",
+          "129 accepted standard weapons, 130 unique variants");
+    CHECK(open("Standard Weapons"), "Give Weapons > Standard Weapons");
+    const int standard = ui::currentMenu();
+    rows = labels();
+    int cats = 0;
+    for (const char* c : simcat::kCatNames) cats += count(rows, c) == 1;
+    CHECK(cats == 17, "all 17 categories under Standard Weapons (%d)", cats);
+    CHECK(ui::testRowValue(standard, "Pistols") == "8" && ui::testRowValue(standard, "Hidden & Unused") == "12",
+          "Pistols 8, Hidden & Unused 12 (one refused)");
     bool logged = false; for (auto& l : g_logs) logged |= l.find("129 of 130 catalog weapons") != std::string::npos && l.find("117C38E9") != std::string::npos;
     CHECK(logged, "the log names the weapon the game refused");
     CHECK(open("Pistols"), "Give Weapons > Pistols");
@@ -2647,22 +2657,51 @@ static int weaponsRun() {
     rows = labels();
     CHECK(rows.size() == 12 && !count(rows, "Unarmed Variant 1") && count(rows, "Unarmed Variant 2") && count(rows, "Unnamed Throwable"),
           "Hidden & Unused: what the game accepts of it (%zu)", rows.size());
-    back();
-    CHECK(open("Unique Variants"), "Give Weapons > Unique Variants");
-    const int var = ui::testPageByTitle("Unique Variants");
+    back(); back();
+    CHECK(open("Unique Weapons"), "Give Weapons > Unique Weapons");
+    const int unique = ui::currentMenu();
+    const auto categories = labels();
+    // Both branches use the same category titles. Check the active page and each base weapon's own variants.
+    size_t bases = 0, variants = 0;
+    for (size_t k = 0; k < std::size(simcat::kCatNames); ++k) {
+        const char* category = simcat::kCatNames[k];
+        std::map<std::string, int> expected;
+        int parts = 0;
+        for (const auto& w : simcat::kCatalog) {
+            if (w.cat != k || w.hash == refused) continue;
+            for (const auto& v : simcat::kVariants)
+                if (v.base == w.hash) { ++expected[w.name]; ++parts; }
+        }
+        CHECK(count(categories, category) == (parts ? 1 : 0), "unique category %s only when populated", category);
+        if (!parts) continue;
+        CHECK(ui::testRowValue(unique, category) == std::to_string(parts), "%s: %d unique variants", category, parts);
+        if (!open(category)) { CHECK(false, "could not open %s", category); continue; }
+        rows = labels();
+        CHECK(rows.size() == expected.size(), "%s: %zu base weapons", category, expected.size());
+        for (const auto& entry : expected) {
+            CHECK(count(rows, entry.first) == 1 && ui::testRowValue(ui::currentMenu(), entry.first.c_str()) == std::to_string(entry.second),
+                  "%s > %s: %d variants", category, entry.first.c_str(), entry.second);
+        }
+        if (std::string(category) == "Knives & Blades") CHECK(count(rows, "Bushcraft Knife"), "Bushcraft Knife in Knives & Blades");
+        bases += rows.size();
+        variants += parts;
+        back();
+    }
+    CHECK(bases >= 50 && variants == 130, "unique weapons: %zu bases, %zu variants", bases, variants);
+    CHECK(open("Pistols"), "Unique Weapons > Pistols");
+    const int var = ui::currentMenu();
     rows = labels();
-    CHECK(rows.size() >= 50 && rows.front() == "Duke 1922" && count(rows, "Klose K17") && count(rows, "Bushcraft Knife"),
-          "Unique Variants: by the weapon they're built on (%zu weapons)", rows.size());
+    CHECK(!rows.empty() && rows.front() == "Duke 1922" && count(rows, "Klose K17"), "unique pistols in catalog order");
     CHECK(ui::testRowValue(var, "Duke 1922") == "9" && ui::testRowValue(var, "Klose K17") == "6", "Duke 1922 9, Klose K17 6 (%s)",
           ui::testRowValue(var, "Duke 1922").c_str());
-    CHECK(open("Duke 1922"), "Unique Variants > Duke 1922");
+    CHECK(open("Duke 1922"), "Unique Weapons > Pistols > Duke 1922");
     rows = labels();
     const int duke = ui::testPageByTitle("Duke 1922");
     CHECK(rows.size() == 9 && count(rows, "The Silver 1922") && count(rows, "Raul's 1922") && count(rows, "Brainwasher 1922"),
           "its 9: the shop exclusive and the named ones (%zu)", rows.size());
     CHECK(ui::testRowValue(duke, "The Silver 1922") == "Shop Exclusive" && ui::testRowValue(duke, "Raul's 1922") == "Named",
           "each says what it is (%s, %s)", ui::testRowValue(duke, "The Silver 1922").c_str(), ui::testRowValue(duke, "Raul's 1922").c_str());
-    back(); back();
+    back(); back(); back();
     CHECK(open("By Manufacturer"), "Give Weapons > By Manufacturer");
     rows = labels();
     const int makers = ui::testPageByTitle("By Manufacturer");
@@ -2709,19 +2748,28 @@ static int weaponsRun() {
     invAdd(9, 8, 0x3CA840BDu, false); g_inv[9].slot = 0x5EA59A44u;  // its base part
     invAdd(5, 8, 0x0094BE96u, false); g_inv[5].slot = 0x5EA59A44u;  // The Silver 1922's part, in the base slot, not on yet
     g_simCarried.insert(0x63701876u);  // Duke 1922
+    g_simCarried.insert(0x5595784Fu);  // unarmed: allow holstering between fitting the part and drawing it again
+    g_weaponObject = newEnt(2, 0x63701876u, pl.x, pl.y, pl.z, 0.f);
     while (ui::testCurrentTitle() != "Main Menu" && ui::testCurrentTitle() != "") back();
-    CHECK(open("Weapons") && open("Give Weapons") && open("Unique Variants") && open("Duke 1922"), "Weapons > Give Weapons > Unique Variants > Duke 1922");
+    CHECK(open("Weapons") && open("Give Weapons") && open("Unique Weapons") && open("Pistols") && open("Duke 1922"), "Weapons > Give Weapons > Unique Weapons > Pistols > Duke 1922");
     size_t n0 = g_notes.size();
     CHECK(selectRow("The Silver 1922"), "The Silver 1922");
     tap(VK_RETURN); frames(120);
-    bool where = false; for (auto& l : g_logs) where |= l.find("variant The Silver 1922") != std::string::npos && l.find("under 63701876") != std::string::npos && l.find("held 3CA840BD") != std::string::npos && l.find(", on") != std::string::npos;
+    bool where = false, redrawn = false;
+    for (const auto& l : g_logs) {
+        where |= l.find("wmods: fit 0094BE96 on 63701876: in slot 5EA59A44 (held 3CA840BD") != std::string::npos &&
+                 l.find(", fitted") != std::string::npos;
+        redrawn |= l.find("variant rebuild 63701876/0094BE96: holster=1 redraw=1") != std::string::npos;
+    }
+    CHECK(redrawn && g_simCurrentWeapon == 0x63701876u && W[g_weaponObject].visible, "Duke drawn again and visible after fitting");
     CHECK(g_inv[5].worn && where && notedSince("The Silver 1922", n0), "the part found on your Duke 1922 and put on; the log says where and what the base slot held");
     bool faulty = false; for (auto& c : g_calls) faulty |= c.name == "_ADD_INVENTORY_ITEM_TO_PED" || c.name.find("CB938A84ADA7AA53") != std::string::npos;
     CHECK(!faulty, "never _ADD_INVENTORY_ITEM_TO_PED (it faulted in game)");
     // A part the game doesn't add (the give needs the game): the gun stays, and it says so.
     g_simCarried.insert(0x5DD5E66Du);  // Kozlov KZ-59
-    back();
-    CHECK(open("Kozlov KZ-59"), "Unique Variants > Kozlov KZ-59");
+    invAdd(10, 4, 0x5DD5E66Du, false); g_inv[10].slot = 0x7A78C04Du;  // the rifle is owned, only the part is absent
+    back(); back();
+    CHECK(open("Assault Rifles") && open("Kozlov KZ-59"), "Unique Weapons > Assault Rifles > Kozlov KZ-59");
     n0 = g_notes.size();
     CHECK(selectRow("Nightmare KZ-59"), "Nightmare KZ-59");
     tap(VK_RETURN); frames(200);
@@ -2735,7 +2783,7 @@ static int weaponsRun() {
     g_simCarried.insert(0xD17E2826u);
     g_simCurrentWeapon = 0x5595784Fu;  // Unarmed
     while (ui::testCurrentTitle() != "Give Weapons" && ui::testCurrentTitle() != "") back();
-    CHECK(open("Gadgets") && selectRow("Metal Detector"), "Give Weapons > Gadgets > Metal Detector");
+    CHECK(open("Standard Weapons") && open("Gadgets") && selectRow("Metal Detector"), "Standard Weapons > Gadgets > Metal Detector");
     n0 = g_notes.size();
     const size_t calls0 = g_calls.size();
     tap(VK_RETURN); frames(60);
@@ -3211,7 +3259,9 @@ static int itemsRun() {
     tap(VK_RETURN); frames(2);
     type("doubloon"); tap(VK_RETURN); frames(5);
     rows = labels();
-    CHECK(ui::testCurrentTitle() == "doubloon" && count(rows, "Gold Doubloon") && count(rows, "Rusty Doubloon") && rows.size() == 8,
+    CHECK(ui::testCurrentTitle() == "doubloon" && rows.size() == 8 && count(rows, "Gold Doubloon 1") &&
+          count(rows, "Gold Doubloon 2") && count(rows, "Gold Doubloon 3") && count(rows, "Rusty Doubloon") &&
+          count(rows, "Battered Doubloon") && count(rows, "Shiny Doubloon") && count(rows, "Stained Doubloon") && count(rows, "Worn Doubloon"),
           "\"doubloon\": the 8 doubloons (%zu, %s)", rows.size(), ui::testCurrentTitle().c_str());
     home();
     tap(VK_OEM_2); frames(3);
@@ -4228,7 +4278,7 @@ static int quickRun(int phase) {
         CHECK(favorites::count() == 3, "= on a search result adds the row itself (3)");
         back();
         // a row behind a category link: a vehicle
-        CHECK(open("Spawner") && open("Vehicle Spawner"), "Spawner > Vehicle Spawner");
+        CHECK(open("Spawner") && open("Vehicle Spawner") && open("Standard Vehicles"), "Spawner > Vehicle Spawner > Standard Vehicles");
         { auto l = labels(); int cat = -1; for (size_t i = 0; i < l.size(); ++i) if (l[i] == "Super") cat = int(i);
           CHECK(cat >= 0 && open("Super"), "its category Super"); }
         const std::string car = (frames(2), ui::testSelectedLabel());
@@ -4236,7 +4286,7 @@ static int quickRun(int phase) {
         const std::string car2 = ui::testSelectedLabel();
         tap(VK_OEM_PLUS); frames(2);
         CHECK(favorites::count() == 3 && favorites::thingTotal() == 1, "= on a vehicle in a category: the vehicle itself (Favorites > Vehicles): %s", car2.c_str());
-        back(); back(); back();
+        back(); back(); back(); back();
         CHECK(open("Favorites") && open("Vehicles") && selectRow(car2, 10), "Favorites > Vehicles: the vehicle, by name");
         const size_t made = g_notes.size();
         tap(VK_RETURN); frames(120);
@@ -5679,7 +5729,15 @@ static int shoelessRun() {
     return g_fail ? 1 : 0;
 }
 
+#if defined(__linux__)
+namespace vpreview { void finishCatalogSimulation(); }
+#endif
 int main() {
+#if defined(__linux__)
+    struct CatalogDrain {
+        ~CatalogDrain() { vpreview::finishCatalogSimulation(); }
+    } drain;
+#endif
     for (auto& n : kNDB) g_ndb[n.id] = &n;
     if (getenv("KEROSENE_SIM_SHOELESS")) return shoelessRun();
     if (const char* phase = getenv("KEROSENE_SIM_TRAINING")) {
@@ -5861,7 +5919,7 @@ int main() {
     printf("== keys still reach the menu while the game's keyboard is blocked\n");
     CHECK(open("Spawner") && open("Vehicle Spawner"), "navigated into Spawner > Vehicle Spawner with arrows (input via ViceHook's handler)");
     shot("02_spawner");
-    CHECK(open("Super"), "opened category Super");
+    CHECK(open("Standard Vehicles") && open("Super"), "opened category Super");
     shot("03_super");
     CHECK(selectRow("Emerus", 20), "found Emerus in Super");
     tap(VK_RETURN); frames(10);
@@ -5901,9 +5959,9 @@ int main() {
 
     printf("== Despawn Previous off: many vehicles, each in its own clear spot\n");
     auto toggleRow = [&](const char* label) { bool ok = selectRow(label, 40); tap(VK_RETURN); frames(3); return ok; };
-    tap(VK_BACK); frames(3);
+    tap(VK_BACK); tap(VK_BACK); frames(3);
     CHECK(toggleRow("Spawn Inside") && toggleRow("Despawn Previous"), "Spawn Inside and Despawn Previous switched off");
-    CHECK(open("Super"), "back in Super");
+    CHECK(open("Standard Vehicles") && open("Super"), "back in Super");
     CHECK(selectRow("Emerus", 20), "found Emerus again");
     const Ent seat = W[g_playerVeh];
     for (int i = 0; i < 6; ++i) { tap(VK_RETURN); frames(12); }
@@ -5911,9 +5969,9 @@ int main() {
     CHECK(!anyOverlap(), "none of them overlaps another vehicle (yours and the 3 parked Banshees included)");
     { float far = 0; for (uint64_t id : ourCars()) far = std::max(far, std::hypot(W[id].x - seat.x, W[id].y - seat.y));
       CHECK(far < 25.f, "parked around you like a car park (farthest %.1f m from you)", far); }
-    tap(VK_BACK); frames(3);
+    tap(VK_BACK); tap(VK_BACK); frames(3);
     CHECK(toggleRow("Spawn Inside") && toggleRow("Despawn Previous"), "Spawn Inside and Despawn Previous back on");
-    CHECK(open("Super"), "back in Super");
+    CHECK(open("Standard Vehicles") && open("Super"), "back in Super");
     CHECK(selectRow("Emerus", 20), "found Emerus once more");
     tap(VK_RETURN); frames(20);
     CHECK(ourCars().size() == 1 && alive(g_playerVeh) && ourCars()[0] == g_playerVeh,
@@ -5922,8 +5980,8 @@ int main() {
     { Ent& car = W[g_playerVeh]; car.x = 100.f; car.y = 200.f; }  // the spawns above moved you ahead: back to the start for the tests below
 
     printf("== Police & Service: a police car is the model with a police preset applied (0.9.2)\n");
-    tap(VK_BACK); frames(3);
-    CHECK(open("Police & Service"), "opened Police & Service");
+    tap(VK_BACK); tap(VK_BACK); frames(3);
+    CHECK(open("Special Variants"), "opened Special Variants");
     CHECK(selectRow("Police Lowline", 60), "found Police Lowline");
     { size_t notes = g_notes.size(); tap(VK_RETURN); frames(40);
       const uint64_t car = g_playerVeh;
@@ -5942,7 +6000,7 @@ int main() {
       CHECK(!g_tracker.count(car) && g_applied.count(car) && g_applied[car] == 0xFEB8CA15u,
             "Police Lowline: the tracker its police preset fits is taken off, and it stays the police car (preset 0x%08X)", g_applied.count(car) ? g_applied[car] : 0u); }
     tap(VK_BACK); frames(3);
-    CHECK(open("Super"), "opened Super");
+    CHECK(open("Standard Vehicles") && open("Super"), "opened Super");
     CHECK(selectRow("Emerus", 20), "found Emerus");
     { const int calls = g_removeCalls; tap(VK_RETURN); frames(60); const uint64_t car = g_playerVeh;
       CHECK(W[car].model == mkey("emerus") && !g_tracker.count(car) && g_removeCalls > calls,
@@ -5953,8 +6011,8 @@ int main() {
       CHECK(!g_tracker.count(car) && g_applied.count(car) && !vtrackers::presetHasTracker(g_applied[car]),
             "the game ignores the remove call: the plain spawn is put on a tracker-free preset (0x%08X), no tracker", g_applied.count(car) ? g_applied[car] : 0u);
       CHECK(W[car].visible, "and it's drawn after the preset change"); }
-    { size_t logs = g_logs.size(), notes = g_notes.size(); tap(VK_BACK); frames(3);
-      CHECK(open("Police & Service") && selectRow("Police Lowline", 60), "back to Police Lowline");
+    { size_t logs = g_logs.size(), notes = g_notes.size(); tap(VK_BACK); tap(VK_BACK); frames(3);
+      CHECK(open("Special Variants") && selectRow("Police Lowline", 60), "back to Police Lowline");
       tap(VK_RETURN); frames(150); const uint64_t car = g_playerVeh;
       bool said = false; for (size_t i = logs; i < g_logs.size(); ++i) said = said || g_logs[i].find("stays on after") != std::string::npos;
       CHECK(g_applied.count(car) && !vtrackers::presetHasTracker(0x06540D01u) && g_applied[car] != 0x06540D01u && g_applied[car] != 0x1A465A63u && said &&
@@ -5964,7 +6022,7 @@ int main() {
     tap(VK_BACK); frames(3);
     CHECK(selectRow("No Trackers", 30), "Vehicle Spawner has No Trackers");
     tap(VK_RETURN); frames(3);
-    CHECK(open("Super") && selectRow("Emerus", 20), "Super > Emerus with No Trackers off");
+    CHECK(open("Standard Vehicles") && open("Super") && selectRow("Emerus", 20), "Super > Emerus with No Trackers off");
     { const int calls = g_removeCalls; tap(VK_RETURN); frames(60); const uint64_t car = g_playerVeh;
       CHECK(g_tracker.count(car) && g_removeCalls == calls, "No Trackers off: the Emerus keeps its tracker, no remove call"); 
       size_t notes = g_notes.size(); Vehicle v; v.a = car; v.b = 0xBEEF;
@@ -5975,12 +6033,13 @@ int main() {
     CHECK(vpresets::bodyless(0x526BC3A0u) && vpresets::bodyless(0x6459677Bu) && vpresets::bodyless(0x691E2C3Bu) && !vpresets::bodyless(0x06540D01u),
           "the Stockade's and Tempesta's police presets are listed as body-less, a plain preset isn't");
     tap(VK_BACK); frames(3);
+    tap(VK_BACK); frames(3);  // Standard Vehicles > Vehicle Spawner
     CHECK(selectRow("No Trackers", 30), "No Trackers back on"); tap(VK_RETURN); frames(3);
-    CHECK(open("Super"), "in Super again");
+    CHECK(open("Standard Vehicles") && open("Super"), "in Super again");
     { Ent& car = W[g_playerVeh]; car.x = 100.f; car.y = 200.f; }
 
     printf("== search\n");
-    tap(VK_BACK); frames(3);
+    tap(VK_BACK); tap(VK_BACK); frames(3);
     CHECK(open("Search All Vehicles"), "opened vehicle search");
     tap(VK_RETURN); type("dom"); tap(VK_RETURN); frames(3);
     shot("04_search");

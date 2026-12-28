@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "catalog_display.h"
 #include "engine.h"
 #include "version.h"
 
@@ -348,6 +349,12 @@ struct Menu {
     Menu& setsHotkey(Hotkey h);                  // the last item picks that hotkey's key: Key Bindings can't bind it (#411)
     Menu& markNew(const char* version);          // the last item is new in `version` ("0.11.0"): a NEW tag until it's seen
     Menu& rememberUnder(const char* page);       // the last item is remembered under that page's name (it moved off it)
+    // Titles and row labels resolved by the game must not be translated a second time.
+    bool catalogTitle = false;
+    Menu& originalLabel() {
+        if (!items.empty()) items.back().label=items.back().key;
+        return *this;
+    }
     Menu& thing(const char* kind, std::string id);  // 0.13.0: the last item stands for this thing (favorites::addKind)
     Menu& swatch(std::function<uint32_t()> colour);  // 0.13.5: a chip of this colour before the last item's value
 };
@@ -391,7 +398,7 @@ int selected();                   // the selected row of the current page, -1 if
 // (pull request #221).
 // iconAspect (0.14.2, afkarxyz's #151): above 0, tex is the game's inventory art (transparent; width / height), fitted on
 // the card's backdrop instead of filling it (weapons, items, props).
-struct Card { int tex = -1; float aspect = 2.f; bool loading = false; std::string title, note; std::vector<std::string> tags; float iconAspect = 0.f; int32_t swatch = -1; bool light = false; };  // title "": the row's name
+struct Card { int tex = -1; float aspect = 2.f; bool loading = false; std::string title, note; std::vector<std::string> tags; float iconAspect = 0.f; int32_t swatch = -1; bool light = false; cards::Data detail; };  // title "": the row's name
 void cardFor(const char* kind, std::function<bool(const std::string& id, Card* out)> fill);
 // Shared by the standard menu and Spooner's free-camera browser.
 void drawPictureCard(const Thing* thing, const std::string& label, float x, float w, float top);

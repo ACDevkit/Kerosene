@@ -36,6 +36,7 @@
 #include "kerosene.h"
 #include "saved_lines.h"
 #include "undo.h"
+#include "catalog_cards.h"
 
 #include "weapons_catalog.inc"
 
@@ -51,6 +52,7 @@ struct Weapon {
 std::vector<Weapon> g_all;  // the catalog's weapons the running game accepts, in catalog order (category, then name)
 bool g_validated = false;
 int g_rejected = 0;         // catalog weapons IS_WEAPON_VALID said no to
+int g_varCatPage = -1, g_varCat = -1;
 int g_catMenu = -1, g_cat = 0;
 int g_varMenu = -1, g_varGunPage = -1, g_makerMenu = -1, g_makerPage = -1, g_maker = 0;
 uint32_t g_varGun = 0;  // the weapon whose unique variants the page shows
@@ -134,7 +136,11 @@ const CatVariant* findVariant(uint32_t mod) {
 }
 std::string giveVariant(const Ped& p, const CatVariant& v);  // below, with the Give Weapons pages
 }  // namespace
-// 0.14.2 (afkarxyz's #151): a unique variant has no inventory picture of its own; its card shows its gun's.
+std::string pictureCategory(uint32_t hash) {
+    for (auto& w : kCatalog) if (w.hash == hash)
+        return i18n::name("category", kCatNames[w.cat], kCatNames[w.cat]);
+    return {};
+}
 uint32_t variantPictureBase(uint32_t mod) {
     const CatVariant* v = findVariant(mod);
     return v ? v->base : 0;
@@ -365,7 +371,7 @@ int kindOf(uint32_t h) { classify(); const int i = indexOf(h); return i < 0 ? kO
 int classOf(uint32_t h) { classify(); const int i = indexOf(h); return i < 0 ? -1 : g_class[size_t(i)]; }
 std::string nameOf(uint32_t h) { const Weapon* w = find(h); return w ? w->name : util::fmt("0x%08X", h); }
 // The name the menu shows: the selected language's (nameOf is the English, for the log).
-std::string shownName(uint32_t h) { return i18n::nameHash("weapon", h, nameOf(h)); }
+std::string shownName(uint32_t h) { return cards::itemName(h, i18n::nameHash("weapon",h,nameOf(h))); }
 
 bool onBody(const Ped& p, uint32_t w) { return carried(p, w); }
 
@@ -1079,20 +1085,29 @@ namespace {
 // tools/re/weapon_lines.json), in the selected language ("Service Pistol, 9mm, Semi-Auto, Klose. A simple sidearm...").
 std::string facts(const CatWeapon& c) {
     std::string s;
-    for (const char* f : {c.cls, c.caliber, c.fire, c.maker})
-        if (*f) s += (s.empty() ? "" : ", ") + i18n::name("weapon_label", f, f);
+    const char* fallback[] = {c.cls, c.caliber, c.fire, c.maker};
+    size_t i = 0;
+    for (auto field : {cards::Class, cards::Caliber, cards::Fire, cards::Maker}) {
+        auto v = cards::field(c.hash, field);
+        if (v.empty() && *fallback[i]) v = i18n::name("weapon_label",fallback[i],fallback[i]);
+        ++i;
+        if (!v.empty()) s += (s.empty() ? "" : ", ") + v;
+    }
     return s;
 }
 std::string rowDesc(const Weapon& w) {
     std::string s = facts(*w.c);
-    const std::string d = *w.c->desc ? i18n::nameHash("weapon_desc", w.hash, w.c->desc) : std::string();
+    auto d = cards::description(w.hash);
+    if (d.empty() && *w.c->desc) d = i18n::nameHash("weapon_desc",w.hash,w.c->desc);
     if (!s.empty() && !d.empty()) s += ". ";
     s += d;
     if (w.cat == kCatHidden) s = i18n::tr("In the game's files with no name and no shop: it may do little or nothing in your hands.");
     if (s.empty()) s = i18n::tr("Into your hands with full ammo.");
     return s;
 }
+static void cancelDraw();
 void giveJob(uint32_t h, std::string nm) {
+    cancelDraw();
     jobs::post(util::fmt("Giving %s", nm.c_str()).c_str(), [h, nm] {
         bool held = true;
         if (!give(game::me(), h, true, &held)) return util::notify("The game didn't take the %s (the log says why)", nm.c_str());
@@ -1109,82 +1124,43 @@ void giveRow(ui::Menu& m, const Weapon& w) {
     const std::string nm = shownName(h);
     if (noHands(h)) {
         m.info(nm, "The game only lets you hold this through its own metal detecting. It's given, but you can't hold "
-                   "it yet.").exp();
+                   "it yet.").originalLabel().picture("weapon",h).exp();
         return;
     }
-    const std::string cls = *w.c->cls ? i18n::name("weapon_label", w.c->cls, w.c->cls) : std::string();
-    m.action(nm, rowDesc(w), [h, nm] { giveJob(h, nm); }).thing("weapon", util::fmt("%08X", h));
+    auto cls = cards::field(h, cards::Class);
+    if (cls.empty() && *w.c->cls) cls = i18n::name("weapon_label", w.c->cls, w.c->cls);
+    m.action(nm, rowDesc(w), [h, nm] { giveJob(h, nm); }).originalLabel().thing("weapon", util::fmt("%08X", h));
     if (!cls.empty()) m.val([cls] { return cls; });
 }
 
-// ---- Unique variants (0.13.0, EXP) ---------------------------------------------------------------------------------
-// A named part for the weapon's base slot (see the inventory above: under each weapon, its base part in the weapon's
-// own slot). Kerosene gives the weapon, finds your copy of it under your character, gives the part to that weapon (the
-// give block's GUID, vspawn::giveItemRawTo), then to you if that doesn't take, finds the part under your character and
-// puts it on in that slot (_INVENTORY_EQUIP_ITEM_WITH_GUID), as the wardrobe puts a phone case on. Every step is logged
-// ("weapons: variant"). The 15 Dec tests: a part given to the character is accepted (status 5) and lands nowhere.
-// Not used: _ADD_INVENTORY_ITEM_TO_PED (0xCB938A84ADA7AA53, VISE's ped, item, slot, reason): it faulted in game
-// (0xC0000005) and the game hung after it.
-bool partOn(int inv, const uint64_t guid[2]) {
-    PartRec r;
-    return recOf(inv, guid, &r) && r.b[0x28] != 0;  // +0x28: worn / fitted
-}
-// Worker fiber. Returns "" when the part is on, else what stopped it.
-std::string giveVariant(const Ped& p, const CatVariant& v) {
-    if (!give(p, v.base, true)) return "gun";
-    const int inv = INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED(p);
-    if (inv == 0 || inv == -1) return "inventory";
-    uint64_t ch[2];
-    if (!characterNode(p, inv, ch)) {
-        util::log("weapons: variant %s: no character node in inventory %d", v.name, inv);
-        return "inventory";
-    }
-    Found gun, part;
-    int copies = 0;
-    if (!findUnder(inv, ch, v.base, &gun, 0x7A78C04Du, &copies) && !findUnder(inv, ch, v.base, &gun, 0, &copies)) {
-        util::log("weapons: variant %s: the %08X isn't under your character", v.name, v.base);
-        return "part";
-    }
-    PartRec br;  // what the weapon's base slot holds (logged)
-    uint32_t baseItem = 0;
-    for (uint32_t i = 0; recOf(inv, gun.guid, &br) && i < br.kids(); ++i) {
-        PartRec k;
-        if (childOf(inv, gun.guid, i, &k) && k.slot() == v.slot) { baseItem = k.item(); break; }
-    }
-    // 0.13.0: as Customize Weapons fits a part, into the gun's own slot (the base slot), the GUID as the game's slot search
-    // writes it, the add request (Maxello1's #122) where the slot is full; then the standard base part taken off, so the
-    // variant is the one you see (in game, 16 Dec: left on, the gun still showed the standard one).
-    (void)part;
-    std::string how;
-    const std::string r = wmods::fit(p, v.base, v.mod, v.slot, &how);
-    util::log("weapons: variant %s (%08X for %08X, slot %08X): part in slot %08X under %08X (%s), the base slot held %08X, %s", v.name,
-              v.mod, v.base, v.slot, v.slot, v.base, how.empty() ? "on the weapon already" : how.c_str(), baseItem,
-              r.empty() ? "on" : r.c_str());
-    WEAPON::SET_CURRENT_PED_WEAPON(p, v.base, TRUE, 0, FALSE, FALSE, 0);
-    if (r.empty()) wmods::redraw(p, v.base);  // the variant is what you see
-    if (r.empty()) return "";
-    return r == "equip" ? "equip" : "part";
-}
+// Keep the selected inventory copy through equip, part verification and re-draw.
+#include "variant_draw.inc"
+std::string giveVariant(const Ped& p,const CatVariant& v) {return fitAndDraw(p,v);}
 void variantJob(const CatVariant* v) {
-    const std::string nm = i18n::nameHash("weapon", v->mod, v->name), gun = shownName(v->base);
+    const std::string nm = cards::itemName(v->mod, i18n::nameHash("weapon",v->mod,v->name)), gun = shownName(v->base);
     jobs::post(util::fmt("Giving %s", nm.c_str()).c_str(), [v, nm, gun] {
         const std::string r = giveVariant(game::me(), *v);
+        util::log("variant draw %08X/%08X: %s",v->base,v->mod,r.empty()?"slot and draw confirmed":r.c_str());
         g_bodyAt = -1;
         if (r.empty()) util::notify("%s", nm.c_str());
+        else if (r == "pending") util::notify("%s fitted. Close the menu to draw it.", nm.c_str());
+        else if (r == "undrawn") util::notify("%s fitted but not drawn.", nm.c_str());
+        else if (r == "verify") util::notify("Could not verify %s.", nm.c_str());
         else if (r == "gun") util::notify("The game didn't take the %s (the log says why)", gun.c_str());
         else if (r == "inventory") util::notify("%s: only Jason and Lucia keep weapon parts", nm.c_str());
         else util::notify("%s given; the game wouldn't fit the %s part (the log says why)", gun.c_str(), nm.c_str());
     });
 }
 void variantRow(ui::Menu& m, const CatVariant& v) {
-    const std::string nm = i18n::nameHash("weapon", v.mod, v.name), gun = shownName(v.base);
-    std::string d = *v.shop ? util::fmt(i18n::tr("Sold in one shop only (%s).").c_str(), i18n::name("weapon_shop", v.shop, v.shop).c_str())
+    const std::string nm = cards::itemName(v.mod, i18n::nameHash("weapon",v.mod,v.name)), gun = shownName(v.base);
+    std::string d = cards::description(v.mod);
+    if (d.empty()) d = *v.shop ? util::fmt(i18n::tr("Sold in one shop only (%s).").c_str(), i18n::name("weapon_shop", v.shop, v.shop).c_str())
                   : v.kind == 1 ? i18n::tr("A story signature.")
                                 : i18n::tr("Named for who carries it in the story: a person, a gang or an agency.");
     d += " " + util::fmt(i18n::tr("Gives the %s and fits its part.").c_str(), gun.c_str());
     const CatVariant* vp = &v;
     const std::string kind = v.kind == 0 ? i18n::tr("Shop Exclusive") : v.kind == 1 ? i18n::tr("Story") : i18n::tr("Named");
-    m.action(nm, d, [vp] { variantJob(vp); }).val([kind] { return kind; }).thing("weapon_variant", util::fmt("%08X", v.mod));
+    m.action(nm, d, [vp] { variantJob(vp); }).originalLabel().val([kind] { return kind; }).thing("weapon_variant", util::fmt("%08X", v.mod));
 }
 }  // namespace
 
@@ -1209,7 +1185,9 @@ int buildMenu() {
     buildLoadoutMenus();
     int giveM = ui::create("Give Weapons", "give_weapons");
     g_catMenu = ui::create("Category", "weapon_category");
-    g_varMenu = ui::create("Unique Variants", "weapon_variants");
+    const int ordinary = ui::create("Standard Weapons", "standard_weapons");
+    g_varMenu = ui::create("Unique Weapons", "weapon_variants");
+    g_varCatPage = ui::create("Category", "weapon_category");
     g_varGunPage = ui::create("Variants", "weapon_variants_of");
     g_makerMenu = ui::create("By Manufacturer", "weapon_makers");
     g_makerPage = ui::create("Manufacturer", "weapon_maker");
@@ -1242,27 +1220,29 @@ int buildMenu() {
             return k ? shownName(w) : (w == kUnarmed ? i18n::tr("Unarmed") : util::fmt("0x%08X", w));
         });
 
-    ui::get(giveM).rebuild = [](ui::Menu& m) {
+    for (int page : {ordinary,g_catMenu,g_varMenu,g_varCatPage,g_varGunPage}) ui::get(page).catalogTitle=true;
+    ui::get(ordinary).rebuild = [](ui::Menu& m) {
         validate();
-        m.action("Search Weapons", "Find any weapon or unique variant by typing its name.", [] { search::openIn("Weapons"); })
-            .val([] { return std::string("/"); })
-            .markNew("0.13.0");
+        m.title = cards::caption(cards::StandardGun);
         for (int k : g_cats) {
             int n = 0;
             for (const Weapon& w : g_all) n += w.cat == k;
             const char* desc = k == kCatStory ? "The versions story missions and NPCs carry: no maker of their own, or a type of their own."
                              : k == kCatHidden ? "In the game's files with no name and no shop. They may do little or nothing in your hands."
                                                : "";
-            m.link(i18n::name("category", kCatNames[k], kCatNames[k]), g_catMenu,
-                   *desc ? std::string(i18n::tr(desc)) : util::fmt(i18n::tr("%d weapons.").c_str(), n), [k] { g_cat = k; })
+            m.link((i18n::name("category", kCatNames[k], kCatNames[k])), g_catMenu,
+                   *desc ? std::string(i18n::tr(desc)) : util::fmt(i18n::tr("%d weapons.").c_str(), n), [k] { g_cat = k; }).originalLabel()
                 .val([n] { return util::fmt("%d", n); });
             if (k >= kCatStory) m.exp();
             if (k >= kCatStory || k == 9 || k >= 13) m.markNew("0.13.0");  // Special Guns, Sports & Toys, Gadgets, Story, Hidden
         }
-        m.link("Unique Variants", g_varMenu,
-               "Every one-of-a-kind weapon by the gun it's built on: shop exclusives (The Silver 1922...), story "
-               "signatures and named ones (Raul's 1922...). Gives the gun, then fits its part.")
-            .val([] { return util::fmt("%zu", g_variants.size()); })
+    };
+    ui::get(giveM).rebuild = [ordinary](ui::Menu& m) {
+        validate();
+        m.link(cards::caption(cards::StandardGun), ordinary, {}).originalLabel().val([] { return std::to_string(g_all.size()); });
+        m.link(cards::caption(cards::UniqueGun), g_varMenu, {}).originalLabel().val([] { return std::to_string(g_variants.size()); });
+        m.action("Search Weapons", "Find any weapon or unique variant by typing its name.", [] { search::openIn("Weapons"); })
+            .val([] { return std::string("/"); })
             .markNew("0.13.0");
         m.link("By Manufacturer", g_makerMenu, "Every gun by the company that makes it, with its unique variants.")
             .markNew("0.13.0");
@@ -1282,7 +1262,7 @@ int buildMenu() {
         }
         // The unique variants (their pages are shared, one per weapon, so Search All doesn't index them)
         for (const CatVariant* v : g_variants) {
-            const std::string nm = i18n::nameHash("weapon", v->mod, v->name);
+            const std::string nm = cards::itemName(v->mod, i18n::nameHash("weapon",v->mod,v->name));
             if (util::lower(nm).find(l) == std::string::npos && util::lower(v->name).find(l) == std::string::npos) continue;
             variantRow(m, *v);
             m.items.back().label = nm;
@@ -1291,23 +1271,40 @@ int buildMenu() {
     ui::get(g_catMenu).rebuild = [](ui::Menu& m) {
         validate();
         if (g_cat < 0 || g_cat >= kCatCount) return;
-        m.title = i18n::name("category", kCatNames[g_cat], kCatNames[g_cat]);
+        m.title = (i18n::name("category", kCatNames[g_cat], kCatNames[g_cat]));
         for (const Weapon& w : g_all)
             if (w.cat == g_cat) giveRow(m, w);
     };
     ui::get(g_varMenu).rebuild = [](ui::Menu& m) {
         validate();
-        std::vector<uint32_t> guns;  // in catalog order (g_variants is sorted by its weapon)
+        m.title = cards::caption(cards::UniqueGun);
+        int counts[kCatCount] = {};
         for (const CatVariant* v : g_variants)
+            if (const Weapon* w = find(v->base)) ++counts[w->cat];
+        for (int k : g_cats) {
+            if (!counts[k]) continue;
+            m.link((i18n::name("category", kCatNames[k], kCatNames[k])), g_varCatPage, {}, [k] { g_varCat = k; }).originalLabel()
+                .val([n = counts[k]] { return std::to_string(n); });
+        }
+        if (g_variants.empty()) m.info("Unique Variants", "None of their guns are weapons in this build.", [] { return std::string("0"); });
+    };
+    ui::get(g_varCatPage).rebuild = [](ui::Menu& m) {
+        validate();
+        if (g_varCat < 0 || g_varCat >= kCatCount) return;
+        m.title = (i18n::name("category", kCatNames[g_varCat], kCatNames[g_varCat]));
+        std::vector<uint32_t> guns;  // preserve the original variant catalog order
+        for (const CatVariant* v : g_variants) {
+            const Weapon* w = find(v->base);
+            if (!w || w->cat != g_varCat) continue;
             if (std::find(guns.begin(), guns.end(), v->base) == guns.end()) guns.push_back(v->base);
+        }
         for (uint32_t g : guns) {
             int n = 0;
             std::string names;
             for (const CatVariant* v : g_variants)
-                if (v->base == g) names += std::string(n++ ? ", " : "") + i18n::nameHash("weapon", v->mod, v->name);
-            m.link(shownName(g), g_varGunPage, names, [g] { g_varGun = g; }).picture("weapon", g).val([n] { return util::fmt("%d", n); });
+                if (v->base == g) names += std::string(n++ ? ", " : "") + cards::itemName(v->mod, i18n::nameHash("weapon",v->mod,v->name));
+            m.link(shownName(g), g_varGunPage, names, [g] { g_varGun = g; }).originalLabel().picture("weapon", g).val([n] { return util::fmt("%d", n); });
         }
-        if (g_variants.empty()) m.info("Unique Variants", "None of their guns are weapons in this build.", [] { return std::string("0"); });
     };
     ui::get(g_varGunPage).rebuild = [](ui::Menu& m) {
         validate();
@@ -1369,6 +1366,7 @@ int buildMenu() {
 
 void tick(double now) {
     Ped p = game::me();
+    resumeVariant(now,p);
     if (!p.valid()) return;
     if (!g_validated && models::validationDone()) validate();  // once, after the model checks
     if (g_noReload) WEAPON::SET_PED_INFINITE_AMMO_CLIP(p, TRUE);

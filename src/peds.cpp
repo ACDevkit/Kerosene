@@ -22,6 +22,7 @@
 // hotkey, and Phone Guard, which puts you back in your story character as soon as the phone comes up (tick()).
 // docs/KNOWN-LIMITS.md has the details.
 #include "kerosene.h"
+#include "catalog_cards.h"
 
 #include <algorithm>
 
@@ -575,6 +576,10 @@ std::string label(const models::Model& m) {
     }
     return models::prettyName(m.name);
 }
+std::string displayName(const models::Model& m) {
+    auto animal=cards::animalTitle(m.key);
+    return animal.empty()?i18n::name("ped",m.name,label(m)):animal;
+}
 void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::string& filter) {
     auto& all = models::list(models::PEDS);
     std::string f = util::lower(filter);
@@ -583,12 +588,12 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
         const models::Model& m = all[size_t(i)];
         if (!shown(m)) continue;
         if (!f.empty() && util::lower(m.name).find(f) == std::string::npos && util::lower(label(m)).find(f) == std::string::npos &&
-            util::lower(i18n::name("ped", m.name, label(m))).find(f) == std::string::npos)
+            util::lower(displayName(m)).find(f) == std::string::npos)
             continue;
         if (std::find(seen.begin(), seen.end(), m.key) != seen.end()) continue;
         seen.push_back(m.key);
         uint64_t key = m.key;
-        std::string pretty = i18n::name("ped", m.name, label(m));
+        std::string pretty = displayName(m);
         const char* st = m.state > 0 ? "accepted by the game" : m.state < 0 ? "REJECTED by this game build" : "not checked yet";
         const bool spawn = g_spawnHere;
         const std::string verb = i18n::tr(spawn ? "Spawn" : *wearlook::mode() == 0 ? "Wear the look of" : "Become");
@@ -642,7 +647,7 @@ Ped clothingCandidate() {
 
 std::string nameOf(uint64_t key) {
     const models::Model* m = models::find(models::PEDS, key);
-    return m ? i18n::name("ped", m->name, label(*m)) : util::fmt("0x%016llX", (unsigned long long)key);
+    return m ? displayName(*m) : util::fmt("0x%016llX", (unsigned long long)key);
 }
 
 // Outfits of the same ped: first the numbered siblings (x_00, x_01...), else the same character family

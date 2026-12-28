@@ -1,10 +1,10 @@
-// Kerosene - TTPF picture reader (see ttpf.h): RDS5 store index, zlib inflate, BCPack BC7, Gfx10 detiling, BC7 / BC1.
+// Kerosene - TTPF picture reader (see ttpf.h): RDS5 store index, zlib inflate, BCPack BC7 and BC1, Gfx10 detiling, BC7 / BC1.
 //
 // Store layout (RDS5, as documented by the SixNG format notes and read by bcpack-rs):
 //   header: "RDS5", u32 entry count n, u32 virtual size low, u32 (bits 0-7 virtual size high), u32 ETPF offset / 256;
 //   n u64 chunk entries at 0x18. Entry i = (u32 a, u32 b): chunk i starts at file offset (a & 0x3FFFFFF) << 8, codec
 //   (a >> 24) & 0x3C, virtual offset ((a >> 30) | (b & 0xFFFFF) << 2) << 12, b >> 20 trailing pad bytes; it runs to
-//   entry i + 1 in both spaces. Codecs: 0x00 stored, 0x20 zlib, 0x04..0x1C BCPack (0x1C = BC7).
+//   entry i + 1 in both spaces. Codecs: 0x00 stored, 0x20 zlib, 0x04..0x1C BCPack (0x04 = BC1, 0x1C = BC7).
 //   ETPF index: "ETPF", u32 count at +8, then count 16-byte descriptors, then count u64 name64 keys (sorted).
 // A texture is a range of the virtual space (Gfx10 tiled mip chain); decode() maps level 0 to its chunk(s).
 //
@@ -1632,6 +1632,124 @@ bool bcpackBc7(const uint8_t* data, size_t len, size_t blocks, uint8_t* out, std
 }
 
 // =====================================================================================================================
+// Transcribed from bcpack-rs src/bc1.rs + data/bc1_window.json, bc1_quad_table.json, bc1_index_history.json
+// (https://github.com/Ahmet-Dedeler/bcpack-rs, commit 95da8ca0e27cba836b1d87df919f654d7476692a,
+// SPDX-License-Identifier: MIT OR Apache-2.0; bcpack-rs by Ahmet Dedeler). The original reader supported only
+// BCPack BC7 (0x1C); this path decodes the 12-lane BC1 streams of codec 0x04 to native BC1 blocks in stream order.
+const uint8_t BC1_ALPHABET_BITS[12] = {7, 7, 4, 5, 4, 4, 5, 4, 7, 7, 7, 7};
+const uint8_t BC1_ENDPOINT_WIDTHS[6] = {5, 6, 5, 5, 6, 5};
+#include "bc1_tables.inc"
+
+inline unsigned bc1BackDistance(uint16_t v) {
+    unsigned t = v & 0xFF;
+    return (t & 1) ? 255u - (t >> 1) : t >> 1;
+}
+inline uint32_t bc1CodesToLines(uint32_t w) {  // BC1 codes 0,1,2,3 -> endpoint-line positions 0,3,1,2
+    static const unsigned c2l[4] = {0, 3, 1, 2};
+    uint32_t o = 0;
+    for (unsigned p = 0; p < 16; p++) o |= (uint32_t)c2l[(w >> (2 * p)) & 3] << (2 * p);
+    return o;
+}
+inline uint32_t bc1LinesToCodes(uint32_t l) {  // endpoint-line positions 0,1,2,3 -> BC1 codes 0,2,3,1
+    static const unsigned l2c[4] = {0, 2, 3, 1};
+    uint32_t o = 0;
+    for (unsigned p = 0; p < 16; p++) o |= (uint32_t)l2c[(l >> (2 * p)) & 3] << (2 * p);
+    return o;
+}
+inline uint32_t bc1AddLines(uint32_t a, uint32_t b) {  // per-pixel sum of line positions, modulo 4
+    uint32_t o = 0;
+    for (unsigned p = 0; p < 16; p++) o |= (((a >> (2 * p)) + (b >> (2 * p))) & 3) << (2 * p);
+    return o;
+}
+
+bool bcpackBc1(const uint8_t* data, size_t len, size_t blocks, uint8_t* out, std::string* why) {
+    std::vector<uint16_t> sym;
+    size_t consumed = 0;
+    if (!decodeLanes(data, len, BC1_ALPHABET_BITS, 12, blocks, sym, &consumed, why)) return false;
+    for (size_t k = consumed; k < len; k++)
+        if (data[k] != 0) return fail(why, "BCPack: data after the end of the stream"), false;
+    for (unsigned l = 0; l < 12; l++) {
+        const uint16_t* s = sym.data() + (size_t)l * blocks;
+        unsigned lim = 1u << (BC1_ALPHABET_BITS[l] + 1);
+        for (size_t k = 0; k < blocks; k++)
+            if (s[k] >= lim) return fail(why, "BCPack: symbol outside the codec alphabet"), false;
+    }
+    const uint16_t* l0 = sym.data();
+    const uint16_t* l1 = sym.data() + blocks;
+    uint8_t fields[256][6];
+    uint32_t lines[256];
+    bool eTaint[256], iTaint[256];
+    std::memset(fields, 0, sizeof fields);
+    std::memset(lines, 0, sizeof lines);
+    std::memset(eTaint, 0, sizeof eTaint);
+    std::memset(iTaint, 0, sizeof iTaint);
+    static const unsigned QX[4] = {0, 2, 0, 2}, QY[4] = {0, 0, 2, 2};
+    for (size_t i = 0; i < blocks; i++) {
+        unsigned d = bc1BackDistance(l0[i]);
+        unsigned x = l1[i] & 0xFF;
+        uint8_t pred[6] = {0, 0, 0, 0, 0, 0};
+        bool et = false;
+        if (d != 0) {
+            if (d <= i) {
+                std::memcpy(pred, fields[(i - d) & 255], 6);
+                et = eTaint[(i - d) & 255];
+            } else {
+                unsigned slot = (unsigned)(i - d) & 255;
+                std::memcpy(pred, kBC1Window[slot], 6);
+                et = !kBC1WindowKnown[slot];
+            }
+        }
+        uint8_t e[6];
+        for (unsigned k = 0; k < 6; k++) {
+            unsigned m = (1u << BC1_ENDPOINT_WIDTHS[k]) - 1;
+            e[k] = (uint8_t)(((int)pred[k] + unzigzag(sym[(size_t)(2 + k) * blocks + i])) & (int)m);
+        }
+        std::memcpy(fields[i & 255], e, 6);
+        eTaint[i & 255] = et;
+        unsigned c0 = (unsigned)e[0] << 11 | (unsigned)e[1] << 5 | e[2];
+        unsigned c1 = (unsigned)e[3] << 11 | (unsigned)e[4] << 5 | e[5];
+        uint32_t residual = 0;
+        bool badRank = false;
+        for (unsigned q = 0; q < 4; q++) {
+            unsigned s = sym[(size_t)(8 + q) * blocks + i] & 255;
+            if (!kBC1QuadKnown[s]) badRank = true;
+            for (unsigned k = 0; k < 4; k++) {
+                unsigned px = QX[q] + (k == 1 || k == 3), py = QY[q] + (k >= 2);
+                residual |= (uint32_t)(kBC1Quad[s][k] & 3) << (2 * (4 * py + px));
+            }
+        }
+        uint32_t refLine = 0;
+        bool rt = false;
+        if (x != 0) {
+            if (x <= i) {
+                refLine = lines[(i - x) & 255];
+                rt = iTaint[(i - x) & 255];
+            } else {
+                unsigned slot = (unsigned)(i - x) & 255;
+                refLine = kBC1IndexHist[slot];
+                rt = !kBC1IndexKnown[slot];
+            }
+        }
+        uint32_t line = bc1AddLines(bc1CodesToLines(residual), refLine);
+        lines[i & 255] = line;
+        iTaint[i & 255] = rt || badRank;
+        if (et || rt || badRank)
+            return fail(why, "BCPack BC1: dependency on an unavailable table entry"), false;
+        uint32_t w = bc1LinesToCodes(line);
+        uint8_t* o = out + i * 8;
+        o[0] = (uint8_t)(c0 & 0xFF);
+        o[1] = (uint8_t)(c0 >> 8);
+        o[2] = (uint8_t)(c1 & 0xFF);
+        o[3] = (uint8_t)(c1 >> 8);
+        o[4] = (uint8_t)(w & 0xFF);
+        o[5] = (uint8_t)((w >> 8) & 0xFF);
+        o[6] = (uint8_t)((w >> 16) & 0xFF);
+        o[7] = (uint8_t)((w >> 24) & 0xFF);
+    }
+    return true;
+}
+
+// =====================================================================================================================
 // Gfx10 tiling and mip layout (bcpack-rs src/ttpf.rs, after paryzius' ttpf-viewer)
 // =====================================================================================================================
 const char* blockPattern(unsigned elem, unsigned tile_mode) {
@@ -1841,6 +1959,10 @@ bool chunkData(const Store& s, size_t i, unsigned elem, std::vector<uint8_t>& ou
     case 0x20:
         if (out.empty()) return true;
         return inflateZlib(raw.data(), raw.size(), out.data(), out.size(), why);
+    case 0x04:  // BCPack BC1
+        if (elem != 8) return fail(why, "BCPack BC1 chunk in a non-BC1 texture"), false;
+        if (out.empty() || out.size() % 8) return fail(why, "BCPack BC1 chunk of partial blocks"), false;
+        return bcpackBc1(raw.data(), raw.size(), out.size() / 8, out.data(), why);
     case 0x1C:
         if (elem != 16) return fail(why, "BCPack BC7 chunk in a non-BC7 texture"), false;
         if (out.empty() || out.size() % 16) return fail(why, "BCPack BC7 chunk of partial blocks"), false;

@@ -12,6 +12,8 @@
 // page (Search All), and kept from everything else while open (the game window's key messages too); rows named by where
 // they are (RowRef, each page's chain of links) for Favorites and Search All; / and = as the menu's keys.
 #include "kerosene.h"
+#include "treasure_series.h"
+#include <array>
 #include "tap_rescue.h"
 #include "window_chain.h"
 #include "dpad_axis.h"
@@ -4451,7 +4453,36 @@ float fontWidth(const std::string& s, float size) {
     return emWidth(s) * 1.02f * size * (g_winH / g_winW) * f.ratio;
 }
 // 2% over the font's advances: the ink of a last letter and ClearType can reach a little past its advance.
+// Only measure catalog strings with the active ViceHook font. Estimated advances
+// for e.g. Cyrillic and Hangul can differ substantially from the rendered text.
+// Keep layout probes local to this viewport, not across a window resize.
+int catalogDepth = 0;
+struct CatalogMeasure {
+    CatalogMeasure() { ++catalogDepth; }
+    ~CatalogMeasure() { --catalogDepth; }
+};
+float catalogWidth(const std::string& s, float size) {
+    if (s.empty() || size<=0.f) return 0;
+    resolveText();
+    if (!g_vt.widthFont) return 0;
+    const int id = g_font>0 && size_t(g_font)<g_fonts.size() ? g_fonts[g_font].vh : 0;
+    static float winW=0, winH=0;
+    static std::unordered_map<std::string,float> widths;
+    if (winW!=g_winW || winH!=g_winH || widths.size()>=4096) {
+        widths.clear(); winW=g_winW; winH=g_winH;
+    }
+    const auto key=util::fmt("%d|%.8f|",id,size)+s;
+    auto it=widths.find(key);
+    if (it!=widths.end()) return it->second;
+    const float w=g_vt.widthFont(s.c_str(),size,id);
+    if (w>0 && w<100.f) return widths[key]=w*1.02f;
+    return 0;
+}
 float estW(const std::string& s, float size) {
+    if (catalogDepth) {
+        float width=catalogWidth(s,size);
+        if (width>0) return width;
+    }
     if (g_font > 0 && size_t(g_font) < g_fonts.size()) return fontWidth(s, size);
     return emWidth(s) * 1.02f * size * (g_winH / g_winW);
 }
@@ -4519,6 +4550,38 @@ std::vector<std::string> wrap(const std::string& s, float maxW, float size, size
     if (overflow && !lines.empty()) lines.back() = fit(lines.back() + " ...", maxW, size);
     for (auto& l : lines) l = fit(l, maxW, size);
     return lines;
+}
+
+// Keep identifying suffixes (edition, inventory number or model) visible.
+// Only wrap when one line would need to be excessively small.
+struct CatalogLines {
+    std::string first, second;
+    float size, width;
+};
+CatalogLines catalogLines(const std::string& name,float room,float size,float height) {
+    CatalogMeasure measure;
+    const float w=estW(name,size);
+    if (w<=room) return {name,{},size,w};
+    float fontSize=size*room/w;
+    if (fontSize>=size*.78f) {
+        for (int i=0;i<3 && estW(name,fontSize)>room;++i) fontSize*=.985f;
+        const float width=estW(name,fontSize);
+        if (width<=room) return {name,{},fontSize,width};
+    }
+    const float floor=std::max(PY(6.f),8.f/1080.f);
+    fontSize=std::min(size,height*.40f);
+    while (fontSize>=floor) {
+        auto lines=wrap(name,room,fontSize,3);
+        if (!lines.empty() && lines.size()<=2) {
+            const auto& last=lines.back();
+            float width=std::max(estW(lines.front(),fontSize),estW(last,fontSize));
+            if (width<=room) return {lines.front(),lines.size()==2?last:std::string(),fontSize,width};
+        }
+        if (fontSize==floor) break;
+        fontSize=std::max(floor,fontSize*.92f);
+    }
+    auto line=fit(name,room,std::max(fontSize,floor));
+    return {line,{},std::max(fontSize,floor),estW(line,std::max(fontSize,floor))};
 }
 
 // ---- textures ----
@@ -5808,6 +5871,8 @@ void textWithCaret(const std::string& v, size_t caret, bool all, bool caretOn, f
 // A new picture rises into place and fades in; while one decodes, a shimmer runs across the card.
 // The card itself at (cx, top), cw by ch, `ease` how far its fade-in has come (0.14.2: shared with the ScooterBros
 // phone card, Daniel210191's #257). The caller sets g_alpha.
+#include "catalog_panel.inc"
+
 void drawCardFace(const Card& c, float cx, float top, float cw, float ch, float ease) {
     const uint32_t acc = accent(), acc2 = accent2();
     const Style& frame = S(PMenu);  // the card wears the menu's frame: its glow, border and corners
@@ -5923,6 +5988,20 @@ void drawPictureCard(const Thing* thing, const std::string& label, float x, floa
     Card c;
     if (fill == g_cardFill.end() || !fill->second(thing->id, &c)) { g_cardShown = CardShown{}; return; }
     if (c.title.empty()) c.title = label;
+    // Keep original studio photos for individually named finds. Generic
+    // objects use the game's own small collection symbol, never a different find.
+    if (c.detail.kind==cards::Data::Good && c.tex<0) {
+        auto group=treasure::series(uint32_t(strtoul(thing->id.c_str(),nullptr,16)));
+        if (group) {
+            static int cache[2]={-2,-2};
+            auto& tex=cache[group==&treasure::doubloons?0:1];
+            if (tex==-2) tex=loadTexture(std::string("cache/catalog/")+group->icon);
+            if (tex>=0) {
+                c.tex=tex;
+                c.iconAspect=1.f;
+            } else if (c.detail.description.empty()) { g_cardShown=CardShown{}; return; }
+        }
+    }
     // Do not restart the fade on every step of an RGB slider. Texture
     // slots can be reused, so never replay a stale ID while reloading.
     const std::string key = c.swatch >= 0 ? thing->kind : thing->kind + "|" + thing->id;
@@ -5934,7 +6013,21 @@ void drawPictureCard(const Thing* thing, const std::string& label, float x, floa
     g_alpha = menuAlpha * (0.25f + 0.75f * ease);
     const Style& frame = S(PMenu);
     const float frameBorder = frame.rawBorder ? frame.borderWidth : frame.borderWidth > 0.f ? std::max(1.f, std::round(px1080(frame.borderWidth))) : 0.f;
-    const float cw = w * 1.04f, gap = PX(14.f + frameBorder);
+    const float gap = PX(14.f + frameBorder);
+    if (c.detail.kind!=cards::Data::None) {
+        CatalogMeasure measure;
+        const bool card=c.detail.kind==cards::Data::Card;
+        const float top=SnapY(titleTop+PY(6.f*(1.f-ease)));
+        const float available=.985f-top;
+        float right=.995f-x-w-gap, left=x-gap-.005f;
+        float width=std::min({w*1.04f*(card?.697f:.80f),std::max(right,left),
+                              available*g_winH/g_winW*(card?310.f/765.f:356.f/580.f)});
+        if (width>PX(90))
+            catalogPanel(c,SnapX(right>=width?x+w+gap:x-gap-width),top,width,available);
+        g_alpha=menuAlpha;
+        return;
+    }
+    const float cw = w * 1.04f;
     float cx = x + w + gap;
     if (cx + cw > 0.995f) cx = x - gap - cw;
     cx = SnapX(cx);
@@ -6190,12 +6283,20 @@ void drawMenu() {
             drawImage(tt, SnapX(ix), SnapY(tcy - h * 0.5f), tw, h, g_alpha);
         } else {
             TextScope ts(sTitle);
-            const std::string title = cased(g_nav.size() == 1 ? i18n::tr("MAIN MENU") : i18n::heading(m.title), sTitle.textCase);
+            const std::string title = cased(g_nav.size() == 1 ? i18n::tr("MAIN MENU") : m.catalogTitle ? m.title : i18n::heading(m.title), sTitle.textCase);
             // The game's Pricedown is drawn in white: a theme's own title_text colour, size or font draws the title as
             // text instead; title_font = pricedown asks for the letters.
             const bool pdFont = sTitle.font > 0 && size_t(sTitle.font) < g_fonts.size() && g_fonts[size_t(sTitle.font)].pricedown;
             const bool ownLook = sTitle.has(QText) || sTitle.has(QTextSize) || (sTitle.font > 0 && !pdFont);
-            if ((pdFont || !ownLook) && pd::can(title)) {
+            if (m.catalogTitle) {
+                CatalogMeasure measure;
+                TextScope font(S(PRow));
+                const float room=w*.68f;
+                float size=sTitle.textSize;
+                const float tw=estW(title,size);
+                if (tw>room) size=std::max(size*.74f,size*room/tw);
+                label(fit(title,room,size),tax,tcy,size,sTitle.text,sTitle.textShadow,talign);
+            } else if ((pdFont || !ownLook) && pd::can(title)) {
                 float cap = th::TitleH * 0.50f * sTitle.scale;
                 const float tw = pd::width(title, cap), room = w * 0.68f;
                 if (tw > room) cap *= room / tw;
@@ -6381,12 +6482,24 @@ void drawMenu() {
             static const std::string s_new = "NEW";
             const std::string newTxt = pill ? i18n::tr(s_new) : std::string();
             const float tagW = pill ? estW(newTxt, th::TextSmall) + PX(10) + PX(6) : dot ? PX(11) : 0.f;
-            const std::string shown = fit(cased(it.label, tcase), end - lx - tagW, size);
-            const float shownW = estW(shown, size);
+            const auto rowName=cased(it.label,tcase);
+            const float room=end-lx-tagW;
+            const bool catalogRow=m.catalogTitle || (it.thing && (it.thing->kind=="weapon_variant" ||
+                it.thing->kind=="vehicle" || it.thing->kind=="item" || it.thing->kind=="ped" || it.thing->kind=="weapon"));
+            CatalogLines shown;
+            if (catalogRow && room>0.f) shown=catalogLines(rowName,room,size,th::RowH);
+            else {
+                shown.first=fit(rowName,room,size);
+                shown.width=estW(shown.first,size);
+                shown.size=size;
+            }
+            const float shownW=shown.width;
             // row_align / text_align: left (today's), centred in the room the row leaves, or right against its value
             const float left = lalign == 1 ? lx + std::max(0.f, (end - lx - tagW - shownW) * 0.5f)
                              : lalign == 2 ? std::max(lx, end - tagW - shownW) : lx;
-            label(shown, lalign == 0 ? lx : left, cy, size, col, tshadow, 0);
+            const float offset=shown.second.empty()?0.f:shown.size*.56f;
+            label(shown.first, left, cy-offset, shown.size, col, tshadow, 0);
+            if (!shown.second.empty()) label(shown.second,left,cy+offset,shown.size,col,tshadow,0);
             const float after = left + shownW + PX(6);
             if (pill) badge(newTxt.c_str(), after + estW(newTxt, th::TextSmall) + PX(10), cy, newCol, sel ? th::TextSel : 0);  // white on the selection
             else if (dot) rect(after, cy - PY(2.5f), PX(5), PY(5), newCol);
