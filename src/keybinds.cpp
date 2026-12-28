@@ -115,17 +115,27 @@ void save() {
 // The page and row of a binding now: (page id, row index), or (-1, -1). Pages that build their rows when opened are
 // built first, so the row is current (and there at all).
 std::pair<int, int> locate(const Binding& b) {
+    // Earlier preview builds saved one shared page and a localized row.
+    // Only accept an unambiguous match among that page's successors.
+    const bool legacy = b.page == "weapon_variant_category" || b.page == "weapon_variants_of";
+    std::pair<int, int> match{-1, -1};
     for (int pass = 0; pass < 2; ++pass) {
         for (int id = 0; id < ui::menuCount(); ++id) {
             ui::Menu& m = ui::get(id);
-            if (ui::pageName(id) != b.page && m.title != b.page) continue;
             if (bool(m.rebuild) != (pass == 1)) continue;
+            const bool split = legacy && m.image.compare(0, b.page.size() + 1, b.page + "_") == 0;
+            if (!split && ui::pageName(id) != b.page && m.title != b.page) continue;
             if (pass == 1) ui::rebuildMenu(id);
-            for (size_t i = 0; i < m.items.size(); ++i)
-                if (m.items[i].key == b.row) return {id, int(i)};
+            for (size_t i = 0; i < m.items.size(); ++i) {
+                const auto& row = m.items[i];
+                if (row.key != b.row && !(split && row.label == b.row)) continue;
+                if (!split) return {id, int(i)};
+                if (match.first >= 0) return {-1, -1};
+                match = {id, int(i)};
+            }
         }
     }
-    return {-1, -1};
+    return match;
 }
 
 // A key a binding can't use: the emulator's or ViceHook's (reservedKey), a hotkey's (with any modifiers: the hotkey would

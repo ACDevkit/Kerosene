@@ -2,13 +2,18 @@
 // No game, script fiber or inventory mutation outside this process.
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <string>
 #include <vector>
+#ifdef _WIN32
+#include <windows.h>
+#else
+constexpr bool TRUE = true, FALSE = false;
+#endif
 
 static int failures;
 #define CHECK(expr) do { if (!(expr)) { std::printf("FAIL %d: %s\n", __LINE__, #expr); ++failures; } } while (0)
-constexpr bool TRUE = true, FALSE = false;
 constexpr uint32_t kUnarmed = 1, original = 2, target = 3, other = 4;
 struct Handle {
     int id;
@@ -28,6 +33,7 @@ struct State {
     bool menu = true, shooting = false, block = false, visible = true, validPart = true;
     bool rejectPost = false;
     uint32_t selected = original;
+    uint64_t copyId = 10;
     int fits = 0, draws = 0, copies = 1;
     double time = 0;
     std::function<void()> worker, onWait;
@@ -90,7 +96,11 @@ bool childOf(int, const uint64_t*, uint32_t, PartRec* r) {
 }
 namespace wmods {
 struct Gun { int inv = 1, copies = 1, copy = 0; uint64_t guid[2]{10, 11}; };
-bool readGun(Ped, uint32_t, Gun* g, std::string*) { g->copies = s.copies; return true; }
+bool readGun(Ped, uint32_t, Gun* g, std::string*) {
+    g->copies = s.copies;
+    g->guid[0] = s.copyId;
+    return true;
+}
 std::string fit(Ped, uint32_t, uint32_t, uint32_t, std::string*) { ++s.fits; return {}; }
 }
 #include "../src/variant_draw.inc"
@@ -116,6 +126,16 @@ static void runJob(const char* expected) {
     tick();
     CHECK(s.visible && !s.worker && s.fits == 1);
     CHECK(expected ? s.messages.size() == 1 && s.messages.front() == expected : s.messages.empty());
+}
+static void reload() {
+    // Drop the DLL's own state. Only the process-local receipt survives.
+    s.worker = {};
+    pendingDraw = {};
+    checkedDrawReceipt = false;
+    drawReceiptLive = false;
+    drawGeneration = 0;
+    resumeVariant(s.time, game::me());
+    resumeVariant(s.time, game::me());
 }
 int main() {
     const char* drawn = "%s drawn.";
@@ -158,6 +178,50 @@ int main() {
     closeMenu();
     runJob(cancelled);
     CHECK(!s.draws);
+    // Holstering while a request waits (including the frame after queueing)
+    // must not be confused with starting the request empty-handed.
+    for (auto held : {original, target}) {
+        for (bool queued : {false, true}) {
+            start();
+            s.selected = held;
+            resumeVariant(s.time, game::me());
+            if (queued) closeMenu();
+            s.selected = kUnarmed;
+            if (!queued) closeMenu();
+            runJob(cancelled);
+            CHECK(!s.draws && s.selected == kUnarmed);
+        }
+    }
+    for (bool replaced : {false, true}) {
+        start();
+        closeMenu();
+        if (replaced) ++s.copyId;
+        else ++s.copies;
+        runJob(cancelled);
+        CHECK(!s.draws && s.selected == original);
+    }
+    start();
+    closeMenu();
+    s.onWait = [] { ++s.copies; };
+    runJob(cancelled);
+    CHECK(s.draws == 1);
+    for (bool queued : {false, true}) {
+        start();
+        if (queued) closeMenu();
+        reload();
+        reload();
+        runJob(cancelled);
+        CHECK(!s.draws && s.selected == original);
+    }
+    start(original, true);
+    reload();
+    runJob(nullptr);
+    CHECK(!s.draws);
+    start();
+    closeMenu();
+    runJob(drawn);
+    reload();
+    CHECK(s.messages.size() == 1);
     // An unavailable worker must leave the request intact.
     start();
     s.rejectPost = true;

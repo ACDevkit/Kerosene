@@ -10,10 +10,12 @@ struct VariantDraw {
     unsigned generation=0;
     bool lab=false;
 
-    // The menu may leave the old weapon selected. Once the requested gun appears,
-    // switching back to the original is a new choice, not an invitation to retry.
+    // While waiting, a transition from an armed selection to empty hands
+    // retires the request. A request made empty-handed still works.
     bool accepts(uint32_t held) const {
-        return !held || held==kUnarmed || held==weapon || held==original;
+        if (!held || held == kUnarmed)
+            return !until || !original || original == kUnarmed;
+        return held == weapon || held == original;
     }
 };
 static VariantDraw pendingDraw{};
@@ -21,6 +23,13 @@ static unsigned drawGeneration=0;
 static bool samePlayer(const VariantDraw& d) {
     return d.generation==drawGeneration && d.ped.valid() && d.ped==game::me() && game::exists(d.ped) && !ENTITY::IS_ENTITY_DEAD(d.ped) &&
            INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED(d.ped)==d.inv && carried(d.ped,d.weapon);
+}
+// Read the live inventory at handoffs, not on every frame of a menu or animation.
+static bool sameCopy(const VariantDraw& d) {
+    wmods::Gun gun;
+    return samePlayer(d) && wmods::readGun(d.ped, d.weapon, &gun, nullptr) &&
+           gun.inv == d.inv && gun.copies == d.copies &&
+           gun.guid[0] == d.guid[0] && gun.guid[1] == d.guid[1];
 }
 static bool checkPart(const VariantDraw& d,bool requireHeldCopy) {
     PartRec gun;
@@ -37,7 +46,7 @@ static bool checkPart(const VariantDraw& d,bool requireHeldCopy) {
     return matching==1;
 }
 static void drawCopy(const VariantDraw& d,int attempt) {
-    if(d.copies==1 && attempt%2) {
+    if(!d.until && d.copies==1 && attempt%2) {
         WEAPON::SET_CURRENT_PED_WEAPON(d.ped,d.weapon,TRUE,0,FALSE,FALSE,0);
     } else {
         alignas(16) uint64_t g[4]={d.guid[0],d.guid[1],0,0};
@@ -59,17 +68,17 @@ struct VariantMask {
         if(obj!=hidden && ENTITY::IS_ENTITY_VISIBLE(obj)){hidden=obj;ENTITY::SET_ENTITY_VISIBLE(obj,FALSE);}
     }
 };
-enum class DrawState { ready, blocked, cancelled };
-static DrawState settleDraw(VariantDraw& d,VariantMask& mask,bool first,bool fitted){
+enum class EquipState { ready, blocked, cancelled };
+static EquipState settleDraw(VariantDraw& d,VariantMask& mask,bool first,bool fitted){
     bool seen=false;
     Entity last{};
     int stable=0;
     for(int frame=0;frame<75;++frame){
-        if(!samePlayer(d)||PED::IS_PED_SHOOTING(d.ped))return DrawState::cancelled;
+        if(!samePlayer(d)||PED::IS_PED_SHOOTING(d.ped))return EquipState::cancelled;
         auto h=currentWeapon(d.ped);
-        if(!d.accepts(h))return DrawState::cancelled;
+        if(!d.accepts(h))return EquipState::cancelled;
         if(h==d.weapon){
-            d.original=0;
+            d.original=d.weapon;
             seen=true;
             const auto obj=WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX(d.ped,0);
             mask.update(obj);
@@ -77,32 +86,33 @@ static DrawState settleDraw(VariantDraw& d,VariantMask& mask,bool first,bool fit
             last=obj;
             if(stable>=(first?31:3)){
                 PartRec gun;
-                if(!recOf(d.inv,d.guid,&gun)||gun.item()!=d.weapon)return DrawState::cancelled;
-                if((d.copies==1||gun.b[0x28])&&(!fitted||checkPart(d,true)))return DrawState::ready;
+                if(!recOf(d.inv,d.guid,&gun)||gun.item()!=d.weapon)return EquipState::cancelled;
+                if((d.copies==1||gun.b[0x28])&&(!fitted||checkPart(d,true)))return EquipState::ready;
             }
         }else{
-            if(seen)return DrawState::cancelled;
-            if(frame>=45)return DrawState::blocked;
+            if(seen)return EquipState::cancelled;
+            if(frame>=45)return EquipState::blocked;
             if(frame%10==0){
-                if(fitted&&!checkPart(d,false))return DrawState::cancelled;
+                if(fitted&&!checkPart(d,false))return EquipState::cancelled;
                 drawCopy(d,frame/10);
                 if(currentWeapon(d.ped)==d.weapon) {
-                    d.original=0;
+                    d.original=d.weapon;
                     mask.update(WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX(d.ped,0));
                 }
             }
         }
         WAIT(0);
     }
-    return DrawState::blocked;
+    return EquipState::blocked;
 }
 static bool showVariant(VariantDraw& d,VariantMask& mask,bool settled){
     if(!checkPart(d,false))return false;
     if(settled && currentWeapon(d.ped)!=d.weapon)return false;
     if(!settled){
-        if(settleDraw(d,mask,true,true)!=DrawState::ready)return false;
+        if(settleDraw(d,mask,true,true)!=EquipState::ready)return false;
     }
     if(!checkPart(d,true)||PED::IS_PED_SHOOTING(d.ped))return false;
+    if (d.until && !sameCopy(d)) return false;
     mask.update(WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX(d.ped,0));
     // Never accept the first in-hand object as the rebuilt variant. The game
     // may have created it from the stock part before the inventory mutation.
@@ -122,13 +132,62 @@ static bool showVariant(VariantDraw& d,VariantMask& mask,bool settled){
         away=(!after||after==kUnarmed)?away+1:0;
     }
     if(away<2||!checkPart(d,false))return false;
+    // We requested this holster ourselves. Only this redraw may start empty-handed.
+    d.original=kUnarmed;
     mask.reset();
     const auto result=settleDraw(d,mask,false,true);
-    util::log("variant rebuild %08X/%08X: holster=1 redraw=%d slot=%08X",d.weapon,d.mod,int(result==DrawState::ready),d.slot);
-    return result==DrawState::ready;
+    util::log("variant rebuild %08X/%08X: holster=1 redraw=%d slot=%08X",d.weapon,d.mod,int(result==EquipState::ready),d.slot);
+    return result==EquipState::ready;
 }
 enum class DrawOutcome { drawn, cancelled, expired, failed };
+
+// Like the undo markers, this survives a plugin reload only within the game
+// process. Save a cancellation receipt, never a runnable job or a ped/GUID.
+static bool checkedDrawReceipt = false;
+static bool drawReceiptLive = false;
+static const char* drawReceiptKey() {
+#ifdef _WIN32
+    static const auto key = "Kerosene_VariantDraw_" + std::to_string(GetCurrentProcessId());
+    return key.c_str();
+#else
+    return "Kerosene_SimVariantDraw";
+#endif
+}
+static bool setDrawReceipt(const char* value) {
+#ifdef _WIN32
+    return SetEnvironmentVariableA(drawReceiptKey(), value) != FALSE;
+#else
+    return (value ? setenv(drawReceiptKey(), value, 1) : unsetenv(drawReceiptKey())) == 0;
+#endif
+}
+static void finishDraw(const VariantDraw& d, DrawOutcome result);
+static void reportReloadedDraw() {
+    if (checkedDrawReceipt) return;
+    checkedDrawReceipt = true;
+#ifdef _WIN32
+    char value[16] = {};
+    const auto n = GetEnvironmentVariableA(drawReceiptKey(), value, sizeof value);
+    if (!n || n >= sizeof value) return;
+#else
+    const char* value = std::getenv(drawReceiptKey());
+    if (!value) return;
+#endif
+    const std::string saved(value);
+    if (!setDrawReceipt(nullptr) || saved.size() < 2 || (saved[0] != 'L' && saved[0] != 'M')) return;
+    const auto* v = findVariant(uint32_t(std::strtoul(saved.c_str() + 1, nullptr, 10)));
+    if (!v) return;
+    VariantDraw retired;
+    retired.mod = v->mod;
+    retired.weapon = v->base;
+    retired.lab = saved[0] == 'L';
+    finishDraw(retired, DrawOutcome::cancelled);
+}
+static void clearDrawReceipt() {
+    if (drawReceiptLive) setDrawReceipt(nullptr);
+    drawReceiptLive = false;
+}
 static void finishDraw(const VariantDraw& d, DrawOutcome result) {
+    if (d.generation == drawGeneration) clearDrawReceipt();
     const char* status = result == DrawOutcome::drawn ? "drawn" : result == DrawOutcome::expired ? "expired" :
                          result == DrawOutcome::cancelled ? "cancelled" : "unconfirmed";
     util::log("%s %08X/%08X: fitted, deferred draw %s", d.lab ? "wvar" : "variant", d.weapon, d.mod, status);
@@ -144,14 +203,17 @@ static void finishDraw(const VariantDraw& d, DrawOutcome result) {
     }
 }
 static void cancelDraw() {
-    ++drawGeneration;
+    reportReloadedDraw();
     if (pendingDraw.weapon) finishDraw(pendingDraw, DrawOutcome::cancelled);
+    else clearDrawReceipt(); // also retire a worker suspended in WAIT
     pendingDraw = {};
+    ++drawGeneration;
 }
 static bool interrupted(const VariantDraw& d) {
     return !samePlayer(d) || PED::IS_PED_SHOOTING(d.ped) || !d.accepts(currentWeapon(d.ped));
 }
 static void resumeVariant(double now, const Ped& p) {
+    reportReloadedDraw();
     if (!pendingDraw.weapon) return;
     if (now >= pendingDraw.until || p != pendingDraw.ped || !game::exists(p) ||
         ENTITY::IS_ENTITY_DEAD(p) || PED::IS_PED_SHOOTING(p)) {
@@ -161,22 +223,23 @@ static void resumeVariant(double now, const Ped& p) {
     }
     const auto selected = currentWeapon(p);
     if (!pendingDraw.accepts(selected)) return cancelDraw();
-    if (selected == pendingDraw.weapon) pendingDraw.original = 0;
+    if (selected == pendingDraw.weapon) pendingDraw.original = selected;
     if (jobs::busy() || ui::isOpen()) return;
 
-    // Only transfer ownership after post succeeds. The worker runs on a later frame.
-    if (jobs::post("Unique Variants", [d = pendingDraw]() mutable {
-        if (interrupted(d) || !checkPart(d, false)) return finishDraw(d, DrawOutcome::cancelled);
+    // Keep observing the selection while queued. A stale job cannot take a newer request.
+    jobs::post("Unique Variants", [generation = pendingDraw.generation] {
+        if (!pendingDraw.weapon || pendingDraw.generation != generation) return;
+        if (ui::isOpen()) return;
+        auto d = pendingDraw;
+        pendingDraw = {};
         if (util::now() >= d.until) return finishDraw(d, DrawOutcome::expired);
-        if (ui::isOpen()) {
-            pendingDraw = d;
-            return;
-        }
+        if (interrupted(d) || !sameCopy(d) || !checkPart(d, false)) return finishDraw(d, DrawOutcome::cancelled);
         VariantMask mask;
         const bool drawn = showVariant(d, mask, false);
         mask.reset();
-        finishDraw(d, drawn ? DrawOutcome::drawn : interrupted(d) ? DrawOutcome::cancelled : DrawOutcome::failed);
-    })) pendingDraw = {};
+        if (interrupted(d) || !sameCopy(d)) return finishDraw(d, DrawOutcome::cancelled);
+        finishDraw(d, drawn ? DrawOutcome::drawn : DrawOutcome::failed);
+    });
 }
 static std::string fitAndDraw(const Ped& p,const CatVariant& v,bool lab=false) {
     cancelDraw();
@@ -191,12 +254,10 @@ static std::string fitAndDraw(const Ped& p,const CatVariant& v,bool lab=false) {
     VariantDraw d{p,v.base,v.mod,v.slot,g.inv,g.copies,{g.guid[0],g.guid[1]},0,initial,generation,lab};
     VariantMask mask;
     const auto landed=settleDraw(d,mask,initial!=v.base,false);
-    if(landed==DrawState::cancelled||!samePlayer(d)||PED::IS_PED_SHOOTING(d.ped))return "gun";
-    if(landed==DrawState::blocked && d.copies>1)return "verify";
+    if(landed==EquipState::cancelled||!samePlayer(d)||PED::IS_PED_SHOOTING(d.ped))return "gun";
+    if(landed==EquipState::blocked && d.copies>1)return "verify";
     // Recheck the copy after the equip animation. Never fit another copy.
-    wmods::Gun actual;
-    if(!wmods::readGun(p,v.base,&actual,&why)||actual.inv!=d.inv||
-       actual.guid[0]!=d.guid[0]||actual.guid[1]!=d.guid[1]||actual.copies!=d.copies)return "verify";
+    if (!sameCopy(d)) return "verify";
     std::string how;
     const auto result=wmods::fit(p,v.base,v.mod,v.slot,&how);
     if(!result.empty())return result;
@@ -207,14 +268,17 @@ static std::string fitAndDraw(const Ped& p,const CatVariant& v,bool lab=false) {
     if(!checkPart(d,false))return "verify";
     util::log("variant fit %08X/%08X: verified copy %d/%d slot %08X, %s",d.weapon,d.mod,g.copy+1,g.copies,d.slot,how.c_str());
     if (interrupted(d)) return "undrawn";
-    const bool settled = landed == DrawState::ready;
+    const bool settled = landed == EquipState::ready;
     if (settled && currentWeapon(d.ped) != d.weapon) return "undrawn";
     // The menu may have closed while the attachment was being verified.
     if ((settled || !ui::isOpen()) && showVariant(d, mask, settled)) return "";
     if(samePlayer(d)&&ui::isOpen()&&!PED::IS_PED_SHOOTING(p)) {
         const auto h=currentWeapon(p);
         if(d.accepts(h)) {
-            if (h==d.weapon) d.original=0;
+            d.original = h;
+            const auto receipt = (lab ? "L" : "M") + std::to_string(d.mod);
+            drawReceiptLive = setDrawReceipt(receipt.c_str());
+            if (!drawReceiptLive) return "undrawn";
             d.until=util::now()+30.0;pendingDraw=d;
             util::log("variant draw %08X/%08X: waiting for menu close, current=%08X",d.weapon,d.mod,h);
             return "pending";

@@ -2623,9 +2623,23 @@ static int weaponsRun() {
         for (const char* junk : {"9mm", "12-Gauge", "Klose", "Girardi", "Full Auto", "3-Round Burst", "Klose K17 Pistol"})
             cleaned &= std::string(c.name) != junk;
     CHECK(cleaned, "no calibers, makers, firing modes or long names left among the weapons");
+    // Bind before any category has been opened, as on a fresh game start.
+    {
+        FILE* f = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "a");
+        if (!f) return 1;
+        fprintf(f, "\nkeybind.1=Ctrl+J|none|0|0|weapon_variant_category|Duke 1922|Pistols\n");
+        fprintf(f, "keybind.2=Ctrl+Y|none|0|0|weapon_variant_category_%08X|Duke 1922|Pistols\n", joaat("Pistols"));
+        fclose(f);
+    }
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
     frames(60);
-    tap(VK_F7); frames(10);
+    g_pending.push_back({VK_CONTROL, true}); frame(); tap('J'); g_pending.push_back({VK_CONTROL, false}); frames(5);
+    CHECK(ui::testCurrentTitle() == "Duke 1922" && ui::testRowLabels().size() == 9,
+          "legacy binding opens all nine Duke variants on a cold start");
+    if (ui::isOpen()) { tap(VK_BACK); frames(10); }  // F7 would reopen the same subpage
+    if (!ui::isOpen()) { tap(VK_F7); frames(10); }
+    CHECK(ui::testCurrentTitle() == "Main Menu", "Back from the bound page returns to Main Menu");
+    if (ui::testCurrentTitle() != "Main Menu") return 1;
     auto labels = [] { return ui::testRowLabels(); };
     auto count = [](const std::vector<std::string>& v, const std::string& s) { int n = 0; for (auto& x : v) n += x == s; return n; };
     auto key = [](int vk, bool down) { g_pending.push_back({vk, down}); frame(); };
@@ -2809,6 +2823,10 @@ static int weaponsRun() {
     bool gave = false; for (size_t i = calls0; i < g_calls.size(); ++i) gave |= g_calls[i].name.find("SET_CURRENT_PED_WEAPON") != std::string::npos;
     CHECK(!gave && !notedSince("Metal Detector", n0) && ui::testRowValue(ui::testPageByTitle("Gadgets"), "Binoculars") == "",
           "the Metal Detector is grayed out (the game won't put it in your hands from a menu): nothing happens");
+    tap(VK_F7); frames(10);
+    chord(VK_CONTROL, 'Y'); frames(5);
+    CHECK(ui::testCurrentTitle() == "Duke 1922" && count(labels(), "The Silver 1922") == 1,
+          "the pistol binding still opens the Duke variants after visiting rifles and gadgets");
     g_inv.clear(); g_simCarried.clear(); g_simCurrentWeapon = 0;
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
