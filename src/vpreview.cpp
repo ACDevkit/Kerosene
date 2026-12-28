@@ -493,6 +493,22 @@ bool fillFrom(const picture_keys::Binding (&rows)[N], const std::string& id, siz
     return fillTexture(picture_keys::lookup(rows, strtoull(id.c_str(), nullptr, 16)), c, icon);
 }
 
+// A picture of its own in the data folder, weapon_pictures\\<ID>.png (twice as wide as high): the unique variants and the
+// few weapons the game has no picture of. Loaded once, when its row is first shown.
+bool fillFile(const std::string& id, ui::Card* c) {
+    if (!ui::settings.pictures || id.size() != 8 || id.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) return false;
+    static std::map<std::string, int> seen;  // -1: there is none
+    auto it = seen.find(id);
+    if (it == seen.end()) {
+        const std::wstring path = util::dataDir() + L"weapon_pictures\\" + util::toWide(id) + L".png";
+        it = seen.emplace(id, util::fileExists(path) ? createTexture(util::toUtf8(path).c_str()) : -1).first;
+    }
+    if (it->second < 0) return false;
+    c->tex = it->second;
+    c->iconAspect = 2.f;
+    return true;
+}
+
 // ---- ScooterBros (0.14.2, Daniel210191's #257) ---------------------------------------------------------------------
 // The phone app's highlighted vehicle, read from the game's memory (scooter_focus.h: the app object, found in the
 // script heap the game names at image +0xABCE178 / +0xABCE1B0, build 1.0.2.1 only). Reads only, through
@@ -579,8 +595,9 @@ void init() {
     // 0.14.2 (#151): Model Changer's and the Ped Spawner's animals, Give Weapons, the unique variants (their gun's icon,
     // as the game has none of its own for them), the Item Spawner, the Spooner's props
     ui::cardFor("ped", [](const std::string& id, ui::Card* c) { return fillFrom(picture_keys::animals, id, 16, c, false); });
-    ui::cardFor("weapon", [](const std::string& id, ui::Card* c) { return fillFrom(picture_keys::weapons, id, 8, c, true); });
+    ui::cardFor("weapon", [](const std::string& id, ui::Card* c) { return fillFile(id, c) || fillFrom(picture_keys::weapons, id, 8, c, true); });
     ui::cardFor("weapon_variant", [](const std::string& id, ui::Card* c) {
+        if (fillFile(id, c)) return true;
         if (id.size() != 8 || id.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) return false;
         const uint32_t base = weapons::variantPictureBase(uint32_t(strtoul(id.c_str(), nullptr, 16)));
         if (!fillTexture(picture_keys::lookup(picture_keys::weapons, base), c, true)) return false;
@@ -588,6 +605,8 @@ void init() {
         return true;
     });
     ui::cardFor("item", [](const std::string& id, ui::Card* c) { return fillFrom(picture_keys::items, id, 8, c, true); });
+    // the Wardrobe's hair, beards, tattoos, piercings and grills
+    ui::cardFor("look", [](const std::string& id, ui::Card* c) { return fillFrom(picture_keys::looks, id, 8, c, true); });
     ui::cardFor("spooner", [](const std::string& id, ui::Card* c) {
         if (fillFrom(picture_keys::props, id, 16, c, true)) return true;
         if (fillFrom(picture_keys::animals, id, 16, c, false)) return true;

@@ -291,7 +291,7 @@ void saveSettings() {
 
 // Why First Person shouldn't be forced right now ("" = go ahead).
 const char* pauseReason() {
-    if (freecam::active() || freecam::ghostOn()) return "freecam";
+    if (freecam::active() || freecam::ghostOn() || showroom::active()) return "freecam";
     if (!g_inVehicles) {
         Vehicle v = game::vehicle();
         if (v.valid()) return "vehicle";

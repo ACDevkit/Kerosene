@@ -463,6 +463,7 @@ void resetAll() {
     s.voice.cancel();
     s.pending = s.sent = s.accepted = 0;
 }
+void useFahrenheit(bool on) { inst.scale = on ? 1 : 0; }
 void writeDefaults(util::Ini& config) {
     config.seti("drive_style", storedStyle(tune.style));
     for (const auto& b : bindings) config.seti("drive_" + b.name, b.number ? *b.number : int(*b.flag));

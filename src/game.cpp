@@ -1602,7 +1602,7 @@ std::vector<Vehicle> vehiclesNear(const Ped& who, int max) {
 // ---- camera rotation units ---------------------------------------------------------------------------
 namespace {
 int g_degVotes = 0, g_radVotes = 0;
-int g_units = 0;  // 0 unknown (assume degrees, as GTA V), 1 degrees, 2 radians
+int g_units = 0;  // 0 unknown (radians, as measured in this game; the workshop's camera looked away until it was learned), 1 degrees, 2 radians
 
 Vector3 dirFrom(Vector3 rot, bool degrees) {
     const float k = degrees ? 0.01745329252f : 1.0f;
@@ -1616,7 +1616,7 @@ Vector3 norm(Vector3 v) {
 }
 }  // namespace
 
-bool rotIsDegrees() { return g_units != 2; }
+bool rotIsDegrees() { return g_units == 1; }
 bool rotUnitsKnown() { return g_units != 0; }
 
 void learnRotationUnits() {

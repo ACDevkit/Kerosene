@@ -2590,7 +2590,7 @@ static int weaponsRun() {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
     printf("== 0.13.0 the weapon catalog (#17)\n");
-    const uint32_t refused = 0x117C38E9u;  // Unarmed Variant 1: the game says no
+    const uint32_t refused = 0x117C38E9u;  // Animal: Deer & Sheep: the game says no
     size_t total = 0;
     for (const auto& c : simcat::kCatalog) { ++total; if (c.hash != refused) g_weaponOk.insert(c.hash); }
     CHECK(total == 130 && std::size(simcat::kVariants) == 130 && std::size(simcat::kCatNames) == 17,

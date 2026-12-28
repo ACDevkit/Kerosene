@@ -25,6 +25,7 @@ int g_limit = 20;       // Despawn Previous off: the most spawned vehicles kept 
 Vehicle g_last;
 std::vector<Vehicle> g_spawned;  // what this spawner made that may still exist, oldest first
 int g_catMenu = -1, g_searchMenu = -1, g_versionsMenu = -1;
+int g_standoutClass = 0;  // Standout Vehicles > Class: 0 all
 uint64_t g_versionsKey = 0;  // the model the Versions page lists
 int g_cat = 0;
 std::string g_lastName;
@@ -845,6 +846,15 @@ void captureCurrent() {
     });
 }
 
+// What a row is called: its version's own name if it has one ("Police Lowline"), else the model's.
+std::string rowName(const models::Model& m) {
+    const std::string plain = models::vehicleName(m);
+    if (m.setup.empty()) return plain;
+    const vpresets::Setup s = vpresets::decode(m.setup);
+    if (s.name.empty()) return util::fmt("%s (captured version)", plain.c_str());
+    return m.category != "Captured" ? variantName(m.name, s, s.name) : s.name;
+}
+
 void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::string& filter) {
     auto& all = models::list(models::VEHICLES);
     std::string f = util::lower(filter);
@@ -854,19 +864,16 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
         if (!shown(m)) continue;
         if (!f.empty() && util::lower(m.name).find(f) == std::string::npos &&
             util::lower(models::prettyName(m.name)).find(f) == std::string::npos &&
-            util::lower(models::vehicleName(m)).find(f) == std::string::npos)
+            util::lower(models::vehicleName(m)).find(f) == std::string::npos && util::lower(rowName(m)).find(f) == std::string::npos)
             continue;
         const std::string id = util::fmt("%016llX|", (unsigned long long)m.key) + m.setup;
         if (std::find(seen.begin(), seen.end(), id) != seen.end()) continue;
         seen.push_back(id);
         uint64_t key = m.key;
-        std::string pretty = models::vehicleName(m);
-        const std::string setup = m.setup;
-        if (!setup.empty()) {  // a version: its name ("Police Lowline")
-            const vpresets::Setup s = vpresets::decode(setup);
-            pretty = !s.name.empty() && m.category != "Captured" ? variantName(m.name, s, s.name) : s.name.empty() ? util::fmt("%s (captured version)", pretty.c_str()) : s.name;
-        }
-        menu.action(pretty, modelDesc(m) + "  " + i18n::tr("Right: every version of it."), [key, pretty, setup] { spawn(key, pretty, setup); })
+        const std::string pretty = rowName(m), setup = m.setup;
+        std::string desc = modelDesc(m);
+        if (m.category == models::kStandout) desc = util::fmt(i18n::tr("One of a kind: the %s with its own paint and parts.").c_str(), models::vehicleName(m.key).c_str()) + "  " + desc;
+        menu.action(pretty, desc + "  " + i18n::tr("Right: every version of it."), [key, pretty, setup] { spawn(key, pretty, setup); })
             .right([key] {
                 g_versionsKey = key;
                 ui::push(g_versionsMenu);
@@ -1091,7 +1098,22 @@ int buildSpawner() {
         m.title = i18n::name("category", cats[size_t(g_cat)].name, cats[size_t(g_cat)].name);
         m.action(util::fmt("Search in %s", i18n::tr(m.title).c_str()), "Filter this category by name.", [] { searchPrompt(ui::currentMenu()); });
         if (!m.filter.empty()) m.action("Clear Search", "Show the whole category again.", [] { ui::get(ui::currentMenu()).filter.clear(); ui::refresh(); });
-        addModelItems(m, cats[size_t(g_cat)].items, m.filter);
+        std::vector<int> items = cats[size_t(g_cat)].items;
+        if (cats[size_t(g_cat)].name == models::kStandout) {  // 286 of them: one class of vehicle at a time, by the plain model's
+            const auto classOf = [](int i) {
+                const models::Model* plain = models::find(models::VEHICLES, models::list(models::VEHICLES)[size_t(i)].key);
+                return plain ? plain->category : std::string();
+            };
+            std::vector<std::string> classes{""}, names{i18n::tr("All")};
+            for (const models::Category& c : cats)
+                if (c.name != models::kStandout && std::any_of(items.begin(), items.end(), [&](int i) { return classOf(i) == c.name; }))
+                    classes.push_back(c.name), names.push_back(i18n::name("category", c.name, c.name));
+            if (g_standoutClass < 0 || g_standoutClass >= int(classes.size())) g_standoutClass = 0;
+            m.list("Class", &g_standoutClass, names, "Show the standout vehicles of one class only.", [] { ui::refresh(); }).noSave();
+            if (const std::string only = classes[size_t(g_standoutClass)]; !only.empty())
+                items.erase(std::remove_if(items.begin(), items.end(), [&](int i) { return classOf(i) != only; }), items.end());
+        }
+        addModelItems(m, items, m.filter);
     };
     ui::get(g_searchMenu).rebuild = [](ui::Menu& m) {
         m.action("Search...", "Type part of a model name, e.g. \"dom\" for every Dominator.", [] { searchPrompt(g_searchMenu); })
@@ -1186,11 +1208,16 @@ int buildSpawner() {
             int n = visibleCount(cats[c]);
             if (n == 0) continue;
             int ci = int(c);
-            m.link(i18n::name("category", cats[c].name, cats[c].name), g_catMenu, util::fmt("%d vehicles. Select one to spawn it.", n), [ci] {
+            const bool standout = cats[c].name == models::kStandout;
+            m.link(i18n::name("category", cats[c].name, cats[c].name), g_catMenu,
+                   standout ? util::fmt("%d one-of-a-kind vehicles the game hides around Leonida, each with its own paint and parts. Select one to spawn it.", n)
+                            : util::fmt("%d vehicles. Select one to spawn it.", n), [ci] {
                  g_cat = ci;
+                 g_standoutClass = 0;
                  ui::get(g_catMenu).filter.clear();
              })
                 .val([n] { return util::fmt("%d", n); });
+            if (standout) m.markNew("0.15.0");
         }
         m.toggle("Vehicle Pictures", vpreview::enabled(), "Shows the selected vehicle's own picture from the game in "
                  "a card beside the menu. Read from the game's files; nothing downloaded. Same as Settings > "
@@ -1236,6 +1263,8 @@ int buildOptions() {
     const int shop = vshop::buildMenu();
     const int wheels = vshop::wheelsMenu();
     const int saved = vsaved::buildMenu();
+    const int room3d = showroom::carMenu(saved);
+    const int testRoom = testroom::menu();
     const int autoDrive = vautodrive::buildMenu();
     const int perfM = ui::create("Performance", "vehicle_performance");
     const int jumpM = ui::create("Vehicle Jump", "vehicle_jump");
@@ -1291,6 +1320,11 @@ int buildOptions() {
         .link("Mod Shop", shop, "Every slot and part the game lists for the vehicle you're in: engine, brakes, body "
               "kit, rims, liveries, lights... Full Upgrade, Random Look and Back to Stock too.")
         .markNew("0.11.1")
+        .link("3D Vehicle Workshop", room3d, "The Mod Shop with a camera round your vehicle: the part you select shows on it at once, "
+              "Enter keeps it. Turn with the mouse, zoom with the wheel.")
+        .markNew("0.15.0")
+        .link("Test Room", testRoom, "A closed, lit room under the map, as big as your vehicle needs: to look at things and try them in peace.")
+        .markNew("0.15.0")
         .link("Wheels & Tires", wheels, "Rims, tires, wheel size, width, camber, ride height, tire grip and more; "
               "Bulletproof Tires.")
         .markNew("0.11.1")

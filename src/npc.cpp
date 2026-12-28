@@ -8,6 +8,7 @@
 // Tasks: GTA VI added arguments to the task natives; the values used are the neutral ones (0 / -1) and
 // are marked EXP until confirmed in game. Animations have no task native in this build (no TASK_PLAY_ANIM).
 #include "kerosene.h"
+#include "units.h"
 
 namespace npc {
 namespace {
@@ -290,7 +291,7 @@ void drawHud() {
         ui::rect(sx - half, sy - ui::PY(14) + ui::PY(float(r)), half * 2.f, ui::PY(1), r < 3 ? b : a);
     }
     float d = game::dist(game::coords(g_sel), game::coords(game::me()));
-    std::string label = util::fmt("%s  %.0f m  HP %d", selName().c_str(), d, ENTITY::GET_ENTITY_HEALTH(g_sel));
+    std::string label = units::show(util::fmt("%s  %.0f m  HP %d", selName().c_str(), d, ENTITY::GET_ENTITY_HEALTH(g_sel)));
     float y = sy - ui::PY(26);
     float lw = float(util::utf8Len(label)) * 0.0125f * 0.56f / ui::winAspect();  // estimated text width
     ui::rect(sx - lw * 0.5f - ui::PX(6), y - ui::PY(10), lw + ui::PX(12), ui::PY(20), 0x0A0713C8);

@@ -18,6 +18,7 @@ namespace tuning {
 struct Pages {int burble, instruments, timer, results, turbo, fuel, engine, flames;};
 Pages createPages();
 void buildMenu(const Pages&,int automaticId,int manualId,util::Ini&);
+void useFahrenheit(bool on);
 void writeDefaults(util::Ini&);
 void resetAutomatic();
 void resetManual();

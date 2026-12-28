@@ -226,6 +226,7 @@ void validateSome(int budget);   // a few model checks per frame until done
 int checked(Kind k);
 int accepted(Kind k);
 bool validationDone();
+constexpr const char* kStandout = "Standout Vehicles";  // the category: each a plain model with a preset of its own
 const Model* find(Kind k, uint64_t key);
 std::string prettyName(const std::string& name);  // "sandking_4dr" -> "Sandking 4dr"
 // A vehicle's name on screen (0.11.1): the language's name for it, else the game's English name (title=), else prettyName.
@@ -357,6 +358,7 @@ void markAllNewSeen();
 int unseenNewCount();     // rows and pages of this version not seen yet (pages built so far)
 void rebuildMenu(int id); // run a dynamic page's rebuild() now, so its rows exist (remember.cpp restores into them)
 int currentMenu();
+bool onPath(int id);       // this page is shown, or one of those Back goes through
 // A text box (a name, a search). 0.13.0: a caret you move (Left / Right, Ctrl for a word, Home / End), Delete,
 // Ctrl+Backspace / Ctrl+Delete for a word, Ctrl+A / C / X / V, and a held key repeats as in any text box. Characters
 // come from your keyboard layout (ViceHook's keyToText: Shift, AltGr), else the plain US keys. While it's open no key
@@ -469,6 +471,7 @@ struct Settings {
     bool snow = false;          // Christmas (and themes with snow=1): falling snow in the banner (0.11.1: off by default)
     bool themeAnimations = true;  // 0.13.5: a theme's particles and animated pictures (GIFs) move (off: they stand still)
     float textNudge = 0.0f;
+    bool imperial = false;      // Settings > Units (units.h)
     bool experimental = true;   // allow features built on unverified natives
     bool cleanMode = false;     // clean recording: hide all Kerosene drawing and notifications
     bool showHints = true;      // footer key hints
@@ -682,6 +685,8 @@ namespace noclip { bool active(); }
 namespace spooner { bool active(); }
 // Speedometer: the speed of the vehicle you're in, on screen (speedometer.cpp).
 namespace speedometer {
+std::string text(float mps);  // a speed in the units chosen there
+void useImperial(bool on);    // Settings > Units: mph, else km/h
 void load();       // settings.ini: speedo_on, speedo_units, speedo_pos
 int buildMenu();   // linked from Vehicle
 void tick(double now);
@@ -690,6 +695,7 @@ bool enabled();
 }  // namespace speedometer
 // Visuals: ped and vehicle ESP, waypoint marker, crosshair, radar, info panel (visuals.cpp).
 namespace visuals {
+void useImperial(bool on);  // Settings > Units: the speed units of Vehicle Info
 // Bodyguards reads the ESP's existing ped snapshot through these plain types (no link header, no hook code).
 constexpr int kPedCatGang = 1;  // GANG in visuals.cpp's PedCat enum
 struct PedFlags { engine::Handle h; float d; bool hostile, shooting, dead, inVeh; int cat; };

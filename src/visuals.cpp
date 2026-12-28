@@ -26,6 +26,7 @@
 // Translations (0.10.0): ESP, waypoint and info panel labels in the selected language, by xuanwoa (github.com/xuanwoa,
 // pull request #15).
 #include "core.h"
+#include "units.h"
 #include "engine.h"
 
 namespace shots { void rows(ui::Menu& m); }  // shots.cpp: Take Screenshot
@@ -530,7 +531,7 @@ void edgeArrow(Vec3 p, uint32_t c, float a, const std::string& text) {
     if (!text.empty()) label(text, x, y + sy + textSize() * 0.6f, c, a);
 }
 
-std::string metres(float d) { return d >= 1000.f ? util::fmt("%.1f km", d / 1000.f) : util::fmt("%.0f m", d); }
+std::string metres(float d) { return units::show(d >= 1000.f ? util::fmt("%.1f km", d / 1000.f) : util::fmt("%.0f m", d)); }
 
 // ---- the parts ----------------------------------------------------------------------------------
 void drawPeds(Vec3 me) {
@@ -1405,4 +1406,8 @@ void forPeds(std::function<void(const PedFlags&)> cb) {
 bool pedEspOn() { return S.ped; }
 int pedEspRange() { return S.pedDist; }
 
+void useImperial(bool on) {
+    S.infoUnits = on ? 0 : 1;
+    save();
+}
 }  // namespace visuals

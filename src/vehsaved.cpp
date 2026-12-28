@@ -180,6 +180,9 @@ void saveInto(int slot, bool askName) {
 void restore(const Vehicle& v, const Saved& s) {
     if (!game::exists(v)) return;
     for (int i = 0; i < 3 && game::exists(v); ++i) WAIT(0);
+    vshop::lookHold();
+    WAIT(0);  // what it put back and the saved finish never in one frame
+    if (!game::exists(v)) return;
     // 1. The kit: its preset, else the first preset of the saved kit, when the car isn't on that kit already.
     vmods::Info in;
     uint32_t kitNow = vmods::inspect(Entity(v), &in) ? vmods::kit(in) : 0;
@@ -195,8 +198,9 @@ void restore(const Vehicle& v, const Saved& s) {
     if (!game::exists(v)) return;
     // 2. Every slot as it was (the checks count them: vshop::tick).
     vshop::beginBatch(s.name);
-    for (const auto& kv : s.slots)
-        if (vshop::readSlot(v, kv.first) != int64_t(kv.second)) vshop::fit(v, kv.first, kv.second, false);
+    for (const bool finishes : {true, false})  // the finishes first: the game takes no color while gold or carbon is on
+        for (const auto& kv : s.slots)
+            if (vshop::finishSlot(kv.first) == finishes && vshop::readSlot(v, kv.first) != int64_t(kv.second)) vshop::fit(v, kv.first, kv.second, false);
     vshop::endBatch();
     // 3. Parts outside the slots (a police light bar): the game's add.
     std::vector<vmods::Part> now;

@@ -2,6 +2,7 @@
 //
 // Translations (0.10.0): Settings > Language, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
+#include "units.h"
 #include "drivetrain.h"
 #include "surface_grip.h"
 #include "vhx.h"
@@ -16,6 +17,7 @@ namespace {
 std::wstring path() { return util::dataDir() + L"settings.ini"; }
 int g_waiting = -1;  // the hotkey waiting for a key press (Settings > Hotkeys), or -1
 int g_languageChoice = 0;
+int g_unitsChoice = 0;  // Metric, Imperial
 
 // Read the last maxBytes of a log file without failing if another module has it open for writing.
 std::string readLogTail(const std::wstring& filePath, size_t maxBytes, bool* found) {
@@ -551,6 +553,7 @@ void load() {
     s.padWindow = std::clamp(ini.geti("pad_combo_window", s.padWindow), 0, 400);
     s.pricedown = ini.geti("pricedown_headings", s.pricedown) != 0;
     s.textNudge = std::max(-0.3f, std::min(0.3f, ini.getf("text_nudge", s.textNudge)));
+    s.imperial = units::g_imperial = ini.get("units", "metric") == "imperial";
     s.experimental = ini.geti("experimental", s.experimental) != 0;
     s.newTags = ini.geti("new_tags", s.newTags) != 0;
     updates::enabled() = ini.geti("update_check", 1) != 0;
@@ -628,6 +631,7 @@ void save() {
     ini.seti("pricedown_headings", s.pricedown);
     ini.set("language", s.language.empty() ? "en-US" : s.language);
     ini.setf("text_nudge", s.textNudge);
+    ini.set("units", s.imperial ? "imperial" : "metric");
     ini.seti("experimental", s.experimental);
     ini.seti("new_tags", s.newTags);
     ini.seti("update_check", updates::enabled());
@@ -687,6 +691,7 @@ int buildMenu() {
     std::vector<std::string> accents = ui::themeNames();
     ui::Settings& s = ui::settings;
     g_languageChoice = i18n::languageIndex(s.language);
+    g_unitsChoice = s.imperial;
     auto persist = [] { save(); };
 
     // 0.13.0: in the order people reach for them: the theme, where the menu sits and how big, what it shows, then the
@@ -743,6 +748,7 @@ int buildMenu() {
             ui::Settings keep = ui::settings;
             ui::settings = ui::Settings{};
             ui::settings.experimental = keep.experimental;
+            ui::settings.imperial = keep.imperial;
             for (int i = 0; i < int(ui::Hotkey::Count); ++i) {  // Hotkeys has its own reset: keys and pad combos stay
                 ui::settings.keys[i] = keep.keys[i];
                 ui::settings.pads[i] = keep.pads[i];
@@ -778,6 +784,9 @@ int buildMenu() {
             addons::event(KEROSENE_EVENT_DATA_RELOADED);
         })
         .action("Unload Kerosene", "Turns everything off and ignores the menu key until the game restarts (or ViceHook's Insert reload).", [] {
+            if (testroom::busy()) return util::notify("One moment: the room is still being built or left");
+            showroom::off();
+            testroom::off();
             freecam::ghost(false);
             freecam::setActive(false);
             noclip::off();
@@ -822,6 +831,15 @@ int buildMenu() {
             save();
             util::notify("Language saved: %s. Reload Kerosene to apply it.", ui::settings.language.c_str());
         })
+        .list("Units", &g_unitsChoice, {"Metric", "Imperial"}, "Metric: km/h, metres, centimetres and kilograms. Imperial: mph, feet, inches and pounds. Changes the whole menu "
+              "at once, the speedometer and Drivetrain & Sound too.", [] {
+            ui::settings.imperial = units::g_imperial = g_unitsChoice == 1;
+            speedometer::useImperial(units::imperial());
+            drive::useImperial(units::imperial());
+            visuals::useImperial(units::imperial());
+            save();
+        })
+        .markNew("0.15.0")
         .toggle("Remember Options", &remember::enabled(),
                 "Every switch, number and list you set comes back next time you play. A few, like Noclip and the "
                 "freezes, always start off. Off: nothing comes back.",

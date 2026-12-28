@@ -578,15 +578,17 @@ void tick(double now) {
     if (std::fabs(scale - 1.f) > 0.001f) { MISC::SET_TIME_SCALE(scale); g_slowed = true; }
     else if (g_slowed) { MISC::SET_TIME_SCALE(1.0f); g_slowed = false; }
 
-    if (g_traffic != 4) {
-        VEHICLE::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(kDensity[g_traffic]);
-        VEHICLE::SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(kDensity[g_traffic]);
-        VEHICLE::SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(kDensity[g_traffic]);
+    // In the room under the map nobody new comes to the street over it: it's heard down there.
+    const int traffic = testroom::here() ? 0 : g_traffic, peds = testroom::here() ? 0 : g_peds;
+    if (traffic != 4) {
+        VEHICLE::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(kDensity[traffic]);
+        VEHICLE::SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(kDensity[traffic]);
+        VEHICLE::SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(kDensity[traffic]);
     }
-    if (g_peds != 4) {
-        PED::SET_PED_DENSITY_MULTIPLIER_THIS_FRAME(kDensity[g_peds]);
-        PED::SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME(kDensity[g_peds]);
-        PED::_SET_AMBIENT_PED_DENSITY_MULTIPLIER_THIS_FRAME(kDensity[g_peds]);  // as gta6master holds it too
+    if (peds != 4) {
+        PED::SET_PED_DENSITY_MULTIPLIER_THIS_FRAME(kDensity[peds]);
+        PED::SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME(kDensity[peds]);
+        PED::_SET_AMBIENT_PED_DENSITY_MULTIPLIER_THIS_FRAME(kDensity[peds]);  // as gta6master holds it too
     }
     if (g_flee) PLAYER::SET_ALL_RANDOM_PEDS_FLEE_THIS_FRAME(me);
     static double s_nextCops = 0;  // a switch, not a per-frame native: held every 0.75 s in case a script turns it back

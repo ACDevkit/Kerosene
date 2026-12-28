@@ -27,6 +27,7 @@
 // (pads::keepCameraPad), so your frozen character no longer walks on the spot. The flight eases in and out. The object
 // browser (Tab / Y): everything you can spawn without leaving Spooner Mode, drawn where the menu sits in its theme.
 #include "kerosene.h"
+#include "units.h"
 #include "click_claim.h"
 #include "mouse_turn.h"
 #include "camera_motion.h"
@@ -445,6 +446,7 @@ void loadLists() {
     for (int k = 0; k < 2; ++k) {
         std::vector<models::Model>& list = models::list(kinds[k]);
         for (const models::Category& c : models::categories(kinds[k])) {
+            if (k == 0 && c.name == models::kStandout) continue;  // the Spooner places plain models: it would be the ordinary car
             Cat cat{i18n::name("category", c.name, c.name), {}};
             for (int i : c.items) {
                 if (i < 0 || size_t(i) >= list.size() || list[size_t(i)].state < 0) continue;  // the game turned it down
@@ -2154,7 +2156,7 @@ void drawBrowser() {
         ui::rect(mx - s, my - ui::PY(1), s * 2.f, ui::PY(2), acc);
         ui::rect(mx - ui::PX(1), my - t, ui::PX(2), t * 2.f, acc);
         ui::rect(mx - ui::PX(3), my - ui::PY(3), ui::PX(6), ui::PY(6), withA(acc2, 0xC0));
-        label(i18n::tr("Spawns here") + util::fmt("  %.0f m", len(sub(spawnPoint(), g_cam.pos))), mx, my - ui::PY(12), acc,
+        label(i18n::tr("Spawns here") + units::show(util::fmt("  %.0f m", len(sub(spawnPoint(), g_cam.pos)))), mx, my - ui::PY(12), acc,
               L.textSel);
     }
 
@@ -2506,7 +2508,7 @@ void draw(bool menuOpen) {
     }
     if (g_hover.valid() && !(s && g_hover == s->e)) {
         const uint32_t c = g_hoverVeh ? 0x6FB7FFFF : 0xFFFFFFFF;
-        if (box(g_hover, c, &lx, &ly)) label(nameOf(game::modelOf(g_hover)) + util::fmt("  %.0f m", len(sub(game::coords(g_hover), g_cam.pos))), lx, ly, c);
+        if (box(g_hover, c, &lx, &ly)) label(nameOf(game::modelOf(g_hover)) + units::show(util::fmt("  %.0f m", len(sub(game::coords(g_hover), g_cam.pos)))), lx, ly, c);
     }
     if (menuOpen) return;
     if (g_br.open) {
@@ -2979,6 +2981,11 @@ bool mouseTurn(bool on, bool sticksKept, float gameTurned, float fov, float* yaw
     return mouse::turn(nullptr, false, false, 0.f, yaw, pitch);
 }
 const char* mouseSource() { return mouse::g_sourceName; }
+int mouseWheel(bool on) {
+    mouse::take(on && mouse::gameFocused());
+    const int n = mouse::takeWheel();
+    return on ? n : 0;
+}
 
 void drawHud() {
     if (!g_on || ui::hidden()) return;

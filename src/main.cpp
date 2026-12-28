@@ -257,11 +257,13 @@ void uiMain() {
                 freecam::recoverAfterReload();
                 noclip::recoverAfterReload();
                 spooner::recoverAfterReload();
+                showroom::recoverAfterReload();
                 sandbox::recoverAfterReload();
                 recovered = true;
             }
             PERF("pads::tick", pads::tick());       // the pad reader's log lines; the game's GameInput filter (pads.cpp)
             PERF("hud::draw", hud::draw(now));    // 0.13.5: addons' HUD widgets, first, so the menu is drawn over them
+            PERF("testroom::cover", testroom::cover(now));  // dark while you're moved into the Test Room or back; under the menu
             PERF("ui::tick", ui::tick(now, dt));  // input first: features below read this frame's keys
             if (ui::hotkeyPressed(ui::Hotkey::CleanMode)) {
                 ui::settings.cleanMode = !ui::settings.cleanMode;
@@ -312,6 +314,7 @@ void uiMain() {
             PERF("freecam::tick", freecam::tick(now, dt));
             PERF("spooner::tick", spooner::tick(now, dt));
             PERF("vspawn::tickLate", vspawn::tickLate(now));  // 0.13.1: what a create given up on makes is removed  // Spooner (0.12.0, Kyuhl's #106): after the freecam
+            PERF("showroom::tick", showroom::tick(now, dt));  // 3D Workshops: after the menu and the other cameras
             PERF("firstperson::tick", firstperson::tick(now));
             PERF("selftest::tick", selftest::tick(now));
             PERF("lab::tick", lab::tick(now));
@@ -323,6 +326,7 @@ void uiMain() {
             PERF("freecam::drawHud", freecam::drawHud());
             PERF("noclip::drawHud", noclip::drawHud());
             PERF("spooner::drawHud", spooner::drawHud());
+            PERF("showroom::drawHud", showroom::drawHud());
             PERF("visuals::draw", visuals::draw());
             PERF("aimassist::draw", aimassist::draw());
             bool tachometer = false;  // #211: Drivetrain & Sound's tachometer takes the speedometer's place while it shows

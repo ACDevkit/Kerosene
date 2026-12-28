@@ -371,3 +371,292 @@ Police & Service|verus||name=Police Verus;presets=0xB129588A
 Special Versions|bus2||name=Bus (Version 2);presets=0x36F0ACD4
 Special Versions|packer||name=Packer (Version 2);presets=0xDC734F41
 Special Versions|scorcher||name=Scorcher (Version 2);presets=0x07A85E2C
+# Standout Vehicles: the one-of-a-kind vehicles the game hides around Leonida. Each is a plain model with a preset of its own,
+# under the name the game gives that preset; every one here was put on its model in game and changed it. Last in the file: the
+# first row of a model gives its name.
+Standout Vehicles|cheetah2|0xA7F6AF9F0637077C|name=1010 Cheetah;preset=0x757C3544
+Standout Vehicles|phantom3|0xEFA16C1FC306C197|name=1776 Phantom;preset=0x70792E8B
+Standout Vehicles|yougaxl|0x96E180FBD7265F71|name=Acid Youga;preset=0x22FBA983
+Standout Vehicles|blista2|0x2C2AED8CDC208C27|name=Ahol Blista;preset=0x7BC324CB
+Standout Vehicles|dorado|0x109C27150483CB0F|name=Allegiance Dorado;preset=0xEC7E898F
+Standout Vehicles|bison1800|0x090032E09079F6FE|name=Alpha Bison;preset=0x2F56BEA2
+Standout Vehicles|torlan|0x132AA45AE110FEDB|name=Ambergris Torlan;preset=0x6D0B2BEE
+Standout Vehicles|dominatorclassic|0x5C47104599AA0B25|name=Anarchist Dominator;preset=0xBF21B971
+Standout Vehicles|thrax|0x98616824B640027A|name=Andrew Node's Thrax;preset=0x9F91B4B6
+Standout Vehicles|stallion|0x48AE8B3AD2BCF538|name=Apocalypse Stallion;preset=0xE55B138E
+Standout Vehicles|declasse500|0xB9B9435DF4F32CE5|name=Applesauce Bobcat;preset=0xFFF5CF09
+Standout Vehicles|volatus|0xD1AC77F0E14DBC67|name=Atlantic Volatus;preset=0x0DB71D5F
+Standout Vehicles|sanchez|0x10D323D555AC74DB|name=AudaCity Sanchez;preset=0x99A7C190
+Standout Vehicles|sandking_4dr|0x5414B212485DF7C9|name=AudaCity Sandking;preset=0xE4071965
+Standout Vehicles|supervolito|0x1B71D2901009EB57|name=Avalanche Supervolito;preset=0x3C230275
+Standout Vehicles|transgressor|0x72439F02BA1A9AC3|name=Axanthic Transgressor;preset=0xCAD4DF57
+Standout Vehicles|blazer4|0xF72D33977C9E3BBB|name=Azalea Street Blazer;preset=0xC7B68315
+Standout Vehicles|cypher|0x321B763D05866BAD|name=Bareback Cypher;preset=0x01CBDEF4
+Standout Vehicles|picador|0x0BF60E4074345147|name=Battler Picador;preset=0x3D0AE4D0
+Standout Vehicles|bobcatxl|0x5003005B5D442414|name=Beach Candy Bobcat;preset=0x4C1EB8EC
+Standout Vehicles|chino|0x6B51DDE796318472|name=Beast Chino;preset=0x4B60A6DB
+Standout Vehicles|bandito|0xAE4C6DB4025AB2FE|name=Beer Buggy Bandito;preset=0xE4A66ED0
+Standout Vehicles|marshall|0x218ED6596DF2B209|name=Beer Monster Marshall;preset=0x38987ADC
+Standout Vehicles|yosemite1500|0x896C98E9E590C2EB|name=Beer Nuts Yosemite;preset=0x4027CD57
+Standout Vehicles|sanchez|0x10D323D555AC74DB|name=Berserker Sanchez;preset=0xB5C00EC0
+Standout Vehicles|furia|0x53A3F4AE497E0C3B|name=Big Cat Furia;preset=0x297CE0D3
+Standout Vehicles|airgator|0x10880FEC5B245C35|name=Big Game Airboat;preset=0xA0D6E555
+Standout Vehicles|baller8|0x40992EE4E6B8203D|name=Big Shot Baller-STD;preset=0xA8AFCFC9
+Standout Vehicles|mallard|0xF9C61F0E90752BED|name=Black Dragon Mallard;preset=0xBCE463CC
+Standout Vehicles|maverick|0x7261F9EAA39B720E|name=Black Dragon Maverick;preset=0x774971C3
+Standout Vehicles|kamacho|0x42DC813EB4C33611|name=Black Moth Kamacho;preset=0x0D86C547
+Standout Vehicles|patriot3|0x4F973E5E23201EB3|name=Black Moth Patriot;preset=0xFB814261
+Standout Vehicles|emerus|0x9132B1FA6B156C7C|name=Black Widow Emerus;preset=0x12BEE238
+Standout Vehicles|phoenix|0x7D409A35DAD5745B|name=Blazin' Phoenix;preset=0x9B7157CF
+Standout Vehicles|mallard|0xF9C61F0E90752BED|name=Blazing Mallard;preset=0xC0FDB773
+Standout Vehicles|sovereign107|0x9E726DFFC8D22DEC|name=Blood Fever Sovereign;preset=0xA00EF733
+Standout Vehicles|bandito|0xAE4C6DB4025AB2FE|name=Blood Moon Bandito;preset=0xDF9CBD9E
+Standout Vehicles|phoenix|0x7D409A35DAD5745B|name=Bloodbath Phoenix;preset=0xDCAD3F31
+Standout Vehicles|jugular|0x910B1F8191B0BE04|name=Bloodless Jugular;preset=0x81836FD3
+Standout Vehicles|penumbraff|0xAB82B7E169E2278E|name=Blue Drake Penumbra;preset=0xD1C6B30C
+Standout Vehicles|walton|0xB74B3DC9EF39491E|name=Blue Silk Walton;preset=0x235764F0
+Standout Vehicles|seasparrow|0xA71A14DE62ABC578|name=Bogskimmer Sea Sparrow;preset=0x67AD1C63
+Standout Vehicles|cavalcade3|0xE10EC77986103679|name=Booty Bang Cavalcade;preset=0x83320098
+Standout Vehicles|nimbus|0xE083106878133705|name=Booty Bang Nimbus;preset=0x633F3DE3
+Standout Vehicles|fcr|0xC7F646CD87F9A2F4|name=Booty FCR 1000;preset=0xF3BAC7C7
+Standout Vehicles|deviant|0xA6476A758597B199|name=Born Free Deviant;preset=0x312A6AB5
+Standout Vehicles|windsor2|0xE35F4C932B2E9C3F|name=Bourbon Windsor;preset=0xEB876476
+Standout Vehicles|rebel|0xE6D023B848F1A02C|name=Bret's Rebel;preset=0xECB1223F
+Standout Vehicles|golfcarthotrod|0xB59FFDA014CF5C1A|name=Brimstone Golfer;preset=0x958CF13B
+Standout Vehicles|declasse500|0xB9B9435DF4F32CE5|name=Broken Oak Bobcat;preset=0xA450E72B
+Standout Vehicles|growler|0x45F41128D3E3CCE2|name=Bubblegum Growler;preset=0x60BDCFCD
+Standout Vehicles|burrito|0x6D2E53BDC0867BE1|name=Bugstars Burrito;preset=0xCFA9A40D
+Standout Vehicles|gauntlet5|0x89A0FB6C8537830E|name=Bullion Gauntlet;preset=0xF6F782C9
+Standout Vehicles|cypher|0x321B763D05866BAD|name=Burning Cypher;preset=0x13D7A18D
+Standout Vehicles|alvinov1|0x303FCE14BF767611|name=Burnished Alvino;preset=0xEE805833
+Standout Vehicles|rebel|0xE6D023B848F1A02C|name=Busted Cheater Rebel;preset=0xE477C482
+Standout Vehicles|cometretro|0xD13C87879EDBAE35|name=Buttermilk Comet Retro;preset=0x71FA6E48
+Standout Vehicles|picador|0x0BF60E4074345147|name=Caliente Picador;preset=0x5795AECD
+Standout Vehicles|caddy|0x7859CDC26928CE2D|name=Camo Caddy;preset=0x283CA5FB
+Standout Vehicles|scorcher|0xB8A9409BD69C586C|name=Candyman Scorcher;preset=0xC364F9FD
+Standout Vehicles|caddy2|0xB961DE72C18EDF77|name=Celebration Caddy;preset=0x67AE2AD1
+Standout Vehicles|caddy|0x7859CDC26928CE2D|name=Cellerica Caddy;preset=0x002EB6CD
+Standout Vehicles|shamal|0xA12D0ADFB58E0BC1|name=Cellerica Shamal;preset=0xE53B3054
+Standout Vehicles|manana|0x3FF96578A9E94CCE|name=Cereza Manana;preset=0x0B5A1449
+Standout Vehicles|elegy|0xD3A19CECE719C563|name=Chameleon Elegy;preset=0x53AAEDF4
+Standout Vehicles|toros|0xA01897A6CC17886A|name=Charred Toros;preset=0x842A9A8F
+Standout Vehicles|chino|0x6B51DDE796318472|name=Cherry Bomb Chino;preset=0xC08CD01E
+Standout Vehicles|boxville|0xEFBDE46D13A6E565|name=Cherry Popper Boxville;preset=0x03149F19
+Standout Vehicles|rebel|0xE6D023B848F1A02C|name=Cheshire Rebel;preset=0xBB27F000
+Standout Vehicles|blazer4|0xF72D33977C9E3BBB|name=Chrome Street Blazer;preset=0x8BCD6C57
+Standout Vehicles|yougaxl|0x96E180FBD7265F71|name=Circles of Hell Youga;preset=0xEFBCEC69
+Standout Vehicles|ganado|0x65A46D35B8A9CFAD|name=Citrus Ganado;preset=0x5429B908
+Standout Vehicles|cometretro|0xD13C87879EDBAE35|name=Class Act Comet;preset=0x24A93B08
+Standout Vehicles|lurepredator|0x4788466D317AC90C|name=Cold Case L35P;preset=0xACF677A7
+Standout Vehicles|gauntlet4|0x1E4C5B339626C217|name=Copperheads Gauntlet;preset=0x0827CB1B
+Standout Vehicles|devanity|0xE0E74980BEB45423|name=Cotton Candy Devanity;preset=0xFCDD35E0
+Standout Vehicles|akane|0x81C17FD1616D25F4|name=Cousin Carlo's Akane;preset=0x5DDB8DEA
+Standout Vehicles|double|0xBBE573F0B7DA49A8|name=Crushed Velvet Double-T;preset=0xEF1D450A
+Standout Vehicles|hermes|0xD15B07BA93B816BD|name=Cuban Hermes;preset=0xB432AF1A
+Standout Vehicles|nightblade2|0xA31EFFE428B7274C|name=Cultist Nightblade;preset=0x6B59623F
+Standout Vehicles|sandkingxt|0x0BC314DB3E5FF14F|name=Cultivator Sandking;preset=0x57A00FA1
+Standout Vehicles|stanier55|0xE5735C4129014981|name=Daisy Stanier;preset=0x08B0BC25
+Standout Vehicles|vitello|0xB6D4DCD1E5ACCBE0|name=Dante's Vitello;preset=0x2427C93D
+Standout Vehicles|dominator7|0xC9B18CF6B7CCF553|name=Darkling Dominator;preset=0x883DA9E1
+Standout Vehicles|gauntlet4|0x1E4C5B339626C217|name=Devil's Rope Gauntlet;preset=0xD6B5257B
+Standout Vehicles|jubilee|0xDFEDAFE6AF0544CA|name=Diamond Jubilee;preset=0x6733DE34
+Standout Vehicles|zombieb|0xABC6A0AF403D7B74|name=Dirt Rocket Zombie Bobber;preset=0xB6A86885
+Standout Vehicles|chavosxs|0x08B52B6B0C6D8F2C|name=DIY Chavos;preset=0xA5F685C8
+Standout Vehicles|fcr|0xC7F646CD87F9A2F4|name=Dogfight FCR;preset=0x1BD38367
+Standout Vehicles|italirsx|0xFC18EF4CCE88602D|name=Dolce Vita RSX;preset=0xDCFA746E
+Standout Vehicles|mobilityscooter|0x3CBD42C50F146E14|name=Donk Boomazoom;preset=0xFB94D563
+Standout Vehicles|caddy|0x7859CDC26928CE2D|name=Donk Caddy;preset=0x9C2859E6
+Standout Vehicles|verus|0x4B82320CC5293143|name=Donk Verus;preset=0xFD3E679D
+Standout Vehicles|dibnah|0x253F459366E7DC59|name=Dot Matrix Dibnah;preset=0x3BAD7C24
+Standout Vehicles|airgator|0x10880FEC5B245C35|name=Dr Sheehan's Airboat;preset=0xA1533EDC
+Standout Vehicles|furia|0x53A3F4AE497E0C3B|name=Dragon Gate Furia;preset=0x236436BF
+Standout Vehicles|volatus|0xD1AC77F0E14DBC67|name=Dragonfly Volatus;preset=0x34980C21
+Standout Vehicles|elegy|0xD3A19CECE719C563|name=Drifter Elegy;preset=0xB3F46357
+Standout Vehicles|banshee|0x4892BE1F9E76DE37|name=DriveShaft Banshee;preset=0xAE1F0B09
+Standout Vehicles|devanity|0xE0E74980BEB45423|name=DriveShaft Devanity;preset=0xF0A6D024
+Standout Vehicles|gauntlet5|0x89A0FB6C8537830E|name=DriveShaft Gauntlet;preset=0xD5A96FF8
+Standout Vehicles|hustler|0x2F81C06CC0A606B0|name=DriveShaft Hustler;preset=0x2FFE9BE7
+Standout Vehicles|journey|0x21D5061307A28EDC|name=DriveShaft Journey;preset=0xDBAD8E5D
+Standout Vehicles|marshall|0x218ED6596DF2B209|name=DriveShaft Marshall;preset=0x9B5807E5
+Standout Vehicles|sovereign107|0x9E726DFFC8D22DEC|name=DriveShaft Sovereign;preset=0x2AAD89EA
+Standout Vehicles|yougaxl|0x96E180FBD7265F71|name=DriveShaft Youga;preset=0x178F37A4
+Standout Vehicles|schutzen|0x2334AD44ED971FF4|name=DWNPLY's Schutzen;preset=0xB826E959
+Standout Vehicles|yougaxl|0x96E180FBD7265F71|name=Elven Queen Youga;preset=0xB65C2846
+Standout Vehicles|stallion|0x48AE8B3AD2BCF538|name=Emancipator Stallion;preset=0xC174E22C
+Standout Vehicles|zombieb|0xABC6A0AF403D7B74|name=Emerald Zombie Bobber;preset=0x6F691726
+Standout Vehicles|lectro|0x3E6C5CF47EB6609D|name=Emilio's Lectro;preset=0xD9510B52
+Standout Vehicles|mambagt|0x7BC49229355A3150|name=Endurance Mamba GT;preset=0x9703CC21
+Standout Vehicles|coquette4|0x96F79E5E3405B7E9|name=Enforcer Coquette;preset=0xA5088879
+Standout Vehicles|journey|0x21D5061307A28EDC|name=Erotic Journey;preset=0xDFAD0EA9
+Standout Vehicles|dubsta|0x2E0B7176D1978A5C|name=Fatstaks Dubsta;preset=0x0D410244
+Standout Vehicles|impaler6|0x263BED25BE0A4AFA|name=Felipe's Impaler;preset=0x25ADC6C8
+Standout Vehicles|avarus|0x94A0AD092C470C9D|name=Final Chapter Avarus;preset=0x5DB2284C
+Standout Vehicles|reclaimerclassic|0x272CFEA2B47C0A26|name=Finns Reclaimer;preset=0x7B2B0A02
+Standout Vehicles|dominator|0x01A1AE9AB2380F78|name=Firebug Dominator;preset=0x52D5B685
+Standout Vehicles|bobcatxl|0x5003005B5D442414|name=Flamingo Bobcat;preset=0x1ED9AB07
+Standout Vehicles|enduro|0xC63881012176A9D4|name=Flipside Enduro;preset=0x098BD363
+Standout Vehicles|woodland|0x78BDE0055076A5DE|name=Flower Child Woodland;preset=0x14B94CEA
+Standout Vehicles|rancher|0xFDC2384703533C75|name=Flower Powered Rancher;preset=0x83122241
+Standout Vehicles|dubsta|0x2E0B7176D1978A5C|name=Freddie's Dubsta;preset=0xBEA54383
+Standout Vehicles|patriot3|0x4F973E5E23201EB3|name=Freddie's Patriot;preset=0xA7707BF8
+Standout Vehicles|walton|0xB74B3DC9EF39491E|name=Fruit Outlet Walton;preset=0x4B445E4C
+Standout Vehicles|bison900|0x9F29DF31FB88898F|name=Gator Shack Bison;preset=0x513AD221
+Standout Vehicles|comet7|0xF061C09618DF81F2|name=Gentrifier Comet;preset=0xEAC1E2FC
+Standout Vehicles|grouse|0xD9B8ECE077B55D68|name=Getaway Grouse;preset=0xAE4E9174
+Standout Vehicles|cruiser|0xC90B5928E300DA7F|name=Ghost Cruiser;preset=0x22F02D4F
+Standout Vehicles|parkland|0xB0BE6E84D970FC62|name=Ghosts Exposed Parkland;preset=0x69AC6A85
+Standout Vehicles|dubsta|0x2E0B7176D1978A5C|name=Gilded Dubsta;preset=0x5772EB1F
+Standout Vehicles|windsor2|0xE35F4C932B2E9C3F|name=GILF Windsor;preset=0x3E07A5D6
+Standout Vehicles|erode|0x80E3E11FE143AFD4|name=Glacier Erode;preset=0xD122E505
+Standout Vehicles|caddy|0x7859CDC26928CE2D|name=Glamor Caddy;preset=0x5FD36BB9
+Standout Vehicles|zion2|0x460AE9E4BC7992D1|name=Glitterbomb APOC;preset=0x65806164
+Standout Vehicles|infernus2|0x541613F9417C82BA|name=Gold Rope Infernus;preset=0xA57C3CC4
+Standout Vehicles|tempesta|0xC5DFEB180225A12A|name=Gold Rush Tempesta;preset=0x6A3806D9
+Standout Vehicles|windsor2|0xE35F4C932B2E9C3F|name=Gold Scarab Windsor;preset=0xEC526709
+Standout Vehicles|slamvan|0xC5101D817A676095|name=Grady's Slamvan;preset=0xBD3535D5
+Standout Vehicles|walton|0xB74B3DC9EF39491E|name=Gravekeeper Walton;preset=0x77B61B90
+Standout Vehicles|kamacho|0x42DC813EB4C33611|name=Gunrunner Kamacho;preset=0x9A7E96F5
+Standout Vehicles|avarus|0x94A0AD092C470C9D|name=Hellraiser Avarus;preset=0x0AA70462
+Standout Vehicles|rhode|0x9B5FFA9D722EF2D7|name=Henshaw Rhode;preset=0xCBB02426
+Standout Vehicles|sanchez|0x10D323D555AC74DB|name=Highwayman Sanchez;preset=0xCD340CA1
+Standout Vehicles|sungrazer|0x4491DD0C59FF2889|name=Holdout Sungrazer;preset=0x740083FA
+Standout Vehicles|emerus|0x9132B1FA6B156C7C|name=Honeycomb Emerus;preset=0x6B5CD6BB
+Standout Vehicles|growler|0x45F41128D3E3CCE2|name=Hornet Growler;preset=0xF39A8E8F
+Standout Vehicles|carbonrs|0x736D06980A834213|name=Hung Carbon RS;preset=0x20EEBB17
+Standout Vehicles|bmx|0x70D54E4D43616BCB|name=Immortal BMX;preset=0x3BBDDBA4
+Standout Vehicles|mobilityscooter|0x3CBD42C50F146E14|name=Independence Boomazoom;preset=0xF7F4B8EE
+Standout Vehicles|youga2|0x9694FFEC76339500|name=Interdimensional Youga;preset=0x481945FB
+Standout Vehicles|caracara4x4|0x72FF33CB56CBAFCB|name=Jackals Caracara;preset=0x9330C9C3
+Standout Vehicles|sanchez|0x10D323D555AC74DB|name=Jackals Sanchez;preset=0xDD3AD68C
+Standout Vehicles|sfb1000|0x074C429DDE950BC5|name=KD's SFB 1000;preset=0xC3A10D19
+Standout Vehicles|dominator7|0xC9B18CF6B7CCF553|name=Kinetic Dominator;preset=0xB1C9AB7C
+Standout Vehicles|youga2|0x9694FFEC76339500|name=King of Swing Youga;preset=0xFDD4B4AD
+Standout Vehicles|airgator|0x10880FEC5B245C35|name=Kowaachobee Airboat;preset=0xB26CBBB3
+Standout Vehicles|mallard|0xF9C61F0E90752BED|name=Kyle's Mallard;preset=0xCA82007F
+Standout Vehicles|polmav|0x58FC7079F9A30ABA|name=Lacewing Maverick;preset=0x149B25EF
+Standout Vehicles|schafters|0xFC18BB001EEEAB2F|name=Lagoon Schafter;preset=0xC632596D
+Standout Vehicles|vitello|0xB6D4DCD1E5ACCBE0|name=Lipgloss Vitello;preset=0xA442345E
+Standout Vehicles|outlaw|0x047F7E807B407545|name=Love Buggy Outlaw;preset=0x9C63A4A4
+Standout Vehicles|shamal|0xA12D0ADFB58E0BC1|name=Love Fist Shamal;preset=0xFA2F8C2F
+Standout Vehicles|youga2|0x9694FFEC76339500|name=Love Fist Youga;preset=0xF388C1D5
+Standout Vehicles|mobilityscooter|0x3CBD42C50F146E14|name=Lowrider Boomazoom;preset=0x71E3D1FC
+Standout Vehicles|caddy|0x7859CDC26928CE2D|name=Lowrider Caddy;preset=0xADD130DE
+Standout Vehicles|toros|0xA01897A6CC17886A|name=Lustrous Toros;preset=0x5016BD80
+Standout Vehicles|cliffhanger|0x0664E3ECEF2012C2|name=Magma Cliffhanger;preset=0xE6347ED2
+Standout Vehicles|zombieb|0xABC6A0AF403D7B74|name=Malibu Zombie Bobber;preset=0xCB96B655
+Standout Vehicles|vamos|0x4D2A4F546914F0A4|name=Martha's Vamos;preset=0x218A42C8
+Standout Vehicles|sanchez|0x10D323D555AC74DB|name=Memorial Sanchez;preset=0x134C1165
+Standout Vehicles|duster|0xA44599A225B944EE|name=Meteor Duster;preset=0x236B45DD
+Standout Vehicles|avarus|0x94A0AD092C470C9D|name=Midnight Sun Avarus;preset=0xB0A71748
+Standout Vehicles|erode|0x80E3E11FE143AFD4|name=Midsummer Erode;preset=0x1868974C
+Standout Vehicles|bmx|0x70D54E4D43616BCB|name=Millionaire BMX;preset=0xBA8DFC4C
+Standout Vehicles|tempesta|0xC5DFEB180225A12A|name=Mojito Tempesta;preset=0x352265CC
+Standout Vehicles|avarus|0x94A0AD092C470C9D|name=Monarch Avarus;preset=0x2E8939AB
+Standout Vehicles|futo|0x4C4015FEB328AF2C|name=Monster Futo;preset=0xB5999686
+Standout Vehicles|dibnah|0x253F459366E7DC59|name=Mosaic Dibnah;preset=0xF9E846DB
+Standout Vehicles|sultan|0x17E47FD641C94862|name=Moses' Sultan;preset=0x701F3482
+Standout Vehicles|yosemite|0x3A3B70BC9FAEDEE9|name=Mountain Yosemite;preset=0xAAB63904
+Standout Vehicles|bandito|0xAE4C6DB4025AB2FE|name=Muckspreader Bandito;preset=0x6843C29C
+Standout Vehicles|rancher|0xFDC2384703533C75|name=Mud Crasher Rancher;preset=0xFD180FC3
+Standout Vehicles|dominator7|0xC9B18CF6B7CCF553|name=Murica Dominator;preset=0x084B316A
+Standout Vehicles|manchez|0x502184DCCEADEC47|name=MyWays Manchez;preset=0xB431823B
+Standout Vehicles|crawler|0xAEBBE86DFF3FAC68|name=Nancy's Crawler;preset=0xD93E2CA2
+Standout Vehicles|cavalcade3|0xE10EC77986103679|name=Narcos Cavalcade;preset=0x148E3B60
+Standout Vehicles|airgator|0x10880FEC5B245C35|name=Naughty Boy Airboat;preset=0xDFCD02D2
+Standout Vehicles|schafters|0xFC18BB001EEEAB2F|name=Nightlight Schafter;preset=0x6B2E1A88
+Standout Vehicles|mobilityscooter|0x3CBD42C50F146E14|name=Nugget Boomazoom;preset=0x54F80F13
+Standout Vehicles|sovereign107|0x9E726DFFC8D22DEC|name=Obsidian Sovereign;preset=0x927D9791
+Standout Vehicles|calder|0x7929BE798B1D0469|name=Ocean Pearl CB69;preset=0x6D7489A3
+Standout Vehicles|caracara4x4|0x72FF33CB56CBAFCB|name=Old Glory Caracara;preset=0xE3517767
+Standout Vehicles|coquette2|0xD71B36A1BD18A62C|name=Oubliette Coquette;preset=0xBBB49691
+Standout Vehicles|zombieb|0xABC6A0AF403D7B74|name=Oxygen Zombie Bobber;preset=0x540AA6FD
+Standout Vehicles|manchez|0x502184DCCEADEC47|name=Pacific Manchez;preset=0x9556B575
+Standout Vehicles|penumbra|0xF213540D1A44A7F7|name=Party Girl Penumbra;preset=0x03DDEEF4
+Standout Vehicles|caddy|0x7859CDC26928CE2D|name=Partytime Caddy;preset=0x0AB22D5B
+Standout Vehicles|sovereign107|0x9E726DFFC8D22DEC|name=Peacock Sovereign;preset=0xB0D6247E
+Standout Vehicles|stanierg2|0xBF0A70C52349C98F|name=Peppermint Stanier;preset=0x3390171F
+Standout Vehicles|dodo|0xAFBE251620DAF34D|name=Pete's Dodo;preset=0x14E23B3C
+Standout Vehicles|sanchez|0x10D323D555AC74DB|name=Pharaoh Sanchez;preset=0x5B88A42C
+Standout Vehicles|caddy|0x7859CDC26928CE2D|name=Pink Champagne Caddy;preset=0xD1E4F6C0
+Standout Vehicles|tulip2|0x606B327520962239|name=Pink Gin Tulip;preset=0x6D630011
+Standout Vehicles|astron|0x233129AD7F008CCF|name=Pink Licorice Astron;preset=0x993E3CB6
+Standout Vehicles|baller2|0xAC66DA55BED1EB5F|name=Pink Sunset Baller;preset=0x0420945D
+Standout Vehicles|elegy|0xD3A19CECE719C563|name=Pixel Elegy;preset=0x3F809001
+Standout Vehicles|cypher|0x321B763D05866BAD|name=Pop Art Cypher;preset=0x9BF92BEB
+Standout Vehicles|moocher|0x071F190F26C024CC|name=Preacher's Moocher;preset=0xC9C8417D
+Standout Vehicles|cheetah2|0xA7F6AF9F0637077C|name=Preziosa Cheetah;preset=0xE7EF6335
+Standout Vehicles|jubilee|0xDFEDAFE6AF0544CA|name=Princess Jubilee;preset=0xB80C8DB9
+Standout Vehicles|caddy|0x7859CDC26928CE2D|name=Punk Putter Caddy;preset=0xA0C42EB1
+Standout Vehicles|emerus|0x9132B1FA6B156C7C|name=Purple Drank Emerus;preset=0xC40C688D
+Standout Vehicles|mammatus|0x67A1CBFE0ADDFD54|name=Pussycat Mammatus;preset=0x955BA150
+Standout Vehicles|paragon|0xD97CB42A0C5CC67D|name=Queen Bee Paragon;preset=0x2858D6BF
+Standout Vehicles|skivvy|0xAF87F68524660D3C|name=Rainbow Ripple L20s;preset=0xBC1F0515
+Standout Vehicles|stallion|0x48AE8B3AD2BCF538|name=Rampant Stallion;preset=0x389FA419
+Standout Vehicles|coquette2|0xD71B36A1BD18A62C|name=Raul's Coquette Classic;preset=0x7626FED7
+Standout Vehicles|tempesta|0xC5DFEB180225A12A|name=Raul's Tempesta;preset=0x144530D7
+Standout Vehicles|rancher|0xFDC2384703533C75|name=Red Apple Orchard Rancher;preset=0x9406B65D
+Standout Vehicles|hustler|0x2F81C06CC0A606B0|name=Red Hot Hustler;preset=0x4A4A9EAE
+Standout Vehicles|dubsta|0x2E0B7176D1978A5C|name=Red Queen Dubsta;preset=0x58E721F3
+Standout Vehicles|gauntlet5|0x89A0FB6C8537830E|name=Revenant Gauntlet;preset=0xCA351FF3
+Standout Vehicles|wymankitcar|0x4D7D198C1208432D|name=Revival Kit Car;preset=0x59445280
+Standout Vehicles|azure|0x56A1339AB42CC155|name=Revolutionary Azure;preset=0xAD0B00CD
+Standout Vehicles|slamvan|0xC5101D817A676095|name=Rocket Slamvan;preset=0x0302BD72
+Standout Vehicles|emerus|0x9132B1FA6B156C7C|name=Royal Ruby Emerus;preset=0xA5871F08
+Standout Vehicles|sanchez|0x10D323D555AC74DB|name=Royal Sanchez;preset=0x4ADB02D1
+Standout Vehicles|tao|0xFA7E8F53297907DC|name=Rudolph Tao;preset=0x6B189D60
+Standout Vehicles|chino|0x6B51DDE796318472|name=Sal's Chino;preset=0x05E0FDB3
+Standout Vehicles|cliffhanger|0x0664E3ECEF2012C2|name=Sandblasted Cliffhanger;preset=0x1CE31F57
+Standout Vehicles|picador|0x0BF60E4074345147|name=Seafoam Picador;preset=0xB769CBE3
+Standout Vehicles|zombieb|0xABC6A0AF403D7B74|name=Searing Zombie Bobber;preset=0xD4CB11EA
+Standout Vehicles|mobilityscooter|0x3CBD42C50F146E14|name=Seashell Boomazoom;preset=0x0E3292E8
+Standout Vehicles|emerus|0x9132B1FA6B156C7C|name=Seaspray Emerus;preset=0x9CC332FD
+Standout Vehicles|blista2|0x2C2AED8CDC208C27|name=She's All That Blista;preset=0x328DCDD4
+Standout Vehicles|squalo|0x1894B0C683E7E218|name=Shining Sea Squalo;preset=0x1C47E318
+Standout Vehicles|shifter|0x72B512241F9BB986|name=Shrimp and Save Shifter;preset=0x1E64B305
+Standout Vehicles|mallard|0xF9C61F0E90752BED|name=Silver Bullet Mallard;preset=0x4E0F7865
+Standout Vehicles|bfinjection4|0xE1548070616D0EAA|name=Sludge Wraith Injection;preset=0x48C566AD
+Standout Vehicles|carbonrs|0x736D06980A834213|name=Smokescreen Carbon RS;preset=0x62D89A6A
+Standout Vehicles|caracara4x4|0x72FF33CB56CBAFCB|name=Smuggler Caracara;preset=0x2D5543AC
+Standout Vehicles|ganado|0x65A46D35B8A9CFAD|name=Smush! Ganado;preset=0x09695F4E
+Standout Vehicles|phoenix|0x7D409A35DAD5745B|name=Soaring Phoenix;preset=0x56E2E2F9
+Standout Vehicles|mobilityscooter|0x3CBD42C50F146E14|name=Spec Ops Boomazoom;preset=0x20269D0B
+Standout Vehicles|mobilityscooter|0x3CBD42C50F146E14|name=Speedy Boomazoom;preset=0x4E013EE0
+Standout Vehicles|coquette2|0xD71B36A1BD18A62C|name=Spiderweb Coquette;preset=0xF024B91A
+Standout Vehicles|vitello|0xB6D4DCD1E5ACCBE0|name=Splattered Vitello;preset=0x6FD0EE70
+Standout Vehicles|sungrazer|0x4491DD0C59FF2889|name=Springtime Sungrazer;preset=0xE39DD5A4
+Standout Vehicles|italirsx|0xFC18EF4CCE88602D|name=Status RSX;preset=0x047844DF
+Standout Vehicles|duster2|0x01707A893E970344|name=Stolen Valor 300-H;preset=0xE563923D
+Standout Vehicles|squalo|0x1894B0C683E7E218|name=Street Art Squalo;preset=0x62135F37
+Standout Vehicles|emperor|0x8DB3B5E206EACA67|name=Sunrise Emperor;preset=0x9CC2E20E
+Standout Vehicles|sanchez|0x10D323D555AC74DB|name=Sunset Sanchez;preset=0x04364DF2
+Standout Vehicles|riataclassic|0xFD9FB6022CD2E727|name=Survivor Riata;preset=0x0459C52D
+Standout Vehicles|caddy|0x7859CDC26928CE2D|name=Swampy Sal's Caddy;preset=0x4DAE8100
+Standout Vehicles|caddy|0x7859CDC26928CE2D|name=Sweet Land Caddy;preset=0x503A05A9
+Standout Vehicles|caddy|0x7859CDC26928CE2D|name=Tactical Caddy;preset=0xFD3B19DF
+Standout Vehicles|walton|0xB74B3DC9EF39491E|name=Tap-Tap Walton;preset=0x4ACFE1DF
+Standout Vehicles|manana|0x3FF96578A9E94CCE|name=Teniente Manana;preset=0xE9ECA56F
+Standout Vehicles|esskey|0x87B6C9B709DD0B2F|name=Thicc Esskey;preset=0xA5AAF75F
+Standout Vehicles|youga2|0x9694FFEC76339500|name=Third Eye Youga;preset=0x0CDDB44C
+Standout Vehicles|grouse|0xD9B8ECE077B55D68|name=Thirsty Grouse;preset=0xE10576E1
+Standout Vehicles|blazer4|0xF72D33977C9E3BBB|name=Tormentor Street Blazer;preset=0x1C34E01F
+Standout Vehicles|rebel|0xE6D023B848F1A02C|name=Trash Rebel;preset=0xF916EB7D
+Standout Vehicles|picador|0x0BF60E4074345147|name=Trippin' Picador;preset=0x06EC0AEC
+Standout Vehicles|yougaxl|0x96E180FBD7265F71|name=Tropic Dawn Youga;preset=0x20D6702F
+Standout Vehicles|manchez|0x502184DCCEADEC47|name=Tropical Manchez;preset=0x2CA6BDBB
+Standout Vehicles|caracara4x4|0x72FF33CB56CBAFCB|name=Truth & Justice Caracara;preset=0x1220EBB7
+Standout Vehicles|burrito|0x6D2E53BDC0867BE1|name=Truther Burrito;preset=0xAB9FA91F
+Standout Vehicles|zorrusso|0xE2DB600C92AC9F01|name=Tsunami Zorrusso;preset=0x56B9D012
+Standout Vehicles|ruiner|0xFD7543F31248CA3A|name=Turbo Ruiner;preset=0x7BEF7717
+Standout Vehicles|vigero3|0x30034415462A23E1|name=Twinstripe Vigero;preset=0x1C1470AF
+Standout Vehicles|squalo|0x1894B0C683E7E218|name=Typhoon Squalo;preset=0x6B8CD4BA
+Standout Vehicles|tempesta|0xC5DFEB180225A12A|name=Valiant Tempesta;preset=0x1F500350
+Standout Vehicles|growler|0x45F41128D3E3CCE2|name=Vanessa's Growler;preset=0x2D44696C
+Standout Vehicles|marshall|0x218ED6596DF2B209|name=Venomous Marshall;preset=0x5FAFAF2F
+Standout Vehicles|elegy|0xD3A19CECE719C563|name=Venturas BLVD Elegy;preset=0xCBDEC502
+Standout Vehicles|buccaneer|0x5E9E7A5F19DC7A1A|name=Verdant Buccaneer;preset=0x3BB77B15
+Standout Vehicles|coquette4|0x96F79E5E3405B7E9|name=Vice Vinyl Coquette;preset=0xB5B18426
+Standout Vehicles|azure|0x56A1339AB42CC155|name=Westbound Azure;preset=0x7F5E17F6
+Standout Vehicles|airgator|0x10880FEC5B245C35|name=Will O' The Wisp Airboat;preset=0xB5EEDF9C
+Standout Vehicles|dominatorbuggy|0x10B562DEC1E138AA|name=Wyman's '67 Dominator Buggy;preset=0x8EF66517
+Standout Vehicles|elegy|0xD3A19CECE719C563|name=Yago's Elegy;preset=0x0F7CEA84
+Standout Vehicles|mobilityscooter|0x3CBD42C50F146E14|name=Yesteryear Boomazoom;preset=0x184543FF

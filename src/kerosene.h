@@ -151,7 +151,7 @@ std::vector<Vehicle> vehiclesNear(const Ped& who, int max);   // the vehicles in
 // Camera maths. Rotation units of the camera natives are found out in game (see game.cpp).
 bool worldToScreen(Vector3 w, float* sx, float* sy);
 bool rotIsDegrees();                           // best current knowledge
-bool rotUnitsKnown();                          // learnRotationUnits has decided (until then rotIsDegrees guesses degrees)
+bool rotUnitsKnown();                          // learnRotationUnits has decided (until then rotIsDegrees guesses radians)
 void learnRotationUnits();                     // call each frame while the gameplay camera renders
 Vector3 rotToDir(Vector3 rot);                 // forward vector of a camera rotation (order 2)
 
@@ -306,6 +306,7 @@ void tick(double now);
 }  // namespace vcustom
 // Mod Shop and Wheels & Tires (vehshop.cpp, 0.11.1, from Gamen0ut's #133): every slot of the vehicle you're in, every part
 // the game lists for it, its other kits' parts and every part in the game; names from data\vehicle_parts.txt.
+namespace carstats { struct Stats; }
 namespace vshop {
 int buildMenu();   // Vehicle > Mod Shop
 int wheelsMenu();  // Vehicle > Wheels & Tires
@@ -316,6 +317,31 @@ struct Kit { uint32_t kit = 0; std::string name; std::vector<uint32_t> presets; 
 const std::vector<Kit>& kitsOf(const std::string& model);  // a model's mod kits (its own first) and their presets
 std::vector<uint32_t> knownSlots();                        // every slot vehicle_parts.txt names
 int64_t readSlot(const Vehicle& v, uint32_t slot);         // the item in a slot (0 empty, -1 unknown)
+// The 3D Vehicle Workshop (showroom.cpp): what a row of the shop's pages stands for, and a part shown on the car while its row
+// is selected. What the car wears for real (kept) goes back on unless Enter fits the part.
+struct Row {
+    uint32_t slot = 0, item = 0;
+    bool part = false, any = false, live = false;  // live: may be shown before Enter
+    int paint = 0;                                 // a row of the Colors pages (1), its Original Color (2)
+};
+bool rowAt(int menu, int index, Row* out);
+bool finishSlot(uint32_t slot);             // the finish of a paint, which goes on before its color
+bool wheelSlot(uint32_t slot);              // in Wheels & Tires
+int rideChanges();                          // goes up when a part the vehicle stands on (suspension, wheels, tires) changes
+std::string slotEnglish(uint32_t slot);     // its name, not translated
+bool statsPage(int menu);                   // a page of performance or wheel parts: the workshop shows the stats beside it
+bool lookShown();                           // a part is on it that isn't kept yet
+const carstats::Stats& stats(const Vehicle& v);  // read from the game at most five times a second
+std::string statText(int stat, float own, float now);  // carstats.h: a value as the pages write it, "a > b" when it changes
+void groupRows(ui::Menu& m);                // Mod Shop's groups, as links
+bool lookSupported();                       // needs ViceHook's part calls
+void lookBegin(const Vehicle& v);
+void lookShow(const Row& r);
+void lookDrop();
+void lookOriginal();                        // the parts it had when the workshop first opened on it
+void lookHold();                            // something else is about to change the vehicle's parts
+void lookEnd();
+void lookTick(double now);
 // The mod shop's fit: what's in the slot off, the item on (0: just off), checked 0.4 s later; anyPart: the game's add
 // routine first (no kit check), as a part the car's kit doesn't list needs. Fits between beginBatch and endBatch are
 // counted together ("Full Upgrade: 9 of 9 parts on").
@@ -624,7 +650,32 @@ bool hudHidden();                 // 0.14.1: Hide HUD is on (nothing Spooner Mod
 // radians. True: it's the mouse's own counts, so what the game's camera did isn't to be added.
 bool mouseTurn(bool on, bool sticksKept, float gameTurned, float fov, float* yaw, float* pitch);
 const char* mouseSource();        // for the log
+int mouseWheel(bool on);          // the wheel's notches since the last call; ON: it and the clicks are kept from the game (3D Workshops)
 }  // namespace spooner
+// 3D Workshops (showroom.cpp): the Mod Shop and Customize Weapons with a camera round the vehicle or the gun,
+// and the selected part shown before it's chosen.
+namespace showroom {
+int carMenu(int savedVehicles);
+int gunMenu();
+void off();
+void tick(double now, float dt);
+void drawHud();
+bool active();
+void recoverAfterReload();
+}  // namespace showroom
+// The room under the map (testroom.cpp): a closed, lit room as big as the vehicle, for the 3D Workshops and tests.
+namespace testroom {
+int menu();
+void rows(ui::Menu& m);                     // its options, on the workshops' pages too
+void tick(double now, bool pageOpen);       // UI fiber, every frame; pageOpen: a workshop's page is open
+void off();                                 // back up at once, the room gone (Unload Kerosene)
+bool here();                                // you're in it
+bool ready();                               // a workshop may open now: you're there, or it opens where you are
+bool busy();
+void cover(double now);                     // every frame, under the menu: the picture goes dark while you're moved
+int percent();                              // built so far
+float cameraWay(Vector3 from, Vector3 to);  // the share of that way inside its walls; 1 when you aren't there
+}  // namespace testroom
 // Noclip: fly you (or the vehicle you're in) through everything; really moves you (noclip.cpp).
 namespace noclip {
 void toggleRow(ui::Menu& m);  // Noclip, Noclip Speed, Noclip Transparency rows (Player menu)
@@ -691,6 +742,8 @@ struct Request {
     bool quiet = false;         // no "Teleported to" notification (the log line is still written)
     bool onSurface = false;     // Exact: to.z is a floor (a hotel's door, #84): the mover's own height above it is added
     bool street = false;        // Ground: a roof gives way to the street beside the building (a Locations place's pin, #84)
+    bool asItStood = false;     // Exact: a vehicle's own spot: its origin goes exactly there, turned as rot, so it doesn't drop
+    Vector3 rot{};
     bool streetBelow = false;   // street: a walkable roof (the safe spot is on it) is asked again from below; not on hills
 };
 struct Result {
@@ -703,6 +756,8 @@ struct Result {
 bool go(const Request& r);  // posts the job; false (and says why) when it can't start
 Result land(Request r);     // the job itself: worker fiber only (waits). lab tpcheck uses it directly
 bool busy();
+void stopWatching();        // that watch ends: you're being moved on purpose
+bool watching();            // busy, or the watch after a landing is still on
 void tick(double now);      // UI fiber, every frame: the watch after a landing
 }  // namespace teleport
 // Hook-side callers (game.cpp, peds.cpp) pass the hook's entity type.
@@ -793,6 +848,7 @@ bool takeAway(const Ped& p, uint32_t weapon, const uint64_t* guid = nullptr);  /
 int mostAmmo(const Ped& p, uint32_t weapon);  // the most the game lets p have for it, the magazine too; 0: it doesn't say
 void keepAmmo(const Ped& p, uint32_t weapon, int total);  // what the game fills the gun with when it makes it again (a car, a switch)
 bool onPed(const Ped& p, uint32_t weapon);         // on p's body
+bool fallsWhenPutAway(uint32_t weapon);  // a bat, a shovel: with no place on the body, the game drops it
 bool guidOf(const Ped& p, uint32_t weapon, uint64_t out[2]);  // which one it is, in p's inventory
 uint32_t byName(const std::string& text);           // 0: none, or a part of a name that more than one has
 bool longGun(uint32_t weapon);                     // carried as a long gun (rifle, shotgun, SMG...), not a handgun
@@ -890,6 +946,20 @@ bool readKit(const Ped& p, uint32_t weapon, Kit* out);           // false: not o
 int applyKit(const Ped& p, const Kit& k, int* failed = nullptr);  // worker fiber: slots changed; *failed: not taken
 std::string kitText(const Kit& k);                               // "3 parts, 2 finishes" for a row
 std::string encodeKit(const Kit& k);                             // "WEAPON:BASE:slot=part,..." (hex)
+// The 3D Weapon Workshop (showroom.cpp): the selected list's choice shown on the gun before Enter. What it wears for real (the
+// kept setup) goes back on unless Enter fits it.
+void gunRows(ui::Menu& m, uint32_t weapon);        // the gun's page, on the workshop's own
+std::string rowAt(int menu, int index);            // what the row changes ("Barrel", "Primary Frame"), "" for any other row
+long long rowChoice(int menu, int index);          // the row and what it's on now, as one number; -1: not such a row
+void lookBegin(uint32_t weapon);
+void lookRow(int menu, int index, bool rested);    // the selected row, every frame
+void lookOriginal();
+void lookEnd();
+void lookTick();
+bool lookBusy();                                   // a part is going on or off
+void lookRecover();                                // after a reload in the middle of it
+void lookBefore(uint32_t weapon), lookAfter(uint32_t weapon);  // worker fiber: round a job that changes the gun
+uint32_t pageWeapon();                             // the gun Customize Weapons' pages are on
 bool decodeKit(const std::string& s, Kit* out);
 extern std::function<bool(uint32_t part, const uint64_t parent[2], uint32_t slot)> simFit;  // the simulator's transaction
 }  // namespace wmods
@@ -1196,6 +1266,7 @@ bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, std::string
 bool ped(uint64_t key, Vector3 pos, float heading, Ped* out, std::string* why);
 // dynamic (0.14.1): the create's cell 6, GTA V's CREATE_OBJECT "dynamic": off, the game makes a fixed prop with no physics
 bool object(uint64_t key, Vector3 pos, Object* out, std::string* why, bool dynamic = false);  // 0.12.0: a prop (Spawn by Hash)
+bool objectsAtOnce(const std::vector<std::pair<uint64_t, Vector3>>& asks, std::vector<Object>* out, std::string* why, const std::function<bool()>& each);  // worker fiber only
 bool giveItem(const Ped& p, uint32_t item, int count, std::string* why);
 bool giveItemRaw(const Ped& p, uint32_t item, uint64_t c3, uint64_t c4, uint64_t c5, std::string* why);              // waits: worker fiber only
 bool giveItemRawTo(const Ped& p, const uint64_t parent[2], uint32_t item, uint64_t c3, uint64_t c4, uint64_t c5, std::string* why);  // the same, the block's GUID set

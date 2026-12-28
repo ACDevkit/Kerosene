@@ -4520,7 +4520,8 @@ void buildLiveMenus() {
             m.action(l, util::fmt(i18n::tr(wearing ? "Wearing it now: select to take it off. Item 0x%08X.%s" : "Select to put it on. Item 0x%08X.%s").c_str(), idv,
                                   c.gender == 1 ? i18n::tr(" Men's.").c_str() : c.gender == 2 ? i18n::tr(" Women's.").c_str() : "") + flagNote(c),
                      [idv, l, wearing] { if (wearing && !isFacialHair(idv)) liveOff(idv, 0, l); else livePut(idv, l); })
-                .val([wearing = wearing || std::find(colours.begin(), colours.end(), idv) != colours.end()] { return i18n::tr(wearing ? "Wearing" : "Put On"); });
+                .val([wearing = wearing || std::find(colours.begin(), colours.end(), idv) != colours.end()] { return i18n::tr(wearing ? "Wearing" : "Put On"); })
+                .thing("look", util::fmt("%08X", idv));
         }
     };
     ui::get(g_liveWearing).rebuild = [](ui::Menu& m) {
@@ -4542,7 +4543,8 @@ void buildLiveMenus() {
             const uint32_t item = q.item, cat = q.cat;
             m.action(l, util::fmt(i18n::tr("%s. Select to take it off. Item 0x%08X.").c_str(), metaped::name(q.cat).c_str(), q.item),
                      [item, cat, l] { liveOff(item, cat, l); })
-                .val([byKerosene] { return i18n::tr(byKerosene ? "Put On" : "Own"); });
+                .val([byKerosene] { return i18n::tr(byKerosene ? "Put On" : "Own"); })
+                .thing("look", util::fmt("%08X", item));
         }
         for (const Piece& q : other)
             m.info(pieceName(q.item, q.cat), util::fmt(i18n::tr("%s. On them, but the game builds it into the body, so it can't be taken off. Item 0x%08X.").c_str(),
@@ -5885,7 +5887,8 @@ int buildMenu() {
                 const uint32_t idv = c.id;
                 m.action(l, util::fmt(i18n::tr("Put on by Kerosene, not in the wardrobe (the game wouldn't add it). Select to take it off. Item 0x%08X.").c_str(), idv),
                          [idv, liveCat, l] { storyLiveOff(idv, liveCat, l); })
-                    .val([] { return i18n::tr("Wearing"); });
+                    .val([] { return i18n::tr("Wearing"); })
+                    .thing("look", util::fmt("%08X", idv));
                 continue;
             }
             if (g_ownedOnly && !o) continue;
@@ -5901,7 +5904,8 @@ int buildMenu() {
                                                                                                                     : "Not in the wardrobe yet: select to add it and put it on").c_str(),
                                idv, i18n::tr(c.gender == 1 ? " Men's." : c.gender == 2 ? " Women's." : "").c_str()) + flagNote(c),
                      [idv, l, putOn] { setPiece(idv, l, putOn); })
-                .val([worn, has] { return i18n::tr(worn ? "Wearing" : has ? "Owned" : "Add"); });
+                .val([worn, has] { return i18n::tr(worn ? "Wearing" : has ? "Owned" : "Add"); })
+                .thing("look", util::fmt("%08X", idv));
         }
     };
 
@@ -5979,7 +5983,8 @@ int buildMenu() {
                 const CatItem* c = catalog(item);
                 const std::string l = ln.label;
                 m.action(l, util::fmt("%s. Select to take it off. Item 0x%08X.", catTitle(c->cat, g_male == 1).c_str(), item), [item, l] { wearingOff(item, 0, l, 0); })
-                    .val([c] { return catTitle(c->cat, g_male == 1); });
+                    .val([c] { return catTitle(c->cat, g_male == 1); })
+                    .thing("look", util::fmt("%08X", item));
             } else if (r.kind == 3) {
                 m.info(pieceName(item, cat), util::fmt(i18n::tr("%s. On them, but the game builds it into the body, so it can't be taken off. Item 0x%08X.").c_str(),
                                                        metaped::name(cat).c_str(), item),
@@ -5989,7 +5994,8 @@ int buildMenu() {
                 m.action(l, util::fmt(i18n::tr(r.kind == 1 ? "Put on by Kerosene, not in the wardrobe (the game wouldn't add it). Select to take it off. Item 0x%08X."
                                                            : "On them now (their own, a look's, or put on by the game). Select to take it off. Item 0x%08X.").c_str(), item),
                          [item, cat, l] { wearingOff(item, cat, l, 1); })
-                    .val([k = r.kind] { return i18n::tr(k == 1 ? "Put On" : "Own"); });
+                    .val([k = r.kind] { return i18n::tr(k == 1 ? "Put On" : "Own"); })
+                    .thing("look", util::fmt("%08X", item));
             }
         }
         if (body > 0)
