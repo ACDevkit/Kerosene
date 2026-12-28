@@ -5202,9 +5202,10 @@ void arrow(const char* glyph, float x, float cy, uint32_t c, int align) {
 }
 
 // A colour chip (Item::swatch): see-through colours over a small checkerboard, in a thin frame.
-float drawSwatch(uint32_t c, float right, float cy) {
+float swatchHeight() { return std::max(PY(8), th::RowH * 0.44f); }
+float drawSwatch(uint32_t c, float right, float cy, float w = PX(24)) {
     if (c == 0) return right;  // no colour at all (None, nothing copied): no chip, the value says so
-    const float w = PX(24), h = std::max(PY(8), th::RowH * 0.44f), x = right - w, y = cy - h * 0.5f;
+    const float h = swatchHeight(), x = right - w, y = cy - h * 0.5f;
     rect(x - PX(1), y - PY(1), w + PX(2), h + PY(2), WithA(th::TextMuted, 0x90));
     if ((c & 0xFFu) != 0xFFu) {
         for (int i = 0; i < 4; ++i)
@@ -6367,12 +6368,16 @@ void drawMenu() {
             static const std::string s_new = "NEW";
             const std::string newTxt = pill ? i18n::tr(s_new) : std::string();
             const float tagW = pill ? estW(newTxt, th::TextSmall) + PX(10) + PX(6) : dot ? PX(11) : 0.f;
+            // Reserve the square and gap before fitting text, so both align as one unit.
+            const float chipW = it.labelSwatch ? PX(swatchHeight() * g_winH) : 0.f;
+            if (it.labelSwatch) lx += chipW + PX(8);
             const std::string shown = fit(cased(it.label, tcase), end - lx - tagW, size);
             const float shownW = estW(shown, size);
             // row_align / text_align: left (today's), centred in the room the row leaves, or right against its value
             const float left = lalign == 1 ? lx + std::max(0.f, (end - lx - tagW - shownW) * 0.5f)
                              : lalign == 2 ? std::max(lx, end - tagW - shownW) : lx;
-            label(shown, lalign == 0 ? lx : left, cy, size, col, tshadow, 0);
+            if (it.labelSwatch) drawSwatch(it.labelSwatch, left - PX(8), cy, chipW);
+            label(shown, left, cy, size, col, tshadow, 0);
             const float after = left + shownW + PX(6);
             if (pill) badge(newTxt.c_str(), after + estW(newTxt, th::TextSmall) + PX(10), cy, newCol, sel ? th::TextSel : 0);  // white on the selection
             else if (dot) rect(after, cy - PY(2.5f), PX(5), PY(5), newCol);
