@@ -380,7 +380,10 @@ void wardrobeBack(int w, const Snap& s) {
 // Worker fiber: the head and body back on lead w (p) when they're missing: the point's head and body pieces by their
 // keys first, then the lead's own look 0 (the whole-look dressing of their own model: a full head and body, the price
 // being look 0's hair and clothes, which the 1:1 pass puts right after). Bounded: no build, a few seconds at most.
-bool repairBody(int w, const Ped& p, const Snap* s) {
+// noRoom: whether what they're missing couldn't even be asked for, the game too full (not some other piece meanwhile).
+bool repairBody(int w, const Ped& p, const Snap* s, bool* noRoom = nullptr) {
+    bool full = false;
+    if (noRoom) *noRoom = false;
     Health h;
     healthNow(p, w, &h);
     if (!h.read) return false;
@@ -395,7 +398,8 @@ bool repairBody(int w, const Ped& p, const Snap* s) {
             metaped::PieceKey k = x.key;
             if (x.keyAt < 0 && !metaped::pieceKey(p, x.item, &k)) continue;
             for (int i = 0; i < 40 && metaped::pieceLoaded(k) == 0; ++i) {
-                if (i % 10 == 0) metaped::requestPiece(k, nullptr);
+                const double asked = util::now();
+                if (i % 10 == 0 && !metaped::requestPiece(k, nullptr) && metaped::buildPart(x.cat) && metaped::noRoomAt() >= asked) full = true;
                 WAIT(50);
             }
             put += metaped::wearPiece(p, k) ? 1 : 0;
@@ -407,11 +411,14 @@ bool repairBody(int w, const Ped& p, const Snap* s) {
     }
     const uint64_t own = s && s->model ? s->model : game::modelOf(p);
     std::string why;
+    const double asked = util::now();
     const looks::Result r = looks::wearFrom(p, own, 0, &why);
+    if (r != looks::Result::Done && metaped::noRoomAt() >= asked) full = true;
     WAIT(500);
     healthNow(p, w, &h);
     util::log("failsafe: %s in their own model's look 0: %s%s%s; %s", whoName(w), looks::text(r), why.empty() ? "" : ", ", why.c_str(),
               missingText(h, w, false).c_str());
+    if (noRoom) *noRoom = full && !whole(h, w);
     return whole(h, w);
 }
 const Snap* pick(int w, bool golden) {
@@ -453,9 +460,9 @@ bool restoreHere(int w, bool golden, bool automatic = false) {
     util::log("failsafe: %s built afresh from their story record: %s", whoName(w), built ? "ok" : "FAILED");
     WAIT(300);
     Ped me = game::me();
-    const double t0 = util::now();
+    bool noRoom = false;
     // 3. the head and body, if the record didn't bring them (a save that baked the damage in)
-    repairBody(w, me, s.empty() ? nullptr : &s);
+    repairBody(w, me, s.empty() ? nullptr : &s, &noRoom);
     // 4. every saved piece, 1:1 (body parts are never taken off; hair only once the saved hair is on)
     std::vector<metaped::Worn> left;
     me = game::me();
@@ -464,7 +471,7 @@ bool restoreHere(int w, bool golden, bool automatic = false) {
     Health h;
     healthNow(me, w, &h);
     if (!whole(h, w)) {
-        repairBody(w, me, s.empty() ? nullptr : &s);
+        repairBody(w, me, s.empty() ? nullptr : &s, &noRoom);
         healthNow(me, w, &h);
     }
     const bool ok = whole(h, w);
@@ -489,7 +496,7 @@ bool restoreHere(int w, bool golden, bool automatic = false) {
                          dateOf(s).c_str(), (" " + i18n::tr(kept ? "Your next save keeps it." : "Save the game so it stays.")).c_str());
         return true;
     }
-    if (!ok && metaped::noRoomAt() >= t0) {  // not the save's fault: what they need couldn't be asked for
+    if (!ok && noRoom) {  // not the save's fault: what they need couldn't be asked for
         util::notify(i18n::tr("Restore Character: %s still has %s. The game has no room to load more clothes right now: try again in a minute, or restart the game").c_str(),
                      i18n::tr(whoName(w)).c_str(), i18n::tr(missingText(h, w, false)).c_str());
         return false;
