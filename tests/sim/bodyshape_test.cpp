@@ -122,6 +122,12 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
                 CHECK(jiggle.type == ui::Type::Toggle && jiggle.b && !*jiggle.b, "Bulge Jiggle starts off");
                 *droop.f = 150.f; droop.fn();
                 *link.b = true; link.fn();
+                CHECK(*bulge.f > 2.5f, "Link Bulge to Naked Size updates Clothing Bulge from the naked sliders (%.2f cm)", *bulge.f);
+                const float linkedBulge = *bulge.f;
+                *girth.f = 50.f; girth.fn();
+                CHECK(*bulge.f > linkedBulge, "the linked bulge grows when Penis Girth grows (%.2f -> %.2f cm)", linkedBulge, *bulge.f);
+                *girth.f = 25.f; girth.fn();
+                CHECK(*bulge.f == linkedBulge, "the linked bulge goes back when the slider does (%.2f cm)", *bulge.f);
                 *jiggle.b = true; jiggle.fn();
             }
         }
@@ -145,7 +151,7 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
           "Lucia's settings are written to bodyshape.ini, under her name only");
     CHECK(file.find("jason.intimate.penis_length=50") != std::string::npos && file.find("jason.intimate.penis_girth=25") != std::string::npos &&
           file.find("jason.intimate.penis_head=10") != std::string::npos && file.find("jason.intimate.balls_size=30") != std::string::npos &&
-          file.find("jason.intimate.bulge=2.5") != std::string::npos && file.find("jason.intimate.bulge_droop=150") != std::string::npos &&
+          file.find("jason.intimate.bulge=3.05") != std::string::npos && file.find("jason.intimate.bulge_droop=150") != std::string::npos &&
           file.find("jason.intimate.bulge_linked=1") != std::string::npos && file.find("jason.bounce.bulge=100") != std::string::npos &&
           file.find("jason.intimate.bulge_jiggle") == std::string::npos && file.find("lucia.intimate") == std::string::npos,
           "Jason's intimate settings, droop, naked link and bounce bulge jiggle are written to bodyshape.ini, under his name only");

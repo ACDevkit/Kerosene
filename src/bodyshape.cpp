@@ -257,6 +257,7 @@ int g_bulgeWear = BW_NONE;     // what covers the crotch now: selects the drape 
 bool g_bulgeToggle = false;    // mirror for the Intimate page's Bulge Jiggle toggle (bounce.bulge is the source)
 
 std::wstring iniPath() { return util::dataDir() + L"bodyshape.ini"; }
+float linkedBulgeCm(const Shape& s);
 
 void load() {
     if (g_loaded) return;
@@ -274,6 +275,7 @@ void load() {
         for (int i = 0; i < I_COUNT; ++i) s.intimate[i] = std::min(kIntimate[i].hi, std::max(kIntimate[i].lo, ini.getf(p + "intimate." + kIntimate[i].key, 0.f)));
         s.bulgeDroop = std::min(200.f, std::max(0.f, ini.getf(p + "intimate.bulge_droop", 100.f)));
         s.bulgeLinked = ini.geti(p + "intimate.bulge_linked", 0) != 0;
+        if (s.bulgeLinked) s.intimate[I_BULGE] = linkedBulgeCm(s);
         // Older builds stored the intimate jiggle as a switch; carry it over to the Bounce page's amount.
         if (s.bounce[4] <= 0 && ini.geti(p + "intimate.bulge_jiggle", 0) != 0) s.bounce[4] = 100.f;
         s.stand = ini.geti(p + "stand", 1) != 0;
@@ -329,7 +331,9 @@ float linkedBulgeCm(const Shape& s) {
     const float girth = std::min(kIntimate[I_GIRTH].hi, std::max(kIntimate[I_GIRTH].lo, s.intimate[I_GIRTH])) / 100.f;
     const float head = std::min(kIntimate[I_HEAD].hi, std::max(kIntimate[I_HEAD].lo, s.intimate[I_HEAD])) / 100.f;
     const float balls = std::min(kIntimate[I_BALLS].hi, std::max(kIntimate[I_BALLS].lo, s.intimate[I_BALLS])) / 100.f;
-    const float cm = 0.8f + 2.2f * girth + 1.2f * len + 0.8f * balls + 0.4f * head;
+    // 1 cm at the character's own size; every +10% of girth adds ~0.26 cm, length ~0.18 cm, balls ~0.14 cm,
+    // head ~0.08 cm, so the linked bulge visibly follows the naked sliders and tops out at the 6 cm limit.
+    const float cm = 1.0f + 2.6f * girth + 1.8f * len + 1.4f * balls + 0.8f * head;
     return std::min(kIntimate[I_BULGE].hi, std::max(0.f, cm));
 }
 float effectiveBulge(const Shape& s) {
@@ -861,14 +865,17 @@ bool bodyAxes(const Skel& s, float side[3], float up[3], float fwd[3]) {
     return true;
 }
 
-// The pelvis's forward and downward directions in the world right now, for the clothes bulge: the pelvis, the spine
-// joint above it and the two hip joints form a frame that follows the pelvis, so head and upper-body turns do not
-// steer it. The downward direction is used to let a large bulge hang instead of poking straight out.
+// The pelvis's forward and downward directions right now, for the clothes bulge: the pelvis, the upper spine and the
+// two hip joints form a frame that follows the pelvis, so head and upper-body turns do not steer it. The upper spine
+// (spine3, or the highest spine bone present) keeps the up axis stable; left (left hip - right hip) x up is forward on
+// the right-handed game rig, the same handedness the face frame uses. down is the opposite of up.
 bool pelvisFrame(const Skel& s, float fwd[3], float down[3], float left[3]) {
     auto idx = [&](const char* nm) { return boneIndex(s.obj, nm); };
     float p[3], sp[3], lt[3], rt[3];
-    if (!worldPos(s.obj, idx("skel_pelvis"), p) || !worldPos(s.obj, idx("skel_spine0"), sp) || !worldPos(s.obj, idx("skel_l_thigh"), lt) ||
-        !worldPos(s.obj, idx("skel_r_thigh"), rt))
+    if (!worldPos(s.obj, idx("skel_pelvis"), p) || !worldPos(s.obj, idx("skel_l_thigh"), lt) || !worldPos(s.obj, idx("skel_r_thigh"), rt))
+        return false;
+    if (!worldPos(s.obj, idx("skel_spine3"), sp) && !worldPos(s.obj, idx("skel_spine2"), sp) &&
+        !worldPos(s.obj, idx("skel_spine1"), sp) && !worldPos(s.obj, idx("skel_spine0"), sp))
         return false;
     auto norm = [](float* v) {
         const float l = vlen(v);
@@ -876,22 +883,14 @@ bool pelvisFrame(const Skel& s, float fwd[3], float down[3], float left[3]) {
         v[0] /= l, v[1] /= l, v[2] /= l;
         return true;
     };
-    float side[3] = {lt[0] - rt[0], lt[1] - rt[1], lt[2] - rt[2]};
     float up[3] = {sp[0] - p[0], sp[1] - p[1], sp[2] - p[2]};
-    if (!norm(side)) return false;
-    const float du = up[0] * side[0] + up[1] * side[1] + up[2] * side[2];
-    for (int i = 0; i < 3; ++i) up[i] -= side[i] * du;
     if (!norm(up)) return false;
+    float side[3] = {lt[0] - rt[0], lt[1] - rt[1], lt[2] - rt[2]};
+    const float du = side[0] * up[0] + side[1] * up[1] + side[2] * up[2];
+    for (int i = 0; i < 3; ++i) side[i] -= up[i] * du;
+    if (!norm(side)) return false;
     fwd[0] = side[1] * up[2] - side[2] * up[1], fwd[1] = side[2] * up[0] - side[0] * up[2], fwd[2] = side[0] * up[1] - side[1] * up[0];
-    // side (left) x up is forward on a right-handed rig; if a rig mirrors it, the front pelvis helper settles the sign.
-    float front[3], back[3];
-    const bool hasFront = worldPos(s.obj, idx("gm_l01_c_pelvis_cf"), front) || worldPos(s.obj, idx("bm_pelvisfront"), front) ||
-                          worldPos(s.obj, idx("mh_l_hipfront"), front) || worldPos(s.obj, idx("mh_r_hipfront"), front);
-    const bool hasBack = worldPos(s.obj, idx("gm_l01_c_pelvis_cb"), back) || worldPos(s.obj, idx("skel_pelvis"), back);
-    if (hasFront && hasBack) {
-        const float d[3] = {front[0] - back[0], front[1] - back[1], front[2] - back[2]};
-        if (fwd[0] * d[0] + fwd[1] * d[1] + fwd[2] * d[2] < 0) fwd[0] = -fwd[0], fwd[1] = -fwd[1], fwd[2] = -fwd[2];
-    }
+    if (!norm(fwd)) return false;
     down[0] = -up[0], down[1] = -up[1], down[2] = -up[2];
     left[0] = side[0], left[1] = side[1], left[2] = side[2];
     return true;
@@ -1127,7 +1126,9 @@ bool bulgeValues(const Shape& sh, BulgeValues& v) {
     const BulgeProfile prof = bulgeProfile();
     const float droopFactor = std::min(2.f, std::max(0.f, sh.bulgeDroop)) / 100.f;
     v.reach = metres * (1.f - 0.03f * v.cm) * prof.reach;
-    v.droop = metres * (0.25f + 0.085f * v.cm) * prof.droop * droopFactor;
+    // Bigger bulges hang much more: the downward pull grows from 35% of the forward reach at 1 cm to over 100% at
+    // 6 cm, clamped so even the extreme drape/200% settings stay within the rig.
+    v.droop = std::min(0.09f, metres * (0.35f + 0.15f * v.cm) * prof.droop * droopFactor);
     v.spread = metres * (0.12f + 0.015f * v.cm) * prof.spread;
     return std::isfinite(v.reach + v.droop + v.spread);
 }
@@ -1440,7 +1441,11 @@ bool intimateBind(uintptr_t ped, const Shape& sh) {
         static int bdiag = 0;
         if (bdiag < 8) {
             ++bdiag;
-            util::log("bodyshape diag: intimateBind bulge cm=%.2f pel=%d wear=%d gm=%d", cm, pelOk ? 1 : 0, g_bulgeWear, bulgeUsesGm(s) ? 1 : 0);
+            util::log("bodyshape diag: intimateBind bulge cm=%.2f pel=%d wear=%d gm=%d droopPct=%.0f", cm, pelOk ? 1 : 0, g_bulgeWear,
+                      bulgeUsesGm(s) ? 1 : 0, sh.bulgeDroop);
+            if (pelOk)
+                util::log("bodyshape diag: axes fwd=(%.2f,%.2f,%.2f) down=(%.2f,%.2f,%.2f) left=(%.2f,%.2f,%.2f) reach=%.3f droop=%.3f spread=%.3f",
+                          fwd[0], fwd[1], fwd[2], down[0], down[1], down[2], left[0], left[1], left[2], bv.reach, bv.droop, bv.spread);
         }
         if (pelOk) {
             // Larger bulges hang: some of the push goes downward, growing faster than the reach, so the pouch
@@ -2655,12 +2660,24 @@ void intimatePage(ui::Menu& m) {
         return;
     }
     Shape& s = cur();
+    if (s.bulgeLinked) s.intimate[I_BULGE] = linkedBulgeCm(s);
+    auto changed = [] {
+        Shape& sh = cur();
+        if (sh.bulgeLinked) sh.intimate[I_BULGE] = linkedBulgeCm(sh);
+        g_intimateDirty = true;
+        touch();
+    };
     for (int i = 0; i < I_COUNT; ++i) {
         const IntimateCtl& c = kIntimate[i];
-        m.real(c.label, &s.intimate[i], c.lo, c.hi, c.step, i == I_BULGE ? "%.1f cm" : "%+.0f%%", c.desc, [] { g_intimateDirty = true; touch(); }).exp();
+        m.real(c.label, &s.intimate[i], c.lo, c.hi, c.step, i == I_BULGE ? "%.1f cm" : "%+.0f%%", c.desc, changed).exp();
     }
-    m.real("Bulge Droop", &s.bulgeDroop, 0.f, 200.f, 5.f, "%.0f%%", kBulgeDroopDesc, [] { g_intimateDirty = true; touch(); }).exp();
-    m.toggle("Link Bulge to Naked Size", &s.bulgeLinked, kBulgeLinkDesc, [] { g_intimateDirty = true; touch(); }).exp();
+    m.real("Bulge Droop", &s.bulgeDroop, 0.f, 200.f, 5.f, "%.0f%%", kBulgeDroopDesc, changed).exp();
+    m.toggle("Link Bulge to Naked Size", &s.bulgeLinked, kBulgeLinkDesc, [] {
+        Shape& sh = cur();
+        if (sh.bulgeLinked) sh.intimate[I_BULGE] = linkedBulgeCm(sh);
+        g_intimateDirty = true;
+        touch();
+    }).exp();
     g_bulgeToggle = s.bounce[4] > 0;
     m.toggle("Bulge Jiggle", &g_bulgeToggle, kBulgeJiggleDesc, [] {
         Shape& sh = cur();
