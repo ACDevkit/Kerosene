@@ -436,7 +436,13 @@ static std::vector<KeyboardHandler> g_handlers;
 // ------------------------------------------------------------------ draw recording
 static FILE* g_drawOut = nullptr; static int g_drawCount = 0; static std::vector<std::string> g_texPaths;
 static std::mutex g_pxMutex; // the picture decoder also appends to g_texPaths
-static bool g_watchPicture = false, g_pictureDrawn = false;
+struct PictureSample {
+    int texture = -1, width = 0, height = 0;
+    uint32_t middle = 0;
+};
+static std::map<int, PictureSample> g_pixels;  // guarded by g_pxMutex
+static bool g_watchPicture = false;
+static PictureSample g_drawnPicture;  // UI thread snapshot, independent of subsequent cache updates
 
 extern "C" {
 void scriptRegister(HMODULE, void (*main)()) { auto* s = new Script; s->main = main; s->stack.resize(1 << 20); g_scripts.push_back(s); }
@@ -502,7 +508,10 @@ void drawImage(int t, float x, float y, float w, float h, float o) {
     std::lock_guard<std::mutex> lk(g_pxMutex);
     if (size_t(t) >= g_texPaths.size()) return;
     const auto& path = g_texPaths[size_t(t)];
-    if (g_watchPicture && (path.rfind("mem:", 0) == 0 || path.rfind("/tmp/vpic_tex", 0) == 0)) g_pictureDrawn = true;
+    if (g_watchPicture && g_drawnPicture.texture < 0) {
+        const auto it = g_pixels.find(t);
+        if (it != g_pixels.end()) g_drawnPicture = it->second;
+    }
     if (g_drawOut) fprintf(g_drawOut, "I %s %f %f %f %f %f\n", path.c_str(), x, y, w, h, o);
 }
 static std::vector<double> g_noteT, g_logT;
@@ -3012,29 +3021,38 @@ static int wmodsRun() {
 
 // 0.13.0: Vehicle Pictures, from the game's own store (KEROSENE_SIM_TTPF: the real data\ttdb\ui\ttdb_ui.ttpf; skipped
 // without it). ViceHook's createTextureFromPixels / setTexturePixels are the simulator's.
-static std::vector<std::pair<int, int>> g_pxSizes;  // per texture made from pixels: its size
 static size_t pictureCount() {
     std::lock_guard<std::mutex> lk(g_pxMutex);
-    return g_pxSizes.size();
+    return g_pixels.size();
 }
-static std::vector<uint32_t> g_pxSample;            // its middle pixel
-static int simCreatePx(const uint32_t* px, int w, int h) {
-    std::lock_guard<std::mutex> lk(g_pxMutex);
+static void recordPixels(int id, const uint32_t* px, int w, int h) {  // caller holds g_pxMutex
     std::string path = "mem:" + std::to_string(w) + "x" + std::to_string(h);
     if (getenv("KEROSENE_SIM_VPIC_SHOTS")) {  // for render.py: the pixels as a picture file
-        path = "/tmp/vpic_tex" + std::to_string(g_pxSizes.size()) + ".ppm";
+        static unsigned shot = 0;
+        path = "/tmp/vpic_tex" + std::to_string(shot++) + ".ppm";
         if (FILE* f = fopen(path.c_str(), "wb")) {
             fprintf(f, "P6 %d %d 255\n", w, h);
             for (size_t i = 0; i < size_t(w) * size_t(h); ++i) { unsigned char rgb[3] = {(unsigned char)(px[i] >> 16), (unsigned char)(px[i] >> 8), (unsigned char)px[i]}; fwrite(rgb, 1, 3, f); }
             fclose(f);
         }
     }
-    g_texPaths.push_back(path);
-    g_pxSizes.push_back({w, h});
-    g_pxSample.push_back(px[size_t(h / 2) * size_t(w) + size_t(w / 2)]);
-    return int(g_texPaths.size() - 1);
+    g_texPaths[size_t(id)] = path;
+    g_pixels[id] = {id, w, h, px[size_t(h / 2) * size_t(w) + size_t(w / 2)]};
 }
-static BOOL simSetPx(int, const uint32_t*, int, int) { return TRUE; }
+static int simCreatePx(const uint32_t* px, int w, int h) {
+    if (!px || w <= 0 || h <= 0) return -1;
+    std::lock_guard<std::mutex> lk(g_pxMutex);
+    const int id = int(g_texPaths.size());
+    g_texPaths.emplace_back();
+    recordPixels(id, px, w, h);
+    return id;
+}
+static BOOL simSetPx(int id, const uint32_t* px, int w, int h) {
+    std::lock_guard<std::mutex> lk(g_pxMutex);
+    if (!px || w <= 0 || h <= 0 || !g_pixels.count(id)) return FALSE;
+    recordPixels(id, px, w, h);
+    return TRUE;
+}
 namespace vpreview { void drawPhoneVehicle(uint64_t); bool* enabled(); }  // 0.14.2: ScooterBros (Daniel210191's #257)
 namespace settingsm { void load(); }
 static int vpicRun() {
@@ -3112,14 +3130,14 @@ static int vpicRun() {
     // Typing "lazer" can queue "blazer4" first. Wait for the selected row to
     // draw its card rather than counting unrelated background decodes.
     auto showsPicture = [](int limit) {
-        g_pictureDrawn = false;
+        g_drawnPicture = {};
         g_watchPicture = true;
-        for (int i = 0; i < limit && !g_pictureDrawn; ++i) {
+        for (int i = 0; i < limit && g_drawnPicture.texture < 0; ++i) {
             frame();
-            if (!g_pictureDrawn) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            if (g_drawnPicture.texture < 0) std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
         g_watchPicture = false;
-        return g_pictureDrawn;
+        return g_drawnPicture.texture >= 0;
     };
     auto pictureFor = [&](const char* search, const char* row) {
         tap(VK_OEM_2); frames(2);
@@ -3129,9 +3147,8 @@ static int vpicRun() {
     };
     CHECK(pictureFor("banshee", "Banshee"), "Search All \"banshee\": its picture decoded (zlib, BC7)");
     {
-        std::lock_guard<std::mutex> lk(g_pxMutex);
-        const auto pixel = g_pxSample.empty() ? 0u : g_pxSample.back();
-        CHECK(!g_pxSizes.empty() && g_pxSizes.back() == std::make_pair(512, 256) && (pixel >> 24) > 0xC0,
+        const auto pixel = g_drawnPicture.middle;
+        CHECK(g_drawnPicture.width == 512 && g_drawnPicture.height == 256 && (pixel >> 24) > 0xC0,
               "512 x 256, opaque (middle pixel %08X)", pixel);
     }
 
@@ -5796,9 +5813,8 @@ namespace vpreview { void finishCatalogSimulation(); }
 #endif
 int main() {
 #if defined(__linux__)
-    struct CatalogDrain {
-        ~CatalogDrain() { vpreview::finishCatalogSimulation(); }
-    } drain;
+    // hashTest can call exit(1), which skips automatic destructors.
+    if (std::atexit(vpreview::finishCatalogSimulation) != 0) return EXIT_FAILURE;
 #endif
     for (auto& n : kNDB) g_ndb[n.id] = &n;
     if (getenv("KEROSENE_SIM_SHOELESS")) return shoelessRun();

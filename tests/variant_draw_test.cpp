@@ -1,6 +1,7 @@
 // Run the inventory/draw handoff with a menu that blocks equip until it closes.
 // No game, script fiber or inventory mutation outside this process.
 #include <cstdint>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -16,9 +17,9 @@ static int failures;
 #define CHECK(expr) do { if (!(expr)) { std::printf("FAIL %d: %s\n", __LINE__, #expr); ++failures; } } while (0)
 constexpr uint32_t kUnarmed = 1, original = 2, target = 3, other = 4;
 struct Handle {
-    int id;
-    bool valid() const { return id != 0; }
-    bool operator==(Handle h) const { return id == h.id; }
+    uint64_t a = 0, b = 0;
+    bool valid() const { return a || b; }
+    bool operator==(Handle h) const { return a == h.a && b == h.b; }
     bool operator!=(Handle h) const { return !(*this == h); }
 };
 using Ped = Handle;
@@ -33,15 +34,16 @@ struct State {
     bool menu = true, shooting = false, block = false, visible = true, validPart = true;
     bool rejectPost = false;
     uint32_t selected = original;
-    uint64_t copyId = 10;
+    uint64_t copyId = 10, model = 100;
     int fits = 0, draws = 0, copies = 1;
     double time = 0;
-    std::function<void()> worker, onWait;
+    std::function<void()> worker, onWait, onFit, onHolster;
     std::vector<std::string> messages;
 } s;
 namespace game {
 Ped me() { return s.player; }
 bool exists(Handle h) { return h.valid(); }
+uint64_t modelOf(Handle) { return s.model; }
 }
 namespace ENTITY {
 bool IS_ENTITY_DEAD(Ped) { return false; }
@@ -68,6 +70,7 @@ void log(const char*, ...) {}
 void equip(uint32_t gun) {
     ++s.draws;
     if (!s.menu && !s.block) s.selected = gun;
+    if (gun == kUnarmed) s.onWait = s.onHolster;
 }
 namespace WEAPON {
 Entity GET_CURRENT_PED_WEAPON_ENTITY_INDEX(Ped, int) { return {9}; }
@@ -95,13 +98,20 @@ bool childOf(int, const uint64_t*, uint32_t, PartRec* r) {
     return s.validPart;
 }
 namespace wmods {
+bool hasGunCopy(Ped, int inv, uint32_t gun, int count, const uint64_t guid[2]) {
+    return inv == 1 && gun == target && count == s.copies && guid[0] == s.copyId && guid[1] == 11;
+}
 struct Gun { int inv = 1, copies = 1, copy = 0; uint64_t guid[2]{10, 11}; };
 bool readGun(Ped, uint32_t, Gun* g, std::string*) {
     g->copies = s.copies;
     g->guid[0] = s.copyId;
     return true;
 }
-std::string fit(Ped, uint32_t, uint32_t, uint32_t, std::string*) { ++s.fits; return {}; }
+std::string fit(Ped, uint32_t, uint32_t, uint32_t, std::string*) {
+    ++s.fits;
+    if (s.onFit) s.onFit();
+    return {};
+}
 }
 #include "../src/variant_draw.inc"
 
@@ -132,7 +142,7 @@ static void reload() {
     s.worker = {};
     pendingDraw = {};
     checkedDrawReceipt = false;
-    drawReceiptLive = false;
+    drawsStopped = drawing = false;
     drawGeneration = 0;
     resumeVariant(s.time, game::me());
     resumeVariant(s.time, game::me());
@@ -257,6 +267,58 @@ int main() {
     s.menu = false;
     CHECK(fitAndDraw(game::me(), variant).empty());
     CHECK(s.selected == target && s.fits == 1 && s.visible);
+    for (auto empty : {kUnarmed, 0u}) {
+        s = {};
+        s.onFit = [empty] { s.selected = empty; };
+        CHECK(fitAndDraw(game::me(), variant) == "undrawn");
+        CHECK(!pendingDraw.weapon && s.fits == 1);
+        s.draws = 0;
+        closeMenu();
+        tick();
+        CHECK(!s.draws && s.selected == empty);
+    }
+    for (bool replace : {false, true}) {
+        start();
+        closeMenu();
+        s.onHolster = [replace] {
+            if (replace) ++s.copyId;
+            else ++s.copies;
+        };
+        runJob(cancelled);
+        CHECK(s.draws == 2 && s.selected == kUnarmed);
+    }
+    start();
+    s.block = true;
+    closeMenu();
+    s.onWait = [] { ++s.copies; };
+    runJob(cancelled);
+    CHECK(s.draws == 1);
+    // A reload discards the suspended fiber without unwinding its stack.
+    for (bool reused : {false, true}) {
+        s = {};
+        VariantMask mask;
+        mask.update({9, 17});
+        CHECK(!s.visible);
+        mask.hidden = {};
+        if (reused) ++s.model;
+        reload();
+        CHECK(s.visible == !reused);
+    }
+    for (int stage = 0; stage < 3; ++stage) {
+        start();
+        if (stage) closeMenu();
+        if (stage == 2) s.onWait = [] {
+            CHECK(!s.visible);
+            stopDraws();
+            CHECK(s.visible);
+        };
+        else stopDraws();
+        runJob(cancelled);
+        CHECK(!pendingDraw.weapon && !drawing && s.draws == (stage == 2 ? 1 : 0));
+        CHECK(fitAndDraw(game::me(), variant) == "gun" && s.fits == 1);
+        reload();
+        CHECK(s.messages.size() == 1);
+    }
     std::printf("variant draw: %d failed\n", failures);
     return failures ? 1 : 0;
 }

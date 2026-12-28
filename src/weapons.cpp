@@ -37,6 +37,7 @@
 #include "saved_lines.h"
 #include "undo.h"
 #include "catalog_cards.h"
+#include <charconv>
 
 #include "weapons_catalog.inc"
 
@@ -1221,6 +1222,8 @@ void buildVariantPages() {
     }
 }
 }  // namespace
+
+void stopVariantDraws() { stopDraws(); }
 
 int buildMenu() {
     int id = ui::create("Weapons", "weapons");

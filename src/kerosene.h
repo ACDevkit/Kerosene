@@ -783,6 +783,7 @@ namespace lab       { void tick(double now); }
 namespace anims     { int buildMenu(); }  // scenario animations (animations.cpp)
 namespace weapons  {
 int buildMenu();
+void stopVariantDraws();  // Unload Kerosene: retire pending work before the UI tick stops
 std::vector<uint32_t> carriedList(const Ped& p);  // the weapons on p's body (what its wheel shows)
 bool giveTo(const Ped& p, uint32_t weapon);        // worker fiber: one weapon onto p's body (no swap, nothing thrown)
 enum class Given { Yes, No, NoRoom, Away, Gone };       // Away: p owns it, but not on the body. Gone: p is
@@ -867,6 +868,7 @@ namespace wmods {
 struct Part { uint32_t item = 0, slot = 0, owner = 0, rootSlot = 0; bool fitted = false; int depth = 0; uint64_t guid[2] = {}, parent[2] = {}; };
 struct Gun { int inv = -1; uint32_t weapon = 0, slot = 0; uint64_t guid[2] = {}; std::vector<Part> parts; int copies = 0, copy = 0; std::string copyText; };
 bool readGun(const Ped& p, uint32_t weapon, Gun* g, std::string* why = nullptr);  // why: "inventory" / "gun"
+bool hasGunCopy(const Ped& p, int inv, uint32_t weapon, int count, const uint64_t guid[2]);
 const Part* partIn(const Gun& g, uint32_t slot);                                   // what a slot holds (fitted first)
 const Part* basePart(const Gun& g);                                                // its base part (parts hang under it)
 std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std::string* how = nullptr);  // worker fiber

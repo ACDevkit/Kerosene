@@ -778,6 +778,7 @@ int buildMenu() {
             addons::event(KEROSENE_EVENT_DATA_RELOADED);
         })
         .action("Unload Kerosene", "Turns everything off and ignores the menu key until the game restarts (or ViceHook's Insert reload).", [] {
+            weapons::stopVariantDraws();
             freecam::ghost(false);
             freecam::setActive(false);
             noclip::off();

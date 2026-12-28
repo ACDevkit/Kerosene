@@ -60,6 +60,18 @@ int gunCopies(int inv, const uint64_t from[2], uint32_t item, Copy* out, int max
 }
 }  // namespace
 
+// A holstered gun need not be the first copy readGun would select. Check
+// membership directly, without walking the parts of an unrelated copy.
+bool hasGunCopy(const Ped& p, int inv, uint32_t weapon, int count, const uint64_t guid[2]) {
+    uint64_t ch[2];
+    Copy copies[64];
+    if (count <= 0 || count > 64 || !characterNode(p, inv, ch) ||
+        gunCopies(inv, ch, weapon, copies, 64) != count) return false;
+    for (int i = 0; i < count; ++i)
+        if (copies[i].g[0] == guid[0] && copies[i].g[1] == guid[1]) return true;
+    return false;
+}
+
 bool readGun(const Ped& p, uint32_t weapon, Gun* g, std::string* why) {
     *g = Gun{};
     g->weapon = weapon;
