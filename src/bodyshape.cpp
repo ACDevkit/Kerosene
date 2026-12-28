@@ -1,5 +1,5 @@
 // Kerosene - Body Shape (0.10.0, Wardrobe > Body Shape): Jason's and Lucia's body sliders, body size, face shape,
-// clothes fit and bounce.
+// clothes fit and bounce; Jason's intimate shape (genitals when naked, clothing bulge when covered).
 //
 // Credits. How all of this is done comes from the Modmee Character Editor by Modmee
 // (github.com/Modmee/modmee-character-editor, GPL-3.0-or-later), used with its author's permission; Kerosene's code here
@@ -32,7 +32,8 @@
 //                  0x05129280 to steer by the head's own directions);
 //     bounce       breast and butt bones on a damped spring that follows the body;
 //     clothes fit  a garment's own bones (gm_*) moved outward or inward from the body bone they hang on; build: upper
-//                  arms and forearms lengthened along their own line;
+//                  arms and forearms lengthened along their own line; the bulge pushes the front of the clothes out;
+//     intimate     Jason's genital bones scaled while the crotch is bare (base, head, scrotum or testicles);
 //     standing     a body taller than the character's own would stand on bent knees (the game holds the hips at the
 //                  rig's height): the root is lifted and the legs straightened so the feet stay where they were. The
 //                  frame the skeleton was posed from is read from the pose job's registers (rsi, rdi at the call at
@@ -195,6 +196,20 @@ const BounceCtl kBounce[] = {
 };
 const char* const kBounceBone[2][2] = {{"sec_l_full_breast", "sec_r_full_breast"}, {"bm_l_butt", "bm_r_butt"}};
 
+// Intimate (Jason only): the genitals' bones scaled while nothing covers the crotch, and the front of clothes over the
+// crotch pushed out while they're worn. The first four are percent of the character's own (0 is their own, negative is
+// smaller); the bulge is centimetres the clothes move forward (0 is off). Ranges follow the usual clamps of these bones
+// so the skeleton can't be stretched to a broken size.
+enum Intimate { I_LENGTH, I_GIRTH, I_HEAD, I_BALLS, I_BULGE, I_COUNT };
+struct IntimateCtl { const char* key; const char* label; const char* desc; float lo, hi, step; };
+const IntimateCtl kIntimate[I_COUNT] = {
+    {"penis_length", "Penis Length", "When naked: longer or shorter (0% is the character's own). Clothes hide it.", -40.f, 150.f, 5.f},
+    {"penis_girth", "Penis Girth", "When naked: thicker or thinner (0% is the character's own).", -40.f, 120.f, 5.f},
+    {"penis_head", "Penis Head Size", "When naked: the size of the head (0% is the character's own).", -40.f, 100.f, 5.f},
+    {"balls_size", "Balls Size", "When naked: the size of the balls (0% is the character's own).", -40.f, 120.f, 5.f},
+    {"bulge", "Clothing Bulge", "How far the front of underwear, pants, shorts and swimwear is pushed out (centimetres).", 0.f, 6.f, 0.5f},
+};
+
 // ============================================================================================
 //  Each character's choices (Kerosene\bodyshape.ini)
 // ============================================================================================
@@ -206,6 +221,7 @@ struct Shape {
     float face[NF] = {};       // percent of the control's range, -100 .. 100
     float fit[NFIT] = {};      // centimetres
     float bounce[4] = {0.f, 0.f, 50.f, 50.f};
+    float intimate[I_COUNT] = {};  // Jason only: percent for the genitals, centimetres for the clothes bulge
     bool stand = true;         // a taller body stands on straight legs
     std::map<uint32_t, float> base;  // the character's own control values, read before anything was written
     float own = 0.f;           // the character's own size factor (0: not read yet)
@@ -219,8 +235,9 @@ bool g_loaded = false, g_dirtySave = false;
 double g_saveAt = 0;
 float g_macro[2] = {};         // the Body Fat and Body Muscle rows (an average, set from the controls when a page opens)
 int g_presetMenu = -1;
-int g_root = -1, g_groupMenu[G_COUNT] = {}, g_faceMenu = -1, g_faceSect[S_COUNT] = {}, g_fitMenu = -1, g_bounceMenu = -1;
-bool g_faceDirty = true, g_fitDirty = true, g_bounceDirty = true, g_bodyDirty = true;
+int g_root = -1, g_groupMenu[G_COUNT] = {}, g_faceMenu = -1, g_faceSect[S_COUNT] = {}, g_fitMenu = -1, g_bounceMenu = -1, g_intimateMenu = -1;
+bool g_faceDirty = true, g_fitDirty = true, g_bounceDirty = true, g_bodyDirty = true, g_intimateDirty = true;
+bool g_crotchCovered = false;  // Jason's clothes over the crotch now: the bulge is on, the genitals are hidden
 
 std::wstring iniPath() { return util::dataDir() + L"bodyshape.ini"; }
 
@@ -237,6 +254,7 @@ void load() {
         for (int i = 0; i < NF; ++i) s.face[i] = std::min(100.f, std::max(-100.f, ini.getf(p + "face." + kFace[i].key, 0.f)));
         for (int i = 0; i < NFIT; ++i) s.fit[i] = std::min(kFitHi, std::max(kFit[i].lo, ini.getf(p + "fit." + kFit[i].key, 0.f)));
         for (int i = 0; i < 4; ++i) s.bounce[i] = std::min(kBounce[i].hi, std::max(0.f, ini.getf(p + "bounce." + kBounce[i].key, kBounce[i].def)));
+        for (int i = 0; i < I_COUNT; ++i) s.intimate[i] = std::min(kIntimate[i].hi, std::max(kIntimate[i].lo, ini.getf(p + "intimate." + kIntimate[i].key, 0.f)));
         s.stand = ini.geti(p + "stand", 1) != 0;
         const float own = ini.getf(p + "own_size", 0.f);
         s.own = std::isfinite(own) && own > 0.8f && own < 1.25f ? own : 0.f;
@@ -261,6 +279,7 @@ void save() {
         for (int i = 0; i < NF; ++i) if (s.face[i] != 0) ini.set(p + "face." + kFace[i].key, num(s.face[i]));
         for (int i = 0; i < NFIT; ++i) if (s.fit[i] != 0) ini.set(p + "fit." + kFit[i].key, num(s.fit[i]));
         for (int i = 0; i < 4; ++i) if (s.bounce[i] != kBounce[i].def) ini.set(p + "bounce." + kBounce[i].key, num(s.bounce[i]));
+        for (int i = 0; i < I_COUNT; ++i) if (s.intimate[i] != 0) ini.set(p + "intimate." + kIntimate[i].key, num(s.intimate[i]));
         if (!s.stand) ini.seti(p + "stand", 0);
         if (s.own > 0) ini.set(p + "own_size", num(s.own));
         for (const auto& b : s.base) { char k[16]; snprintf(k, sizeof k, "%08X", b.first); ini.set(p + "base." + k, num(b.second)); }
@@ -279,7 +298,10 @@ bool anyBody(const Shape& s) { for (float v : s.body) if (v != 0) return true; r
 bool anyFace(const Shape& s) { for (float v : s.face) if (v != 0) return true; return false; }
 bool anyFit(const Shape& s) { for (float v : s.fit) if (v != 0) return true; return false; }
 bool anyBounce(const Shape& s) { return s.bounce[0] > 0 || s.bounce[1] > 0; }
-bool anyActive(const Shape& s) { return anyBody(s) || s.size > 100.f || anyFace(s) || anyFit(s) || anyBounce(s); }
+bool anyGenital(const Shape& s) { return s.intimate[I_LENGTH] != 0 || s.intimate[I_GIRTH] != 0 || s.intimate[I_HEAD] != 0 || s.intimate[I_BALLS] != 0; }
+bool anyBulge(const Shape& s) { return s.intimate[I_BULGE] > 0; }
+bool anyIntimate(const Shape& s) { return anyGenital(s) || anyBulge(s); }
+bool anyActive(const Shape& s) { return anyBody(s) || s.size > 100.f || anyFace(s) || anyFit(s) || anyBounce(s) || anyIntimate(s); }
 float faceValue(int i, float pct) { return pct >= 0 ? pct / 100.f * kFace[i].hi : -pct / 100.f * kFace[i].lo; }
 
 // ============================================================================================
@@ -775,6 +797,33 @@ template <class T> struct Ring {
     T* fresh() { T* s = &sets[next]; next = (next + 1) % 3; *s = T{}; return s; }
 };
 
+// The body's own directions in the world right now: side (to the left), up, forward. Steers the face offsets and the
+// clothes bulge, which both work in the body's frame rather than the world's.
+bool bodyAxes(const Skel& s, float side[3], float up[3], float fwd[3]) {
+    auto idx = [&](const char* nm) { return boneIndex(s.obj, nm); };
+    float el[3], er[3], hd[3], nk[3];
+    if (!worldPos(s.obj, idx("fb_l_eyeball"), el) || !worldPos(s.obj, idx("fb_r_eyeball"), er) || !worldPos(s.obj, idx("skel_head"), hd) ||
+        !worldPos(s.obj, idx("skel_neck1"), nk))
+        return false;
+    auto norm = [](float* v) {
+        const float l = vlen(v);
+        if (!(l > 1e-6f)) return false;
+        v[0] /= l, v[1] /= l, v[2] /= l;
+        return true;
+    };
+    const float sd[3] = {el[0] - er[0], el[1] - er[1], el[2] - er[2]};
+    const float u0[3] = {hd[0] - nk[0], hd[1] - nk[1], hd[2] - nk[2]};
+    for (int i = 0; i < 3; ++i) side[i] = sd[i], up[i] = u0[i];
+    if (!norm(side)) return false;
+    const float du = up[0] * side[0] + up[1] * side[1] + up[2] * side[2];
+    for (int i = 0; i < 3; ++i) up[i] -= side[i] * du;
+    if (!norm(up)) return false;
+    fwd[0] = side[1] * up[2] - side[2] * up[1], fwd[1] = side[2] * up[0] - side[0] * up[2], fwd[2] = side[0] * up[1] - side[1] * up[0];
+    const float em[3] = {(el[0] + er[0]) / 2 - hd[0], (el[1] + er[1]) / 2 - hd[1], (el[2] + er[2]) / 2 - hd[2]};
+    if (fwd[0] * em[0] + fwd[1] * em[1] + fwd[2] * em[2] < 0) fwd[0] = -fwd[0], fwd[1] = -fwd[1], fwd[2] = -fwd[2];
+    return true;
+}
+
 // ---- face shape -----------------------------------------------------------------------------
 struct FaceEnt { int slot = -1, bone = -1; float t[3] = {0, 0, 0}, s[3] = {1, 1, 1}, lt[3] = {}, bt[3] = {}, ls[3] = {}, bs[3] = {1, 1, 1}; bool seen = false; };
 struct FaceSet { uintptr_t skel = 0; int n = 0, slots = 0; FaceEnt e[40]; };
@@ -807,25 +856,8 @@ bool faceBind(uintptr_t ped, const Shape& sh) {
     Skel s;
     if (!openSkel(ped, s)) return false;
     auto idx = [&](const char* nm) { return boneIndex(s.obj, nm); };
-    float el[3], er[3], hd[3], nk[3];
-    if (!worldPos(s.obj, idx("fb_l_eyeball"), el) || !worldPos(s.obj, idx("fb_r_eyeball"), er) || !worldPos(s.obj, idx("skel_head"), hd) ||
-        !worldPos(s.obj, idx("skel_neck1"), nk))
-        return false;
-    auto norm = [](float* v) {
-        const float l = vlen(v);
-        if (!(l > 1e-6f)) return false;
-        v[0] /= l, v[1] /= l, v[2] /= l;
-        return true;
-    };
-    // the head's own directions in the world right now: side (to the left), up, forward
-    float side[3] = {el[0] - er[0], el[1] - er[1], el[2] - er[2]}, up[3] = {hd[0] - nk[0], hd[1] - nk[1], hd[2] - nk[2]};
-    if (!norm(side)) return false;
-    const float du = up[0] * side[0] + up[1] * side[1] + up[2] * side[2];
-    for (int i = 0; i < 3; ++i) up[i] -= side[i] * du;
-    if (!norm(up)) return false;
-    float fwd[3] = {side[1] * up[2] - side[2] * up[1], side[2] * up[0] - side[0] * up[2], side[0] * up[1] - side[1] * up[0]};
-    const float em[3] = {(el[0] + er[0]) / 2 - hd[0], (el[1] + er[1]) / 2 - hd[1], (el[2] + er[2]) / 2 - hd[2]};
-    if (fwd[0] * em[0] + fwd[1] * em[1] + fwd[2] * em[2] < 0) fwd[0] = -fwd[0], fwd[1] = -fwd[1], fwd[2] = -fwd[2];
+    float side[3], up[3], fwd[3];
+    if (!bodyAxes(s, side, up, fwd)) return false;
     const float* dir[3] = {side, up, fwd};
     FaceSet* live = g_face.live.load();
     FaceSet* S = g_face.fresh();
@@ -991,8 +1023,9 @@ bool bounceBind(uintptr_t ped, const Shape& sh) {
 }
 
 // ---- clothes fit ------------------------------------------------------------------------------
-struct FitEnt { int slot = -1, grp = 0, pslot = -1, follow = -1; float fw = 0, bt[3] = {}, lt[3] = {}; bool seen = false; };
-struct FitSet { uintptr_t skel = 0; int n = 0, slots = 0; float off[NFIT] = {}; FitEnt e[NFB]; };
+// bl: a forward push in the parent bone's space (the clothes bulge), on top of the fit's own offset.
+struct FitEnt { int slot = -1, grp = 0, pslot = -1, follow = -1; float fw = 0, bt[3] = {}, lt[3] = {}, bl[3] = {}; bool seen = false; };
+struct FitSet { uintptr_t skel = 0; int n = 0, slots = 0; float off[NFIT] = {}; FitEnt e[NFB + 8]; };
 Ring<FitSet> g_fit;
 // Which bounce spring a garment bone lies over (0/1 breasts, 2/3 butt; -1 none), and how much of its swing it takes.
 int followOf(const char* name, float& w) {
@@ -1031,7 +1064,7 @@ void fitPose(uintptr_t skel) {
         }
         float* d = reinterpret_cast<float*>(buf + size_t(e.slot) * 48);
         if (!e.seen || d[4] != e.lt[0] || d[5] != e.lt[1] || d[6] != e.lt[2]) e.bt[0] = d[4], e.bt[1] = d[5], e.bt[2] = d[6];
-        if (e.grp >= kFitAxial) {  // longer along its own line; the arm length is shared by upper arm and forearm
+        if (e.grp >= kFitAxial && e.grp < NFIT) {  // longer along its own line; the arm length is shared by upper arm and forearm
             const float al = vlen(e.bt);
             const float ao = std::max(0.f, S->off[e.grp]) * (e.grp == 7 ? 0.5f : 1.f);
             if (!std::isfinite(al) || al < 0.01f) continue;
@@ -1045,10 +1078,10 @@ void fitPose(uintptr_t skel) {
         // outward: away from the body bone's own line (its x axis runs along the bone)
         const float len = std::sqrt(e.bt[1] * e.bt[1] + e.bt[2] * e.bt[2]);
         if (!std::isfinite(len)) continue;
-        float o = len < 0.01f ? 0.f : S->off[e.grp];
+        float o = len < 0.01f || e.grp >= NFIT ? 0.f : S->off[e.grp];
         if (o < -len * 0.8f) o = -len * 0.8f;  // never through the bone
         const float ul = len < 0.01f ? 1.f : len;
-        const float nt[3] = {e.bt[0] + jl[0], e.bt[1] + e.bt[1] / ul * o + jl[1], e.bt[2] + e.bt[2] / ul * o + jl[2]};
+        const float nt[3] = {e.bt[0] + jl[0] + e.bl[0], e.bt[1] + e.bt[1] / ul * o + jl[1] + e.bl[1], e.bt[2] + e.bt[2] / ul * o + jl[2] + e.bl[2]};
         d[4] = nt[0], d[5] = nt[1], d[6] = nt[2];
         memcpy(e.lt, nt, 12);
         e.seen = wrote = true;
@@ -1056,7 +1089,8 @@ void fitPose(uintptr_t skel) {
     if (wrote) reinterpret_cast<UpdateFn>(g_base + kSkelUpdate)(skel);
 }
 bool fitBind(uintptr_t ped, const Shape& sh) {
-    if (!anyFit(sh) && !anyBounce(sh)) { g_fit.live.store(nullptr, std::memory_order_release); return true; }
+    const bool bulge = g_crotchCovered && g_who == JASON && anyBulge(sh);
+    if (!anyFit(sh) && !anyBounce(sh) && !bulge) { g_fit.live.store(nullptr, std::memory_order_release); return true; }
     Skel s;
     if (!openSkel(ped, s)) return false;
     FitSet* live = g_fit.live.load();
@@ -1078,8 +1112,111 @@ bool fitBind(uintptr_t ped, const Shape& sh) {
             for (int i = 0; i < live->n; ++i)
                 if (live->e[i].slot == slot) e = live->e[i];
         e.slot = slot, e.grp = b.grp, e.pslot = pslot, e.follow = follow, e.fw = fw;
+        e.bl[0] = e.bl[1] = e.bl[2] = 0;
+    }
+    if (bulge) {
+        const float cm = std::min(kIntimate[I_BULGE].hi, std::max(0.f, sh.intimate[I_BULGE])) * 0.01f;
+        float side[3], up[3], fwd[3];
+        if (cm > 0 && bodyAxes(s, side, up, fwd)) {
+            // Garments with the GM_L01 rig have their own front pelvis bones; garments skinned only to the body (briefs,
+            // swimwear) follow the body's front pelvis helper bones instead. These body bones are gated on covered
+            // clothes above, so they never push bare skin out.
+            struct BulgeBone { const char* name; float w; };
+            static const BulgeBone kGm[] = {{"gm_l01_c_pelvis_cf", 1.f}, {"gm_l01_c_pelvis_lf", 0.35f}, {"gm_l01_c_pelvis_rf", 0.35f}};
+            static const BulgeBone kBody[] = {{"bm_pelvisfront", 1.f}, {"mh_l_hipfront", 0.5f}, {"mh_r_hipfront", 0.5f}};
+            const bool gm = slotOf(s, boneIndex(s.obj, kGm[0].name)) >= 0;
+            auto addBulge = [&](const BulgeBone* list, int count) {
+                for (int k = 0; k < count; ++k) {
+                    const BulgeBone& bb = list[k];
+                    const int bi = boneIndex(s.obj, bb.name), slot = slotOf(s, bi);
+                    if (slot < 0) continue;
+                    float q[4];
+                    if (!worldRot(s.obj, parentOf(s, bi), q)) continue;
+                    const float wv[3] = {fwd[0] * cm * bb.w, fwd[1] * cm * bb.w, fwd[2] * cm * bb.w};
+                    const float qc[4] = {-q[0], -q[1], -q[2], q[3]};
+                    float lv[3];
+                    qrot(qc, wv, lv);
+                    if (!std::isfinite(lv[0] + lv[1] + lv[2])) continue;
+                    FitEnt* e = nullptr;
+                    for (int i = 0; i < S->n; ++i)
+                        if (S->e[i].slot == slot) { e = &S->e[i]; break; }
+                    if (!e) {
+                        if (S->n >= int(sizeof S->e / sizeof S->e[0])) continue;
+                        e = &S->e[S->n++];
+                        if (live && live->skel == S->skel)
+                            for (int i = 0; i < live->n; ++i)
+                                if (live->e[i].slot == slot) { *e = live->e[i]; break; }
+                        e->slot = slot, e->grp = NFIT, e->pslot = -1, e->follow = -1, e->fw = 0;
+                    }
+                    e->bl[0] = lv[0], e->bl[1] = lv[1], e->bl[2] = lv[2];
+                }
+            };
+            if (gm) addBulge(kGm, int(sizeof kGm / sizeof kGm[0]));
+            else addBulge(kBody, int(sizeof kBody / sizeof kBody[0]));
+        }
     }
     g_fit.live.store(S, std::memory_order_release);
+    return true;
+}
+
+// ---- intimate: Jason's genitals, and the bulge already in the fit set -------------------------
+// Scaling the parent bone scales the whole chain under it (the skeleton rebuild multiplies parent scales down), so
+// only the base, the glans and the scrotum (or the testicles when there is no scrotum) carry factors; the shaft
+// sections in between stay at 1 and never compound.
+struct IntimateEnt { int slot = -1; float s[3] = {1, 1, 1}, ls[3] = {1, 1, 1}, bs[3] = {1, 1, 1}; bool seen = false; };
+struct IntimateSet { uintptr_t skel = 0; int n = 0, slots = 0; IntimateEnt e[8]; };
+Ring<IntimateSet> g_intimate;
+void intimatePose(uintptr_t skel) {
+    IntimateSet* S = g_intimate.live.load(std::memory_order_acquire);
+    if (!S || S->skel != skel) return;
+    const uintptr_t buf = *reinterpret_cast<uintptr_t*>(skel);
+    const int n = *reinterpret_cast<int32_t*>(skel + 0x1D8);
+    if (!buf || n != S->slots) return;
+    bool wrote = false;
+    for (int i = 0; i < S->n; ++i) {
+        IntimateEnt& e = S->e[i];
+        if (e.slot < 0 || e.slot >= n) continue;
+        float* d = reinterpret_cast<float*>(buf + size_t(e.slot) * 48);
+        if (!e.seen || d[8] != e.ls[0] || d[9] != e.ls[1] || d[10] != e.ls[2]) e.bs[0] = d[8], e.bs[1] = d[9], e.bs[2] = d[10];
+        const float ns[3] = {e.bs[0] * e.s[0], e.bs[1] * e.s[1], e.bs[2] * e.s[2]};
+        if (!std::isfinite(ns[0] + ns[1] + ns[2])) continue;
+        d[8] = ns[0], d[9] = ns[1], d[10] = ns[2];
+        memcpy(e.ls, ns, 12);
+        e.seen = true;
+        wrote = true;
+    }
+    if (wrote) reinterpret_cast<UpdateFn>(g_base + kSkelUpdate)(skel);
+}
+bool intimateBind(uintptr_t ped, const Shape& sh) {
+    if (!anyGenital(sh) || g_crotchCovered || g_who != JASON) { g_intimate.live.store(nullptr, std::memory_order_release); return true; }
+    Skel s;
+    if (!openSkel(ped, s)) return false;
+    IntimateSet* live = g_intimate.live.load();
+    IntimateSet* S = g_intimate.fresh();
+    S->skel = s.obj, S->slots = s.n;
+    auto add = [&](const char* name, float x, float y, float z) -> bool {
+        const int bi = boneIndex(s.obj, name), slot = slotOf(s, bi);
+        if (slot < 0) return false;
+        if (S->n >= int(sizeof S->e / sizeof S->e[0])) return true;
+        IntimateEnt& e = S->e[S->n++];
+        if (live && live->skel == S->skel)
+            for (int i = 0; i < live->n; ++i)
+                if (live->e[i].slot == slot) { e = live->e[i]; break; }
+        e.slot = slot;
+        e.s[0] = x, e.s[1] = y, e.s[2] = z;
+        return true;
+    };
+    const float len = 1.f + std::min(kIntimate[I_LENGTH].hi, std::max(kIntimate[I_LENGTH].lo, sh.intimate[I_LENGTH])) / 100.f;
+    const float girth = 1.f + std::min(kIntimate[I_GIRTH].hi, std::max(kIntimate[I_GIRTH].lo, sh.intimate[I_GIRTH])) / 100.f;
+    const float head = 1.f + std::min(kIntimate[I_HEAD].hi, std::max(kIntimate[I_HEAD].lo, sh.intimate[I_HEAD])) / 100.f;
+    const float balls = 1.f + std::min(kIntimate[I_BALLS].hi, std::max(kIntimate[I_BALLS].lo, sh.intimate[I_BALLS])) / 100.f;
+    if (len != 1.f || girth != 1.f) add("mh_c_penisbase", len, girth, girth);
+    if (head != 1.f) add("mh_c_penishead", head, head, head);
+    if (balls != 1.f && !add("mh_c_scrotum", balls, balls, balls)) {
+        add("mh_l_testicle", balls, balls, balls);
+        add("mh_r_testicle", balls, balls, balls);
+    }
+    g_intimate.live.store(S, std::memory_order_release);
     return true;
 }
 
@@ -1369,10 +1506,12 @@ void poseCallback(uintptr_t skel) {
         facePose(skel);
         bouncePose(skel);
         fitPose(skel);
+        intimatePose(skel);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_face.live.store(nullptr);
         g_bounce.live.store(nullptr);
         g_fit.live.store(nullptr);
+        g_intimate.live.store(nullptr);
         g_hlOff.store(0);
         g_poseFault.store(1);
     }
@@ -1408,7 +1547,7 @@ bool g_poseOk = false;          // the pose hook is in place and the callbacks a
 int g_poseTries = 0;
 double g_poseRetryAt = 0;
 bool g_hipJobs = false;         // the two job hooks for standing height
-double g_nextBind = 0;
+double g_nextBind = 0, g_nextCover = 0;
 uintptr_t g_boundSkel = 0;
 int g_boundSlots = 0;
 bool g_said = false;
@@ -1465,6 +1604,27 @@ int playedWho() {
         util::log("bodyshape: the ped played is %s", who == JASON ? "Jason" : who == LUCIA ? "Lucia" : "not Jason or Lucia");
     g_whoPed = me, g_whoCached = who, g_whoAt = t;
     return who;
+}
+// Clothes over the crotch: underwear, swimwear, lingerie, pants, shorts, skirts, dresses, cycling shorts and costumes.
+// The bulge moves these and the genitals' scale is held back while one is worn, so a larger body never pokes through.
+bool isCrotchCovering(uint32_t c) {
+    switch (c) {
+        case 0x768BC00Au: case 0x3E3E663Eu: case 0xC78A7E1Bu:  // undies, altundies, proxyundies
+        case 0xB26E035Du: case 0x156C4292u: case 0x8BE5B104u:  // lingerie, altlingerie, proxylingerie
+        case 0x1FA32872u: case 0x12E116B2u: case 0xDBF778A1u:  // swimsuit, altswimsuit, proxyswimsuit
+        case 0x1D4C528Au: case 0xC9A23663u: case 0xAED56539u:  // pants, altpants, proxypants
+        case 0x917311A8u: case 0x49C12CE0u: case 0xF5D208E9u:  // shorts, altshorts, proxyshorts
+        case 0xA0E3AB7Fu: case 0xDAB87ACEu: case 0xFC364CF7u:  // skirts, altskirts, proxyskirts
+        case 0xE067789Fu: case 0xF6DA9DB6u: case 0x98647411u:  // dress, altdress, proxydress
+        case 0x596DBAB8u: case 0xF6D4976Du: return true;       // costume, cycling
+        default: return false;
+    }
+}
+bool crotchCoveredNow(const Ped& ped) {
+    std::vector<uint32_t> cats;
+    if (!metaped::read(ped, &cats)) return g_crotchCovered;  // a failed read keeps the last known state
+    for (uint32_t c : cats) if (isCrotchCovering(c)) return true;
+    return false;
 }
 
 bool ours(uint32_t id) {
@@ -1592,12 +1752,14 @@ void applyPose(uintptr_t ped, const Shape& sh, double now, bool changed) {
     const float own = sh.own > 0 ? sh.own : 1.f;
     const float onPed = sizeNow(ped);
     const float hipShare = sh.stand && onPed > 0 ? std::max(0.f, onPed / own - 1.f) : 0.f;
-    const bool need = anyFace(sh) || anyBounce(sh) || anyFit(sh) || hipShare >= 0.01f;
+    const bool intimateNeed = g_who == JASON && (g_crotchCovered ? anyBulge(sh) : anyGenital(sh));
+    const bool need = anyFace(sh) || anyBounce(sh) || anyFit(sh) || intimateNeed || hipShare >= 0.01f;
     if (!need) {
-        if (g_face.live.load() || g_bounce.live.load() || g_fit.live.load() || g_hlOff.load() != 0) {
+        if (g_face.live.load() || g_bounce.live.load() || g_fit.live.load() || g_intimate.live.load() || g_hlOff.load() != 0) {
             g_face.live.store(nullptr);
             g_bounce.live.store(nullptr);
             g_fit.live.store(nullptr);
+            g_intimate.live.store(nullptr);
             g_hlOff.store(0);
         }
         return;
@@ -1614,8 +1776,8 @@ void applyPose(uintptr_t ped, const Shape& sh, double now, bool changed) {
                 return;
             }
             g_poseWhy = why;
-            util::log("bodyshape: face, fit, bounce and standing can't run: %s", why.c_str());
-            util::toast("Body Shape: face, fit and bounce aren't available: %s", i18n::tr(why).c_str());
+            util::log("bodyshape: face, fit, bounce, intimate and standing can't run: %s", why.c_str());
+            util::toast("Body Shape: face, fit, bounce and intimate aren't available: %s", i18n::tr(why).c_str());
             return;
         }
         attach(H_POSE, &poseCallback);
@@ -1646,8 +1808,8 @@ void applyPose(uintptr_t ped, const Shape& sh, double now, bool changed) {
     static double lastBind = -1;
     if (now - lastBind < 0.1) { g_bodyDirty = true; return; }
     lastBind = now;
-    const bool face = faceBind(ped, sh), bounce = bounceBind(ped, sh), fit = fitBind(ped, sh);  // all three, whatever one says
-    const bool ok = face && bounce && fit;
+    const bool face = faceBind(ped, sh), bounce = bounceBind(ped, sh), fit = fitBind(ped, sh), intimate = intimateBind(ped, sh);
+    const bool ok = face && bounce && fit && intimate;  // all of them, whatever one says
     hipBind(ped, hipShare >= 0.01f ? hipShare : 0.f);
     if (!ok && !g_said) {
         g_said = true;
@@ -1724,6 +1886,16 @@ bool holdsBone(Ped ped, int tag) {
             const int follow = followOf(b.name, share);
             if (sh.fit[b.grp] != 0 || (follow >= 0 && sh.bounce[follow / 2] > 0)) return true;
         }
+    if (anyGenital(sh)) {
+        if ((sh.intimate[I_LENGTH] != 0 || sh.intimate[I_GIRTH] != 0) && boneTag("mh_c_penisbase") == tag) return true;
+        if (sh.intimate[I_HEAD] != 0 && boneTag("mh_c_penishead") == tag) return true;
+        if (sh.intimate[I_BALLS] != 0)
+            for (const char* bone : {"mh_c_scrotum", "mh_l_testicle", "mh_r_testicle"})
+                if (boneTag(bone) == tag) return true;
+    }
+    if (anyBulge(sh))
+        for (const char* bone : {"gm_l01_c_pelvis_cf", "gm_l01_c_pelvis_lf", "gm_l01_c_pelvis_rf", "bm_pelvisfront", "mh_l_hipfront", "mh_r_hipfront"})
+            if (boneTag(bone) == tag) return true;
     if (g_hlOff.load() != 0)
         for (const char* bone : {"skel_root", "skel_l_thigh", "skel_l_calf", "skel_l_foot", "skel_r_thigh", "skel_r_calf", "skel_r_foot"})
             if (boneTag(bone) == tag) return true;
@@ -1756,15 +1928,15 @@ void tick(double now) {
     }
     if (g_poseFault.load() == 1) {
         g_poseFault.store(2);
-        util::log("bodyshape: a fault inside the game's pose: face, fit, bounce and standing are off until you restart");
-        util::toast("Body Shape: face, fit and bounce switched off after a fault (ViceHook.log)");
+        util::log("bodyshape: a fault inside the game's pose: face, fit, bounce, intimate and standing are off until you restart");
+        util::toast("Body Shape: face, fit, bounce and intimate switched off after a fault (ViceHook.log)");
     }
     // One of our pages is open: who is played is followed even with nothing set, so a page opened before the character
     // was there doesn't stay on "Not Available".
     bool ours = false;
     if (g_root >= 0 && ui::isOpen()) {
         const int m = ui::currentMenu();
-        ours = m == g_root || m == g_presetMenu || m == g_faceMenu || m == g_fitMenu || m == g_bounceMenu;
+        ours = m == g_root || m == g_presetMenu || m == g_faceMenu || m == g_fitMenu || m == g_bounceMenu || m == g_intimateMenu;
         for (int g : g_groupMenu) ours = ours || m == g;
         for (int g : g_faceSect) ours = ours || m == g;
     }
@@ -1774,7 +1946,7 @@ void tick(double now) {
     if (!ours) shown = -2;
     // Nothing set for either character and nothing of ours on the game: nothing to do (not even asking who is played).
     if (!ours && !anyActive(g_s[0]) && !anyActive(g_s[1]) && g_written.empty() && !g_sizeWritten && !g_face.live.load() && !g_bounce.live.load() &&
-        !g_fit.live.load() && g_hlOff.load() == 0)
+        !g_fit.live.load() && !g_intimate.live.load() && g_hlOff.load() == 0)
         return;
     const int who = playedWho();
     g_who = who;
@@ -1783,10 +1955,11 @@ void tick(double now) {
         ui::refresh();
     }
     if (who < 0) {  // another model: its skeleton isn't shaped
-        if (g_face.live.load() || g_bounce.live.load() || g_fit.live.load()) {
+        if (g_face.live.load() || g_bounce.live.load() || g_fit.live.load() || g_intimate.live.load()) {
             g_face.live.store(nullptr);
             g_bounce.live.store(nullptr);
             g_fit.live.store(nullptr);
+            g_intimate.live.store(nullptr);
         }
         g_hlOff.store(0);
         return;
@@ -1810,8 +1983,18 @@ void tick(double now) {
         g_sizeWritten = false;
         g_ped = ped, g_pedWho = who;
         g_boundSkel = 0;
+        g_nextCover = 0;
         g_bodyDirty = true;
         g_baseRead = false;
+    }
+    if (who != JASON) g_crotchCovered = false;
+    if (who == JASON && anyIntimate(sh) && now >= g_nextCover) {
+        g_nextCover = now + 0.25;  // clothes change without a skeleton change too: look again a few times a second
+        const bool covered = crotchCoveredNow(game::me());
+        if (covered != g_crotchCovered) {
+            g_crotchCovered = covered;
+            g_fitDirty = g_intimateDirty = true;
+        }
     }
     // the character's own size and body, read the first time something is set, before anything of ours is on them
     // (kept in bodyshape.ini, so later starts and an Insert reload use the same)
@@ -1845,8 +2028,8 @@ void tick(double now) {
         sizeSet(ped, own - 1.f);
         g_sizeWritten = false;
     }
-    const bool changed = g_bodyDirty || g_faceDirty || g_fitDirty || g_bounceDirty;
-    g_bodyDirty = g_faceDirty = g_fitDirty = g_bounceDirty = false;
+    const bool changed = g_bodyDirty || g_faceDirty || g_fitDirty || g_bounceDirty || g_intimateDirty;
+    g_bodyDirty = g_faceDirty = g_fitDirty = g_bounceDirty = g_intimateDirty = false;
     applyPose(ped, sh, now, changed);
 #else
     (void)now;
@@ -1869,6 +2052,7 @@ void off() {
     g_face.live.store(nullptr);
     g_bounce.live.store(nullptr);
     g_fit.live.store(nullptr);
+    g_intimate.live.store(nullptr);
     g_hlOff.store(0);
     g_ped = 0;
     g_pedWho = -1;
@@ -1886,6 +2070,7 @@ void shutdown(bool processExit) {
     g_face.live.store(nullptr);
     g_bounce.live.store(nullptr);
     g_fit.live.store(nullptr);
+    g_intimate.live.store(nullptr);
     g_hlOff.store(0);
     if (g_state > 0) detachAll(!processExit);
 #else
@@ -2058,6 +2243,25 @@ void facePage(ui::Menu& m, int sect) {
                [] { g_faceDirty = true; touch(); }).exp();
     }
 }
+void intimatePage(ui::Menu& m) {
+    if (!header(m)) return;
+    if (g_who != JASON) {
+        const char* why = "Intimate shape is for Jason only.";
+        m.info("Not Available", why, [why] { return i18n::tr(why); });
+        return;
+    }
+    Shape& s = cur();
+    for (int i = 0; i < I_COUNT; ++i) {
+        const IntimateCtl& c = kIntimate[i];
+        m.real(c.label, &s.intimate[i], c.lo, c.hi, c.step, i == I_BULGE ? "%.1f cm" : "%+.0f%%", c.desc, [] { g_intimateDirty = true; touch(); }).exp();
+    }
+    m.action("Reset Intimate", "Every intimate slider back to the character's own.", [] {
+        for (float& v : cur().intimate) v = 0;
+        g_intimateDirty = true;
+        touch();
+        ui::refresh();
+    });
+}
 }  // namespace
 
 int buildMenu() {
@@ -2100,6 +2304,8 @@ int buildMenu() {
             ui::refresh();
         });
     };
+    g_intimateMenu = ui::create("Intimate");
+    ui::get(g_intimateMenu).rebuild = [](ui::Menu& m) { intimatePage(m); };
     g_bounceMenu = ui::create("Bounce");
     ui::get(g_bounceMenu).rebuild = [](ui::Menu& m) {
         if (!header(m)) return;
@@ -2168,13 +2374,15 @@ int buildMenu() {
         m.link("Face Shape", g_faceMenu, "Head, jaw, chin, cheeks, eyes, ears, teeth and neck.");
         m.link("Clothes Fit", g_fitMenu, "Clothes further from the body or closer, in centimetres; shoulder width and arm length.");
         m.link("Bounce", g_bounceMenu, "Breast and butt bounce, softness and settling.");
+        if (g_who == JASON)
+            m.link("Intimate", g_intimateMenu, "Penis length and girth, head size, balls, and the bulge of underwear, pants, shorts and swimwear.");
         m.action("Random Body", "A random body: fat, muscle and shape (again for another one).", [] {
             randomBody(cur());
             g_bodyDirty = true;
             touch();
             ui::refresh();
         }).exp();
-        m.action("Reset Body", "Every body slider and the size back to the character's own (face, fit and bounce stay).", [] {
+        m.action("Reset Body", "Every body slider and the size back to the character's own (face, fit, bounce and intimate stay).", [] {
             Shape& s = cur();
             for (float& v : s.body) v = 0;
             s.size = 100.f;
@@ -2182,13 +2390,13 @@ int buildMenu() {
             touch();
             ui::refresh();
         });
-        m.action("Reset Everything", "Body, size, face, clothes fit and bounce all back to the character's own.", [] {
+        m.action("Reset Everything", "Body, size, face, clothes fit, bounce and intimate all back to the character's own.", [] {
             Shape& s = cur();
             const auto base = s.base;
             const float own = s.own;
             s = Shape{};
             s.base = base, s.own = own;
-            g_bodyDirty = g_faceDirty = g_fitDirty = g_bounceDirty = true;
+            g_bodyDirty = g_faceDirty = g_fitDirty = g_bounceDirty = g_intimateDirty = true;
             touch();
             ui::refresh();
             util::notify("Body Shape: %s's own body is back", i18n::tr(whoName(g_who)).c_str());
@@ -2198,7 +2406,7 @@ int buildMenu() {
     return g_root;
 }
 
-// Reset Kerosene (0.12.0, #101): both characters' body, size, face, fit and bounce back to their own, saved at once.
+// Reset Kerosene (0.12.0, #101): both characters' body, size, face, fit, bounce and intimate back to their own, saved at once.
 void resetAll() {
     for (Shape& s : g_s) {
         const auto base = s.base;
@@ -2206,7 +2414,7 @@ void resetAll() {
         s = Shape{};
         s.base = base, s.own = own;
     }
-    g_bodyDirty = g_faceDirty = g_fitDirty = g_bounceDirty = true;
+    g_bodyDirty = g_faceDirty = g_fitDirty = g_bounceDirty = g_intimateDirty = true;
     g_dirtySave = true;
     g_saveAt = util::now();
 }
