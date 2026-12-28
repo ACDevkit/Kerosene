@@ -88,8 +88,9 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
     if (intimate >= 0) {
         ui::push(intimate);
         CHECK(row(intimate, "Penis Length") >= 0 && row(intimate, "Penis Girth") >= 0 && row(intimate, "Penis Head Size") >= 0 &&
-              row(intimate, "Balls Size") >= 0 && row(intimate, "Clothing Bulge") >= 0 && row(intimate, "Reset Intimate") >= 0,
-              "Intimate lists penis length, girth, head, balls, clothing bulge and reset");
+              row(intimate, "Balls Size") >= 0 && row(intimate, "Clothing Bulge") >= 0 && row(intimate, "Bulge Jiggle") >= 0 &&
+              row(intimate, "Reset Intimate") >= 0,
+              "Intimate lists penis length, girth, head, balls, clothing bulge, bulge jiggle and reset");
         if (row(intimate, "Penis Length") >= 0 && row(intimate, "Clothing Bulge") >= 0) {
             auto& len = ui::get(intimate).items[row(intimate, "Penis Length")];
             auto& girth = ui::get(intimate).items[row(intimate, "Penis Girth")];
@@ -104,6 +105,11 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
             *head.f = 10.f; head.fn();
             *balls.f = 30.f; balls.fn();
             *bulge.f = 2.5f; bulge.fn();
+            if (row(intimate, "Bulge Jiggle") >= 0) {
+                auto& jiggle = ui::get(intimate).items[row(intimate, "Bulge Jiggle")];
+                CHECK(jiggle.type == ui::Type::Toggle && jiggle.b && !*jiggle.b, "Bulge Jiggle starts off");
+                if (jiggle.b) { *jiggle.b = true; jiggle.fn(); }
+            }
         }
         ui::pop();
     }
@@ -125,8 +131,9 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
           "Lucia's settings are written to bodyshape.ini, under her name only");
     CHECK(file.find("jason.intimate.penis_length=50") != std::string::npos && file.find("jason.intimate.penis_girth=25") != std::string::npos &&
           file.find("jason.intimate.penis_head=10") != std::string::npos && file.find("jason.intimate.balls_size=30") != std::string::npos &&
-          file.find("jason.intimate.bulge=2.5") != std::string::npos && file.find("lucia.intimate") == std::string::npos,
-          "Jason's intimate settings are written to bodyshape.ini, under his name only");
+          file.find("jason.intimate.bulge=2.5") != std::string::npos && file.find("jason.intimate.bulge_jiggle=1") != std::string::npos &&
+          file.find("lucia.intimate") == std::string::npos,
+          "Jason's intimate settings and bulge jiggle are written to bodyshape.ini, under his name only");
 
     // Reset Everything
     ui::get(root).items[row(root, "Reset Everything")].fn();
@@ -135,12 +142,15 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
     ui::get(root).items[row(root, "Reset Everything")].fn();
     if (intimate >= 0) {
         ui::push(intimate);
-        CHECK(*ui::get(intimate).items[row(intimate, "Penis Length")].f == 0.f && *ui::get(intimate).items[row(intimate, "Clothing Bulge")].f == 0.f,
-              "Reset Everything puts Jason's intimate sliders back");
+        CHECK(*ui::get(intimate).items[row(intimate, "Penis Length")].f == 0.f && *ui::get(intimate).items[row(intimate, "Clothing Bulge")].f == 0.f &&
+              ui::get(intimate).items[row(intimate, "Bulge Jiggle")].b && !*ui::get(intimate).items[row(intimate, "Bulge Jiggle")].b,
+              "Reset Everything puts Jason's intimate sliders and jiggle back");
         { auto& len = ui::get(intimate).items[row(intimate, "Penis Length")]; *len.f = 20.f; len.fn(); }
+        { auto& jiggle = ui::get(intimate).items[row(intimate, "Bulge Jiggle")]; *jiggle.b = true; jiggle.fn(); }
         ui::get(intimate).items[row(intimate, "Reset Intimate")].fn();
-        CHECK(*ui::get(intimate).items[row(intimate, "Penis Length")].f == 0.f && *ui::get(intimate).items[row(intimate, "Clothing Bulge")].f == 0.f,
-              "Reset Intimate puts every intimate slider back");
+        CHECK(*ui::get(intimate).items[row(intimate, "Penis Length")].f == 0.f && *ui::get(intimate).items[row(intimate, "Clothing Bulge")].f == 0.f &&
+              !*ui::get(intimate).items[row(intimate, "Bulge Jiggle")].b,
+              "Reset Intimate puts every intimate slider and jiggle back");
         ui::pop();
     }
     bodyshape::simSet(true, 1);

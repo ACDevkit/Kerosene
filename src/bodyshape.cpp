@@ -32,8 +32,9 @@
 //                  0x05129280 to steer by the head's own directions);
 //     bounce       breast and butt bones on a damped spring that follows the body;
 //     clothes fit  a garment's own bones (gm_*) moved outward or inward from the body bone they hang on; build: upper
-//                  arms and forearms lengthened along their own line; the bulge pushes the front of the clothes out;
-//     intimate     Jason's genital bones scaled while the crotch is bare (base, head, scrotum or testicles);
+//                  arms and forearms lengthened along their own line; the bulge pushes the front of the clothes out
+//                  and hangs lower as it grows, with an optional jiggle spring; intimate: Jason's genital bones scaled
+//                  while the crotch is bare (base, head, scrotum or testicles);
 //     standing     a body taller than the character's own would stand on bent knees (the game holds the hips at the
 //                  rig's height): the root is lifted and the legs straightened so the feet stay where they were. The
 //                  frame the skeleton was posed from is read from the pose job's registers (rsi, rdi at the call at
@@ -210,6 +211,9 @@ const IntimateCtl kIntimate[I_COUNT] = {
     {"bulge", "Clothing Bulge", "How far the front of underwear, pants, shorts and swimwear is pushed out (centimetres).", 0.f, 6.f, 0.5f},
 };
 
+// Intimate-only toggle (not one of the sliders): the bulge sways with the body like the bounce springs do.
+const char* const kBulgeJiggleDesc = "The clothing bulge sways and settles as the body moves (needs a Clothing Bulge above 0).";
+
 // ============================================================================================
 //  Each character's choices (Kerosene\bodyshape.ini)
 // ============================================================================================
@@ -222,6 +226,7 @@ struct Shape {
     float fit[NFIT] = {};      // centimetres
     float bounce[4] = {0.f, 0.f, 50.f, 50.f};
     float intimate[I_COUNT] = {};  // Jason only: percent for the genitals, centimetres for the clothes bulge
+    bool bulgeJiggle = false;  // the clothes bulge sways with the body (Intimate page toggle)
     bool stand = true;         // a taller body stands on straight legs
     std::map<uint32_t, float> base;  // the character's own control values, read before anything was written
     float own = 0.f;           // the character's own size factor (0: not read yet)
@@ -255,6 +260,7 @@ void load() {
         for (int i = 0; i < NFIT; ++i) s.fit[i] = std::min(kFitHi, std::max(kFit[i].lo, ini.getf(p + "fit." + kFit[i].key, 0.f)));
         for (int i = 0; i < 4; ++i) s.bounce[i] = std::min(kBounce[i].hi, std::max(0.f, ini.getf(p + "bounce." + kBounce[i].key, kBounce[i].def)));
         for (int i = 0; i < I_COUNT; ++i) s.intimate[i] = std::min(kIntimate[i].hi, std::max(kIntimate[i].lo, ini.getf(p + "intimate." + kIntimate[i].key, 0.f)));
+        s.bulgeJiggle = ini.geti(p + "intimate.bulge_jiggle", 0) != 0;
         s.stand = ini.geti(p + "stand", 1) != 0;
         const float own = ini.getf(p + "own_size", 0.f);
         s.own = std::isfinite(own) && own > 0.8f && own < 1.25f ? own : 0.f;
@@ -280,6 +286,7 @@ void save() {
         for (int i = 0; i < NFIT; ++i) if (s.fit[i] != 0) ini.set(p + "fit." + kFit[i].key, num(s.fit[i]));
         for (int i = 0; i < 4; ++i) if (s.bounce[i] != kBounce[i].def) ini.set(p + "bounce." + kBounce[i].key, num(s.bounce[i]));
         for (int i = 0; i < I_COUNT; ++i) if (s.intimate[i] != 0) ini.set(p + "intimate." + kIntimate[i].key, num(s.intimate[i]));
+        if (s.bulgeJiggle) ini.seti(p + "intimate.bulge_jiggle", 1);
         if (!s.stand) ini.seti(p + "stand", 0);
         if (s.own > 0) ini.set(p + "own_size", num(s.own));
         for (const auto& b : s.base) { char k[16]; snprintf(k, sizeof k, "%08X", b.first); ini.set(p + "base." + k, num(b.second)); }
@@ -824,9 +831,10 @@ bool bodyAxes(const Skel& s, float side[3], float up[3], float fwd[3]) {
     return true;
 }
 
-// The pelvis's forward direction in the world right now, for the clothes bulge: the pelvis, the spine joint above it
-// and the two hip joints form a frame that follows the pelvis, so head and upper-body turns do not steer it.
-bool pelvisForward(const Skel& s, float fwd[3]) {
+// The pelvis's forward and downward directions in the world right now, for the clothes bulge: the pelvis, the spine
+// joint above it and the two hip joints form a frame that follows the pelvis, so head and upper-body turns do not
+// steer it. The downward direction is used to let a large bulge hang instead of poking straight out.
+bool pelvisFrame(const Skel& s, float fwd[3], float down[3]) {
     auto idx = [&](const char* nm) { return boneIndex(s.obj, nm); };
     float p[3], sp[3], lt[3], rt[3];
     if (!worldPos(s.obj, idx("skel_pelvis"), p) || !worldPos(s.obj, idx("skel_spine0"), sp) || !worldPos(s.obj, idx("skel_l_thigh"), lt) ||
@@ -854,6 +862,7 @@ bool pelvisForward(const Skel& s, float fwd[3]) {
         const float d[3] = {front[0] - back[0], front[1] - back[1], front[2] - back[2]};
         if (fwd[0] * d[0] + fwd[1] * d[1] + fwd[2] * d[2] < 0) fwd[0] = -fwd[0], fwd[1] = -fwd[1], fwd[2] = -fwd[2];
     }
+    down[0] = -up[0], down[1] = -up[1], down[2] = -up[2];
     return true;
 }
 
@@ -1056,16 +1065,28 @@ bool bounceBind(uintptr_t ped, const Shape& sh) {
 }
 
 // ---- clothes fit ------------------------------------------------------------------------------
-// bl: a forward push in the parent bone's space (the clothes bulge), on top of the fit's own offset.
-struct FitEnt { int slot = -1, grp = 0, pslot = -1, follow = -1; float fw = 0, bt[3] = {}, lt[3] = {}, bl[3] = {}; bool seen = false; };
-struct FitSet { uintptr_t skel = 0; int n = 0, slots = 0; float off[NFIT] = {}; FitEnt e[NFB + 8]; };
+// bl: a push forward and down in the parent bone's space (the clothes bulge), on top of the fit's own offset;
+// jw: how much of the bulge jiggle spring this bone takes (0: not a bulge bone).
+struct FitEnt { int slot = -1, grp = 0, pslot = -1, follow = -1; float fw = 0, bt[3] = {}, lt[3] = {}, bl[3] = {}, jw = 0; bool seen = false; };
+struct FitSet {
+    uintptr_t skel = 0; int n = 0, slots = 0;
+    float off[NFIT] = {};
+    FitEnt e[NFB + 8];
+    // Bulge jiggle: a damped spring in object space trailing the centre front bone, shared by the bulge bones.
+    bool jiggle = false;
+    int janchor = -1, jpslot = -1;
+    int64_t jlast = 0;
+    float jx[3] = {}, jv[3] = {}, jampl = 0;
+};
+constexpr float kBulgeJiggleMax = 0.03f;  // metres the jiggle may swing away from rest
 Ring<FitSet> g_fit;
 // Garments with the GM_L01 rig have their own front pelvis bones; garments skinned only to the body (briefs, swimwear)
 // follow the body's front pelvis helper bones instead. These body bones are gated on covered clothes in fitBind, so they
-// never push bare skin out.
-struct BulgeBone { const char* name; float w; };
-const BulgeBone kBulgeGm[] = {{"gm_l01_c_pelvis_cf", 1.f}, {"gm_l01_c_pelvis_lf", 0.35f}, {"gm_l01_c_pelvis_rf", 0.35f}};
-const BulgeBone kBulgeBody[] = {{"bm_pelvisfront", 1.f}, {"mh_l_hipfront", 0.5f}, {"mh_r_hipfront", 0.5f}};
+// never push bare skin out. w is the forward share, hang the downward share of the droop (the centre front hangs more
+// than the sides, so the pouch rounds and sags instead of moving straight out as one block).
+struct BulgeBone { const char* name; float w; float hang; };
+const BulgeBone kBulgeGm[] = {{"gm_l01_c_pelvis_cf", 1.f, 1.f}, {"gm_l01_c_pelvis_lf", 0.35f, 0.60f}, {"gm_l01_c_pelvis_rf", 0.35f, 0.60f}};
+const BulgeBone kBulgeBody[] = {{"bm_pelvisfront", 1.f, 1.f}, {"mh_l_hipfront", 0.5f, 0.55f}, {"mh_r_hipfront", 0.5f, 0.55f}};
 bool bulgeUsesGm(const Skel& s) { return slotOf(s, boneIndex(s.obj, kBulgeGm[0].name)) >= 0; }
 // Which bounce spring a garment bone lies over (0/1 breasts, 2/3 butt; -1 none), and how much of its swing it takes.
 int followOf(const char* name, float& w) {
@@ -1089,6 +1110,56 @@ void fitPose(uintptr_t skel) {
     const int n = *reinterpret_cast<int32_t*>(skel + 0x1D8);
     if (!buf || n != S->slots) return;
     const bool swing = g_swingSkel.load(std::memory_order_relaxed) == skel;  // g_swing is of this pass
+    const auto upd = reinterpret_cast<UpdateFn>(g_base + kSkelUpdate);
+    const bool jig = S->jiggle && S->janchor >= 0 && S->janchor < S->n && S->jpslot >= 0 && S->jpslot < n;
+    float jigOff[3] = {0, 0, 0};  // object-space swing of the bulge this pass
+    if (jig) {
+        FitEnt& A = S->e[S->janchor];
+        if (A.slot >= 0 && A.slot < n) {
+            upd(skel);  // parent transforms for the anchor point (bouncePose may not have run)
+            float* dA = reinterpret_cast<float*>(buf + size_t(A.slot) * 48);
+            if (!A.seen || dA[4] != A.lt[0] || dA[5] != A.lt[1] || dA[6] != A.lt[2]) A.bt[0] = dA[4], A.bt[1] = dA[5], A.bt[2] = dA[6];
+            const float* P = reinterpret_cast<const float*>(buf + size_t(n + 1 + S->jpslot) * 48);
+            const float sv[3] = {A.bt[0] * P[8], A.bt[1] * P[9], A.bt[2] * P[10]};
+            float r[3];
+            qrot(P, sv, r);
+            const float pt[3] = {P[4] + r[0], P[5] + r[1], P[6] + r[2]};  // where the animation puts the centre front bone
+            if (std::isfinite(pt[0] + pt[1] + pt[2])) {
+                static double qpf = 0;
+                LARGE_INTEGER now;
+                QueryPerformanceCounter(&now);
+                if (qpf == 0) {
+                    LARGE_INTEGER f;
+                    QueryPerformanceFrequency(&f);
+                    qpf = double(f.QuadPart);
+                }
+                double dt = S->jlast ? double(now.QuadPart - S->jlast) / qpf : 0;
+                const bool fresh = dt <= 0 || dt > 0.25;   // first pass, or the game stood still (pause, loading): from rest
+                const bool again = !fresh && dt < 0.002;   // a second pass in the same frame: no time passes
+                if (!again) S->jlast = now.QuadPart;
+                dt = again ? 0 : std::min(dt, 1.0 / 30);
+                const float dx = S->jx[0] - pt[0], dy = S->jx[1] - pt[1], dz = S->jx[2] - pt[2];
+                if (fresh || dx * dx + dy * dy + dz * dz > 0.09f) {
+                    memcpy(S->jx, pt, 12);
+                    S->jv[0] = S->jv[1] = S->jv[2] = 0;
+                }
+                const int steps = again ? 0 : std::max(1, int(std::ceil(dt * 240.0)));
+                const float h = steps ? float(dt / steps) : 0.f;
+                constexpr float hz = 3.2f;     // softer and slower than the small body-part springs
+                constexpr float zeta = 0.32f;  // a couple of swings, then rest
+                const float w = 6.2831853f * hz, k = w * w, c = 2.f * zeta * w;
+                for (int st = 0; st < steps; ++st)
+                    for (int a = 0; a < 3; ++a) {
+                        S->jv[a] += (-k * (S->jx[a] - pt[a]) - c * S->jv[a]) * h;
+                        S->jx[a] += S->jv[a] * h;
+                    }
+                for (int a = 0; a < 3; ++a) jigOff[a] = (S->jx[a] - pt[a]) * S->jampl;
+                const float len = vlen(jigOff);
+                if (!std::isfinite(len)) jigOff[0] = jigOff[1] = jigOff[2] = 0;
+                else if (len > kBulgeJiggleMax) for (float& o : jigOff) o *= kBulgeJiggleMax / len;
+            }
+        }
+    }
     bool wrote = false;
     for (int i = 0; i < S->n; ++i) {
         FitEnt& e = S->e[i];
@@ -1100,6 +1171,15 @@ void fitPose(uintptr_t skel) {
             const float wo[3] = {g_swing[e.follow][0] * e.fw, g_swing[e.follow][1] * e.fw, g_swing[e.follow][2] * e.fw};
             qrot(qc, wo, jl);
             for (int a = 0; a < 3; ++a) jl[a] = std::fabs(P[8 + a]) > 1e-3f ? jl[a] / P[8 + a] : 0.f;
+            if (!std::isfinite(jl[0] + jl[1] + jl[2])) jl[0] = jl[1] = jl[2] = 0;
+        }
+        if (jig && e.jw > 0 && e.pslot >= 0 && e.pslot < n) {
+            const float* P = reinterpret_cast<const float*>(buf + size_t(n + 1 + e.pslot) * 48);
+            const float qc[4] = {-P[0], -P[1], -P[2], P[3]};
+            const float jo[3] = {jigOff[0] * e.jw, jigOff[1] * e.jw, jigOff[2] * e.jw};
+            float lj[3];
+            qrot(qc, jo, lj);
+            for (int a = 0; a < 3; ++a) jl[a] += std::fabs(P[8 + a]) > 1e-3f ? lj[a] / P[8 + a] : 0.f;
             if (!std::isfinite(jl[0] + jl[1] + jl[2])) jl[0] = jl[1] = jl[2] = 0;
         }
         float* d = reinterpret_cast<float*>(buf + size_t(e.slot) * 48);
@@ -1153,11 +1233,16 @@ bool fitBind(uintptr_t ped, const Shape& sh) {
                 if (live->e[i].slot == slot) e = live->e[i];
         e.slot = slot, e.grp = b.grp, e.pslot = pslot, e.follow = follow, e.fw = fw;
         e.bl[0] = e.bl[1] = e.bl[2] = 0;
+        e.jw = 0;
     }
     if (bulge) {
         const float cm = std::min(kIntimate[I_BULGE].hi, std::max(0.f, sh.intimate[I_BULGE])) * 0.01f;
-        float fwd[3];
-        if (cm > 0 && pelvisForward(s, fwd)) {
+        float fwd[3], down[3];
+        if (cm > 0 && pelvisFrame(s, fwd, down)) {
+            // Larger bulges hang: some of the push goes downward, growing faster than the reach, so the pouch
+            // rounds and droops instead of poking straight out.
+            const float reach = cm * (1.f - 0.03f * cm);
+            const float droop = cm * (0.25f + 0.085f * cm);
             const bool gm = bulgeUsesGm(s);
             auto addBulge = [&](const BulgeBone* list, int count) {
                 for (int k = 0; k < count; ++k) {
@@ -1166,7 +1251,12 @@ bool fitBind(uintptr_t ped, const Shape& sh) {
                     if (slot < 0) continue;
                     float q[4];
                     if (!worldRot(s.obj, parentOf(s, bi), q)) continue;
-                    const float wv[3] = {fwd[0] * cm * bb.w, fwd[1] * cm * bb.w, fwd[2] * cm * bb.w};
+                    const int pslot = slotOf(s, parentOf(s, bi));
+                    const float wv[3] = {
+                        fwd[0] * reach * bb.w + down[0] * droop * bb.hang,
+                        fwd[1] * reach * bb.w + down[1] * droop * bb.hang,
+                        fwd[2] * reach * bb.w + down[2] * droop * bb.hang,
+                    };
                     const float qc[4] = {-q[0], -q[1], -q[2], q[3]};
                     float lv[3];
                     qrot(qc, wv, lv);
@@ -1180,13 +1270,23 @@ bool fitBind(uintptr_t ped, const Shape& sh) {
                         if (live && live->skel == S->skel)
                             for (int i = 0; i < live->n; ++i)
                                 if (live->e[i].slot == slot) { *e = live->e[i]; break; }
-                        e->slot = slot, e->grp = NFIT, e->pslot = -1, e->follow = -1, e->fw = 0;
+                        e->slot = slot, e->grp = NFIT, e->pslot = pslot, e->follow = -1, e->fw = 0, e->seen = false;
+                        e->bl[0] = e->bl[1] = e->bl[2] = 0;
+                        e->jw = 0;
                     }
+                    e->pslot = pslot;
                     e->bl[0] = lv[0], e->bl[1] = lv[1], e->bl[2] = lv[2];
+                    e->jw = bb.hang;
+                    if (S->janchor < 0 && pslot >= 0) {
+                        S->janchor = int(e - S->e);
+                        S->jpslot = pslot;
+                    }
                 }
             };
             if (gm) addBulge(kBulgeGm, int(sizeof kBulgeGm / sizeof kBulgeGm[0]));
             else addBulge(kBulgeBody, int(sizeof kBulgeBody / sizeof kBulgeBody[0]));
+            S->jiggle = sh.bulgeJiggle;
+            S->jampl = std::min(1.f, cm / 4.f);  // small bulges barely swing; 4 cm and up take the full spring
         }
     }
     g_fit.live.store(S, std::memory_order_release);
@@ -1942,8 +2042,8 @@ bool holdsBone(Ped ped, int tag) {
         const uintptr_t pedObj = uintptr_t(pedObject());
         Skel s;
         if (pedObj && openSkel(pedObj, s)) {
-            float fwd[3];
-            if (pelvisForward(s, fwd)) {
+            float fwd[3], down[3];
+            if (pelvisFrame(s, fwd, down)) {
                 const bool gm = bulgeUsesGm(s);
                 const BulgeBone* list = gm ? kBulgeGm : kBulgeBody;
                 const int count = int(gm ? sizeof kBulgeGm / sizeof kBulgeGm[0] : sizeof kBulgeBody / sizeof kBulgeBody[0]);
@@ -2311,8 +2411,10 @@ void intimatePage(ui::Menu& m) {
         const IntimateCtl& c = kIntimate[i];
         m.real(c.label, &s.intimate[i], c.lo, c.hi, c.step, i == I_BULGE ? "%.1f cm" : "%+.0f%%", c.desc, [] { g_intimateDirty = true; touch(); }).exp();
     }
+    m.toggle("Bulge Jiggle", &s.bulgeJiggle, kBulgeJiggleDesc, [] { g_intimateDirty = true; touch(); }).exp();
     m.action("Reset Intimate", "Every intimate slider back to the character's own.", [] {
         for (float& v : cur().intimate) v = 0;
+        cur().bulgeJiggle = false;
         g_intimateDirty = true;
         touch();
         ui::refresh();
