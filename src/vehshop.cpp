@@ -689,6 +689,11 @@ bool g_bulletproof = false;
 
 std::string countText(size_t n) { return n ? util::fmt("%zu", n) : std::string(); }
 
+void addPartSwatch(ui::Menu& m, uint32_t item) {
+    const int32_t rgb = item ? colourOf(item) : -1;
+    if (rgb >= 0) m.items.back().labelSwatch = (uint32_t(rgb) << 8) | 0xFFu;
+}
+
 int g_unnamedOnPage = 0;  // the unnamed parts numbered on the page being built
 void partRow(ui::Menu& m, uint32_t slot, uint32_t item, bool anyPart, const char* desc) {
     m.action(label(slot, item, &g_unnamedOnPage), desc, [slot, item, anyPart] {
@@ -696,6 +701,7 @@ void partRow(ui::Menu& m, uint32_t slot, uint32_t item, bool anyPart, const char
          if (v.valid()) fit(v, slot, item, anyPart);
      })
         .val([slot, item] { return current(slot) == int64_t(item) ? i18n::tr("Fitted") : std::string(); });
+    addPartSwatch(m, item);
 }
 
 void buildSlot(ui::Menu& m) {
@@ -711,11 +717,14 @@ void buildSlot(ui::Menu& m) {
     if (Stock* s = stockOf(c.v, false))
         if (s->items.count(g_slot)) {
             const uint32_t own = s->items[g_slot];
-            if (own || !wheelSlot) m.action(util::fmt(i18n::tr("Stock: %s").c_str(), itemName(own).c_str()), "What this vehicle had in this slot before "
-                     "Kerosene changed it.", [own] {
-                const Vehicle v = needCar();
-                if (v.valid()) fit(v, g_slot, own, true);
-            });
+            if (own || !wheelSlot) {
+                m.action(util::fmt(i18n::tr("Stock: %s").c_str(), itemName(own).c_str()), "What this vehicle had in this slot before "
+                         "Kerosene changed it.", [own] {
+                    const Vehicle v = needCar();
+                    if (v.valid()) fit(v, g_slot, own, true);
+                });
+                addPartSwatch(m, own);
+            }
         }
     if (!wheelSlot) m.action("Remove", "Takes the part in this slot off. Some slots (body, rims) need a part, so the game may put "
              "one back.", [] {
