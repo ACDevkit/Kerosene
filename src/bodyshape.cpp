@@ -219,7 +219,6 @@ const IntimateCtl kIntimate[I_COUNT] = {
 // Intimate page's quick switch for the dedicated Bulge Jiggle setting on the Bounce page.
 const char* const kBulgeJiggleDesc = "The clothing bulge and naked genitals sway as the body moves (same setting as Bounce > Bulge Jiggle).";
 const char* const kBulgeDroopDesc = "How much a bigger bulge hangs down instead of poking straight out (100% is the default curve, 0% is straight out).";
-const char* const kBulgeLinkDesc = "The clothing bulge follows the naked size sliders instead of the Clothing Bulge slider.";
 
 // ============================================================================================
 //  Each character's choices (Kerosene\bodyshape.ini)
@@ -234,7 +233,6 @@ struct Shape {
     float bounce[NBOUNCE] = {0.f, 0.f, 50.f, 50.f, 0.f, 50.f, 50.f};
     float intimate[I_COUNT] = {};  // Jason only: percent for the genitals, centimetres for the clothes bulge
     float bulgeDroop = 100.f;  // percent of the default droop curve (0 is straight out)
-    bool bulgeLinked = false;  // the clothes bulge follows the naked size sliders
     bool stand = true;         // a taller body stands on straight legs
     std::map<uint32_t, float> base;  // the character's own control values, read before anything was written
     float own = 0.f;           // the character's own size factor (0: not read yet)
@@ -257,7 +255,6 @@ int g_bulgeWear = BW_NONE;     // what covers the crotch now: selects the drape 
 bool g_bulgeToggle = false;    // mirror for the Intimate page's Bulge Jiggle toggle (bounce.bulge is the source)
 
 std::wstring iniPath() { return util::dataDir() + L"bodyshape.ini"; }
-float linkedBulgeCm(const Shape& s);
 
 void load() {
     if (g_loaded) return;
@@ -274,8 +271,6 @@ void load() {
         for (int i = 0; i < NBOUNCE; ++i) s.bounce[i] = std::min(kBounce[i].hi, std::max(0.f, ini.getf(p + "bounce." + kBounce[i].key, kBounce[i].def)));
         for (int i = 0; i < I_COUNT; ++i) s.intimate[i] = std::min(kIntimate[i].hi, std::max(kIntimate[i].lo, ini.getf(p + "intimate." + kIntimate[i].key, 0.f)));
         s.bulgeDroop = std::min(200.f, std::max(0.f, ini.getf(p + "intimate.bulge_droop", 100.f)));
-        s.bulgeLinked = ini.geti(p + "intimate.bulge_linked", 0) != 0;
-        if (s.bulgeLinked) s.intimate[I_BULGE] = linkedBulgeCm(s);
         // Older builds stored the intimate jiggle as a switch; carry it over to the Bounce page's amount.
         if (s.bounce[4] <= 0 && ini.geti(p + "intimate.bulge_jiggle", 0) != 0) s.bounce[4] = 100.f;
         s.stand = ini.geti(p + "stand", 1) != 0;
@@ -304,7 +299,6 @@ void save() {
         for (int i = 0; i < NBOUNCE; ++i) if (s.bounce[i] != kBounce[i].def) ini.set(p + "bounce." + kBounce[i].key, num(s.bounce[i]));
         for (int i = 0; i < I_COUNT; ++i) if (s.intimate[i] != 0) ini.set(p + "intimate." + kIntimate[i].key, num(s.intimate[i]));
         if (s.bulgeDroop != 100.f) ini.set(p + "intimate.bulge_droop", num(s.bulgeDroop));
-        if (s.bulgeLinked) ini.seti(p + "intimate.bulge_linked", 1);
         if (!s.stand) ini.seti(p + "stand", 0);
         if (s.own > 0) ini.set(p + "own_size", num(s.own));
         for (const auto& b : s.base) { char k[16]; snprintf(k, sizeof k, "%08X", b.first); ini.set(p + "base." + k, num(b.second)); }
@@ -325,20 +319,8 @@ bool anyFit(const Shape& s) { for (float v : s.fit) if (v != 0) return true; ret
 bool anyBounce(const Shape& s) { return s.bounce[0] > 0 || s.bounce[1] > 0; }
 bool anyJiggle(const Shape& s) { return s.bounce[4] > 0; }
 bool anyGenital(const Shape& s) { return s.intimate[I_LENGTH] != 0 || s.intimate[I_GIRTH] != 0 || s.intimate[I_HEAD] != 0 || s.intimate[I_BALLS] != 0; }
-// The Clothing Bulge estimate when linked to the naked sliders: girth drives the pouch most, length and balls add to it.
-float linkedBulgeCm(const Shape& s) {
-    const float len = std::min(kIntimate[I_LENGTH].hi, std::max(kIntimate[I_LENGTH].lo, s.intimate[I_LENGTH])) / 100.f;
-    const float girth = std::min(kIntimate[I_GIRTH].hi, std::max(kIntimate[I_GIRTH].lo, s.intimate[I_GIRTH])) / 100.f;
-    const float head = std::min(kIntimate[I_HEAD].hi, std::max(kIntimate[I_HEAD].lo, s.intimate[I_HEAD])) / 100.f;
-    const float balls = std::min(kIntimate[I_BALLS].hi, std::max(kIntimate[I_BALLS].lo, s.intimate[I_BALLS])) / 100.f;
-    // 1 cm at the character's own size; every +10% of girth adds ~0.26 cm, length ~0.18 cm, balls ~0.14 cm,
-    // head ~0.08 cm, so the linked bulge visibly follows the naked sliders and tops out at the 6 cm limit.
-    const float cm = 1.0f + 2.6f * girth + 1.8f * len + 1.4f * balls + 0.8f * head;
-    return std::min(kIntimate[I_BULGE].hi, std::max(0.f, cm));
-}
 float effectiveBulge(const Shape& s) {
-    return s.bulgeLinked ? linkedBulgeCm(s)
-                         : std::min(kIntimate[I_BULGE].hi, std::max(0.f, s.intimate[I_BULGE]));
+    return std::min(kIntimate[I_BULGE].hi, std::max(0.f, s.intimate[I_BULGE]));
 }
 bool anyBulge(const Shape& s) { return effectiveBulge(s) > 0; }
 bool anyIntimate(const Shape& s) { return anyGenital(s) || anyBulge(s) || anyJiggle(s); }
@@ -1105,7 +1087,9 @@ Ring<FitSet> g_fit;
 // spread of the side-front bones. The clothes bulge lives in the intimate pose set below, which also carries its jiggle.
 struct BulgeBone { const char* name; float w; float hang; float out; };
 const BulgeBone kBulgeGm[] = {{"gm_l01_c_pelvis_cf", 1.f, 1.f, 0.f}, {"gm_l01_c_pelvis_lf", 0.35f, 0.60f, 1.f}, {"gm_l01_c_pelvis_rf", 0.35f, 0.60f, -1.f}};
-const BulgeBone kBulgeBody[] = {{"bm_pelvisfront", 0.80f, 1.f, 0.f}, {"mh_l_hipfront", 0.55f, 0.55f, 1.f}, {"mh_r_hipfront", 0.55f, 0.55f, -1.f}};
+// The center body helper also weights the lower belly, so the body branch leans on the two front hip helpers and keeps
+// the center share and downward pull smaller: the pouch grows and hangs without dragging the stomach with it.
+const BulgeBone kBulgeBody[] = {{"bm_pelvisfront", 0.50f, 0.65f, 0.f}, {"mh_l_hipfront", 0.65f, 0.60f, 1.f}, {"mh_r_hipfront", 0.65f, 0.60f, -1.f}};
 bool bulgeUsesGm(const Skel& s) { return slotOf(s, boneIndex(s.obj, kBulgeGm[0].name)) >= 0; }
 struct BulgeProfile { float reach, droop, jiggle, spread; };
 BulgeProfile bulgeProfile() {
@@ -1129,7 +1113,7 @@ bool bulgeValues(const Shape& sh, BulgeValues& v) {
     // moving the whole front of the pelvis a full slider centimetre. Larger bulges spend more of the movement on droop
     // and only a little on sideways spread, keeping the stomach from ballooning.
     v.reach = metres * (0.78f - 0.045f * v.cm) * prof.reach;
-    v.droop = std::min(0.05f, metres * (0.22f + 0.065f * v.cm) * prof.droop * droopFactor);
+    v.droop = std::min(0.05f, metres * (0.30f + 0.08f * v.cm) * prof.droop * droopFactor);
     v.spread = metres * (0.05f + 0.008f * v.cm) * prof.spread;
     return std::isfinite(v.reach + v.droop + v.spread);
 }
@@ -2661,10 +2645,7 @@ void intimatePage(ui::Menu& m) {
         return;
     }
     Shape& s = cur();
-    if (s.bulgeLinked) s.intimate[I_BULGE] = linkedBulgeCm(s);
     auto changed = [] {
-        Shape& sh = cur();
-        if (sh.bulgeLinked) sh.intimate[I_BULGE] = linkedBulgeCm(sh);
         g_intimateDirty = true;
         touch();
     };
@@ -2673,12 +2654,6 @@ void intimatePage(ui::Menu& m) {
         m.real(c.label, &s.intimate[i], c.lo, c.hi, c.step, i == I_BULGE ? "%.1f cm" : "%+.0f%%", c.desc, changed).exp();
     }
     m.real("Bulge Droop", &s.bulgeDroop, 0.f, 200.f, 5.f, "%.0f%%", kBulgeDroopDesc, changed).exp();
-    m.toggle("Link Bulge to Naked Size", &s.bulgeLinked, kBulgeLinkDesc, [] {
-        Shape& sh = cur();
-        if (sh.bulgeLinked) sh.intimate[I_BULGE] = linkedBulgeCm(sh);
-        g_intimateDirty = true;
-        touch();
-    }).exp();
     g_bulgeToggle = s.bounce[4] > 0;
     m.toggle("Bulge Jiggle", &g_bulgeToggle, kBulgeJiggleDesc, [] {
         Shape& sh = cur();
@@ -2690,7 +2665,6 @@ void intimatePage(ui::Menu& m) {
         Shape& s = cur();
         for (float& v : s.intimate) v = 0;
         s.bulgeDroop = 100.f;
-        s.bulgeLinked = false;
         s.bounce[4] = 0.f;
         g_intimateDirty = g_bounceDirty = true;
         touch();
