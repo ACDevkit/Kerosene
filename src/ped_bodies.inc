@@ -97,6 +97,7 @@
 {0x0B08C1F0u, 'm', 1000},  // sws_gymarg_m_00
 {0x0B0C76B9u, 'm', 1000},  // cs_felixtheten
 {0x0B33C9FFu, 'm', 1000},  // a_m_o_aa_retireebeachlocal_casual_mixed_mid_00
+{0x0B4702DDu, 'm', 1000},  // s_m_x_pb_aucourant_00
 {0x0B73DE4Bu, 'm', 1000},  // ie_atss_m_00
 {0x0B7DDCC0u, 'm', 1000},  // s_m_x_lc_firefighteruniform_00
 {0x0B8EA2ECu, 'm', 1000},  // cs_nicole_kidnap2
@@ -201,6 +202,7 @@
 {0x1691565Eu, 'f', 1000},  // m_ban_carte_f_00
 {0x169585B5u, 'm', 1000},  // m_coa_helis_m_00
 {0x1698981Du, 'f', 1000},  // s_f_x_lx_policeboat_00
+{0x16A8EC61u, 'm', 1000},  // s_m_x_ab_carolinestarlingbarber_00
 {0x16AB0FB2u, 'm', 1000},  // cs_marv_carpenter
 {0x16B861EAu, 'f', 1000},  // s_f_x_vb_policebike_00
 {0x16BE7F95u, 'm', 1000},  // m_bil_pent_outro_m_00
@@ -309,6 +311,7 @@
 {0x22D3DAE0u, 'm', 1000},  // ie_tourp_m_00
 {0x22DF6394u, 'f', 1000},  // s_f_x_aa_barhipsterstaff_00
 {0x22FD0547u, 'm', 1000},  // a_m_x_aa_genpoptowners_casual_mixed_low_00
+{0x231A9EE9u, 'm', 1000},  // s_m_x_nm_decordistrictsecurity_00
 {0x237CE406u, 'm', 1000},  // m_bil_motel_m_00
 {0x238A9378u, 'f', 1000},  // s_f_x_ab_policedispatch_00
 {0x23919C5Du, 'f', 1000},  // ex_discowdc_f_00
@@ -423,6 +426,7 @@
 {0x2E0DF187u, 'f', 1000},  // m_clb_promo_f_00
 {0x2E141FF8u, 'm', 1000},  // s_m_x_vb_policeambient_00
 {0x2E162442u, 'm', 1000},  // s_m_x_bv_policeambient_00
+{0x2E570D52u, 'f', 1000},  // s_f_x_aa_attractionsstaffswampsafari_00
 {0x2E770E25u, 'm', 1000},  // g_m_m_fap_01
 {0x2E8E40F8u, 'f', 1000},  // ie_atmcr_f_00
 {0x2ECE2C22u, 'f', 1000},  // cs_jess
@@ -524,6 +528,7 @@
 {0x3A7EC50Fu, 'm', 1000},  // s_m_x_aa_driverbus_00
 {0x3ABDDC79u, 'm', 1000},  // csc_srs_bybst_m_00
 {0x3AEEAC11u, 'm', 1000},  // a_m_x_aa_beachpop_swim_mixed_low_00
+{0x3AFED151u, 'm', 1000},  // s_m_x_ca_hairbyclair_00
 {0x3B26AA4Eu, 'm', 1000},  // cs_kevin_kueh
 {0x3B2FDAC3u, 'm', 1000},  // s_m_x_aa_shopkeeperclothingmid_00
 {0x3B3365D9u, 'f', 1000},  // m_int_chase_f_00
@@ -581,6 +586,7 @@
 {0x4195F52Du, 'm', 1000},  // s_m_x_aa_coastguardtacticalheavy_00
 {0x419F1C23u, 'm', 1000},  // s_m_x_aa_navycasual_00
 {0x41A0771Au, 'm', 1000},  // m_bil_pick_m_03
+{0x41B8FC54u, 'm', 1000},  // s_m_x_wb_loriscotthairbeauty_00
 {0x41BFBDF7u, 'f', 1000},  // m_clb_steal_f_01
 {0x41EDA350u, 'f', 1000},  // a_f_x_aa_genpop_mixed_mixed_mid_02
 {0x41F0E2E7u, 'f', 1000},  // s_f_x_ca_policedispatch_00
@@ -685,6 +691,7 @@
 {0x4C7C6EA5u, 'm', 1000},  // a_m_m_aa_sugardaddy_swim_mixed_high_01
 {0x4C8EE4A2u, 'm', 1000},  // csc_eco_whale_m_01
 {0x4C9B2D92u, 'm', 1000},  // s_m_x_aa_bouncerlow_00
+{0x4CA0BF06u, 'f', 1000},  // s_f_x_bv_abetteryousalon_00
 {0x4CAEE762u, 'm', 1000},  // ie_psmug_m_01
 {0x4CC0DCFEu, 'f', 1000},  // m_mny_car_f_00
 {0x4CDDB9FDu, 'm', 1000},  // s_m_x_lx_firefighteruniform_00
@@ -755,6 +762,7 @@
 {0x53337347u, 'm', 1000},  // cs_rocky_chavez
 {0x5334B812u, 'f', 1000},  // m_air_tail_f_00
 {0x5338E180u, 'm', 1027},  // cs_kai
+{0x533FB98Cu, 'f', 1000},  // s_f_x_ca_hairbyclair_00
 {0x5351367Fu, 'm', 1000},  // s_m_x_ob_tattooparlour_casual_mixed_low_00
 {0x5364B6FCu, 'f', 1000},  // cs_tr1_influencer
 {0x53869BF1u, 'm', 1000},  // s_m_x_aa_speedwaystaffhighvis_00
@@ -899,6 +907,7 @@
 {0x6280403Bu, 'm', 1000},  // a_m_m_aa_touristhigh_mixed_mixed_high_01
 {0x62912CD9u, 'm', 1000},  // a_m_x_aa_environmentalprotestors_casual_mixed_mid_00
 {0x62A2299Au, 'f', 1000},  // cs_arnica
+{0x62D24A1Eu, 'm', 1000},  // s_m_x_po_portvcsecurity_00
 {0x62E3CA83u, 'm', 1000},  // g_m_m_finalchapter_grd_00
 {0x62EDCBD7u, 'm', 1000},  // cs_beelzebub
 {0x62F3CE67u, 'f', 1000},  // m_mtl_mud_f_00
@@ -1089,6 +1098,7 @@
 {0x7A6EC0D9u, 'm', 1000},  // ie_emvdl_m_00
 {0x7A839BB5u, 'm', 1000},  // cs_douche
 {0x7A8FAD35u, 'm', 1000},  // cs_s4s_artist_02
+{0x7AB9C585u, 'f', 1000},  // s_f_x_nm_shopkeeperclothinglittlecuba_00
 {0x7AE7AACAu, 'm', 1000},  // g_m_m_fro_exotc_00
 {0x7AF66F8Fu, 'm', 1000},  // cti_deal_sbll_m_00
 {0x7B15F3F2u, 'm', 1000},  // s_m_x_aa_shopkeepercarsales_00
@@ -1169,8 +1179,11 @@
 {0x8421E1F6u, 'm', 1000},  // cmp_wpnex_m_00
 {0x84447C16u, 'm', 1000},  // cs_jalen_wang
 {0x8460FC58u, 'm', 1000},  // a_m_y_aa_streetwear_casual_mixed_mid_00
+{0x84632362u, 'm', 1000},  // s_m_x_di_daltonislandlandscapers_00
 {0x84A05ACDu, 'f', 1000},  // a_f_y_aa_cyclist_sport_mixed_mid_00
+{0x84C32CDCu, 'f', 1000},  // s_f_x_ns_restaurantstafflaperle_00
 {0x84DAE588u, 'f', 1000},  // sws_jwstsc_f_00
+{0x85381967u, 'f', 1000},  // s_f_x_ob_restaurantstaffoceanviewhotel_00
 {0x85410773u, 'm', 1000},  // csc_mlm_ledr2_m_00
 {0x855184E0u, 'm', 1000},  // csc_drt_final_m_00
 {0x860F924Eu, 'f', 1000},  // cs_brittney_billysgang
@@ -1301,6 +1314,7 @@
 {0x9490F541u, 'f', 1000},  // s_f_x_lx_policedispatch_00
 {0x94B33331u, 'm', 1000},  // s_m_x_vd_policeairport_00
 {0x94D3939Au, 'f', 1000},  // cs_shannon_long
+{0x94D94301u, 'm', 1000},  // s_m_x_aa_attractionsstaffswampsafari_00
 {0x950EAD3Eu, 'm', 1000},  // cs_runthagauntlet
 {0x95227252u, 'f', 1000},  // com_kbos_colat_f_00
 {0x952707ADu, 'm', 1000},  // ie_gange_m_02
@@ -1335,6 +1349,7 @@
 {0x98794D7Au, 'm', 1000},  // csc_mom_msevn_m_01
 {0x98880E86u, 'f', 1000},  // cti_mech_bdog_f_00
 {0x989B9D8Au, 'm', 1000},  // csc_trh_plane_m_01
+{0x989EB5F5u, 'f', 1000},  // s_f_x_ab_carolinestarlingbarber_00
 {0x98ACDD8Eu, 'm', 1000},  // ie_vrpo_m_00
 {0x98AE57A8u, 'm', 1000},  // m_air_beach_m_01
 {0x98B51B23u, 'm', 1000},  // cs_dimensional_jumper
@@ -1367,6 +1382,7 @@
 {0x9D750488u, 'f', 1000},  // s_f_x_aa_restaurantstaffbeachclub_00
 {0x9D857264u, 'm', 1000},  // m_rob_veh_m_01
 {0x9D9B4E97u, 'm', 1000},  // cs_deputy_giordano
+{0x9DB67A49u, 'f', 1000},  // s_f_x_nm_bartenderjackofhearts_00
 {0x9DB713BBu, 'm', 1000},  // cti_deal_elpt_m_00
 {0x9DBD20ECu, 'm', 1000},  // csc_eco_finale_m_00
 {0x9DC7683Eu, 'm', 1000},  // m_int_prolo_m_01
@@ -1420,9 +1436,12 @@
 {0xA3E42A12u, 'm', 1000},  // ie_stinf_m_00
 {0xA3ED903Au, 'f', 1000},  // a_f_x_kl_unstablepop_mixed_mixed_mid_00
 {0xA405747Du, 'm', 1000},  // cs_beefslap
+{0xA4069E6Fu, 'f', 1000},  // s_f_x_wb_loriscotthairbeauty_00
 {0xA4157E11u, 'm', 1000},  // ie_vnldr_m_02
+{0xA442B651u, 'm', 1000},  // s_m_x_nm_jackofheartsdj_00
 {0xA451A42Bu, 'm', 1000},  // m_bil_preci_m_03
 {0xA4602EA2u, 'f', 1000},  // s_f_x_aa_restaurantstaffcasual_00
+{0xA48D2F79u, 'm', 1000},  // s_m_x_bv_abetteryousalon_00
 {0xA4BB6E15u, 'f', 1000},  // a_f_x_aa_touristbeachpop_sexy_mixed_high_00
 {0xA4D048B1u, 'm', 1000},  // a_m_x_aa_mudpark_mixed_mixed_mid_00
 {0xA4E7E164u, 'f', 1000},  // cti_deal_dcrl_f_00
@@ -1457,6 +1476,7 @@
 {0xA79A71CCu, 'm', 1000},  // cmp_weedg_m_00
 {0xA7D35C05u, 'm', 1000},  // csc_mlm_initi_m_00
 {0xA7D5FEFFu, 'm', 1000},  // g_m_m_guardia_ldr_00
+{0xA7F215DDu, 'm', 1000},  // a_m_x_ob_touristgay_mixed_mixed_mid_00
 {0xA806D30Bu, 'm', 1000},  // csc_eco_frack_m_00
 {0xA81F3B1Fu, 'f', 1000},  // a_f_x_aa_watersportslocals_swim_mixed_mid_00
 {0xA849FC71u, 'm', 1000},  // ie_atmrb_m_00
@@ -1542,6 +1562,7 @@
 {0xB20D2EE6u, 'f', 1000},  // m_clb_tower_f_01
 {0xB24AFA52u, 'm', 1000},  // cs_marlon_clay
 {0xB24F6B45u, 'm', 1000},  // cs_kd
+{0xB26357CBu, 'f', 1000},  // s_f_x_nm_dancerjackofhearts_00
 {0xB26C2516u, 'm', 1000},  // a_m_x_aa_criminalcitycrime_casual_mixed_mid_00
 {0xB2828C18u, 'm', 1000},  // ie_qqint_m_00
 {0xB2AA2EC8u, 'f', 1000},  // s_f_x_pg_stripclubbarstaff_00
@@ -1584,6 +1605,7 @@
 {0xB778D929u, 'm', 1000},  // s_m_x_aa_fleecabankteller_00
 {0xB78F2518u, 'm', 1000},  // ie_vnldr_m_00
 {0xB7CD67F5u, 'f', 1000},  // sws_bansco_f_00
+{0xB8057D9Au, 'f', 1000},  // s_f_x_nm_bottleservicejackofhearts_00
 {0xB81216A8u, 'f', 1000},  // s_f_x_aa_shopkeeperconveniencestorefranchise_00
 {0xB8167D1Cu, 'f', 1000},  // s_f_y_di_waitingstaffformal_00
 {0xB836F2D0u, 'M', 1000},  // a_m_x_aa_genpoprural_casual_xxl_mid_00
@@ -1613,6 +1635,7 @@
 {0xBB66A630u, 'm', 1000},  // cs_chart_friend
 {0xBB6B1667u, 'm', 1000},  // sws_pulpho_m_00
 {0xBB8F10C7u, 'f', 1000},  // a_f_x_aa_local_swim_mixed_high_00
+{0xBB954CC4u, 'm', 1000},  // s_m_x_kl_marinaattendantbriansmarina_00
 {0xBB9D9221u, 'f', 1000},  // a_f_x_aa_localrefined_nightlife_mixed_high_00
 {0xBBBBBDC7u, 'f', 1000},  // a_f_x_dodos_rising_00
 {0xBBD300CDu, 'f', 1000},  // a_f_y_aa_basketball_sport_mixed_mid_00
@@ -1640,6 +1663,7 @@
 {0xBDAAD8B4u, 'm', 1000},  // ie_gange_m_00
 {0xBDC416B5u, 'm', 1000},  // ie_beinf_m_00
 {0xBE0E5BCFu, 'f', 942},  // cs_andy
+{0xBE110B8Au, 'm', 1000},  // s_m_x_aa_golfcoursegroundskeeper_00
 {0xBE1A3CA9u, 'f', 1000},  // a_f_x_aa_genpopcountryrural_casual_mixed_mid_00
 {0xBE743202u, 'M', 1000},  // cti_pil_rd_bug_m_01
 {0xBE7B8201u, 'f', 1000},  // a_f_o_aa_cyclist_sports_mixed_mid_00
@@ -1796,6 +1820,7 @@
 {0xCFD24FF3u, 'm', 1000},  // s_m_x_vd_firefighteruniform_00
 {0xCFE44270u, 'f', 1000},  // s_f_x_aa_attractionstaffzookeeper_00
 {0xD010FBA9u, 'm', 1000},  // m_bil_preci_m_02
+{0xD0807619u, 'f', 1000},  // s_f_x_po_portvcsecurity_00
 {0xD0A370D6u, 'f', 1000},  // m_mny_kidnp_f_01
 {0xD0A92EADu, 'f', 1000},  // cs_ali
 {0xD0C72A03u, 'f', 1000},  // css_misjv_f_00
@@ -1898,6 +1923,7 @@
 {0xDAC1B6EAu, 'm', 1000},  // cs_pianist
 {0xDACB3E41u, 'm', 1000},  // m_air_hack_m_02
 {0xDAD45009u, 'm', 1000},  // g_m_m_cmp_indwg_00
+{0xDAE9EC46u, 'f', 1000},  // s_f_x_pb_aucourant_00
 {0xDAEC90FDu, 'f', 1000},  // a_f_x_aa_vagrantshirtless_mixed_mixed_low_00
 {0xDB236826u, 'f', 1000},  // a_f_x_aa_artbuyer_mixed_mixed_high_00
 {0xDB23C8BAu, 'f', 1000},  // a_f_y_aa_touriststreetglamrefined_mixed_mixed_mid_00
@@ -1992,8 +2018,11 @@
 {0xE4C54D5Cu, 'm', 1000},  // s_m_x_aa_mutandis_agents_00
 {0xE4C558F1u, 'f', 1000},  // m_bil_preci_f_00
 {0xE4E49A5Au, 'm', 1000},  // com_oldf_clot_m_00
+{0xE4E4FD21u, 'f', 1000},  // a_f_x_aa_genpopfashionista_mixed_mixed_high_00
 {0xE4F8C4C9u, 'm', 1000},  // ie_targf_m_00
+{0xE542AF4Bu, 'm', 1000},  // s_m_x_nm_decordistrictsanitation_00
 {0xE54C0D9Fu, 'm', 1000},  // ie_rncow_m_00
+{0xE567A2B0u, 'm', 1000},  // s_m_x_nm_shopkeeperclothinglittlecuba_00
 {0xE579CC50u, 'f', 1000},  // a_f_x_aa_hiphop_nightlife_mixed_mid_00
 {0xE5BCED6Cu, 'm', 1000},  // g_m_m_italian_mafia_01
 {0xE5C6A570u, 'f', 1000},  // s_f_x_kl_tattoopatron_00
@@ -2056,6 +2085,7 @@
 {0xEC7996CBu, 'f', 1000},  // s_f_x_vd_policedispatch_00
 {0xEC90B2B5u, 'f', 1000},  // a_f_o_aa_retireebeachwearparty_mixed_mixed_mid_00
 {0xEC993ED2u, 'f', 1000},  // a_f_x_aa_genpoppatriots_casual_mixed_mid_00
+{0xEC99C69Fu, 'f', 1000},  // s_f_x_nm_decordistrictsecurity_00
 {0xED2F0709u, 'm', 1000},  // cs_lc_racer_01
 {0xED4BFD28u, 'm', 1000},  // ex_secrelm_m_00
 {0xED85408Bu, 'm', 1000},  // ci_up_gholrec_m_00
@@ -2083,6 +2113,7 @@
 {0xF01333E4u, 'm', 1000},  // css_ufoara_m_01
 {0xF05520CEu, 'm', 1000},  // ex_discohec_m_00
 {0xF0557EFFu, 'm', 1000},  // s_m_x_aa_ammunationrural_00
+{0xF05649C5u, 'm', 1000},  // s_m_x_ns_restaurantstafflaperle_00
 {0xF05F8B48u, 'm', 1000},  // ie_fwypr_m_00
 {0xF0BBBA0Cu, 'm', 1000},  // cmp_chop_m_00
 {0xF0BEE24Eu, 'f', 1000},  // s_f_x_wb_policeambient_00
@@ -2095,6 +2126,7 @@
 {0xF1532224u, 'f', 1000},  // s_f_x_aa_marinaattendantformal_00
 {0xF155EC84u, 'f', 1000},  // s_f_x_ob_gabrielwexler_00
 {0xF15FE649u, 'f', 1000},  // s_f_x_aa_securityguardbank_00
+{0xF162ADBDu, 'm', 1000},  // s_m_x_nm_jackofheartsbouncer_00
 {0xF16599C3u, 'f', 1000},  // cs_isabella
 {0xF188A014u, 'm', 1000},  // a_m_o_aa_retireebeachwearparty_mixed_mixed_mid_00
 {0xF1BCF02Du, 'm', 1000},  // cs_beau_carson
@@ -2103,6 +2135,7 @@
 {0xF20D369Bu, 'm', 1000},  // m_air_truck_m_02
 {0xF22D03A9u, 'm', 1000},  // css_farmtr_m_01
 {0xF2357A31u, 'm', 1000},  // cmp_clubh_m_00
+{0xF23CEA8Du, 'm', 1000},  // s_m_x_ns_fabiolassalon_00
 {0xF2470018u, 'm', 1000},  // m_air_scope_m_00
 {0xF255F294u, 'm', 1000},  // csc_mlm_wrhs_m_00
 {0xF27BFC03u, 'm', 1000},  // cs_andrew_node
@@ -2142,6 +2175,7 @@
 {0xF66876C3u, 'm', 1000},  // m_rob_drive_m_00
 {0xF689FC7Au, 'f', 1000},  // m_bil_preci_f_01
 {0xF68B992Du, 'm', 1000},  // cs_tub_drummer
+{0xF6DE64CEu, 'f', 1000},  // s_f_x_ns_fabiolassalon_00
 {0xF6EFB09Du, 'm', 1000},  // ie_highc_m_00
 {0xF713D8CBu, 'f', 1000},  // com_deal_intr_f_00
 {0xF71C8139u, 'm', 1000},  // csc_srs_ropes_m_00

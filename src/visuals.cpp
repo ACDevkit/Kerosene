@@ -264,7 +264,7 @@ std::pair<int, std::string> pedInfo(uint64_t key, const Handle& sample) {
             {"Story Characters", STORY}, {"Player & Protagonists", STORY}, {"Celebrities & Cameos", STORY}};
         auto ci = kCats.find(c);
         if (ci != kCats.end()) cat = ci->second;
-        name = i18n::name("ped", m->name, models::prettyName(m->name));
+        name = peds::nameOf(key);  // the Ped Spawner's name for it
     }
     if (cat != ANIMAL && !engine::ped::isHuman(sample)) cat = ANIMAL;
     return g_pedInfo[key] = {cat, name};

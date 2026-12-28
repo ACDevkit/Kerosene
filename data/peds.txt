@@ -7,6 +7,7 @@
 # named by matching its hashes against the Vice Viewer VI name list); change the rules there and rerun it.
 # Animals/<Class>/<Habitat> lines (name= is the shown name) are written by tools/gen_animals.py --write
 # from tools/animal_models.txt; edit the tables there and rerun it instead of editing them here.
+# A model whose name nobody knows is listed by its key, with the name shown and its body: tools/unnamed_peds.txt.
 Player & Protagonists|player_story000_00||name=Lucia (Player Model)
 Player & Protagonists|player_story000_01||name=Jason (Player Model)
 Story Characters|cs_abe_gonzales
@@ -535,6 +536,13 @@ Police & Law|s_m_x_vd_policehelicopter_00
 Police & Law|s_m_x_wb_policeambient_00
 Police & Law|s_m_x_wb_policedispatch_00
 Police & Law|s_m_x_ws_policedispatch_00
+Police & Law|0xB647837703BBC0BB|0xB647837703BBC0BB|name=Highway Patrol (Female);body=f
+Police & Law|0xCA1803977EEBCB17|0xCA1803977EEBCB17|name=Highway Patrol (Male);body=m
+Police & Law|0xCD467D8B83531447|0xCD467D8B83531447|name=Motorcycle Cop (Female);body=f
+Police & Law|0xA91B05ECAD039F4C|0xA91B05ECAD039F4C|name=Motorcycle Cop (Male);body=m
+Police & Law|0xBB5F3E457C416D71|0xBB5F3E457C416D71|name=Police Officer (Female);body=f
+Police & Law|0x68D3B7254CB437F4|0x68D3B7254CB437F4|name=Police Officer (Male);body=m
+Police & Law|0xE730D450677EF07D|0xE730D450677EF07D|name=Sheriff's Deputy (Female);body=f
 SWAT & Tactical|s_m_x_aa_armoredswat_00
 SWAT & Tactical|s_m_x_aa_lightarmoredswat_00
 SWAT & Tactical|s_m_x_bv_tacticallight_00
@@ -580,6 +588,8 @@ Security & Guards|s_f_x_aa_securityguardbank_00
 Security & Guards|s_f_x_aa_securityguardprison_00
 Security & Guards|s_f_x_aa_securityguardwarehouse_00
 Security & Guards|s_f_x_di_privatesecurity_00
+Security & Guards|s_f_x_nm_decordistrictsecurity_00
+Security & Guards|s_f_x_po_portvcsecurity_00
 Security & Guards|s_m_m_aa_bouncerhigh_00
 Security & Guards|s_m_m_guard_prison_00
 Security & Guards|s_m_x_aa_bouncerlow_00
@@ -596,9 +606,18 @@ Security & Guards|s_m_x_aa_sprunksecurity_00
 Security & Guards|s_m_x_cellerica_security
 Security & Guards|s_m_x_cellerica_security_01
 Security & Guards|s_m_x_di_privatesecurity_00
+Security & Guards|s_m_x_nm_decordistrictsecurity_00
+Security & Guards|s_m_x_nm_jackofheartsbouncer_00
+Security & Guards|s_m_x_po_portvcsecurity_00
 Security & Guards|s_m_x_privatesecuritybodyguard_00
 Security & Guards|s_m_x_yh_yhotelstaffsecurityexterior_00
 Security & Guards|s_m_x_yh_yhotelstaffsecurityinterior_00
+Security & Guards|0x75EF9A814C79D11E|0x75EF9A814C79D11E|name=Security Guard (Female);body=f
+Security & Guards|0xF2D6C3571C4EE536|0xF2D6C3571C4EE536|name=Security Guard (Female) 2;body=f
+Security & Guards|0xDA1F7247F5886A15|0xDA1F7247F5886A15|name=Security Guard (Female) 3;body=f
+Security & Guards|0x8DC8FBBF9179A8A6|0x8DC8FBBF9179A8A6|name=Security Guard (Male);body=m
+Security & Guards|0x74D8AB49634C721F|0x74D8AB49634C721F|name=Security Guard (Male) 2;body=m
+Security & Guards|0x12244710D6953897|0x12244710D6953897|name=Security Guard (Male) 3;body=m
 Fire & Medical|cs_fire_marshal
 Fire & Medical|s_f_x_aa_emt_00
 Fire & Medical|s_f_x_aa_medicalstaff_00
@@ -616,6 +635,8 @@ Fire & Medical|s_m_x_lx_firefighteruniform_00
 Fire & Medical|s_m_x_mc_firefighteruniform_00
 Fire & Medical|s_m_x_pg_firefighterstation_00
 Fire & Medical|s_m_x_vd_firefighteruniform_00
+Fire & Medical|0x96DC09D41288C75C|0x96DC09D41288C75C|name=Lifeguard (Female);body=f
+Fire & Medical|0x12DD8262BBAD9DF9|0x12DD8262BBAD9DF9|name=Lifeguard (Male);body=m
 Gangs|cmp_abcc_f_00
 Gangs|cmp_abcc_m_00
 Gangs|cmp_boaty_f_00
@@ -824,6 +845,13 @@ Gangs|m_mtl_drive_m_01
 Gangs|m_mtl_pain_f_01
 Gangs|m_mtl_pain_m_00
 Gangs|m_rob_veh_m_01
+Gangs|0xB2A113B6CB2E9761|0xB2A113B6CB2E9761|name=PTT Youngin$ (Female);body=f
+Gangs|0x5529C79EA27CF837|0x5529C79EA27CF837|name=PTT Youngin$ (Female) 2;body=f
+Gangs|0x197266AB6312A9B4|0x197266AB6312A9B4|name=PTT Youngin$ (Male);body=m
+Gangs|0x7BF0A84891A9A1CD|0x7BF0A84891A9A1CD|name=PTT Youngin$ (Male) 2;body=m
+Gangs|0x304BA43AF11FFCD4|0x304BA43AF11FFCD4|name=PTT Youngin$ (Male) 3;body=m
+Gangs|0xCD6D751BA0862BF7|0xCD6D751BA0862BF7|name=PTT Youngin$ (Male) 4;body=m
+Gangs|0x5CBCBE1A1C369F0A|0x5CBCBE1A1C369F0A|name=Polilla Negra (Male);body=m
 Criminals & Prisoners|a_f_x_aa_criminalcity_mixed_mixed_mid_00
 Criminals & Prisoners|a_f_x_aa_criminalcitycrime_mixed_mixed_mid_00
 Criminals & Prisoners|a_f_x_aa_criminalrural_mixed_mixed_mid_00
@@ -842,6 +870,7 @@ Criminals & Prisoners|m_int_priso_m_01
 Criminals & Prisoners|m_int_prolo_f_00
 Criminals & Prisoners|s_f_x_aa_prisoner_00
 Criminals & Prisoners|s_m_x_aa_prisoner_00
+Criminals & Prisoners|0x0F9F20C953DB4444|0x0F9F20C953DB4444|name=Criminal (Male);body=m
 Ambient Male|a_m_m_aa_corporate_formal_mixed_high_00
 Ambient Male|a_m_m_aa_touristhigh_mixed_mixed_high_00
 Ambient Male|a_m_m_aa_touristhigh_mixed_mixed_high_01
@@ -938,6 +967,7 @@ Ambient Male|a_m_x_dodos_rising_00
 Ambient Male|a_m_x_kl_boatpop_mixed_mixed_mid_00
 Ambient Male|a_m_x_kl_genshopkeeper_00
 Ambient Male|a_m_x_kl_unstablepop_mixed_mixed_mid_00
+Ambient Male|a_m_x_ob_touristgay_mixed_mixed_mid_00
 Ambient Male|a_m_y_aa_genpop_casual_mixed_mid_00
 Ambient Male|a_m_y_aa_genpopcuban_casual_mixed_mid_00
 Ambient Male|a_m_y_aa_hiphop_casual_mixed_mid_00
@@ -953,6 +983,41 @@ Ambient Male|a_m_y_aa_touristglam_casual_heavy_mid_00
 Ambient Male|a_m_y_aa_touristglam_casual_mixed_mid_00
 Ambient Male|a_m_y_aa_touristglamrefined_mixed_mixed_mid_00
 Ambient Male|a_m_y_kl_genpop_casual_mixed_mid_00
+Ambient Male|0x30C3362D81CF7391|0x30C3362D81CF7391|name=Hipster (Male);body=m
+Ambient Male|0x62323A6816D4DBC0|0x62323A6816D4DBC0|name=Tourist (Male);body=m
+Ambient Male|0x4C3BD10DFFF60FA7|0x4C3BD10DFFF60FA7|name=Tourist (Male) 2;body=m
+Ambient Male|0x17C4637645176C69|0x17C4637645176C69|name=Unnamed (Male);body=m
+Ambient Male|0x6B84F96F9EA20EAB|0x6B84F96F9EA20EAB|name=Unnamed (Male) 2;body=m
+Ambient Male|0xE51238AD71B86CAC|0xE51238AD71B86CAC|name=Unnamed (Male) 3;body=m
+Ambient Male|0xF77B6CC7A5031C40|0xF77B6CC7A5031C40|name=Unnamed (Male) 4;body=m
+Ambient Male|0x2AA8005A9FD80624|0x2AA8005A9FD80624|name=Unnamed (Male) 5;body=m
+Ambient Male|0x1F17FBDC7D53DFC8|0x1F17FBDC7D53DFC8|name=Unnamed (Male) 6;body=m
+Ambient Male|0xC1B25CC39E4D8A3A|0xC1B25CC39E4D8A3A|name=Unnamed (Male) 7;body=m
+Ambient Male|0x512A51F5FD0D837C|0x512A51F5FD0D837C|name=Unnamed (Male) 8;body=m
+Ambient Male|0xA4DCCF8FCC94622E|0xA4DCCF8FCC94622E|name=Unnamed (Male) 9;body=m
+Ambient Male|0xCCFE2FB51D21CD7F|0xCCFE2FB51D21CD7F|name=Unnamed (Male) 10;body=m
+Ambient Male|0x7AADCA0701E01E3C|0x7AADCA0701E01E3C|name=Unnamed (Male) 11;body=m
+Ambient Male|0xDC10E5BE052CBBA1|0xDC10E5BE052CBBA1|name=Unnamed (Male) 12;body=m
+Ambient Male|0x72A25918857F0EC1|0x72A25918857F0EC1|name=Unnamed (Male) 13;body=m
+Ambient Male|0x28DC466579C3A44E|0x28DC466579C3A44E|name=Unnamed (Male) 14;body=m
+Ambient Male|0x5FA4DA0613EC4B94|0x5FA4DA0613EC4B94|name=Unnamed (Male) 15;body=m
+Ambient Male|0xDE58FA9F7B94800E|0xDE58FA9F7B94800E|name=Unnamed (Male) 16;body=m
+Ambient Male|0xFB4B89944DD4F2D6|0xFB4B89944DD4F2D6|name=Unnamed (Male) 17;body=m
+Ambient Male|0x54351B947580FCB9|0x54351B947580FCB9|name=Unnamed (Male) 18;body=m
+Ambient Male|0x2DFF8E87894545CC|0x2DFF8E87894545CC|name=Unnamed (Male) 19;body=m
+Ambient Male|0xFDCE7CCE1C8C6A1B|0xFDCE7CCE1C8C6A1B|name=Unnamed (Male) 20;body=m
+Ambient Male|0x6EF996D886DE09A8|0x6EF996D886DE09A8|name=Unnamed (Male) 21;body=m
+Ambient Male|0xA95F49887C25AA66|0xA95F49887C25AA66|name=Unnamed (Male) 22;body=m
+Ambient Male|0xB19D9D2801C05A92|0xB19D9D2801C05A92|name=Unnamed (Male) 23;body=m
+Ambient Male|0xCB7782B68C490D14|0xCB7782B68C490D14|name=Unnamed (Male) 24;body=m
+Ambient Male|0x6CA5AB64F6076F95|0x6CA5AB64F6076F95|name=Unnamed (Male) 25;body=m
+Ambient Male|0x5936B1C2987D92D9|0x5936B1C2987D92D9|name=Unnamed (Male) 26;body=m
+Ambient Male|0x6DE3FCE7BB060BFD|0x6DE3FCE7BB060BFD|name=Unnamed (Male) 27;body=m
+Ambient Male|0x396657C76EE9A2D0|0x396657C76EE9A2D0|name=Unnamed (Male) 28;body=m
+Ambient Male|0xA4F1D4B3B250701C|0xA4F1D4B3B250701C|name=Unnamed (Male) 29;body=m
+Ambient Male|0xF22AF9C505B6FAF4|0xF22AF9C505B6FAF4|name=Unnamed (Male) 30;body=m
+Ambient Male|0x24AFD71A81BA5182|0x24AFD71A81BA5182|name=Unnamed (Male) 31;body=m
+Ambient Male|0x4B8192A746D86C26|0x4B8192A746D86C26|name=Unnamed (Male) 32;body=m
 Ambient Female|a_f_m_aa_corporate_formal_mixed_high_00
 Ambient Female|a_f_m_aa_touristhigh_mixed_mixed_high_00
 Ambient Female|a_f_o_aa_genpopcuban_mixed_mixed_mid_00
@@ -982,6 +1047,7 @@ Ambient Female|a_f_x_aa_genpop_mixed_mixed_mid_02
 Ambient Female|a_f_x_aa_genpopbasic_mixed_mixed_low_00
 Ambient Female|a_f_x_aa_genpopcountryrural_casual_mixed_mid_00
 Ambient Female|a_f_x_aa_genpopcuban_casual_mixed_mid_00
+Ambient Female|a_f_x_aa_genpopfashionista_mixed_mixed_high_00
 Ambient Female|a_f_x_aa_genpoppatriots_casual_mixed_mid_00
 Ambient Female|a_f_x_aa_genpoppoorrural_mixed_mixed_low_00
 Ambient Female|a_f_x_aa_genpoppoorrural_mixed_mixed_low_01
@@ -1054,6 +1120,34 @@ Ambient Female|a_f_y_aa_touristglam_sexy_mixed_mid_00
 Ambient Female|a_f_y_aa_touristglamtwerk_sexy_mixed_mid_00
 Ambient Female|a_f_y_aa_touriststreetglamrefined_mixed_mixed_mid_00
 Ambient Female|a_f_y_kl_genpop_casual_mixed_mid_00
+Ambient Female|0x1802764F4C7FF49D|0x1802764F4C7FF49D|name=Hipster (Female);body=f
+Ambient Female|0x592AFFD763C04BE0|0x592AFFD763C04BE0|name=Tourist (Female);body=f
+Ambient Female|0x52ABBC864B89FD88|0x52ABBC864B89FD88|name=Unnamed (Female);body=f
+Ambient Female|0x811CE08F26A79F33|0x811CE08F26A79F33|name=Unnamed (Female) 2;body=f
+Ambient Female|0x31020195D1E12244|0x31020195D1E12244|name=Unnamed (Female) 3;body=f
+Ambient Female|0xC23397A555C7F2C3|0xC23397A555C7F2C3|name=Unnamed (Female) 4;body=f
+Ambient Female|0x30847711CF65FEC7|0x30847711CF65FEC7|name=Unnamed (Female) 5;body=f
+Ambient Female|0x0D709010C326EC67|0x0D709010C326EC67|name=Unnamed (Female) 6;body=f
+Ambient Female|0x9E2CEFF779E0A57C|0x9E2CEFF779E0A57C|name=Unnamed (Female) 7;body=f
+Ambient Female|0x07DB036D63FCD09C|0x07DB036D63FCD09C|name=Unnamed (Female) 8;body=f
+Ambient Female|0xB86BC3C1DF91E198|0xB86BC3C1DF91E198|name=Unnamed (Female) 9;body=f
+Ambient Female|0xF19245E02FB5D354|0xF19245E02FB5D354|name=Unnamed (Female) 10;body=f
+Ambient Female|0xD1C18088FFBC3A1C|0xD1C18088FFBC3A1C|name=Unnamed (Female) 11;body=f
+Ambient Female|0x1B20EE80F3710429|0x1B20EE80F3710429|name=Unnamed (Female) 12;body=f
+Ambient Female|0xC87C54F782C6A161|0xC87C54F782C6A161|name=Unnamed (Female) 13;body=f
+Ambient Female|0x095E87D1FB5EA471|0x095E87D1FB5EA471|name=Unnamed (Female) 14;body=f
+Ambient Female|0x3AEF4A8A54900771|0x3AEF4A8A54900771|name=Unnamed (Female) 15;body=f
+Ambient Female|0x6547FFFFE1FE8818|0x6547FFFFE1FE8818|name=Unnamed (Female) 16;body=f
+Ambient Female|0xAAA28BDB00FFFD18|0xAAA28BDB00FFFD18|name=Unnamed (Female) 17;body=f
+Ambient Female|0xC1DB019E8DA8B10E|0xC1DB019E8DA8B10E|name=Unnamed (Female) 18;body=f
+Ambient Female|0x913977D9FA7B59D3|0x913977D9FA7B59D3|name=Unnamed (Female) 19;body=f
+Ambient Female|0x2584CDBC23C4B4E1|0x2584CDBC23C4B4E1|name=Unnamed (Female) 20;body=f
+Ambient Female|0x9A4A633A0C2327F8|0x9A4A633A0C2327F8|name=Unnamed (Female) 21;body=f
+Ambient Female|0x3A9C1902F8268B09|0x3A9C1902F8268B09|name=Unnamed (Female) 22;body=f
+Ambient Female|0xDE7DF45417FEC2F3|0xDE7DF45417FEC2F3|name=Unnamed (Female) 23;body=f
+Ambient Female|0x247F54E7AF304821|0x247F54E7AF304821|name=Unnamed (Female) 24;body=f
+Ambient Female|0x1E42A1B41FA556A9|0x1E42A1B41FA556A9|name=Unnamed (Female) 25;body=f
+Ambient Female|0x0F9F91E774BB9043|0x0F9F91E774BB9043|name=Unnamed (Female) 26;body=f
 Beach & Water|a_f_m_aa_nudist_nude_mixed_mid_00
 Beach & Water|a_f_o_aa_local_swim_mixed_high_00
 Beach & Water|a_f_o_aa_nudist_nude_mixed_mid_00
@@ -1178,6 +1272,31 @@ Beach & Water|a_m_y_aa_nudistswingersexy_nude_mixed_mid_00
 Beach & Water|a_m_y_aa_touristbeachpop_sexy_mixed_mid_00
 Beach & Water|a_m_y_aa_touristhipster_swim_mixed_mid_00
 Beach & Water|a_m_y_aa_touristsexy_swim_athletic_mid_00
+Beach & Water|0x6575D2CCA5469A07|0x6575D2CCA5469A07|name=Beach (Female);body=f
+Beach & Water|0x0BAEF35F9DCB23CB|0x0BAEF35F9DCB23CB|name=Beach (Female) 2;body=f
+Beach & Water|0xDABB223FDAC8A2DC|0xDABB223FDAC8A2DC|name=Beach (Female) 3;body=f
+Beach & Water|0xF826778F2FB1F553|0xF826778F2FB1F553|name=Beach (Female) 4;body=f
+Beach & Water|0x13C00A129419ACF3|0x13C00A129419ACF3|name=Beach (Female) 5;body=f
+Beach & Water|0x6A1D30F0096587C4|0x6A1D30F0096587C4|name=Beach (Female) 6;body=f
+Beach & Water|0x1BF22DC343350121|0x1BF22DC343350121|name=Beach (Female) 7;body=f
+Beach & Water|0xBBE437DC1DEF0367|0xBBE437DC1DEF0367|name=Beach (Female) 8;body=f
+Beach & Water|0x5BD7E1B0A2CEE580|0x5BD7E1B0A2CEE580|name=Beach (Female) 9;body=f
+Beach & Water|0xE03E20A748584F9C|0xE03E20A748584F9C|name=Beach (Female) 10;body=f
+Beach & Water|0x6B2EB8E54B9662D1|0x6B2EB8E54B9662D1|name=Beach (Female) 11;body=f
+Beach & Water|0x90EB642C517C9839|0x90EB642C517C9839|name=Beach (Female) 12;body=f
+Beach & Water|0x591A34323859B3D8|0x591A34323859B3D8|name=Beach (Male);body=m
+Beach & Water|0xFB1E7D490FB5EB34|0xFB1E7D490FB5EB34|name=Beach (Male) 2;body=m
+Beach & Water|0x9225E8C47D8B20FF|0x9225E8C47D8B20FF|name=Beach (Male) 3;body=m
+Beach & Water|0xC0FE31ACB8462601|0xC0FE31ACB8462601|name=Beach (Male) 4;body=m
+Beach & Water|0xBDA5B94511BCC18B|0xBDA5B94511BCC18B|name=Beach (Male) 5;body=m
+Beach & Water|0xDC21AA08E7433D5D|0xDC21AA08E7433D5D|name=Beach (Male) 6;body=m
+Beach & Water|0x07C05FB89745CB04|0x07C05FB89745CB04|name=Beach (Male) 7;body=m
+Beach & Water|0x19AB005266E2842C|0x19AB005266E2842C|name=Beach (Male) 8;body=m
+Beach & Water|0x13E8DCBC2A53D690|0x13E8DCBC2A53D690|name=Beach (Male) 9;body=m
+Beach & Water|0xB16F5B07F9FDF326|0xB16F5B07F9FDF326|name=Beach (Male) 10;body=m
+Beach & Water|0xDFF13643C9357A31|0xDFF13643C9357A31|name=Nudist (Male);body=m
+Beach & Water|0xF418AB4562F9A89B|0xF418AB4562F9A89B|name=Wetsuit (Female);body=f
+Beach & Water|0xFEBBC24BD1B76E05|0xFEBBC24BD1B76E05|name=Wetsuit (Male);body=m
 Sports & Fitness|a_f_o_aa_activewear_casual_mixed_mid_00
 Sports & Fitness|a_f_o_aa_cyclist_sports_mixed_mid_00
 Sports & Fitness|a_f_o_aa_golfer_sport_mixed_mid_00
@@ -1225,6 +1344,20 @@ Sports & Fitness|a_m_y_aa_cyclist_sport_mixed_mid_00
 Sports & Fitness|a_m_y_aa_motocross_mixed_mixed_low_00
 Sports & Fitness|a_m_y_aa_motocrosscity_casual_mixed_mid_00
 Sports & Fitness|s_m_x_aa_golfercaddy_00
+Sports & Fitness|0x9849708444BD7373|0x9849708444BD7373|name=Activewear (Female);body=f
+Sports & Fitness|0x3813024236A7DF99|0x3813024236A7DF99|name=Activewear (Female) 2;body=f
+Sports & Fitness|0x4693EC1A4F1DEA29|0x4693EC1A4F1DEA29|name=Activewear (Female) 3;body=f
+Sports & Fitness|0x542F18B85D3D83EE|0x542F18B85D3D83EE|name=Activewear (Male);body=m
+Sports & Fitness|0x69B56D437048D97F|0x69B56D437048D97F|name=Biker (Male);body=m
+Sports & Fitness|0x444A3C58AD0F621E|0x444A3C58AD0F621E|name=Bodybuilder (Male);body=b
+Sports & Fitness|0x781360111F14C414|0x781360111F14C414|name=Bodybuilder (Male) 2;body=b
+Sports & Fitness|0x0383108D1B993F92|0x0383108D1B993F92|name=Cyclist (Male);body=m
+Sports & Fitness|0xDF99ED597CAB16B6|0xDF99ED597CAB16B6|name=Motocross Rider (Female);body=f
+Sports & Fitness|0xC848E61CAF8384CA|0xC848E61CAF8384CA|name=Motocross Rider (Male);body=m
+Sports & Fitness|0x73DF05A56D04B93C|0x73DF05A56D04B93C|name=Motorcyclist (Male);body=m
+Sports & Fitness|0xFA3AE619E4EEBE07|0xFA3AE619E4EEBE07|name=Motorcyclist (Male) 2;body=m
+Sports & Fitness|0xE45ED61B2867C160|0xE45ED61B2867C160|name=Race Driver (Female);body=f
+Sports & Fitness|0xB690372A3E5EF3DB|0xB690372A3E5EF3DB|name=Race Driver (Male);body=m
 Nightlife & Entertainment|a_f_o_ca_touristsnowbird_nightlife_mixed_mid_00
 Nightlife & Entertainment|a_f_x_aa_hiphop_nightlife_mixed_mid_00
 Nightlife & Entertainment|a_f_x_aa_localrefined_nightlife_mixed_high_00
@@ -1256,6 +1389,9 @@ Nightlife & Entertainment|s_f_x_aa_clubdj_00
 Nightlife & Entertainment|s_f_x_aa_djbeach_mixed_mixed_mid_00
 Nightlife & Entertainment|s_f_x_aa_djhiphop_mixed_mixed_mid_00
 Nightlife & Entertainment|s_f_x_aa_djtechno_nightlife_mixed_mid_00
+Nightlife & Entertainment|s_f_x_nm_bartenderjackofhearts_00
+Nightlife & Entertainment|s_f_x_nm_bottleservicejackofhearts_00
+Nightlife & Entertainment|s_f_x_nm_dancerjackofhearts_00
 Nightlife & Entertainment|s_f_x_pg_stripclubbarstaff_00
 Nightlife & Entertainment|s_f_x_pg_stripclubdancers_00
 Nightlife & Entertainment|s_f_y_aa_bartendernine1nine_00
@@ -1267,9 +1403,18 @@ Nightlife & Entertainment|s_m_x_aa_djbeach_mixed_mixed_mid_00
 Nightlife & Entertainment|s_m_x_aa_djhiphop_mixed_mixed_mid_00
 Nightlife & Entertainment|s_m_x_aa_djtechno_nightlife_mixed_mid_00
 Nightlife & Entertainment|s_m_x_kl_musicianrock_00
+Nightlife & Entertainment|s_m_x_nm_jackofheartsdj_00
 Nightlife & Entertainment|s_m_x_pg_stripclubdelights_00
+Nightlife & Entertainment|0x5D4C75E3A4F64366|0x5D4C75E3A4F64366|name=Dancer (Female);body=f
+Nightlife & Entertainment|0x0E4C42D9FF565BC2|0x0E4C42D9FF565BC2|name=Dancer (Female) 2;body=f
+Nightlife & Entertainment|0x5820C6C50F43E5B5|0x5820C6C50F43E5B5|name=Dancer (Female) 3;body=f
+Nightlife & Entertainment|0x08B175EF516DB719|0x08B175EF516DB719|name=Dancer (Female) 4;body=f
+Nightlife & Entertainment|0x8A393AF22E1D105E|0x8A393AF22E1D105E|name=Dancer (Female) 5;body=f
+Nightlife & Entertainment|0x26C0D32696AB3802|0x26C0D32696AB3802|name=Dancer (Female) 6;body=f
+Nightlife & Entertainment|0xC1F0717847F9BD35|0xC1F0717847F9BD35|name=Nightlife (Female);body=f
 Service & Workers|s_f_x_aa_alderneyjoes_00
 Service & Workers|s_f_x_aa_artmuseumstaff_00
+Service & Workers|s_f_x_aa_attractionsstaffswampsafari_00
 Service & Workers|s_f_x_aa_attractionstaffzookeeper_00
 Service & Workers|s_f_x_aa_banktellerhigh_00
 Service & Workers|s_f_x_aa_banktellerlow_00
@@ -1320,6 +1465,7 @@ Service & Workers|s_f_y_aa_bikinicarwash_00
 Service & Workers|s_m_m_yacht_staff_00
 Service & Workers|s_m_x_aa_alderneyjoes_00
 Service & Workers|s_m_x_aa_artmuseumstaff_00
+Service & Workers|s_m_x_aa_attractionsstaffswampsafari_00
 Service & Workers|s_m_x_aa_attractionstaffmaintenance_00
 Service & Workers|s_m_x_aa_attractionstaffzookeeper_00
 Service & Workers|s_m_x_aa_banktellerhigh_00
@@ -1334,6 +1480,7 @@ Service & Workers|s_m_x_aa_countryclubstaffmaintenance_00
 Service & Workers|s_m_x_aa_equestrianstaff_00
 Service & Workers|s_m_x_aa_fleecabankteller_00
 Service & Workers|s_m_x_aa_funeralhomestaff_00
+Service & Workers|s_m_x_aa_golfcoursegroundskeeper_00
 Service & Workers|s_m_x_aa_gymstaffcasual_00
 Service & Workers|s_m_x_aa_gymstaffhigh_00
 Service & Workers|s_m_x_aa_homeslice_00
@@ -1369,6 +1516,7 @@ Service & Workers|s_m_x_aa_valet_00
 Service & Workers|s_m_x_aa_yachtcaptainmid_00
 Service & Workers|s_m_x_aa_yachtcrewmid_00
 Service & Workers|s_m_x_kl_barnaclebeauties_00
+Service & Workers|s_m_x_kl_marinaattendantbriansmarina_00
 Service & Workers|s_m_x_ob_gabrielwexler_00
 Service & Workers|s_m_x_wb_oomph_00
 Service & Workers|s_m_x_yh_gymstaffhigh_00
@@ -1379,6 +1527,35 @@ Service & Workers|s_m_x_yh_yhotelstaffhousekeeper_00
 Service & Workers|s_m_x_yh_yhotelstaffvalet_00
 Service & Workers|s_m_x_yh_yhotelstaffvaletsupervisor_00
 Service & Workers|s_m_y_aa_attractionsstaff_00
+Service & Workers|0x2553FD2B8985E051|0x2553FD2B8985E051|name=Lab Coat (Female);body=f
+Service & Workers|0xC9DAA51EBDF50D3F|0xC9DAA51EBDF50D3F|name=Oceanarium Staff (Female);body=f
+Service & Workers|0x337EDBB153B5AE18|0x337EDBB153B5AE18|name=Oceanarium Staff (Male);body=m
+Service & Workers|0x153D0F06B005F462|0x153D0F06B005F462|name=Staff (Female);body=f
+Service & Workers|0xCDFE5C7F94E55F7B|0xCDFE5C7F94E55F7B|name=Staff (Female) 2;body=f
+Service & Workers|0x72B8E82DDE67CBC9|0x72B8E82DDE67CBC9|name=Staff (Female) 3;body=f
+Service & Workers|0x6CD674CBCF7160AE|0x6CD674CBCF7160AE|name=Staff (Female) 4;body=f
+Service & Workers|0x96E6F7B19E096795|0x96E6F7B19E096795|name=Staff (Female) 5;body=f
+Service & Workers|0x17E1D072B9D0E29C|0x17E1D072B9D0E29C|name=Staff (Female) 6;body=f
+Service & Workers|0x937066308B5C569E|0x937066308B5C569E|name=Staff (Female) 7;body=f
+Service & Workers|0x7EB9CC038FAD69E7|0x7EB9CC038FAD69E7|name=Staff (Female) 8;body=f
+Service & Workers|0x1C07D48BD06A2DE2|0x1C07D48BD06A2DE2|name=Staff (Female) 9;body=f
+Service & Workers|0x25EC323C18A1D23A|0x25EC323C18A1D23A|name=Staff (Female) 10;body=f
+Service & Workers|0xB9FB8EE114EF8ED7|0xB9FB8EE114EF8ED7|name=Staff (Male);body=m
+Service & Workers|0x1874FB3AA79FFB67|0x1874FB3AA79FFB67|name=Staff (Male) 2;body=m
+Service & Workers|0x27B9B978A2F2170D|0x27B9B978A2F2170D|name=Staff (Male) 3;body=m
+Service & Workers|0x6BEE018B655AFC64|0x6BEE018B655AFC64|name=Staff (Male) 4;body=m
+Service & Workers|0x10EBA7C28C29F00F|0x10EBA7C28C29F00F|name=Staff (Male) 5;body=m
+Service & Workers|0x8B64B53E87A35D3B|0x8B64B53E87A35D3B|name=Staff (Male) 6;body=m
+Service & Workers|0x595D63438780DDFD|0x595D63438780DDFD|name=Staff (Male) 7;body=m
+Service & Workers|0xB80FBC661415EAD2|0xB80FBC661415EAD2|name=Staff (Male) 8;body=m
+Service & Workers|0xE66209DB0C9C4A0A|0xE66209DB0C9C4A0A|name=Staff (Male) 9;body=m
+Service & Workers|0xB829B6F94CBEB681|0xB829B6F94CBEB681|name=Staff (Male) 10;body=m
+Service & Workers|0xEA44AB7489478542|0xEA44AB7489478542|name=Staff (Male) 11;body=m
+Service & Workers|0x0EEF5BEE569A6B81|0x0EEF5BEE569A6B81|name=Staff (Male) 12;body=m
+Service & Workers|0x242CFB80B867CFD5|0x242CFB80B867CFD5|name=Staff (Male) 13;body=m
+Service & Workers|0x00877B07824E6D74|0x00877B07824E6D74|name=Staff (Male) 14;body=m
+Service & Workers|0x33094F9B1C1DC640|0x33094F9B1C1DC640|name=Staff (Male) 15;body=m
+Service & Workers|0x82F99EF332D1A7CF|0x82F99EF332D1A7CF|name=Staff (Male) 16;body=m
 Shops & Retail|s_f_x_aa_ammunationcity_00
 Shops & Retail|s_f_x_aa_ammunationphils_00
 Shops & Retail|s_f_x_aa_ammunationrural_00
@@ -1407,6 +1584,7 @@ Shops & Retail|s_f_x_aa_shopkeepershoestaffmall_00
 Shops & Retail|s_f_x_aa_shopkeeperthrifthip_00
 Shops & Retail|s_f_x_aa_shopliquor_00
 Shops & Retail|s_f_x_aa_shopliquorlow_00
+Shops & Retail|s_f_x_nm_shopkeeperclothinglittlecuba_00
 Shops & Retail|s_m_x_aa_ammunationcity_00
 Shops & Retail|s_m_x_aa_ammunationrural_00
 Shops & Retail|s_m_x_aa_carrentalstaff_00
@@ -1437,6 +1615,12 @@ Shops & Retail|s_m_x_aa_shopkeepershoestaffmall_00
 Shops & Retail|s_m_x_aa_shopkeeperthrifthip_00
 Shops & Retail|s_m_x_aa_shopliquor_00
 Shops & Retail|s_m_x_aa_shopliquorlow_00
+Shops & Retail|s_m_x_nm_shopkeeperclothinglittlecuba_00
+Shops & Retail|0x3E1500D1253A2474|0x3E1500D1253A2474|name=Shopkeeper (Female);body=f
+Shops & Retail|0xBADF481359D393AF|0xBADF481359D393AF|name=Shopkeeper (Female) 2;body=f
+Shops & Retail|0x591535639CA309A9|0x591535639CA309A9|name=Shopkeeper (Male);body=m
+Shops & Retail|0x508A93225237FF17|0x508A93225237FF17|name=Shopkeeper (Male) 2;body=m
+Shops & Retail|0x63DF0B46600A8CED|0x63DF0B46600A8CED|name=Shopkeeper (Male) 3;body=m
 Food & Drink|s_f_x_aa_barhipsterstaff_00
 Food & Drink|s_f_x_aa_baristacuban_00
 Food & Drink|s_f_x_aa_baristafranchise_00
@@ -1474,6 +1658,8 @@ Food & Drink|s_f_x_aa_winerystaffcasual_00
 Food & Drink|s_f_x_dl_restaurantstaffbeachclub_00
 Food & Drink|s_f_x_kl_bartenderdive_00
 Food & Drink|s_f_x_kl_waitstaff_00
+Food & Drink|s_f_x_ns_restaurantstafflaperle_00
+Food & Drink|s_f_x_ob_restaurantstaffoceanviewhotel_00
 Food & Drink|s_f_x_yh_yhotelstaffrestauranthost_00
 Food & Drink|s_f_y_aa_waitingstaffformal_00
 Food & Drink|s_f_y_di_waitingstaffformal_00
@@ -1508,10 +1694,21 @@ Food & Drink|s_m_x_aa_tacobomb_00
 Food & Drink|s_m_x_aa_waitingstaffformal_00
 Food & Drink|s_m_x_di_waitingstaffformal_00
 Food & Drink|s_m_x_kl_bartenderdive_00
+Food & Drink|s_m_x_ns_restaurantstafflaperle_00
 Food & Drink|s_m_x_yh_yhotelstaffrestauranthost_00
+Food & Drink|0x1DC2C1DA4D4438AA|0x1DC2C1DA4D4438AA|name=Bar Staff (Male);body=m
+Food & Drink|0x121475E2F06F8F15|0x121475E2F06F8F15|name=Bar Staff (Male) 2;body=m
+Food & Drink|0x9BB7FC355641D68F|0x9BB7FC355641D68F|name=Kitchen Staff (Female);body=f
+Food & Drink|0x1B235B7E8EB56DBF|0x1B235B7E8EB56DBF|name=Kitchen Staff (Male);body=m
+Food & Drink|0x295AFF49CD6DC17B|0x295AFF49CD6DC17B|name=Waiting Staff (Female);body=f
+Food & Drink|0x403A39200300F15E|0x403A39200300F15E|name=Waiting Staff (Female) 2;body=f
+Food & Drink|0x3A7801F58FF68CD9|0x3A7801F58FF68CD9|name=Waiting Staff (Male);body=m
 Tattoo & Salons|s_f_x_aa_spastaff_00
+Tattoo & Salons|s_f_x_ab_carolinestarlingbarber_00
 Tattoo & Salons|s_f_x_ab_tattooparlour_casual_mixed_low_00
 Tattoo & Salons|s_f_x_ab_tattoopatron_00
+Tattoo & Salons|s_f_x_bv_abetteryousalon_00
+Tattoo & Salons|s_f_x_ca_hairbyclair_00
 Tattoo & Salons|s_f_x_ct_crosstowncutz_00
 Tattoo & Salons|s_f_x_ct_tattooparlour_casual_mixed_low_00
 Tattoo & Salons|s_f_x_ct_tattoopatron_00
@@ -1524,8 +1721,10 @@ Tattoo & Salons|s_f_x_ha_tattoopatron_00
 Tattoo & Salons|s_f_x_kl_tattooparlour_casual_mixed_low_00
 Tattoo & Salons|s_f_x_kl_tattoopatron_00
 Tattoo & Salons|s_f_x_lc_tattoopatron_00
+Tattoo & Salons|s_f_x_ns_fabiolassalon_00
 Tattoo & Salons|s_f_x_ob_tattooparlour_casual_mixed_low_00
 Tattoo & Salons|s_f_x_ob_tattoopatron_00
+Tattoo & Salons|s_f_x_pb_aucourant_00
 Tattoo & Salons|s_f_x_pg_pearlhousesalon_00
 Tattoo & Salons|s_f_x_pg_tattooparlour_casual_mixed_low_00
 Tattoo & Salons|s_f_x_pg_tattoopatron_00
@@ -1533,8 +1732,12 @@ Tattoo & Salons|s_f_x_rr_salonbelle_00
 Tattoo & Salons|s_f_x_rr_tattoopatron_00
 Tattoo & Salons|s_f_x_sy_clipfade_00
 Tattoo & Salons|s_f_x_sy_tattooparlour_casual_mixed_low_00
+Tattoo & Salons|s_f_x_wb_loriscotthairbeauty_00
+Tattoo & Salons|s_m_x_ab_carolinestarlingbarber_00
 Tattoo & Salons|s_m_x_ab_tattooparlour_casual_mixed_low_00
 Tattoo & Salons|s_m_x_ab_tattoopatron_00
+Tattoo & Salons|s_m_x_bv_abetteryousalon_00
+Tattoo & Salons|s_m_x_ca_hairbyclair_00
 Tattoo & Salons|s_m_x_ct_crosstowncutz_00
 Tattoo & Salons|s_m_x_ct_tattooparlour_casual_mixed_low_00
 Tattoo & Salons|s_m_x_ct_tattoopatron_00
@@ -1551,8 +1754,10 @@ Tattoo & Salons|s_m_x_lc_salonperez_00
 Tattoo & Salons|s_m_x_lc_tattoopatron_00
 Tattoo & Salons|s_m_x_li_tattooparlour_casual_mixed_low_00
 Tattoo & Salons|s_m_x_lp_tattooparlour_casual_mixed_low_00
+Tattoo & Salons|s_m_x_ns_fabiolassalon_00
 Tattoo & Salons|s_m_x_ob_tattooparlour_casual_mixed_low_00
 Tattoo & Salons|s_m_x_ob_tattoopatron_00
+Tattoo & Salons|s_m_x_pb_aucourant_00
 Tattoo & Salons|s_m_x_pg_tattooparlour_casual_mixed_low_00
 Tattoo & Salons|s_m_x_pg_tattoopatron_00
 Tattoo & Salons|s_m_x_rr_salonbelle_00
@@ -1560,6 +1765,7 @@ Tattoo & Salons|s_m_x_rr_tattooparlour_casual_mixed_low_00
 Tattoo & Salons|s_m_x_rr_tattoopatron_00
 Tattoo & Salons|s_m_x_sy_clipfade_00
 Tattoo & Salons|s_m_x_sy_tattooparlour_casual_mixed_low_00
+Tattoo & Salons|s_m_x_wb_loriscotthairbeauty_00
 Trades & Labor|s_f_x_aa_dockworker_00
 Trades & Labor|s_f_x_aa_factoryworker_00
 Trades & Labor|s_f_x_aa_farmworkermigrant_00
@@ -1595,6 +1801,15 @@ Trades & Labor|s_m_x_aa_sanitationworker_00
 Trades & Labor|s_m_x_aa_scrapyardstaff_00
 Trades & Labor|s_m_x_aa_utilitiesworker_00
 Trades & Labor|s_m_x_aa_warehouseworker_00
+Trades & Labor|s_m_x_di_daltonislandlandscapers_00
+Trades & Labor|s_m_x_nm_decordistrictsanitation_00
+Trades & Labor|0x4174B6F129797931|0x4174B6F129797931|name=Worker (Female);body=f
+Trades & Labor|0x09437E9FC13F503F|0x09437E9FC13F503F|name=Worker (Female) 2;body=f
+Trades & Labor|0xC5578E58E49519D9|0xC5578E58E49519D9|name=Worker (Female) 3;body=f
+Trades & Labor|0x60B8CC0D9F7CB0D2|0x60B8CC0D9F7CB0D2|name=Worker (Male);body=m
+Trades & Labor|0xF15F6728386C4FBC|0xF15F6728386C4FBC|name=Worker (Male) 2;body=m
+Trades & Labor|0x6DCEA1AF681CD7AD|0x6DCEA1AF681CD7AD|name=Worker (Male) 3;body=m
+Trades & Labor|0x918DD687F669AA32|0x918DD687F669AA32|name=Worker (Male) 4;body=m
 Drivers & Transport|s_f_x_aa_airlineattendant_00
 Drivers & Transport|s_f_x_aa_driverbus_00
 Drivers & Transport|s_f_x_aa_tollboothattendant_00
@@ -1618,6 +1833,7 @@ Drivers & Transport|s_m_x_aa_operatorferry_00
 Drivers & Transport|s_m_x_aa_taxidriver_00
 Drivers & Transport|s_m_x_aa_towtruckdriver_00
 Drivers & Transport|s_m_y_ap_flightschool_00
+Drivers & Transport|0xF6103D0D53EA7229|0xF6103D0D53EA7229|name=Helicopter Crew (Male);body=m
 Story Missions|m_air_beach_f_00
 Story Missions|m_air_beach_m_00
 Story Missions|m_air_beach_m_01
@@ -2228,6 +2444,8 @@ Mission & Other|sws_sunins_m_00
 Mission & Other|sws_swevo_m_00
 Mission & Other|sws_tecbro_m_00
 Mission & Other|sws_vagtsg_m_00
+Mission & Other|0x41273A67D5857487|0x41273A67D5857487|name=Gunman (Male);body=m
+Mission & Other|0x92E60C8D7153DAE3|0x92E60C8D7153DAE3|name=Gunman (Male) 2;body=m
 Mannequins|shops_f_mannequin
 Mannequins|shops_f_mannequin_head
 Mannequins|shops_f_mannequin_upper

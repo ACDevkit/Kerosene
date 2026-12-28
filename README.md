@@ -125,7 +125,7 @@ or `INSTALL.txt` in the zip ([release/INSTALL.txt](release/INSTALL.txt); larp an
 - **Player:** God Mode, health regeneration, armour, consumables, Never Hungry, No Ragdoll, No Vehicle Ejection, Run Speed up to 5x,
   Sprint Indoors, Super Jump with Explosive Landing, Unlimited Focus, Clean Up, invisibility, wanted level (up to 6 stars, with a
   lock), Heat, Criminal Profile, Training Levels, Relationship, Swap Character, Noclip, First Person, cash and BuckMe
-- **Model Changer:** become any of 2,540 peds, 304 animals among them (with controls to attack, jump, call and fly);
+- **Model Changer:** become any of 2,757 peds, 304 animals among them (with controls to attack, jump, call and fly);
   Wear Their Look, Play as or Copy the Nearest NPC, Saved NPCs, Saved Character Looks, Restore Character
 - **Wardrobe:** the game's whole 6,311-piece catalog for Jason, Lucia and any ped, plus 10,001 NPC pieces (police, SWAT
   and military gear, novelty masks, animal costumes); outfits saved 1:1, changes kept in your save, Add All to

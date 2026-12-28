@@ -13,6 +13,7 @@ Sources:
   * the Vice Viewer VI name list (names.txt.gz, the game's public file names): every name and name part in it is
     hashed with joaat32 and matched against the dump's unnamed records. A match is a ped model of 1.0.2.1, so any the
     list lacks is added.
+  * tools/unnamed_peds.txt: the models whose name nobody knows, by key, with a category, a body and a shown name.
 Without --write it prints the categories and what would change.
 
 Categories come from the model name (prefix and words) and the dump, never from the category a model had before,
@@ -33,6 +34,7 @@ from collections import Counter, OrderedDict
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 DEF_DUMP = os.path.join(ROOT, "tools", "bin", "peds.json")
+UNNAMED = os.path.join(ROOT, "tools", "unnamed_peds.txt")
 DEF_NAMES = os.path.join(ROOT, "tools", "bin", "names.txt.gz")
 
 # The order the categories show in (the menu lists them in the order of their first line).
@@ -89,7 +91,7 @@ WORDS = [
     ("Security & Guards", r"security(?!reception)|^guard|guard$|guard_|bouncer|bodyguard|golfmarshal|warden"),
     ("Fire & Medical", r"firefight|^emt$|paramedic|medicalstaff|lifeguard|^fire_?marshal"),
     ("Criminals & Prisoners", r"prisoner|^priso$|criminal|robber|thief|scammer"),
-    ("Nightlife & Entertainment", r"^dj|clubdj|stripclub|dancer|musician|nightlife|nine1nine|starlet"),
+    ("Nightlife & Entertainment", r"^dj|clubdj|stripclub|jackofhearts|dancer|musician|nightlife|nine1nine|starlet"),
     ("Beach & Water", r"beach|swim|nudist|scuba|(?<!truck)surf|bikini|fishing"),
     ("Sports & Fitness", r"golfer|cyclist|tennis|fitness|motocross|mountainbiker|yoga|basketball|hiker|raceway|"
                          r"activewear|jogger|skater|bodybuilder|motorcyclesport"),
@@ -102,7 +104,7 @@ WORDS = [
                        r"gasstation"),
     ("Food & Drink", r"barstaff|bartender|barista|barhipster|kitchenstaff|restaurant|waitingstaff|waitstaff|delicafe|"
                      r"delistaff|burgershot|tacobomb|waffles|pollodiablo|fastfood|foodtruck|concessionstaff|winerystaff"),
-    ("Tattoo & Salons", r"tattoo|salon|barber|clipfade|cutz$|spastaff"),
+    ("Tattoo & Salons", r"tattoo|salon|barber|hairby|hairbeauty|aucourant|clipfade|cutz$|spastaff"),
 ]
 WORDS = [(c, re.compile(p)) for c, p in WORDS]
 # which word rules apply to which kind of model: ambient people only get the themes, never jobs
@@ -245,6 +247,17 @@ def read_lines(path):
     return raw.replace("\r\n", "\n").split("\n"), nl
 
 
+def unnamed_rows():
+    """tools/unnamed_peds.txt as peds.txt lines by category. The key is the model's name too: no name is made up for it."""
+    rows = {}
+    for l in read_lines(UNNAMED)[0]:
+        if l and not l.startswith("#"):
+            cat, key, body, shown = l.split("|")
+            assert cat in ORDER and re.match(r"^0x[0-9A-F]{16}$", key) and body in "mfMFb", l
+            rows.setdefault(cat, []).append(f"{cat}|{key}|{key}|name={shown};body={body}")
+    return rows
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dump", default=DEF_DUMP)
@@ -263,7 +276,7 @@ def main():
     animals = [l for l in rows if l.startswith("Animals") and l.split("|")[1] not in REMOVED]
     old = OrderedDict()
     for l in rows:
-        if not l.startswith("Animals"):
+        if not l.startswith("Animals") and not l.split("|")[1].startswith("0x"):
             old[l.split("|")[1].strip()] = l.split("|")[0]
     animal_names = {l.split("|")[1] for l in animals}
 
@@ -281,10 +294,12 @@ def main():
     added = sorted(humans - set(old))
     cats = {n: classify(n, by_hash.get(joaat(n))) for n in humans}
 
+    unnamed_out = unnamed_rows()
     out = list(header)
     for c in ORDER:
         for n in sorted(x for x in humans if cats[x] == c):
             out.append(f"{c}|{n}||name={NAMES[n]}" if n in NAMES else f"{c}|{n}")
+        out += unnamed_out.get(c, [])
     stray = sorted(set(cats.values()) - set(ORDER))
     assert not stray, stray
     out += animals
@@ -294,7 +309,9 @@ def main():
     for c in ORDER:
         print(f"  {count[c]:5d}  {c}")
     print(f"  {len(animals):5d}  Animals (kept from peds.txt)")
-    print("models:", len(humans) + len(animals), "humans:", len(humans), "animals:", len(animals))
+    nameless = sum(map(len, unnamed_out.values()))
+    print(f"  {nameless:5d}  without a known name (tools/unnamed_peds.txt), in the categories above")
+    print("models:", len(humans) + nameless + len(animals), "humans:", len(humans), "animals:", len(animals))
     print("dump: %d records, %d named, %d unnamed of which %d named from the name list, %d left unnamed"
           % (len(dump), len(named), len(unnamed), len(matched), len(unnamed) - len(matched)))
     print("added:", ", ".join(f"{n} ({'dump name' if n in named else 'name list'}, {cats[n]})" for n in added) or "none")

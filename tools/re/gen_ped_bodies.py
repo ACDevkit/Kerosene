@@ -30,7 +30,9 @@ def main():
     names = []
     for line in (ROOT / 'data' / 'peds.txt').read_text(encoding='utf-8').splitlines():
         if '|' in line and not line.startswith('#'):
-            names.append(line.split('|')[1].strip())
+            n = line.split('|')[1].strip()
+            if not n.startswith('0x'):  # no known name: its body is in its own line (body=)
+                names.append(n)
     rows = {}
     for n in names:
         x = dump.get(joaat(n))
