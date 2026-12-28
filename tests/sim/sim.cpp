@@ -231,7 +231,7 @@ extern std::vector<uint64_t> simDefs; extern std::function<void(const std::vecto
 struct Component { uint32_t cat = 0; uint64_t def = 0; };
 extern std::function<bool(const Ped&, std::vector<Component>*)> simLookOf;  // a hidden ped's own look (the way back)
 bool removeItem(const Ped& p, uint32_t item, std::string* why);
-extern int simLoadRequests; extern std::map<uint32_t, int> simRequests; extern std::map<uint32_t, int> simHeld; extern bool simNoRoom; struct PieceKey { uint64_t lo = 0; uint32_t hi = 0; int gender = -1; }; bool requestPiece(const PieceKey& k, std::string* why); extern std::set<uint32_t> simNoKey; extern int simGender; extern std::set<uint32_t> simKeyless; extern std::map<uint32_t, uint32_t> simPacks; extern std::set<uint32_t> simUnregistered; extern std::set<uint32_t> simNoLoad; extern std::set<uint32_t> simDefaultPackOnly; extern std::set<uint32_t> simSpoiled;  // one piece onto any ped (0.10.0)
+extern int simLoadRequests; extern std::map<uint32_t, int> simRequests; extern std::map<uint32_t, int> simHeld; extern bool simNoRoom; double noRoomAt(); struct PieceKey { uint64_t lo = 0; uint32_t hi = 0; int gender = -1; }; bool requestPiece(const PieceKey& k, std::string* why); extern std::set<uint32_t> simNoKey; extern int simGender; extern std::set<uint32_t> simKeyless; extern std::map<uint32_t, uint32_t> simPacks; extern std::set<uint32_t> simUnregistered; extern std::set<uint32_t> simNoLoad; extern std::set<uint32_t> simDefaultPackOnly; extern std::set<uint32_t> simSpoiled;  // one piece onto any ped (0.10.0)
 std::string name(uint32_t category);
 std::string list(const std::vector<uint32_t>& categories);
 }
@@ -6455,6 +6455,25 @@ int main() {
                     wardrobe::testWear(tee2); frames(4000);
                     CHECK(worn && was3 && on(tee2) && on(npc) && metaped::simPacks[npc] == 0x0CA9532Au && on(shoes) && off3(),
                           "pants from Extra Pieces under the set: back on when it comes off (%d %d %08X; %s)", int(worn), int(was3), metaped::simPacks[npc], wearsAll().c_str());
+                    // and when they don't load: Off in Wearing Now in that style, after a restart too, and back on in it
+                    const std::string second = wardrobe::testPieceName(npc, 0x0CA9532Au);
+                    const auto offRow = [&] {
+                        std::vector<std::string> v;
+                        wardrobe::testWearingNow(&v, "");
+                        return std::any_of(v.begin(), v.end(), [&](const std::string& r) { return r.find(second) == 0 && r.find("Off") != std::string::npos; });
+                    };
+                    wardrobe::testWear(set[1]); frames(2500);
+                    metaped::simNoLoad.insert(npc); metaped::simRequests.clear();
+                    n = g_notes.size();
+                    wardrobe::testWear(tee2); frames(6000);
+                    metaped::simPacks.erase(npc);
+                    CHECK(second != wardrobe::testPieceName(npc, 0) && !on(npc) && notedSince(("Not back on: " + second).c_str(), n) && offRow(),
+                          "NPC pants that don't go back on: named in the style they were on in (%s)", g_notes.back().c_str());
+                    metaped::simNoLoad.clear(); metaped::simRequests.clear();
+                    wardrobe::testDressingReload();
+                    CHECK(offRow(), "and after a restart too (%s)", wholeFile(util::dataDir() + L"outfits.ini").c_str());
+                    wardrobe::testWearingNow(nullptr, second); frames(4000);
+                    CHECK(on(npc) && metaped::simPacks[npc] == 0x0CA9532Au, "from where they go back on in it (%08X; %s)", metaped::simPacks[npc], wearsAll().c_str());
                     wardrobe::testWear(pants); frames(2500);
                     g_pieceCat.erase(npc);
                 }
@@ -8129,6 +8148,17 @@ int main() {
                     failsafe::restore(1, true);
                     for (int i = 0; i < 6000 && (jobs::busy() || i < 5); ++i) frame();
                     CHECK(!headIs(ownHead) && notedSince("no room to load more clothes", m0) && !notedSince("load an earlier save", m0), "failsafe: no room to load his head: try again, the save isn't blamed (%s)", g_notes.back().c_str());
+                    // and the other way round: his head is asked for and doesn't come, only another piece finds no room
+                    metaped::simNoRoom = false;
+                    invisible(); metaped::simRequests.clear();
+                    for (uint32_t it : {uint32_t(ownHead), bodyTop, bodyBottom}) metaped::simRequests[it] = 100;
+                    metaped::simNoRoom = true;
+                    m0 = g_notes.size();
+                    const double t8 = g_simTime;
+                    failsafe::restore(1, true);
+                    for (int i = 0; i < 6000 && (jobs::busy() || i < 5); ++i) frame();
+                    CHECK(!headIs(ownHead) && metaped::noRoomAt() >= t8 && notedSince("load an earlier save", m0) && !notedSince("no room to load more clothes", m0),
+                          "failsafe: no room for another piece meanwhile: the save's record is what it says (%s)", g_notes.back().c_str());
                     metaped::simNoRoom = false; looks::simDress = dress; metaped::simDress = builds;
                 }
                 // Restore Original Character on an invisible Jason with nothing of a look on him: not "already your own
