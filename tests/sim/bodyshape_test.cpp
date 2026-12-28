@@ -254,8 +254,33 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
     CHECK(activeNow() == "Strongman", "and Lucia still has hers (%s)", activeNow().c_str());
     ui::push(chest); { auto& cf = ui::get(chest).items[row(chest, "Chest Fat")]; *cf.f += 5.f; cf.fn(); } ui::pop();
     CHECK(activeNow().empty(), "moving a slider by hand clears the mark");
+
+    // Reset Kerosene clears Jason's intimate fields and the bulge jiggle too.
+    bodyshape::simSet(true, 0);
+    ui::refresh();
+    if (intimate >= 0) {
+        ui::push(intimate);
+        { auto& it = ui::get(intimate).items[row(intimate, "Penis Length")]; *it.f = 20.f; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Penis Girth")]; *it.f = 15.f; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Penis Head Size")]; *it.f = 10.f; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Balls Size")]; *it.f = 25.f; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Clothing Bulge")]; *it.f = 1.5f; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Bulge Droop")]; *it.f = 50.f; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Link Bulge to Naked Size")]; *it.b = true; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Bulge Jiggle")]; *it.b = true; it.fn(); }
+        ui::pop();
+    }
     bodyshape::resetAll();
     ui::refresh();
+    if (intimate >= 0) {
+        ui::push(intimate);
+        CHECK(*ui::get(intimate).items[row(intimate, "Penis Length")].f == 0.f && *ui::get(intimate).items[row(intimate, "Penis Girth")].f == 0.f &&
+              *ui::get(intimate).items[row(intimate, "Penis Head Size")].f == 0.f && *ui::get(intimate).items[row(intimate, "Balls Size")].f == 0.f &&
+              *ui::get(intimate).items[row(intimate, "Clothing Bulge")].f == 0.f && *ui::get(intimate).items[row(intimate, "Bulge Droop")].f == 100.f &&
+              !*ui::get(intimate).items[row(intimate, "Link Bulge to Naked Size")].b && !*ui::get(intimate).items[row(intimate, "Bulge Jiggle")].b,
+              "Reset Kerosene clears Jason's intimate sliders, droop, link and jiggle");
+        ui::pop();
+    }
     frames(150);
     bodyshape::simSet(false, 1);
     ui::pop(); ui::pop();

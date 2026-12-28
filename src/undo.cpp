@@ -381,12 +381,23 @@ bool poseReady() {
 }
 bool boneHeld(const Key& k, void (*off)(const Key&, int));  // undo_body.inl: Body Shape uses it now
 void boneWait(const Key& k, bool on);
+bool boneWaits(const Key& k);
+void boneRetrySet(const Key& k, double at);
+constexpr double kBoneRetry = 0.5;  // a refused replay waits this long before the next attempt
 void boneTurnOff(const Key& k, int);
 void boneMoveOff(const Key& k, int);
 bool boneTurnOn(Entry& e) {
     const float* f = e.value.f;
+    const bool waiting = boneWaits(e.key);
     if (boneHeld(e.key, boneTurnOff)) return true;
-    return poseReady() && vhx::calls().pedBoneRotationSet(entityOf(e.key), int(e.key.sub), f[0], f[1], f[2]);
+    if (poseReady() && vhx::calls().pedBoneRotationSet(entityOf(e.key), int(e.key.sub), f[0], f[1], f[2])) {
+        boneWait(e.key, false);
+        return true;
+    }
+    if (!waiting) return false;  // a fresh add-on change: report the refusal as before
+    boneWait(e.key, true);       // a parked undo entry: keep it for a later pass
+    boneRetrySet(e.key, util::now() + kBoneRetry);
+    return true;
 }
 void boneTurnOff(const Key& k, int) {
     boneWait(k, false);
@@ -394,8 +405,16 @@ void boneTurnOff(const Key& k, int) {
 }
 bool boneMoveOn(Entry& e) {
     const float* f = e.value.f;
+    const bool waiting = boneWaits(e.key);
     if (boneHeld(e.key, boneMoveOff)) return true;
-    return poseReady() && vhx::calls().pedBoneTransformSet(entityOf(e.key), int(e.key.sub), f[0], f[1], f[2], f[3], f[4], f[5]);
+    if (poseReady() && vhx::calls().pedBoneTransformSet(entityOf(e.key), int(e.key.sub), f[0], f[1], f[2], f[3], f[4], f[5])) {
+        boneWait(e.key, false);
+        return true;
+    }
+    if (!waiting) return false;  // a fresh add-on change: report the refusal as before
+    boneWait(e.key, true);       // a parked undo entry: keep it for a later pass
+    boneRetrySet(e.key, util::now() + kBoneRetry);
+    return true;
 }
 void boneMoveOff(const Key& k, int) {
     boneWait(k, false);
