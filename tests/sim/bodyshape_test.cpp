@@ -142,14 +142,21 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
     ui::get(root).items[row(root, "Reset Everything")].fn();
     if (intimate >= 0) {
         ui::push(intimate);
-        CHECK(*ui::get(intimate).items[row(intimate, "Penis Length")].f == 0.f && *ui::get(intimate).items[row(intimate, "Clothing Bulge")].f == 0.f &&
+        CHECK(*ui::get(intimate).items[row(intimate, "Penis Length")].f == 0.f && *ui::get(intimate).items[row(intimate, "Penis Girth")].f == 0.f &&
+              *ui::get(intimate).items[row(intimate, "Penis Head Size")].f == 0.f && *ui::get(intimate).items[row(intimate, "Balls Size")].f == 0.f &&
+              *ui::get(intimate).items[row(intimate, "Clothing Bulge")].f == 0.f &&
               ui::get(intimate).items[row(intimate, "Bulge Jiggle")].b && !*ui::get(intimate).items[row(intimate, "Bulge Jiggle")].b,
               "Reset Everything puts Jason's intimate sliders and jiggle back");
-        { auto& len = ui::get(intimate).items[row(intimate, "Penis Length")]; *len.f = 20.f; len.fn(); }
-        { auto& jiggle = ui::get(intimate).items[row(intimate, "Bulge Jiggle")]; *jiggle.b = true; jiggle.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Penis Length")]; *it.f = 20.f; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Penis Girth")]; *it.f = 15.f; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Penis Head Size")]; *it.f = 10.f; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Balls Size")]; *it.f = 25.f; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Clothing Bulge")]; *it.f = 1.5f; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Bulge Jiggle")]; *it.b = true; it.fn(); }
         ui::get(intimate).items[row(intimate, "Reset Intimate")].fn();
-        CHECK(*ui::get(intimate).items[row(intimate, "Penis Length")].f == 0.f && *ui::get(intimate).items[row(intimate, "Clothing Bulge")].f == 0.f &&
-              !*ui::get(intimate).items[row(intimate, "Bulge Jiggle")].b,
+        CHECK(*ui::get(intimate).items[row(intimate, "Penis Length")].f == 0.f && *ui::get(intimate).items[row(intimate, "Penis Girth")].f == 0.f &&
+              *ui::get(intimate).items[row(intimate, "Penis Head Size")].f == 0.f && *ui::get(intimate).items[row(intimate, "Balls Size")].f == 0.f &&
+              *ui::get(intimate).items[row(intimate, "Clothing Bulge")].f == 0.f && !*ui::get(intimate).items[row(intimate, "Bulge Jiggle")].b,
               "Reset Intimate puts every intimate slider and jiggle back");
         ui::pop();
     }

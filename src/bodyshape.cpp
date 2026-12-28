@@ -243,6 +243,7 @@ int g_presetMenu = -1;
 int g_root = -1, g_groupMenu[G_COUNT] = {}, g_faceMenu = -1, g_faceSect[S_COUNT] = {}, g_fitMenu = -1, g_bounceMenu = -1, g_intimateMenu = -1;
 bool g_faceDirty = true, g_fitDirty = true, g_bounceDirty = true, g_bodyDirty = true, g_intimateDirty = true;
 bool g_crotchCovered = false;  // Jason's clothes over the crotch now: the bulge is on, the genitals are hidden
+bool g_forceBind = false;      // clothes just changed: rebind at once instead of waiting out the slider-drag throttle
 
 std::wstring iniPath() { return util::dataDir() + L"bodyshape.ini"; }
 
@@ -1236,13 +1237,14 @@ bool fitBind(uintptr_t ped, const Shape& sh) {
         e.jw = 0;
     }
     if (bulge) {
-        const float cm = std::min(kIntimate[I_BULGE].hi, std::max(0.f, sh.intimate[I_BULGE])) * 0.01f;
+        const float cm = std::min(kIntimate[I_BULGE].hi, std::max(0.f, sh.intimate[I_BULGE]));
+        const float metres = cm * 0.01f;
         float fwd[3], down[3];
         if (cm > 0 && pelvisFrame(s, fwd, down)) {
             // Larger bulges hang: some of the push goes downward, growing faster than the reach, so the pouch
             // rounds and droops instead of poking straight out.
-            const float reach = cm * (1.f - 0.03f * cm);
-            const float droop = cm * (0.25f + 0.085f * cm);
+            const float reach = metres * (1.f - 0.03f * cm);
+            const float droop = metres * (0.25f + 0.085f * cm);
             const bool gm = bulgeUsesGm(s);
             auto addBulge = [&](const BulgeBone* list, int count) {
                 for (int k = 0; k < count; ++k) {
@@ -1288,6 +1290,13 @@ bool fitBind(uintptr_t ped, const Shape& sh) {
             S->jiggle = sh.bulgeJiggle;
             S->jampl = std::min(1.f, cm / 4.f);  // small bulges barely swing; 4 cm and up take the full spring
         }
+    }
+    // An unrelated slider edit rebinds; keep the swing going if the same front bone is still the spring's anchor.
+    if (live && live->skel == S->skel && S->janchor >= 0 && live->janchor >= 0 && live->janchor < live->n &&
+        S->e[S->janchor].slot == live->e[live->janchor].slot) {
+        S->jlast = live->jlast;
+        memcpy(S->jx, live->jx, sizeof S->jx);
+        memcpy(S->jv, live->jv, sizeof S->jv);
     }
     g_fit.live.store(S, std::memory_order_release);
     return true;
@@ -1896,6 +1905,7 @@ void applyPose(uintptr_t ped, const Shape& sh, double now, bool changed) {
             g_intimate.live.store(nullptr);
             g_hlOff.store(0);
         }
+        g_forceBind = false;
         return;
     }
     if (!g_poseWhy.empty() || g_poseFault.load()) return;
@@ -1940,7 +1950,8 @@ void applyPose(uintptr_t ped, const Shape& sh, double now, bool changed) {
     if (!again) return;
     // a drag moves a slider every frame: bind at most every 100 ms (the ring's set a pose thread still reads is safe)
     static double lastBind = -1;
-    if (now - lastBind < 0.1) { g_bodyDirty = true; return; }
+    if (now - lastBind < 0.1 && !g_forceBind) { g_bodyDirty = true; return; }
+    g_forceBind = false;
     lastBind = now;
     const bool face = faceBind(ped, sh), bounce = bounceBind(ped, sh), fit = fitBind(ped, sh), intimate = intimateBind(ped, sh);
     const bool ok = face && bounce && fit && intimate;  // all of them, whatever one says
@@ -2118,6 +2129,7 @@ void tick(double now) {
             g_intimate.live.store(nullptr);
         }
         g_hlOff.store(0);
+        g_forceBind = false;
         return;
     }
     Shape& sh = g_s[who];
@@ -2150,6 +2162,7 @@ void tick(double now) {
         if (covered != g_crotchCovered) {
             g_crotchCovered = covered;
             g_fitDirty = g_intimateDirty = true;
+            g_forceBind = true;
         }
     }
     // the character's own size and body, read the first time something is set, before anything of ours is on them
@@ -2210,6 +2223,7 @@ void off() {
     g_fit.live.store(nullptr);
     g_intimate.live.store(nullptr);
     g_hlOff.store(0);
+    g_forceBind = false;
     g_ped = 0;
     g_pedWho = -1;
 #endif
@@ -2228,6 +2242,7 @@ void shutdown(bool processExit) {
     g_fit.live.store(nullptr);
     g_intimate.live.store(nullptr);
     g_hlOff.store(0);
+    g_forceBind = false;
     if (g_state > 0) detachAll(!processExit);
 #else
     (void)processExit;
