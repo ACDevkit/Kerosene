@@ -1036,6 +1036,7 @@ void dropGone(Which which) {
 // no addon is called.
 void unload() {
     g_down = true;
+    native_station::prepareUnload();
     takeOut([](const Entry&) { return true; });
     // One that waits goes off now: left on, traffic would stop for that car for good. ViceHook does the same in an Insert reload.
     // Its own siren is heard again once the player switches it off and on.

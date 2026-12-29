@@ -87,11 +87,14 @@ int wmain(int argc, wchar_t** argv) {
     program({a}, false);
     check(wait([&] { return inspect().path == a; }), "removing current song switches cleanly");
     stop();
-    check(read() == 0 && !inspect().decoding && inspect().path.empty(), "explicit station disable releases it");
+    check(read() == 0 && inspect().path.empty(), "explicit station disable mutes it immediately");
+    check(wait([&] { return !inspect().decoding; }), "disabled station eventually releases its decoder");
     program({b, a}, false);
     check(wait([&] { return inspect().path == b; }), "restart uses supplied playlist order");
     stop();
     stop();
+    shutdown();
+    check(wait([] { return shutdownComplete(); }), "terminal worker exits before the test process");
     std::cout << checked << " checks, " << failed << " failed\n";
     return failed ? 1 : 0;
 }

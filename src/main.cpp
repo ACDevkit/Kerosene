@@ -335,6 +335,7 @@ void uiMain() {
             perf::frameEnd(now);
         } else {
             undo::tick(now);  // 0.15.0: what the unloading couldn't undo at once (a marker the game kept); then it's one check
+            native_station::update(now); // remove a deferred, now-unused native radio slot
         }
         WAIT(0);
     }

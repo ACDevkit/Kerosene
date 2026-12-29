@@ -9,6 +9,9 @@ namespace kair {
 void program(std::vector<std::wstring> sorted, bool shuffle);
 void listen(bool hear, float level);
 void stop();
+// Terminal unload notification: no lock, wait or decoder destruction on the script thread.
+void shutdown() noexcept;
+bool shutdownComplete() noexcept;
 // Script-thread snapshot. The serial changes only when the on-air song changes.
 const std::wstring* current(double& serial);
 struct Status {

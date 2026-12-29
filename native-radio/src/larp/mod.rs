@@ -1,4 +1,5 @@
 mod block;
+mod callback;
 mod hash;
 mod info;
 mod memory;
@@ -8,7 +9,6 @@ mod text;
 mod vise;
 
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
 
 use crate::vicehook;
 
@@ -29,18 +29,15 @@ pub fn install(base: u64, source: Source) -> bool {
         return false;
     }
     sound::set_source(source);
-    true
+    sound::install_callbacks()
 }
 
+pub fn close_callbacks() { sound::close_callbacks(); }
+
 pub fn uninstall() {
+    close_callbacks();
     vise::clear_texts();
-    for _ in 0..100 {
-        if INFLIGHT.load(Ordering::SeqCst) == 0 {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    std::thread::sleep(Duration::from_millis(50));
+    callback::release_when_idle();
 }
 
 fn called_by_game<R>(run: impl FnOnce() -> R) -> R {
@@ -52,3 +49,24 @@ fn called_by_game<R>(run: impl FnOnce() -> R) -> R {
 
 pub use radio::{Listing, Radio};
 pub use sound::Source;
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn uninstall_does_not_wait_for_an_active_game_callback() {
+        let (entered, ready) = mpsc::channel();
+        let callback = std::thread::spawn(move || called_by_game(|| {
+            entered.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(300));
+        }));
+        ready.recv().unwrap();
+        let start = Instant::now();
+        uninstall();
+        assert!(start.elapsed() < Duration::from_millis(150), "unload waited for a live callback");
+        callback.join().unwrap();
+    }
+}

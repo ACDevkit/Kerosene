@@ -127,6 +127,7 @@ static SOURCE: OnceLock<Source> = OnceLock::new();
 static STREAMS: AtomicU32 = AtomicU32::new(0);
 static DROPPED: AtomicBool = AtomicBool::new(false);
 static KEEP: OnceLock<u64> = OnceLock::new();
+static CALLBACKS: OnceLock<[super::callback::Gate; 3]> = OnceLock::new();
 
 pub fn take_dropped() -> bool {
     DROPPED.swap(false, Ordering::SeqCst)
@@ -136,7 +137,31 @@ pub fn set_source(source: Source) {
     SOURCE.get_or_init(|| source);
 }
 
+pub fn install_callbacks() -> bool {
+    if CALLBACKS.get().is_some() { return true; }
+    let Some(methods) = read_all::<u64>(image(DECK_VTABLE), DECK_METHODS) else { return false; };
+    let make = |method: usize, target| super::callback::Gate::new(methods[method], target);
+    let (Some(a), Some(b), Some(c)) = (
+        make(DECK_PREPARE, prepare as *const () as u64),
+        make(DECK_UPDATE, update as *const () as u64),
+        make(DECK_CLEAR, clear as *const () as u64),
+    ) else { return false; };
+    let gates = [a, b, c];
+    if !super::callback::retain(gates) {
+        for gate in gates { gate.close(); }
+        return false;
+    }
+    CALLBACKS.set(gates).is_ok()
+}
+
+pub fn close_callbacks() {
+    if let Some(gates) = CALLBACKS.get() {
+        for gate in gates { gate.close(); }
+    }
+}
+
 pub fn take_over(station: u64) -> bool {
+    let Some(gates) = CALLBACKS.get() else { return false; };
     let (Some(mut methods), Some(keep)) = (read_all::<u64>(image(DECK_VTABLE), DECK_METHODS), do_nothing()) else {
         return false;
     };
@@ -145,9 +170,9 @@ pub fn take_over(station: u64) -> bool {
         return false;
     }
     methods[DECK_DESTROY] = keep;
-    methods[DECK_PREPARE] = prepare as *const () as u64;
-    methods[DECK_UPDATE] = update as *const () as u64;
-    methods[DECK_CLEAR] = clear as *const () as u64;
+    methods[DECK_PREPARE] = gates[0].entry();
+    methods[DECK_UPDATE] = gates[1].entry();
+    methods[DECK_CLEAR] = gates[2].entry();
     write_all(station + block::VTABLE, &methods) && write(deck, station + block::VTABLE)
 }
 

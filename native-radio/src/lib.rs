@@ -180,10 +180,13 @@ pub unsafe extern "C" fn kr_report(out: *mut u8, len: usize) -> i32 {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn kr_shutdown() {
-    if let Ok(mut guard) = STATION.lock() {
+    // Close admission before restoring the vtable. Only the script thread
+    // uses STATION; never wait in ViceHook's unload handler.
+    larp::close_callbacks();
+    if let Ok(mut guard) = STATION.try_lock() {
         if let Some(s) = guard.take() {
             s.radio.leave();
-            larp::uninstall();
         }
     }
+    larp::uninstall();
 }

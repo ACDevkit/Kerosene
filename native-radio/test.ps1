@@ -43,6 +43,22 @@ cl.exe /nologo /std:c++17 /EHsc /O2 /MT /utf-8 /Isrc /W4 /WX tests\native_air_te
 if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
 & .\build\native_air_test.exe $testRoot
 if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+foreach ($test in @('native_air_boundary_test','native_air_stop_test')) {
+    cl.exe /nologo /std:c++17 /EHsc /O2 /MT /utf-8 /Isrc /W4 /WX "tests\$test.cpp" build\kero_air.obj "/Fobuild\$test.obj" "/Febuild\$test.exe"
+    if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+    & ".\build\$test.exe"
+    if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+}
+python tests\native_unload_contract_test.py
+if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+rustc.exe --edition=2024 --crate-type=cdylib -C target-feature=+crt-static tests\native_callback_lifetime_dll.rs -o build\native_callback_lifetime_dll.dll
+if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+cl.exe /nologo /std:c++17 /EHsc /O2 /MT /utf-8 /DKERO_NATIVE_RADIO /Isrc /LD tests\native_air_lifetime_dll.cpp build\kero_air.obj /Fobuild\native_air_lifetime_dll.obj /Febuild\native_air_lifetime_dll.dll
+if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+cl.exe /nologo /std:c++17 /EHsc /O2 /MT /utf-8 tests\native_lifetime_test.cpp /Fobuild\native_lifetime_test.obj /Febuild\native_lifetime_test.exe
+if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+& .\build\native_lifetime_test.exe
+if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
 cl.exe /nologo /std:c++17 /EHsc /O1 /MT /utf-8 /Isrc /Isdk\vicehook\inc /Iinclude /W3 /D_CRT_SECURE_NO_WARNINGS tests\native_track_test.cpp /Fobuild\native_track_test.obj /Febuild\native_track_test.exe /link user32.lib
 if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
 & .\build\native_track_test.exe

@@ -37,6 +37,11 @@ dependencies and normal SafetyHook archive first.
   settings change. It reads track lengths as needed. On return, the decoder
   seeks to the position of the current slot. Disabling KERO itself ends the
   programme. It does not persist across game launches.
+* Disabling the station signals its worker and immediately mutes the feed;
+  decoder cleanup occurs off the script thread. Plugin reload closes the
+  native callback gates before restoring game methods, retaining the old ASI
+  only until the outstanding decoder and admitted callbacks have completed.
+  A cached game callback after reload forwards to the original game method.
 * MP3 and FLAC lengths come from file headers. MP3s without an index may
   require scanning compressed frames. Other formats rely on Windows Media
   Foundation for duration information. Missing codecs and malformed files
@@ -53,7 +58,10 @@ dependencies and normal SafetyHook archive first.
 
 From an x64 Visual Studio developer PowerShell in the repository root, run
 `native-radio\test.ps1`. The tests use artificial WAV samples, a mock text
-publisher and Rust unit tests. They require no game or personal music.
+publisher, Rust unit tests, deterministic blocked-decoder regressions and two
+small DLLs that exercise actual Windows unload while callbacks are active.
+Python 3 is used for the script-loop integration check. They require no game
+or personal music.
 
 In game, verify the station tile and both metadata lines, close the wheel
 and check that the text disappears. Switch away and back within one song,

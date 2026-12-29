@@ -1,17 +1,19 @@
 // KERO Radio. The station owns a real-time programme, independent of reception.
 // Tuning changes the decoder gate only. No rebuilding of the schedule on return.
 #ifdef KERO_NATIVE_RADIO
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #include "kero_air.h"
 #include "kero_codec.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <cstring>
 #include <mutex>
 #include <random>
-#include <thread>
 #include <utility>
 namespace kair {
 namespace {
@@ -105,12 +107,15 @@ struct Buffer {
 };
 struct Radio {
     std::mutex lock;
-    std::condition_variable changed;
-    std::thread worker;
+    HANDLE changed = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    HMODULE module = nullptr;
+    bool workerStarted = false;
+    std::atomic<bool> workerComplete{true};
+    std::atomic<bool> shutdownSignaled{false};
     std::atomic<bool> quit{false}, open{false};
     std::atomic<uint64_t> revision{0};
     std::vector<std::wstring> pending;
-    bool dirty = false, shuffle = false;
+    bool dirty = false, shuffle = false, resetProgramme = false;
     uint64_t gate = 0;
     float level = 0;
     Buffer fifo;
@@ -120,6 +125,49 @@ struct Radio {
         start = slot.begin;
         status.path = slot.path;
         status.serial = ++revision;
+    }
+    void wake() { if (changed) SetEvent(changed); }
+    static DWORD WINAPI threadMain(void* param) {
+        auto& r = *static_cast<Radio*>(param);
+        const HMODULE self = r.module;
+        try { r.run(); }
+        catch (...) {
+            {
+                std::lock_guard<std::mutex> g(r.lock);
+                r.open = false;
+                r.status.decoding = false;
+                r.fifo.reset();
+                r.publish({});
+            }
+            // Fail closed until plugin reload rather than launch a second
+            // worker that might race this thread's module/event cleanup.
+            while (!r.quit.load()) WaitForSingleObject(r.changed, INFINITE);
+        }
+        // The script's unload callback never waits for this thread. Release
+        // our module reference only after decoder/MF/COM destruction is done.
+        if (r.quit.load()) {
+            while (!r.shutdownSignaled.load()) Sleep(0);
+            CloseHandle(r.changed);
+            r.changed = nullptr;
+        }
+        r.workerComplete = true;
+        if (self != GetModuleHandleW(nullptr)) FreeLibraryAndExitThread(self, 0);
+        return 0; // the standalone test executable cannot be unloaded
+    }
+    bool startWorker() {
+        if (workerStarted) return true;
+        if (!changed || quit.load() || !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                reinterpret_cast<LPCWSTR>(&threadMain), &module)) return false;
+        workerStarted = true;
+        workerComplete = false;
+        if (HANDLE t = CreateThread(nullptr, 0, threadMain, this, 0, nullptr)) {
+            CloseHandle(t);
+            return true;
+        }
+        workerStarted = false;
+        workerComplete = true;
+        FreeLibrary(module);
+        return false;
     }
     void run() {
         MediaSystem media;
@@ -146,14 +194,28 @@ struct Radio {
             return upcoming;
         };
         auto sleepTo = [&](Frame to) {
-            changed.wait_until(g, Clock::time_point(std::chrono::duration_cast<Clock::duration>(Samples(to))),
-                               [&] { return quit.load() || dirty || gate != observed; });
+            const auto delta = std::max<Frame>(0, to - clockNow());
+            const DWORD ms = DWORD(std::min<Frame>((delta * 1000 + rate - 1) / rate, INFINITE - 1));
+            g.unlock();
+            WaitForSingleObject(changed, ms);
+            g.lock();
+        };
+        auto sleepUntilWork = [&] {
+            g.unlock();
+            WaitForSingleObject(changed, INFINITE);
+            g.lock();
         };
         while (!quit.load()) {
             if (dirty) {
                 auto fresh = std::move(pending);
                 bool mix = shuffle;
                 dirty = false;
+                if (resetProgramme) {
+                    resetProgramme = false;
+                    live = future = {};
+                    abandon();
+                    fifo.reset();
+                }
                 g.unlock();
                 sequence.replace(std::move(fresh), mix, live);
                 g.lock();
@@ -162,15 +224,18 @@ struct Radio {
                     abandon();
                     fifo.reset();
                     live = announce(0);
-                    publish(live);
-                } else if (fifo.last > live.end) {
+                    if (!dirty && !quit.load()) publish(live);
+                } else if (fifo.last >= live.end) {
+                    // The discarded future may have opened its decoder at this
+                    // exact boundary, before writing even one sample. Its start
+                    // timestamp can equal the new future's, but its file cannot.
                     fifo.last = live.end;
                     abandon();
                 }
                 continue;
             }
             if (!live) {
-                changed.wait(g, [&] { return quit.load() || dirty; });
+                sleepUntilWork();
                 continue;
             }
             // This deadline runs even when the car is off or another station is selected.
@@ -184,7 +249,7 @@ struct Radio {
                     abandon();
                     fifo.reset();
                 }
-                publish(live);
+                if (!dirty && !quit.load()) publish(live);
                 continue;
             }
             if (observed != gate) {
@@ -263,27 +328,15 @@ void program(std::vector<std::wstring> sorted, bool shuffle) {
     }
     auto& r = radio();
     std::lock_guard<std::mutex> g(r.lock);
+    if (r.quit.load()) return;
     r.dirty = true;
     r.pending = std::move(sorted);
     r.shuffle = shuffle;
-    if (!r.worker.joinable()) {
-        r.quit = false;
-        r.worker = std::thread([&r] {
-            try {
-                r.run();
-            } catch (...) {
-                std::lock_guard<std::mutex> guard(r.lock);
-                r.open = false;
-                r.status.decoding = false;
-                r.fifo.reset();
-                r.publish({});
-            }
-        });
-    }
-    r.changed.notify_one();
+    if (r.startWorker()) r.wake();
 }
 void listen(bool hear, float level) {
     auto& r = radio();
+    if (r.quit.load()) return;
     bool enabled = hear && level > 0;
     if (!enabled && !r.open.load()) return;
     std::lock_guard<std::mutex> g(r.lock);
@@ -291,25 +344,38 @@ void listen(bool hear, float level) {
     if (r.open.exchange(enabled) == enabled) return;
     ++r.gate;
     r.fifo.reset();
-    r.changed.notify_one();
+    r.wake();
 }
 void stop() {
     auto& r = radio();
-    {
-        std::lock_guard<std::mutex> g(r.lock);
-        r.open = false;
-        r.quit = true;
-        r.changed.notify_one();
-    }
-    if (r.worker.joinable()) r.worker.join();
+    if (r.quit.load()) return;
     std::lock_guard<std::mutex> g(r.lock);
+    r.open = false;
     r.pending.clear();
-    r.dirty = false;
+    r.dirty = r.resetProgramme = true;
+    const bool decoding = r.status.decoding;
     r.status = {};
+    r.status.decoding = decoding; // remains true until the in-flight decoder actually closes
     r.publish({});
     r.fifo.reset();
-    r.gate = 0;
+    ++r.gate;
     r.level = 0;
+    r.wake();
+}
+void shutdown() noexcept {
+    auto& r = radio();
+    if (r.quit.exchange(true)) return;
+    r.open = false;
+    r.wake();
+    r.shutdownSignaled = true;
+    if (!r.workerStarted && r.changed) {
+        CloseHandle(r.changed);
+        r.changed = nullptr;
+    }
+}
+bool shutdownComplete() noexcept {
+    const auto& r = radio();
+    return r.quit.load() && r.workerComplete.load();
 }
 Status inspect() {
     auto& r = radio();

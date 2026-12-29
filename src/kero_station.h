@@ -22,10 +22,15 @@ inline void drain() {
     for (int i = 0; i < 12 && kr_report(msg, sizeof(msg)); ++i)
         util::log("kero radio: %s", msg);
 }
+// undo::unload may run before our own registered unload callback. Stop
+// admission to the decoder first, so stationOff cannot wait for its worker.
+inline void prepareUnload() noexcept {
+    if (started) kair::shutdown();
+}
 inline void shutdown() {
     if (!started) return;
     started = active = false;
-    kair::stop();
+    kair::shutdown();
     kr_shutdown();
 }
 inline bool start(uint32_t hash) {
@@ -73,6 +78,7 @@ inline bool start(uint32_t) {
     return false;
 }
 inline void stop() {}
+inline void prepareUnload() noexcept {}
 inline void update(double) {}
 } // namespace native_station
 #endif
