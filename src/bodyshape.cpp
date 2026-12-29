@@ -1092,9 +1092,9 @@ const BulgeBone kBulgeGm[] = {{"gm_l01_c_pelvis_cf", 1.f, 1.f, 0.f, 0.f}, {"gm_l
                               {"gm_l01_c_pelvis_rf", 0.35f, 0.60f, -1.f, 0.f}};
 // Body-helper garments (briefs, swimwear): the two hip-front helpers pivot about 15 cm forward and 7 cm above the
 // pelvis, on the lower belly/hip shelf, so pushing them forward balloons the stomach. Only the centre front bone is
-// used; it sits near the pelvis root, so pitching it about the pelvis lateral axis swings the pouch below forward while
-// tipping the lower belly above it back (a lever arm that tucks instead of ballooning).
-const BulgeBone kBulgeBody[] = {{"bm_pelvisfront", 0.28f, 0.38f, 0.f, 1.f}};
+// used; it sits near the pelvis root. A small bounded pitch tucks the lower belly above the pivot back while the
+// downward offset does the drooping: too much pitch curls the forward volume upward like a horn.
+const BulgeBone kBulgeBody[] = {{"bm_pelvisfront", 0.42f, 0.95f, 0.f, 1.f}};
 bool bulgeUsesGm(const Skel& s) { return slotOf(s, boneIndex(s.obj, kBulgeGm[0].name)) >= 0; }
 struct BulgeProfile { float reach, droop, jiggle, spread; };
 BulgeProfile bulgeProfile() {
@@ -1114,12 +1114,12 @@ bool bulgeValues(const Shape& sh, BulgeValues& v) {
     const float metres = v.cm * 0.01f;
     const BulgeProfile prof = bulgeProfile();
     const float droopFactor = std::min(200.f, std::max(0.f, sh.bulgeDroop)) / 100.f;
-    v.reach = metres * (0.78f - 0.045f * v.cm) * prof.reach;
-    v.droop = std::min(0.05f, metres * (0.30f + 0.08f * v.cm) * prof.droop * droopFactor);
+    v.reach = metres * (0.62f - 0.02f * v.cm) * prof.reach * (0.85f + 0.15f * std::min(2.f, droopFactor));
+    v.droop = std::min(0.07f, metres * (0.30f + 0.08f * v.cm) * prof.droop * droopFactor);
     v.spread = metres * (0.05f + 0.008f * v.cm) * prof.spread;
-    // Negative pitch (about the character's left axis) moves the part below the pivot forward and the part above it
-    // back. Bulge Droop scales it together with the downward offset; 0% leaves the old straight-out shape.
-    v.pitchDeg = -std::min(38.f, 4.8f * v.cm) * std::min(2.f, droopFactor);
+    // Negative pitch (about the character's left axis) tucks the lower belly above the pivot back. It is capped and
+    // stops growing past 100% droop; higher droop adds downward offset instead of curling the forward volume up.
+    v.pitchDeg = -std::min(14.f, 2.2f * v.cm) * std::min(1.f, droopFactor);
     return std::isfinite(v.reach + v.droop + v.spread + v.pitchDeg);
 }
 // Where one bulge bone moves in its parent's space. False when the bind would skip the bone (missing slot, unreadable
