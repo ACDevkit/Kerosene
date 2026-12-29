@@ -426,7 +426,6 @@ bool check() {
         }
     g_state = 1;
     util::log("bodyshape: bound (image %llX)%s", (unsigned long long)g_base, g_poseWhy.empty() ? "" : "; pose features off");
-    util::log("bodyshape: built %s %s", __DATE__, __TIME__);
     return true;
 }
 
@@ -1458,16 +1457,6 @@ bool intimateBind(uintptr_t ped, const Shape& sh) {
         BulgeValues bv{};
         float fwd[3], down[3], left[3];
         const bool pelOk = cm > 0 && bulgeValues(sh, bv) && pelvisFrame(s, fwd, down, left);
-        static int bdiag = 0;
-        if (bdiag < 8) {
-            ++bdiag;
-            util::log("bodyshape diag: intimateBind bulge cm=%.2f pel=%d wear=%d gm=%d droopPct=%.0f", cm, pelOk ? 1 : 0, g_bulgeWear,
-                      bulgeUsesGm(s) ? 1 : 0, sh.bulgeDroop);
-            if (pelOk)
-                util::log("bodyshape diag: axes fwd=(%.2f,%.2f,%.2f) down=(%.2f,%.2f,%.2f) left=(%.2f,%.2f,%.2f) reach=%.3f droop=%.3f spread=%.3f pitch=%.1f",
-                          fwd[0], fwd[1], fwd[2], down[0], down[1], down[2], left[0], left[1], left[2], bv.reach, bv.droop, bv.spread,
-                          bv.pitchDeg);
-        }
         if (pelOk) {
             // Larger bulges hang: some of the push goes downward, growing faster than the reach, so the pouch
             // rounds and droops instead of poking straight out. Side-front bones also spread a little for roundness.
@@ -1498,13 +1487,6 @@ bool intimateBind(uintptr_t ped, const Shape& sh) {
             else addBulge(kBulgeBody, int(sizeof kBulgeBody / sizeof kBulgeBody[0]));
             const float raw = std::min(kBounce[4].hi, std::max(0.f, sh.bounce[4])) / 100.f;
             bulgeJampl = std::min(1.f, cm / 4.f) * std::min(1.5f, 0.7f * raw) * prof.jiggle;
-            static int bdiag2 = 0;
-            if (bdiag2 < 8) {
-                ++bdiag2;
-                const IntimateEnt* a = S->janchor >= 0 ? &S->e[S->janchor] : nullptr;
-                util::log("bodyshape diag: intimateBind bulge done n=%d gm=%d anchor=%d jpslot=%d bl=(%.3f,%.3f,%.3f) jw=%.2f",
-                          S->n, gm ? 1 : 0, S->janchor, S->jpslot, a ? a->bl[0] : 0.f, a ? a->bl[1] : 0.f, a ? a->bl[2] : 0.f, a ? a->jw : 0.f);
-            }
         }
     }
     if (jig && active) {
@@ -2409,12 +2391,6 @@ void tick(double now) {
                 readOk = true;
             }
         }
-        static int diag = 0;
-        if (diag < 12) {
-            ++diag;
-            util::log("bodyshape diag: poll ok=%d wear=%d covered=%d anyInt=%d eff=%.2f", readOk ? 1 : 0, wear, g_crotchCovered ? 1 : 0,
-                      anyIntimate(sh) ? 1 : 0, effectiveBulge(sh));
-        }
         if (readOk) {
             const bool covered = wear != BW_NONE;
             if (covered != g_crotchCovered || wear != g_bulgeWear) {
@@ -2422,7 +2398,6 @@ void tick(double now) {
                 g_bulgeWear = wear;
                 g_fitDirty = g_intimateDirty = true;
                 g_forceBind = true;
-                util::log("bodyshape diag: wear changed covered=%d wear=%d", covered ? 1 : 0, wear);
             }
         }
     }
