@@ -271,8 +271,12 @@ void load() {
         for (int i = 0; i < NBOUNCE; ++i) s.bounce[i] = std::min(kBounce[i].hi, std::max(0.f, ini.getf(p + "bounce." + kBounce[i].key, kBounce[i].def)));
         for (int i = 0; i < I_COUNT; ++i) s.intimate[i] = std::min(kIntimate[i].hi, std::max(kIntimate[i].lo, ini.getf(p + "intimate." + kIntimate[i].key, 0.f)));
         s.bulgeDroop = std::min(200.f, std::max(0.f, ini.getf(p + "intimate.bulge_droop", 100.f)));
-        // Older builds stored the intimate jiggle as a switch; carry it over to the Bounce page's amount.
-        if (s.bounce[4] <= 0 && ini.geti(p + "intimate.bulge_jiggle", 0) != 0) s.bounce[4] = 100.f;
+        // Older builds stored the intimate jiggle as a switch; carry it over only when the new setting is absent, so
+        // an explicit bounce.bulge=0 (jiggle switched off) is not turned back on by the old key.
+        bool hasBounceBulge = false;
+        for (const auto& kv : ini.kv)
+            if (kv.first == p + "bounce.bulge") { hasBounceBulge = true; break; }
+        if (!hasBounceBulge && ini.geti(p + "intimate.bulge_jiggle", 0) != 0) s.bounce[4] = 100.f;
         s.stand = ini.geti(p + "stand", 1) != 0;
         const float own = ini.getf(p + "own_size", 0.f);
         s.own = std::isfinite(own) && own > 0.8f && own < 1.25f ? own : 0.f;
@@ -847,10 +851,10 @@ bool bodyAxes(const Skel& s, float side[3], float up[3], float fwd[3]) {
     return true;
 }
 
-// The pelvis's forward and downward directions right now, for the clothes bulge: the pelvis, the upper spine and the
-// two hip joints form a frame that follows the pelvis, so head and upper-body turns do not steer it. The upper spine
-// (spine3, or the highest spine bone present) keeps the up axis stable; left (left hip - right hip) x up is forward on
-// the right-handed game rig, the same handedness the face frame uses. down is the opposite of up.
+// The pelvis's forward and downward directions right now, for the clothes bulge. The frame comes from the pelvis
+// bone's own orthonormal axes, with the joint positions only choosing which axis is up/left and their signs, so a
+// torso lean at bind time cannot skew it (the bulge is then held in a parent's local space across poses). If the
+// pelvis rotation isn't readable it falls back to the pelvis -> spine and hip positions.
 bool pelvisFrame(const Skel& s, float fwd[3], float down[3], float left[3]) {
     auto idx = [&](const char* nm) { return boneIndex(s.obj, nm); };
     float p[3], sp[3], lt[3], rt[3];
@@ -865,12 +869,47 @@ bool pelvisFrame(const Skel& s, float fwd[3], float down[3], float left[3]) {
         v[0] /= l, v[1] /= l, v[2] /= l;
         return true;
     };
-    float up[3] = {sp[0] - p[0], sp[1] - p[1], sp[2] - p[2]};
-    if (!norm(up)) return false;
-    float side[3] = {lt[0] - rt[0], lt[1] - rt[1], lt[2] - rt[2]};
-    const float du = side[0] * up[0] + side[1] * up[1] + side[2] * up[2];
-    for (int i = 0; i < 3; ++i) side[i] -= up[i] * du;
-    if (!norm(side)) return false;
+    auto dot = [](const float* a, const float* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+    float upHint[3] = {sp[0] - p[0], sp[1] - p[1], sp[2] - p[2]};
+    float sideHint[3] = {lt[0] - rt[0], lt[1] - rt[1], lt[2] - rt[2]};
+    if (!norm(upHint) || !norm(sideHint)) return false;
+    float up[3], side[3];
+    bool haveFrame = false;
+    float q[4];
+    if (worldRot(s.obj, idx("skel_pelvis"), q)) {
+        float ax[3][3];
+        bool ok = true;
+        for (int a = 0; a < 3; ++a) {
+            const float e[3] = {a == 0 ? 1.f : 0.f, a == 1 ? 1.f : 0.f, a == 2 ? 1.f : 0.f};
+            qrot(q, e, ax[a]);
+            if (!norm(ax[a])) { ok = false; break; }
+        }
+        if (ok) {
+            int ui = 0, si = -1;
+            float ub = -1.f, sb = -1.f;
+            for (int a = 0; a < 3; ++a) {
+                const float d = std::fabs(dot(ax[a], upHint));
+                if (d > ub) ub = d, ui = a;
+            }
+            for (int a = 0; a < 3; ++a) {
+                if (a == ui) continue;
+                const float d = std::fabs(dot(ax[a], sideHint));
+                if (d > sb) sb = d, si = a;
+            }
+            if (ub > 0.7f && sb > 0.7f && si >= 0) {
+                const float us = dot(ax[ui], upHint) < 0 ? -1.f : 1.f;
+                const float ss = dot(ax[si], sideHint) < 0 ? -1.f : 1.f;
+                for (int i = 0; i < 3; ++i) up[i] = ax[ui][i] * us, side[i] = ax[si][i] * ss;
+                haveFrame = true;
+            }
+        }
+    }
+    if (!haveFrame) {
+        for (int i = 0; i < 3; ++i) up[i] = upHint[i], side[i] = sideHint[i];
+        const float du = dot(side, up);
+        for (int i = 0; i < 3; ++i) side[i] -= up[i] * du;
+        if (!norm(side)) return false;
+    }
     fwd[0] = side[1] * up[2] - side[2] * up[1], fwd[1] = side[2] * up[0] - side[0] * up[2], fwd[2] = side[0] * up[1] - side[1] * up[0];
     if (!norm(fwd)) return false;
     down[0] = -up[0], down[1] = -up[1], down[2] = -up[2];
@@ -1267,7 +1306,7 @@ struct IntimateEnt {
     float bl[3] = {}, bt[3] = {}, lt[3] = {}, jw = 0;
     // Clothed bulge counter-pitch: parent-local rotation delta on top of the game's local rotation.
     float rot[4] = {0, 0, 0, 1}, br[4] = {0, 0, 0, 1}, lr[4] = {0, 0, 0, 1};
-    bool rotOn = false, xlate = false, release = false, seen = false;
+    bool rotOn = false, xlate = false, release = false, seen = false, tseen = false, rseen = false;
 };
 struct IntimateSet {
     uintptr_t skel = 0; int n = 0, slots = 0;
@@ -1281,6 +1320,8 @@ struct IntimateSet {
 constexpr float kIntimateJiggleMax = 0.008f;  // metres the naked swing may leave rest (subtle; even at high settings)
 constexpr float kBulgeJiggleMax = 0.022f;    // metres the clothed bulge swing may leave rest
 Ring<IntimateSet> g_intimate;
+IntimateSet g_intRetired;       // baselines of a live set whose rebind failed: reused only on the same skeleton
+bool g_intRetiredOk = false;
 void intimatePose(uintptr_t skel) {
     IntimateSet* S = g_intimate.live.load(std::memory_order_acquire);
     if (!S || S->skel != skel) return;
@@ -1340,20 +1381,21 @@ void intimatePose(uintptr_t skel) {
         if (e.slot < 0 || e.slot >= n) continue;
         float* d = reinterpret_cast<float*>(buf + size_t(e.slot) * 48);
         if (!e.seen || d[8] != e.ls[0] || d[9] != e.ls[1] || d[10] != e.ls[2]) e.bs[0] = d[8], e.bs[1] = d[9], e.bs[2] = d[10];
-        if (e.xlate && (!e.seen || d[4] != e.lt[0] || d[5] != e.lt[1] || d[6] != e.lt[2])) e.bt[0] = d[4], e.bt[1] = d[5], e.bt[2] = d[6];
-        if (e.rotOn && (!e.seen || memcmp(d, e.lr, 16) != 0)) memcpy(e.br, d, 16);
+        if (e.xlate && (!e.tseen || d[4] != e.lt[0] || d[5] != e.lt[1] || d[6] != e.lt[2])) e.bt[0] = d[4], e.bt[1] = d[5], e.bt[2] = d[6];
+        if (e.rotOn && (!e.rseen || memcmp(d, e.lr, 16) != 0)) memcpy(e.br, d, 16);
         if (e.release) {
             // No longer driven (reset, covered/uncovered switch, or a control back to zero): put the game's own values
             // back through the pose pass, in case the engine keeps our last output between passes.
             const float rb[3] = {e.bs[0], e.bs[1], e.bs[2]};
+            bool any = false;
             if (std::isfinite(rb[0] + rb[1] + rb[2])) {
-                if (e.rotOn) memcpy(d, e.br, 16);
-                if (e.xlate) d[4] = e.bt[0], d[5] = e.bt[1], d[6] = e.bt[2];
-                d[8] = rb[0], d[9] = rb[1], d[10] = rb[2];
-                wrote = true;
+                if (e.rotOn && e.rseen) memcpy(d, e.br, 16), any = true;
+                if (e.xlate && e.tseen) d[4] = e.bt[0], d[5] = e.bt[1], d[6] = e.bt[2], any = true;
+                if (e.seen) d[8] = rb[0], d[9] = rb[1], d[10] = rb[2], any = true;
             }
+            if (any) wrote = true;
             e.slot = -1;
-            e.seen = false;
+            e.seen = e.tseen = e.rseen = false;
             e.release = false;
             continue;
         }
@@ -1365,6 +1407,7 @@ void intimatePose(uintptr_t skel) {
             if (std::isfinite(q[0] + q[1] + q[2] + q[3])) {
                 memcpy(d, q, 16);
                 memcpy(e.lr, q, 16);
+                e.rseen = true;
             }
         }
         if (e.xlate) {
@@ -1381,6 +1424,7 @@ void intimatePose(uintptr_t skel) {
             if (std::isfinite(nt[0] + nt[1] + nt[2])) {
                 d[4] = nt[0], d[5] = nt[1], d[6] = nt[2];
                 memcpy(e.lt, nt, 12);
+                e.tseen = true;
             }
         }
         d[8] = ns[0], d[9] = ns[1], d[10] = ns[2];
@@ -1397,30 +1441,52 @@ bool intimateBind(uintptr_t ped, const Shape& sh) {
     const bool bulge = covered && g_who == JASON && anyBulge(sh);
     const bool active = gen || bulge;
     IntimateSet* live = g_intimate.live.load();
-    if (!active && !live) return true;
+    if (!active && !live && !g_intRetiredOk) return true;
     Skel s;
     if (!openSkel(ped, s)) {
-        // Never leave an outgoing set applying after a failed rebind; applyPose retries a failed bind.
+        // Never leave an outgoing set applying after a failed rebind; keep its baselines so the retry on the same
+        // skeleton does not adopt our last output as the game's own baseline.
+        if (live && live->skel) {
+            g_intRetired = *live;
+            g_intRetiredOk = true;
+        }
         g_intimate.live.store(nullptr, std::memory_order_release);
         return !active;
     }
     IntimateSet* S = g_intimate.fresh();
     S->skel = s.obj, S->slots = s.n;
+    IntimateSet* base = live;
+    if ((!base || base->skel != S->skel) && g_intRetiredOk && g_intRetired.skel == S->skel && g_intRetired.slots == S->slots)
+        base = &g_intRetired;
     auto add = [&](const char* name) -> IntimateEnt* {
         const int bi = boneIndex(s.obj, name), slot = slotOf(s, bi);
         if (slot < 0 || S->n >= int(sizeof S->e / sizeof S->e[0])) return nullptr;
         IntimateEnt& e = S->e[S->n++];
-        if (live && live->skel == S->skel)
-            for (int i = 0; i < live->n; ++i)
-                if (live->e[i].slot == slot) { e = live->e[i]; break; }
+        bool fromBase = false;
+        if (base && base->skel == S->skel)
+            for (int i = 0; i < base->n; ++i)
+                if (base->e[i].slot == slot) { e = base->e[i]; fromBase = true; break; }
+        if (!fromBase) {
+            // A garment bone that Clothes Fit was just asked to release: carry its game baseline over instead of
+            // adopting the fit offset still in the pose buffer as the new baseline.
+            if (const FitSet* fit = g_fit.live.load(); fit && fit->skel == S->skel)
+                for (int i = 0; i < fit->n; ++i)
+                    if (fit->e[i].slot == slot && fit->e[i].seen) {
+                        memcpy(e.bt, fit->e[i].bt, 12);
+                        memcpy(e.lt, fit->e[i].lt, 12);
+                        e.tseen = true;
+                        break;
+                    }
+        }
+        const bool hadXlate = e.xlate, hadRotOn = e.rotOn;
         e.slot = slot;
         e.pslot = slotOf(s, parentOf(s, bi));
         e.s[0] = e.s[1] = e.s[2] = 1.f;
         e.bl[0] = e.bl[1] = e.bl[2] = 0.f;
         e.jw = 0.f;
         e.rot[0] = e.rot[1] = e.rot[2] = 0.f, e.rot[3] = 1.f;
-        e.rotOn = false;
-        e.xlate = false;
+        e.rotOn = hadRotOn;   // if this binding no longer pitches, the identity delta still restores the baseline
+        e.xlate = hadXlate;   // if this binding no longer translates, a zero offset still restores the baseline
         e.release = false;
         return &e;
     };
@@ -1431,7 +1497,7 @@ bool intimateBind(uintptr_t ped, const Shape& sh) {
             if (!e) return false;
             e->s[0] = x, e->s[1] = y, e->s[2] = z;
             e->jw = jw;
-            e->xlate = jw > 0;
+            e->xlate = jw > 0 || e->xlate;
             if (S->janchor < 0 && jw > 0 && e->pslot >= 0) {
                 S->janchor = int(e - S->e);
                 S->jpslot = e->pslot;
@@ -1473,8 +1539,10 @@ bool intimateBind(uintptr_t ped, const Shape& sh) {
                     e->pslot = pslot;
                     e->s[0] = e->s[1] = e->s[2] = 1.f;
                     e->bl[0] = lv[0], e->bl[1] = lv[1], e->bl[2] = lv[2];
-                    memcpy(e->rot, rq, 16);
-                    e->rotOn = rq[0] != 0.f || rq[1] != 0.f || rq[2] != 0.f || rq[3] != 1.f;
+                    if (rq[0] != 0.f || rq[1] != 0.f || rq[2] != 0.f || rq[3] != 1.f) {
+                        memcpy(e->rot, rq, 16);
+                        e->rotOn = true;
+                    }
                     e->jw = bb.hang;
                     e->xlate = true;
                     if (S->janchor < 0 && pslot >= 0) {
@@ -1502,11 +1570,11 @@ bool intimateBind(uintptr_t ped, const Shape& sh) {
         S->jk = w * w, S->jc = 2.f * zeta * w;
     }
     // Entries that were written before and are not driven by the new binding get one release pass, so the game's
-    // own scale and translation are put back through the pose writer rather than left as our last output.
-    if (live && live->skel == S->skel) {
-        for (int i = 0; i < live->n; ++i) {
-            const IntimateEnt& old = live->e[i];
-            if (old.slot < 0 || !old.seen) continue;
+    // own scale, translation and rotation are put back through the pose writer rather than left as our last output.
+    if (base && base->skel == S->skel) {
+        for (int i = 0; i < base->n; ++i) {
+            const IntimateEnt& old = base->e[i];
+            if (old.slot < 0 || (!old.seen && !old.tseen && !old.rseen)) continue;
             bool present = false;
             for (int j = 0; j < S->n; ++j)
                 if (S->e[j].slot == old.slot) { present = true; break; }
@@ -1522,16 +1590,18 @@ bool intimateBind(uintptr_t ped, const Shape& sh) {
     }
     if (S->n == 0) {
         g_intimate.live.store(nullptr, std::memory_order_release);
+        g_intRetiredOk = false;
         return true;
     }
     // An unrelated slider edit rebinds; keep the swing going if the same bone is still the spring's anchor.
-    if (S->jiggle && live && live->skel == S->skel && live->jiggle && S->janchor >= 0 && live->janchor >= 0 && live->janchor < live->n &&
-        S->e[S->janchor].slot == live->e[live->janchor].slot) {
-        S->jlast = live->jlast;
-        memcpy(S->jx, live->jx, sizeof S->jx);
-        memcpy(S->jv, live->jv, sizeof S->jv);
+    if (S->jiggle && base && base->skel == S->skel && base->jiggle && S->janchor >= 0 && base->janchor >= 0 && base->janchor < base->n &&
+        S->e[S->janchor].slot == base->e[base->janchor].slot) {
+        S->jlast = base->jlast;
+        memcpy(S->jx, base->jx, sizeof S->jx);
+        memcpy(S->jv, base->jv, sizeof S->jv);
     }
     g_intimate.live.store(S, std::memory_order_release);
+    g_intRetiredOk = false;
     return true;
 }
 
@@ -1820,6 +1890,7 @@ void clearPoseLive() {
     g_bounce.live.store(nullptr, std::memory_order_release);
     g_fit.live.store(nullptr, std::memory_order_release);
     g_intimate.live.store(nullptr, std::memory_order_release);
+    g_intRetiredOk = false;
 }
 void poseCallback(uintptr_t skel) {
     __try {
@@ -2091,8 +2162,8 @@ void applyPose(uintptr_t ped, const Shape& sh, double now, bool changed) {
     const bool intimateNeed = g_who == JASON && (g_crotchCovered ? anyBulge(sh) : (anyGenital(sh) || anyJiggle(sh)));
     const bool need = anyFace(sh) || anyBounce(sh) || anyFit(sh) || intimateNeed || hipShare >= 0.01f;
     if (!need) {
-        // Let a live intimate set retire its written entries through the pose pass before it is dropped.
-        if (g_intimate.live.load()) intimateBind(ped, sh);
+        // Let a live (or failed-rebind-saved) intimate set retire its written entries through the pose pass.
+        if (g_intimate.live.load() || g_intRetiredOk) intimateBind(ped, sh);
         if (g_face.live.load() || g_bounce.live.load() || g_fit.live.load() || g_hlOff.load() != 0) {
             g_face.live.store(nullptr);
             g_bounce.live.store(nullptr);
@@ -2147,7 +2218,9 @@ void applyPose(uintptr_t ped, const Shape& sh, double now, bool changed) {
     if (now - lastBind < 0.1 && !g_forceBind) { g_bodyDirty = true; return; }
     g_forceBind = false;
     lastBind = now;
-    const bool face = faceBind(ped, sh), bounce = bounceBind(ped, sh), fit = fitBind(ped, sh), intimate = intimateBind(ped, sh);
+    const bool face = faceBind(ped, sh), bounce = bounceBind(ped, sh);
+    // Intimate before fit: the bulge can take over a garment bone from Clothes Fit and needs the fit's saved baseline.
+    const bool intimate = intimateBind(ped, sh), fit = fitBind(ped, sh);
     const bool ok = face && bounce && fit && intimate;  // all of them, whatever one says
     hipBind(ped, hipShare >= 0.01f ? hipShare : 0.f);
     if (!ok) {
@@ -2336,7 +2409,7 @@ void tick(double now) {
     if (!ours) shown = -2;
     // Nothing set for either character and nothing of ours on the game: nothing to do (not even asking who is played).
     if (!ours && !anyActive(g_s[0]) && !anyActive(g_s[1]) && g_written.empty() && !g_sizeWritten && !g_face.live.load() && !g_bounce.live.load() &&
-        !g_fit.live.load() && !g_intimate.live.load() && g_hlOff.load() == 0)
+        !g_fit.live.load() && !g_intimate.live.load() && !g_intRetiredOk && g_hlOff.load() == 0)
         return;
     const int who = playedWho();
     g_who = who;
@@ -2351,6 +2424,7 @@ void tick(double now) {
             g_fit.live.store(nullptr);
             g_intimate.live.store(nullptr);
         }
+        g_intRetiredOk = false;
         g_hlOff.store(0);
         g_forceBind = false;
         return;
@@ -2457,7 +2531,27 @@ void off() {
     g_face.live.store(nullptr);
     g_bounce.live.store(nullptr);
     g_fit.live.store(nullptr);
-    g_intimate.live.store(nullptr);
+    // Leave one release-only intimate pass for the pose hook to put the game's own scales, translations and
+    // rotations back, instead of dropping the live set with our last output still in the pose buffer.
+    const IntimateSet* live = g_intimate.live.load();
+    if (!live && g_intRetiredOk) live = &g_intRetired;
+    if (live && live->n > 0) {
+        IntimateSet* S = g_intimate.fresh();
+        S->skel = live->skel, S->slots = live->slots;
+        for (int i = 0; i < live->n && S->n < int(sizeof S->e / sizeof S->e[0]); ++i) {
+            const IntimateEnt& old = live->e[i];
+            if (old.slot < 0 || (!old.seen && !old.tseen && !old.rseen)) continue;
+            IntimateEnt& r = S->e[S->n++];
+            r = old;
+            r.s[0] = r.s[1] = r.s[2] = 1.f;
+            r.bl[0] = r.bl[1] = r.bl[2] = 0.f;
+            r.jw = 0.f;
+            r.release = true;
+        }
+        g_intimate.live.store(S->n ? S : nullptr, std::memory_order_release);
+    } else
+        g_intimate.live.store(nullptr, std::memory_order_release);
+    g_intRetiredOk = false;
     g_hlOff.store(0);
     g_forceBind = false;
     g_ped = 0;
@@ -2477,6 +2571,7 @@ void shutdown(bool processExit) {
     g_bounce.live.store(nullptr);
     g_fit.live.store(nullptr);
     g_intimate.live.store(nullptr);
+    g_intRetiredOk = false;
     g_hlOff.store(0);
     g_forceBind = false;
     if (g_state > 0) detachAll(!processExit);

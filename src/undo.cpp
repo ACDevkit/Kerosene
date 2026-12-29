@@ -176,6 +176,7 @@ bool g_down = false;  // ViceHook is unloading Kerosene: no fiber, and nothing m
 bool g_poseFirst = false;
 bool g_busy = false;  // there's something to look after
 std::vector<std::string> g_saidFault;  // what faulted
+bool g_replaying = false;  // putTop is putting a parked entry back on, not a fresh add-on set() call
 double g_next = 0;
 double g_look[kPools] = {};  // no look before a refusal until then
 
@@ -388,14 +389,13 @@ void boneTurnOff(const Key& k, int);
 void boneMoveOff(const Key& k, int);
 bool boneTurnOn(Entry& e) {
     const float* f = e.value.f;
-    const bool waiting = boneWaits(e.key);
     if (boneHeld(e.key, boneTurnOff)) return true;
     if (poseReady() && vhx::calls().pedBoneRotationSet(entityOf(e.key), int(e.key.sub), f[0], f[1], f[2])) {
         boneWait(e.key, false);
         return true;
     }
-    if (!waiting) return false;  // a fresh add-on change: report the refusal as before
-    boneWait(e.key, true);       // a parked undo entry: keep it for a later pass
+    if (!g_replaying) return false;  // a fresh add-on change: report the refusal as before
+    boneWait(e.key, true);           // a parked undo entry: keep it for a later pass
     boneRetrySet(e.key, util::now() + kBoneRetry);
     return true;
 }
@@ -405,14 +405,13 @@ void boneTurnOff(const Key& k, int) {
 }
 bool boneMoveOn(Entry& e) {
     const float* f = e.value.f;
-    const bool waiting = boneWaits(e.key);
     if (boneHeld(e.key, boneMoveOff)) return true;
     if (poseReady() && vhx::calls().pedBoneTransformSet(entityOf(e.key), int(e.key.sub), f[0], f[1], f[2], f[3], f[4], f[5])) {
         boneWait(e.key, false);
         return true;
     }
-    if (!waiting) return false;  // a fresh add-on change: report the refusal as before
-    boneWait(e.key, true);       // a parked undo entry: keep it for a later pass
+    if (!g_replaying) return false;  // a fresh add-on change: report the refusal as before
+    boneWait(e.key, true);           // a parked undo entry: keep it for a later pass
     boneRetrySet(e.key, util::now() + kBoneRetry);
     return true;
 }
@@ -946,7 +945,11 @@ bool entityGone(const Key& k) { return (rowOf(k.kind).there == entityThere || (k
 // The key's top in the game. One that's refused goes, and the one below is tried. False: none left.
 bool putTop(const Key& k) {
     for (int i; (i = topOf(k)) >= 0;) {
-        if (rowOf(k.kind).on(g_list[i])) return true;
+        const bool wasReplay = g_replaying;
+        if (k.kind == Kind::BoneTurn || k.kind == Kind::BoneMove) g_replaying = true;
+        const bool accepted = rowOf(k.kind).on(g_list[i]);
+        g_replaying = wasReplay;
+        if (accepted) return true;
         // A mission's modifier is on: an addon's preset waits for it to go (presetAgain).
         if (k.kind == Kind::PicturePreset && game::nativeOk(kTransition)) return g_slot = Slot{}, true;
         // The game's own objective is on the line, or it takes no prompt now: ours waits (objectiveAgain, promptsAgain).
@@ -980,6 +983,7 @@ void run() {
         const int tries = ++g_todo.back().tries;
         const double since = util::now();
         const bool done = safely([&t] { fix(t.key, t.id); });
+        g_replaying = false;  // a fault inside a replay must not classify the next fresh call as one
         ifSlow(since, "undoing", t.key.kind);
         if (!done) {
             if (tries < kFixTries) continue;

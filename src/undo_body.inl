@@ -233,7 +233,7 @@ void bonesAgain(double now) {
         if (e.key.kind != Kind::BoneTurn && e.key.kind != Kind::BoneMove) continue;
         const bool held = bodyshape::holdsBone(entityOf(e.key), int(e.key.sub));
         const bool waits = boneWaits(e.key);
-        if (held != waits || (!held && waits && now >= boneRetryAt(e.key))) later(e.key);
+        if ((held && !waits) || (!held && waits && now >= boneRetryAt(e.key))) later(e.key);
     }
 }
 void run();
