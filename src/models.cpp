@@ -147,7 +147,7 @@ void validateSome(int budget) {
                 if (o.key == m.key) o.state = ok ? 1 : -1;
             ++g_checked[k];
             if (ok) ++g_accepted[k];
-            if (ok && kind == VEHICLES && m.category != "Boats" && game::modelIsBoat(m.key)) {
+            if (ok && kind == VEHICLES && m.category != "Boats" && m.category != kStandout && game::modelIsBoat(m.key)) {
                 // The game says it's a boat: list it under Boats too.
                 Model copy = m;
                 copy.category = "Boats";

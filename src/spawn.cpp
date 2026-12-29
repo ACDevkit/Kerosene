@@ -458,6 +458,66 @@ bool object(uint64_t key, Vector3 pos, Object* out, std::string* why, bool dynam
     return finish(task, out, "object", why);
 }
 
+// Many objects at once: all asked for in a few frames, then waited for together. One after another a room of 26 took two
+// seconds. OUT is as long as ASKS, with an invalid one where the game refused. EACH runs every frame; false from it gives up.
+// False: none was asked for (WHY says it), or it was given up on: what still lands is removed (tickLate).
+bool objectsAtOnce(const std::vector<std::pair<uint64_t, Vector3>>& asks, std::vector<Object>* out, std::string* why, const std::function<bool()>& each) {
+    constexpr size_t kAtOnce = 32;  // on the way together: with 230 the game fell to 3 pictures a second (seen in game)
+    g_timedOut = false;
+    out->assign(asks.size(), Object{});
+    if (!ready(why)) return false;
+    struct Making { uint64_t holder[4] = {}; size_t i = 0; };
+    std::vector<Making> making;
+    const auto giveUp = [&](const char* how) {
+        *why = how;
+        g_timedOut = true;
+        for (const Making& m : making) {
+            Late l;
+            memcpy(l.holder, m.holder, sizeof(l.holder));
+            l.since = util::now();
+            l.what = "object";
+            g_late.push_back(l);
+        }
+        return false;
+    };
+    const double deadline = util::now() + kMaxWaitS;
+    for (size_t next = 0; next < asks.size() || !making.empty();) {
+        if (next < asks.size() && making.size() < kAtOnce) {
+            uint64_t prog = currentProgram(), lender = 0;
+            uint32_t token = 0;
+            if (!prog) *why = "no script program found on any TLS slot";
+            if (!prog || !tokenOrLender(prog, kObjectTask, "object", &token, &lender, why)) return next ? giveUp(std::string(*why).c_str()) : false;
+            Lend lend;
+            if (lender && !lend.begin(lender, why)) return next ? giveUp(std::string(*why).c_str()) : false;
+            for (; making.size() < kAtOnce && next < asks.size(); ++next) {
+                uint64_t cells[11] = {asks[next].first, 0, 0, 0, 1, 0, 0, 0, 0, 0, token};
+                memcpy(&cells[1], &asks[next].second, 16);
+                nativeInit(kCreateObject);
+                for (uint64_t c : cells) nativePush64(c);
+                const uint64_t task = nativeCall()[0];
+                Making m;
+                m.i = next;
+                if (!readable(task, 0x40)) continue;  // held at once: the next call may move it
+                reinterpret_cast<void (*)(void*, void*)>(g_imgLo + kPinRva)(m.holder, reinterpret_cast<void*>(task));
+                if (uint32_t(m.holder[0])) making.push_back(m);
+            }
+        }
+        WAIT(0);
+        for (size_t j = 0; j < making.size();) {
+            const uint64_t at = resolveStrong(uint32_t(making[j].holder[0]));
+            const uint64_t* q = at && readable(at, 0x40) ? reinterpret_cast<const uint64_t*>(at) : nullptr;
+            if (!q || ((q[2] >> 16) & 0xFF) != 5) { ++j; continue; }
+            Object& o = (*out)[making[j].i];
+            if (!q[4]) o.a = q[5], o.b = q[6];
+            reinterpret_cast<void (*)(void*, void*)>(g_imgLo + kUnpinRva)(making[j].holder, nullptr);  // only once done
+            making.erase(making.begin() + long(j));
+        }
+        if (each && !each()) return giveUp("not needed any more");
+        if (util::now() > deadline) return giveUp("the game hadn't made them all in time");
+    }
+    return true;
+}
+
 // Give an inventory item (weapons are items for the story characters, whose inventory is persistent):
 // VI_GIVE_ITEM_TO_PED_ASYNC (ped, 48-byte item block, cancel token, type token) -> task. The block is the one the
 // scripts fill (ScriptHook VI's notes): +0x10 item hash, +0x18 count | -1 << 32, +0x24 reason "DEFAULT", +0x28 1.

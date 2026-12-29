@@ -298,6 +298,7 @@ inline constexpr Binding weapons[] = {
     {0x01B42DD9u, 0x0484A1DB4AF846DFull},
     {0x0208AC5Fu, 0x7B5D1ECCE954BB67ull},
     {0x027DF103u, 0xC7EA9BC5D7EEE228ull},
+    {0x117C38E9u, 0x728912D2CDC3E071ull},
     {0x13A8DC79u, 0x36F17A57A308011Eull},
     {0x1CDD313Eu, 0xB4FFA0A94152FA55ull},
     {0x1D1EABBBu, 0x3A99760567D08B64ull},
@@ -318,6 +319,7 @@ inline constexpr Binding weapons[] = {
     {0x300AEA9Fu, 0x3AC59655B6AE8FE2ull},
     {0x304358EDu, 0x25F7E15BB92E4F4Aull},
     {0x362C337Eu, 0x29F45D1CA0261D0Dull},
+    {0x36570765u, 0x728912D2CDC3E071ull},
     {0x3A7F4DE1u, 0x1C0632D580F7CD0Aull},
     {0x3B209582u, 0x3B4B26E757C11C38ull},
     {0x3BB4EDF6u, 0x51DAE9904314692Full},
@@ -328,7 +330,9 @@ inline constexpr Binding weapons[] = {
     {0x44B3E022u, 0x05FA1544347F2D21ull},
     {0x48281305u, 0x1F3B3EA39307FD58ull},
     {0x4969611Cu, 0x7843979D3AC0517Full},
+    {0x49D27B05u, 0x728912D2CDC3E071ull},
     {0x517AB3F0u, 0x9FD46B264FA6FA8Dull},
+    {0x51F46B13u, 0x728912D2CDC3E071ull},
     {0x535741A4u, 0x5D83D63F24BAC900ull},
     {0x5694B416u, 0x40EA16FC1E663A24ull},
     {0x573FE73Au, 0x380182E26DE9BE69ull},
@@ -354,6 +358,7 @@ inline constexpr Binding weapons[] = {
     {0x78F78BADu, 0x5A449E40013E8227ull},
     {0x796A1F2Au, 0x2E77F6F96A29ADE1ull},
     {0x7B806ACEu, 0x006DDFF2BB2B41F2ull},
+    {0x7CE5574Eu, 0x728912D2CDC3E071ull},
     {0x817F229Bu, 0x8743C86CDA6AD42Eull},
     {0x82ACE2D4u, 0xA263F3D7B0FC30FDull},
     {0x8A47693Cu, 0x1E27BEC08C5BE4ECull},
@@ -362,6 +367,7 @@ inline constexpr Binding weapons[] = {
     {0x92B24A47u, 0x89B4DEFC20766852ull},
     {0x98E79C22u, 0x5981500BE7A16AF6ull},
     {0x9A605B86u, 0xB2D6997EBA7D0625ull},
+    {0x9B1C613Cu, 0x0C1172252AB59C12ull},
     {0x9B877501u, 0x806F4AE05A557B93ull},
     {0x9BFBEA47u, 0x430623630D00D0D1ull},
     {0x9C7767FEu, 0x45BDB927943642CBull},
@@ -374,6 +380,7 @@ inline constexpr Binding weapons[] = {
     {0xA6023444u, 0x97E2F0503A9F91DEull},
     {0xA856495Au, 0x7F3120FBE6C17119ull},
     {0xA96D4140u, 0xF35F6D13097B50D3ull},
+    {0xAA9A07A0u, 0x728912D2CDC3E071ull},
     {0xACBF3E81u, 0xDE55216BE51CAC80ull},
     {0xB0942FB7u, 0x03245BAC152460E1ull},
     {0xB371B958u, 0xB3E52EB86C1CE4B4ull},
@@ -384,10 +391,12 @@ inline constexpr Binding weapons[] = {
     {0xC35C9BF1u, 0x898ED811D69DCA6Cull},
     {0xC4E9D4EDu, 0xEE33E7BD9AA5EF8Dull},
     {0xC64CC482u, 0x7CC39510DF651868ull},
+    {0xCA18897Au, 0x728912D2CDC3E071ull},
     {0xCCCA787Du, 0x457D00B6159906D2ull},
     {0xCD41EFD4u, 0x6AD5630E805DE3E2ull},
     {0xCECD88ABu, 0x875C789BC2A45658ull},
     {0xCF339C0Du, 0xC0BFD40F313BCA08ull},
+    {0xD09C7B82u, 0x728912D2CDC3E071ull},
     {0xD17E2826u, 0x5A431E2067CA6D95ull},
     {0xD1882243u, 0x405EB52EB289F993ull},
     {0xD20C3144u, 0xD2384D96D1BCCE0Dull},
@@ -395,12 +404,16 @@ inline constexpr Binding weapons[] = {
     {0xD5B28DE0u, 0x4ECF58387FAF1EA2ull},
     {0xDC972F17u, 0x109EAA8BD63BF1B6ull},
     {0xDD26FA33u, 0xEA117C62DBA42440ull},
+    {0xE55C5763u, 0x728912D2CDC3E071ull},
     {0xE685E32Fu, 0x149F71498D2A65E0ull},
+    {0xE7A06CE9u, 0x728912D2CDC3E071ull},
     {0xE9578D10u, 0xB18FED5D509CF737ull},
     {0xEBA4BBDEu, 0xC4BD3E5E103C3920ull},
     {0xEC26DA4Au, 0xFF98980774FE9C63ull},
+    {0xED1CDFF9u, 0x728912D2CDC3E071ull},
     {0xED6E6008u, 0x35033DB14F5A016Eull},
     {0xEDDA1BF8u, 0xE5994AB68C0D5C4Bull},
+    {0xF0C8AEDAu, 0x728912D2CDC3E071ull},
     {0xF238661Cu, 0xF539EDA79B4BA5CDull},
     {0xF2FB85F4u, 0x2FCEFFB2310F5BADull},
     {0xF591E1D5u, 0x3B613984B5A78FAFull},
@@ -468,6 +481,370 @@ inline constexpr Binding props[] = {
     {0xC3FD797A0FA6A16Cull, 0xB706AEAF872D14BEull},  // prop_am_ped_cigar_01a
     {0xC5A1B1AAD79B45B7ull, 0x99EA7DF277789C02ull},  // prop_am_player_parachute_ram_bag_01a
     {0xCFFB5AC427DF0E09ull, 0x0FFFD4B6D3A371D3ull},  // prop_am_pool_cue_01a
+};
+
+// wardrobe_catalog.inc item -> the picture the game's own barber, tattoo and piercing screens show for it, as
+// ITEMDATABASE::_ITEMDATABASE_FILLOUT_UI_DATA names it. Hair, beards, some tattoos, piercings, grills and a few outfits.
+// Clothes have no picture of their own: a hat, glasses or a mask only has one icon for its whole kind, left out here.
+inline constexpr Binding looks[] = {
+    {0x0099FBBCu, 0xA906B4DA28EB5FC0ull},  // Hairstyles: Platinum-Pink Ombré Straight Lob
+    {0x012EB1E9u, 0xECD0D078C90DDBE9ull},  // Tattoos: Sakura Branch
+    {0x013D77F8u, 0xC6FF023FF3130828ull},  // Facial Hair: Pencil Mustache
+    {0x01C26B79u, 0xE048CC8377376BEFull},  // Piercings & Earrings: Nose Ring
+    {0x02A9C05Cu, 0x797C5AEF9FF5E967ull},  // Hairstyles: Small Nick Buzz Cut
+    {0x04978C49u, 0x15087EA6401CB033ull},  // Hairstyles: Long Straight Ponytail
+    {0x04BCFEF3u, 0xFC468A2688A8F584ull},  // Facial Hair: Circle Beard & Goatee
+    {0x052BB0D0u, 0xE5710549E8F90451ull},  // Grills: Full Grill Set
+    {0x0532D9D4u, 0x8597E9D1CDAC5BF0ull},  // Hairstyles: Wavy High Ponytail & Braids
+    {0x0666CDA6u, 0xC94887EF522BDDDDull},  // Hairstyles: Graffiti Buzz Cut
+    {0x0776D216u, 0x264D3CE6B79DFFD1ull},  // Hairstyles: Two-Tone Faux Hawk
+    {0x078C943Au, 0xF248715D700DD26Eull},  // Facial Hair: Half Horseshoe Mustache
+    {0x07AC3411u, 0xF905AC6AA4AD9CCEull},  // Hairstyles: Platinum Twin Line Faux Hawk
+    {0x07F3877Bu, 0xA3F73792B6836D16ull},  // Hairstyles: Bun & Asymmetrical Side Fringe
+    {0x08B64701u, 0x10B56F3CB25BF8CFull},  // Hairstyles: Orange & Yellow Tiger Buzz Cut
+    {0x08FE0E70u, 0x7FCF003E6FAC6CE5ull},  // Hairstyles: Top Knot & Hair Tie
+    {0x090CCD62u, 0x57E612FE22F171F1ull},  // Hairstyles: Sleek Braided Cornrows
+    {0x0A04CD26u, 0x353C85D90F862B33ull},  // Hairstyles: Flicked Bob & Top Braids
+    {0x0AD3D798u, 0xB153C0E6B2B8F98Full},  // Hairstyles: Aqua Blue Twinkle Buzz Cut
+    {0x0C517518u, 0xF2724653DDEF65ECull},  // Hairstyles: Wavy High Ponytail
+    {0x0CB68EE6u, 0xB12312B1F518C913ull},  // Facial Hair: Full Beard & Chin Puff
+    {0x0E31CC9Fu, 0x407F54083E2166E4ull},  // Piercings & Earrings: Septum Ring & Studs
+    {0x0ED3B80Bu, 0x6491C0C6FF8A8081ull},  // Hairstyles: High Twin Buns
+    {0x1037C777u, 0x5ACC5EFB12E6DDEFull},  // Hairstyles: Beaded Cornrows Fade
+    {0x11399DACu, 0xFA166936973F36ABull},  // Facial Hair: Chevron Woodsprite
+    {0x140A2F46u, 0x978461214565E327ull},  // Hairstyles: Straight Lob & Wide Headband
+    {0x1435EDB4u, 0xB819E087B5DDBE90ull},  // Hairstyles: Undercut Pixie Cut
+    {0x14A3ED98u, 0xDF62D769B3320A7Dull},  // Grills: Full Grill Set
+    {0x1681DC8Fu, 0xD4C99325F035B018ull},  // Tattoos: Sakura Branch
+    {0x16C26E5Du, 0x4A467FC2B9875082ull},  // Hairstyles: X Design Buzz Cut
+    {0x195A26F5u, 0xB97624EA59252CE1ull},  // Facial Hair: Heavy Growth
+    {0x19D15847u, 0xDD4149948226033Cull},  // Hairstyles: Pink & Blonde Mosaic Faux Hawk
+    {0x1A13788Bu, 0x11A33CBCB3B9E380ull},  // Hairstyles: Straight Side Ponytail
+    {0x1A212810u, 0xB48A8DBA61EDF3CEull},  // Piercings & Earrings: Left Brow Bar
+    {0x1A89F2EAu, 0x45C3F5B6E201582Full},  // Hairstyles: Wavy Slick Back
+    {0x1B4DBFC8u, 0x86325972173C3D5Aull},  // Hairstyles: Long Wavy Side Part
+    {0x1D013211u, 0xD295B12C74B5A7FBull},  // Hairstyles: Buzz Cut
+    {0x1DB87671u, 0x0CB428383F2A943Full},  // Hairstyles: Buzz Cut
+    {0x1DF8FC92u, 0x94681AD85688E042ull},  // Hairstyles: Sessanta Nove Buzz Cut
+    {0x1E259C1Du, 0xFF0BBA7FB01EEE65ull},  // Hairstyles: Dutch Braids & Tied Headband
+    {0x1F6E891Fu, 0xC71C7FADFEFED14Bull},  // Piercings & Earrings: Left Brow Hoop
+    {0x1FD12783u, 0xA99C06C032417327ull},  // Hairstyles: Flat Top Mullet
+    {0x2049FB9Cu, 0x084819466FFB3F71ull},  // Hairstyles: Surgical Line Buzz Cut
+    {0x211EC1B3u, 0x2B1DBACAB3403B7Full},  // Hairstyles: Wavy Mullet
+    {0x24100908u, 0x666CF8493F011FFDull},  // Hairstyles: Line Design Buzz Cut
+    {0x24CDC4D4u, 0x9462D7B98D4DBA01ull},  // Facial Hair: Boxed Beard
+    {0x254BC70Bu, 0xC1A31CA50531AE7Full},  // Hairstyles: High Bun & MyMy Clip
+    {0x25C88D91u, 0x66F89017144C16BAull},  // Hairstyles: Rainbow Kitsch Buzz Cut
+    {0x27CB6724u, 0xEBA28F02D48DE41Bull},  // Hairstyles: Floral Bun & Wavy Framing
+    {0x27DAF62Eu, 0xF857DF42095D15C0ull},  // Grills: Full Grill Set
+    {0x2800EF5Au, 0x30FDBA7738814721ull},  // Hairstyles: Tousled Quiff
+    {0x282B1106u, 0xECC4DC122AB27F7Full},  // Hairstyles: Elongated Star Buzz Cut
+    {0x28D014D8u, 0x12FA34868B1E6BF8ull},  // Hairstyles: Broken Line Faux Hawk
+    {0x29BD2A5Fu, 0x278EF472AEF07A6Eull},  // Hairstyles: Straight Lob & Wide Headband
+    {0x29C6BDA7u, 0x6DD8945715DDE6D2ull},  // Hairstyles: Black-Blonde Ombré Web Skullet
+    {0x2BED3F5Au, 0x9927BFE3C8782DF1ull},  // Piercings & Earrings: Nose Stud
+    {0x2D949F89u, 0xBD2A21F5934F076Cull},  // Grills: Full Grill Set
+    {0x2EE74408u, 0x2EE5F3E0986C6A32ull},  // Hairstyles: Cornrows Fade
+    {0x2EEC8A83u, 0x02F59EC2900ACB24ull},  // Tattoos: Four Suits
+    {0x2F59D6C2u, 0xDFF0319960D684CBull},  // Hairstyles: Blonde Leopard Buzz Cut
+    {0x2FED94F6u, 0x37945D75D9D77DD5ull},  // Piercings & Earrings: Right Helix & Flat Set
+    {0x304FC071u, 0x3F742C0FEEDAF7A0ull},  // Hairstyles: Dutch Braids & Tied Headband
+    {0x30D31103u, 0xC46A527F3F6BE341ull},  // Hairstyles: Platinum Undercut Mullet
+    {0x30E2175Cu, 0x3B97619AEC79EEEFull},  // Hairstyles: Red Tiger Buzz Cut
+    {0x317DA28Bu, 0x7131F3B8F16CF02Full},  // Hairstyles: Rose Buzz Cut
+    {0x32E4D122u, 0xDAF5EBFD3C481700ull},  // Hairstyles: Short Ponytail & Bangs
+    {0x331E200Du, 0xD9F4349509542528ull},  // Tattoos: Wreath
+    {0x33C163F6u, 0x1A72B7AE9CA799B0ull},  // Hairstyles: Top Knot & Hair Tie
+    {0x33F2E31Eu, 0x097E89264FD7A9BBull},  // Facial Hair: Royale
+    {0x34540D68u, 0x617107E4AF11FD85ull},  // Hairstyles: Jackals Faux Hawk
+    {0x34AF6B37u, 0xCE8A6E3923299135ull},  // Facial Hair: Unkempt Full Beard
+    {0x35C8DFD6u, 0xA4EB30BC2E12BF65ull},  // Facial Hair: Short Stubble
+    {0x35FD3442u, 0xBDEE09E37AEA870Dull},  // Tattoos: Crane
+    {0x3697B067u, 0xB588AE52BFF71773ull},  // Hairstyles: Surgical Line Faux Hawk
+    {0x36D983EDu, 0x85D76E392E5EE0AFull},  // Tattoos: Scythe
+    {0x36DAEACEu, 0xE099942A997111F4ull},  // Hairstyles: Top Knot & Twist Framing
+    {0x3A9D2AD2u, 0x7923AA7D0D8D3BEFull},  // Hairstyles: Neon Yellow Web Buzz Cut
+    {0x3B76E107u, 0xA0DD50460D70EA6Dull},  // Hairstyles: Skullet
+    {0x3BFACEDAu, 0x1FE84B0BCE9A07CEull},  // Hairstyles: Straight Lob & Wide Headband
+    {0x3CB1306Eu, 0xF245FA9C346C9CE6ull},  // Tattoos: Gunner Girls Patchwork
+    {0x3CF07332u, 0x7DC9D08748045B0Full},  // Hairstyles: Backswept Spiky
+    {0x3F0A22D4u, 0xE383EBAC3BE29664ull},  // Hairstyles: Bleached Cobra Faux Hawk
+    {0x3F365C26u, 0xA48D39A96CEF695Aull},  // Tattoos: Spider
+    {0x3F900803u, 0xA55C7CAB5959C683ull},  // Piercings & Earrings: Left Mid-Helix Hoops
+    {0x3FC7A60Fu, 0xF491C63EDDC915E2ull},  // Grills: Full Grill Set
+    {0x40CB2E40u, 0x3BDE4BDE1FB19384ull},  // Tattoos: Four Suits
+    {0x413607ACu, 0xDE1E9F212B4A64B9ull},  // Facial Hair: Unkempt Circle Beard
+    {0x419FFB4Eu, 0xF2954297EB20BA18ull},  // Hairstyles: Two Hearts Buzz Cut
+    {0x41DD638Cu, 0x9D905A093EF11B66ull},  // Hairstyles: Dutch Braids & Tied Headband
+    {0x43376406u, 0xE1334D03560D0651ull},  // Hairstyles: Close Sides Tousled Quiff
+    {0x43404776u, 0xFBB6166345648FE8ull},  // Hairstyles: Shaggy Mullet
+    {0x43987B75u, 0x5A3F33AF4BF8D1B0ull},  // Facial Hair: Heavy Stubble
+    {0x443CD0C1u, 0xD79AF559346AEC02ull},  // Tattoos: Crane
+    {0x444BC268u, 0x1F9AB4EFDC135927ull},  // Tattoos: Wreath
+    {0x4471CC0Fu, 0xE9622E3C3B969F76ull},  // Hairstyles: White Dotted Faux Hawk
+    {0x448D8E9Bu, 0xEC233745F07AA8D8ull},  // Hairstyles: Intense Platinum Flat Top
+    {0x44FC2032u, 0x5F9817CE0DCE9393ull},  // Tattoos: Scythe
+    {0x450D4ACAu, 0x5A23EE7CBE31FEBDull},  // Hairstyles: Cobra Buzz Cut
+    {0x45D359AFu, 0x7E7F671943D8A4D2ull},  // Tattoos: Metamorphosis
+    {0x481CCFC9u, 0x11C671501B0BAD84ull},  // Hairstyles: Snakeskin Buzz Cut
+    {0x492B56B6u, 0xD56815A9D0C2203Bull},  // Grills: Partial Grill Set
+    {0x49424D94u, 0x46D0EA6315896ED9ull},  // Hairstyles: Scalp Web Buzz Cut
+    {0x4BCCDD45u, 0xCF3464A9378AD8D4ull},  // Hairstyles: Long Straightened
+    {0x4C3B26B0u, 0x3348036AD3910F74ull},  // Hairstyles: Clasped Bun & Wavy Bangs
+    {0x4C4ECAE2u, 0xA0536E6FB6C3FF2Aull},  // Hairstyles: Layered Flow
+    {0x4C940760u, 0xC081C6FC0F4642ACull},  // Hairstyles: Straight High Ponytail
+    {0x4D45DDC3u, 0xB125127990D99C26ull},  // Hairstyles: Intersected Line Faux Hawk
+    {0x4DC45C70u, 0x01C9BD20F2E00080ull},  // Hairstyles: Subtle Stripes Buzz Cut
+    {0x4F7220BCu, 0xF35892EA19F56055ull},  // Facial Hair: Mutton Chops
+    {0x4FB4048Fu, 0xABBAFBF1B99D8715ull},  // Hairstyles: Skinny Box Braids
+    {0x4FDCECF8u, 0x7965D588D1D8CB9Full},  // Hairstyles: Wavy Center Part
+    {0x5042810Fu, 0xF50B78E3144817F0ull},  // Hairstyles: Textured Caesar Cut
+    {0x5063C02Au, 0xE2C38376C1DAD4CDull},  // Hairstyles: Choppy Mullet
+    {0x514D4B1Au, 0x48C8A1F7992592EFull},  // Piercings & Earrings: Nose Ring
+    {0x51B40FB6u, 0xA166F4E141987EA8ull},  // Piercings & Earrings: Left Helix & Conch Set
+    {0x52459A07u, 0xC433216EA49F524Eull},  // Facial Hair: Chevron Beardstache
+    {0x52782A30u, 0xD9155D2E08FC90CBull},  // Facial Hair: Shaped Full Beard
+    {0x52AA6880u, 0x1B1E600B25FEE8F8ull},  // Hairstyles: Pink Beams Faux Hawk
+    {0x5437DE07u, 0xC3F5BE6C258CFDDBull},  // Hairstyles: Fluoro Web Buzz Cut
+    {0x55B83094u, 0x83314B2A2B368186ull},  // Facial Hair: Horseshoe Woodsprite
+    {0x55EA8B7Bu, 0x790D9F5DE1479C5Dull},  // Hairstyles: Red Braided Cornrows Top Knot
+    {0x56D3EE57u, 0xDCB1B351ADAC3F3Aull},  // Hairstyles: Star Dazzle Buzz Cut
+    {0x57DCA7C7u, 0xF68D1D9E02BA659Bull},  // Hairstyles: Pink Tiger Buzz Cut
+    {0x597B4E72u, 0x55FE7521634D8267ull},  // Hairstyles: Bleached Mid Length Slick Back
+    {0x59A05B59u, 0x66771EC057F380C5ull},  // Hairstyles: Straight Middle Part Clipped
+    {0x59A58B7Fu, 0xC3EDE90DA97B7BFAull},  // Hairstyles: Long Wavy & Loose Bun
+    {0x5A9A00A4u, 0xA3A2210D76F1CB96ull},  // Outfits & Uniforms: Workout Wear
+    {0x5B0C7950u, 0x86D423BDA6F7561Eull},  // Hairstyles: Warm Platinum Mosaic Faux Hawk
+    {0x5B396320u, 0xDE5F406830C52E2Eull},  // Tattoos: Four Suits
+    {0x5B6E6FF1u, 0x953705C0BD16C72Dull},  // Hairstyles: Undercut Slick Back
+    {0x5FF9F58Bu, 0xD320BF57B0D07A50ull},  // Hairstyles: Green & Red Shards Buzz Cut
+    {0x601D0426u, 0x19833AFD3226B55Eull},  // Tattoos: Dangerous Love Patchwork
+    {0x61ADDDBEu, 0x127C85F10A51BA2Dull},  // Hairstyles: Rose High Twin Buns
+    {0x6291E9E3u, 0x43389FEDC6F03C5Dull},  // Hairstyles: Red Angular Design Faux Hawk
+    {0x6324C736u, 0x0287DED6531C1BBAull},  // Hairstyles: Caesar Cut
+    {0x63B962EEu, 0xDCDF6C24ABE99053ull},  // Hairstyles: Mid Length Slick Back
+    {0x63D9C43Eu, 0x88869A35464BE038ull},  // Tattoos: Family Web
+    {0x645AA814u, 0x5D8F502E4BF350E5ull},  // Hairstyles: Long Straight Ear Tuck
+    {0x655EF880u, 0xBCAD38BF000EAC6Full},  // Hairstyles: Long Bangs Pixie Cut
+    {0x65750FB3u, 0xD7E0F307ADC6F2EEull},  // Outfits & Uniforms: Nightwear
+    {0x673142A6u, 0xCF690BAE48B17C14ull},  // Facial Hair: Chevron Mustache
+    {0x684BD597u, 0x070FE2239DFFA47Aull},  // Hairstyles: Blonde-Brown Side Part Curtains
+    {0x685F13E9u, 0xB4E981413CE64F6Bull},  // Hairstyles: Bleached Geo Diamond Faux Hawk
+    {0x695465D5u, 0xAD80A2FD96DD7DA7ull},  // Piercings & Earrings: Left Upper Lobe Studs
+    {0x699AD875u, 0xC12ABF9F27BE9ADCull},  // Facial Hair: Lumberjack
+    {0x69D7CBBDu, 0xC51FBE06247515ABull},  // Hairstyles: Black Ear Web Buzz Cut
+    {0x6A8A0AABu, 0xBCA8892D522AAAFFull},  // Hairstyles: Rainbow Leopard Buzz Cut
+    {0x6B442B6Au, 0x299A11C229891393ull},  // Tattoos: Voyager Patchwork
+    {0x6D1EE72Fu, 0xDB7E388922025C7Dull},  // Hairstyles: Braided Cornrows
+    {0x6D7538A3u, 0x5DC575C96B8E358Full},  // Tattoos: Spider
+    {0x6DECE159u, 0x5213B3B1DE7FDB8Dull},  // Hairstyles: Flat Top
+    {0x6EE5E30Bu, 0xCA198C9CE0273A42ull},  // Facial Hair: Tapered Beard
+    {0x6F655A02u, 0x77E3D5E3E9137028ull},  // Facial Hair: Garibaldi
+    {0x7332AB2Eu, 0x8EE881A7D6B62C40ull},  // Outfits & Uniforms: Underwear
+    {0x73DC9FB7u, 0x708D2B3D8C459192ull},  // Hairstyles: Mullet Faux Hawk
+    {0x755EAF1Bu, 0x4FF028A23B89D3F0ull},  // Hairstyles: High Fade Side Swept
+    {0x75E3010Bu, 0x586AF5D7B39B3BE8ull},  // Hairstyles: High Loose Bun & Wavy Framing
+    {0x7605D5AEu, 0x7F182AC8660BBD9Bull},  // Hairstyles: Hairstyle 1
+    {0x76B9075Cu, 0xA5ADA68C97EF845Aull},  // Piercings & Earrings: Nose Ring & Stud
+    {0x774D4C53u, 0xBE8F1E47C5B67B9Cull},  // Tattoos: Spider
+    {0x77841355u, 0xBAA1391C2721844Aull},  // Tattoos: Occult Patchwork
+    {0x78A8F1D5u, 0xC5AD2226A922E1D3ull},  // Hairstyles: Undercut Side Part Quiff
+    {0x78A96960u, 0xB2C73728D6DFF951ull},  // Hairstyles: Cheetah Hearts Buzz Cut
+    {0x79C707CFu, 0x31FBF2001546789Aull},  // Hairstyles: Loose Bun & Stray Curls
+    {0x7B4871C8u, 0x91241F6AD52CE153ull},  // Facial Hair: Woolly Boxed Beard
+    {0x7C47AE26u, 0x485BF1910E4BCCA8ull},  // Hairstyles: Bleached Flames Buzz Cut
+    {0x7D4F9F5Eu, 0x13164F0FA6E951A8ull},  // Hairstyles: Faux Hawk
+    {0x7D5EAA53u, 0x6C28B35FFF535D0Full},  // Tattoos: Sakura Branch
+    {0x7DA27D1Cu, 0x2E497C89668BC0D5ull},  // Facial Hair: Square Goatee
+    {0x8092D98Eu, 0x4BD3ACC09E00D67Full},  // Hairstyles: Goddess Box Braids
+    {0x84E508BAu, 0x0B96FC6127BECE82ull},  // Outfits & Uniforms: Swimwear
+    {0x8513909Bu, 0xCD0AFAA1CBF31E5Bull},  // Hairstyles: Twin Bun & Headband
+    {0x866E9471u, 0x31E54D466AD243E8ull},  // Hairstyles: Twin Bun & Headband
+    {0x86C2D59Bu, 0x718B26844BFF765Aull},  // Piercings & Earrings: Right Tragus Stud
+    {0x871D1C92u, 0x6E3ED9C6909B91FBull},  // Tattoos: Poison Patchwork
+    {0x877BA630u, 0x6300E6879F6F667Full},  // Hairstyles: Dutch Braid Cornrows
+    {0x8806044Fu, 0xA7B89379EA2A61A3ull},  // Facial Hair: 5 O'Clock Shadow
+    {0x8875E24Cu, 0x21D279A3E92B31BCull},  // Piercings & Earrings: Right Helix & Tragus Set
+    {0x887B2913u, 0x32B044481098C510ull},  // Tattoos: Unlucky in Love Patchwork
+    {0x888E462Eu, 0x715E0415DE152447ull},  // Tattoos: Tribal Scythe
+    {0x88EB8E49u, 0x2D94E71B9727D45Aull},  // Hairstyles: Top Knot & Hair Tie
+    {0x89A8D826u, 0x69AE104EDADE6A10ull},  // Hairstyles: Voluminous Curly Lob
+    {0x89D3BD7Cu, 0x585E974EA88D01B3ull},  // Hairstyles: Straight Side Part
+    {0x8B49EECCu, 0x8966525AF6D4E5B2ull},  // Hairstyles: Light Blonde Wavy Spikes
+    {0x8B570C29u, 0x10309E893A7FC881ull},  // Facial Hair: Wispy Horseshoe & Growth
+    {0x8BB23C23u, 0x3EBDCA54B53B9067ull},  // Hairstyles: Diamond Faux Hawk
+    {0x8BF319BDu, 0xA549CC96533A08FEull},  // Facial Hair: Hipster Mustache
+    {0x8BFE8FC2u, 0xB9BF53863757D5DEull},  // Hairstyles: French Braid Updo
+    {0x8C5B9DDAu, 0xBCAFB79CCE7A71AAull},  // Facial Hair: Friendly Mutton Chops
+    {0x8EE7147Fu, 0x1577CC71643BCF9Bull},  // Tattoos: Live Fast Patchwork
+    {0x8EFB448Au, 0xE3FA728609D298FCull},  // Hairstyles: Backswept Mullet
+    {0x8F1EA0DAu, 0x535E8C74716B4D90ull},  // Hairstyles: Spiky Twin Buns
+    {0x8F309024u, 0xC389B5CC90770122ull},  // Hairstyles: Tousled Caesar Cut
+    {0x8F9032D6u, 0xA5D8EFB7C5923559ull},  // Hairstyles: Long Wavy Ponytail & Framing
+    {0x8FA094EFu, 0xD149D98C58B0A47Aull},  // Hairstyles: Spiky Bun
+    {0x8FEDD572u, 0xC446BBFDE8754A50ull},  // Hairstyles: Platinum Flames Buzz Cut
+    {0x90C24643u, 0x6DDAF7DC7A970376ull},  // Hairstyles: Zig Zag Faux Hawk
+    {0x9121FB18u, 0xAF9CBF7497FD4580ull},  // Hairstyles: Wavy Topknot
+    {0x9321322Fu, 0x9DAC001C6CA1605Cull},  // Hairstyles: Short Undercut High Ponytail
+    {0x935C3E48u, 0x9333E3956495E0D2ull},  // Hairstyles: Beachy Waves
+    {0x947D308Eu, 0xB1C2027C57159466ull},  // Hairstyles: Twin Bun & Tied Headband
+    {0x963F2722u, 0x631AD41209D5670Cull},  // Hairstyles: Flowing Off-Center Part
+    {0x96AA2F0Du, 0xD353BBACCEF8FD35ull},  // Hairstyles: High Top Knot
+    {0x96CA28CBu, 0x68AC879A4F5C66F3ull},  // Facial Hair: Half Horseshoe & Chin Patch
+    {0x96D13416u, 0x84C3CF637D4B20FEull},  // Hairstyles: Twin Bun & Headband
+    {0x96D6A1F0u, 0x78DFC78D5CCCFB6Eull},  // Facial Hair: Smart Stubble
+    {0x98834A42u, 0x65F647C0BAE5ACE7ull},  // Hairstyles: Beachy Waves
+    {0x98AC8891u, 0xBAB6C270409213B1ull},  // Tattoos: Vice
+    {0x990817B3u, 0xDF295A18700B5E0Aull},  // Hairstyles: Voluminous Curls
+    {0x9910906Eu, 0x7B955DE838AC5EBFull},  // Tattoos: Go To Hell Patchwork
+    {0x99B2E8FCu, 0x8D59D3DA1D559516ull},  // Hairstyles: Platinum Surgical Line Buzz Cut
+    {0x99F3DAD5u, 0x22655A045896E560ull},  // Hairstyles: Shaggy Rock Star
+    {0x9A08DDDEu, 0x655C5AD0807F677Aull},  // Hairstyles: Crew Cut & Light Spikes
+    {0x9A1FF76Au, 0xEAAABDDE387746DFull},  // Hairstyles: Black Parallel Bars Faux Hawk
+    {0x9AB945D0u, 0x0C0794D2043C79FBull},  // Hairstyles: Undercut Curly Bob
+    {0x9BB799EAu, 0xA509ECADE1C00A2Dull},  // Tattoos: Hannya Mask
+    {0x9C1FBA16u, 0xEC3F36AEE8E37530ull},  // Facial Hair: Van Dyke
+    {0x9C22F740u, 0x85E40E8A6972E1F6ull},  // Tattoos: Flail
+    {0xA0803A27u, 0x29F16BFFE7E3D451ull},  // Hairstyles: French Crop
+    {0xA0FB660Au, 0x7A9771121C3F16E9ull},  // Hairstyles: Skin Fade Buzz Cut
+    {0xA16F66BCu, 0x15DF552B937CABF2ull},  // Hairstyles: Tied Box Braids
+    {0xA21A9B35u, 0x1176EB0B3CBBE276ull},  // Hairstyles: Slick Back Ear Tuck
+    {0xA4058799u, 0xEE6EAFEDDE0971C6ull},  // Hairstyles: Surgical Line Close Buzz Cut
+    {0xA4C2048Eu, 0x3CE73FD817DB7033ull},  // Hairstyles: Blue Snakeskin Buzz Cut
+    {0xA5B50D5Cu, 0x83484D646AD39EACull},  // Hairstyles: Zebra Stripes Buzz Cut
+    {0xA5E30DC0u, 0x1260DE439680DACFull},  // Hairstyles: Inverted Flames Buzz Cut
+    {0xA67523E5u, 0x652C0BF897335310ull},  // Hairstyles: Straight Lob & Wide Headband
+    {0xA6B8AF97u, 0x529AD85F923A3EBFull},  // Tattoos: Gambler Patchwork
+    {0xA6BEB8F3u, 0x3DE29AB3D48F0BD8ull},  // Hairstyles: Wavy Ponytail
+    {0xAA57D686u, 0x6E4F3A83BAF9EB7Full},  // Facial Hair: Shaped Stubble
+    {0xAB8F7BDDu, 0x508B4B2B8DE70CC9ull},  // Hairstyles: Black Web Faux Hawk
+    {0xAB945CBEu, 0xF94265F776CFB8A1ull},  // Hairstyles: Undercut Top Knot
+    {0xAC0E3A97u, 0x3AB87B26605BBFCEull},  // Tattoos: Hannya Mask
+    {0xACBF2958u, 0x1024DF156C58EB30ull},  // Hairstyles: Pixie Cut
+    {0xAD01C06Au, 0xF56AE2B92E93DD4Dull},  // Grills: Full Grill Set
+    {0xAE3555CFu, 0x358C736DCFE79D42ull},  // Hairstyles: Cecilia Chop
+    {0xAE3D0233u, 0x4DF043B31BF437E6ull},  // Hairstyles: Messy Fringe Side Swept
+    {0xAE661BC6u, 0xB29D921527F2E38Eull},  // Tattoos: Flail
+    {0xAE893A57u, 0x9EAA18FC10744B5Dull},  // Hairstyles: Short Slick Back
+    {0xAEF8B93Eu, 0x2EB7734D0372CB96ull},  // Hairstyles: Short Undercut Pompadour
+    {0xB0AF6339u, 0xD45093B601F31152ull},  // Facial Hair: Designer Stubble
+    {0xB213371Au, 0xF4D34ED4A4D55060ull},  // Hairstyles: Shoulder Length Wavy Side Part
+    {0xB29F0BB8u, 0x300B796D722B29FFull},  // Grills: Partial Grill Set
+    {0xB316B30Fu, 0x6661165A73E773A9ull},  // Tattoos: Ornamental
+    {0xB31EF9E1u, 0xB68CB790BA4D0978ull},  // Piercings & Earrings: Nose & Septum Rings
+    {0xB3D8A9A3u, 0x5818170590EF3E31ull},  // Hairstyles: Blonde Leopard Buzz Cut
+    {0xB54C9127u, 0xD8FD2FA95027E75Eull},  // Hairstyles: 90s Preppy
+    {0xB5A160BDu, 0x91C4FA661D47AFB3ull},  // Facial Hair: Patchy Chevron & Goatee
+    {0xB5B742A6u, 0x501E073DD1E87E99ull},  // Tattoos: Vice
+    {0xB5C4CB2Au, 0x816B252F9250712Aull},  // Hairstyles: Braided Cornrows Top Knot
+    {0xB618DBD1u, 0x181D9B922C6DFE76ull},  // Tattoos: Wild Ride Patchwork
+    {0xB7795155u, 0xAC6C137B4E10A677ull},  // Tattoos: Hannya Mask
+    {0xB82FE78Du, 0x8FCB71A499D8DD87ull},  // Hairstyles: Curly High Bun & Center Part
+    {0xB85B7B98u, 0xB55B2B52C658DB7Bull},  // Hairstyles: Long Curly Ponytail
+    {0xB90973E9u, 0x13C8BE1B817C7DB4ull},  // Facial Hair: Untrimmed Growth
+    {0xBA1E795Fu, 0xF61D51A0D21CB0DFull},  // Facial Hair: Door Knocker
+    {0xBABE3DBAu, 0x8635A09BF8357900ull},  // Tattoos: Crane
+    {0xBD0EE48Cu, 0x11D3EDF7453B7AF3ull},  // Hairstyles: Dutch Braids
+    {0xBD5DE29Fu, 0xC2D12E758164E1D5ull},  // Hairstyles: Spiky Bun & Framing
+    {0xBF6FF707u, 0x96953E30576F98BFull},  // Hairstyles: Sleek Bun
+    {0xBF9D1D54u, 0x552BA98D67279871ull},  // Hairstyles: Long Straight & Loose Bun
+    {0xC03607FFu, 0x4ADD71CB745211D7ull},  // Hairstyles: Twin Bun & Tied Headband
+    {0xC0572A5Du, 0xB3143C1D0C09787Bull},  // Piercings & Earrings: Right Rook Bar
+    {0xC095A5D1u, 0x87CB63B85A18E2BCull},  // Hairstyles: Blue Shooting Star Faux Hawk
+    {0xC0C178E0u, 0xD322CB6CC82AC880ull},  // Hairstyles: Long Braided Cornrows
+    {0xC128C443u, 0x9C947B6782CB3318ull},  // Hairstyles: Blue Stars Buzz Cut
+    {0xC176C4E7u, 0x646F79AAC9458E2Dull},  // Hairstyles: Flames Buzz Cut
+    {0xC25487C9u, 0x78D679C1E3E980BCull},  // Hairstyles: Straight Quiff
+    {0xC3AEC1FAu, 0xDDF81E181B4920AEull},  // Hairstyles: Long Wavy Ear Tuck
+    {0xC3B55DBDu, 0xD6778920BF7435E6ull},  // Hairstyles: Spiky Fringe Flick
+    {0xC803C0B1u, 0xA4D632FDCCDE3211ull},  // Hairstyles: Long High-Volume Center Part
+    {0xC81A2FCBu, 0x7E2164BC97434C05ull},  // Hairstyles: Long Slick Back
+    {0xC8C8B6D7u, 0x96DEB8C01C399FD8ull},  // Hairstyles: Straight Rear Knot
+    {0xC973CDF1u, 0x692F2CF64E7D5218ull},  // Hairstyles: Single Heart Buzz Cut
+    {0xCA300F9Au, 0x5BD77711C0C7BC70ull},  // Facial Hair: Cowboy Horseshoe Mustache
+    {0xCAD7DF59u, 0x6671257F4375723Eull},  // Hairstyles: Side Part Curly Bob
+    {0xCB615D5Fu, 0x806DF8C80C365DB3ull},  // Piercings & Earrings: Left Mid-Helix Hoops
+    {0xCC198669u, 0x280D97D36919DD6Bull},  // Hairstyles: High Ponytail & Loose Strands
+    {0xCC9F8AB2u, 0x2BB3B1308AD675BDull},  // Hairstyles: Crew Cut
+    {0xCCE8414Eu, 0x55CA4D1C4F1C28FBull},  // Hairstyles: Induction Cut
+    {0xCD6EA270u, 0x535D4B8C8D157B12ull},  // Hairstyles: Twin Bun & Tied Headband
+    {0xCDB118A2u, 0xEFEA5B33EC80D1F2ull},  // Hairstyles: Lilac-Brown 90s Beachy Waves
+    {0xCF1D6034u, 0x2DB8024861F4AEE8ull},  // Hairstyles: Jackals Buzz Cut
+    {0xCF536098u, 0xDD1C938C075A9C38ull},  // Hairstyles: Yellow Leopard Buzz Cut
+    {0xCFAEF1BAu, 0x366C714041B948CBull},  // Hairstyles: Thick Cornrows & Low Bun
+    {0xD037834Bu, 0x01A4952237244513ull},  // Hairstyles: Long Wavy & Choppy Bangs
+    {0xD09F1C74u, 0x9A2AB139E6BC3E0Aull},  // Facial Hair: Pencil Mustache & Chin Apron
+    {0xD1259691u, 0x61EF1AED87999F7Cull},  // Facial Hair: Light Growth
+    {0xD34B1C10u, 0x98E5EA9DF56FE003ull},  // Facial Hair: Horseshoe & Growth
+    {0xD3AEFC5Eu, 0xDDC181E1C034076Cull},  // Piercings & Earrings: Nose Ring
+    {0xD3EC9FE9u, 0xEF9366222437D8E4ull},  // Hairstyles: Bleached Flames Buzz Cut
+    {0xD4507FD8u, 0x1294EA995CC1A44Full},  // Tattoos: Vice
+    {0xD4D9B2D2u, 0xBCD5537CC90D3D6Cull},  // Hairstyles: Mid Fade Mohawk
+    {0xD5CE1398u, 0x61D1F86201B7460Dull},  // Hairstyles: Short Slick Back
+    {0xD5DC5561u, 0xF4D34ED4A4D55060ull},  // Hairstyles: Wavy Side Part & Gold Pin
+    {0xD6997A14u, 0x8B7C6B1EC71A3F17ull},  // Tattoos: Ornamental
+    {0xD6B0B4D1u, 0x2856C641A287ED82ull},  // Hairstyles: Mid Length Wavy Ear Tuck
+    {0xD710692Au, 0xC85483BE96FD8A88ull},  // Hairstyles: Hot Rod Flames Buzz Cut
+    {0xD76DAA15u, 0x6A6156F94C6D3C08ull},  // Facial Hair: Yeard
+    {0xD7C5362Au, 0x83647D81CE50D725ull},  // Hairstyles: Surf Center Part
+    {0xD86ED7CBu, 0xF8F24E791FC0D9B0ull},  // Hairstyles: Textured Bed Head
+    {0xD8C4D7B9u, 0xDC44CA3E6AF7D0ADull},  // Hairstyles: Shaved Close Mohawk
+    {0xD9A99157u, 0x6FBA3D27445C5F55ull},  // Piercings & Earrings: Right Flat Star Stud
+    {0xDB36E947u, 0x409AD0960BA7889Eull},  // Hairstyles: Curly Pixie Cut
+    {0xDB488B59u, 0x87A5D0EDA55F969Full},  // Hairstyles: Textured Spiky
+    {0xDBF7CD16u, 0x834D3C528790C864ull},  // Hairstyles: Front Swept Textured Faux Hawk
+    {0xDD5B5249u, 0xDEE725C76C9E003Bull},  // Hairstyles: High Pinned Bun & Wavy Framing
+    {0xDEEA2F5Cu, 0x03A49A16077CC8F5ull},  // Hairstyles: Straight Bob
+    {0xDF1C327Eu, 0xD134D29EC590F595ull},  // Facial Hair: Medium Growth
+    {0xDF486839u, 0x54375CEF430B465Eull},  // Hairstyles: Wavy Side Part & Black Pin
+    {0xE1040419u, 0x7DE700BFB10820CFull},  // Hairstyles: Green Scorpion Faux Hawk
+    {0xE13B8318u, 0x85377891190FBA89ull},  // Hairstyles: Neon Pink Brain Buzz Cut
+    {0xE177AC06u, 0x5214388906E21A3Aull},  // Hairstyles: Shaggy Ear Tuck
+    {0xE219B9ADu, 0x7B92594361A963A3ull},  // Facial Hair: Circle Beard & Growth
+    {0xE267091Fu, 0xAB30C2E559FFA236ull},  // Grills: Full Grill Set
+    {0xE2796878u, 0x0BDE7B8A36BEA5D5ull},  // Hairstyles: Wavy Pixie Cut
+    {0xE2E1E38Bu, 0x62EEA1E15C5E7F2Aull},  // Hairstyles: Shaggy Side Fringe
+    {0xE2FDC745u, 0xE58CB3F661272DF0ull},  // Hairstyles: High Top Knot & Bangs
+    {0xE3C07CEBu, 0x6E9D11381FA47AB0ull},  // Outfits & Uniforms: Bathrobe
+    {0xE4EBC50Du, 0x3D677F77A1F9A92Cull},  // Facial Hair: Woolly Full Beard
+    {0xE5713183u, 0xA0C3824D59F14351ull},  // Tattoos: Adventurer Patchwork
+    {0xE58902FBu, 0x1DB62182722213F2ull},  // Tattoos: New Beginnings Patchwork
+    {0xE5AC8E82u, 0xF0F6A4D525A315D1ull},  // Hairstyles: Quad Line Faux Hawk
+    {0xE5B081A3u, 0x124138D5EEE09ED5ull},  // Hairstyles: Straight Classic
+    {0xE69792B9u, 0x1CEC368C31BEE06Eull},  // Hairstyles: Straight Side Ponytail & Clip
+    {0xE6A55669u, 0x0BFDAB739CE413E3ull},  // Hairstyles: Black Web Fade & Mohawk
+    {0xE77F53FCu, 0x49ACF17FE1FFFFC1ull},  // Hairstyles: Side Part Curtains
+    {0xE8159104u, 0xED745AD78373E550ull},  // Hairstyles: Sharp Line Design Buzz Cut
+    {0xE8CB50F5u, 0x64AAA292F764580Aull},  // Hairstyles: Braided Cornrows
+    {0xE9091B32u, 0x5FF7D77307570751ull},  // Tattoos: Dancing with Death Patchwork
+    {0xEA34756Cu, 0x57BAC75667EE35A0ull},  // Tattoos: Life is My Enemy Patchwork
+    {0xEA4DD1A5u, 0x24EF818D373A1710ull},  // Tattoos: Tribal Metal
+    {0xEAC54D48u, 0x810BE953D694FF4Dull},  // Hairstyles: Tousled Lob & Bangs
+    {0xEB6789E5u, 0x25332C65F5B5FFA5ull},  // Piercings & Earrings: Left Upper Lobe Studs
+    {0xEBF192E4u, 0x9CEEE6EED965B256ull},  // Hairstyles: Ear Web Buzz Cut
+    {0xEDF796F8u, 0xC4FD116107BD818Aull},  // Hairstyles: Geometric Buzz Cut
+    {0xEFFAD56Fu, 0x71D64F9D466ECDB5ull},  // Facial Hair: Patchy Horseshoe & Goatee
+    {0xF002201Bu, 0x7C976755BFA77F9Full},  // Hairstyles: Messy Mullet
+    {0xF10F3F43u, 0x7A94110787341F5Cull},  // Piercings & Earrings: Right Mid-Helix Hoop
+    {0xF1CC5E21u, 0xCACC144F53DF572Full},  // Hairstyles: Straight Lob
+    {0xF2DD4D8Du, 0x7DC4B7C85F8A8DACull},  // Hairstyles: Messy Ponytail & Bangs
+    {0xF2FB1FC8u, 0x486FC5F90BADD484ull},  // Tattoos: Wreath
+    {0xF33AAAC6u, 0xE8DCAEABD67C366Eull},  // Grills: Full Grill Set
+    {0xF37F3A4Bu, 0x40C4F06821157C92ull},  // Hairstyles: Short Straight Ponytail
+    {0xF627EE5Cu, 0x0F4070E7F3D37DB3ull},  // Hairstyles: Shoulder Length Swept Back
+    {0xF710E223u, 0x2D737861A583DC7Cull},  // Piercings & Earrings: Left Brow Bar
+    {0xF7EB8CB6u, 0xB280D3E26A4B7FD6ull},  // Piercings & Earrings: Nose Ring & Stud
+    {0xF83D3604u, 0x3D48AA0AB6BCE72Dull},  // Hairstyles: Straight Side Ponytail & Pin
+    {0xF95F2035u, 0xFA4DE087F187732Eull},  // Hairstyles: Curly Bun & Framing
+    {0xFA00B62Eu, 0x2F72CDFFC543AB16ull},  // Hairstyles: Bun & Forehead Curl
+    {0xFBBF3287u, 0xA966AEFF2C227EDDull},  // Hairstyles: Angular Lines Buzz Cut
+    {0xFBE074E4u, 0x5E0C6D13C48D71D4ull},  // Hairstyles: 90s Beachy Waves
+    {0xFC0BF729u, 0x5CEBD964BD554CC7ull},  // Hairstyles: Shoulder Length Textured Bob
+    {0xFC9EBB2Eu, 0x1915F5E1BA4C999Bull},  // Hairstyles: Rainbow Sessanta Nove Buzz Cut
+    {0xFDC422D2u, 0x406DCC8A767F2F81ull},  // Hairstyles: Long Wavy & Side Braids
+    {0xFDED40BFu, 0xCC02D6679AFEA20Eull},  // Tattoos: Flaming Patchwork
+    {0xFE4ADA00u, 0x86A464A2DD533B65ull},  // Hairstyles: High Top Ponytail & Baby Hair
+    {0xFF092F84u, 0xE28B16C6B563A31Aull},  // Hairstyles: Zigzag Cornrows
 };
 
 }  // namespace picture_keys

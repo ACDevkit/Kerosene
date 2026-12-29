@@ -153,19 +153,19 @@
 0xE33BF980|Shotgun (Story Version)|Story & NPC Versions|||
 
 # Hidden & Unused
-0x117C38E9|Unarmed Variant 1|Hidden & Unused|||
-0x36570765|Unarmed Variant 2|Hidden & Unused|||
-0x49D27B05|Unarmed Variant 3|Hidden & Unused|||
-0x51F46B13|Unarmed Variant 4|Hidden & Unused|||
-0x7CE5574E|Unarmed Variant 5|Hidden & Unused|||
-0xAA9A07A0|Unarmed Variant 6|Hidden & Unused|||
-0xCA18897A|Unarmed Variant 7|Hidden & Unused|||
-0xD09C7B82|Unarmed Variant 8|Hidden & Unused|||
-0xE55C5763|Unarmed Variant 9|Hidden & Unused|||
-0xE7A06CE9|Unarmed Variant 10|Hidden & Unused|||
-0xED1CDFF9|Unarmed Variant 11|Hidden & Unused|||
-0xF0C8AEDA|Unarmed Variant 12|Hidden & Unused|||
-0x7834603F|Unnamed Throwable|Hidden & Unused|||
+0x117C38E9|Animal: Deer & Sheep|Hidden & Unused|||
+0x36570765|Animal: Dog, Cat & Small Animals|Hidden & Unused|||
+0x49D27B05|Animal: Bird, Fish & Cattle|Hidden & Unused|||
+0x51F46B13|Animal: Snapping Turtle|Hidden & Unused|||
+0x7CE5574E|Animal: Alligator & Crocodile|Hidden & Unused|||
+0xAA9A07A0|Animal: Snake|Hidden & Unused|||
+0xCA18897A|Bare Hands, Unused 1|Hidden & Unused|||
+0xD09C7B82|Animal: Shark & Orca|Hidden & Unused|||
+0xE55C5763|Bare Hands, Unused 2|Hidden & Unused|||
+0xE7A06CE9|Animal: Bear|Hidden & Unused|||
+0xED1CDFF9|Animal: Panther & Tiger|Hidden & Unused|||
+0xF0C8AEDA|Bare Hands, Unused 3|Hidden & Unused|||
+0x7834603F|Throwable Without a Model|Hidden & Unused|||
 
 # Unique variants (a weapon with its one-of-a-kind part fitted)
 variant|0x0094BE96|The Silver 1922|0x63701876|Duke 1922|0x5EA59A44|Big Shots

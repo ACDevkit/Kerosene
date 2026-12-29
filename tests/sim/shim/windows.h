@@ -208,6 +208,7 @@ inline size_t VirtualQuery(const void* p, MEMORY_BASIC_INFORMATION* mi, size_t) 
 #define VK_OEM_6 0xDD
 #define VK_OEM_7 0xDE
 #include <cwctype>
+inline DWORD CharLowerBuffW(wchar_t* s, DWORD n) { for (DWORD i = 0; i < n; ++i) s[i] = (wchar_t)towlower(s[i]); return n; }
 inline int _wcsnicmp(const wchar_t* a, const wchar_t* b, size_t n) {
     for (size_t i = 0; i < n; ++i) {
         const wint_t x = towlower(a[i]), y = towlower(b[i]);

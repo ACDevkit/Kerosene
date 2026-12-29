@@ -237,4 +237,10 @@ void draw() {
     ui::text(peak, x + W(0.012f), y + 0.062f, 0.0125f, 0xA59CBDFF, 0);
 }
 
+std::string text(float mps) { return inUnits(mps) + " " + i18n::tr(kUnitNames[g_units]); }
+
+void useImperial(bool on) {
+    g_units = on ? MPH : KMH;
+    save();
+}
 }  // namespace speedometer

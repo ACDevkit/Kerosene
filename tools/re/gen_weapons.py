@@ -50,6 +50,25 @@ THROWN_TYPE = 0xD905CE1C
 BLADES = {"Machete", "Cleaver", "Switchblade"}
 
 
+# The items no table names. The bare-hands ones are what animals fight with: every animal of data/peds.txt and a sample of
+# the people were spawned in game (build 1.0.2.1) and asked for their _GET_DEFAULT_UNARMED_WEAPON_HASH. Three had no taker.
+HIDDEN = {
+    "117C38E9": "Animal: Deer & Sheep",
+    "36570765": "Animal: Dog, Cat & Small Animals",
+    "49D27B05": "Animal: Bird, Fish & Cattle",
+    "51F46B13": "Animal: Snapping Turtle",
+    "7834603F": "Throwable Without a Model",
+    "7CE5574E": "Animal: Alligator & Crocodile",
+    "AA9A07A0": "Animal: Snake",
+    "CA18897A": "Bare Hands, Unused 1",
+    "D09C7B82": "Animal: Shark & Orca",
+    "E55C5763": "Bare Hands, Unused 2",
+    "E7A06CE9": "Animal: Bear",
+    "ED1CDFF9": "Animal: Panther & Tiger",
+    "F0C8AEDA": "Bare Hands, Unused 3",
+}
+
+
 def texts(dirs):
     t = {}
     for d in dirs.split(","):
@@ -135,11 +154,10 @@ def main():
     for w in sorted(weapons, key=lambda w: w["id"]):
         if w["name"]:
             continue
-        if w["type"] == THROWN_TYPE:
-            w["name"] = "Unnamed Throwable"
-        else:
+        w["name"] = HIDDEN.get(f"{w['id']:08X}")
+        if not w["name"]:
             unarmed_n += 1
-            w["name"] = f"Unarmed Variant {unarmed_n}"
+            w["name"] = "Throwable Without a Model" if w["type"] == THROWN_TYPE else f"Bare Hands, Unknown {unarmed_n}"
     for w in weapons:
         if w["cat"] == "Story & NPC Versions":
             w["name"] += " (Story Version)"

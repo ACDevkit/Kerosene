@@ -37,6 +37,10 @@
 //   - part names without the game's text markup ("00~case_lower~s~case_end~ Classic Six Rims" -> "00s Classic Six Rims").
 #include "kerosene.h"
 #include "vehshop_stock.h"
+#include "vehcolors.h"
+#include "carstats.h"
+#include "units.h"
+#include "vhx.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -53,10 +57,12 @@ constexpr uint64_t kRemove = 0xBAF45734DD937C4Eull;
 constexpr uint64_t kItemSlot = 0xAC7E989CA0303B7Aull;  // (item) -> the slot it goes in
 
 // ---- data\vehicle_parts.txt -------------------------------------------------------------------------------------
-struct SlotInfo { uint32_t hash = 0; std::string group, name; };
+struct SlotInfo { uint32_t hash = 0; std::string group, name, about; };  // about: what it does ("" when not known)
 std::vector<SlotInfo> g_slots;                       // in the Mod Shop's order
 std::unordered_map<uint32_t, size_t> g_slotIndex;    // hash -> g_slots
 std::unordered_map<uint32_t, std::string> g_parts;   // item hash -> English name
+struct Standout { uint32_t item = 0, preset = 0; std::string model, name; bool anywhere = false; };  // anywhere: it shows on other models
+std::vector<Standout> g_standouts;                   // the liveries of the Standout Vehicles, by name
 std::map<std::string, std::vector<Kit>> g_kits;      // model -> its kits, its own first
 bool g_loaded = false;
 bool g_missing = false;  // data\vehicle_parts.txt isn't there (Kerosene.asi copied without its data folder)
@@ -64,12 +70,83 @@ bool g_missing = false;  // data\vehicle_parts.txt isn't there (Kerosene.asi cop
 const char* const kGroups[] = {"Performance", "Body", "Wheels & Tires", "Paint & Wraps", "Lights", "Windows & Interior",
                                "Police & Emergency", "Plates", "Advanced"};
 constexpr int kGroupCount = int(sizeof(kGroups) / sizeof(kGroups[0]));
+const char* const kGroupAbout[] = {
+    "Engine, brakes, gearbox, suspension, nitrous and the rest that makes it faster. The vehicle's stats too.",
+    "Bumpers, hood, spoiler, skirts, exhaust, roof, truck bed and what the vehicle carries.",
+    "",  // Wheels & Tires has a page and a line of its own
+    "Liveries, stickers and the color of single parts: doors, hood, roof, engine. The whole car is in Colors.",
+    "Headlights, tail lights, neon and lights in the rims, on the roof and in the bed.",
+    "Window tint, seats, steering wheel, roll cage and the colors of everything inside.",
+    "Sirens, light bars, the alarm, the tracker and police equipment.",
+    "What the plate says, its design, its frame and where it is.",
+    "The rest: how worn and dirty the vehicle is, clear coats, and small color areas with no name in the game."};
 constexpr int kWheels = 2, kAdvanced = 8;
+constexpr uint32_t kLiverySlot = 0x805D8F10u;  // joaat("livery")
 constexpr uint32_t kWheelsSlot = 0x975AC445u;  // joaat("wheels"): a wheel's position part ("Wheel 38"), not its rims
 constexpr uint32_t kRimsSlot = 0x5FBD8E4Du;    // joaat("rims"): the rim styles
 constexpr uint32_t kRimStyles[] = {
 #include "rim_styles.inc"
 };
+
+// The colours you can change on the Colors page, each with the slot its finish goes in and the one of its sheen (the
+// colour metallic, pearl and flip finishes shine in, a part of its own).
+struct ColorPart { uint32_t slot, finish, sheen; const char* name; const char* finishName; };
+// What each colour covers, as seen in the game on about 40 vehicles.
+constexpr const char* kColorCovers[] = {
+    "Primary is most of the vehicle.",
+    "Secondary shows only on a few vehicles, like the lower half of the Journey. Most cars take it but look the same.",
+    "Third shows only on a few vehicles, like the cargo box of a truck. Most cars take it but look the same."};
+constexpr ColorPart kColorParts[] = {{0xFDB508CBu, 0xC22B0BD3u, 0xACE68306u, "Primary", "Primary Finish"},
+                                     {0x96853611u, 0x1FD596CBu, 0x7F520968u, "Secondary", "Secondary Finish"},
+                                     {0x5A3D8325u, 0xDD9E4400u, 0x05271C29u, "Third", "Third Finish"}};
+// Every slot of plain colours: paint1..5, their premixes, the factory paint and its type.
+constexpr uint32_t kColorSlots[] = {0xFDB508CBu, 0x96853611u, 0x5A3D8325u, 0xE2A9482Fu, 0xCA4430C4u, 0x6111A819u,
+                                    0x0EE0D415u, 0xAF7C31ECu, 0x6B7CD98Du, 0xFCC27E2Bu, 0x45080836u, 0x1B060A0Cu};
+
+// The Colors page has the colours: their slots out of the way, and the finishes' slots named (joaat of paint1_type...).
+void placeColorSlots() {
+    for (uint32_t h : kColorSlots)
+        if (const auto it = g_slotIndex.find(h); it != g_slotIndex.end()) g_slots[it->second].group = "Advanced";
+    for (const ColorPart& p : kColorParts)
+        if (!g_slotIndex.count(p.finish)) {
+            g_slotIndex[p.finish] = g_slots.size();
+            g_slots.push_back({p.finish, "Advanced", p.finishName, ""});
+        }
+}
+
+// The finishes' names: over the "Paint Type 6" the data file has for some of them.
+struct FinishName { uint32_t item[3]; const char* name; };
+const FinishName kFinishNames[] = {
+#include "finish_names.inc"
+};
+// The sheen of each colour (Primary, Secondary, Third).
+struct ColorSheen { uint32_t color[3], sheen[3], rgb; };
+const ColorSheen kColorSheens[] = {
+#include "color_sheens.inc"
+};
+// Finishes that are a whole surface (the primary part of each): Gold Leaf and the carbons. The game takes the colour and its
+// sheen off when one goes on, and takes no colour while it's on (seen in the game, 2026-12-25).
+constexpr uint32_t kCoverFinishes[] = {0x9615891Cu, 0x2DEF39FAu, 0x7A3F9757u, 0x2C9B95F4u, 0x2E356CC9u, 0xA5EEEDC1u, 0x06A10A40u};
+constexpr uint32_t kGloss[3] = {0xFB76CEB1u, 0x6FDFBF3Fu, 0xF33FD98Eu};
+bool coverFinish(uint32_t item) {
+    for (const FinishName& f : kFinishNames)
+        for (const uint32_t i : f.item)
+            if (i == item) return std::find(std::begin(kCoverFinishes), std::end(kCoverFinishes), f.item[0]) != std::end(kCoverFinishes);
+    return false;
+}
+int paintIndex(uint32_t slot) {  // -1: not a slot of the Colors pages
+    for (int i = 0; i < int(std::size(kColorParts)); ++i)
+        if (kColorParts[i].slot == slot || kColorParts[i].finish == slot || kColorParts[i].sheen == slot) return i;
+    return -1;
+}
+std::unordered_map<uint32_t, int> g_finishOrder;  // item hash -> its place on the page
+void nameFinishes() {
+    int place = 0;
+    for (const FinishName& f : kFinishNames) {
+        for (const uint32_t item : f.item) g_parts[item] = f.name, g_finishOrder[item] = place;
+        ++place;
+    }
+}
 
 void load() {
     if (g_loaded) return;
@@ -86,6 +163,7 @@ void load() {
             s.hash = uint32_t(strtoul(p[1].c_str(), nullptr, 16));
             s.group = p[2];
             s.name = p[3];
+            if (p.size() >= 5) s.about = p[4];
             if (!g_slotIndex.count(s.hash)) {
                 g_slotIndex[s.hash] = g_slots.size();
                 g_slots.push_back(s);
@@ -98,8 +176,12 @@ void load() {
                 for (const std::string& h : util::split(p[4], ','))
                     if (const uint32_t v = uint32_t(strtoul(util::trim(h).c_str(), nullptr, 16))) k.presets.push_back(v);
             g_kits[p[1]].push_back(k);
+        } else if (l[0] == 'L' && p.size() >= 6) {
+            g_standouts.push_back({uint32_t(strtoul(p[1].c_str(), nullptr, 16)), uint32_t(strtoul(p[3].c_str(), nullptr, 16)), p[2], p[4], p[5] == "1"});
         }
     }
+    for (const Standout& s : g_standouts) g_parts.emplace(s.item, s.name);  // a livery the game's files don't name: its vehicle's name
+    nameFinishes();
     // 0.14.2 (#146): vehicle_parts.txt calls the wheels slot "Rims" and has no rims slot; the two named apart, the rims
     // just before the wheels in Wheels & Tires.
     const bool noFile = g_slots.empty();
@@ -107,10 +189,11 @@ void load() {
     if (!noFile && !g_slotIndex.count(kRimsSlot)) {
         size_t at = g_slots.size();
         if (const auto it = g_slotIndex.find(kWheelsSlot); it != g_slotIndex.end()) at = it->second;
-        g_slots.insert(g_slots.begin() + long(at), SlotInfo{kRimsSlot, "Wheels & Tires", "Rims"});
+        g_slots.insert(g_slots.begin() + long(at), SlotInfo{kRimsSlot, "Wheels & Tires", "Rims", ""});
         g_slotIndex.clear();
         for (size_t i = 0; i < g_slots.size(); ++i) g_slotIndex[g_slots[i].hash] = i;
     }
+    if (!noFile) placeColorSlots();
     util::log("mod shop: %s: %zu slots, %zu part names, %zu models' kits", util::toUtf8(path).c_str(), g_slots.size(),
               g_parts.size(), g_kits.size());
     if (noFile) {
@@ -120,6 +203,18 @@ void load() {
     }
 }
 
+// What a slot does, in the menu's language ("" when vehicle_parts.txt doesn't say).
+std::string slotAbout(uint32_t slot) {
+    load();
+    const auto it = g_slotIndex.find(slot);
+    return it == g_slotIndex.end() || g_slots[it->second].about.empty() ? std::string() : i18n::tr(g_slots[it->second].about);
+}
+// A part's line: what its slot does, then how the part goes on.
+std::string partAbout(uint32_t slot, const char* how) {
+    const std::string about = slotAbout(slot);
+    return about.empty() ? i18n::tr(how) : about + " " + i18n::tr(how);
+}
+
 int groupOf(uint32_t slot) {
     load();
     const auto it = g_slotIndex.find(slot);
@@ -127,6 +222,33 @@ int groupOf(uint32_t slot) {
     for (int g = 0; g < kGroupCount; ++g)
         if (g_slots[it->second].group == kGroups[g]) return g;
     return kAdvanced;
+}
+
+// The parts a vehicle stands on: a new one changes how high it sits. A vehicle that stands still sleeps, and only came up
+// or down once it moved, so it's woken (settleRide, tick); the 3D workshop, which holds it still, lets it go for a moment.
+constexpr uint32_t kSuspensionSlot = 0xE6DE018F;  // joaat("suspension")
+int g_rides = 0;
+void noteRide(uint32_t slot) {
+    if (groupOf(slot) == kWheels || slot == kSuspensionSlot) ++g_rides;
+}
+void settleRide(double now) {
+    static int seen = 0;
+    static double again = 0.;  // the part can come a moment after the change
+    if (g_rides != seen) again = now + 0.5;
+    else if (again <= 0. || now < again) return;
+    else again = 0.;
+    seen = g_rides;
+    const Vehicle v = game::vehicle();
+    if (game::exists(v)) PHYSICS::ACTIVATE_PHYSICS(v);
+}
+// "Lowered 5 cm" -5, "Raised 12 cm" 12, "Standard Height" 0; a part that doesn't say goes last.
+int rideHeight(uint32_t item) {
+    if (!named(item)) return 1000;
+    const std::string& name = g_parts.find(item)->second;  // as the data has it, in centimetres
+    int cm = 0;
+    if (std::sscanf(name.c_str(), "Lowered %d cm", &cm) == 1) return -cm;
+    if (std::sscanf(name.c_str(), "Raised %d cm", &cm) == 1) return cm;
+    return name == "Standard Height" ? 0 : 999;
 }
 
 // ---- reading and fitting ------------------------------------------------------------------------------------------
@@ -268,7 +390,9 @@ void rememberStock(const Vehicle& v, uint32_t slot, int64_t cur) {
 }
 
 // Fits waiting for their check, and batches (Full Upgrade, a saved vehicle) that say how many took when all are checked.
-struct Pending { Vehicle v; uint32_t slot = 0, item = 0; double at = 0; bool added = false; int batch = 0; };
+// again: tries left for a part of the paint; quiet: one that only goes along with what you chose, nothing on screen about it.
+struct Pending { Vehicle v; uint32_t slot = 0, item = 0; double at = 0; bool added = false; int batch = 0; int again = 0; bool quiet = false; };
+bool g_paintFit = false, g_quietFit = false;
 struct Batch { int id = 0; std::string what; int total = 0, done = 0, took = 0; bool noForce = false; };
 std::vector<Pending> g_pending;
 std::vector<Batch> g_batches;
@@ -292,7 +416,7 @@ bool batchNoForce(int id) {
 }
 bool g_saidRefused = false;
 // Back to Stock's check, a moment after: what's still off or still on, in the log and on screen.
-struct StockCheck { Vehicle v; double at = 0; vshop_stock::Plan want; };
+struct StockCheck { Vehicle v; double at = 0; vshop_stock::Plan want; int again = 2; };  // again: tries left for what is missing
 std::vector<StockCheck> g_stockChecks;
 
 void finish(int batch, bool took) {
@@ -309,6 +433,61 @@ void finish(int batch, bool took) {
         }
         return;
     }
+}
+
+// ---- the 3D Vehicle Workshop (showroom.cpp) -----------------------------------------------------------------------------
+// The part of the selected row is on the car before you choose it. kept: the parts the car has for real, its whole list.
+struct Look {
+    bool on = false, fitting = false;
+    Vehicle v, firstCar;
+    std::vector<uint32_t> kept, first;
+    Row shown;           // the part shown now (part: there is one)
+    double settle = 0.;  // a part was chosen: the list is read again then, and nothing is shown until it is
+    double check = 0.;   // put back: checked then
+    int tries = 0;
+    Row dropped;         // the part put back last, until it's seen that it is
+    int again = 0;
+};
+Look g_look;
+std::map<int, std::map<int, Row>> g_rowsOf;  // page -> row -> what it stands for
+uint32_t keptIn(uint32_t slot) {
+    for (uint32_t id : g_look.kept)
+        if (id != slot && partSlot(id) == slot) return id;
+    return 0;
+}
+void forgetPending(const Vehicle& v, uint32_t slot) {
+    for (size_t i = 0; i < g_pending.size();) {
+        if (g_pending[i].v == v && g_pending[i].slot == slot && !g_pending[i].batch) g_pending.erase(g_pending.begin() + long(i));
+        else ++i;
+    }
+}
+// Every single part of the car's still waiting for its check: it's about to get others, and a try again would fight those.
+void forgetPending(const Vehicle& v) {
+    g_pending.erase(std::remove_if(g_pending.begin(), g_pending.end(), [&v](const Pending& p) { return p.v == v && !p.batch; }), g_pending.end());
+}
+// A colour goes on only with its finish on the car, so the finishes go first.
+void finishesFirst(std::vector<uint32_t>& on) {
+    std::stable_partition(on.begin(), on.end(), [](uint32_t id) {
+        const uint32_t s = partSlot(id);
+        return std::any_of(std::begin(kColorParts), std::end(kColorParts), [s](const ColorPart& p) { return p.finish == s; });
+    });
+}
+// The car's list made WANT again: the parts that are missing go on first (each replaces the one in its slot, so a car is never
+// without its wheels), then what's still too many comes off, but nothing of the wheels'. The number of changes.
+int putBack(const std::vector<uint32_t>& want) {
+    std::vector<uint32_t> now;
+    if (!allParts(g_look.v, &now)) return 0;
+    int n = 0;
+    std::vector<uint32_t> on = vshop_stock::back(now, want).on;
+    finishesFirst(on);
+    for (uint32_t id : on) n += api().add(g_look.v, id) ? 1 : 0;
+    if (allParts(g_look.v, &now))
+        for (uint32_t id : vshop_stock::back(now, want).off) {
+            const uint32_t s = partSlot(id);
+            if (s != kWheelsSlot && s != kRimsSlot) n += api().remove(g_look.v, id) ? 1 : 0;
+        }
+    forgetNowParts();
+    return n;
 }
 
 // ---- the car's slots and parts ------------------------------------------------------------------------------------
@@ -419,41 +598,6 @@ void readCatalog() {
 }
 
 // ---- names --------------------------------------------------------------------------------------------------------
-// A colour in words, from the RGB the game gives a paint: hue, and dark / light / pale, or a grey by its lightness.
-std::string colourWords(int r, int g, int b) {
-    const float R = r / 255.f, G = g / 255.f, B = b / 255.f;
-    const float mx = std::max(R, std::max(G, B)), mn = std::min(R, std::min(G, B)), l = (mx + mn) / 2.f, d = mx - mn;
-    const float s = d < 1e-4f ? 0.f : d / (1.f - std::fabs(2.f * l - 1.f));
-    if (s < 0.12f || d < 0.06f) {
-        if (l < 0.08f) return i18n::tr("Black");
-        if (l > 0.92f) return i18n::tr("White");
-        if (l < 0.3f) return i18n::tr("Dark Grey");
-        if (l > 0.62f) return i18n::tr("Silver");
-        return i18n::tr("Grey");
-    }
-    float h = 0.f;
-    if (mx == R) h = std::fmod((G - B) / d, 6.f);
-    else if (mx == G) h = (B - R) / d + 2.f;
-    else h = (R - G) / d + 4.f;
-    h *= 60.f;
-    if (h < 0.f) h += 360.f;
-    static const struct { float to; const char* name; } kHues[] = {
-        {12, "Red"}, {40, "Orange"}, {52, "Gold"}, {68, "Yellow"}, {90, "Lime"}, {150, "Green"}, {175, "Teal"}, {195, "Cyan"},
-        {215, "Sky Blue"}, {245, "Blue"}, {270, "Indigo"}, {290, "Purple"}, {320, "Magenta"}, {345, "Pink"}, {361, "Red"}};
-    const char* hue = "Red";
-    for (const auto& k : kHues) if (h < k.to) { hue = k.name; break; }
-    // The whole name is one text ("Dark Red", "Muted Light Blue"), so each language words it its own way (the order of
-    // the words, agreement) and "Light" here never shares a translation with the weather's "Light".
-    std::string name = hue;
-    if (name == "Orange" && l < 0.35f) name = "Brown";
-    else if (name == "Red" && l > 0.7f) name = "Pink";
-    else if (l < 0.35f) name = "Dark " + name;
-    else if (l > 0.75f) name = "Pale " + name;
-    else if (l > 0.6f) name = "Light " + name;
-    if (s < 0.3f && l >= 0.35f && l <= 0.75f) name = "Muted " + name;
-    return i18n::tr(name);
-}
-
 // The colour the game gives an item, asked once (-1: none: it isn't a colour).
 std::unordered_map<uint32_t, int32_t> g_colours;
 int32_t colourOf(uint32_t item) {
@@ -471,14 +615,14 @@ bool named(uint32_t item) {
 }
 
 // What a part is called on a page: the game's name (a paint with its colour: "Jade #2E8B57"); a colour the game has no
-// name for by its colour ("Dark Red #8B1E1E"); a part of the model's own with no name in the game's files by its slot and
+// name for, or only a number ("Paint 216"), by its colour ("Dark Red #8B1E1E"); a part of the model's own with no name in the game's files by its slot and
 // place ("Spoiler 3 (factory)", *unnamed counts them on the page; without it "Factory part").
 std::string label(uint32_t slot, uint32_t item, int* unnamed) {
     if (!item) return i18n::tr("None");
     const int32_t c = colourOf(item);
     const std::string hex = c >= 0 ? util::fmt(" #%06X", unsigned(c)) : std::string();
-    if (named(item)) return partName(item) + hex;
-    if (c >= 0) return colourWords((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF) + hex;
+    if (named(item) && (c < 0 || !carcolor::numbered(partName(item)))) return partName(item) + hex;
+    if (c >= 0) return i18n::tr(carcolor::words(uint32_t(c)).name) + hex;
     if (!unnamed) return i18n::tr("Factory part");
     return util::fmt(i18n::tr("%s %d (factory)").c_str(), slotName(slot).c_str(), ++*unnamed);
 }
@@ -560,15 +704,25 @@ void fullUpgrade() {
 void backToStock() {
     const Vehicle v = needCar();
     if (!v.valid() || stillFitting(v)) return;
+    if (g_look.on || g_look.settle > 0. || g_look.check > 0.)  // not put back first: that would be two finishes in one frame
+        g_look.shown = g_look.dropped = Row{}, g_look.check = 0., g_look.settle = util::now() + 0.6;
     Stock* s = stockOf(v, false);
     if (!s || (s->items.empty() && s->parts.empty())) return util::notify("Kerosene hasn't changed this vehicle's parts");
+    forgetPending(v);
     // 0.14.2 (#363): the car's whole part list back as it was before Kerosene's first change, in the slots Kerosene
     // changed: what was added since off (the parts no slot read shows too), the factory parts on.
     std::vector<uint32_t> now;
     if (s->snapped && !s->parts.empty() && apiParts() && allParts(v, &now)) {
-        const vshop_stock::Plan p = vshop_stock::plan(now, s->parts, partSlot, s->touched);
+        vshop_stock::Plan p = vshop_stock::plan(now, s->parts, partSlot, s->touched);
+        finishesFirst(p.on);
         int changed = 0;
-        for (uint32_t id : p.off) changed += api().remove(v, id) ? 1 : 0;
+        for (uint32_t id : p.off) {
+            // A finish isn't taken off when its own goes on in its place: the game takes the colour and sheen off with it.
+            const uint32_t s = partSlot(id);
+            const int i = paintIndex(s);
+            if (i >= 0 && s == kColorParts[i].finish && std::any_of(p.on.begin(), p.on.end(), [s](uint32_t o) { return partSlot(o) == s; })) continue;
+            changed += api().remove(v, id) ? 1 : 0;
+        }
         for (uint32_t id : p.on) changed += api().add(v, id) ? 1 : 0;
         util::log("mod shop: Back to Stock: %zu parts off, %zu back on (%zu slots changed, %zu parts saved)", p.off.size(),
                   p.on.size(), s->touched.size(), s->parts.size());
@@ -579,6 +733,7 @@ void backToStock() {
         forgetNowParts();
         if (g_cur.v == v) g_cur.at = 0;
         if (!changed && p.off.empty() && p.on.empty()) return util::notify("Already on its own parts");
+        ++g_rides;
         g_stockChecks.push_back({v, util::now() + 0.5, p});
         return;
     }
@@ -682,24 +837,97 @@ void fitArmour(const char* what, std::initializer_list<std::pair<uint32_t, uint3
 }
 
 // ---- pages -----------------------------------------------------------------------------------------------------------
-int g_root = -1, g_groupPage = -1, g_slotPage = -1, g_moreParts = -1, g_everyPart = -1, g_wheels = -1, g_armour = -1;
+int g_root = -1, g_groupPage = -1, g_slotPage = -1, g_moreParts = -1, g_everyPart = -1, g_standoutPage = -1, g_wheels = -1, g_armour = -1;
+int g_colorsPage = -1, g_colorGroupPage = -1, g_colorFindPage = -1, g_customPage = -1, g_finishPage = -1;
 int g_group = 0;
 bool g_everything = false;  // Show Every Slot: slots this car doesn't list too, and Every Part in the Game
 bool g_bulletproof = false;
 
+// ---- Vehicle Stats -----------------------------------------------------------------------------------------------------
+int g_statsPage = -1;
+struct StatsRead { Vehicle v; carstats::Stats s; double at = 0; };
+StatsRead g_statsRead;
+// What the game says of the vehicle now, read at most five times a second.
+const carstats::Stats& statsOf(const Vehicle& v) {
+    const double t = util::now();
+    if (g_statsRead.v == v && t < g_statsRead.at) return g_statsRead.s;
+    g_statsRead = {v, {}, t + 0.2};
+    carstats::Stats& s = g_statsRead.s;
+    if (!game::exists(v)) return s;
+    s.set(carstats::Speed, VEHICLE::GET_VEHICLE_ESTIMATED_MAX_SPEED(v));
+    if (!vhx::ready(vhx::Feature::Handling)) return s;
+    const auto read = [&](int stat, uint32_t field, float add = 0.f) {
+        float f = 0.f;
+        if (vhx::calls().vehicleHandlingGet(v, field, &f)) s.set(stat, f + add);
+    };
+    read(carstats::Brakes, VH_HANDLING_BRAKE_FORCE);
+    read(carstats::Grip, VH_HANDLING_GRIP);
+    read(carstats::Steering, VH_HANDLING_STEERING_LOCK);
+    read(carstats::Weight, VH_HANDLING_MASS);
+    read(carstats::Gears, VH_HANDLING_GEAR_COUNT, -1.f);  // reverse counts
+    return s;
+}
+void buildStats(ui::Menu& m) {
+    const Vehicle v = game::vehicle();
+    if (!game::exists(v)) { m.info("Get in a vehicle", "The stats are those of the vehicle you're in."); return; }
+    m.info(models::vehicleName(game::modelOf(v)), "Read from the game, with the parts on it now.");
+    for (int i = 0; i < carstats::kCount; ++i)
+        m.info(carstats::kInfo[i].name, carstats::kInfo[i].about, [i] {
+            const Vehicle now = game::vehicle();
+            const carstats::Stats& s = statsOf(now);
+            return s.has[i] ? statText(i, s.v[i], s.v[i]) : std::string("-");
+        });
+}
+
 std::string countText(size_t n) { return n ? util::fmt("%zu", n) : std::string(); }
 
+int pageOf(const ui::Menu& m) {
+    for (int id : {g_groupPage, g_slotPage, g_moreParts, g_everyPart, g_standoutPage, g_wheels, g_colorsPage, g_colorGroupPage, g_colorFindPage,
+                   g_customPage, g_finishPage})
+        if (id >= 0 && &ui::get(id) == &m) return id;
+    return -1;
+}
+void noRows(const ui::Menu& m) { g_rowsOf[pageOf(m)].clear(); }
+void noteRow(const ui::Menu& m, const Row& r) { g_rowsOf[pageOf(m)][int(m.items.size()) - 1] = r; }  // the last row
+
 int g_unnamedOnPage = 0;  // the unnamed parts numbered on the page being built
-void partRow(ui::Menu& m, uint32_t slot, uint32_t item, bool anyPart, const char* desc) {
-    m.action(label(slot, item, &g_unnamedOnPage), desc, [slot, item, anyPart] {
+void partRow(ui::Menu& m, uint32_t slot, uint32_t item, bool anyPart, const char* desc, const std::string& name = "") {
+    m.action(name.empty() ? label(slot, item, &g_unnamedOnPage) : name, partAbout(slot, desc), [slot, item, anyPart] {
          const Vehicle v = needCar();
          if (v.valid()) fit(v, slot, item, anyPart);
+         if (v.valid() && g_look.on) util::notify(i18n::tr("Fitting %s").c_str(), itemName(item).c_str());
      })
-        .val([slot, item] { return current(slot) == int64_t(item) ? i18n::tr("Fitted") : std::string(); });
+        .val([slot, item] {
+            if (g_look.on && g_look.shown.part && g_look.shown.slot == slot)
+                return g_look.shown.item == item ? i18n::tr("Shown: Enter keeps it") : keptIn(slot) == item ? i18n::tr("Fitted") : std::string();
+            return current(slot) == int64_t(item) ? i18n::tr("Fitted") : std::string();
+        });
+    // Every Part in the Game holds parts of other models: those go on only when chosen.
+    noteRow(m, {slot, item, true, anyPart, pageOf(m) != g_everyPart});
+}
+
+// The liveries of the Standout Vehicles: this model's (each under its own name), or the ones of other models that show here
+// too (one that several wear once). Which show was seen in game (2026-12-28).
+std::vector<const Standout*> standoutLiveries(bool own) {
+    load();
+    const models::Model* m = models::find(models::VEHICLES, g_car.model);
+    const std::string model = m ? util::lower(m->name) : std::string();
+    std::vector<const Standout*> out;
+    std::set<uint32_t> seen;
+    for (const Standout& s : g_standouts)
+        if (s.model == model) {
+            seen.insert(s.item);
+            if (own) out.push_back(&s);
+        }
+    if (!own)
+        for (const Standout& s : g_standouts)
+            if (s.anywhere && seen.insert(s.item).second) out.push_back(&s);
+    return out;
 }
 
 void buildSlot(ui::Menu& m) {
     load();
+    noRows(m);
     g_unnamedOnPage = 0;
     const Car& c = car(false);
     m.title = slotName(g_slot);
@@ -716,6 +944,7 @@ void buildSlot(ui::Menu& m) {
                 const Vehicle v = needCar();
                 if (v.valid()) fit(v, g_slot, own, true);
             });
+            if (own || !wheelSlot) noteRow(m, {g_slot, own, own != 0, true, own != 0});
         }
     if (!wheelSlot) m.action("Remove", "Takes the part in this slot off. Some slots (body, rims) need a part, so the game may put "
              "one back.", [] {
@@ -723,21 +952,28 @@ void buildSlot(ui::Menu& m) {
          if (v.valid()) fit(v, g_slot, 0, false);
      })
         .val([] { return current(g_slot) == 0 ? i18n::tr("Empty") : std::string(); });
+    if (!wheelSlot) noteRow(m, {g_slot});
     // Named parts first (in the game's order), then colours, then the model's own parts with no name in the game's files.
     std::vector<uint32_t> order = parts;
     std::stable_sort(order.begin(), order.end(), [](uint32_t a, uint32_t b) {
         auto rank = [](uint32_t i) { return named(i) ? 0 : colourOf(i) >= 0 ? 1 : 2; };
         return rank(a) < rank(b);
     });
+    if (g_slot == kSuspensionSlot)  // from the lowest to the highest
+        std::stable_sort(order.begin(), order.end(), [](uint32_t a, uint32_t b) { return rideHeight(a) < rideHeight(b); });
     if (g_slot == kRimsSlot) {  // 0.14.2 (#146): the game's rim styles that suit this vehicle, by name
         std::vector<std::pair<std::string, uint32_t>> rows;
         for (uint32_t item : rimChoices(c.v)) rows.emplace_back(itemName(item), item);
         std::sort(rows.begin(), rows.end());
         if (rows.empty()) m.info("No rims listed", "The game names no rim style for this vehicle.");
-        for (const auto& row : rows) partRow(m, g_slot, row.second, true, "A rim style from the game's rim list. On at once.");
+        for (const auto& row : rows) partRow(m, g_slot, row.second, true, "One of the game's rim styles.");
         return;
     }
-    for (uint32_t item : order) partRow(m, g_slot, item, false, "A part the game lists for this vehicle. On at once, as in a mod shop.");
+    if (g_slot == kLiverySlot && !g_standouts.empty())
+        m.link("Standout Liveries", g_standoutPage, "The liveries of the game's one-of-a-kind vehicles: this vehicle's own ones, and those that show on other vehicles too.")
+            .val([] { return countText(standoutLiveries(true).size() + standoutLiveries(false).size()); })
+            .markNew("0.15.0");
+    for (uint32_t item : order) partRow(m, g_slot, item, false, "Made for this vehicle.");
     size_t more = 0;
     for (uint32_t item : modelParts(g_slot)) more += std::find(parts.begin(), parts.end(), item) == parts.end() ? 1 : 0;
     if (parts.empty()) {
@@ -774,7 +1010,22 @@ void buildSlot(ui::Menu& m) {
         .exp();
 }
 
+void buildStandoutLiveries(ui::Menu& m) {
+    noRows(m);
+    if (!game::exists(car(false).v)) { m.info("Get in a vehicle", "Get in a vehicle to put a livery on it."); return; }
+    for (const bool own : {true, false}) {
+        const std::vector<const Standout*> rows = standoutLiveries(own);
+        if (rows.empty()) continue;
+        if (own) m.info("---- For This Vehicle ----", "Made for this model: they fit as on the standout vehicle itself.");
+        else m.info("---- From Other Vehicles ----", "These show on other models too. In the 3D Vehicle Workshop you see each before you put it on.");
+        for (const Standout* s : rows)
+            partRow(m, kLiverySlot, s->item, true, own ? "The livery of this standout vehicle." : "Made for another vehicle: the picture can be cut off or sit elsewhere.",
+                    i18n::name("vehicle_variant", util::fmt("%s|0x%08X", s->model.c_str(), s->preset), s->name));
+    }
+}
+
 void buildMoreParts(ui::Menu& m) {
+    noRows(m);
     g_unnamedOnPage = 0;
     const Car& c = car(false);
     m.title = slotName(g_slot);
@@ -786,6 +1037,7 @@ void buildMoreParts(ui::Menu& m) {
 }
 
 void buildEveryPart(ui::Menu& m) {
+    noRows(m);
     g_unnamedOnPage = 0;
     const Car& c = car(false);
     m.title = slotName(g_slot);
@@ -845,25 +1097,28 @@ void slotLinks(ui::Menu& m, std::vector<uint32_t> slots) {
         const int64_t cur = readSlot(g_car.v, s);
         const size_t n = listed(s).size();
         std::string desc = s == kRimsSlot ? i18n::tr("The game's rim styles that suit this vehicle.")
-                           : hasSlot(s) ? util::fmt(i18n::tr("%zu parts listed for this vehicle.").c_str(), n)
-                                        : i18n::tr("This vehicle doesn't list this slot: parts may go on without "
-                                                   "showing.");
+                           : hasSlot(s) ? util::fmt(partAbout(s, "%zu to choose from.").c_str(), n)
+                                        : partAbout(s, "Not made for this vehicle: a part may go on without showing.");
         m.link(slotName(s), g_slotPage, desc, [s] { g_slot = s; })
             .val([cur] { return cur > 0 ? itemName(uint32_t(cur)) : cur == 0 ? i18n::tr("None") : std::string(); });
         if (!hasSlot(s) && s != kRimsSlot) m.exp();
+        noteRow(m, {s});
     }
 }
 
 void buildGroup(ui::Menu& m) {
+    noRows(m);
     const Car& c = car(true);
     m.title = kGroups[g_group];
     if (!game::exists(c.v)) { m.info("Get in a vehicle", "The Mod Shop shows the vehicle you're in."); return; }
     const std::vector<uint32_t> slots = groupSlots(g_group);
     if (slots.empty()) m.info("Nothing here", "This vehicle has no slot of this kind (Show Every Slot lists the ones it doesn't have).");
+    if (g_group == 0) m.link("Vehicle Stats", g_statsPage, "Top speed, brakes, grip, weight and gears, as the game has them now. In the 3D Vehicle Workshop they show beside the parts.");
     slotLinks(m, slots);
 }
 
 void buildWheels(ui::Menu& m) {
+    noRows(m);
     const Car& c = car(true);
     if (!game::exists(c.v)) { m.info("Get in a vehicle", "Rims, tires, sizes, camber and stance of the vehicle you're in."); return; }
     m.info(carName(), c.readable ? "The vehicle you're in." : "The parts list is read from the game: build 1.0.2.1 only.");
@@ -927,6 +1182,355 @@ void buildArmour(ui::Menu& m) {
     }).exp();
 }
 
+// ---- Colors ------------------------------------------------------------------------------------------------------------
+// One page for the vehicle's colours: groups from red to black, a search by name or code, a colour of your own (the closest
+// the game has: it has no way to set any other) and the finish. A colour is a part of the game's; the same colour is there
+// several times, and shows here once (vehcolors.h).
+struct Palette {
+    uint64_t model = 0;
+    std::vector<uint32_t> todo;
+    std::set<uint32_t> listed;
+    size_t at = 0;
+    bool started = false, ready = false;
+    std::vector<carcolor::Color> raw, colors;
+};
+std::map<uint32_t, Palette> g_palettes;  // slot -> its colours
+uint32_t g_reading = 0;                  // the slot being read
+int g_colorPart = 0;                     // index into g_colorParts
+std::vector<int> g_colorParts;           // the ones this car has, indices into kColorParts
+int g_colorGroup = 0;
+std::string g_colorQuery;
+int g_rgb[3] = {200, 20, 20};
+std::vector<int> g_customRows;           // the custom page's rows that show the colour
+double g_customDue = 0.;                 // the numbers changed: the car gets the colour then
+
+const ColorPart& colorPart() {
+    const int i = g_colorPart >= 0 && g_colorPart < int(g_colorParts.size()) ? g_colorParts[size_t(g_colorPart)] : 0;
+    return kColorParts[i];
+}
+void findColorParts() {
+    const ColorPart was = colorPart();
+    g_colorParts.clear();
+    for (int i = 0; i < int(std::size(kColorParts)); ++i)
+        if (!g_car.readable || hasSlot(kColorParts[i].slot)) g_colorParts.push_back(i);
+    g_colorPart = 0;
+    for (size_t i = 0; i < g_colorParts.size(); ++i)
+        if (kColorParts[g_colorParts[i]].slot == was.slot) g_colorPart = int(i);
+}
+// The colours of the chosen part; not ready while they're read (paletteTick), a few hundred a frame.
+Palette& palette() {
+    const uint32_t slot = colorPart().slot;
+    Palette& p = g_palettes[slot];
+    if (!p.started || p.model != g_car.model) {
+        p = Palette{};
+        p.model = g_car.model;
+        p.started = true;
+        p.todo = listed(slot);
+        p.listed.insert(p.todo.begin(), p.todo.end());
+    }
+    if (!p.ready) g_reading = slot;
+    return p;
+}
+bool colorPageShown() {
+    const int m = ui::currentMenu();
+    return ui::isOpen() && (m == g_colorsPage || m == g_colorGroupPage || m == g_colorFindPage || m == g_customPage);
+}
+void paletteTick() {
+    if (!g_reading) return;
+    if (!g_catalogState) readCatalog();
+    if (g_catalogState == 1) return;  // the catalog itself is still being read
+    Palette& p = g_palettes[g_reading];
+    if (p.at == 0 && p.raw.empty())
+        if (const auto it = g_bySlot.find(g_reading); it != g_bySlot.end())
+            for (uint32_t item : it->second)
+                if (!p.listed.count(item)) p.todo.push_back(item);
+    for (int k = 0; k < 250 && p.at < p.todo.size(); ++k, ++p.at) {
+        const uint32_t item = p.todo[p.at];
+        const int32_t rgb = colourOf(item);
+        if (rgb < 0) continue;
+        carcolor::Color c;
+        c.item = item, c.rgb = uint32_t(rgb), c.listed = p.listed.count(item) > 0;
+        if (named(item) && !carcolor::numbered(partName(item))) c.own = partName(item);
+        p.raw.push_back(std::move(c));
+    }
+    if (p.at < p.todo.size()) return;
+    p.colors = carcolor::tidy(p.raw);
+    util::log("colors: %s: %zu parts, %zu with a color, %zu different ones", slotName(g_reading).c_str(), p.todo.size(), p.raw.size(), p.colors.size());
+    p.raw.clear(), p.raw.shrink_to_fit(), p.todo.clear(), p.todo.shrink_to_fit();
+    p.ready = true;
+    g_reading = 0;
+    if (colorPageShown()) ui::refresh();
+}
+
+uint32_t chip(uint32_t rgb) { return (rgb << 8) | 0xFF; }
+std::string colorName(const carcolor::Color& c) { return i18n::tr(c.name) + " " + carcolor::code(c.rgb); }
+// What the vehicle has in a slot for real, not what's only shown.
+int64_t ownNow(uint32_t slot) { return g_look.on && g_look.shown.part && g_look.shown.slot == slot ? int64_t(keptIn(slot)) : current(slot); }
+
+void paint(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, bool original = false);
+void keepColor(uint32_t slot, uint32_t item, bool original = false) {
+    const Vehicle v = needCar();
+    if (!v.valid()) return;
+    paint(v, slot, item, !palette().listed.count(item), original);
+    if (g_look.on) util::notify(i18n::tr("Fitting %s").c_str(), itemName(item).c_str());
+}
+void colorRow(ui::Menu& m, uint32_t slot, const carcolor::Color& c) {
+    std::string desc = i18n::tr("Enter puts it on the vehicle. In the 3D Vehicle Workshop you see it before that.");
+    for (size_t i = 0; i < c.also.size(); ++i) desc += (i ? ", " : " " + i18n::tr("Also called") + " ") + c.also[i];
+    m.action(colorName(c), desc, [slot, item = c.item] { keepColor(slot, item); })
+        .saveAs(slotEnglish(slot) + ": " + c.name + " " + carcolor::code(c.rgb))  // a favorite never paints another part
+        .val([slot, item = c.item, rgb = c.rgb] {
+            if (g_look.on && g_look.shown.part && g_look.shown.slot == slot && g_look.shown.item == item) return i18n::tr("Shown: Enter keeps it");
+            const int64_t own = ownNow(slot);
+            return own == int64_t(item) || (own > 0 && colourOf(uint32_t(own)) == int32_t(rgb)) ? i18n::tr("Fitted") : std::string();
+        })
+        .swatch([rgb = c.rgb] { return chip(rgb); });
+    noteRow(m, {slot, c.item, true, !c.listed, true, 1});
+}
+
+// True: there's nothing to show yet, and the page says why.
+bool colorsWait(ui::Menu& m) {
+    if (!game::exists(car(false).v)) { m.info("Get in a vehicle", "The colors are the ones of the vehicle you're in."); return true; }
+    findColorParts();
+    if (g_colorParts.empty()) {
+        m.info("No colors to change", "This vehicle has no color slots of its own. Paint & Wraps and Advanced have what the game lists for it.");
+        return true;
+    }
+    if (!palette().ready) {
+        m.info("Reading the game's colors...", "Once, a moment the first time.", [] {
+            const Palette& p = palette();
+            return util::fmt("%zu%%", p.todo.empty() ? size_t(0) : p.at * 100 / p.todo.size());
+        });
+        return true;
+    }
+    if (palette().colors.empty()) {
+        m.info("No colors found", "The game's colors are read from memory: build 1.0.2.1 only.");
+        return true;
+    }
+    return false;
+}
+
+void askColor(bool open) {
+    ui::textInput(i18n::tr("Color name or code (dark red, #8B1E1E):"), g_colorQuery, [open](const std::string& s) {
+        g_colorQuery = util::trim(s);
+        if (open && !g_colorQuery.empty()) ui::push(g_colorFindPage);
+        else ui::refresh();
+    });
+}
+
+uint32_t wanted() { return uint32_t(g_rgb[0] & 0xFF) << 16 | uint32_t(g_rgb[1] & 0xFF) << 8 | uint32_t(g_rgb[2] & 0xFF); }
+// The game's closest colour to yours; its own part when the vehicle has that colour already.
+const carcolor::Color* closest(float* off = nullptr) { return carcolor::nearest(palette().colors, wanted(), off); }
+uint32_t closestItem() {
+    const carcolor::Color* c = closest();
+    if (!c) return 0;
+    const int64_t own = ownNow(colorPart().slot);
+    return own > 0 && colourOf(uint32_t(own)) == int32_t(c->rgb) ? uint32_t(own) : c->item;
+}
+void noteCustom() {
+    g_customDue = 0.;
+    const uint32_t item = closestItem();
+    if (!item) return;
+    for (int i : g_customRows) g_rowsOf[g_customPage][i] = {colorPart().slot, item, true, !palette().listed.count(item), true, 1};
+}
+void customChanged() { g_customDue = util::now() + 0.15; }
+void keepCustom() {
+    noteCustom();
+    if (const uint32_t item = closestItem()) keepColor(colorPart().slot, item);
+}
+
+void buildCustom(ui::Menu& m) {
+    noRows(m);
+    g_customRows.clear();
+    g_customDue = 0.;
+    if (colorsWait(m)) return;
+    const auto mine = [&m] { g_customRows.push_back(int(m.items.size()) - 1); };
+    m.action("Color Code...", "Type a color code, like #8B1E1E.", [] {
+         ui::textInput(i18n::tr("Color code (#8B1E1E):"), carcolor::code(wanted()), [](const std::string& s) {
+             uint32_t rgb = 0;
+             if (!carcolor::parseCode(s, &rgb)) return util::notify("That's no color code: six characters, 0-9 and A-F, like #8B1E1E");
+             g_rgb[0] = int(rgb >> 16 & 0xFF), g_rgb[1] = int(rgb >> 8 & 0xFF), g_rgb[2] = int(rgb & 0xFF);
+             noteCustom();
+         });
+     })
+        .val([] { return carcolor::code(wanted()); })
+        .swatch([] { return chip(wanted()); });
+    mine();
+    static const char* const kNames[3] = {"Red", "Green", "Blue"};
+    for (int i = 0; i < 3; ++i) {
+        m.integer(kNames[i], &g_rgb[i], 0, 255, 5, "%d", "How much of it is in your color. Enter puts the closest color the game has on the vehicle.", customChanged).noSave().onEnter(keepCustom);
+        mine();
+    }
+    m.action("Use This Color", "The game's closest color to yours, on the vehicle. It can't show a color it doesn't have.", keepCustom)
+        .val([] { const carcolor::Color* c = closest(); return c ? colorName(*c) : std::string(); })
+        .swatch([] { const carcolor::Color* c = closest(); return c ? chip(c->rgb) : 0u; });
+    mine();
+    m.info("How Close It Is", "Your color against the closest one the game has.", [] {
+        float off = 0.f;
+        if (!closest(&off)) return std::string();
+        return i18n::tr(off <= 0.f ? "The same" : off < 3.f ? "Almost the same" : off < 10.f ? "Close" : "Different: the game has none closer");
+    });
+    noteCustom();
+}
+
+void buildColorGroup(ui::Menu& m) {
+    noRows(m);
+    m.title = carcolor::groupInfo(g_colorGroup).name;
+    if (colorsWait(m)) return;
+    for (const carcolor::Color& c : palette().colors)
+        if (c.group == g_colorGroup) colorRow(m, colorPart().slot, c);
+}
+
+std::string small(const std::string& s) {  // every alphabet's letters, not only A to Z
+    std::wstring w = util::toWide(s);
+    if (!w.empty()) CharLowerBuffW(w.data(), DWORD(w.size()));
+    return util::toUtf8(w);
+}
+// The colour as the menu calls it in another language: its name, then its group's.
+std::string toldName(const carcolor::Color& c) { return small(i18n::tr(c.name) + "\n " + i18n::tr(carcolor::groupInfo(c.group).name)); }
+
+void buildColorFind(ui::Menu& m) {
+    noRows(m);
+    m.action("Search...", "By name (dark red) or by code (#8B1E1E). A code finds the closest colors too.", [] { askColor(false); })
+        .val([] { return g_colorQuery.empty() ? i18n::tr("(type)") : "\"" + g_colorQuery + "\""; });
+    if (colorsWait(m)) return;
+    uint32_t rgb = 0;
+    const std::vector<const carcolor::Color*> found = i18n::language() == "en-US" ? carcolor::search(palette().colors, g_colorQuery)
+                                                                                        : carcolor::search(palette().colors, small(g_colorQuery), 40, toldName);
+    if (carcolor::parseCode(g_colorQuery, &rgb) && !found.empty()) {
+        const bool same = found[0]->rgb == rgb;
+        m.info(carcolor::code(rgb), same ? "The game has exactly this color: it's the first one." : "The game doesn't have this one: the closest first.",
+               [same] { return i18n::tr(same ? "Found" : "The closest"); })
+            .swatch([rgb] { return chip(rgb); });
+    } else if (found.empty() && !g_colorQuery.empty()) {
+        m.info("Nothing found", "Try a color (blue, dark green, silver) or a code (#1850D0).");
+    }
+    constexpr size_t kMost = 300;
+    for (size_t i = 0; i < found.size() && i < kMost; ++i) colorRow(m, colorPart().slot, *found[i]);
+    if (found.size() > kMost) m.info("More", "Search to narrow the list.", [n = found.size() - kMost] { return util::fmt("+%zu", n); });
+}
+
+// The finishes the game lists for the vehicle: ours in their order, then other named ones, then the rest.
+void buildFinish(ui::Menu& m) {
+    noRows(m);
+    if (!game::exists(car(false).v)) { m.info("Get in a vehicle", ""); return; }
+    findColorParts();
+    const uint32_t slot = colorPart().finish;
+    m.title = slotName(slot);
+    std::vector<std::pair<std::string, uint32_t>> names, rest;
+    for (uint32_t item : listed(slot)) (named(item) && !carcolor::numbered(partName(item)) ? names : rest).emplace_back(partName(item), item);
+    if (names.empty() && rest.empty()) { m.info("No finishes", "The game lists no finish for this color on this vehicle."); return; }
+    const auto place = [](uint32_t item) { const auto it = g_finishOrder.find(item); return it == g_finishOrder.end() ? 1000 : it->second; };
+    std::sort(names.begin(), names.end(), [&](const auto& a, const auto& b) {
+        const int p = place(a.second), q = place(b.second);
+        return p != q ? p < q : a < b;
+    });
+    static std::set<std::pair<uint64_t, uint32_t>> s_logged;  // what they are, for naming them: once a model
+    if (s_logged.insert({g_car.model, slot}).second) {
+        util::log("colors: %s: %zu named, %zu not", slotName(slot).c_str(), names.size(), rest.size());
+        std::string line;
+        int n = 0;
+        for (uint32_t item : listed(slot)) {  // a line of the log holds 1024 characters
+            line += util::fmt(" %08X=%s", item, named(item) ? partName(item).c_str() : "?");
+            if (++n % 15 == 0 || n == int(listed(slot).size())) util::log("colors: finishes:%s", line.c_str()), line.clear();
+        }
+    }
+    std::map<std::string, int> seen;
+    for (auto& n : names)
+        if (const int k = ++seen[n.first]; k > 1) n.first += util::fmt(" %d", k);
+    int number = 0;
+    for (auto& r : rest) r.first = rest.size() == 1 ? i18n::tr("Special Finish") : util::fmt(i18n::tr("Special Finish %d").c_str(), ++number);
+    // Only for a vehicle that came without one: the game takes the colour off with the finish.
+    const Stock* before = stockOf(g_car.v, false);
+    const auto had = before ? before->items.find(slot) : std::map<uint32_t, uint32_t>::const_iterator{};
+    if (before && had != before->items.end() ? had->second == 0 : ownNow(slot) == 0) {
+        m.action("No Finish", "As the vehicle came. The game takes the color off with it.", [slot] {
+             const Vehicle v = needCar();
+             if (v.valid()) paint(v, slot, 0, false);
+         })
+            .val([slot] { return ownNow(slot) == 0 ? i18n::tr("Fitted") : std::string(); });
+        noteRow(m, {slot});
+    }
+    std::string original;
+    const uint32_t own = before && had != before->items.end() ? had->second : uint32_t(std::max<int64_t>(ownNow(slot), 0));  // always there: see Original Color
+    if (own) original = itemName(own);
+    for (const auto& list : {names, rest})
+        for (const auto& n : list)
+            if (own == n.second) original = n.first;
+    if (own) {
+        m.action("Original Finish", "What the vehicle had before Kerosene changed it.", [slot, own] {
+             const Vehicle v = needCar();
+             if (v.valid()) paint(v, slot, own, true);
+         })
+            .val([original] { return original; });
+        noteRow(m, {slot, own, true, true, true, 1});
+    }
+    names.insert(names.end(), rest.begin(), rest.end());
+    for (const auto& n : names) {
+        const uint32_t item = n.second;
+        m.action(n.first, "How the paint shines. A Flip changes its color with the angle you look from.", [slot, item] {
+             const Vehicle v = needCar();
+             if (v.valid()) paint(v, slot, item, false);
+         })
+            .val([slot, item] {
+                if (g_look.on && g_look.shown.part && g_look.shown.slot == slot && g_look.shown.item == item) return i18n::tr("Shown: Enter keeps it");
+                return ownNow(slot) == int64_t(item) ? i18n::tr("Fitted") : std::string();
+            })
+            .saveAs(slotEnglish(slot) + ": " + n.first);
+        noteRow(m, {slot, item, true, false, true, 1});
+    }
+}
+
+void buildColors(ui::Menu& m) {
+    noRows(m);
+    if (!game::exists(car(false).v)) { colorsWait(m); return; }
+    findColorParts();
+    if (!g_colorParts.empty()) {
+        std::vector<std::string> names;
+        for (int i : g_colorParts) names.emplace_back(kColorParts[i].name);
+        const int which = g_colorParts[size_t(g_colorPart)];
+        m.list("Color to Change", &g_colorPart, names, kColorCovers[which], [] { ui::refresh(); }).noSave();
+        noteRow(m, {colorPart().slot});
+        if (which) m.info("Shows Only on Some Vehicles", kColorCovers[which]);
+    }
+    if (colorsWait(m)) return;
+    const uint32_t slot = colorPart().slot;
+    m.info("Color Now", "What the vehicle has.", [slot] {
+         const int64_t own = ownNow(slot);
+         return own > 0 ? itemName(uint32_t(own)) : own == 0 ? i18n::tr("None") : std::string();
+     })
+        .swatch([slot] {
+            const int64_t own = ownNow(slot);
+            const int32_t c = own > 0 ? colourOf(uint32_t(own)) : -1;
+            return c < 0 ? 0u : chip(uint32_t(c));
+        });
+    {   // always there, so the rows under it never move while you look
+        const Stock* s = stockOf(g_car.v, false);
+        const auto it = s ? s->items.find(slot) : std::map<uint32_t, uint32_t>::const_iterator{};
+        const int64_t came = s && it != s->items.end() ? int64_t(it->second) : ownNow(slot);
+        if (came >= 0) {
+            const uint32_t own = uint32_t(came);
+            m.action("Original Color", "What the vehicle had before Kerosene changed it.", [slot, own] { keepColor(slot, own, true); })
+                .val([own] { return itemName(own); });
+            noteRow(m, {slot, own, own != 0, true, own != 0, 2});
+        }
+    }
+    m.action("Search...", "By name (dark red) or by code (#8B1E1E). A code finds the closest colors too.", [] { askColor(true); });
+    m.link("Custom Color", g_customPage, "Mix a color or type its code. The vehicle gets the closest one the game has.", [slot] {
+        const int64_t own = ownNow(slot);
+        const int32_t c = own > 0 ? colourOf(uint32_t(own)) : -1;
+        if (c >= 0) g_rgb[0] = c >> 16 & 0xFF, g_rgb[1] = c >> 8 & 0xFF, g_rgb[2] = c & 0xFF;
+    });
+    m.link("Finish", g_finishPage, "How the paint shines (metallic, matte...), apart from the color. Gold Leaf and carbon cover the color.");
+    size_t count[carcolor::kGroups] = {};
+    for (const carcolor::Color& c : palette().colors) ++count[c.group];
+    for (int g = 0; g < carcolor::kGroups; ++g)
+        if (count[g])
+            m.link(carcolor::groupInfo(g).name, g_colorGroupPage, "From light to dark.", [g] { g_colorGroup = g; })
+                .val([n = count[g]] { return countText(n); })
+                .swatch([g] { return chip(carcolor::groupInfo(g).chip); });
+}
+
 void buildRoot(ui::Menu& m) {
     load();
     const Car& c = car(true);
@@ -949,6 +1553,13 @@ void buildRoot(ui::Menu& m) {
         .link("Vehicle Armour", g_armour, "The game's own bulletproof parts: glass, tyres and body armour (it also covers the "
               "engine), on any vehicle.")
         .markNew("0.14.5");  // D-E-N-U's #262 (#240): beside Random Look and Back to Stock, which also act on the whole car
+    groupRows(m);
+}
+}  // namespace
+
+void groupRows(ui::Menu& m) {
+    const Car& c = car(false);
+    m.link("Colors", g_colorsPage, "Every color in one place: by group, by name or code, or one of your own. And how the paint shines.");
     for (int g = 0; g < kGroupCount; ++g) {
         size_t n = 0;
         for (uint32_t s : c.slots) n += groupOf(s) == g ? 1 : 0;
@@ -959,26 +1570,25 @@ void buildRoot(ui::Menu& m) {
                 .val([n] { return countText(n); });
             continue;
         }
-        m.link(kGroups[g], g_groupPage, util::fmt(i18n::tr("%zu slots on this vehicle.").c_str(), n), [g] { g_group = g; })
+        m.link(kGroups[g], g_groupPage, kGroupAbout[g], [g] { g_group = g; })
             .val([n] { return countText(n); });
     }
     m.toggle("Show Every Slot", &g_everything, "Also the slots this vehicle doesn't list, so any part can go on any "
              "car. These skip the shop's check, so some may not show.", [] { ui::refresh(); })
         .exp();
 }
-}  // namespace
 
 // ---- shared ---------------------------------------------------------------------------------------------------------
 std::string slotName(uint32_t slot) {
     load();
     const auto it = g_slotIndex.find(slot);
-    return it == g_slotIndex.end() ? util::fmt(i18n::tr("Slot %08X").c_str(), slot) : i18n::tr(g_slots[it->second].name);
+    return it == g_slotIndex.end() ? util::fmt(i18n::tr("Other (%04X)").c_str(), slot >> 16) : i18n::tr(g_slots[it->second].name);
 }
 
 std::string partName(uint32_t item) {
     load();
     const auto it = g_parts.find(item);
-    return it == g_parts.end() ? util::fmt(i18n::tr("Part %08X").c_str(), item) : it->second;
+    return it == g_parts.end() ? util::fmt(i18n::tr("Part %08X").c_str(), item) : units::part(it->second);
 }
 
 // Spawn by Hash (0.12.0): a part by its item hash. The slot is the game's own answer (kItemSlot), so any part works,
@@ -1047,8 +1657,10 @@ int64_t readSlot(const Vehicle& v, uint32_t slot) {
 }
 
 void forgetCar() {
+    ++g_rides;
     g_info = InfoCache{};
     forgetNowParts();
+    if (g_look.on || g_look.settle > 0. || g_look.check > 0.) g_look.shown = g_look.dropped = Row{}, g_look.check = 0., g_look.settle = util::now() + 0.6;  // that's how it is now
 }
 
 void beginBatch(const std::string& what) { g_batches.push_back({g_openBatch = g_nextBatch++, what, 0, 0, 0}); }
@@ -1060,8 +1672,19 @@ void endBatch() {
 
 void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart) {
     if (!game::exists(v)) return;
+    if (const int i = paintIndex(slot); !g_paintFit && !g_openBatch && item && i >= 0 && slot == kColorParts[i].finish) return paint(v, slot, item, anyPart);  // from any page; a saved vehicle sets each slot itself
+    if ((g_look.on || g_look.settle > 0. || g_look.check > 0.) && !g_look.fitting && v == g_look.v) {  // one you chose: what the workshop shows of another slot goes first
+        if (g_look.shown.part && g_look.shown.slot != slot) lookDrop();
+        g_look.shown = Row{};
+        if (g_look.dropped.slot == slot || (paintIndex(slot) >= 0 && paintIndex(slot) == paintIndex(g_look.dropped.slot))) g_look.dropped = Row{};
+        g_look.check = 0.;
+        g_look.settle = util::now() + 0.6;
+    }
     const int64_t cur = readSlot(v, slot);
+    for (StockCheck& c : g_stockChecks)  // Back to Stock's tries never go over a newer choice, also when that's how the slot is now
+        if (c.v == v) c.want.on.erase(std::remove_if(c.want.on.begin(), c.want.on.end(), [slot](uint32_t id) { return partSlot(id) == slot; }), c.want.on.end());
     if (cur == int64_t(item)) return;
+    noteRide(slot);
     rememberStock(v, slot, cur);
     bool added = false;
     const char* how = "removed";
@@ -1091,9 +1714,285 @@ void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart) {
         if (g_pending[i].v == v && g_pending[i].slot == slot && !g_pending[i].batch) g_pending.erase(g_pending.begin() + long(i));
         else ++i;
     }
-    g_pending.push_back({v, slot, item, util::now() + 0.4, added || !item, g_openBatch});
+    g_pending.push_back({v, slot, item, util::now() + 0.4, added || !item, g_openBatch, g_paintFit ? 2 : 0, g_quietFit});
     for (Batch& b : g_batches) if (b.id == g_openBatch) ++b.total;
     if (g_cur.v == v && g_cur.slot == slot) g_cur.at = 0;  // the page reads it again
+}
+
+// ---- the Colors pages: a colour, its sheen and its finish together ----------------------------------------
+namespace {
+// The paint each of the last six cars had, for when a finish that takes it off goes again.
+struct Worn { Vehicle v; uint32_t color[3] = {}, sheen[3] = {}, finish[3] = {}; };
+std::vector<Worn> g_worn;
+Worn& wornBy(const Vehicle& v) {
+    for (Worn& w : g_worn)
+        if (w.v == v) return w;
+    if (g_worn.size() >= 6) g_worn.erase(g_worn.begin());
+    g_worn.push_back(Worn{});
+    g_worn.back().v = v;
+    return g_worn.back();
+}
+uint32_t inSlot(const Vehicle& v, uint32_t slot) { return uint32_t(std::max<int64_t>(readSlot(v, slot), 0)); }
+// What's in a slot for real, not what's only shown.
+uint32_t realIn(const Vehicle& v, uint32_t slot) {
+    return v == g_look.v && ((g_look.on && g_look.shown.part) || g_look.check > 0.) ? keptIn(slot) : inSlot(v, slot);
+}
+bool takesSlot(const Vehicle& v, uint32_t slot) {
+    return g_car.v != v || !g_car.readable || hasSlot(slot) || inSlot(v, slot);
+}
+// The sheen of a colour part; of one that isn't on the list, the closest colour's. 0: its colour can't be read.
+uint32_t sheenOf(int i, uint32_t color) {
+    for (const ColorSheen& c : kColorSheens)
+        if (c.color[i] == color) return c.sheen[i];
+    const int32_t rgb = colourOf(color);
+    if (rgb < 0) return 0;
+    const auto off = [rgb](const ColorSheen& c) {
+        int d = 0;
+        for (int s : {0, 8, 16}) { const int x = int(c.rgb >> s & 0xFF) - (rgb >> s & 0xFF); d += x * x; }
+        return d;
+    };
+    return std::min_element(std::begin(kColorSheens), std::end(kColorSheens),
+                            [&](const ColorSheen& a, const ColorSheen& b) { return off(a) < off(b); })->sheen[i];
+}
+// A colour or a finish of the Colors pages. A colour brings its sheen, and a finish that takes a colour when there's none; a
+// finish brings back the colour and sheen that Gold Leaf or carbon took off. original: with the sheen the car came with.
+void paint(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, bool original) {
+    const int i = paintIndex(slot);
+    if (i < 0) return fit(v, slot, item, anyPart);
+    if (!game::exists(v)) return;
+    const ColorPart& p = kColorParts[i];
+    if (!g_look.fitting && g_look.shown.part && paintIndex(g_look.shown.slot) != i && v == g_look.v) lookDrop();
+    Worn& w = wornBy(v);
+    uint32_t color = realIn(v, p.slot), sheen = realIn(v, p.sheen);
+    const uint32_t finish = realIn(v, p.finish);
+    snapStock(v);
+    if (const Stock* s = stockOf(v, true); !color && !w.color[i] && !s->items.count(p.slot))  // gold from another page took them off
+        for (uint32_t id : s->parts) {
+            if (id && id != p.slot && partSlot(id) == p.slot) color = id;
+            if (id && id != p.sheen && partSlot(id) == p.sheen && !sheen) sheen = id;
+        }
+    if (color) w.color[i] = color, w.sheen[i] = sheen;
+    if (finish && !coverFinish(finish)) w.finish[i] = finish;
+    // All three as they were before the first change: a finish can take the other two off.
+    for (const auto& [s, part] : {std::pair{p.slot, color}, std::pair{p.sheen, sheen}, std::pair{p.finish, finish}}) {
+        rememberStock(v, s, part || readSlot(v, s) >= 0 ? int64_t(part) : -1);  // -1: it can't be read
+        forgetPending(v, s);
+    }
+    // Chosen: what's shown of this paint isn't put back first, it's made into the one chosen.
+    if (!g_look.fitting && v == g_look.v)
+        for (Row* r : {&g_look.shown, &g_look.dropped})
+            if (r->part && paintIndex(r->slot) == i) *r = Row{};
+    g_paintFit = true;
+    const auto along = [&](uint32_t s, uint32_t part) {
+        g_quietFit = true;
+        fit(v, s, part, true);
+        g_quietFit = false;
+    };
+    // Each slot once: two finishes put in one slot in the same frame both stay on, and after Gold Leaf or carbon the car then
+    // takes no colour any more, not even with those off again (seen in the game, 2026-12-25).
+    if (slot == p.finish) {
+        fit(v, slot, item, anyPart);
+        if (item && !coverFinish(item)) {
+            const uint32_t c = w.color[i], s = !c ? 0 : w.sheen[i] ? w.sheen[i] : sheenOf(i, c);
+            if (inSlot(v, p.slot) != c) along(p.slot, c);
+            if ((s || !c) && takesSlot(v, p.sheen)) along(p.sheen, s);
+        }
+    } else {
+        const uint32_t f = !item || (finish && !coverFinish(finish)) ? finish : w.finish[i] ? w.finish[i] : kGloss[i];
+        if ((f || !item) && takesSlot(v, p.finish)) along(p.finish, f);
+        fit(v, slot, item, anyPart);
+        const auto& came = stockOf(v, true)->items;
+        const auto own = came.find(p.sheen);
+        const bool asItCame = original && own != came.end();
+        const uint32_t s = !item ? 0 : asItCame ? own->second : sheenOf(i, item);
+        if ((s || asItCame || !item) && takesSlot(v, p.sheen)) along(p.sheen, s);
+    }
+    g_paintFit = false;
+}
+}  // namespace
+
+bool rowAt(int menu, int index, Row* out) {
+    const auto p = g_rowsOf.find(menu);
+    if (menu < 0 || p == g_rowsOf.end()) return false;
+    const auto r = p->second.find(index);
+    if (r == p->second.end()) return false;
+    *out = r->second;
+    return true;
+}
+bool finishSlot(uint32_t slot) { const int i = paintIndex(slot); return i >= 0 && kColorParts[i].finish == slot; }
+std::string statText(int stat, float own, float now) {
+    const bool imp = units::imperial();
+    if (stat == carstats::Speed) return units::change(own, now, imp ? 2.2369363 : 3.6, imp ? "mph" : "km/h");
+    if (stat == carstats::Weight) return units::change(own, now, imp ? 2.2046226 : 1., imp ? "lb" : "kg");
+    if (own != now) return statText(stat, own, own) + " > " + statText(stat, now, now);
+    const float v = now;
+    switch (stat) {
+        case carstats::Steering: return util::fmt("%.0f\xC2\xB0", v * 57.2957795f);
+        case carstats::Gears: return util::fmt("%.0f", v);
+        default: return util::fmt("%.2f", v);
+    }
+}
+bool statsPage(int menu) {
+    if (menu < 0) return false;
+    if (menu == g_groupPage) return g_group == 0;
+    if (menu == g_wheels || menu == g_statsPage) return true;
+    return (menu == g_slotPage || menu == g_moreParts || menu == g_everyPart) && (groupOf(g_slot) == 0 || groupOf(g_slot) == kWheels);
+}
+const carstats::Stats& stats(const Vehicle& v) { return statsOf(v); }
+bool lookShown() { return g_look.on && g_look.shown.part; }
+bool wheelSlot(uint32_t slot) { return groupOf(slot) == kWheels; }
+int rideChanges() { return g_rides; }
+std::string slotEnglish(uint32_t slot) {
+    load();
+    const auto it = g_slotIndex.find(slot);
+    return it == g_slotIndex.end() ? std::string() : g_slots[it->second].name;
+}
+bool lookSupported() { return apiParts(); }
+void lookBegin(const Vehicle& v) {
+    if (g_look.on) lookEnd();
+    if (g_look.settle > 0. && g_look.v == v && game::exists(v)) {  // left a moment ago: what you chose is still being read
+        g_look.on = true;
+        return;
+    }
+    if (g_look.check > 0. && g_look.v == v && game::exists(v)) {  // or what was put back is still to be looked at: its list, not the car's
+        g_look.on = true;
+        return;
+    }
+    const Vehicle was = g_look.firstCar;
+    std::vector<uint32_t> first = std::move(g_look.first);
+    g_look = Look{};
+    if (!apiParts() || !allParts(v, &g_look.kept) || g_look.kept.empty()) return;
+    g_look.on = true;
+    g_look.v = g_look.firstCar = v;
+    g_look.first = was == v && !first.empty() ? std::move(first) : g_look.kept;
+    util::log("workshop: %zu parts on the vehicle", g_look.kept.size());
+}
+bool g_lookRepaired = false;  // lookTick put parts back in this frame: nothing new is shown in it
+void lookShow(const Row& r) {
+    if (g_lookRepaired) return;
+    if (!g_look.on || g_look.settle > 0. || !game::exists(g_look.v)) return;
+    if (g_look.shown.part && g_look.shown.slot == r.slot && g_look.shown.item == r.item && g_look.shown.paint == r.paint) return;
+    if (!g_look.shown.part && g_look.check <= 0.) {  // nothing is shown: what it has is its own, whoever put it there
+        std::vector<uint32_t> n;
+        if (allParts(g_look.v, &n) && !n.empty()) g_look.kept = n;
+    }
+    const uint32_t own = keptIn(r.slot);
+    // Not the wheels' position part, and no rims on a car that has none of its own listed: those couldn't be taken off again.
+    if (!r.part || !r.live || r.item == own || r.slot == kWheelsSlot || (r.slot == kRimsSlot && !own)) return lookDrop();
+    const int i = paintIndex(r.slot);
+    const bool asPaint = i >= 0 && (r.paint || r.slot == kColorParts[i].finish);
+    if (g_look.shown.part && g_look.shown.slot != r.slot && !(asPaint && paintIndex(g_look.shown.slot) == i)) lookDrop();
+    g_look.fitting = true;
+    if (asPaint) paint(g_look.v, r.slot, r.item, r.any, r.paint == 2);
+    else fit(g_look.v, r.slot, r.item, r.any);
+    g_look.fitting = false;
+    g_look.shown = r;
+}
+void lookDrop() {
+    if (!g_look.shown.part) return;
+    const Row was = g_look.shown;
+    g_look.shown = Row{};
+    g_look.dropped = was, g_look.again = 0;
+    if (!game::exists(g_look.v)) return;
+    if (const int i = paintIndex(was.slot); i >= 0)
+        for (uint32_t s : {kColorParts[i].slot, kColorParts[i].sheen, kColorParts[i].finish}) forgetPending(g_look.v, s);
+    forgetPending(g_look.v, was.slot);
+    noteRide(was.slot);
+    // Its own part first, whatever the list says: the list can be a moment behind.
+    if (const uint32_t own = keptIn(was.slot)) api().add(g_look.v, own);
+    else api().remove(g_look.v, was.item);
+    putBack(g_look.kept);
+    g_cur.at = 0;
+    g_look.check = util::now() + 0.5;
+    g_look.tries = 0;
+}
+void lookOriginal() {
+    if (!g_look.on || !game::exists(g_look.v)) return;
+    g_look.shown = g_look.dropped = Row{};
+    forgetPending(g_look.v);
+    g_stockChecks.erase(std::remove_if(g_stockChecks.begin(), g_stockChecks.end(), [](const StockCheck& c) { return c.v == g_look.v; }), g_stockChecks.end());
+    g_look.kept = g_look.first;
+    g_look.settle = 0.;
+    const int n = putBack(g_look.kept);
+    if (n) ++g_rides;
+    g_cur.at = 0;
+    g_look.check = util::now() + 0.5;
+    g_look.tries = 0;
+    util::log("workshop: the parts it came with: %d changes", n);
+    util::notify(n ? "The vehicle has the parts it came with" : "Nothing to put back");
+}
+void lookHold(const Vehicle& v) {
+    forgetPending(v);  // an older choice still tried again would go over the new parts
+    g_stockChecks.erase(std::remove_if(g_stockChecks.begin(), g_stockChecks.end(), [&v](const StockCheck& c) { return c.v == v; }), g_stockChecks.end());
+    if (v != g_look.v) return;
+    if (!g_look.on && g_look.settle <= 0. && g_look.check <= 0.) return;  // check: what was put back would be again, over the new parts
+    lookDrop();
+    g_look.dropped = Row{};
+    g_look.check = 0.;
+    g_look.settle = util::now() + 3.0;
+}
+void lookEnd() {
+    if (!g_look.on) return;
+    lookDrop();
+    g_look.on = false;  // the check of what was put back still runs
+}
+void lookTick(double now) {
+    g_lookRepaired = false;
+    if (!g_look.on && g_look.check <= 0. && g_look.settle <= 0.) return;
+    if (!game::exists(g_look.v)) {
+        g_look.on = false;
+        g_look.shown = Row{};
+        g_look.check = g_look.settle = 0.;
+        return;
+    }
+    if (g_look.settle > 0. && now >= g_look.settle && !busyWith(g_look.v)) {
+        std::vector<uint32_t> n;
+        forgetNowParts();
+        const bool read = allParts(g_look.v, &n) && !n.empty();
+        // A part only shown just before you chose another: off again before the list counts as the car's own.
+        const Row d = g_look.dropped;
+        if (read && d.part && keptIn(d.slot) != d.item && std::find(n.begin(), n.end(), d.item) != n.end()) {
+            if (++g_look.again <= 3) {
+                if (const uint32_t own = keptIn(d.slot)) api().add(g_look.v, own);
+                else api().remove(g_look.v, d.item);
+                forgetNowParts();
+                g_cur.at = 0;
+                g_look.settle = now + 0.4;
+                return;
+            }
+            util::notify("The game kept a part it was only shown: Mod Shop > Back to Stock puts the vehicle back");
+        }
+        if (const int i = paintIndex(d.slot); read && d.part && i >= 0 && coverFinish(d.item)) {  // the colour gold took off, not back yet
+            int missing = 0;
+            for (uint32_t s : {kColorParts[i].slot, kColorParts[i].sheen})
+                if (const uint32_t own = keptIn(s); own && std::none_of(n.begin(), n.end(), [s](uint32_t id) { return partSlot(id) == s; })) api().add(g_look.v, own), ++missing;
+            if (missing && ++g_look.again <= 3) {
+                forgetNowParts();
+                g_cur.at = 0;
+                g_look.settle = now + 0.4;
+                return;
+            }
+        }
+        g_look.dropped = Row{};
+        if (read) g_look.kept = n;
+        g_look.settle = 0.;
+    }
+    if (g_look.check <= 0. || now < g_look.check || g_look.shown.part || g_look.settle > 0.) return;
+    g_look.check = 0.;
+    std::vector<uint32_t> n;
+    if (!allParts(g_look.v, &n)) return;
+    const vshop_stock::Back b = vshop_stock::back(n, g_look.kept);
+    if (b.on.empty() && b.off.empty()) {
+        g_look.dropped = Row{};
+        return;
+    }
+    for (uint32_t id : b.on) util::log("workshop: %s (%08X) isn't back on", partName(id).c_str(), id);
+    for (uint32_t id : b.off) util::log("workshop: %s (%08X) is still on", partName(id).c_str(), id);
+    if (++g_look.tries >= 3) return util::notify("The game kept a part it was only shown: Mod Shop > Back to Stock puts the vehicle back");
+    putBack(g_look.kept);
+    g_lookRepaired = true;
+    g_cur.at = 0;
+    g_look.check = now + 0.5;
 }
 
 int buildMenu() {
@@ -1103,18 +2002,34 @@ int buildMenu() {
     g_slotPage = ui::create("Slot", "vehicle_shop");
     g_moreParts = ui::create("Parts for This Vehicle", "vehicle_shop");
     g_everyPart = ui::create("Every Part in the Game", "vehicle_shop");
+    g_standoutPage = ui::create("Standout Liveries", "vehicle_shop");
     g_wheels = ui::create("Wheels & Tires", "vehicle_wheels");
+    g_statsPage = ui::create("Vehicle Stats", "vehicle_shop");
+    ui::get(g_statsPage).remember = false;
+    ui::get(g_statsPage).rebuild = buildStats;
     // 0.14.5 (#262): "Vehicle Armour", not "Armour", which other languages translate as the body armour a player wears
     g_armour = ui::create("Vehicle Armour", "vehicle_shop");
     ui::get(g_armour).rebuild = buildArmour;
-    for (int id : {g_root, g_groupPage, g_slotPage, g_moreParts, g_everyPart}) ui::get(id).remember = false;
+    for (int id : {g_root, g_groupPage, g_slotPage, g_moreParts, g_everyPart, g_standoutPage}) ui::get(id).remember = false;
     ui::get(g_wheels).rememberAs = "vehicle_shop";
     ui::get(g_root).rebuild = buildRoot;
     ui::get(g_groupPage).rebuild = buildGroup;
     ui::get(g_slotPage).rebuild = buildSlot;
     ui::get(g_moreParts).rebuild = buildMoreParts;
     ui::get(g_everyPart).rebuild = buildEveryPart;
+    ui::get(g_standoutPage).rebuild = buildStandoutLiveries;
     ui::get(g_wheels).rebuild = buildWheels;
+    g_colorsPage = ui::create("Colors", "vehicle_shop");
+    g_colorGroupPage = ui::create("Colors", "vehicle_shop");
+    g_colorFindPage = ui::create("Search Colors", "vehicle_shop");
+    g_customPage = ui::create("Custom Color", "vehicle_shop");
+    g_finishPage = ui::create("Finish", "vehicle_shop");
+    for (int id : {g_colorsPage, g_colorGroupPage, g_colorFindPage, g_customPage, g_finishPage}) ui::get(id).remember = false, ui::get(id).noSearch = true;
+    ui::get(g_colorsPage).rebuild = buildColors;
+    ui::get(g_colorGroupPage).rebuild = buildColorGroup;
+    ui::get(g_colorFindPage).rebuild = buildColorFind;
+    ui::get(g_customPage).rebuild = buildCustom;
+    ui::get(g_finishPage).rebuild = buildFinish;
     return g_root;
 }
 
@@ -1124,6 +2039,7 @@ int wheelsMenu() {
 }
 
 void tick(double now) {
+    settleRide(now);
     if (g_catalogState == 1) {  // the catalog by the game's slot native, a thousand a frame
         for (int k = 0; k < 1000 && g_classifyAt < g_catalog.size(); ++k, ++g_classifyAt) {
             const uint32_t h = g_catalog[g_classifyAt].hash;
@@ -1136,6 +2052,8 @@ void tick(double now) {
             if (ui::isOpen() && ui::currentMenu() == g_everyPart) ui::refresh();
         }
     }
+    paletteTick();
+    if (g_customDue > 0. && now >= g_customDue && ui::currentMenu() == g_customPage) noteCustom();
     bool reread = false;  // the car's part list read again once a frame for the checks due (it changed since)
     for (size_t i = 0; i < g_pending.size();) {
         Pending& p = g_pending[i];
@@ -1158,10 +2076,18 @@ void tick(double now) {
             ++i;
             continue;
         }
+        if (!took && p.item && p.again > 0 && apiParts()) {  // the paint: put on in the frame its finish changed in, so once more
+            --p.again;
+            api().add(p.v, p.item);
+            forgetNowParts();
+            p.at = now + 0.4;
+            ++i;
+            continue;
+        }
         if (!took) {
             util::log("mod shop: %s: %s (%08X) didn't show in its slot (it holds %08llX)", slotName(p.slot).c_str(),
                       partName(p.item).c_str(), p.item, (unsigned long long)got);
-            if (!p.batch && !g_saidRefused) {
+            if (!p.batch && !p.quiet && !g_saidRefused) {
                 g_saidRefused = true;  // once a session: the log has every one
                 util::notify("The game didn't take %s on this vehicle (some parts and vehicles can't be changed)", partName(p.item).c_str());
             }
@@ -1179,6 +2105,13 @@ void tick(double now) {
         if (!n.ok) continue;
         auto has = [&n](uint32_t id) { return std::find(n.ids.begin(), n.ids.end(), id) != n.ids.end(); };
         int stillOn = 0, stillOff = 0;
+        if (c.again > 0 && apiParts() && std::any_of(c.want.on.begin(), c.want.on.end(), [&](uint32_t id) { return !has(id); })) {
+            for (uint32_t id : c.want.on)  // the finishes are first on it: a colour may need its finish on for a frame
+                if (!has(id)) api().add(c.v, id);
+            forgetNowParts();
+            g_stockChecks.push_back({c.v, now + 0.4, c.want, c.again - 1});
+            continue;
+        }
         for (uint32_t id : c.want.off)
             if (has(id)) { ++stillOn; util::log("mod shop: Back to Stock: %s (%08X) is still on", partName(id).c_str(), id); }
         for (uint32_t id : c.want.on)

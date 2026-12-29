@@ -42,6 +42,18 @@ Plan plan(const std::vector<uint32_t>& now, const std::vector<uint32_t>& saved, 
     return p;
 }
 
+// The 3D Vehicle Workshop: what puts the car (NOW) back to the parts it had (WANT). Each part once.
+struct Back { std::vector<uint32_t> off, on; };
+inline Back back(const std::vector<uint32_t>& now, const std::vector<uint32_t>& want) {
+    Back b;
+    const std::set<uint32_t> isNow(now.begin(), now.end()), wanted(want.begin(), want.end());
+    for (uint32_t id : isNow)
+        if (id && !wanted.count(id)) b.off.push_back(id);
+    for (uint32_t id : wanted)
+        if (id && !isNow.count(id)) b.on.push_back(id);
+    return b;
+}
+
 // A part name as the game shows it: its text markup gone ("10~case_lower~S~case_end~ Rims" -> "10s Rims", the text
 // between the two in lower case; any other ~tag~ dropped).
 inline std::string plainName(const std::string& in) {

@@ -12,6 +12,7 @@ void unloadNow();  // ViceHook's unload handler (util::onPluginUnload): the car'
 void preview();
 void resetTimes();
 void save();
+void useImperial(bool on);  // Settings > Units
 void fit(int kind);
 void rangeButton(int function);
 const char* status();

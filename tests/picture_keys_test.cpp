@@ -24,7 +24,7 @@ static int g_fail = 0, g_pass = 0;
 // Sorted, unique, every row found by lookup; with the store open, every picture decodes: a photo (2:1, animals) or
 // inventory art (transparent somewhere).
 template <size_t N>
-void check(const char* what, const Binding (&table)[N], bool icons) {
+void check(const char* what, const Binding (&table)[N], bool icons, bool mixed = false) {
     uint64_t last = 0;
     int decoded = 0;
     for (const Binding& b : table) {
@@ -41,6 +41,7 @@ void check(const char* what, const Binding (&table)[N], bool icons) {
         ++decoded;
         CHECK(std::any_of(pic.bgra.begin(), pic.bgra.end(), [](uint32_t p) { return (p >> 24) != 0; }), "%s: %016llX not empty", what,
               (unsigned long long)b.texture);
+        if (mixed) continue;  // photos and drawings
         if (icons)
             CHECK(std::any_of(pic.bgra.begin(), pic.bgra.end(), [](uint32_t p) { return (p >> 24) == 0; }), "%s: %016llX is transparent art",
                   what, (unsigned long long)b.texture);
@@ -65,6 +66,7 @@ int main(int argc, char** argv) {
     check("weapons", weapons, true);
     check("items", items, true);
     check("props", props, true);
+    check("looks", looks, true, true);
     // every unique variant's card shows its gun's icon (weapons::variantPictureBase): the gun must have one
     for (const auto& row : catalog::kVariants)
         CHECK(lookup(weapons, row.base) != 0, "variant %08X's gun %08X has a picture", row.mod, row.base);

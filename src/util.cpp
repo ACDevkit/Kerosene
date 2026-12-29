@@ -3,6 +3,7 @@
 // Translations (0.10.0): fmt / notify / toast translate their format text, by xuanwoa (github.com/xuanwoa, pull
 // request #15).
 #include "kerosene.h"
+#include "units.h"
 #include "text_format.h"
 #include <xinput.h>
 
@@ -43,7 +44,7 @@ void notify(const char* f, ...) {
     va_end(ap);
     logLine((std::string("[Kerosene] ") + buf).c_str());
     if (!ui::settings.cleanMode) {
-        ui::notice(buf, isWarning(f));
+        ui::notice(units::show(buf).c_str(), isWarning(f));
         wine::noteToast();
     }
 }
@@ -56,7 +57,7 @@ void toast(const char* f, ...) {
     va_start(ap, f);
     vsnprintf(buf, sizeof(buf), translated.c_str(), ap);
     va_end(ap);
-    ui::notice(buf, isWarning(f));
+    ui::notice(units::show(buf).c_str(), isWarning(f));
     wine::noteToast();
 }
 

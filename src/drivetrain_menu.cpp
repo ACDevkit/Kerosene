@@ -188,6 +188,11 @@ void save() {
     tuning::writeDefaults(config);
     config.saveSoon(path(), "# Kerosene - Drivetrain & Sound\n");
 }
+void useImperial(bool on) {
+    s.units = on ? 0 : 1;
+    tuning::useFahrenheit(on);
+    save();
+}
 int buildMenu() {
     rpmRows.clear();
     const int id_main = ui::create("Drivetrain & Sound", "drive_main");

@@ -12,6 +12,7 @@
 // page (Search All), and kept from everything else while open (the game window's key messages too); rows named by where
 // they are (RowRef, each page's chain of links) for Favorites and Search All; / and = as the menu's keys.
 #include "kerosene.h"
+#include "units.h"
 #include "tap_rescue.h"
 #include "window_chain.h"
 #include "dpad_axis.h"
@@ -1394,6 +1395,11 @@ static void refreshThemeLists(const std::vector<std::string>& names) {
             if (it.i == &settings.accent) it.opts = names;
 }
 int currentMenu() { return g_nav.empty() ? -1 : g_nav.back().menu; }
+bool onPath(int id) {
+    for (const Frame& f : g_nav)
+        if (f.menu == id) return true;
+    return false;
+}
 std::string pageName(int id) {
     if (id < 0 || id >= int(g_menus.size())) return std::string();
     const Menu& m = g_menus[size_t(id)];
@@ -5144,7 +5150,7 @@ namespace {
 // ---------------------------------------------------------------------------------------------
 //  Rendering
 // ---------------------------------------------------------------------------------------------
-std::string valueText(const Item& it) {
+std::string valueRaw(const Item& it) {
     switch (it.type) {
     case Type::Int: return it.value ? it.value() : util::fmt(it.fmt ? it.fmt : "%d", *it.i);  // value: words (Pill, Auto)
     case Type::Float: return it.value ? it.value() : util::fmt(it.fmt ? it.fmt : "%.2f", *it.f);
@@ -5157,6 +5163,7 @@ std::string valueText(const Item& it) {
     default: return it.value ? it.value() : std::string();
     }
 }
+std::string valueText(const Item& it) { return it.type == Type::List ? units::choice(valueRaw(it)) : units::show(valueRaw(it)); }
 float fraction(const Item& it) {
     if (it.type == Type::Int) return rowstep::share(*it.i, it.imin, it.imax);
     if (it.type == Type::Float) return rowstep::share(*it.f, it.fmin, it.fmax);
@@ -5979,7 +5986,7 @@ void drawMenu() {
         if (it && it->badge == Badge::Exp)
             d += settings.experimental ? "  [" + i18n::tr("EXP: built on natives not yet checked in game") + "]"
                                        : "  [" + i18n::tr("EXP: locked, see Settings") + "]";
-        return d;
+        return units::show(d);
     };
     std::string desc = rowDesc(cur);
     if (jobs::busy()) desc = i18n::tr("Working: ") + i18n::tr(jobs::current()) + "...   " + desc;
@@ -5995,7 +6002,7 @@ void drawMenu() {
     static int s_pageFont = 0;
     {
         auto mix = [](size_t h, size_t v) { return h ^ (v + size_t(0x9E3779B97F4A7C15ull) + (h << 6) + (h >> 2)); };
-        size_t sig = mix(mix(mix(std::hash<int>{}(f.menu), size_t(n)), size_t(tagsOn()) | size_t(settings.experimental) << 1),
+        size_t sig = mix(mix(mix(std::hash<int>{}(f.menu), size_t(n)), size_t(tagsOn()) | size_t(settings.experimental) << 1 | size_t(units::imperial()) << 2),
                          mix(size_t(sDesc.textCase), size_t(g_allSeenPatches)));
         for (const Item& it : m.items) {
             sig = mix(sig, mix(std::hash<std::string>{}(it.desc), size_t(reinterpret_cast<uintptr_t>(it.newIn)) ^ size_t(it.badge)));

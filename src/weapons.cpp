@@ -1084,7 +1084,11 @@ std::string rowDesc(const Weapon& w) {
     const std::string d = *w.c->desc ? i18n::nameHash("weapon_desc", w.hash, w.c->desc) : std::string();
     if (!s.empty() && !d.empty()) s += ". ";
     s += d;
-    if (w.cat == kCatHidden) s = i18n::tr("In the game's files with no name and no shop: it may do little or nothing in your hands.");
+    if (w.cat == kCatHidden)
+        s = i18n::tr(!std::strncmp(w.c->name, "Animal: ", 8)
+                         ? "What these animals fight with, by the game's files. Jason and Lucia keep their own fists."
+                     : w.hash == 0x7834603Fu ? "A throwable with no name and no model: the game takes it, but nothing shows in your hand."
+                                             : "Bare hands no animal and nobody we asked uses. Jason and Lucia keep their own fists.");
     if (s.empty()) s = i18n::tr("Into your hands with full ammo.");
     return s;
 }
@@ -1127,7 +1131,13 @@ bool partOn(int inv, const uint64_t guid[2]) {
 }
 // Worker fiber. Returns "" when the part is on, else what stopped it.
 std::string giveVariant(const Ped& p, const CatVariant& v) {
+    const bool fresh = !carried(p, v.base);
     if (!give(p, v.base, true)) return "gun";
+    if (fresh) {  // its variant fitted before it's in your hands, it kept the standard look (seen in game 28 Dec 2026)
+        const auto shown = [&] { return currentWeapon(p) == v.base && game::exists(WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX(p, 0)); };
+        for (int i = 0; i < 90 && !shown(); ++i) WAIT(0);
+        for (int i = 0; i < 20; ++i) WAIT(0);
+    }
     const int inv = INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED(p);
     if (inv == 0 || inv == -1) return "inventory";
     uint64_t ch[2];
@@ -1164,7 +1174,9 @@ std::string giveVariant(const Ped& p, const CatVariant& v) {
 void variantJob(const CatVariant* v) {
     const std::string nm = i18n::nameHash("weapon", v->mod, v->name), gun = shownName(v->base);
     jobs::post(util::fmt("Giving %s", nm.c_str()).c_str(), [v, nm, gun] {
+        wmods::lookBefore(v->base);
         const std::string r = giveVariant(game::me(), *v);
+        wmods::lookAfter(v->base);
         g_bodyAt = -1;
         if (r.empty()) util::notify("%s", nm.c_str());
         else if (r == "gun") util::notify("The game didn't take the %s (the log says why)", gun.c_str());
@@ -1213,6 +1225,7 @@ int buildMenu() {
     int gun = ui::create("Bullets & Gun Modes", "gun_modes");
     int aim = aimassist::buildMenu();
     const int customize = wmods::buildMenu();
+    const int room3d = showroom::gunMenu();
 
     ui::get(id)
         .link("Loadouts", g_loadoutsMenu,
@@ -1223,6 +1236,9 @@ int buildMenu() {
         .link("Customize Weapons", customize, "Every part, finish, color and camo for your weapons, fitted the "
               "game's way. Stock, best-stat and random setups, saved weapons, No Spread and No Recoil.")
         .markNew("0.13.0")
+        .link("3D Weapon Workshop", room3d, "The gun in your hands up close: the part or finish you choose shows on it at once, "
+              "Enter keeps it. Turn with the mouse, zoom with the wheel.", [] {})
+        .markNew("0.15.0")
         .link("Ammo", ammo, "Refill, infinite ammo, no reload.")
         .link("Bullets & Gun Modes", gun, "Explosive and incendiary rounds, teleport / delete / force guns, one-hit kills.")
         .link("Aim Assist", aim, "Your shots go to the person nearest the crosshair: silent aim inside a circle, "
@@ -1247,7 +1263,7 @@ int buildMenu() {
             int n = 0;
             for (const Weapon& w : g_all) n += w.cat == k;
             const char* desc = k == kCatStory ? "The versions story missions and NPCs carry: no maker of their own, or a type of their own."
-                             : k == kCatHidden ? "In the game's files with no name and no shop. They may do little or nothing in your hands."
+                             : k == kCatHidden ? "What the game's animals fight with, and a few things nobody uses. They do little or nothing in your hands."
                                                : "";
             m.link(i18n::name("category", kCatNames[k], kCatNames[k]), g_catMenu,
                    *desc ? std::string(i18n::tr(desc)) : util::fmt(i18n::tr("%d weapons.").c_str(), n), [k] { g_cat = k; })
@@ -1412,6 +1428,14 @@ void keepAmmo(const Ped& p, uint32_t w, int total) {
     if (kind && total > WEAPON::GET_PED_AMMO_BY_TYPE(p, kind)) WEAPON::SET_PED_AMMO_BY_TYPE(p, kind, total, 0);
 }
 bool onPed(const Ped& p, uint32_t w) { return game::exists(p) && carried(p, w); }
+// Each was given and put away in game (28 Dec 2026): nearly all of Bats, Clubs & Tools and Sports & Toys fell, and of the blades
+// the Cleaver and the Machete.
+bool fallsWhenPutAway(uint32_t weapon) {
+    if (weapon == 0xD5B28DE0u || weapon == 0xED6E6008u) return true;
+    for (const CatWeapon& c : kCatalog)
+        if (c.hash == weapon) return c.cat == 12 || c.cat == 13;
+    return false;
+}
 // (A gun in the weapon locker can't be put on the body: marked equipped by its GUID, and SET_CURRENT_PED_WEAPON_BY_GUID, the record says
 // equipped and the ped still doesn't carry it. Tried in game 24 Dec 2026. The game's give adds nothing while there's such a record.)
 // One that an addon lent the player. By its GUID, as clearGhosts: also from the hand (seen in game 24 Dec 2026).

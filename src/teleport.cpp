@@ -62,6 +62,8 @@ struct Watch {
     std::string label;
     double until = 0;
     int rescues = 0;
+    bool asItStood = false;  // put exactly there, turned like this (Request): so is a rescue
+    Vector3 rot{};
 };
 Watch g_watch;
 
@@ -109,7 +111,8 @@ void request(float x, float y, float z) {
 }
 
 void face(const Entity& e, const Request& r) {
-    if (r.heading) ENTITY::SET_ENTITY_HEADING(e, r.headingRad);
+    if (r.asItStood) ENTITY::SET_ENTITY_ROTATION(e, r.rot, 2, TRUE);
+    else if (r.heading) ENTITY::SET_ENTITY_HEADING(e, r.headingRad);
 }
 
 // Hold e at p until the collision there has loaded: the game says so, or the ground probe has answered for 0.6 s
@@ -119,13 +122,21 @@ bool holdUntilLoaded(const Entity& e, Vector3 p, int minMs, int maxMs, const Req
     const double start = util::now();
     double probeSince = -1;
     hold(e);
-    game::teleport(e, p);
+    // SET_ENTITY_COORDS puts a vehicle its own height too high (0.8 m for a truck, measured in game): it dropped when let go.
+    const bool exact = r && r->asItStood;
+    const auto put = [&] {
+        if (!exact) return game::teleport(e, p);
+        if (game::dist(game::coords(e), p) < 0.005f) return;
+        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(e, p, FALSE, FALSE, FALSE, -1.f);
+        face(e, *r);
+    };
+    put();
     if (r) face(e, *r);
     for (;;) {
         if (!usable(e)) return false;
         const int t = int((util::now() - start) * 1000.0);
         request(p.x, p.y, p.z);
-        game::teleport(e, p);  // the game can nudge a frozen ped; it stays exactly here
+        put();  // the game can nudge a frozen ped; it stays exactly here
         float gz;
         if (game::groundZ(p, &gz)) { if (probeSince < 0) probeSince = util::now(); }
         else probeSince = -1;
@@ -334,6 +345,7 @@ void watch(const Entity& e, Vector3 at, float floor, Vector3 home, float homeHea
     g_watch.label = label;
     g_watch.until = util::now() + kWatchSecs;
     g_watch.rescues = 0;
+    g_watch.asItStood = false;
 }
 
 }  // namespace
@@ -375,6 +387,7 @@ static Result landImpl(Request r) {
         util::log("teleport: %s: exact spot (%.1f, %.1f, %.1f), collision %s in %d ms", label.c_str(), x, y, r.to.z,
                   loaded ? (gameSaid ? "reported loaded" : "found by probe") : "not confirmed", out.ms);
         watch(e, r.to, r.to.z - 8.f, home, homeHeading, label);
+        g_watch.asItStood = r.asItStood, g_watch.rot = r.rot;
         if (!r.quiet) util::notify("Teleported to %s", label.c_str());
         out.ok = true;
         out.ground = out.z = r.to.z;
@@ -421,6 +434,8 @@ bool go(const Request& r) {
 }
 
 bool busy() { return g_busy; }
+void stopWatching() { g_watch.on = false; }
+bool watching() { return g_busy || g_watch.on; }
 
 // UI fiber, every frame: the 2.5 s after a landing. Sinking through the ground puts you back on top, held until the
 // collision is in (as a job); a third time, or if the job can't run, takes you back where you started.
@@ -438,7 +453,9 @@ void tick(double now) {
         if (gen != g_gen) { g_busy = false; return; }
         Watch again = w;
         if (w.rescues < 2) {
-            holdUntilLoaded(w.e, w.at, 500, kExactMaxMs, nullptr, nullptr);
+            Request same;
+            same.asItStood = true, same.rot = w.rot;
+            holdUntilLoaded(w.e, w.at, 500, kExactMaxMs, w.asItStood ? &same : nullptr, nullptr);
             release(w.e);
             again.rescues = w.rescues + 1;
             again.until = util::now() + kWatchSecs;
