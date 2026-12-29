@@ -1925,7 +1925,7 @@ void lookHold(const Vehicle& v) {
     forgetPending(v);  // an older choice still tried again would go over the new parts
     g_stockChecks.erase(std::remove_if(g_stockChecks.begin(), g_stockChecks.end(), [&v](const StockCheck& c) { return c.v == v; }), g_stockChecks.end());
     if (v != g_look.v) return;
-    if (!g_look.on && g_look.settle <= 0.) return;
+    if (!g_look.on && g_look.settle <= 0. && g_look.check <= 0.) return;  // check: what was put back would be again, over the new parts
     lookDrop();
     g_look.dropped = Row{};
     g_look.check = 0.;

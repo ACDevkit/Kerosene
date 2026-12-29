@@ -124,7 +124,7 @@ std::vector<Note> readNotes(const util::Ini& ini) {
     for (size_t i = 0; i < s.size() && all.size() < kNotes;) {
         const size_t end = std::min(s.find('|', i), s.size());
         Note n;
-        if (sscanf_s(s.substr(i, end - i).c_str(), "%f %f %f %f %f %f", &n.home.x, &n.home.y, &n.home.z, &n.heading, &n.x, &n.y) == 6 &&
+        if (std::sscanf(s.substr(i, end - i).c_str(), "%f %f %f %f %f %f", &n.home.x, &n.home.y, &n.home.z, &n.heading, &n.x, &n.y) == 6 &&
             std::isfinite(n.home.x + n.home.y + n.home.z + n.heading + n.x + n.y)) all.push_back(n);
         i = end + 1;
     }
@@ -356,6 +356,20 @@ void clearSpot(const Vehicle& car) {
     }
 }
 
+// At your spot, stood on the ground there; beside your own vehicle when that has it (OWN).
+Vector3 onGround(const Entity& mover, bool own) {
+    room::P3 lo, hi, myLo{-0.3f, -0.3f, -1.f}, myHi{0.3f, 0.3f, 0.8f};
+    boxOf(g_home.car, &lo, &hi);
+    if (!game::isPed(mover)) boxOf(mover, &myLo, &myHi);
+    const float beside = !own ? 0.f : hi.x + (game::isPed(mover) ? 1.1f : myHi.x + 1.5f), low = g_home.at.z + (own ? lo.z : g_home.foot ? -1.f : g_home.low);
+    Vector3 to = g_home.at;
+    to.x -= std::cos(g_home.heading) * beside, to.y -= std::sin(g_home.heading) * beside;
+    float z = low;
+    if (!game::groundZ(to, &z) || std::fabs(z - low) > 1.5f) z = low + 0.3f;
+    to.z = z - myLo.z + 0.05f;
+    return to;
+}
+
 // Back to where you came from. Worker fiber. False: you're still down there, let go.
 bool bringBack() {
     const Entity mover = game::mover();
@@ -381,14 +395,7 @@ bool bringBack() {
     } else if (g_home.foot && game::isPed(mover)) {  // else it's a metre too high, and you land with a thud (measured in game)
         r.asItStood = true, r.rot = game::vec(0.f, 0.f, g_home.heading);
     } else if (own || g_home.low < 0.f || (g_home.foot && !game::isPed(mover))) {  // beside your own, or another vehicle in its place or yours: stood on the ground there, not dropped on it
-        room::P3 lo, hi, myLo{-0.3f, -0.3f, -1.f}, myHi{0.3f, 0.3f, 0.8f};
-        boxOf(g_home.car, &lo, &hi);
-        if (!game::isPed(mover)) boxOf(mover, &myLo, &myHi);
-        const float beside = !own ? 0.f : hi.x + (game::isPed(mover) ? 1.1f : myHi.x + 1.5f), low = g_home.at.z + (own ? lo.z : g_home.foot ? -1.f : g_home.low);
-        r.to.x -= std::cos(g_home.heading) * beside, r.to.y -= std::sin(g_home.heading) * beside;
-        float z = low;
-        if (!game::groundZ(r.to, &z) || std::fabs(z - low) > 1.5f) z = low + 0.3f;
-        r.to.z = z - myLo.z + 0.05f;
+        r.to = onGround(mover, own);
         r.asItStood = true, r.rot = game::vec(0.f, 0.f, g_home.heading);
     }
     still(mover);
@@ -883,7 +890,11 @@ void unloadNow() {
         if (down) {
             const bool over = game::exists(g_home.car) && !(Entity(g_home.car) == mover);  // your car has the spot
             if (over) put(mover, game::vec(g_home.at.x, g_home.at.y, g_home.at.z + 2.5f)), ENTITY::SET_ENTITY_HEADING(mover, g_home.heading);
-            else putHome(mover);
+            else if (!(mover == Entity(g_home.car)) && (g_home.low < 0.f || (g_home.foot && !game::isPed(mover)))) {  // another vehicle, or on foot where yours stood: its own height over the ground
+                put(mover, onGround(mover, false));
+                if (game::isPed(mover)) ENTITY::SET_ENTITY_HEADING(mover, g_home.heading);
+                else ENTITY::SET_ENTITY_ROTATION(mover, game::vec(0.f, 0.f, g_home.heading), 2, TRUE);
+            } else putHome(mover);
         }
         if (g_state != State::Out) letGo(mover);
         guestsToRubbish();

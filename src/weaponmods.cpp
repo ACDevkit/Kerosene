@@ -61,6 +61,24 @@ int gunCopies(int inv, const uint64_t from[2], uint32_t item, Copy* out, int max
     }
     return n;
 }
+// Which of the copies is in your hands: the game says so by GUID, its inventory doesn't always (in game, 29 Dec 2026: of a
+// gun's record in the locker and the one in your hands neither was marked equipped). -1: none of them, now or last time.
+std::map<uint32_t, std::pair<uint64_t, uint64_t>> g_handHad;  // the last one seen in your hands: it's away for a moment in every redraw
+int handCopy(const Ped& p, uint32_t weapon, const Copy* copies, int n) {
+    const auto at = [&](uint64_t a, uint64_t b) {
+        for (int i = 0; i < n; ++i)
+            if ((a | b) && copies[i].g[0] == a && copies[i].g[1] == b) return i;
+        return -1;
+    };
+    alignas(16) uint64_t g[4] = {};
+    // GET_PED_WEAPON_GUID_AT_ATTACH_POINT(ped, GUID*, attach point, bool), called as the game's own scripts do: 0 the hand
+    if (vh::invoke<BOOL>(0xA71ADD9A96D61DDEull, p, g, 0, FALSE)) {
+        const int i = at(g[0], g[1]);
+        if (i >= 0) return g_handHad[weapon] = {g[0], g[1]}, i;
+    }
+    const auto had = g_handHad.find(weapon);
+    return had == g_handHad.end() ? -1 : at(had->second.first, had->second.second);
+}
 }  // namespace
 
 bool readGun(const Ped& p, uint32_t weapon, Gun* g, std::string* why) {
@@ -77,14 +95,15 @@ bool readGun(const Ped& p, uint32_t weapon, Gun* g, std::string* why) {
         return false;
     }
     // Which copy: the one in your hands. Of every copy (in game, 16 Dec: parts fitted fine but on another copy of the gun
-    // than the one held), a carried one (in the weapon locker's gun slots) marked equipped, else a carried one, else any.
+    // than the one held), the one the game says is in them, else a carried one (in the weapon locker's gun slots) marked
+    // equipped, else a carried one, else any.
     Copy copies[64];
     const int n = gunCopies(g->inv, ch, weapon, copies, 64);
     if (n <= 0) {
         if (why) *why = "gun";
         return false;
     }
-    int pick = -1;
+    int pick = g_forceCopy >= 0 || n < 2 ? -1 : handCopy(p, weapon, copies, n < 64 ? n : 64);
     for (int i = 0; i < n && i < 64 && pick < 0; ++i)
         if (lockerSlot(copies[i].slot) && copies[i].worn) pick = i;
     for (int i = 0; i < n && i < 64 && pick < 0; ++i)
@@ -145,6 +164,7 @@ std::vector<int> carriedCopies(const Ped& p, uint32_t weapon) {
 extern bool g_showing;
 template <class F> void onEveryCarriedCopy(uint32_t weapon, F fn) {
     if (g_showing) return fn();  // only shown: on the copy lookPut chose, the others can have parts of their own
+    if (g_forceCopy >= 0) return fn();  // inside another of these (a setup that fits a part): that one goes through the copies
     const std::vector<int> c = carriedCopies(game::me(), weapon);
     if (c.size() <= 1) return fn();
     for (int i : c) {
@@ -270,6 +290,7 @@ bool g_damaged = false;  // a removal took the gun, or its base part
 bool g_showing = false;  // the 3D Weapon Workshop only shows a part: the gun is never swapped for that, unless it's damaged
 bool g_kept = false;     // the setup of a gun that didn't come back is in Saved Weapons
 uint64_t g_freshGuid[2] = {};  // the last fresh copy: it stands for the ones it was given for
+std::vector<std::pair<uint64_t, uint64_t>> g_freshFor;  // those, by their GUIDs
 struct Trying {
     explicit Trying(bool may) : was(g_mayTry) { g_mayTry = may; }
     ~Trying() { g_mayTry = was; }
@@ -943,14 +964,19 @@ struct Look {
     double again = 0.;
     uint32_t who = 0;             // the character it is
     uint64_t copy[2] = {0, 0};    // the copy of the gun the part is shown on
+    std::vector<std::pair<uint32_t, uint32_t>> loose;  // the finishes taken off but still in their slots before anything was shown
     std::vector<std::pair<std::pair<uint64_t, uint64_t>, Kit>> firsts;  // each carried copy (its GUID) when the workshop opened
 };
 Look g_look;
 // A gun that still has a part it was only shown, for when its character is played (or after a reload).
-struct Owed { Kit kit; uint32_t who = 0; int slot = -1, tries = 0; double at = 0.; bool job = false; };
+// copy: which one of its copies (all 0: not known)
+struct Owed { Kit kit; uint32_t who = 0; int slot = -1, tries = 0; double at = 0.; bool job = false; uint64_t copy[2] = {0, 0}; };
 Owed g_owed;
+std::vector<Kit> g_unkept;  // setups Saved Weapons had no free slot for: in it as soon as there is one
+double g_unkeptAt = 0.;
 std::map<int, std::map<int, LookRow>> g_lookRows;  // page -> row
 uint32_t g_lookSavedWho = 0;
+uint64_t g_lookSavedCopy[2] = {0, 0};
 std::string g_lookSaved;                           // what state.ini has for a reload in the middle of it
 
 std::vector<uint32_t> heldIn(uint32_t slot) {  // what the slot holds; in the workshop what it holds for real
@@ -1121,7 +1147,14 @@ int freshCopy(const Ped& me, uint32_t weapon, const Kit& want, bool hands, int* 
         weapons::giveFor(me, weapon, false, false);
         Gun g;
         on = *given = weapons::onPed(me, weapon) && readGun(me, weapon, &g) && lockerSlot(g.slot);
-        if (on) g_freshGuid[0] = g.guid[0], g_freshGuid[1] = g.guid[1];
+        if (!on) continue;
+        std::vector<std::pair<uint64_t, uint64_t>> stood;
+        for (const Gun& o : old) {
+            if (gunState(me, o) == Rec::There) continue;
+            stood.push_back({o.guid[0], o.guid[1]});
+            if (o.guid[0] == g_freshGuid[0] && o.guid[1] == g_freshGuid[1]) stood.insert(stood.end(), g_freshFor.begin(), g_freshFor.end());  // a fresh one itself: for the ones before it too
+        }
+        g_freshGuid[0] = g.guid[0], g_freshGuid[1] = g.guid[1], g_freshFor = stood;
     }
     if (!stillMe(me)) return -2;
     if (!on) {
@@ -1825,14 +1858,16 @@ void buildRegion(ui::Menu& m) {
 // ---- the 3D Weapon Workshop (showroom.cpp) ----
 const wchar_t* kStateFile = L"state.ini";
 // The setup the gun has for real, for a reload in the middle of showing a part ("": none is shown).
-void lookSave(const std::string& kit, uint32_t who = 0) {
-    if (kit == g_lookSaved && (kit.empty() || who == g_lookSavedWho)) return;
-    g_lookSaved = kit, g_lookSavedWho = who;
+void lookSave(const std::string& kit, uint32_t who = 0, const uint64_t* copy = nullptr) {
+    const uint64_t a = copy ? copy[0] : 0, b = copy ? copy[1] : 0;
+    if (kit == g_lookSaved && (kit.empty() || (who == g_lookSavedWho && a == g_lookSavedCopy[0] && b == g_lookSavedCopy[1]))) return;
+    g_lookSaved = kit, g_lookSavedWho = who, g_lookSavedCopy[0] = a, g_lookSavedCopy[1] = b;
     util::Ini ini;
     ini.load(util::dataDir() + kStateFile);
     ini.set("workshop_kit", kit);
     ini.set("workshop_who", util::fmt("%08X", who));
-    ini.set("workshop_session", kit.empty() ? std::string() : util::gameSessionId());
+    ini.set("workshop_copy", util::fmt("%016llX%016llX", (unsigned long long)a, (unsigned long long)b));
+    ini.set("workshop_session", kit.empty() ? std::string() : who ? util::gameSessionId() : "kept");  // no one's: only for Saved Weapons
     ini.save(util::dataDir() + kStateFile, "# Kerosene runtime state (used to recover after a hot reload)\n");
 }
 // The parts the plan's parts need, added to it: setSlot fits them, and the next slot would take them off as not asked for.
@@ -1867,19 +1902,47 @@ struct OnCopy {  // readGun reads this copy meanwhile
     ~OnCopy() { g_forceCopy = -1; }
 };
 bool freshOne(const Gun& g) { return (g_freshGuid[0] | g_freshGuid[1]) && g.guid[0] == g_freshGuid[0] && g.guid[1] == g_freshGuid[1]; }
-// The carried copy the part is shown on. -1: the usual one (there's one, or none is chosen yet), -2: it isn't there anymore.
-int lookCopy(const Ped& me) {
-    const std::vector<int> c = carriedCopies(me, g_look.weapon);
-    if (c.empty() || g_look.shown.empty() || !(g_look.copy[0] | g_look.copy[1])) return -1;
+bool freshFor(const std::pair<uint64_t, uint64_t>& guid) { return std::find(g_freshFor.begin(), g_freshFor.end(), guid) != g_freshFor.end(); }
+// The carried copy with this GUID. -1: the usual one (there's one, or it isn't known which), -2: it isn't there anymore.
+int copyAt(const Ped& me, uint32_t weapon, const uint64_t guid[2]) {
+    const std::vector<int> c = carriedCopies(me, weapon);
+    if (c.empty() || !(guid[0] | guid[1])) return -1;
+    int fresh = -2;  // the one it was swapped for, when it isn't there itself
     for (int i : c) {
         OnCopy only(c.size() == 1 ? -1 : i);
         Gun g;
-        if (!readGun(me, g_look.weapon, &g)) continue;
-        if ((g.guid[0] == g_look.copy[0] && g.guid[1] == g_look.copy[1]) || freshOne(g)) return c.size() == 1 ? -1 : i;
+        if (!readGun(me, weapon, &g)) continue;
+        if (g.guid[0] == guid[0] && g.guid[1] == guid[1]) return c.size() == 1 ? -1 : i;
+        if (freshOne(g) && freshFor({guid[0], guid[1]})) fresh = c.size() == 1 ? -1 : i;
     }
-    return -2;
+    return fresh;
 }
+// The one the part is shown on: -1 too when nothing is shown.
+int lookCopy(const Ped& me) { return g_look.shown.empty() ? -1 : copyAt(me, g_look.weapon, g_look.copy); }
 bool sameKit(const Kit& a, const Kit& b) { return a.base == b.base && a.slots == b.slots; }
+// The finishes taken off but not deleted (slot, item): readKit says the slot is empty, and the gun still shows them (#465).
+std::vector<std::pair<uint32_t, uint32_t>> looseFinishes(const Ped& p, uint32_t weapon) {
+    std::vector<std::pair<uint32_t, uint32_t>> out;
+    const WmWeapon* g = findGun(weapon);
+    Gun gun;
+    if (!g || !readGun(p, weapon, &gun)) return out;
+    for (uint16_t i = 0; i < g->count; ++i) {
+        const WmSlot& s = kWmSlots[g->first + i];
+        const auto here = [&](const Part& q) { return q.slot == s.slot && inUse(gun, q); };
+        if (!s.finish || std::any_of(gun.parts.begin(), gun.parts.end(), [&](const Part& q) { return here(q) && q.fitted; })) continue;
+        for (const Part& q : gun.parts) if (here(q)) out.push_back({q.slot, q.item});
+    }
+    return out;
+}
+// A setup that must not be lost, to Saved Weapons. False: it's full, so it waits here and in state.ini until a slot is free.
+bool keepSafe(const Kit& k) {
+    keepSetup(k);
+    if (g_kept) return true;
+    const std::string is = encodeKit(k);
+    if (g_unkept.size() < 16 && std::none_of(g_unkept.begin(), g_unkept.end(), [&](const Kit& u) { return encodeKit(u) == is; })) g_unkept.push_back(k);
+    g_unkeptAt = util::now() + 3.;
+    return false;
+}
 // Worker fiber: the gun as it is for real, with PLAN on it. True when that's how it is now. When
 // nothing is shown, what the gun has is what it has for real, whoever put it there.
 bool lookPut(const Plan& plan) {
@@ -1892,7 +1955,7 @@ bool lookPut(const Plan& plan) {
     Kit now;
     Gun gun;
     if (!readGun(me, g_look.weapon, &gun) || !readKit(me, g_look.weapon, &now)) return false;
-    if (g_look.shown.empty()) g_look.kept = now;
+    if (g_look.shown.empty()) g_look.kept = now, g_look.loose = looseFinishes(me, g_look.weapon);
     g_look.copy[0] = gun.guid[0], g_look.copy[1] = gun.guid[1];
     Kit to = g_look.kept;
     bool on = false;
@@ -1903,8 +1966,14 @@ bool lookPut(const Plan& plan) {
             if (slot == kWmSlots[si].slot) was = part, on |= part != 0;
     }
     if (on && weapons::isVariant(to.weapon, to.base)) to.base = g->basePart;  // a unique variant hides its parts
-    if (sameKit(to, now)) return true;
-    lookSave(encodeKit(g_look.kept), g_look.who);
+    const auto done = [&] {
+        if (!sameKit(to, now)) return false;
+        for (const auto& e : looseFinishes(me, g_look.weapon))  // one that was shown is still there
+            if (std::find(g_look.loose.begin(), g_look.loose.end(), e) == g_look.loose.end()) return false;
+        return true;
+    };
+    if (done()) return true;
+    lookSave(encodeKit(g_look.kept), g_look.who, g_look.copy);
     int failed = 0;
     g_showing = true;
     const int changed = applyKit(me, to, &failed);
@@ -1915,7 +1984,7 @@ bool lookPut(const Plan& plan) {
         g_look.shown = plan;
         return lookPut(plan);
     }
-    return sameKit(to, now);
+    return done();
 }
 // Worker fiber: what's only shown comes off. When it doesn't, the setup the gun had is in Saved Weapons, and you're told.
 void lookBack() {
@@ -1927,18 +1996,20 @@ void lookBack() {
     if (!ok && !(game::me() == g_look.me)) {  // its character isn't played now: put back when it is
         g_owed = Owed{};
         g_owed.kit = g_look.kept, g_owed.who = g_look.who, g_owed.slot = keepSetup(g_look.kept);
+        g_owed.copy[0] = g_look.copy[0], g_owed.copy[1] = g_look.copy[1];
         util::log("workshop: %08X still has the part it was shown: back when its character is played", g_look.weapon);
     } else if (!ok) {
-        keepSetup(g_look.kept);
+        const bool safe = keepSafe(g_look.kept);
         util::log("workshop: %08X kept a part it was only shown; it had %s", g_look.weapon, encodeKit(g_look.kept).c_str());
-        util::notify("The gun kept a part it was only shown. How it was is in Saved Weapons");
+        util::notify(safe ? "The gun kept a part it was only shown. How it was is in Saved Weapons" : "The gun kept a part it was only shown. Saved Weapons is full: free a slot and how it was goes in it");
         readKit(game::me(), g_look.weapon, &g_look.kept);
     }
     g_look.shown.clear();
 }
 // Nothing is shown now: the record is the owed gun's again, if there is one.
 void lookClear() {
-    if (g_owed.kit.weapon) lookSave(encodeKit(g_owed.kit), g_owed.who);
+    if (g_owed.kit.weapon) lookSave(encodeKit(g_owed.kit), g_owed.who, g_owed.copy);
+    else if (!g_unkept.empty()) lookSave(encodeKit(g_unkept.front()));
     else lookSave("");
 }
 void lookDone() {
@@ -1968,25 +2039,40 @@ void owedJob() {
     Kit now;
     int failed = 0;
     g_owed.job = false;
-    if (readKit(me, k.weapon, &now) && !sameKit(now, k)) {
+    const int copy = copyAt(me, k.weapon, g_owed.copy);
+    OnCopy only(copy < 0 ? -1 : copy);
+    const auto own = [&] { return copy != -2 && sameKit(now, k) && looseFinishes(me, k.weapon).empty(); };
+    if (copy != -2 && readKit(me, k.weapon, &now) && !own()) {
         g_showing = true;
         const int changed = applyKit(me, k, &failed);
         g_showing = false;
         if (changed) redraw(me, k.weapon);
         readKit(me, k.weapon, &now);
     }
-    if (sameKit(now, k)) {
+    if (own()) {
         util::log("workshop: %08X has its own parts again", k.weapon);
         dropKept(g_owed.slot, k);
     } else if (++g_owed.tries < 4) {
         g_owed.at = util::now() + 2.0;
         return;
     } else {
-        keepSetup(k);
-        util::notify("The gun kept a part it was only shown. How it was is in Saved Weapons");
+        util::notify(keepSafe(k) ? "The gun kept a part it was only shown. How it was is in Saved Weapons" : "The gun kept a part it was only shown. Saved Weapons is full: free a slot and how it was goes in it");
     }
     g_owed = Owed{};
-    lookSave("");
+    lookClear();
+}
+// A setup that found Saved Weapons full: in it once there's a slot.
+void unkeptTick() {
+    if (g_unkept.empty() || util::now() < g_unkeptAt || jobs::busy()) return;
+    g_unkeptAt = util::now() + 3.;
+    const bool was = g_kept;
+    keepSetup(g_unkept.front());
+    const bool in = g_kept;
+    g_kept = was;
+    if (!in) return;
+    g_unkept.erase(g_unkept.begin());
+    if (g_look.shown.empty()) lookClear();
+    util::notify("The gun's setup that was waiting is in Saved Weapons now");
 }
 void owedTick() {
     if (!g_owed.kit.weapon || g_owed.job || g_look.on || util::now() < g_owed.at || jobs::busy()) return;
@@ -2129,13 +2215,13 @@ static bool putFirst(const Ped& me, uint32_t weapon) {
         if (!readGun(me, weapon, &gun)) { all = false, others = true; continue; }
         const auto f = std::find_if(firsts.begin(), firsts.end(), [&](const auto& e) { return e.first == std::make_pair(gun.guid[0], gun.guid[1]); });
         if (f != firsts.end()) back.push_back({i, f->second});
-        else if (freshOne(gun)) back.push_back({i, first});
+        else if (freshOne(gun) && std::any_of(firsts.begin(), firsts.end(), [](const auto& e) { return freshFor(e.first); })) back.push_back({i, first});
         else others = true;  // you got it since: left alone
     }
     const auto went = [&](const Kit& k) {
         Kit now;
         if (!failed && readKit(me, weapon, &now) && sameKit(now, k)) return;  // that reads one copy, `failed` is every one's
-        keepSetup(k);
+        keepSafe(k);
         all = false;
     };
     if (!back.empty() && !others && std::all_of(back.begin(), back.end(), [&](const Back& b) { return sameKit(b.kit, back[0].kit); })) {
@@ -2143,7 +2229,7 @@ static bool putFirst(const Ped& me, uint32_t weapon) {
         went(back[0].kit);
     } else {
         for (const Back& b : back) {
-            if (!stillMe(me)) return keepSetup(first), false;
+            if (!stillMe(me)) return keepSafe(first), false;
             OnCopy only(b.copy);
             g_showing = true;
             applyKit(me, b.kit, &failed);
@@ -2152,7 +2238,7 @@ static bool putFirst(const Ped& me, uint32_t weapon) {
         }
     }
     for (const auto& f : firsts)  // a different one that isn't there anymore
-        if (std::none_of(back.begin(), back.end(), [&](const Back& b) { return sameKit(b.kit, f.second); })) keepSetup(f.second), all = false;
+        if (std::none_of(back.begin(), back.end(), [&](const Back& b) { return sameKit(b.kit, f.second); })) keepSafe(f.second), all = false;
     return all;
 }
 void lookOriginal() {
@@ -2164,9 +2250,10 @@ void lookOriginal() {
         const Ped me = game::me();
         const bool same = me == g_look.me, ok = same && putFirst(me, weapon);
         if (same) redraw(me, weapon);
-        else keepSetup(g_look.first);
+        else keepSafe(g_look.first);
+        const bool waits = std::any_of(g_unkept.begin(), g_unkept.end(), [&](const Kit& u) { return u.weapon == weapon; });
         lookAfter(weapon);
-        util::notify(ok ? "The gun is as it was when the workshop opened" : "Not every part went back. How the gun was is in Saved Weapons");
+        util::notify(ok ? "The gun is as it was when the workshop opened" : waits ? "Not every part went back. Saved Weapons is full: free a slot and how the gun was goes in it" : "Not every part went back. How the gun was is in Saved Weapons");
         ui::refresh();
     });
 }
@@ -2180,6 +2267,7 @@ void lookEnd() {
 void lookTick() {
     lookPump();
     owedTick();
+    unkeptTick();
 }
 bool lookBusy() { return g_look.job; }
 // After a reload in the middle of it: the gun as it was before a part was shown.
@@ -2193,13 +2281,15 @@ void lookRecover() {
     if (ini.get("workshop_session", "") == util::gameSessionId()) {
         g_owed.kit = k, g_owed.at = util::now() + 1.0;
         g_owed.who = g_lookSavedWho = uint32_t(strtoul(ini.get("workshop_who", "0").c_str(), nullptr, 16));
+        if (const std::string c = ini.get("workshop_copy", ""); c.size() == 32)
+            for (int i = 0; i < 2; ++i) g_owed.copy[i] = g_lookSavedCopy[i] = strtoull(c.substr(size_t(i) * 16, 16).c_str(), nullptr, 16);
         return;
     }
     // The game was closed meanwhile, and can have saved the gun with the part on. Not put on by itself: that was another session.
-    keepSetup(k);
+    const bool safe = keepSafe(k);
     util::log("workshop: the game closed while a part was shown on %08X; the gun had %s", k.weapon, g_lookSaved.c_str());
-    util::notify("The game closed while a part was only shown: how the gun was is in Saved Weapons");
-    lookSave("");
+    util::notify(safe ? "The game closed while a part was only shown: how the gun was is in Saved Weapons" : "The game closed while a part was only shown. Saved Weapons is full: free a slot and how the gun was goes in it");
+    lookClear();
 }
 
 bool customizable(uint32_t w) { return findGun(w) != nullptr; }
