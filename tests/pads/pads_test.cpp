@@ -8,6 +8,7 @@
 // Nothing here touches the game, ViceHook or your settings.
 #define VICEHOOK_BUILDING  // getGameBase is defined below, not imported from ViceHook.dll
 #include "../../src/pads.cpp"
+#include "../../src/drivetrain.h"
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
@@ -373,8 +374,59 @@ int main(int argc, char** argv) {
     printf("-- drivetrain buttons\n");
     {
         const uint32_t rb = 0x800, lb = 0x400, nav = 0x3CC;  // GameInput's RB, LB; the menu's d-pad, A and B
+        g_layerButtons = 0;
+        pads::drivingMask(rb);
+        pads::guardPad(0x8200, 0x8200, 150);
+        CHECK(padNow() == 0x20, "drivetrain: no RB replay after a shift tap, unrelated Y still reaches the game");
+        pads::guardPad(0x8300, 0x8300, 150);
+        pads::drivingMask(lb | rb);
+        CHECK(padNow() == 0x20, "drivetrain: claiming a button after the guard cancels just its replay");
+        g_layerButtons = rb;
+        pads::guardPad(0x204, 0x200, 150);
+        CHECK(padNow() == 0, "drivetrain: passing the shortcut window cannot end a shift mask early");
+        g_layerButtons = 0;
+        pads::guardPad(0x204, 0x200, 60, 0, 0x200);
+        pads::drivingMask(rb);
+        CHECK(padNow() == rb, "drivetrain: an idle binding leaves the keyboard's stand-in pad tap alone");
+        pads::guardPad(0x204, 0, 0);
+        CHECK(padNow() == 0, "drivetrain: stand-in pad tap ends normally");
+
+        // The UI guards RB + Left first, then the gearbox decides whether RB shifts.
+        drive::Button shift;
+        const auto step = [&](uint32_t down, drive::Ms t, bool pass, unsigned used = 0) {
+            g_layerButtons = down;
+            pads::guardPad(0x204, pass ? 0x200 : 0, 150, used);
+            bool mask = false;
+            const bool tap = shift.update((down & rb) != 0, t, (pads::drivingAvailable() & rb) != 0, mask);
+            return pads::drivingMask(mask ? rb : 0, shift.passed ? rb : 0) && tap;
+        };
+        step(0, 0, false);
+        CHECK(!step(rb, 10, false) && padNow() == 0, "drivetrain: RB down waits for release");
+        CHECK(step(0, 90, true) && padNow() == 0, "drivetrain: one upshift on release, no game action");
+        CHECK(!step(0, 110, true) && padNow() == 0, "drivetrain: no second shift or replay");
+        step(rb, 200, false);
+        CHECK(!step(rb, 499, true) && padNow() == 0, "drivetrain: 299 ms is still reserved");
+        CHECK(!step(rb, 500, true) && padNow() == rb, "drivetrain: 300 ms passes the physical hold");
+        CHECK(!step(0, 510, false) && padNow() == 0, "drivetrain: releasing a hold does not shift");
+        CHECK(!step(rb | 0x100, 600, false, 0x204) && padNow() == 0, "drivetrain: the menu shortcut stays out of gameplay");
+        CHECK((pads::drivingAvailable() & lb) != 0, "drivetrain: the shortcut leaves LB available");
+        CHECK(!step(rb, 630, false, 0x200) && padNow() == 0, "drivetrain: release Left first");
+        CHECK(!step(0, 800, false) && padNow() == 0, "drivetrain: releasing RB after Left cannot shift");
+        step(rb, 900, false);
+        step(rb | 0x100, 920, false, 0x204);
+        CHECK(!step(0, 960, false), "drivetrain: Left cancels a pending RB shift");
+        pads::keepFromGame();
+        step(rb, 1000, false);
+        Sleep(130);
+        CHECK(!step(rb, 1130, false) && !step(0, 1150, false), "drivetrain: regaining the filter mid-press cannot arm a shift");
+        CHECK(!step(rb, 1200, false) && step(0, 1250, true), "drivetrain: the next independent press still shifts");
+        pads::drivingMask(0);
+        pads::guardPad(0, 0, 0);
+        Sleep(300);  // let the menu's keep expire
+        g_layerButtons = 0xFFFF;
         CHECK(pads::drivingMask(rb) && padNow() == (0xFFFFu & ~rb), "drivetrain: RB kept from the game while it holds it");
         Sleep(130);
+        CHECK(!pads::drivingButtons(), "drivetrain: stale ownership cannot block a later shortcut replay");
         CHECK(padNow() == 0xFFFF, "drivetrain: RB back by itself 95 ms after it stops asking (pause menu, Kerosene gone)");
         CHECK(pads::drivingMask(rb) && pads::drivingMask(0) && padNow() == 0xFFFF, "drivetrain: let go at once when it asks for nothing");
         pads::drivingMask(rb);
