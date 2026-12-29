@@ -619,6 +619,9 @@ ULONGLONG g_giNext = 0;
 char g_giWhy[256] = "";
 bool g_padSeen = false;
 ULONGLONG g_lastKeep = 0;        // the last frame keepFromGame was asked for (the menu is open)
+// Script thread, GameInput bits. The shortcut guard runs before the drivetrain each frame.
+uint32_t g_driveButtons = 0, g_driveHeld = 0, g_shortcutUsed = 0, g_layerPass = 0;
+ULONGLONG g_driveButtonsUntil = 0;
 // 0.12.0: the camera modes (Spooner Mode, the Detached Freecam, Ghost Observer, Noclip) keep the whole pad from the game
 // (keepCameraPad): every button, the triggers and the left stick (and the right stick), so a frozen character doesn't
 // walk on the spot. The emulated Xbox pad is written on the reader thread, hence the atomics.
@@ -2396,6 +2399,15 @@ int connectedFamily() {
 
 void padSeen() { g_padSeen = true; }
 
+static bool driveReady(ULONGLONG now) {
+    const bool menuOpen = g_lastKeep && now - g_lastKeep < 110;
+    const bool camera = g_camKeepAt && now - g_camKeepAt < 100;
+    return g_padInput && g_filterEnabled && !g_stubs.empty() && !menuOpen && !camera;
+}
+unsigned int drivingAvailable() {
+    return driveReady(GetTickCount64()) ? ~g_shortcutUsed : 0;
+}
+
 // Drivetrain & Sound (#211, Daniel210191): the shift, clutch and range buttons the drivetrain has taken, kept from the
 // game while it holds them. Renewed every frame on the script fiber, so they come back 95 ms after it stops asking (the
 // game's pause menu, leaving the car, Kerosene going away). The menu and the camera modes come first: while the menu is
@@ -2403,27 +2415,30 @@ void padSeen() { g_padSeen = true; }
 // For the 0.4 s the menu's keep lasts after it closes, the menu's own buttons (d-pad, A, B) stay kept beside the
 // drivetrain's, so the press that closed the menu still doesn't reach the game (the PR's version replaced them after
 // 110 ms).
-bool drivingMask(unsigned int hide) {
-    static bool owned = false;
+bool drivingMask(unsigned int hide, unsigned int held) {
     const ULONGLONG now = GetTickCount64();
-    const bool menuOpen = g_lastKeep && now - g_lastKeep < 110;
-    const bool camera = g_camKeepAt && now - g_camKeepAt < 100;
-    if (!g_padInput || !g_filterEnabled || g_stubs.empty() || menuOpen || camera) {
-        owned = false;
+    if (!driveReady(now)) {
+        g_driveButtons = g_driveHeld = 0;
         return false;
     }
-    if (!hide && !owned) return true;
+    if (!hide && !held && !g_driveButtons) return true;
+    g_driveButtons = hide | held;
+    g_driveHeld = held & ~hide;
+    g_driveButtonsUntil = now + 95;
     const bool menuTail = g_lastKeep && now - g_lastKeep < 410;  // keepFromGame's until: 400 ms past the last frame
     for (StubData* d : g_stubs) {
+        // The stub adds replay bits after applying keep. Cancel a pending shift replay,
+        // preserving the keyboard's stand-in pad. A long hold passes only while physically down.
+        d->orBits &= ~g_driveButtons | g_layerPass;
+        d->gkeep |= g_driveHeld & ~g_shortcutUsed;
         d->keep = ~(hide | (menuTail ? kGiNav : 0u));
         if (hide) {
             const ULONGLONG until = d->until;
-            d->until = std::max<ULONGLONG>(until, now + 95);
+            d->until = std::max<ULONGLONG>(until, g_driveButtonsUntil);
         } else if (!menuTail) {
             d->until = 0;
         }
     }
-    owned = hide != 0;
     return true;
 }
 
@@ -2471,12 +2486,21 @@ uint32_t xinputBits(uint32_t gi) {
     for (const auto& m : kGiMap) if (gi & m.gi) x |= m.x;
     return x;
 }
+uint32_t drivingButtons() {
+    return GetTickCount64() < g_driveButtonsUntil ? xinputBits(g_driveButtons) : 0;
+}
 // 0.13.1 (#258): the guard holds only kGuardLapseMs past the last call, so it lets go by itself when Kerosene's frames
 // stop (the game's pause menu, its map and settings, a load) or Kerosene goes away; and with nothing to keep, it's off.
-bool guardPad(uint32_t hide, uint32_t pass, uint32_t passMs) {
+bool guardPad(uint32_t hide, uint32_t pass, uint32_t passMs, uint32_t used, uint32_t layerPass) {
+    g_shortcutUsed = giBits(used);
+    g_layerPass = giBits(layerPass & pass);
     if (!g_padInput || !g_filterEnabled || g_stubs.empty()) return false;
-    const uint32_t keep = ~giBits(hide), bits = giBits(pass);
     const ULONGLONG now = GetTickCount64();
+    // A lone shortcut button can pass after 150 ms. A shift still owns it until 300 ms.
+    const bool driving = now < g_driveButtonsUntil;
+    const uint32_t claimed = driving ? g_driveButtons : 0;
+    const uint32_t keep = ~giBits(hide) | (driving ? g_driveHeld & ~g_shortcutUsed : 0);
+    const uint32_t bits = (giBits(pass) & ~claimed) | g_layerPass;
     const ULONGLONG until = pass && passMs ? now + passMs : 0;
     const ULONGLONG guardUntil = hide || pass ? now + kGuardLapseMs : 0;
     for (StubData* d : g_stubs) {
@@ -2599,7 +2623,7 @@ int g_simCamKeep = 0;           // frames a camera mode kept the pad from the ga
 bool g_simCamRight = false;     // ... with the right stick too, last time
 void keepCameraPad(bool rightStick) { ++g_simCamKeep; g_simCamRight = rightStick; }
 uint32_t g_simGuardHide = 0, g_simGuardPass = 0;  // the combo guard's last call (sim.cpp)
-bool guardPad(uint32_t hide, uint32_t pass, uint32_t passMs) { g_simGuardHide = hide; g_simGuardPass = passMs ? pass : 0; return true; }
+bool guardPad(uint32_t hide, uint32_t pass, uint32_t passMs, uint32_t, uint32_t) { g_simGuardHide = hide; g_simGuardPass = passMs ? pass : 0; return true; }
 uint32_t g_simLayerButtons = 0;  // 0.13.1: what the simulated layer hands the game beyond the pad (its stand-in pad)
 bool g_simLayerPad = false;      // ... and whether it has a gamepad reading at all
 bool layerButtons(uint32_t* xinput) { *xinput = g_simLayerPad ? g_simLayerButtons : 0; return g_simLayerPad; }
@@ -2617,7 +2641,9 @@ bool blockKey(int vk) {
     g_simBlocked.push_back(vk);
     return true;
 }
-bool drivingMask(unsigned int) { return false; }
+unsigned int drivingAvailable() { return 0; }
+uint32_t drivingButtons() { return 0; }
+bool drivingMask(unsigned int, unsigned int) { return false; }
 void shutdown() {}
 }  // namespace pads
 
