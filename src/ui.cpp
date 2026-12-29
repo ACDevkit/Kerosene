@@ -2093,6 +2093,10 @@ const int kAutoShadder[] = {VK_F4, VK_F3, VK_F2, VK_END, VK_F12, 0, 0, 0, 0, 0, 
 // its settings, F3 its overlay, F4 and Insert its own mod menu, F5 on-foot keys, F6 the mouse, F7 first person, F8
 // auto-center, F12 screenshots, [ and ] mouse sensitivity.
 const int kAutoLucia[] = {VK_F9, VK_NEXT, VK_HOME, VK_F11, VK_END, 0, 0, 0, 0, 0, VK_PRIOR, 0, 0, 0, VK_OEM_PLUS, VK_OEM_PERIOD, VK_OEM_COMMA, 0};
+// Suspect (DKSus17/Suspect): suspect-classic.exe. Read in 3.1.1's source: F3 compares settings, F5 on-foot keys, F6 the mouse,
+// F7 first person, F8 auto-center, F9 its performance monitor, F10 its settings, F11 screenshots, End switches the game's
+// keyboard and mouse off, [ and ] mouse sensitivity; Ctrl+F12 is its bug bundle.
+const int kAutoSuspect[] = {VK_F4, VK_NEXT, VK_HOME, VK_F2, VK_F12, 0, 0, 0, 0, 0, VK_PRIOR, 0, 0, 0, VK_OEM_PLUS, VK_OEM_PERIOD, VK_OEM_COMMA, 0};
 // Teleport to Waypoint, Undo Last Teleport, Auto Drive (0.11.0, akarakalp's #92 and #94), Vehicle Jump (0.11.0,
 // Gamen0ut's #72: its F3 under larp is larp's clean recording key now, and larp has no F key left) and Restore Original
 // Character (0.11.0, issue #41) and Take Screenshot (0.15.0, #305) have no automatic key (0 above) on any layer (Spooner Mode, 0.12.0, Kyuhl's #106, has one:
@@ -2104,7 +2108,8 @@ static_assert(std::size(kHotkeyLabels) == size_t(Hotkey::Count) && std::size(kHo
                   std::size(kAutoLarp) == size_t(Hotkey::Count) && std::size(kAutoNerr) == size_t(Hotkey::Count) &&
                   std::size(kAutoMiniXS) == size_t(Hotkey::Count) && std::size(kAutoVodka) == size_t(Hotkey::Count) &&
                   std::size(kAutoShadder) == size_t(Hotkey::Count) && std::size(kAutoLmb) == size_t(Hotkey::Count) &&
-                  std::size(kAutoNerr7) == size_t(Hotkey::Count) && std::size(kAutoBogdy) == size_t(Hotkey::Count) && std::size(kAutoLucia) == size_t(Hotkey::Count),
+                  std::size(kAutoNerr7) == size_t(Hotkey::Count) && std::size(kAutoBogdy) == size_t(Hotkey::Count) && std::size(kAutoLucia) == size_t(Hotkey::Count) &&
+                  std::size(kAutoSuspect) == size_t(Hotkey::Count),
               "every hotkey table has one entry per ui::Hotkey");
 static_assert(size_t(Hotkey::Count) <= sizeof(Settings::keys) / sizeof(int), "Settings::keys holds every hotkey");
 // Where an automatic hotkey goes when its key is taken (by a key you picked for another hotkey): the first free one.
@@ -2218,6 +2223,7 @@ Layer layer() {
         if (_wcsnicmp(name, L"tequila", 7) == 0 || _wcsnicmp(name, L"victory-amd", 11) == 0) return Layer::Vodka;
         if (_wcsnicmp(name, L"shadder", 7) == 0) return Layer::Shadder;  // shadder-v10-engine.exe (0.13.1)
         if (_wcsnicmp(name, L"darner", 6) == 0) return Layer::Darner;
+        if (_wcsnicmp(name, L"suspect", 7) == 0) return Layer::Suspect;  // suspect-classic.exe
         // 0.15.0: DarlingLucia runs the game in a victory.exe of its own, beside DarlingLucia.exe.
         if (_wcsnicmp(name, L"darlinglucia", 12) == 0) return Layer::DarlingLucia;
         if (_wcsnicmp(name, L"victory", 7) == 0) {
@@ -2269,6 +2275,7 @@ const char* layerName() {
                                 : programIs(L"vodka-continued") ? "Vodka Continued" : underVodkaRdna() ? "vodka-rdna (Vodka)" : "Vodka";
         case Layer::Shadder: return "SHADDER (larp)";
         case Layer::DarlingLucia: return "DarlingLucia";
+        case Layer::Suspect: return "Suspect";
         default: return "VIctory";
     }
 }
@@ -2328,6 +2335,20 @@ bool reservedKey(int vk, std::string* who) {
             {VK_F12, "DarlingLucia's screenshot"}, {VK_INSERT, "DarlingLucia's mod menu"},
             {VK_OEM_4, "DarlingLucia's mouse sensitivity"}, {VK_OEM_6, "DarlingLucia's mouse sensitivity"}, {0, nullptr}};
         for (const Taken* t = kLucia; t->vk; ++t)
+            if (t->vk == vk) {
+                if (who) *who = t->who;
+                return true;
+            }
+    }
+    if (layer() == Layer::Suspect) {
+        static const Taken kSuspect[] = {
+            {VK_F3, "Suspect's settings comparison"}, {VK_F5, "Suspect's on-foot keys"},
+            {VK_F6, "Suspect's mouse release"}, {VK_F7, "Suspect's first-person view"},
+            {VK_F8, "Suspect's camera auto-center"}, {VK_F9, "Suspect's performance monitor"},
+            {VK_F10, "Suspect's settings menu"}, {VK_F11, "Suspect's screenshot"},
+            {VK_END, "Suspect's keyboard and mouse switch"}, {VK_OEM_4, "Suspect's mouse sensitivity"},
+            {VK_OEM_6, "Suspect's mouse sensitivity"}, {0, nullptr}};
+        for (const Taken* t = kSuspect; t->vk; ++t)
             if (t->vk == vk) {
                 if (who) *who = t->who;
                 return true;
@@ -2424,6 +2445,7 @@ int autoHotkey(Hotkey h) {
         case Layer::Vodka: return (underBogdy() ? kAutoBogdy : kAutoVodka)[int(h)];
         case Layer::Shadder: return kAutoShadder[int(h)];
         case Layer::DarlingLucia: return kAutoLucia[int(h)];
+        case Layer::Suspect: return kAutoSuspect[int(h)];
         default: return kAutoVictory[int(h)];
     }
 }
@@ -2602,8 +2624,8 @@ bool hotkeyPressed(Hotkey h) {
     const int vk = hotkey(h);  // looked up once: it isn't free, and this runs for every hotkey every frame
     // While flying with noclip, its speed keys change the speed: a hotkey on one of them waits (its pad combo doesn't).
     if (h != Hotkey::ReloadPlugins && keyPressed(vk) && !noclip::ownsKey(vk)) {  // ViceHook runs its own reload key
-        // larp-more-better's Ctrl+F12 (its bug bundle) is its own, not an F12 for a hotkey (0.13.1)
-        if (!(vk == VK_F12 && (keyMods(VK_F12) & kModCtrl) && underLarpMoreBetter())) return true;
+        // larp-more-better's and Suspect's Ctrl+F12 (their bug bundle) is their own, not an F12 for a hotkey (0.13.1)
+        if (!(vk == VK_F12 && (keyMods(VK_F12) & kModCtrl) && (underLarpMoreBetter() || layer() == Layer::Suspect))) return true;
     }
     const int c = padCombo(h);
     if (!c || (isOpen() && (c & kPadNav))) return false;

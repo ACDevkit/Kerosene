@@ -103,7 +103,7 @@ SHADDER 12 or DarlingLucia, use the zip for now: the app doesn't know those yet.
 
 | Emulator | Menu key |
 |---|---|
-| larp and its forks, Vodka, vodka-rdna, SHADDER | **F4** |
+| larp and its forks, Vodka, vodka-rdna, SHADDER, Suspect | **F4** |
 | Nerr | **F11** on Nerr 7, **F5** on older ones |
 | darner | **F6** |
 | VIctory, foxhound, Ocean Drive | **F7** |

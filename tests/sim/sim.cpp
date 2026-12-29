@@ -43,6 +43,7 @@ DWORD GetModuleFileNameW(HMODULE m, wchar_t* b, DWORD) {
     const char* layerEnv = getenv("KEROSENE_SIM_LAYER");
     std::string p = !m && layerEnv ? (strncmp(layerEnv, "minixs", 6) == 0 ? std::string("C:\\Games\\GTA6\\MiniXS.exe")
                                       : strncmp(layerEnv, "nerr", 4) == 0 ? g_root + "nerr\\runtime\\bin\\larp.exe"
+                                      : strncmp(layerEnv, "suspect", 7) == 0 ? std::string("C:\\Suspect\\suspect-classic.exe")
                                                                           : std::string("C:\\larp\\bin\\larp.exe"))
                                    : g_root + "mods/Kerosene.asi";
     for (size_t i = 0; i <= p.size(); ++i) b[i] = wchar_t(i < p.size() ? p[i] : 0);
@@ -1185,6 +1186,28 @@ static int nerrRun(const std::string& mode) {
     return g_fail ? 1 : 0;
 }
 
+// Under Suspect (KEROSENE_SIM_LAYER=suspect): named "Suspect", menu on F4, a Ghost Observer key saved on F9 (its
+// performance monitor) goes back to Home, and F7 and F9, Suspect's own, don't open the menu.
+static int suspectRun() {
+    printf("== Suspect: hotkeys\n");
+    { FILE* f = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "w"); fprintf(f, "ghost_key=F9\n"); fclose(f); }
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(10);
+    std::string ready; for (auto& l : g_logs) if (l.find(" ready (game ") != std::string::npos) ready = l;
+    CHECK(ready.find("Suspect") != std::string::npos && ready.find("F4 opens the menu") != std::string::npos,
+          "the start line: %s", ready.c_str());
+    bool logged = false; for (auto& l : g_logs) logged = logged || l.find("ghost_key = F9 is Suspect's performance monitor; using Home instead") != std::string::npos;
+    CHECK(logged, "a saved F9 Ghost Observer key goes back to automatic (Home), said in the log");
+    for (int vk : {VK_F7, VK_F9}) {
+        tap(vk); frames(5);
+        CHECK(!(g_block & VH_BLOCK_KEYBOARD), "F%d (Suspect's own) doesn't open the menu", vk - VK_F1 + 1);
+    }
+    tap(VK_F4); frames(5);
+    CHECK(g_block & VH_BLOCK_KEYBOARD, "F4 opens it");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 // Under larp (KEROSENE_SIM_LAYER=larp, or larp-migrate with an old settings.ini): the automatic keys (F4 menu, F3 clean,
 // F1 Ghost Observer) stay off larp's own (F5 force on-foot, F6 mouse, F7 first person, F8 auto-center, F9 panel, F10
 // settings), and a saved key that is one of larp's goes back to automatic. PR #49 (Marek-Codex), issues #43 and #39.
@@ -1203,6 +1226,7 @@ static int larpRun(const std::string& mode) {
     }
     if (miniXS) return miniXSRun(mode);
     if (mode.compare(0, 4, "nerr") == 0) return nerrRun(mode);
+    if (mode == "suspect") return suspectRun();
     printf("== issues #5, #43, #39 (PR #49): hotkeys under larp (%s)\n", mode.c_str());
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
     frames(10);

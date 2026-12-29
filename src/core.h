@@ -525,7 +525,7 @@ bool vhKeysChangeable();                    // this ViceHook.dll can change them
 bool vhSetKey(int which, int vk);           // false: this ViceHook can't, or refused it
 bool vhReload();                            // ViceHook reloads every plugin after this frame (Kerosene too); false: can't
 bool vhReloadable();                        // this ViceHook.dll can reload plugins on request (Reset Kerosene)
-enum class Layer : uint8_t { Victory, Darner, Larp, Vodka, Shadder, DarlingLucia };  // Shadder: 0.13.1; DarlingLucia: 0.15.0
+enum class Layer : uint8_t { Victory, Darner, Larp, Vodka, Shadder, DarlingLucia, Suspect };  // Shadder: 0.13.1; DarlingLucia: 0.15.0
 Layer layer();                              // the layer the game runs in, by its program's name
 bool underDarner();                         // the game runs in darner (not VIctory)
 bool underMiniXS();                         // the game runs in MiniXS (layer() is Larp then)
