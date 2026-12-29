@@ -2719,6 +2719,11 @@ static void captureTick(double now) {
 }
 
 bool keyDown(int vk) { return vk > 0 && vk < 256 && g_down[vk]; }
+bool keyMessageDown(int vk) {
+    if (vk <= 0 || vk >= 256) return false;
+    std::lock_guard<std::mutex> lk(g_tapMx);
+    return g_msgEdges.isDown(vk);
+}
 bool padReading(util::Pad* out) { *out = g_padRaw; return g_padRawAny; }
 int padBitsNow() { return g_padNow; }
 int padBitsPrev() { return g_padPrev; }

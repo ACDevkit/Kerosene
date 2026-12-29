@@ -2268,7 +2268,11 @@ void driveStep(bool w, bool s, ULONGLONG now) {
 void driveAssist() {
     if (!g_driveEnabled || g_driveFault || g_stubs.empty() || !g_giInput) return;
     const bool keys = !g_allKeysLast && gameInFront();
-    const bool w = keys && GetAsyncKeyState('W') < 0, s = keys && GetAsyncKeyState('S') < 0;
+    // The game window's own key messages, not GetAsyncKeyState: when Windows misses a release (a focus change while
+    // the key is down), GetAsyncKeyState keeps reporting W or S held, and this backstop then brakes (LT) and
+    // accelerates (RT) every car from the driver's seat on its own. The window's messages clear on focus loss and
+    // only ever report a press the game window really got.
+    const bool w = keys && ui::keyMessageDown('W'), s = keys && ui::keyMessageDown('S');
     driveStep(w, s, GetTickCount64());
 }
 
