@@ -1,0 +1,62 @@
+# Native KERO Radio on VISE
+
+This optional Windows x64 build uses the game's radio mixer and wheel for
+KERO. It targets game build 1794606036 (1.0.2.1). The regular `build.bat`
+path requires no Rust toolchain or extra decoder. See [source and license
+notes](SOURCES.md) before distributing the optional build.
+
+## Build and try it
+
+1. Start with the [standard MSVC prerequisites](../docs/DEVELOPING.md).
+   Install a stable Rust toolchain with the Windows x64 MSVC target and
+   edition 2024 support. The logo tool uses Cargo with a committed lockfile.
+2. Run `build.bat radio` in the repository root. This builds the logo from
+   [the existing KERO artwork](../art/kero-radio-icon.png) and links the Rust
+   backend into `build\Kerosene.asi`. The resource name `kero_radio_r3.ttpf`
+   keeps the local test builds compatible.
+3. With the game closed, keep a backup of the regular plugin. Install the
+   resulting ASI and Kerosene data as usual. Put `build\kero_radio_r3.ttpf`
+   in the Kerosene data folder beside `settings.ini`. Keep your local files
+   in its `radio` subfolder. Only one Kerosene ASI should be installed.
+4. Enable KERO Radio and tune to it in a vehicle. Turn Shuffle off for
+   case-insensitive filename order. Changing the option keeps the current
+   track. The KERO volume slider controls gain before the game mixes the
+   signal. The standard build's volume help text describes the legacy path.
+
+On the first build, `Get-Decoder.ps1` downloads miniaudio 0.11.26 to
+`build\deps\miniaudio.h` and verifies SHA-256
+`6B376C7FBB1352BA1E0E432AB66069B335EA9405E45CB6C30B97EF0F3C9C3E0E`.
+For offline use, place that header there and cache the locked Cargo
+dependencies and normal SafetyHook archive first.
+
+## Behaviour and limits
+
+* The station has a monotonic clock while enabled with a playable playlist.
+  Leaving the car, turning the receiver off or selecting another station
+  releases the decoder. The worker sleeps until the next boundary or a
+  settings change. It reads track lengths as needed. On return, the decoder
+  seeks to the position of the current slot. Disabling KERO itself ends the
+  programme. It does not persist across game launches.
+* MP3 and FLAC lengths come from file headers. MP3s without an index may
+  require scanning compressed frames. Other formats rely on Windows Media
+  Foundation for duration information. Missing codecs and malformed files
+  can leave a track unavailable.
+* The wheel shows the title and artist from filenames such as
+  `Artist - 03. Title.flac`. Files without a separator have a title only.
+  No overlay or embedded-tag reader is involved.
+* Only the built-in station uses this path on VISE. Other stations still use
+  ViceHook. Native calls depend on the supported game layout. The backend
+  checks the game build and function signatures before registering the
+  station. It declines registration if they do not match.
+
+## Checks
+
+From an x64 Visual Studio developer PowerShell in the repository root, run
+`native-radio\test.ps1`. The tests use artificial WAV samples, a mock text
+publisher and Rust unit tests. They require no game or personal music.
+
+In game, verify the station tile and both metadata lines, close the wheel
+and check that the text disappears. Switch away and back within one song,
+then stay away across a track boundary. Repeat with the receiver off and
+with Shuffle changed mid-song. Check that the KERO slider and game mixer
+both affect playback and that a second audio stream never starts.

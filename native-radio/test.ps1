@@ -1,0 +1,49 @@
+$ErrorActionPreference="Stop"
+Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
+if(-not (Test-Path -LiteralPath '.\build')){New-Item -ItemType Directory -Path '.\build' | Out-Null}
+& .\native-radio\Get-Decoder.ps1
+$testRoot=Join-Path $PWD 'build\air-fixtures'
+if(-not (Test-Path -LiteralPath $testRoot)){New-Item -ItemType Directory -Path $testRoot | Out-Null}
+# Artificial steps at known sample levels, with no external media.
+function Write-KeroFixture([string]$name,[int]$tenths,[int]$level){
+    $path=Join-Path $testRoot $name
+    $writer=New-Object System.IO.BinaryWriter([IO.File]::Open($path,[IO.FileMode]::Create))
+    try {
+        $size=19200*$tenths
+        $writer.Write([Text.Encoding]::ASCII.GetBytes('RIFF'))
+        $writer.Write([int]($size+36))
+        $writer.Write([Text.Encoding]::ASCII.GetBytes('WAVEfmt '))
+        $writer.Write([int]16)
+        $writer.Write([int16]1)
+        $writer.Write([int16]2)
+        $writer.Write([int]48000)
+        $writer.Write([int]192000)
+        $writer.Write([int16]4)
+        $writer.Write([int16]16)
+        $writer.Write([Text.Encoding]::ASCII.GetBytes('data'))
+        $writer.Write([int]$size)
+        for($i=0;$i -lt $tenths;$i++){
+            $pair=[BitConverter]::GetBytes([int16]($level+5*$i))
+            $writer.Write([byte[]]($pair*9600))
+        }
+    } finally { $writer.Dispose() }
+}
+Write-KeroFixture a.wav 24 1200
+Write-KeroFixture b.wav 15 -3600
+Write-KeroFixture c.wav 41 6700
+rustc.exe --edition=2024 --test --crate-name kero_radio -C target-feature=+crt-static native-radio\src\lib.rs -o build\kr_radio_test.exe
+if ($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+& .\build\kr_radio_test.exe
+if ($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+cl.exe /nologo /std:c++17 /EHsc /O2 /MT /utf-8 /Brepro /DKERO_NATIVE_RADIO /D_CRT_SECURE_NO_WARNINGS /Isrc /Ibuild /W3 /c src\kero_codec.cpp /Fobuild\kero_codec.obj
+if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+cl.exe /nologo /std:c++17 /EHsc /O2 /MT /utf-8 /Brepro /DKERO_NATIVE_RADIO /D_CRT_SECURE_NO_WARNINGS /Isrc /W4 /WX /c src\kero_air.cpp /Fobuild\kero_air.obj
+if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+cl.exe /nologo /std:c++17 /EHsc /O2 /MT /utf-8 /Isrc /W4 /WX tests\native_air_test.cpp build\kero_air.obj build\kero_codec.obj /Fobuild\native_air_test.obj /Febuild\native_air_test.exe
+if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+& .\build\native_air_test.exe $testRoot
+if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+cl.exe /nologo /std:c++17 /EHsc /O1 /MT /utf-8 /Isrc /Isdk\vicehook\inc /Iinclude /W3 /D_CRT_SECURE_NO_WARNINGS tests\native_track_test.cpp /Fobuild\native_track_test.obj /Febuild\native_track_test.exe /link user32.lib
+if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+& .\build\native_track_test.exe
+if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
