@@ -33,12 +33,14 @@ extern "C" void* getGameBase() { return GetModuleHandleW(nullptr); }
 static uint32_t g_vhBlock = 0;  // what was asked of ViceHook
 extern "C" void blockGameInput(uint32_t what) { g_vhBlock |= what; }
 static bool g_darner = false;  // the test runs "under darner"
+static bool g_uiKeyMessage[256] = {};  // what the game window's key messages report (ui::keyMessageDown)
 namespace ui {
 bool underDarner() { return g_darner; }
 Layer layer() { return g_darner ? Layer::Darner : Layer::Larp; }
 int hotkey(Hotkey) { return VK_F5; }
 std::string keyName(int) { return "F5"; }
 bool keyDown(int) { return false; }
+bool keyMessageDown(int vk) { return vk > 0 && vk < 256 && g_uiKeyMessage[vk]; }
 }
 namespace util {
 std::string toUtf8(const std::wstring& w) { std::string s; for (wchar_t c : w) s += char(c); return s; }
@@ -441,6 +443,23 @@ int main(int argc, char** argv) {
         pads::shutdown();
         padNow();
         CHECK(padFloat(2) > 0.29f && padFloat(2) < 0.31f, "shutdown: the layer's own trigger at once");
+        // driveAssist reads the window's key messages (ui::keyMessageDown), not GetAsyncKeyState: the test drives it
+        // through the ui stub's g_uiKeyMessage state.
+        pads::g_assumeInFront = true;
+        g_uiKeyMessage['W'] = true;
+        pads::driveAssist();
+        padNow();
+        CHECK(padFloat(2) == 1.0f && padFloat(1) == 0.0f, "driveAssist: W from the window's key messages adds throttle");
+        g_uiKeyMessage['W'] = false;
+        pads::driveAssist();
+        padNow();
+        CHECK(padFloat(2) > 0.29f && padFloat(2) < 0.31f, "driveAssist: no W message, the layer's own trigger kept");
+        g_uiKeyMessage['S'] = true;
+        pads::driveAssist();
+        padNow();
+        CHECK(padFloat(1) == 1.0f && padFloat(2) > 0.29f && padFloat(2) < 0.31f, "driveAssist: S from the key messages adds brake only");
+        g_uiKeyMessage['S'] = false;
+        pads::driveAssist();
         pads::driveStop();
         g_layerRT = 0, g_layerLY = 0, g_inDriverSeat = false;
         g_layerButtons = 0xFFFF;

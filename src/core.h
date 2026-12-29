@@ -169,6 +169,9 @@ void block(uint32_t what);
 bool blockKey(int vk);
 void tick();            // script thread, every frame: the reader's log lines, the GameInput filter
 void shutdown();        // DllMain detach
+// True while the W / S in the driver's seat backstop (driveAssist) can act: its key messages must then be tracked
+// even with tap_rescue=0 (ui.cpp, typingGuard attaches the game window's key message guard for it).
+bool driveKeysWanted();
 }  // namespace pads
 
 // ============================================================================================

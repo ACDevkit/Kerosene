@@ -2356,6 +2356,10 @@ void keyCheck(bool menuOpen) {
 
 // ==============================================================================================================
 
+// True while the W / S in the driver's seat backstop (driveAssist) can act: ui.cpp attaches the game window's key
+// message guard for it even with tap_rescue=0.
+bool driveKeysWanted() { return g_driveEnabled && !g_driveFault && !g_stubs.empty() && g_giInput != nullptr; }
+
 // settings.ini pad_input (on unless it says 0). Off: util::padState reads nothing and every keep below is a no-op.
 bool enabled() {
     readSettings();
@@ -2563,6 +2567,7 @@ void block(uint32_t what) {
             g_menuKeysAsked = true;
         } else {
             vh |= VH_BLOCK_KEYBOARD;  // no keyboard filter in this layer: the whole keyboard, as before 0.10.2
+            g_allKeysReq = true;      // ... and no W / S in the driver's seat while every key is kept (no key filter)
         }
     }
     if (vh) blockGameInput(vh);
@@ -2622,6 +2627,7 @@ bool blockKey(int vk) {
     return true;
 }
 bool drivingMask(unsigned int) { return false; }
+bool driveKeysWanted() { return false; }
 void shutdown() {}
 }  // namespace pads
 

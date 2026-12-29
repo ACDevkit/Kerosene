@@ -3719,8 +3719,9 @@ void typingGuard(bool typing) {
     // 0.14.2 (#335): on the game's window from the start (not only once a text box was used), so its key messages give
     // the menu the taps ViceHook's once-a-frame read missed; once a second while the game is in front.
     static DWORD s_attachAt = 0;
-    // 0.15.0 (#385): not with tap_rescue=0, which is as before 0.14.2.
-    if (!typing && tapRescueOn() && GetTickCount() - s_attachAt >= 1000) {
+    // 0.15.0 (#385): not with tap_rescue=0, which is as before 0.14.2; the W / S driving backstop still wants the
+    // window's key messages (pads::driveKeysWanted), so attach the guard for it without queueing any taps.
+    if (!typing && (tapRescueOn() || pads::driveKeysWanted()) && GetTickCount() - s_attachAt >= 1000) {
         s_attachAt = GetTickCount();
         guardAttach(keyWindow());
     }
