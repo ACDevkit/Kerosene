@@ -37,7 +37,13 @@ pub fn set(manager: u64, ours: &[u32], entries: &[(u32, u32, Option<u64>)]) -> b
         .filter(|entry| !ours.contains(&entry[0]))
         .collect();
     all.extend(entries.iter().map(|(station, label, logo)| {
-        let logo = logo.map(logo::texture).filter(|logo| is_loaded(*logo)).unwrap_or(0);
+        // A map/track reset can make the lookup briefly miss even an already
+        // loaded texture. Do not erase the same station's published key.
+        let logo = logo.map(logo::texture).filter(|key| {
+            is_loaded(*key) || known.iter().any(|entry| {
+                entry[0] == *station && (u64::from(entry[2]) | (u64::from(entry[3]) << 32)) == *key
+            })
+        }).unwrap_or(0);
         [*station, *label, logo as u32, (logo >> 32) as u32, 0, 0]
     }));
     if all == known {
@@ -94,7 +100,62 @@ pub fn is_loaded(texture: u64) -> bool {
     find(texture) != 0
 }
 
+// Only repair the existing info entry, never add or re-register a station.
+// The caller has verified the texture is loaded. None means the listing or
+// its table is not ready yet, so the ordinary settle pass can publish it.
+pub fn repair_logo(manager: u64, station: u32, texture: u64) -> Option<bool> {
+    let (table, count) = table(manager)?;
+    let known = read_all::<[u32; ENTRY_WORDS]>(table, count)?;
+    let index = known.iter().position(|entry| entry[0] == station)?;
+    let entry = known[index];
+    let old = u64::from(entry[2]) | (u64::from(entry[3]) << 32);
+    if old == texture {
+        return Some(false);
+    }
+    if self::table(manager) != Some((table, count)) { return None; }
+    write_all(table + (index * size_of::<[u32; ENTRY_WORDS]>()) as u64 + 8,
+              &[texture as u32, (texture >> 32) as u32]).then_some(true)
+}
+
 fn table(manager: u64) -> Option<(u64, usize)> {
     let table = read(manager + TABLE).filter(|table| *table != 0u64)?;
     Some((table, usize::from(read::<u16>(manager + COUNT)?)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn temporary_texture_lookup_failure_does_not_clear_a_published_logo() {
+        // Stand-in for the radio info table. There is deliberately no game
+        // texture function in the test process, so is_loaded returns false.
+        let key = logo::LOGO;
+        let mut entries = [[0xBE6B6F99, 17, key as u32, (key >> 32) as u32, 0, 0]];
+        let mut manager = [0u64, entries.as_mut_ptr() as u64, 1];
+        let address = manager.as_mut_ptr() as u64;
+        assert!(set(address, &[0xBE6B6F99], &[(0xBE6B6F99, 17, Some(key))]));
+        let (table, count) = table(address).unwrap();
+        let found = read_all::<[u32; ENTRY_WORDS]>(table, count).unwrap();
+        assert_eq!(u64::from(found[0][2]) | (u64::from(found[0][3]) << 32), key,
+                   "a transient lookup must not publish the blank tile");
+    }
+
+    #[test]
+    fn a_blank_tile_is_repaired_without_replacing_the_table_or_neighbours() {
+        let key = logo::LOGO;
+        let mut entries = [[1u32, 2, 3, 4, 5, 6], [0xBE6B6F99, 17, 0, 0, 0, 0]];
+        let mut manager = [0u64, entries.as_mut_ptr() as u64, 2];
+        let address = manager.as_mut_ptr() as u64;
+        assert_eq!(repair_logo(address, 0xBE6B6F99, key), Some(true));
+        assert_eq!(repair_logo(address, 0xBE6B6F99, key), Some(false));
+        assert_eq!(repair_logo(address, 9, key), None);
+        assert_eq!(manager[1], entries.as_ptr() as u64);
+        assert_eq!(entries[0], [1, 2, 3, 4, 5, 6]);
+        assert_eq!(entries[1], [0xBE6B6F99, 17, key as u32, (key >> 32) as u32, 0, 0]);
+        assert!(set(address, &[0xBE6B6F99], &[(0xBE6B6F99, 17, None)]));
+        let (table, count) = table(address).unwrap();
+        let records = read_all::<[u32; ENTRY_WORDS]>(table, count).unwrap();
+        assert_eq!(&records[1][2..4], &[0, 0], "explicit removal still clears the icon");
+    }
 }

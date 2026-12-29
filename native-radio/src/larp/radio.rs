@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use super::memory::{game, image, read, read_all, write, write_all};
 use super::{Signature, block, info, sound, text};
@@ -16,8 +17,28 @@ pub struct Radio {
     listings: Vec<Listing>,
     volume: f32,
     settled: bool,
-    tried: Vec<u64>,
+    logos: Vec<LogoWatch>,
     songs: text::SongIds,
+}
+
+// Checking a loaded key is cheap; loading a pool is not and permanently uses
+// one of the game's limited pool slots. Retry after a reset, but bound loads.
+struct LogoWatch {
+    key: u64,
+    next: Option<Instant>,
+    loads: u8,
+}
+impl LogoWatch {
+    fn new(key: u64) -> Self { Self { key, next: None, loads: 0 } }
+    fn due(&mut self, now: Instant) -> bool {
+        if self.next.is_some_and(|next| now < next) { return false; }
+        self.next = Some(now + Duration::from_secs(2));
+        true
+    }
+    fn may_load(&self) -> bool { self.loads < 3 }
+    fn note_load(&mut self, result: info::LogoLoad) {
+        if result != info::LogoLoad::NotReady { self.loads += 1; }
+    }
 }
 
 type Settings = [u32; 16];
@@ -197,27 +218,42 @@ impl Radio {
     }
 
     pub fn show_next_logo(&mut self, folder: &Path) -> bool {
-        let tried = &mut self.tried;
-        let wanted = self
-            .listings
-            .iter()
-            .filter_map(|listing| listing.logo)
-            .find(|key| !tried.contains(key) && logo::has_pool(folder, *key));
-        let Some(key) = wanted else {
-            return false;
-        };
-        let loaded = match info::load_logo(key, &logo::pool_name(folder, key)) {
-            info::LogoLoad::NotReady => return false,
-            loaded => loaded == info::LogoLoad::Loaded,
-        };
-        tried.push(key);
-        vicehook::log(if loaded {
-            "native station logo loaded"
-        } else {
-            "native station logo unavailable"
-        });
-        self.settled &= !loaded;
-        loaded
+        let now = Instant::now();
+        for listing in &self.listings {
+            let Some(key) = listing.logo else { continue; };
+            let index = self.logos.iter().position(|w| w.key == key).unwrap_or_else(|| {
+                self.logos.push(LogoWatch::new(key)); self.logos.len() - 1
+            });
+            let watch = &mut self.logos[index];
+            if !watch.due(now) { continue; }
+            let texture = logo::texture(key);
+            if !info::is_loaded(texture) {
+                if !watch.may_load() || !logo::has_pool(folder, key) { continue; }
+                let result = info::load_logo(key, &logo::pool_name(folder, key));
+                watch.note_load(result);
+                match result {
+                    info::LogoLoad::NotReady => continue,
+                    info::LogoLoad::Failed => { vicehook::log("native station logo unavailable"); continue; }
+                    info::LogoLoad::Loaded => vicehook::log("native station logo loaded"),
+                }
+            }
+            if let Some(manager) = manager() {
+                match info::repair_logo(manager, listing.hash, texture) {
+                    Some(false) => continue,
+                    Some(true) => {
+                        if write(manager + CHANGED, 1u8) {
+                            vicehook::log("native station logo restored in existing listing");
+                            continue;
+                        }
+                    }
+                    None => {}
+                }
+            }
+            // First registration or a rebuilt game table: let settle create it.
+            self.settled = false;
+            return true;
+        }
+        false
     }
 
     pub fn leave(&self) {
@@ -415,4 +451,27 @@ fn settings_of(station: u64) -> Option<Settings> {
 
 fn manager() -> Option<u64> {
     read(image(MANAGER)).filter(|manager| *manager != 0)
+}
+
+#[cfg(test)]
+mod logo_tests {
+    use super::*;
+
+    #[test]
+    fn logo_recovery_is_periodic_and_bounds_pool_allocations() {
+        let t = Instant::now();
+        let mut watch = LogoWatch::new(logo::LOGO);
+        assert!(watch.due(t));
+        assert!(!watch.due(t + Duration::from_secs(1)));
+        assert!(watch.due(t + Duration::from_secs(2)));
+        for _ in 0..10 { watch.note_load(info::LogoLoad::NotReady); }
+        assert!(watch.may_load());
+        watch.note_load(info::LogoLoad::Loaded);
+        assert!(watch.may_load(), "a logo lost after first load can retry");
+        watch.note_load(info::LogoLoad::Failed);
+        assert!(watch.may_load());
+        watch.note_load(info::LogoLoad::Loaded);
+        assert!(!watch.may_load(), "pool loads must be bounded");
+        assert!(watch.due(t + Duration::from_secs(4)), "still repair a loaded key after exhausting load attempts");
+    }
 }
