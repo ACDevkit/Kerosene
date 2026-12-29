@@ -217,7 +217,7 @@ void syncWhileNotOwned() {
 bool take(bool want) {
     loadSettings();
     if (g_state != 1) {
-        util::notify("High Contrast Shaders: %s", g_why.c_str());
+        util::notify("High Contrast Shaders: %s", i18n::tr(g_why.c_str()).c_str());
         return false;
     }
     g_owned.store(true, std::memory_order_relaxed);
@@ -234,13 +234,23 @@ bool release() {
     loadSettings();
     if (!g_owned.load(std::memory_order_relaxed)) return true;
     g_owned.store(false, std::memory_order_relaxed);
-    saveSettings();
     g_pending = false;
     const bool ok = applyNow();
     syncWhileNotOwned();
     g_showOn = g_on.load(std::memory_order_relaxed);
+    saveSettings();
     util::notify("High Contrast Shaders: using the game's own setting");
     return ok;
+}
+
+void resetForVisualsReset() {
+    loadSettings();
+    const bool wasOwned = g_owned.exchange(false, std::memory_order_relaxed);
+    g_pending = false;
+    if (wasOwned && g_state == 1) applyNow();
+    syncWhileNotOwned();
+    g_showOn = g_on.load(std::memory_order_relaxed);
+    if (wasOwned) saveSettings();
 }
 
 const char* statusText() {
@@ -301,9 +311,12 @@ int buildMenu() {
              "The game's own Display > High Contrast Shaders: the high-contrast shader look. Switching it "
              "takes over the value and applies it right away; the hotkey does the same. Applies to the actual "
              "game rendering, not an overlay. Game build 1.0.2.1 only.",
-             [] { take(g_showOn); });
+             [] { take(g_showOn); }).noSave();
 #if defined(_WIN32) && defined(_MSC_VER)
-    if (g_state != 1) m.offIf(g_why.empty() ? "not available" : g_why);
+    if (g_state != 1) {
+        const std::string why = i18n::tr(g_why.empty() ? "not available" : g_why.c_str());
+        m.offIf(why);
+    }
     m.info("Status", "Whether Kerosene is following the game's own value or controlling it now.",
            [] { return i18n::tr(statusText()); });
     m.action("Use the Game's Own Setting", "Stop overriding High Contrast Shaders; the game's own value "
@@ -313,6 +326,12 @@ int buildMenu() {
 #endif
     settingsm::hotkeyRow(m, ui::Hotkey::HighContrast, "High Contrast Shaders Hotkey");
     return id;
+}
+
+void reset() {
+#if defined(_WIN32) && defined(_MSC_VER)
+    if (g_started) resetForVisualsReset();
+#endif
 }
 
 void tick(double now) {

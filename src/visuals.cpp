@@ -29,7 +29,7 @@
 #include "engine.h"
 
 namespace shots { void rows(ui::Menu& m); }  // shots.cpp: Take Screenshot
-namespace highcontrast { int buildMenu(); }  // highcontrast.cpp: native High Contrast Shaders
+namespace highcontrast { int buildMenu(); void reset(); }  // highcontrast.cpp: native High Contrast Shaders
 #include <algorithm>
 #include <map>
 
@@ -1116,6 +1116,7 @@ void dumpMinimap() {
 }
 
 void reset() {
+    highcontrast::reset();  // release our override before the game is asked to reapply its own value
     const bool had = anyOn() || S.hideCapture;
     S.ped = S.veh = S.wp = S.ch = S.radar = S.info = S.mm = false;
     mmClear();

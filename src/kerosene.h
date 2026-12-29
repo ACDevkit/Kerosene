@@ -655,6 +655,7 @@ void lab(const std::string& sub);
 namespace highcontrast {
 void start();                   // after vhx::start, before the menus are built
 int buildMenu();                // Visuals > High Contrast Shaders
+void reset();                   // Turn All Visuals Off / Turn Everything Off / Unload: release and reapply game value
 void tick(double now);
 void shutdown();
 }  // namespace highcontrast
