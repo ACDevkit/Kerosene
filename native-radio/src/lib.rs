@@ -1,0 +1,189 @@
+// Local integration for Kerosene. The native radio backend in larp/ is based
+// on ViceRadio 2.3.0 by EmberReD, AGPL-3.0-only. See LICENSE and SOURCES.md.
+// Kerosene owns the playlist, transport and volume. Do not mix a second copy.
+mod larp;
+
+use std::ffi::{CStr, c_char};
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+mod vicehook {
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
+    pub static REPORTS: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
+    pub fn log(line: &str) {
+        if let Ok(mut q) = REPORTS.try_lock() {
+            if q.len() < 32 {
+                q.push_back(line.to_owned());
+            }
+        }
+    }
+}
+mod logo {
+    use std::path::{Path, PathBuf};
+    pub const LOGO: u64 = 0x9b95de898155f659;
+    pub fn texture(key: u64) -> u64 {
+        key
+    }
+    pub fn pool_name(folder: &Path, _: u64) -> PathBuf {
+        folder.join("kero_radio_r3.ttpf")
+    }
+    pub fn has_pool(folder: &Path, key: u64) -> bool {
+        pool_name(folder, key).is_file()
+    }
+}
+
+#[derive(Default)]
+struct Station {
+    radio: larp::Radio,
+    hash: u32,
+    folder: PathBuf,
+    enabled: bool,
+    check: Option<Instant>,
+    tuned: bool,
+}
+static STATION: Mutex<Option<Station>> = Mutex::new(None);
+#[cfg(not(test))]
+unsafe extern "C" {
+    fn kr_fill_pcm(stream: u32, dst: *mut i16, count: usize);
+}
+#[cfg(not(test))]
+fn live_pcm(_: u32, stream: u32, samples: &mut [i16]) {
+    if !samples.is_empty() {
+        unsafe {
+            kr_fill_pcm(stream, samples.as_mut_ptr(), samples.len());
+        }
+    }
+}
+#[cfg(test)]
+fn live_pcm(_: u32, _: u32, samples: &mut [i16]) {
+    samples.fill(0);
+}
+impl Station {
+    fn set(&mut self, on: bool) {
+        if self.enabled == on {
+            return;
+        }
+        self.enabled = on;
+        let entries = if on {
+            vec![larp::Listing {
+                hash: self.hash,
+                name: "KERO Radio".to_string(),
+                logo: Some(logo::LOGO),
+            }]
+        } else {
+            Vec::new()
+        };
+        self.radio.show(entries, 0.0);
+        self.check = None;
+    }
+    fn pump(&mut self) -> bool {
+        if self.enabled && self.radio.show_next_logo(&self.folder) {
+            self.check = None;
+        }
+        if !self.radio.settled() && self.check.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
+            self.check = Some(Instant::now());
+            self.radio.settle();
+        }
+        let listening = self.enabled && self.radio.tuned() == Some(self.hash);
+        if listening != self.tuned {
+            self.tuned = listening;
+            vicehook::log(if listening { "game tuned in" } else { "game tuned out" });
+        }
+        self.radio.settled() || listening
+    }
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kr_start(base: u64, hash: u32, folder: *const c_char) -> i32 {
+    if base == 0 || hash == 0 || folder.is_null() {
+        return 0;
+    }
+    let Ok(mut guard) = STATION.lock() else {
+        return 0;
+    };
+    if guard.is_none() {
+        let Ok(path) = (unsafe { CStr::from_ptr(folder) }).to_str() else {
+            return 0;
+        };
+        if !larp::install(base, larp::Source { fill: live_pcm }) {
+            return 0;
+        }
+        *guard = Some(Station {
+            hash,
+            folder: PathBuf::from(path),
+            ..Station::default()
+        });
+    }
+    let Some(s) = guard.as_mut() else {
+        return 0;
+    };
+    if s.hash != hash {
+        return 0;
+    }
+    s.set(true);
+    let _ = s.pump();
+    1
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn kr_stop() {
+    if let Ok(mut guard) = STATION.lock() {
+        if let Some(s) = guard.as_mut() {
+            let _ = s.radio.show_song(s.hash, " ", " ");
+            s.set(false);
+            let _ = s.pump();
+        }
+    }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn kr_pump() -> i32 {
+    let Ok(mut guard) = STATION.lock() else {
+        return 0;
+    };
+    let Some(s) = guard.as_mut() else {
+        return 0;
+    };
+    i32::from(s.pump() && s.enabled)
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kr_song(title: *const c_char, artist: *const c_char) -> i32 {
+    if title.is_null() || artist.is_null() {
+        return 0;
+    }
+    let Ok(mut guard) = STATION.lock() else {
+        return 0;
+    };
+    let Some(s) = guard.as_mut().filter(|s| s.enabled) else {
+        return 0;
+    };
+    let t = unsafe { CStr::from_ptr(title) }.to_string_lossy();
+    let a = unsafe { CStr::from_ptr(artist) }.to_string_lossy();
+    i32::from(s.radio.show_song(s.hash, &t, &a))
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kr_report(out: *mut u8, len: usize) -> i32 {
+    if out.is_null() || len < 2 {
+        return 0;
+    }
+    let Ok(mut q) = vicehook::REPORTS.try_lock() else {
+        return 0;
+    };
+    let Some(s) = q.pop_front() else {
+        return 0;
+    };
+    let n = s.len().min(len - 1);
+    unsafe {
+        std::ptr::copy_nonoverlapping(s.as_ptr(), out, n);
+        *out.add(n) = 0;
+    }
+    1
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn kr_shutdown() {
+    if let Ok(mut guard) = STATION.lock() {
+        if let Some(s) = guard.take() {
+            s.radio.leave();
+            larp::uninstall();
+        }
+    }
+}
