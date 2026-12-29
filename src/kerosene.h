@@ -339,7 +339,7 @@ void lookBegin(const Vehicle& v);
 void lookShow(const Row& r);
 void lookDrop();
 void lookOriginal();                        // the parts it had when the workshop first opened on it
-void lookHold();                            // something else is about to change the vehicle's parts
+void lookHold(const Vehicle& v);            // something else is about to change the vehicle's parts
 void lookEnd();
 void lookTick(double now);
 // The mod shop's fit: what's in the slot off, the item on (0: just off), checked 0.4 s later; anyPart: the game's add
@@ -674,6 +674,8 @@ bool ready();                               // a workshop may open now: you're t
 bool busy();
 void cover(double now);                     // every frame, under the menu: the picture goes dark while you're moved
 int percent();                              // built so far
+bool holds(Vector3 at, float* floor);       // that's in it, and its floor's height: the game's ground there is the street above
+bool standsIn(Vector3 at, float heading, float halfLen, float halfWid);  // a vehicle there is clear of its walls
 float cameraWay(Vector3 from, Vector3 to);  // the share of that way inside its walls; 1 when you aren't there
 }  // namespace testroom
 // Noclip: fly you (or the vehicle you're in) through everything; really moves you (noclip.cpp).

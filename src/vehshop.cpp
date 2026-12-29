@@ -1381,13 +1381,22 @@ void buildColorGroup(ui::Menu& m) {
         if (c.group == g_colorGroup) colorRow(m, colorPart().slot, c);
 }
 
+std::string small(const std::string& s) {  // every alphabet's letters, not only A to Z
+    std::wstring w = util::toWide(s);
+    if (!w.empty()) CharLowerBuffW(w.data(), DWORD(w.size()));
+    return util::toUtf8(w);
+}
+// The colour as the menu calls it in another language: its name, then its group's.
+std::string toldName(const carcolor::Color& c) { return small(i18n::tr(c.name) + "\n " + i18n::tr(carcolor::groupInfo(c.group).name)); }
+
 void buildColorFind(ui::Menu& m) {
     noRows(m);
     m.action("Search...", "By name (dark red) or by code (#8B1E1E). A code finds the closest colors too.", [] { askColor(false); })
         .val([] { return g_colorQuery.empty() ? i18n::tr("(type)") : "\"" + g_colorQuery + "\""; });
     if (colorsWait(m)) return;
     uint32_t rgb = 0;
-    const std::vector<const carcolor::Color*> found = carcolor::search(palette().colors, g_colorQuery);
+    const std::vector<const carcolor::Color*> found = i18n::language() == "en-US" ? carcolor::search(palette().colors, g_colorQuery)
+                                                                                        : carcolor::search(palette().colors, small(g_colorQuery), 40, toldName);
     if (carcolor::parseCode(g_colorQuery, &rgb) && !found.empty()) {
         const bool same = found[0]->rgb == rgb;
         m.info(carcolor::code(rgb), same ? "The game has exactly this color: it's the first one." : "The game doesn't have this one: the closest first.",
@@ -1672,11 +1681,11 @@ void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart) {
         g_look.settle = util::now() + 0.6;
     }
     const int64_t cur = readSlot(v, slot);
+    for (StockCheck& c : g_stockChecks)  // Back to Stock's tries never go over a newer choice, also when that's how the slot is now
+        if (c.v == v) c.want.on.erase(std::remove_if(c.want.on.begin(), c.want.on.end(), [slot](uint32_t id) { return partSlot(id) == slot; }), c.want.on.end());
     if (cur == int64_t(item)) return;
     noteRide(slot);
     rememberStock(v, slot, cur);
-    for (StockCheck& c : g_stockChecks)  // Back to Stock's tries never go over a newer choice
-        if (c.v == v) c.want.on.erase(std::remove_if(c.want.on.begin(), c.want.on.end(), [slot](uint32_t id) { return partSlot(id) == slot; }), c.want.on.end());
     bool added = false;
     const char* how = "removed";
     if (apiParts()) {
@@ -1845,6 +1854,10 @@ void lookBegin(const Vehicle& v) {
         g_look.on = true;
         return;
     }
+    if (g_look.check > 0. && g_look.v == v && game::exists(v)) {  // or what was put back is still to be looked at: its list, not the car's
+        g_look.on = true;
+        return;
+    }
     const Vehicle was = g_look.firstCar;
     std::vector<uint32_t> first = std::move(g_look.first);
     g_look = Look{};
@@ -1908,7 +1921,10 @@ void lookOriginal() {
     util::log("workshop: the parts it came with: %d changes", n);
     util::notify(n ? "The vehicle has the parts it came with" : "Nothing to put back");
 }
-void lookHold() {
+void lookHold(const Vehicle& v) {
+    forgetPending(v);  // an older choice still tried again would go over the new parts
+    g_stockChecks.erase(std::remove_if(g_stockChecks.begin(), g_stockChecks.end(), [&v](const StockCheck& c) { return c.v == v; }), g_stockChecks.end());
+    if (v != g_look.v) return;
     if (!g_look.on && g_look.settle <= 0.) return;
     lookDrop();
     g_look.dropped = Row{};

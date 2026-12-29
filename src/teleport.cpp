@@ -62,6 +62,8 @@ struct Watch {
     std::string label;
     double until = 0;
     int rescues = 0;
+    bool asItStood = false;  // put exactly there, turned like this (Request): so is a rescue
+    Vector3 rot{};
 };
 Watch g_watch;
 
@@ -343,6 +345,7 @@ void watch(const Entity& e, Vector3 at, float floor, Vector3 home, float homeHea
     g_watch.label = label;
     g_watch.until = util::now() + kWatchSecs;
     g_watch.rescues = 0;
+    g_watch.asItStood = false;
 }
 
 }  // namespace
@@ -384,6 +387,7 @@ static Result landImpl(Request r) {
         util::log("teleport: %s: exact spot (%.1f, %.1f, %.1f), collision %s in %d ms", label.c_str(), x, y, r.to.z,
                   loaded ? (gameSaid ? "reported loaded" : "found by probe") : "not confirmed", out.ms);
         watch(e, r.to, r.to.z - 8.f, home, homeHeading, label);
+        g_watch.asItStood = r.asItStood, g_watch.rot = r.rot;
         if (!r.quiet) util::notify("Teleported to %s", label.c_str());
         out.ok = true;
         out.ground = out.z = r.to.z;
@@ -449,7 +453,9 @@ void tick(double now) {
         if (gen != g_gen) { g_busy = false; return; }
         Watch again = w;
         if (w.rescues < 2) {
-            holdUntilLoaded(w.e, w.at, 500, kExactMaxMs, nullptr, nullptr);
+            Request same;
+            same.asItStood = true, same.rot = w.rot;
+            holdUntilLoaded(w.e, w.at, 500, kExactMaxMs, w.asItStood ? &same : nullptr, nullptr);
             release(w.e);
             again.rescues = w.rescues + 1;
             again.until = util::now() + kWatchSecs;

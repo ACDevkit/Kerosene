@@ -336,6 +336,7 @@ void uiMain() {
             wine::frame(now, ui::takeDrew());  // Gamescope: the overlay's last picture cleared (#38)
             perf::frameEnd(now);
         } else {
+            vspawn::tickLate(now);  // what the game was still making is removed when it lands, menu or not
             undo::tick(now);  // 0.15.0: what the unloading couldn't undo at once (a marker the game kept); then it's one check
         }
         WAIT(0);

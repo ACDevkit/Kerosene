@@ -81,6 +81,7 @@ struct Cover {
 struct Parked { Entity e; Vector3 at{}; double near_ = 0.; };
 std::vector<Parked> g_parked;  // put back up there while you weren't: held until the ground under it has loaded
 
+std::vector<Object> g_made;     // of the room being built, till they're in it: a reload in the middle takes them away
 std::vector<Entity> g_rubbish;  // taken away once you're safely out
 double g_clearAt = 0.;
 bool g_clearing = false;        // the note stays until then: the landing can still send you back down
@@ -273,7 +274,7 @@ bool build(const Entity& keep, Vector3 keepAt) {  // g_room
     const size_t lamps = game::nativeOk(kLampPower) ? g_room.plan.lamps.size() : 0;
     g_done = 0, g_all = int(n + lamps);
     const auto stay = [&] {  // held where it stood meanwhile
-        if (!usable(keep) || !(game::mover() == keep)) return false;
+        if (g_state != State::Going || !usable(keep) || !(game::mover() == keep)) return false;  // or Kerosene was unloaded from its menu
         if (game::dist(game::coords(keep), keepAt) > 0.005f) put(keep, keepAt);
         return true;
     };
@@ -281,12 +282,12 @@ bool build(const Entity& keep, Vector3 keepAt) {  // g_room
     for (const auto& piece : g_room.plan.pieces) asks.push_back({kPanel, world(piece.at)});
     const uint64_t kind = g_room.plan.kind == roomplan::Lamps::Panels ? kLamp : g_room.plan.kind == roomplan::Lamps::Bells ? kHallLamp : kBeamLamp;
     for (size_t i = 0; i < lamps; ++i) asks.push_back({kind, world(g_room.plan.lamps[i])});
-    std::vector<Object> made;
+    std::vector<Object>& made = g_made;
     std::string why;
     const bool atOnce = vspawn::objectsAtOnce(asks, &made, &why, stay), waiting = !atOnce && vspawn::lastTimedOut();  // then it still makes them: not asked twice
     if (!atOnce) util::log("room: not made at once: %s", why.c_str());
     bool ok = !waiting, lit = true;
-    for (size_t i = 0; i < asks.size() && ok; ++i) {
+    for (size_t i = 0; i < asks.size() && ok && g_state == State::Going; ++i) {
         const bool lamp = i >= n;
         if (lamp && !lit) break;
         if (!made[i].valid()) {
@@ -304,6 +305,7 @@ bool build(const Entity& keep, Vector3 keepAt) {  // g_room
         else if (ok && lit) hang(made[i], g_room.plan.lamps[i - n]), g_room.lamps.push_back(made[i]);
         else g_rubbish.push_back(made[i]), game::deleteEntity(made[i]);
     }
+    made.clear();
     if (ok) lampPower();
     return ok;
 }
@@ -377,11 +379,11 @@ bool bringBack() {
         clearSpot(g_home.car);
     } else if (g_home.foot && game::isPed(mover)) {  // else it's a metre too high, and you land with a thud (measured in game)
         r.asItStood = true, r.rot = game::vec(0.f, 0.f, g_home.heading);
-    } else if (own || g_home.low < 0.f) {  // beside your own, or another vehicle in its place: stood on the ground there, not dropped on it
+    } else if (own || g_home.low < 0.f || (g_home.foot && !game::isPed(mover))) {  // beside your own, or another vehicle in its place or yours: stood on the ground there, not dropped on it
         room::P3 lo, hi, myLo{-0.3f, -0.3f, -1.f}, myHi{0.3f, 0.3f, 0.8f};
         boxOf(g_home.car, &lo, &hi);
         if (!game::isPed(mover)) boxOf(mover, &myLo, &myHi);
-        const float beside = !own ? 0.f : hi.x + (game::isPed(mover) ? 1.1f : myHi.x + 1.5f), low = g_home.at.z + (own ? lo.z : g_home.low);
+        const float beside = !own ? 0.f : hi.x + (game::isPed(mover) ? 1.1f : myHi.x + 1.5f), low = g_home.at.z + (own ? lo.z : g_home.foot ? -1.f : g_home.low);
         r.to.x -= std::cos(g_home.heading) * beside, r.to.y -= std::sin(g_home.heading) * beside;
         float z = low;
         if (!game::groundZ(r.to, &z) || std::fabs(z - low) > 1.5f) z = low + 0.3f;
@@ -394,6 +396,7 @@ bool bringBack() {
     return false;
 }
 
+constexpr int kEveryone = 1000;  // the lists give the nearest this many
 // What Kerosene spawned in the room goes with it: without a floor it would fall for ever.
 std::vector<Entity> guests(const Room& r) {
     const Entity mover = game::mover();
@@ -402,15 +405,27 @@ std::vector<Entity> guests(const Room& r) {
         if (e == mover || e == Entity(g_home.car) || e == Entity(game::me()) || bodyguards::isBodyguard(e) || !game::spawnedByKerosene(e)) return;
         if (roomplan::where(r.plan, p3(game::coords(e)) - p3(r.floor)) == roomplan::Where::In) out.push_back(e);
     };
-    for (const Vehicle& v : game::nearbyVehicles(r.plan.hx + r.plan.hy + 60.f, 24)) add(v);
-    for (const Ped& p : game::nearbyPeds(r.plan.hx + r.plan.hy + 60.f, 24)) add(p);
+    for (const Vehicle& v : game::nearbyVehicles(r.plan.hx + r.plan.hy + 60.f, kEveryone)) add(v);
+    for (const Ped& p : game::nearbyPeds(r.plan.hx + r.plan.hy + 60.f, kEveryone)) add(p);
     return out;
+}
+
+// The game makes a car you drove again where it last stood, after it was deleted (seen in game, on a street too): down
+// here one of a room before would stand in the way. Population type 6, which nothing a script made has.
+void sweepCopies() {
+    int n = 0;
+    for (Vehicle& v : game::nearbyVehicles(g_room.plan.hx + g_room.plan.hy + 60.f, kEveryone)) {
+        const Vector3 at = game::coords(v);
+        if (v == Vehicle(g_home.car) || !below(at) || roomplan::where(g_room.plan, local(at)) == roomplan::Where::Away) continue;
+        if (ENTITY::GET_ENTITY_POPULATION_TYPE(v) == 6 && !game::spawnedByKerosene(v)) game::deleteEntity(v), ++n;
+    }
+    if (n) util::log("room: %d of the game's copies of deleted cars taken away", n);
 }
 
 // Your bodyguards keep up with you, into the room too: they come along when you go.
 std::vector<Ped> guards(const Room& r) {
     std::vector<Ped> out;
-    for (const Ped& p : game::nearbyPeds(r.plan.hx + r.plan.hy + 60.f, 24))
+    for (const Ped& p : game::nearbyPeds(r.plan.hx + r.plan.hy + 60.f, kEveryone))
         if (bodyguards::isBodyguard(p) && !PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) &&
             roomplan::where(r.plan, p3(game::coords(p)) - p3(r.floor)) == roomplan::Where::In) out.push_back(p);
     return out;
@@ -594,6 +609,7 @@ void refitJob() {
         }
     };
     const auto keepOld = [&](const char* how) {
+        if (g_state != State::Going) return;  // unloaded from the menu meanwhile: both are gone, you're up
         if (usable(mover)) {
             still(mover);
             put(mover, was);
@@ -863,6 +879,10 @@ void unloadNow() {
     }
     for (Entity& e : g_rubbish) game::deleteEntity(e);
     g_rubbish.clear();
+    for (Object& o : g_made) {  // as long as it was: a job can still be filling it
+        if (o.valid()) game::deleteEntity(o);
+        o = Object{};
+    }
 }
 
 void drawLights() {
@@ -926,6 +946,13 @@ bool ready() {
     return true;
 }
 
+bool holds(Vector3 at, float* floor) {
+    if (g_state != State::In || roomplan::where(g_room.plan, local(at)) != roomplan::Where::In) return false;
+    *floor = g_room.floor.z;
+    return true;
+}
+bool standsIn(Vector3 at, float heading, float halfLen, float halfWid) { return roomplan::standsIn(g_room.plan, local(at), heading, halfLen, halfWid); }
+
 float cameraWay(Vector3 from, Vector3 to) {
     return g_state == State::In ? roomplan::inside(g_room.plan, local(from), local(to)) : 1.f;
 }
@@ -961,7 +988,7 @@ void tick(double now, bool pageOpen) {
     clear(now);
     if (g_state != State::In) return;
     drawLights();
-    if (now >= g_powerAt) g_powerAt = now + 0.5, lampPower();  // the slider; and a lamp the game has only just loaded
+    if (now >= g_powerAt) g_powerAt = now + 0.5, lampPower(), sweepCopies();  // the slider; and a lamp the game has only just loaded
     const Entity mover = game::mover();
     if (!game::exists(mover) || teleport::watching() || flying() || jobs::busy()) return;  // on the way somewhere: judged when it's over
     if (CAM::IS_SCREEN_FADED_OUT() || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS()) return;

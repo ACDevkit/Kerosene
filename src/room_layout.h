@@ -169,6 +169,11 @@ inline Where where(const Plan& p, P3 at) {
     return Where::In;
 }
 // A note of a way back was left on disk (a crash, a reload, a save made in the room). True: you're down there, go back.
+// A vehicle's place on the floor, turned by HEADING: clear of the walls.
+inline bool standsIn(const Plan& p, P3 at, float heading, float halfLen, float halfWid) {
+    const float s = std::fabs(std::sin(heading)), c = std::fabs(std::cos(heading)), gap = 0.2f;
+    return std::fabs(at.x) + halfLen * s + halfWid * c + gap <= p.hx && std::fabs(at.y) + halfLen * c + halfWid * s + gap <= p.hy;
+}
 // False: you're somewhere else, or it's another save: the note is of no use.
 inline bool stillBelow(P3 me, P3 floor) {
     return std::hypot(me.x - floor.x, me.y - floor.y) < 150.f && me.z < floor.z + 40.f;

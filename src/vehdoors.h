@@ -1,5 +1,6 @@
 // Kerosene - what a vehicle opens in the 3D Vehicle Workshop: its doors, hood, trunk and windows. What the workshop opened is
-// shut again when it closes; what was open before stays. No natives here: showroom.cpp passes them in (tests\ has its own).
+// shut again when it closes; what was open before stays. Not a window that was down before: no known native says it is, so it
+// goes up with the others, if the workshop rolled them down. No natives here: showroom.cpp passes them in (tests\ has its own).
 #pragma once
 #include <algorithm>
 
@@ -64,7 +65,8 @@ public:
     // HERE: the vehicle is still there.
     void end(bool here) {
         if (m_on && here) {
-            for (int i = 0; i < kCount; ++i) if (has(i) && m_open[i] != m_was[i]) m_game.move(i, m_was[i]);
+            for (int i = 0; i < kCount; ++i)  // as told, and as it is: a new part comes on shut
+                if (has(i) && (m_open[i] != m_was[i] || m_game.isOpen(i) != m_was[i])) m_game.move(i, m_was[i]);
             if (m_windows) m_game.windows(false);
         }
         *this = Doors{};

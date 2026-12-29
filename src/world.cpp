@@ -604,7 +604,8 @@ void tick(double now) {
     // the range ambient cars are made in, and every second removes the traffic or people that still appeared within 100 m
     // (never you, your cars, bodyguards, story-mission characters or anything Kerosene spawned). One sweep for both, and
     // none while Keep Area Clear does the same.
-    suppressTraffic(g_traffic == 0);
+    // In the room only the first: the sweep would take the cars over it, one you left there too.
+    suppressTraffic(traffic == 0);
     static double s_nextSweep = 0;
     if ((g_traffic == 0 || g_peds == 0) && !g_keepClear && now >= s_nextSweep) {
         s_nextSweep = now + 1.0;

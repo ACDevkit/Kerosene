@@ -269,6 +269,7 @@ bool g_stuck = false;    // a finish slot couldn't be emptied
 bool g_damaged = false;  // a removal took the gun, or its base part
 bool g_showing = false;  // the 3D Weapon Workshop only shows a part: the gun is never swapped for that, unless it's damaged
 bool g_kept = false;     // the setup of a gun that didn't come back is in Saved Weapons
+uint64_t g_freshGuid[2] = {};  // the last fresh copy: it stands for the ones it was given for
 struct Trying {
     explicit Trying(bool may) : was(g_mayTry) { g_mayTry = may; }
     ~Trying() { g_mayTry = was; }
@@ -474,6 +475,12 @@ std::string fitOn(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, s
     }
     util::log("wmods: fit %08X on %08X: in slot %08X (held %08X before, %d taken off), %s, equip %d, %s", part, weapon, f.slot, before,
               offs, steps.c_str(), r1, on ? "fitted" : "not fitted");
+    if (Gun now; !on && cleared && !g_damaged && readGun(p, weapon, &now))  // the new one goes again, the one it had comes back
+        for (const Part& q : now.parts)
+            if (q.guid[0] == f.guid[0] && q.guid[1] == f.guid[1]) {
+                if (deleteFinish(p, now, q, false)) fitOn(p, weapon, cleared, slot, nullptr, false);
+                break;
+            }
     if (how) *how = steps;
     if (on && WEAPON::HAS_PED_GOT_WEAPON(p, weapon, 0, FALSE)) WEAPON::SET_CURRENT_PED_WEAPON(p, weapon, TRUE, 0, FALSE, FALSE, 0);
     return on ? "" : "equip";
@@ -1060,9 +1067,9 @@ void dropKept(int slot, const Kit& k);
 // Worker fiber: every carried copy of the gun swapped for one fresh one set up as `want`: a fresh gun's finish slots are
 // empty. Nothing else you carry is ever replaced for it, and its setup is in Saved Weapons while it's away. 1 done, as far as
 // it went (*no: parts that didn't go on; *given: it is a fresh one), 0 the gun is as it was, -1 it isn't on you anymore, -2
-// that couldn't be told (for both `want` stays in Saved Weapons).
-int freshCopy(const Ped& me, uint32_t weapon, const Kit& want, bool hands, int* no, bool* given) {
-    *no = 0, *given = false;
+// that couldn't be told (for both `want` stays in Saved Weapons). *slot: where that is after a 1, for dropKept once all is on it.
+int freshCopy(const Ped& me, uint32_t weapon, const Kit& want, bool hands, int* no, bool* given, int* slot) {
+    *no = 0, *given = false, *slot = -1;
     const bool damaged = g_damaged;
     Trying off(false);  // a fresh gun is never tried on
     if (!stillMe(me)) {
@@ -1085,6 +1092,10 @@ int freshCopy(const Ped& me, uint32_t weapon, const Kit& want, bool hands, int* 
     });
     util::log("wmods: %08X: a fresh copy for its finishes, for %zu carried; its setup: %s", weapon, old.size(), encodeKit(want).c_str());
     const int kept = keepSetup(want);
+    if (!g_kept && !damaged) {
+        util::log("wmods: %08X: no Saved Weapons slot free for its setup: not swapped", weapon);
+        return 0;
+    }
     for (const Gun& g : old) {
         if (!stillMe(me)) break;
         removeByGuid(me, g.guid);
@@ -1110,6 +1121,7 @@ int freshCopy(const Ped& me, uint32_t weapon, const Kit& want, bool hands, int* 
         weapons::giveFor(me, weapon, false, false);
         Gun g;
         on = *given = weapons::onPed(me, weapon) && readGun(me, weapon, &g) && lockerSlot(g.slot);
+        if (on) g_freshGuid[0] = g.guid[0], g_freshGuid[1] = g.guid[1];
     }
     if (!stillMe(me)) return -2;
     if (!on) {
@@ -1119,7 +1131,7 @@ int freshCopy(const Ped& me, uint32_t weapon, const Kit& want, bool hands, int* 
     if (*given && !left) g_damaged = false;
     applyKitAll(me, want, no);
     if (!stillMe(me)) return -2;
-    dropKept(kept, want);
+    *slot = kept;
     if (hands && WEAPON::HAS_PED_GOT_WEAPON(me, weapon, 0, FALSE)) WEAPON::SET_CURRENT_PED_WEAPON(me, weapon, TRUE, 0, FALSE, FALSE, 0);
     return 1;
 }
@@ -1240,8 +1252,8 @@ Outcome applyOnce(uint32_t weapon, const Plan& asked) {
     const WmWeapon* w = findGun(weapon);
     const uint32_t hides = w && partOn && weapons::isVariant(weapon, want.base) ? want.base : 0;
     if (hides) want.base = w->basePart;
-    int no = 0;
-    const int r = freshCopy(me, weapon, want, hands, &no, &o.fresh);
+    int no = 0, kept = -1;
+    const int r = freshCopy(me, weapon, want, hands, &no, &o.fresh, &kept);
     if (r == 0) {
         Trying off(false);
         run(false);
@@ -1263,6 +1275,7 @@ Outcome applyOnce(uint32_t weapon, const Plan& asked) {
         else if (!on) ++o.missing;
     }
     if (o.no) o.why = "finishset";
+    if (!o.missing) dropKept(kept, want);
     util::log("wmods: %08X: on %s: %d set, %d not, %d of its other parts didn't go back", weapon, o.fresh ? "a fresh copy" : "the copy left", o.ok, o.no, o.missing);
     return o;
 }
@@ -1277,7 +1290,7 @@ Outcome applyPlan(uint32_t weapon, const Plan& asked) {
 }
 void sayMissing(const Outcome& o, const std::string& shown) {
     if (o.fresh && !o.missing) util::notify(i18n::tr("%s: on a fresh copy of the gun, with its other parts").c_str(), shown.c_str());
-    if (o.missing) util::notify(i18n::tr("%s: %d of the gun's other parts didn't go back on").c_str(), shown.c_str(), o.missing);
+    if (o.missing) util::notify(i18n::tr(g_kept ? "%s: %d of the gun's other parts didn't go back on. Its setup is in Saved Weapons" : "%s: %d of the gun's other parts didn't go back on").c_str(), shown.c_str(), o.missing);
 }
 // The lists of the slots a job set, to what's on the gun now. In place, never cleared: the pages' rows point into g_pick. The
 // other rows stay: you may be choosing in one.
@@ -1853,14 +1866,16 @@ struct OnCopy {  // readGun reads this copy meanwhile
     explicit OnCopy(int i) { g_forceCopy = i; }
     ~OnCopy() { g_forceCopy = -1; }
 };
+bool freshOne(const Gun& g) { return (g_freshGuid[0] | g_freshGuid[1]) && g.guid[0] == g_freshGuid[0] && g.guid[1] == g_freshGuid[1]; }
 // The carried copy the part is shown on. -1: the usual one (there's one, or none is chosen yet), -2: it isn't there anymore.
 int lookCopy(const Ped& me) {
     const std::vector<int> c = carriedCopies(me, g_look.weapon);
-    if (c.size() <= 1 || g_look.shown.empty()) return -1;
+    if (c.empty() || g_look.shown.empty() || !(g_look.copy[0] | g_look.copy[1])) return -1;
     for (int i : c) {
-        OnCopy only(i);
+        OnCopy only(c.size() == 1 ? -1 : i);
         Gun g;
-        if (readGun(me, g_look.weapon, &g) && g.guid[0] == g_look.copy[0] && g.guid[1] == g_look.copy[1]) return i;
+        if (!readGun(me, g_look.weapon, &g)) continue;
+        if ((g.guid[0] == g_look.copy[0] && g.guid[1] == g_look.copy[1]) || freshOne(g)) return c.size() == 1 ? -1 : i;
     }
     return -2;
 }
@@ -2104,40 +2119,40 @@ static bool putFirst(const Ped& me, uint32_t weapon) {
     const Kit first = g_look.first;
     const auto firsts = g_look.firsts;
     const std::vector<int> copies = carriedCopies(me, weapon);
+    struct Back { int copy; Kit kit; };
+    std::vector<Back> back;  // each copy its own setup, told by its GUID; a fresh one Kerosene swapped them for has the first's
     int failed = 0;
-    Kit now;
-    bool all = true, same = true;
-    for (const auto& f : firsts) same &= sameKit(f.second, first);
-    // As many as there were, or fewer (a swap makes one of them all): none that you got since.
-    if (copies.size() <= 1 || (same && copies.size() <= firsts.size())) {
-        applyKit(me, first, &failed);
-        all = readKit(me, weapon, &now) && sameKit(now, first);
-        if (!all) keepSetup(first);
-        for (const auto& f : firsts)  // a different copy that isn't there anymore
-            if (!sameKit(f.second, first)) keepSetup(f.second), all = false;
-        return all;
-    }
-    std::set<std::pair<uint64_t, uint64_t>> met;
-    for (int i : copies) {  // different ones: each its own
-        if (!stillMe(me)) return keepSetup(first), false;
+    bool all = true, others = false;
+    for (int i : copies) {
+        OnCopy only(copies.size() == 1 ? -1 : i);
         Gun gun;
-        {
-            OnCopy only(i);
-            if (!readGun(me, weapon, &gun)) { all = false; continue; }
-        }
+        if (!readGun(me, weapon, &gun)) { all = false, others = true; continue; }
         const auto f = std::find_if(firsts.begin(), firsts.end(), [&](const auto& e) { return e.first == std::make_pair(gun.guid[0], gun.guid[1]); });
-        if (f == firsts.end()) continue;  // you got it since
-        met.insert(f->first);
-        OnCopy only(i);
-        g_showing = true;
-        applyKit(me, f->second, &failed);
-        g_showing = false;
-        if (readKit(me, weapon, &now) && sameKit(now, f->second)) continue;
-        keepSetup(f->second);
-        all = false;
+        if (f != firsts.end()) back.push_back({i, f->second});
+        else if (freshOne(gun)) back.push_back({i, first});
+        else others = true;  // you got it since: left alone
     }
-    for (const auto& f : firsts)
-        if (!met.count(f.first)) keepSetup(f.second), all = false;  // not there anymore
+    const auto went = [&](const Kit& k) {
+        Kit now;
+        if (readKit(me, weapon, &now) && sameKit(now, k)) return;
+        keepSetup(k);
+        all = false;
+    };
+    if (!back.empty() && !others && std::all_of(back.begin(), back.end(), [&](const Back& b) { return sameKit(b.kit, back[0].kit); })) {
+        applyKit(me, back[0].kit, &failed);  // on all of them
+        went(back[0].kit);
+    } else {
+        for (const Back& b : back) {
+            if (!stillMe(me)) return keepSetup(first), false;
+            OnCopy only(b.copy);
+            g_showing = true;
+            applyKit(me, b.kit, &failed);
+            g_showing = false;
+            went(b.kit);
+        }
+    }
+    for (const auto& f : firsts)  // a different one that isn't there anymore
+        if (std::none_of(back.begin(), back.end(), [&](const Back& b) { return sameKit(b.kit, f.second); })) keepSetup(f.second), all = false;
     return all;
 }
 void lookOriginal() {
@@ -2338,14 +2353,18 @@ int applyKit(const Ped& p, const Kit& k, int* failedOut) {
         changed = std::max(changed, applyKitAll(p, k, &failed));
     } else if (safe && (g_stuck || g_damaged)) {
         g_showing = false, g_forceCopy = -1;  // every copy is part of this
-        int no = 0;
+        int no = 0, kept = -1;
         bool given = false;
-        const int r = freshCopy(p, k.weapon, k, hands, &no, &given);
+        const int r = freshCopy(p, k.weapon, k, hands, &no, &given, &kept);
         if (r == 0) {  // none: what else goes on, on the one there is
             Trying off(false);
             changed = std::max(changed, applyKitAll(p, k, &failed));
         }
-        if (r > 0) changed = std::max(changed, 1), failed = no;
+        if (r > 0) {
+            changed = std::max(changed, 1), failed = no;
+            if (!no) dropKept(kept, k);
+            else if (g_kept) util::notify("%s: %s", weapons::label(k.weapon).c_str(), i18n::tr("not every part went back on. Its setup is in Saved Weapons").c_str());
+        }
         if (r < 0) {
             changed = 0, failed = std::max(failed, 1);
             util::notify("%s: %s", weapons::label(k.weapon).c_str(), stopText(r == -1 ? "lost" : "unsure").c_str());

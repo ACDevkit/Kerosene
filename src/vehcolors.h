@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -172,8 +173,9 @@ inline const Color* nearest(const std::vector<Color>& all, uint32_t rgb, float* 
     return best;
 }
 
-// A code: the closest colours, the closest first. Words: every word begins one in the colour's name, group or code.
-inline std::vector<const Color*> search(const std::vector<Color>& all, const std::string& text, size_t closest = 40) {
+// A code: the closest colours, the closest first. Words: every word begins one in the colour's name, group or code, or in what
+// ALSO says of it (the names in the menu's language), in small letters as TEXT.
+inline std::vector<const Color*> search(const std::vector<Color>& all, const std::string& text, size_t closest = 40, const std::function<std::string(const Color&)>& also = {}) {
     std::vector<const Color*> out;
     uint32_t rgb = 0;
     if (parseCode(text, &rgb)) {
@@ -197,14 +199,20 @@ inline std::vector<const Color*> search(const std::vector<Color>& all, const std
     if (parts.empty()) return out;
     std::string phrase;
     for (const std::string& p : parts) phrase += p;
-    for (const Color& c : all)
-        if (std::all_of(parts.begin(), parts.end(), [&](const std::string& p) { return c.find.find(p) != std::string::npos; }))
-            out.push_back(&c);
+    std::map<const Color*, std::string> told;
+    for (const Color& c : all) {
+        const std::string more = also ? " " + also(c) : std::string();
+        if (!std::all_of(parts.begin(), parts.end(), [&](const std::string& p) { return c.find.find(p) != std::string::npos || more.find(p) != std::string::npos; })) continue;
+        out.push_back(&c);
+        if (also) told[&c] = more;
+    }
     // "red" is Red before Dark Red and Burgundy.
     const auto rank = [&](const Color* c) {
         std::string n = " " + low(c->name);
         if (n == " gray") n = " grey";
-        return n == phrase ? 0 : c->find.find(phrase) != std::string::npos ? 1 : 2;
+        const auto t = told.find(c);
+        const std::string& more = t == told.end() ? std::string() : t->second;
+        return n == phrase || more == phrase || more.compare(0, phrase.size() + 1, phrase + "\n") == 0 ? 0 : c->find.find(phrase) != std::string::npos || more.find(phrase) != std::string::npos ? 1 : 2;
     };
     std::stable_sort(out.begin(), out.end(), [&](const Color* a, const Color* b) { return rank(a) < rank(b); });
     return out;

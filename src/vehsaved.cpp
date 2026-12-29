@@ -180,7 +180,7 @@ void saveInto(int slot, bool askName) {
 void restore(const Vehicle& v, const Saved& s) {
     if (!game::exists(v)) return;
     for (int i = 0; i < 3 && game::exists(v); ++i) WAIT(0);
-    vshop::lookHold();
+    vshop::lookHold(v);
     WAIT(0);  // what it put back and the saved finish never in one frame
     if (!game::exists(v)) return;
     // 1. The kit: its preset, else the first preset of the saved kit, when the car isn't on that kit already.

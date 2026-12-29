@@ -933,9 +933,9 @@ uint64_t* nativeCall() {
     else if (n == "_0xBAF45734DD937C4E") { ++g_removeCalls; if (g_removeWorks && g_tracker.count(E(0)) && g_tracker[E(0)] == uint32_t(E(2))) g_tracker.erase(E(0)); }
     else if (n == "_0xC16C62D9131B10A7" || n == "_0xA94B764BC661FD57") {
         static uint64_t arr[2][16]; uint64_t* a = arr[n == "_0xC16C62D9131B10A7" ? 0 : 1];
-        memset(a, 0, sizeof(arr[0])); a[0] = 0x7FFB10294750ull; a[2] = 2; uint32_t* d = (uint32_t*)&a[5];
+        memset(a, 0, sizeof(arr[0])); a[0] = 0x7FFB10294750ull; a[1] = 2; a[2] = 4; uint32_t* d = (uint32_t*)&a[5];
         if (n == "_0xC16C62D9131B10A7") { d[0] = 0x06540D01; d[1] = 0x1A465A63; } else { d[0] = 0x964A9DD9; d[1] = g_applied.count(E(0)) ? g_applied[E(0)] : 0x8B1EA617;
-            if (g_tracker.count(E(0))) { d[2] = g_tracker[E(0)]; a[2] = 3; } }
+            if (g_tracker.count(E(0))) { d[2] = g_tracker[E(0)]; a[1] = 3; } }
         ((uint64_t*)E(2))[0] = (uint64_t)a; }
     return g_ret;
 }
@@ -2645,7 +2645,7 @@ static int weaponsRun() {
     back();
     CHECK(open("Hidden & Unused"), "Give Weapons > Hidden & Unused");
     rows = labels();
-    CHECK(rows.size() == 12 && !count(rows, "Unarmed Variant 1") && count(rows, "Unarmed Variant 2") && count(rows, "Unnamed Throwable"),
+    CHECK(rows.size() == 12 && !count(rows, "Unarmed Variant 1") && count(rows, "Animal: Dog, Cat & Small Animals") && count(rows, "Throwable Without a Model"),
           "Hidden & Unused: what the game accepts of it (%zu)", rows.size());
     back();
     CHECK(open("Unique Variants"), "Give Weapons > Unique Variants");

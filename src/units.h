@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 namespace units {
 inline bool g_imperial = false;
@@ -23,9 +24,16 @@ inline std::string number(double v, int decimals, bool sign) {
     if (decimals > 0 && s.size() > 2 && s.compare(s.size() - 2, 2, ".0") == 0) s.resize(s.size() - 2);
     return s;
 }
+// TEXT has a value in UNIT: "60 mph", not the "in" of "5 cm in either direction".
+inline bool has(const std::string& text, const char* unit) {
+    const std::string u = std::string(" ") + unit;
+    for (size_t at = text.find(u); at != std::string::npos; at = text.find(u, at + 1))
+        if (at && digit(text[at - 1]) && (at + u.size() >= text.size() || !word(text[at + u.size()]))) return true;
+    return false;
+}
 }  // namespace detail
 
-// "Within 30 m, 50 km/h" -> "Within 98 ft, 31 mph", "1-10 m" -> "3.3-33 ft" with imperial units on; else TEXT as it is. A unit
+// "Within 30 m, 50 km/h" -> "Within 98 ft, 31 mph", "1-10 m" -> "3.3-33 ft", "50 / 100 km/h" -> "31 / 62 mph" with imperial units on; else TEXT as it is. A unit
 // whose other one the text names too ("0-100 km/h or 0-60 mph") stays.
 inline std::string show(const std::string& text) {
     using namespace detail;
@@ -49,10 +57,16 @@ inline std::string show(const std::string& text) {
     for (size_t i = 0; i < text.size();) {
         const char before = i ? text[i - 1] : ' ';
         if (!digit(text[i]) || word(before) || before == '.' || before == '#') { out += text[i++]; continue; }
-        int d1 = 0, d2 = 0;
-        const size_t e1 = numberEnd(i, &d1);
-        size_t second = 0, last = e1;
-        if (e1 + 1 < text.size() && text[e1] == '-' && digit(text[e1 + 1])) second = e1 + 1, last = numberEnd(second, &d2);
+        struct Number { size_t at, end; int decimals; };  // the ones before one unit: a range, or a list with slashes
+        std::vector<Number> all{{i, 0, 0}};
+        size_t last = all[0].end = numberEnd(i, &all[0].decimals);
+        for (;;) {
+            const size_t next = all.size() == 1 && text.compare(last, 1, "-") == 0 ? last + 1 : text.compare(last, 3, " / ") == 0 ? last + 3 : text.size();
+            if (next >= text.size() || !digit(text[next])) break;
+            Number n{next, 0, 0};
+            last = n.end = numberEnd(next, &n.decimals);
+            all.push_back(n);
+        }
         const size_t u = last < text.size() && text[last] == ' ' ? last + 1 : last;
         const Unit* hit = nullptr;
         size_t end = last;
@@ -61,12 +75,14 @@ inline std::string show(const std::string& text) {
             if (text.compare(u, n, k.from) != 0) continue;
             const char after = u + n < text.size() ? text[u + n] : ' ';
             if (word(after) || after == '/' || after == '\'') continue;
-            if (text.find(std::string(" ") + k.to) == std::string::npos) hit = &k, end = u + n;
+            if (!has(text, k.to)) hit = &k, end = u + n;
             break;
         }
         if (!hit) { out.append(text, i, last - i); i = last; continue; }
-        out += turned(i, e1, d1, *hit);
-        if (second) out += "-" + turned(second, last, d2, *hit);
+        for (size_t n = 0; n < all.size(); ++n) {
+            if (n) out.append(text, all[n - 1].end, all[n].at - all[n - 1].end);
+            out += turned(all[n].at, all[n].end, all[n].decimals, *hit);
+        }
         out.append(text, last, u - last);
         out += hit->to;
         metres |= hit->from[0] == 'm' && !hit->from[1];

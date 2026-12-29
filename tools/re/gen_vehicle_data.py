@@ -474,6 +474,13 @@ BY_SLOT = {
 parts.update(BY_SLOT)
 
 # ---- vehicle_parts.txt ---------------------------------------------------------------------------------------
+# The standout liveries (L) aren't made here: which ones show on other models was seen in game. They're kept as they are.
+liveries = []
+for d in (OUT, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data')):
+    p = os.path.join(d, 'vehicle_parts.txt')
+    if not liveries and os.path.exists(p):
+        with open(p, encoding='utf-8') as f:
+            liveries = [l for l in f if l.startswith(('L|', '# L|'))]
 with open(os.path.join(OUT, 'vehicle_parts.txt'), 'w', encoding='utf-8', newline='\n') as f:
     f.write('# Kerosene vehicle parts (0.11.1), from the game files (tools/re/gen_vehicle_data.py; build 1.0.2.1).\n'
             '# S|slot hash|group|name: a mod slot (the hash is joaat of its name in _common/modtypes)\n'
@@ -495,6 +502,7 @@ with open(os.path.join(OUT, 'vehicle_parts.txt'), 'w', encoding='utf-8', newline
         for (mm, kit), ps in presets.items():
             if mm == m and kit not in known:
                 f.write('K|%s|%s||%s\n' % (m, kit, ','.join(ps)))
+    f.writelines(liveries)
 
 with open(os.path.join(OUT, 'vehicle_model_parts.txt'), 'w', encoding='utf-8', newline='\n') as f:
     f.write('# Kerosene: each model\'s parts across all its kits\' presets (gen_vehicle_data.py), for Mod Shop > Parts for\n'
