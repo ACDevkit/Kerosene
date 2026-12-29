@@ -11,6 +11,7 @@
 #include "ttpf.h"
 #include "undo.h"
 #include "vhx.h"
+#include "kero_station.h"
 
 namespace keroradio {
 namespace {
@@ -31,6 +32,11 @@ double g_iconSince = 0;
 constexpr double kIconWait = 20;  // the station comes without it then
 
 void iconIn(double now) {
+    if (native_station::selected()) {
+        // The native wheel uses the logo pool belonging to the station.
+        g_iconDone = true;
+        return;
+    }
     if (!g_iconSince) g_iconSince = now;
     if (!vhx::ready(vhx::Feature::Textures)) return void(g_iconDone = true);
     if (!vpreview::lookForPictures()) return void(g_iconDone = now > g_iconSince + kIconWait);

@@ -15,6 +15,8 @@ void add(uint32_t station, const std::wstring& folder);  // reads which songs ar
 void reread(uint32_t station, const std::wstring& folder);  // the songs there now. The one that plays goes on, if it's still there
 void own(uint32_t station, float level, bool shuffle);     // for this one station: its own loudness instead of everybody's, and its order
 int count(uint32_t station);
+// The on-air entry, including while another station is selected. Script thread only.
+const std::wstring* playingKero(double& since);
 uint64_t look(const std::wstring& folder);                 // another number when a song in it is another. 0: none
 void remove(uint32_t station);                           // one that plays stops
 bool any();

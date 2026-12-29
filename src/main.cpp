@@ -6,6 +6,7 @@
 #include "drivetrain.h"
 #include "undo.h"
 #include "vhx.h"
+#include "kero_station.h"
 
 #include <chrono>
 
@@ -318,6 +319,7 @@ void uiMain() {
             PERF("bodyshape::tick", bodyshape::tick(now));
             PERF("keroradio::tick", keroradio::tick(now));  // KERO Radio (0.15.0)
             PERF("undo::tick", undo::tick(now));  // 0.15.0: before the addons, so they find what's gone already dropped
+            native_station::update(now);
             PERF("addons::tick", addons::tick(now, dt));
             PERF("npc::drawHud", npc::drawHud());
             PERF("freecam::drawHud", freecam::drawHud());

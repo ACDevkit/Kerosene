@@ -1,0 +1,78 @@
+// KERO Radio. Only the built-in station uses this transport on VISE.
+// Kerosene owns the playlist and programme. The game mixes the native stereo feed.
+#pragma once
+#include "kerosene.h"
+#ifdef KERO_NATIVE_RADIO
+#include "kero_track.h"
+#include "kero_air.h"
+extern "C" int kr_start(uint64_t base, uint32_t hash, const char* dataPath);
+extern "C" void kr_stop();
+extern "C" void kr_shutdown();
+extern "C" int kr_report(char* out, size_t cap);
+namespace native_station {
+inline bool active = false;
+inline bool started = false;
+inline native_track::State state;
+inline bool selected() {
+    static const bool vise = GetModuleHandleW(L"vise_core.dll") != nullptr;
+    return vise;
+}
+inline void drain() {
+    char msg[512];
+    for (int i = 0; i < 12 && kr_report(msg, sizeof(msg)); ++i)
+        util::log("kero radio: %s", msg);
+}
+inline void shutdown() {
+    if (!started) return;
+    started = active = false;
+    kair::stop();
+    kr_shutdown();
+}
+inline bool start(uint32_t hash) {
+    if (!selected() || !hash || getGameVersion() != KEROSENE_GAME_BUILD) return false;
+    if (active) return true;
+    static const bool cleanup = util::onPluginUnload(shutdown);
+    if (!cleanup) return false;
+    const auto base = reinterpret_cast<uint64_t>(getGameBase());
+    const std::string folder = util::toUtf8(util::dataDir());
+    if (folder.empty() || !kr_start(base, hash, folder.c_str())) {
+        drain();
+        util::log("kero radio: native station not ready");
+        return false;
+    }
+    started = active = true;
+    state = {};
+    util::log("kero radio: native wheel, 0x%08X, Kerosene playlist", hash);
+    drain();
+    return true;
+}
+inline void stop() {
+    if (!active) return;
+    active = false;
+    state = {};
+    kr_stop();
+    drain();
+}
+inline void update(double now) {
+    if (!started) return;
+    if (active)
+        state.tick(now);
+    else if (now >= state.refresh) {
+        kr_pump(); // take the listing off the wheel once the listener has left
+        state.refresh = now + 1.0;
+    }
+    drain();
+}
+} // namespace native_station
+#else
+namespace native_station {
+inline bool selected() {
+    return false;
+}
+inline bool start(uint32_t) {
+    return false;
+}
+inline void stop() {}
+inline void update(double) {}
+} // namespace native_station
+#endif

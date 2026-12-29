@@ -12,6 +12,7 @@
 #include "radio_songs.h"
 #include "undo.h"
 #include "vhx.h"
+#include "kero_station.h"
 
 #include <atomic>
 #include <initializer_list>
@@ -113,6 +114,7 @@ struct Station {
     std::string name;
     std::wstring path;
     uint64_t icon;
+    bool native = false;
 };
 // The game's one script timecycle modifier, while one of ours is on it. The index the game gives it is known only some
 // frames later (3282 for w_mod_precip_0, read -1 at first): until then it isn't sure.
@@ -582,6 +584,22 @@ void retune(uint32_t hash) {
     const int top = topOf(radioTune());
     if (top >= 0 && uint32_t(g_list[top].value.u) == hash) later(radioTune());
 }
+void stationRemoved(const Key& k) {
+    if (!isOurs(uint32_t(k.a))) {
+        if (g_radio.gone.size() >= kOurs) g_radio.gone.erase(g_radio.gone.begin());
+        g_radio.gone.push_back(uint32_t(k.a));
+    }
+    addOurs(uint32_t(k.a)), lookAtRadio();
+    retune(uint32_t(k.a));
+}
+bool stationReady(uint32_t hash) {
+    if (std::find(g_radio.gone.begin(), g_radio.gone.end(), hash) != g_radio.gone.end()) {  // it's there again: a player who picked it stays on it
+        notGone(hash);
+        g_radio.ours.erase(std::remove(g_radio.ours.begin(), g_radio.ours.end(), hash), g_radio.ours.end());
+        markRadio();
+    }
+    return true;
+}
 bool stationOn(Entry& e) {
     const vhx::Calls& vh = vhx::calls();
     const uint32_t hash = uint32_t(e.key.a);
@@ -601,7 +619,9 @@ bool stationOn(Entry& e) {
         at->sure = false;
         seeRadio();
         songs::remove(hash);
-        if (!vh.radioStationRemove(hash) && was) {
+        if (at->native) {
+            native_station::stop();
+        } else if (!vh.radioStationRemove(hash) && was) {
             at->sure = true;
             return false;
         }
@@ -611,6 +631,17 @@ bool stationOn(Entry& e) {
     seeRadio();
     room(g_stations);
     g_stations.push_back({hash, false, v.name, v.path, 0});
+    if (e.owner == kKerosene && v.id == "radio_kerosene" && native_station::selected()) {
+        // This backend owns both registration and playback. Do not publish a second tile.
+        if (!songs::can() || !native_station::start(hash)) {
+            g_stations.pop_back();
+            return false;
+        }
+        g_stations.back().native = true;
+        songs::add(hash, v.path);
+        g_stations.back().sure = true;
+        return stationReady(hash);
+    }
     // Kerosene plays the songs itself (radio_songs.h), so ViceHook gets a folder that isn't there: a station without songs. A ViceHook that
     // refuses that gets the real one, and plays them.
     const bool plays = songs::can() && vh.radioStationAdd(v.id.c_str(), v.name.c_str(), (v.path + L"\\(Kerosene plays these)").c_str());
@@ -625,25 +656,20 @@ bool stationOn(Entry& e) {
     }
     if (plays) songs::add(hash, v.path);
     g_stations.back().sure = true, g_stations.back().icon = v.u;
-    if (std::find(g_radio.gone.begin(), g_radio.gone.end(), hash) != g_radio.gone.end()) {  // it's there again: a player who picked it stays on it
-        notGone(hash);
-        g_radio.ours.erase(std::remove(g_radio.ours.begin(), g_radio.ours.end(), hash), g_radio.ours.end());
-        markRadio();
-    }
-    return true;
+    return stationReady(hash);
 }
 void stationOff(const Key& k, int) {
     songs::remove(uint32_t(k.a));
     const auto at = stationOf(uint32_t(k.a));
+    if (!g_down && at != g_stations.end() && at->native) {
+        native_station::stop();
+        g_stations.erase(at);
+        return stationRemoved(k);
+    }
     if (g_down || at == g_stations.end()) return;  // ViceHook drops them itself when it unloads Kerosene
     if (!vhx::calls().radioStationRemove(uint32_t(k.a)) && at->sure) util::log("undo: ViceHook didn't remove radio station 0x%08X", uint32_t(k.a));
     g_stations.erase(at);
-    if (!isOurs(uint32_t(k.a))) {
-        if (g_radio.gone.size() >= kOurs) g_radio.gone.erase(g_radio.gone.begin());
-        g_radio.gone.push_back(uint32_t(k.a));
-    }
-    addOurs(uint32_t(k.a)), lookAtRadio();
-    retune(uint32_t(k.a));
+    stationRemoved(k);
 }
 
 // ---- the phone and the game's texts
