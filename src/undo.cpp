@@ -518,6 +518,11 @@ void presetAgain() {
 }
 
 // ---- the radio
+// VISE 1.2 removes a station from its list, but the game keeps its wheel slot
+// until exit. A KERO slot registered with an empty folder is silent without
+// songs::tick, so keep its binding for re-enable instead of publishing again.
+uint32_t g_viseKeroSlot = 0;
+
 std::vector<Station>::iterator stationOf(uint32_t hash) {
     return std::find_if(g_stations.begin(), g_stations.end(), [hash](const Station& s) { return s.hash == hash; });
 }
@@ -605,6 +610,7 @@ bool stationOn(Entry& e) {
             at->sure = true;
             return false;
         }
+        if (hash == g_viseKeroSlot) g_viseKeroSlot = 0;  // replaced by another owner
         retune(hash);
         g_stations.erase(at);
     }
@@ -613,16 +619,26 @@ bool stationOn(Entry& e) {
     g_stations.push_back({hash, false, v.name, v.path, 0});
     // Kerosene plays the songs itself (radio_songs.h), so ViceHook gets a folder that isn't there: a station without songs. A ViceHook that
     // refuses that gets the real one, and plays them.
-    const bool plays = songs::can() && vh.radioStationAdd(v.id.c_str(), v.name.c_str(), (v.path + L"\\(Kerosene plays these)").c_str());
+    const bool viseKero = e.owner == kKerosene && v.id == "radio_kerosene" && GetModuleHandleW(L"vise_core.dll") != nullptr;
+    const bool reuse = viseKero && g_viseKeroSlot && g_viseKeroSlot == hash;
+    const bool plays = reuse || (songs::can() && vh.radioStationAdd(v.id.c_str(), v.name.c_str(), (v.path + L"\\(Kerosene plays these)").c_str()));
     if (!plays && !vh.radioStationAdd(v.id.c_str(), v.name.c_str(), v.path.c_str())) {  // the game's own, another plugin's, or no room
         g_stations.pop_back();
         return false;
     }
-    if (v.u && !vh.radioStationIcon(hash, v.u)) {
-        vh.radioStationRemove(hash);
-        g_stations.pop_back();
-        return false;
+    if (viseKero && plays) g_viseKeroSlot = hash;
+    if (v.u && !reuse && !vh.radioStationIcon(hash, v.u)) {
+        if (!viseKero) {
+            vh.radioStationRemove(hash);
+            g_stations.pop_back();
+            return false;
+        }
+        // An optional tile failing after a successful add must not trigger the
+        // ten-second retry loop: it would replace another stock station.
+        util::log("kero radio: VISE declined the custom tile; keeping this station with the default tile");
     }
+    if (viseKero) util::log("kero radio: %s VISE station 0x%08X, playback by %s",
+                            reuse ? "reused" : "registered", hash, plays ? "Kerosene" : "ViceHook");
     if (plays) songs::add(hash, v.path);
     g_stations.back().sure = true, g_stations.back().icon = v.u;
     if (std::find(g_radio.gone.begin(), g_radio.gone.end(), hash) != g_radio.gone.end()) {  // it's there again: a player who picked it stays on it
@@ -636,7 +652,8 @@ void stationOff(const Key& k, int) {
     songs::remove(uint32_t(k.a));
     const auto at = stationOf(uint32_t(k.a));
     if (g_down || at == g_stations.end()) return;  // ViceHook drops them itself when it unloads Kerosene
-    if (!vhx::calls().radioStationRemove(uint32_t(k.a)) && at->sure) util::log("undo: ViceHook didn't remove radio station 0x%08X", uint32_t(k.a));
+    if (at->hash != g_viseKeroSlot && !vhx::calls().radioStationRemove(at->hash) && at->sure)
+        util::log("undo: ViceHook didn't remove radio station 0x%08X", at->hash);
     g_stations.erase(at);
     if (!isOurs(uint32_t(k.a))) {
         if (g_radio.gone.size() >= kOurs) g_radio.gone.erase(g_radio.gone.begin());

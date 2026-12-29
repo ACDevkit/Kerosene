@@ -20,7 +20,14 @@
 #include <string>
 #include <vector>
 
+static bool withVise = false, rejectTile = false;
+static inline HMODULE testModule(LPCWSTR name) {
+    if (name && !wcscmp(name, L"vise_core.dll")) return withVise ? GetModuleHandleW(nullptr) : nullptr;
+    return GetModuleHandleW(name);
+}
+#define GetModuleHandleW testModule
 #include "../src/undo.cpp"
+#undef GetModuleHandleW
 #include "../src/radio_songs.cpp"
 
 using undo::Key;
@@ -405,6 +412,7 @@ static BOOL fStationIcon(uint32_t hash, uint64_t icon) {
     if (!icon) ++g.bad;
     RadioStation* s = stationAt(hash);
     if (!g.fiber || !s || s->whose != 2) return f(FALSE);
+    if (rejectTile) return f(FALSE);
     s->icon = icon;
     return f(TRUE);
 }
@@ -762,6 +770,7 @@ static void newKerosene() {  // a fresh undo.cpp, as after an Insert reload; the
     g_list.clear(), g_todo.clear(), g_kept.clear(), g_stations.clear(), g_closed.clear(), g_known.clear(), g_grips.clear(), g_sirens.clear();
     g_parts.clear(), g_boneWaits.clear(), g_noBody.clear();
     g_tags.clear(), g_missing.clear(), g_following = false, g_loud = 1;
+    g_viseKeroSlot = 0;
     g_radio = Radio{}, g_sirenNext = 0, g_line = undo::Line{}, g_buttons.clear();
     for (bool& said : g_saidKind) said = false;
     g_pageTried = false, g_pageOpen = nullptr, g_opensPage = 0, g_pageDetour = nullptr;  // ViceHook takes the hook away
@@ -2015,6 +2024,23 @@ static void testSongs() {
     undo::stop(A, "a"), frames(1);
     check(g.sounds.empty() && !songs::any() && !stationAt(hash), "the addon stops: the song and the station go");
     frames(5, 1.1);
+
+    // VISE may accept a station, publish its wheel slot and then reject the optional icon.
+    fresh();
+    const auto key = undo::station("radio_kerosene");
+    const auto value = fm("radio_kerosene", "KERO Radio", dir.c_str(), 77);
+    const auto kero = hashOf("radio_kerosene");
+    rejectTile = true;
+    check(!undo::set(K, key, value) && !stationAt(kero), "ordinary ViceHook still rolls back on icon failure");
+    withVise = true;
+    check(!undo::set(A, key, value) && !stationAt(kero), "an addon on VISE still rolls back on icon failure");
+    const int before = g.radioCalls;
+    check(undo::set(K, key, value) && stationAt(kero) && songs::any(), "keep the published KERO slot when VISE refuses its icon");
+    undo::unset(K, key);
+    check(stationAt(kero) && !songs::any(), "disabling KERO stops playback and keeps its silent binding");
+    check(undo::set(K, key, value) && songs::any() && g.radioCalls == before + 2, "one add and one icon call across both enables");
+    undo::unset(K, key);
+    withVise = rejectTile = false;
 
     fresh();
     songs::g_looked = false, g_radioFound = false, songs::g_players = nullptr;
