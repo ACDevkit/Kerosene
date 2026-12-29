@@ -2134,7 +2134,7 @@ static bool putFirst(const Ped& me, uint32_t weapon) {
     }
     const auto went = [&](const Kit& k) {
         Kit now;
-        if (readKit(me, weapon, &now) && sameKit(now, k)) return;
+        if (!failed && readKit(me, weapon, &now) && sameKit(now, k)) return;  // that reads one copy, `failed` is every one's
         keepSetup(k);
         all = false;
     };

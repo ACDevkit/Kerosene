@@ -579,7 +579,7 @@ void tick(double now) {
     else if (g_slowed) { MISC::SET_TIME_SCALE(1.0f); g_slowed = false; }
 
     // In the room under the map nobody new comes to the street over it: it's heard down there.
-    const int traffic = testroom::here() ? 0 : g_traffic, peds = testroom::here() ? 0 : g_peds;
+    const int traffic = testroom::down() ? 0 : g_traffic, peds = testroom::down() ? 0 : g_peds;
     if (traffic != 4) {
         VEHICLE::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(kDensity[traffic]);
         VEHICLE::SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(kDensity[traffic]);

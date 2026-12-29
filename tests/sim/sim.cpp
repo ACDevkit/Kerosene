@@ -2645,7 +2645,7 @@ static int weaponsRun() {
     back();
     CHECK(open("Hidden & Unused"), "Give Weapons > Hidden & Unused");
     rows = labels();
-    CHECK(rows.size() == 12 && !count(rows, "Unarmed Variant 1") && count(rows, "Animal: Dog, Cat & Small Animals") && count(rows, "Throwable Without a Model"),
+    CHECK(rows.size() == 12 && !count(rows, "Animal: Deer & Sheep") && count(rows, "Animal: Dog, Cat & Small Animals") && count(rows, "Throwable Without a Model"),
           "Hidden & Unused: what the game accepts of it (%zu)", rows.size());
     back();
     CHECK(open("Unique Variants"), "Give Weapons > Unique Variants");

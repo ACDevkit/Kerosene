@@ -670,6 +670,7 @@ void rows(ui::Menu& m);                     // its options, on the workshops' pa
 void tick(double now, bool pageOpen);       // UI fiber, every frame; pageOpen: a workshop's page is open
 void off();                                 // back up at once, the room gone (Unload Kerosene)
 bool here();                                // you're in it
+bool down();                                // the same, or down there while another one is made for another vehicle
 bool ready();                               // a workshop may open now: you're there, or it opens where you are
 bool busy();
 void cover(double now);                     // every frame, under the menu: the picture goes dark while you're moved

@@ -83,6 +83,7 @@ std::vector<Parked> g_parked;  // put back up there while you weren't: held unti
 
 std::vector<Object> g_made;     // of the room being built, till they're in it: a reload in the middle takes them away
 std::vector<Entity> g_rubbish;  // taken away once you're safely out
+std::vector<Entity> g_guests;   // what Kerosene spawned in the room, as last seen while you were in it
 double g_clearAt = 0.;
 bool g_clearing = false;        // the note stays until then: the landing can still send you back down
 int g_clearFrames = 0;          // spent on it
@@ -410,6 +411,14 @@ std::vector<Entity> guests(const Room& r) {
     return out;
 }
 
+// You left some other way, or the plugin goes: the lists are only what's near you, so what was seen before is gone through.
+void guestsToRubbish() {
+    const Entity mover = game::mover();
+    for (const Entity& e : g_guests)
+        if (game::exists(e) && !(e == mover) && !(e == Entity(g_home.car)) && !(e == Entity(game::me())) && !bodyguards::isBodyguard(e) && game::spawnedByKerosene(e) && below(game::coords(e))) g_rubbish.push_back(e);
+    g_guests.clear();
+}
+
 // The game makes a car you drove again where it last stood, after it was deleted (seen in game, on a street too): down
 // here one of a room before would stand in the way. Population type 6, which nothing a script made has.
 void sweepCopies() {
@@ -456,8 +465,10 @@ room::P3 fit(Room* r, const Entity& mover) {
     return size;
 }
 
-// Into g_room, held until the floor is felt under it, then let go. False: it doesn't hold, or it's full of water.
+// Into g_room, held until the floor is felt under it, then let go. False: it doesn't hold, it's full of water, or Kerosene was
+// unloaded from its menu meanwhile (you're up then, and stay there).
 bool moveIn(const Entity& mover, room::P3 size) {
+    if (g_state != State::Going) return false;
     const Vector3 spot = world({-g_room.middle.x, -g_room.middle.y, g_room.up});  // a hair over the floor: it doesn't drop
     const float x = std::max(size.x * 0.5f, 0.3f) + 0.4f, y = size.y * 0.4f;  // felt beside it: whoever sits on it is in the way
     still(mover);
@@ -466,12 +477,13 @@ bool moveIn(const Entity& mover, room::P3 size) {
     else ENTITY::SET_ENTITY_ROTATION(mover, game::vec(0.f, 0.f, 0.f), 2, TRUE);  // level, wherever it stood
     bool solid = false;
     std::string saw;
-    for (const double t = util::now(); !solid && util::now() - t < 3. && usable(mover);) {
+    for (const double t = util::now(); g_state == State::Going && !solid && util::now() - t < 3. && usable(mover);) {
         if (game::dist(game::coords(mover), spot) > 0.005f) put(mover, spot);
         saw.clear();
         solid = floorThere({x, y, 0.f}, mover, &saw) && floorThere({-x, -y, 0.f}, mover, &saw) && floorThere({x, -y, 0.f}, mover, &saw) && floorThere({-x, y, 0.f}, mover, &saw);
         if (!solid) WAIT(0);
     }
+    if (g_state != State::Going) return false;
     if (!solid) {
         util::log("room: no floor felt at (%.0f, %.0f, %.0f); there was, from it:%s", g_room.floor.x, g_room.floor.y, g_room.floor.z, saw.c_str());
         return false;
@@ -480,7 +492,7 @@ bool moveIn(const Entity& mover, room::P3 size) {
     // Till it stands: 0.6 s at most, a fall is 1.5 m/s fast after the first 0.15.
     float z = game::coords(mover).z;
     double at = util::now();
-    for (const double t = at; util::now() - t < 0.6 && usable(mover);) {
+    for (const double t = at; g_state == State::Going && util::now() - t < 0.6 && usable(mover);) {
         WAIT(0);
         const double now = util::now();
         if (now - at < 0.05) continue;
@@ -488,7 +500,7 @@ bool moveIn(const Entity& mover, room::P3 size) {
         z = nz, at = now;
         if (now - t > 0.15 && speed < 0.3f) break;
     }
-    return usable(mover) && !ENTITY::IS_ENTITY_IN_WATER(mover) && game::coords(mover).z > spot.z - 1.2f && roomplan::where(g_room.plan, local(game::coords(mover))) == roomplan::Where::In;
+    return g_state == State::Going && usable(mover) && !ENTITY::IS_ENTITY_IN_WATER(mover) && game::coords(mover).z > spot.z - 1.2f && roomplan::where(g_room.plan, local(game::coords(mover))) == roomplan::Where::In;
 }
 
 // The room as it stands, to another place.
@@ -524,6 +536,7 @@ void goJob() {
     g_home.heading = game::heading(mover);
     g_home.who = game::me();
     g_leave = false;
+    g_guests.clear();
     g_room = Room{};
     const room::P3 size = fit(&g_room, mover);
     g_home.car = g_room.car;
@@ -541,8 +554,9 @@ void goJob() {
     // Something of the map can be in the way under you (seen in game): a bit deeper then, else where it has always held.
     const Vector3 first = g_room.floor;
     bool solid = false;
-    for (int i = 0; i < 3 && !solid && usable(mover); ++i) {
+    for (int i = 0; i < 3 && !solid && g_state == State::Going && usable(mover); ++i) {
         if (i) still(mover), shift(i == 1 ? game::vec(first.x, first.y, first.z - 45.f) : game::vec(kDryX, kDryY, first.z));
+        if (g_state != State::Going) break;
         if (!writeNote()) {  // never down there without it
             if (!i) return stop("the way back couldn't be noted on disk");
             g_room.floor = first;  // you're still under where you came from
@@ -550,6 +564,7 @@ void goJob() {
         }
         solid = moveIn(mover, size);
     }
+    if (g_state != State::Going) return;  // unloaded from the menu meanwhile: it's gone, you're up
     if (!solid) {
         util::log("room: the floor doesn't hold");
         g_refused = true;
@@ -575,6 +590,7 @@ void goJob() {
 void refitJob() {
     const Entity mover = game::mover();
     const auto done = [&](const char* how) {
+        if (g_state != State::Going) return;  // unloaded from the menu meanwhile
         util::log("room: for another vehicle: %s", how);
         g_wanted = util::now() + 2.;
         g_state = State::In;
@@ -623,6 +639,7 @@ void refitJob() {
     };
     if (!build(mover, was)) return keepOld("the game didn't make the walls: the old room stays");
     cover.wait();
+    if (g_state != State::Going) return;
     if (!writeNote()) return keepOld("the way back couldn't be noted on disk: the old room stays");
     if (!moveIn(mover, size)) return keepOld("the floor doesn't hold: the old room stays");
     // The one you came in goes back up first, or it would lose its floor; so would what else stands in the old room.
@@ -654,6 +671,7 @@ void leaveJob() {
     if (g_forWorkshop) g_refused = true;  // its page may still be open: not down again and again
     g_rubbish.insert(g_rubbish.end(), with.begin(), with.end());
     throwAway(4.);  // clear also waits for the landing's own watch
+    g_guests.clear();
     g_state = State::Out;
     util::log("room: back; %zu spawned in it go with it", with.size());
 }
@@ -868,6 +886,7 @@ void unloadNow() {
             else putHome(mover);
         }
         if (g_state != State::Out) letGo(mover);
+        guestsToRubbish();
     }
     for (const Parked& p : g_parked) letGo(p.e);
     g_parked.clear();
@@ -931,6 +950,7 @@ int menu() {
 }
 
 bool here() { return g_state == State::In; }
+bool down() { return g_state == State::In || (g_state == State::Going && below(game::coords(game::mover()))); }
 bool busy() { return g_state == State::Going || g_state == State::Leaving; }
 int percent() { return g_all ? g_done * 100 / g_all : 0; }
 
@@ -988,8 +1008,11 @@ void tick(double now, bool pageOpen) {
     clear(now);
     if (g_state != State::In) return;
     drawLights();
-    if (now >= g_powerAt) g_powerAt = now + 0.5, lampPower(), sweepCopies();  // the slider; and a lamp the game has only just loaded
     const Entity mover = game::mover();
+    if (now >= g_powerAt) {
+        g_powerAt = now + 0.5, lampPower(), sweepCopies();  // the slider; and a lamp the game has only just loaded
+        if (game::exists(mover) && roomplan::where(g_room.plan, local(game::coords(mover))) == roomplan::Where::In) g_guests = guests(g_room);
+    }
     if (!game::exists(mover) || teleport::watching() || flying() || jobs::busy()) return;  // on the way somewhere: judged when it's over
     if (CAM::IS_SCREEN_FADED_OUT() || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS()) return;
     const Vector3 at = game::coords(mover);
@@ -999,6 +1022,7 @@ void tick(double now, bool pageOpen) {
         const Ped who = g_home.who;
         if (game::exists(g_home.car) && !(Entity(g_home.car) == mover) && below(game::coords(g_home.car))) park(g_home.car);
         if (game::exists(who) && !(who == game::me()) && below(game::coords(who))) park(who);
+        guestsToRubbish();
         g_leave = false;
         g_state = State::Out;
         throwAway(0.);
