@@ -25,6 +25,7 @@ Frame clockNow() {
 struct Slot {
     std::wstring path;
     Frame begin = 0, end = 0;
+    TrackTags tags;
     explicit operator bool() const { return end > begin; }
 };
 struct Programme {
@@ -62,8 +63,9 @@ struct Programme {
             Frame n = headerLength(file);
             if (n >= rate / 20 && n < 86400LL * rate) {
                 ++index;
+                auto tags = readTags(file);
                 if (!when) when = clockNow();
-                return {file, when, when + n};
+                return {file, when, when + n, std::move(tags)};
             }
             order.erase(order.begin() + index);
         }
@@ -124,7 +126,11 @@ struct Radio {
     void publish(const Slot& slot) {
         start = slot.begin;
         status.path = slot.path;
+        status.tags = slot.tags;
         status.serial = ++revision;
+    }
+    void publishIfNew(const Slot& slot) {
+        if (start != slot.begin || status.path != slot.path) publish(slot);
     }
     void wake() { if (changed) SetEvent(changed); }
     static DWORD WINAPI threadMain(void* param) {
@@ -224,7 +230,6 @@ struct Radio {
                     abandon();
                     fifo.reset();
                     live = announce(0);
-                    if (!dirty && !quit.load()) publish(live);
                 } else if (fifo.last >= live.end) {
                     // The discarded future may have opened its decoder at this
                     // exact boundary, before writing even one sample. Its start
@@ -232,6 +237,9 @@ struct Radio {
                     fifo.last = live.end;
                     abandon();
                 }
+                // A concurrent edit can defer the announcement after picking a
+                // slot. Reconcile it now, but do not change a published serial.
+                if (!dirty && !quit.load()) publishIfNew(live);
                 continue;
             }
             if (!live) {
@@ -249,7 +257,7 @@ struct Radio {
                     abandon();
                     fifo.reset();
                 }
-                if (!dirty && !quit.load()) publish(live);
+                if (!dirty && !quit.load()) publishIfNew(live);
                 continue;
             }
             if (observed != gate) {
@@ -299,7 +307,12 @@ struct Radio {
             int got = decoder && open.load() ? decoder->read(pcm.data(), requested) : 0;
             g.lock();
             status.decoded += got;
-            if (gate != observed || dirty || quit.load() || !open.load()) continue;
+            if (gate != observed || dirty || quit.load() || !open.load()) {
+                // read() consumed samples which never reached fifo. A retained
+                // slot must reopen at fifo.last, not skip the discarded block.
+                abandon();
+                continue;
+            }
             if (got < requested) {
                 std::fill(pcm.begin() + 2 * got, pcm.begin() + 2 * requested, int16_t(0));
                 if (!got && decoder) {
@@ -307,7 +320,7 @@ struct Radio {
                     decoder.reset();
                     g.lock();
                     status.decoding = false;
-                    if (gate != observed || dirty || quit.load()) continue;
+                    if (gate != observed || dirty || quit.load()) { decodeSlot = -1; continue; }
                 }
             }
             fifo.push(pcm.data(), requested);
@@ -385,16 +398,19 @@ Status inspect() {
     s.position = r.start ? double(clockNow() - r.start) / rate : 0;
     return s;
 }
-const std::wstring* current(double& serial) {
+const std::wstring* current(double& serial, TrackTags* tags) {
     static std::wstring file;
+    static TrackTags snapshot;
     static uint64_t seen = 0;
     auto& r = radio();
     if (r.revision.load() != seen) {
         std::lock_guard<std::mutex> g(r.lock);
         seen = r.status.serial;
         file = r.status.path;
+        snapshot = r.status.tags;
     }
     serial = double(seen);
+    if (tags) *tags = snapshot;
     return file.empty() ? nullptr : &file;
 }
 void supply(unsigned stream, int16_t* dst, size_t count) noexcept {

@@ -18,7 +18,26 @@ pub struct Radio {
     volume: f32,
     settled: bool,
     logos: Vec<LogoWatch>,
+    names: NamePublication,
     songs: text::SongIds,
+}
+
+// UI publication may become available after station registration has settled.
+#[derive(Default)]
+struct NamePublication {
+    pending: Vec<(u32, String)>,
+    next: Option<Instant>,
+}
+impl NamePublication {
+    fn replace(&mut self, pending: Vec<(u32, String)>) {
+        self.pending = pending;
+        self.next = None;
+    }
+    fn poll(&mut self, now: Instant, mut publish: impl FnMut(u32, &str) -> bool) {
+        if self.pending.is_empty() || self.next.is_some_and(|next| now < next) { return; }
+        self.next = Some(now + Duration::from_secs(1));
+        self.pending.retain(|(number, name)| !publish(*number, name));
+    }
 }
 
 // Checking a loaded key is cheap; loading a pool is not and permanently uses
@@ -127,6 +146,7 @@ impl Radio {
             return;
         }
         (self.listings, self.volume, self.settled) = (listings, volume, false);
+        self.names.replace(Vec::new());
     }
 
     pub fn settled(&mut self) -> bool {
@@ -186,6 +206,10 @@ impl Radio {
         if kept != list && !replace(manager, &list, &kept) {
             return;
         }
+        self.names.replace(self.listings.iter().zip(&stations).filter_map(|(listing, station)| {
+            Some((block::number(*station)?, listing.name.clone()))
+        }).collect());
+        self.publish_names();
         write(manager + CHANGED, 1u8);
         let waiting = stations.iter().filter(|station| !started(**station)).count();
         self.settled = heard.is_empty()
@@ -198,6 +222,10 @@ impl Radio {
                 games.len()
             ));
         }
+    }
+
+    pub fn publish_names(&mut self) {
+        self.names.poll(Instant::now(), text::show_name);
     }
 
     pub fn tuned(&self) -> Option<u32> {
@@ -282,7 +310,7 @@ impl Radio {
         };
         let placed = write(station + block::SETTINGS + SETTINGS_ORDER as u64 * 4, order);
         sound::set_volume(station, self.volume);
-        text::show_name(block::number(station)?, &listing.name);
+
         placed.then_some(station)
     }
 }
@@ -456,6 +484,32 @@ fn manager() -> Option<u64> {
 #[cfg(test)]
 mod logo_tests {
     use super::*;
+
+    #[test]
+    fn station_name_retries_without_reregistering() {
+        let t = Instant::now();
+        let mut names = NamePublication::default();
+        names.replace(vec![(7, "KERO Radio".to_owned())]);
+        let mut attempts = 0;
+        names.poll(t, |number, name| {
+            attempts += 1;
+            assert_eq!((number, name), (7, "KERO Radio"));
+            false
+        });
+        names.poll(t + Duration::from_millis(250), |_, _| { attempts += 1; true });
+        assert_eq!(attempts, 1, "must rate-limit a rejected publication");
+        names.poll(t + Duration::from_secs(1), |number, name| {
+            attempts += 1;
+            assert_eq!((number, name), (7, "KERO Radio"));
+            true
+        });
+        names.poll(t + Duration::from_secs(2), |_, _| { attempts += 1; true });
+        assert_eq!(attempts, 2, "retry once and stop after success");
+        names.replace(vec![(7, "New name".to_owned())]);
+        names.replace(Vec::new());
+        names.poll(t + Duration::from_secs(3), |_, _| { attempts += 1; true });
+        assert_eq!(attempts, 2, "never retry a removed listing");
+    }
 
     #[test]
     fn logo_recovery_is_periodic_and_bounds_pool_allocations() {

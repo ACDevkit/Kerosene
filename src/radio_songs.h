@@ -8,6 +8,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include "kero_tags.h"
 
 namespace songs {
 bool can();                                              // can it be done here? Else ViceHook has to play them
@@ -16,7 +17,7 @@ void reread(uint32_t station, const std::wstring& folder);  // the songs there n
 void own(uint32_t station, float level, bool shuffle);     // for this one station: its own loudness instead of everybody's, and its order
 int count(uint32_t station);
 // The on-air entry, including while another station is selected. Script thread only.
-const std::wstring* playingKero(double& since);
+const std::wstring* playingKero(double& since, kair::TrackTags* tags = nullptr);
 uint64_t look(const std::wstring& folder);                 // another number when a song in it is another. 0: none
 void remove(uint32_t station);                           // one that plays stops
 bool any();

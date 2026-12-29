@@ -86,6 +86,7 @@ impl Station {
             self.check = Some(Instant::now());
             self.radio.settle();
         }
+        if self.enabled { self.radio.publish_names(); }
         let listening = self.enabled && self.radio.tuned() == Some(self.hash);
         if listening != self.tuned {
             self.tuned = listening;

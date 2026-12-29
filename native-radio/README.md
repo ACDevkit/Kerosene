@@ -23,7 +23,9 @@ notes](SOURCES.md) before distributing the optional build.
    track. The KERO volume slider controls gain before the game mixes the
    signal. The standard build's volume help text describes the legacy path.
 
-On the first build, `Get-Decoder.ps1` downloads miniaudio 0.11.26 to
+The decoder setup uses inline PowerShell commands, so it does not require
+changing the Windows script execution policy. On the first build,
+`Get-Decoder.cmd` downloads miniaudio 0.11.26 to
 `build\deps\miniaudio.h` and verifies SHA-256
 `6B376C7FBB1352BA1E0E432AB66069B335EA9405E45CB6C30B97EF0F3C9C3E0E`.
 For offline use, place that header there and cache the locked Cargo
@@ -46,9 +48,12 @@ dependencies and normal SafetyHook archive first.
   require scanning compressed frames. Other formats rely on Windows Media
   Foundation for duration information. Missing codecs and malformed files
   can leave a track unavailable.
-* The wheel shows the title and artist from filenames such as
-  `Artist - 03. Title.flac`. Files without a separator have a title only.
-  No overlay or embedded-tag reader is involved.
+* The wheel shows embedded title and artist, using filenames such as
+  `Artist - 03. Title.flac` as a fallback for missing fields. Embedded title
+  and artist tags take priority when available from Windows' installed audio
+  property handlers (including MP3 and FLAC). Tags are read on the programme
+  worker, even when nobody is listening, and accompany the exact track slot.
+  Files without tags or a separator have a title only. No overlay is involved.
 * Only the built-in station uses this path on VISE. Other stations still use
   ViceHook. Native calls depend on the supported game layout. The backend
   checks the game build and function signatures before registering the

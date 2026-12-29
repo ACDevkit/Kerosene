@@ -2,7 +2,7 @@
 setlocal
 rem Opt-in AGPL-3.0-only build. Run from build.bat in the repository root.
 echo Building native KERO Radio. See native-radio\LICENSE and native-radio\SOURCES.md.
-powershell.exe -NoProfile -File native-radio\Get-Decoder.ps1
+call native-radio\Get-Decoder.cmd
 if errorlevel 1 exit /b 1
 cargo run --locked --release --manifest-path native-radio\logo-builder\Cargo.toml --target-dir build\radio-tools
 if errorlevel 1 exit /b 1

@@ -2,6 +2,7 @@
 // The worker owns its live clock and decoder. The native audio callback never waits.
 #pragma once
 #include <string>
+#include "kero_tags.h"
 #include <vector>
 #include <cstdint>
 #include <cstddef>
@@ -13,9 +14,10 @@ void stop();
 void shutdown() noexcept;
 bool shutdownComplete() noexcept;
 // Script-thread snapshot. The serial changes only when the on-air song changes.
-const std::wstring* current(double& serial);
+const std::wstring* current(double& serial, TrackTags* tags = nullptr);
 struct Status {
     std::wstring path;
+    TrackTags tags;
     uint64_t serial = 0, opens = 0, decoded = 0, served = 0, missing = 0;
     double position = 0;
     bool audible = false, decoding = false;

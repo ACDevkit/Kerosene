@@ -2,6 +2,7 @@
 #pragma once
 #include "kerosene.h"
 #include "radio_songs.h"
+#include <utility>
 
 extern "C" int kr_song(const char*, const char*);
 extern "C" int kr_pump();
@@ -44,7 +45,8 @@ struct State {
             if (!available) pending = true;
         }
         double since = -1;
-        const auto* path = songs::playingKero(since);
+        kair::TrackTags tags;
+        const auto* path = songs::playingKero(since, &tags);
         if (!path) since = -1;
         if (since != last) {
             last = since;
@@ -52,7 +54,14 @@ struct State {
             retry = 0;
         }
         if (!pending || !available || now < retry) return;
-        const SongText text = path ? describe(*path) : SongText{};
+        SongText text = path ? describe(*path) : SongText{};
+        if (path) {
+            // Tags come from the worker snapshot for this exact live slot.
+            // Use each available field independently; filenames fill missing tags.
+            auto title = util::toUtf8(tags.title), artist = util::toUtf8(tags.artist);
+            if (!title.empty()) text.title = std::move(title);
+            if (!artist.empty()) text.artist = std::move(artist);
+        }
         if (kr_song(text.title.c_str(), text.artist.c_str())) {
             pending = false;
             util::log("kero radio: native title and artist %s", path ? "published" : "cleared");

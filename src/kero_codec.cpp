@@ -14,6 +14,9 @@
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <wrl/client.h>
+#include <shobjidl.h>
+#include <propkey.h>
+#include <propvarutil.h>
 #include <vector>
 #include <algorithm>
 #include <cstring>
@@ -32,6 +35,8 @@
 #pragma comment(lib, "mfplat.lib")
 #pragma comment(lib, "mfuuid.lib")
 #pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "propsys.lib")
 
 namespace kair {
 using Microsoft::WRL::ComPtr;
@@ -199,6 +204,30 @@ struct Windows final : Decoder {
     }
 };
 } // namespace
+TrackTags readTags(const std::wstring& path) {
+    // Use the property's native file handler, not display-name fallbacks.
+    // This executes on the programme worker with COM already initialized.
+    ComPtr<IPropertyStore> store;
+    if (FAILED(SHGetPropertyStoreFromParsingName(path.c_str(), nullptr,
+            GPS_HANDLERPROPERTIESONLY, IID_PPV_ARGS(&store)))) return {};
+    auto read = [&](REFPROPERTYKEY key) {
+        PROPVARIANT value = {};
+        std::wstring result;
+        if (SUCCEEDED(store->GetValue(key, &value))) {
+            PWSTR text = nullptr;
+            if (SUCCEEDED(PropVariantToStringAlloc(value, &text)) && text) {
+                result = text;
+                CoTaskMemFree(text);
+            }
+        }
+        PropVariantClear(&value);
+        auto first = result.find_first_not_of(L" \t\r\n");
+        if (first == std::wstring::npos) return std::wstring{};
+        auto last = result.find_last_not_of(L" \t\r\n");
+        return result.substr(first, std::min<size_t>(last - first + 1, 1024));
+    };
+    return {read(PKEY_Title), read(PKEY_Music_Artist)};
+}
 Frame headerLength(const std::wstring& path) {
     if (ext(path, L".flac") || ext(path, L".mp3")) {
         auto* fp = _wfsopen(path.c_str(), L"rb", _SH_DENYNO);

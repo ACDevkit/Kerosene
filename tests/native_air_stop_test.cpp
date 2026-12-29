@@ -22,6 +22,7 @@ namespace kair {
 MediaSystem::MediaSystem() = default;
 MediaSystem::~MediaSystem() = default;
 Frame headerLength(const std::wstring&) { return 30 * rate; }
+TrackTags readTags(const std::wstring&) { return {}; }
 std::unique_ptr<Decoder> Decoder::open(const std::wstring&, Frame) {
     std::unique_lock<std::mutex> g(lock);
     opened = true;

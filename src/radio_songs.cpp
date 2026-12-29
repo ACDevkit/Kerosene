@@ -236,10 +236,11 @@ int count(uint32_t station) {
         if (s.hash == station) return int(s.songs.size());
     return 0;
 }
-const std::wstring* playingKero(double& since) {
+const std::wstring* playingKero(double& since, kair::TrackTags* tags) {
 #ifdef KERO_NATIVE_RADIO
-    if (g_airHash) return kair::current(since);
+    if (g_airHash) return kair::current(since, tags);
 #endif
+    if (tags) *tags = {};
     if (g_sound <= 0 || !g_hearing || g_hearing != g_own.station) return nullptr;
     for (const Station& s : g_stations) {
         if (s.hash == g_hearing && g_at < s.songs.size()) {

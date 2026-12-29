@@ -1,7 +1,13 @@
 $ErrorActionPreference="Stop"
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 if(-not (Test-Path -LiteralPath '.\build')){New-Item -ItemType Directory -Path '.\build' | Out-Null}
-& .\native-radio\Get-Decoder.ps1
+# Test the production downloader under Restricted without changing machine or user policy.
+$oldPolicy=$env:PSExecutionPolicyPreference
+try {
+    $env:PSExecutionPolicyPreference='Restricted'
+    & .\native-radio\Get-Decoder.cmd
+    if($LASTEXITCODE -ne 0){throw 'Decoder setup failed under Restricted'}
+} finally { $env:PSExecutionPolicyPreference=$oldPolicy }
 $testRoot=Join-Path $PWD 'build\air-fixtures'
 if(-not (Test-Path -LiteralPath $testRoot)){New-Item -ItemType Directory -Path $testRoot | Out-Null}
 # Artificial steps at known sample levels, with no external media.
@@ -43,12 +49,26 @@ cl.exe /nologo /std:c++17 /EHsc /O2 /MT /utf-8 /Isrc /W4 /WX tests\native_air_te
 if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
 & .\build\native_air_test.exe $testRoot
 if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
-foreach ($test in @('native_air_boundary_test','native_air_stop_test')) {
+foreach ($test in @('native_air_boundary_test','native_air_stop_test','native_air_edit_test')) {
     cl.exe /nologo /std:c++17 /EHsc /O2 /MT /utf-8 /Isrc /W4 /WX "tests\$test.cpp" build\kero_air.obj "/Fobuild\$test.obj" "/Febuild\$test.exe"
     if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
-    & ".\build\$test.exe"
-    if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+    if($test -eq 'native_air_edit_test') {
+        foreach($scenario in @('announce','decode')) {
+            & ".\build\$test.exe" $scenario
+            if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+        }
+    } else {
+        & ".\build\$test.exe"
+        if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+    }
 }
+$tagRoot=Join-Path $PWD 'build\metadata-fixtures'
+python tests\native_metadata_fixtures.py $tagRoot
+if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+cl.exe /nologo /std:c++17 /EHsc /O2 /MT /utf-8 /Isrc /W4 /WX tests\native_metadata_test.cpp build\kero_air.obj build\kero_codec.obj /Fobuild\native_metadata_test.obj /Febuild\native_metadata_test.exe
+if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+& .\build\native_metadata_test.exe $tagRoot
+if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
 python tests\native_unload_contract_test.py
 if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
 rustc.exe --edition=2024 --crate-type=cdylib -C target-feature=+crt-static tests\native_callback_lifetime_dll.rs -o build\native_callback_lifetime_dll.dll

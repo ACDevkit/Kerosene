@@ -6,10 +6,12 @@
 #include "../src/radio_songs.h"
 #include <iostream>
 static std::wstring testPath;
+static kair::TrackTags testTags;
 static double testSince;
 static std::string fakeTitle, fakeArtist;
 static int numChanges, passes, fails, publishes;
-static bool ready = true;
+static bool ready = true, setterReady = true;
+static int attempts = 0;
 static void check(bool condition, const char* msg) {
     if (condition)
         ++passes;
@@ -19,8 +21,9 @@ static void check(bool condition, const char* msg) {
     }
 }
 namespace songs {
-const std::wstring* playingKero(double& s) {
+const std::wstring* playingKero(double& s, kair::TrackTags* tags) {
     s = testSince;
+    if (tags) *tags = testTags;
     return testPath.empty() ? nullptr : &testPath;
 }
 } // namespace songs
@@ -34,7 +37,8 @@ std::string toUtf8(const std::wstring& s) {
 }
 } // namespace util
 extern "C" int kr_song(const char* t, const char* a) {
-    if (!ready) return 0;
+    ++attempts;
+    if (!setterReady) return 0;
     ++numChanges;
     fakeTitle = t;
     fakeArtist = a;
@@ -62,12 +66,15 @@ int main() {
     check(fakeTitle.empty() && fakeArtist.empty(), "clear on exit");
     testPath = L"Demo Artist - 03. Third Track ( Genre ) (СBR 320 kbps) (2011).mp3";
     testSince = 37;
-    ready = false;
+    setterReady = false;
+    const int before = attempts;
     frame(37);
-    check(fakeTitle.empty(), "refused setter");
-    ready = true;
+    check(attempts == before + 1 && fakeTitle.empty(), "available station actually refused setter");
+    setterReady = true;
+    frame(37.5);
+    check(attempts == before + 1, "retry is rate limited");
     frame(38.1);
-    check(fakeTitle == "Third Track" && fakeArtist == "Demo Artist", "retry and clean title");
+    check(attempts == before + 2 && fakeTitle == "Third Track" && fakeArtist == "Demo Artist", "retry same track and clean title");
     testPath = L"Band A - Demo.flac";
     testSince = 38.2;
     frame(38.2);
@@ -80,9 +87,26 @@ int main() {
     testSince = 40;
     frame(40);
     check(fakeTitle == "Быстрый трек" && fakeArtist.empty(), "clear stale artist");
-    testPath.clear();
+    testPath = L"Fallback Artist - Filename.flac";
+    testTags = {L"Embedded Title", L"Embedded Artist"};
+    testSince = 40.1;
+    frame(40.1);
+    check(fakeTitle == "Embedded Title" && fakeArtist == "Embedded Artist", "embedded tags precede filename");
+    testTags = {L"Partial Title", L""};
+    testSince = 40.2;
     frame(40.2);
+    check(fakeTitle == "Partial Title" && fakeArtist == "Fallback Artist", "fallback per missing field");
+    testTags = {L"", L"Tagged Artist"};
+    testSince = 40.3;
     frame(40.3);
+    check(fakeTitle == "Filename" && fakeArtist == "Tagged Artist", "missing title only uses filename");
+    testTags = {};
+    testPath = L"Untagged.flac";
+    testSince = 40.4;
+    frame(40.4);
+    check(fakeTitle == "Untagged" && fakeArtist.empty(), "no stale tag for untagged file");
+    testPath.clear();
+    frame(40.5);
     check(fakeTitle.empty() && fakeArtist.empty(), "stop clears fields");
     std::cout << passes << " passed, " << fails << " failed\n";
     return fails ? 1 : 0;
