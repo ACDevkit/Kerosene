@@ -6154,7 +6154,7 @@ void wearingWatch(double now) {
     static double next = 0;
     static uint64_t last = 0;
     static int lastMenu = -1;
-    if (now < next || !ui::isOpen()) return;
+    if (now < next || !ui::showing()) return;
     const int cur = ui::currentMenu();
     const bool tattoo = cur == g_tatMenu || cur == g_tatAllMenu;
     if (cur != g_wearingMenu && cur != g_liveWearing && !tattoo) { last = 0; lastMenu = -1; return; }
@@ -6197,7 +6197,7 @@ void liveTick(double now) {
     if (me != g_lastMe) {  // a model change while a wardrobe page is open: show the new ped
         g_lastMe = me;
         g_gPed = Ped{};
-        if (ui::isOpen() && g_liveMode == Live::Self) ui::refresh();
+        if (ui::showing() && g_liveMode == Live::Self) ui::refresh();
     }
     if (jobs::busy()) return;
     for (auto& [h, st] : g_peds) {

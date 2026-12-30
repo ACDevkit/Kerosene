@@ -99,7 +99,7 @@ void load() {
     }
 }
 bool onPage() {
-    if (!ui::isOpen())
+    if (!ui::showing())
         return false;
     const int id = ui::currentMenu();
     return id == root || id == pages[0] || id == pages[1];

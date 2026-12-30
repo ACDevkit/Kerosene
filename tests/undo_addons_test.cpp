@@ -865,6 +865,7 @@ int create(const char* title, const char*) { g_pages.emplace_back(); g_pages.bac
 Menu& get(int id) { return g_pages[size_t(id)]; }
 bool g_open = true;
 bool isOpen() { return g_open; }
+bool showing() { return g_open; }
 void close() { g_open = false; }
 int g_current = -1, g_refreshed = 0, g_selected = 0;
 int currentMenu() { return g_current; }

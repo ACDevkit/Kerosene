@@ -2731,7 +2731,7 @@ void tick(double now) {
     }
     if (g_dirty) {
         g_dirty = false;
-        if (ui::isOpen()) ui::refresh();
+        if (ui::showing()) ui::refresh();
     }
     if (g_guards.empty()) return;
     if (now < g_nextThink) return;

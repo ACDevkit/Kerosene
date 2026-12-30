@@ -18,7 +18,14 @@ struct PhoneGame {
     // What Kerosene kept from the game in this frame
     bool kept = false, padKept = false;  // kept: its pad filter is in
     std::set<int> keysKept;
+    // Kerosene's own phone app: whether it's open, and how often it took something off the screen
+    bool ourApp = false;
+    unsigned cleared = 0;
 } g_ph;
+namespace phoneapp {
+bool inFront() { return g_ph.ourApp; }
+unsigned cleared() { return g_ph.cleared; }
+}  // namespace phoneapp
 const PhoneItem* phoneItem(char what, const std::string& text = "") {  // on the phone's screen now
     if (g_ph.shown) for (const PhoneItem& i : g_ph.layers[g_ph.shown]) if (i.what == what && (text.empty() || i.text == text)) return &i;
     return nullptr;
