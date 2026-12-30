@@ -19,6 +19,7 @@
 namespace nativeWardrobe { void modShopHere(); }  // here_modshop.cpp
 namespace personalVehicle { void replace(); }
 namespace vehicles {
+bool boostHotkeyEnabled = false;
 namespace {
 // ---- spawner state ----
 bool g_spawnInside = true, g_despawnPrev = true, g_showRejected = false;
@@ -975,6 +976,11 @@ void unloadNow() {
     performance.clear();
 }
 
+int g_boostStrength = 15;
+void speedBoost(const Vehicle& v) {
+    VEHICLE::SET_VEHICLE_FORWARD_SPEED(v, ENTITY::GET_ENTITY_SPEED(v) + float(g_boostStrength), FALSE);
+}
+
 Vehicle needVehicle() {
     Vehicle v = game::vehicle();
     if (!v.valid()) util::notify("Get in a vehicle first");
@@ -1220,6 +1226,7 @@ void reset() {
     g_god = false;
     g_autoRepair = g_alwaysClean = false;
     unguard();
+    boostHotkeyEnabled = false;
     g_power = g_topSpeed = 0;
     performance.clear();
     vtuner::off();
@@ -1356,10 +1363,17 @@ int buildOptions() {
             repair(v);
             util::notify("Max performance");
         })
-        .action("Speed Boost", "Adds 15 m/s in the direction you're facing.", [] {
+        .action("Speed Boost", "Adds the speed set under Vehicle > Performance > Speed Boost Strength.", [] {
             Vehicle v = needVehicle();
-            if (v.valid()) VEHICLE::SET_VEHICLE_FORWARD_SPEED(v, ENTITY::GET_ENTITY_SPEED(v) + 15.f, FALSE);
+            if (v.valid()) speedBoost(v);
         })
+        .toggle("Speed Boost Hotkey", &boostHotkeyEnabled, "Enable the shortcut while driving. Switch off to keep the binding without using it.", [] {
+            const auto h = ui::Hotkey::SpeedBoost;
+            if (boostHotkeyEnabled && !ui::hotkey(h) && !ui::padCombo(h)) settingsm::rebindHotkey(h);
+        })
+        .quietRestore()
+        .integer("Speed Boost Strength", &g_boostStrength, 1, 50, 1, "+%d m/s",
+                 "Speed added per press, from the menu or the hotkey. Default: 15 m/s.")
         .action("Stop", "Brings the vehicle to a dead stop.", [] {
             Vehicle v = needVehicle();
             if (v.valid()) VEHICLE::SET_VEHICLE_FORWARD_SPEED(v, 0.f, FALSE);
@@ -1461,6 +1475,9 @@ void tick(double now) {
         if (vehicleJump(now, &why) == VJumpNo::Other) util::notify("%s", why.c_str());
     }
     Vehicle v = game::vehicle();
+    if (boostHotkeyEnabled && ui::hotkeyPressed(ui::Hotkey::SpeedBoost) && game::exists(v) &&
+        VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, -1) == game::me() && !noclip::active() && !teleport::busy())
+        speedBoost(v);
     if (!g_god && g_guarded.valid()) unguard();  // switched off by anything (a remembered option, a reset): on foot too
     vtuner::tick(now, v, v.valid() && roadVehicle(game::modelOf(v)));
     siren::tick(now, v);

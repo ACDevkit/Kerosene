@@ -513,6 +513,7 @@ void tick(double now);  // UI fiber, every frame: the hotkey, and stops it on ar
 }  // namespace vautodrive
 namespace vehicles {
 void letGo(const Vehicle& v);  // 0.15.5: the spawner forgets this one: it's never deleted to make room again
+extern bool boostHotkeyEnabled;  // leave the pad buttons to the game while disabled
 int buildSpawner();
 int buildOptions();
 void tick(double now);

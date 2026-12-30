@@ -915,6 +915,7 @@ int buildMenu() {
             {H::UndoTeleport, "Takes you back to where you were before the last teleport."},
             {H::AutoDrive, "Auto Drive to the waypoint, on and off."},
             {H::VehicleJump, "Your vehicle hops."},
+            {H::SpeedBoost, "Adds the speed set under Vehicle > Performance > Speed Boost Strength."},
             {H::RestoreCharacter, "Back to Jason or Lucia as they were (Restore Original Character)."},
             {H::Screenshot, "Saves the game's picture as a PNG, without the menu. A key works in Photo Mode too, a pad combo doesn't."},
             {H::ReloadPlugins, ""},
