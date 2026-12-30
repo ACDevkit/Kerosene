@@ -481,6 +481,7 @@ void reset() {
     clockBack();
     weather::reset();
     restricted::off();
+    missionpick::cancel();
 }
 
 // 0.11.0: World holds Time & Weather (on the main menu before), and its own rows are grouped: Clear Area with its
@@ -646,6 +647,7 @@ int buildMission() {
                     ENTITY::SET_ENTITY_HEALTH(game::me(), 0, Entity{}, FALSE, FALSE);
                 }).exp();
     missionev::addItems(id);  // 0.15.6
+    missionpick::addItems(id);
     return id;
 }
 

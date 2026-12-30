@@ -116,11 +116,11 @@ void faulted() {
 }
 }  // namespace
 #else  // the simulator, and builds that aren't MSVC: the game's code isn't there
-bool simOn = false, simListening = true;
+bool simOn = false, simListening = true, simProgress = false;  // who listens: the mission's side, the Progress page
 std::vector<uint32_t> simSent, simTalks;  // channel, type and choice of each event; the conversations' numbers
 namespace {
 bool ready() { return simOn; }
-bool listening(uint32_t) { return simListening; }
+bool listening(uint32_t channel) { return channel == kPauseMenu ? simListening : simProgress; }
 bool send(uint32_t channel, const Event& e) {
     simSent.insert(simSent.end(), {channel, uint32_t(e.type), uint32_t(e.item)});
     return true;
@@ -172,6 +172,16 @@ void skipLine() {
     util::notify(skipped ? "Line skipped" : "Nobody is talking in a mission's conversation right now");
 }
 }  // namespace
+
+// For the Mission Picker (missionpick.cpp), which sends the same event to the pause menu's Progress page.
+const char* off() { return ready() ? nullptr : g_why; }
+bool heard(uint32_t channel) { return listening(channel); }
+bool sendTo(uint32_t channel, uint32_t item) {
+    if (!ready()) return false;  // another row has faulted since
+    const bool sent = send(channel, Event{kItemSelected, item, 0});
+    if (!sent) faulted();
+    return sent;
+}
 
 void addItems(int missionMenu) {
     ui::get(missionMenu)

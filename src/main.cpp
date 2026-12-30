@@ -250,6 +250,7 @@ void uiMain() {
         if (!instance::heartbeat(now)) {  // another copy took this game over: stand by until it's ours again
             mtimers::off(true);  // nothing here ends the pause any more, and the other copy can't put its own hooks in
             world::clockOff();
+            missionpick::reset();
             instance::waitForTurn();
             last = util::now();
             continue;
@@ -258,6 +259,16 @@ void uiMain() {
             perf::frameStart();
             input::beginFrame();
             noclip::beginFrame();
+            if (missionpick::inPause()) {  // 0.15.6: a picked mission waits for the pause menu: no feature works on a game that stands still
+                PERF("pads::tick", pads::tick());
+                PERF("ui::tick", ui::tick(now, dt));
+                const bool drew = ui::takeDrew();
+                missionpick::tick(now, drew);
+                wine::frame(now, drew);
+                perf::frameEnd(now);
+                WAIT(0);
+                continue;
+            }
             if (!recovered && game::me().valid()) {
                 freecam::recoverAfterReload();
                 noclip::recoverAfterReload();
@@ -312,6 +323,7 @@ void uiMain() {
             PERF("mtimers::tick", mtimers::tick(now));  // Pause Mission Timers (0.15.5, #387)
             PERF("world::tick", world::tick(now));
             PERF("restricted::tick", restricted::tick(now));  // No Restricted Areas
+            PERF("missionpick::tick", missionpick::tick(now));  // Mission Picker (0.15.6)
             PERF("sandbox::tick", sandbox::tick(now));  // Sandbox (0.12.0, Gamen0ut's #174)
             PERF("noclip::tick", noclip::tick(now, dt));
             PERF("animals::tick", animals::tick(now));
@@ -345,6 +357,7 @@ void uiMain() {
             perf::frameEnd(now);
         } else {
             metaped::askedTick(now);  // 0.15.5 (#551): the last pieces asked for are given back
+            missionpick::reset();
             undo::tick(now);  // 0.15.0: what the unloading couldn't undo at once (a marker the game kept); then it's one check
         }
         WAIT(0);
