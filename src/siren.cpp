@@ -371,7 +371,6 @@ void clearDriverless() {
 // ---- traffic stops for it
 namespace {
 Vehicle g_stops;  // the car it stops for
-Vehicle g_in;     // the one you were in at the last look
 Vehicle g_quiet;  // Turn Everything Off: not for this one until its siren has been off
 double g_look = 0;
 }  // namespace
@@ -383,13 +382,12 @@ static void goOn() {
 void trafficOff() {
     clearDriverless();
     goOn();
-    g_quiet = g_in;
+    g_quiet = game::vehicle();
     g_look = util::now() + 1;
 }
 void tick(double now, const Vehicle& v) {
     if (now < g_look) return;
     g_look = now + 0.2;
-    g_in = v;
     if (g_quiet.valid() && !sounds(g_quiet)) g_quiet = {};
     const bool here = v.valid() && sounds(v) && VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, -1) == game::me();
     driverless(v, here && v != g_quiet);

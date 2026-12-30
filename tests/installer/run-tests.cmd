@@ -1601,6 +1601,7 @@ setlocal
 set "LOCALAPPDATA=%LOCAL%"
 set "USERPROFILE=%HOME%"
 set "APPDATA=%HOME%\AppData\Roaming"
+set "COROQ_PROFILE_DIR="
 set "OneDrive="
 set "DARNER_HOME=%T_DARNER_HOME%"
 cmd /d /c call "%RUNDIR%\install.bat" %1 %2 %3 /nopause > "%OUTF%" 2>&1
@@ -1619,6 +1620,7 @@ setlocal
 set "LOCALAPPDATA=%LOCAL%"
 set "USERPROFILE=%HOME%"
 set "APPDATA=%HOME%\AppData\Roaming"
+set "COROQ_PROFILE_DIR="
 set "OneDrive="
 set "TEMP=%ROOT%\tmp"
 set "TMP=%ROOT%\tmp"
@@ -1640,6 +1642,7 @@ setlocal
 set "LOCALAPPDATA=%LOCAL%"
 set "USERPROFILE=%HOME%"
 set "APPDATA=%HOME%\AppData\Roaming"
+set "COROQ_PROFILE_DIR="
 set "OneDrive="
 set "DARNER_HOME=%T_DARNER_HOME%"
 set "RQ_REST=%*"
@@ -1658,6 +1661,7 @@ setlocal
 set "LOCALAPPDATA=%LOCAL%"
 set "USERPROFILE=%HOME%"
 set "APPDATA=%HOME%\AppData\Roaming"
+set "COROQ_PROFILE_DIR="
 set "OneDrive="
 rem Never the tester's own darner home: only the one a test asks for.
 set "DARNER_HOME=%T_DARNER_HOME%"
