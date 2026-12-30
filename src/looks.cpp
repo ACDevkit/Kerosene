@@ -46,6 +46,7 @@
 // The look goes on once. When the game dresses the ped again on its own (a cutscene, a respawn, a model change), it
 // picks a look itself: choose the look again then.
 #include "kerosene.h"
+#include "look_dress.h"
 
 #include <cstring>
 #include <map>
@@ -100,7 +101,6 @@ std::string g_why;
 // ---- the game: its calls, one function each (the simulator has its own versions further down) -----------------------
 #if defined(_WIN32) && defined(_MSC_VER)
 namespace {
-constexpr uint32_t kImageSize = 0x0B06D000u;
 constexpr uint64_t kResolveRva = 0x0526E340, kModelRva = 0x000BF810, kLookRva = 0x05B56080, kRecordRva = 0x02778940,
                    kDressRva = 0x019E4E60, kResidentRva = 0x019E4DD0;
 constexpr uint32_t kModelInfoOff = 0x20;  // CPed -> its model's record
@@ -109,7 +109,7 @@ constexpr uint32_t kStampOff = 0x3D8;     // outfit record -> the stamp DirectEq
 constexpr uint32_t kNoModel = 0x3FFFFF;
 constexpr uint8_t kWholeLook = 2;         // DirectEquipItem mode: the whole look
 
-const uint8_t kResolveSig[] = {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8};
+const uint8_t kResolveSig[] = {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8, 0x86, 0x8F, 0x1C, 0xFB, 0x48, 0x85};
 const uint8_t kModelSig[] = {0x56, 0x57, 0x55, 0x53, 0x48, 0x85, 0xC9, 0x74, 0x4B, 0x44, 0x8B, 0x15};
 const uint8_t kLookSig[] = {0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x89, 0xCE, 0xC7, 0x41, 0x08, 0x00, 0x00, 0x03, 0xFF};
 const uint8_t kRecordSig[] = {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8D, 0x74, 0x24, 0x28, 0x48, 0x89, 0xCA};
@@ -144,13 +144,12 @@ bool check() {
     if (g_state) return g_state > 0;
     g_state = -1;
     g_base = reinterpret_cast<uint64_t>(getGameBase());
-    uint32_t pe = 0, stamp = 0, size = 0;
+    uint32_t pe = 0, stamp = 0;
     if (!g_base || !readable(g_base, 0x400)) { g_why = "game image not found"; return false; }
     memcpy(&pe, reinterpret_cast<const void*>(g_base + 0x3C), 4);
     if (pe < 0x40 || pe > 0x1000 || !readable(g_base + pe, 0x60)) { g_why = "game image unreadable"; return false; }
     memcpy(&stamp, reinterpret_cast<const void*>(g_base + pe + 8), 4);
-    memcpy(&size, reinterpret_cast<const void*>(g_base + pe + 0x18 + 0x38), 4);
-    if (stamp != KEROSENE_GAME_BUILD || size != kImageSize) { g_why = "needs game build 1.0.2.1"; return false; }
+    if (stamp != KEROSENE_GAME_BUILD) { g_why = "needs game build 1.0.2.1"; return false; }
     if (!same(kResolveRva, kResolveSig, sizeof kResolveSig) || !same(kModelRva, kModelSig, sizeof kModelSig) ||
         !same(kLookRva, kLookSig, sizeof kLookSig) || !same(kRecordRva, kRecordSig, sizeof kRecordSig) ||
         !same(kDressRva, kDressSig, sizeof kDressSig) || !same(kResidentRva, kResidentSig, sizeof kResidentSig)) {
@@ -341,6 +340,10 @@ int gameKey(const Target& t, int index, uint8_t* key16) {
 int gameRequest(Held& h, std::string* why) {
     ++simAsks;
     if (simRefuseAsks > 0) { --simRefuseAsks; if (why) *why = "the game wouldn't load it"; return 0; }
+    metaped::PieceKey k;
+    memcpy(&k.lo, h.key, 8);
+    memcpy(&k.hi, h.key + 8, 4);
+    if (!metaped::requestPiece(k, why)) return 0;
     if (h.readyAt <= 0) h.readyAt = util::now() + simLoadSeconds;  // the first ask the game takes starts the load
     return 1;
 }
@@ -458,6 +461,9 @@ namespace {
 Result wearTarget(const Ped& p, const Target& t, uint64_t donor, int index, std::string* why);
 }
 Result wear(const Ped& p, int index, std::string* why) {
+    return metaped::handsOff(p, why) ? Result::Refused : wearToRead(p, index, why);  // 0.15.5 (#494)
+}
+Result wearToRead(const Ped& p, int index, std::string* why) {
     Target t;
     const Result r = target(p, &t, why);
     if (r != Result::Done) return r;
@@ -467,6 +473,8 @@ Result wear(const Ped& p, int index, std::string* why) {
 Result wearFrom(const Ped& p, uint64_t donor, int index, std::string* why) {
     if (!gameCheck(why)) return g_faulted ? Result::Faulted : Result::Unsupported;
     if (!game::exists(p)) { if (why) *why = "no ped"; return Result::NoPed; }
+    // 0.15.5 (#494): by who they are, not by the look they show: another look has to be able to take that one's place
+    if (!metaped::mayChange(game::modelOf(p))) { if (why) *why = metaped::kHandsOff; return Result::Refused; }
     Target t;
     const Result r = gameTargetFor(p, donor, &t, why);
     if (r != Result::Done) return r;
@@ -544,7 +552,7 @@ Result wearTarget(const Ped& p, const Target& t, uint64_t donor, int index, std:
             refusals = r ? 0 : refusals + 1;
             if (refusals >= kMostRefusals) {
                 util::log("looks: the game turned away the files of look %d (%08X) of model %u %d times: %s", index, id, t.number, refusals, askWhy.c_str());
-                if (why) *why = "the game wouldn't load it";
+                if (why) *why = metaped::noRoomAt() >= t0 ? metaped::kNoRoom : "the game wouldn't load it";
                 return Result::NotLoaded;
             }
         }
@@ -556,6 +564,8 @@ Result wearTarget(const Ped& p, const Target& t, uint64_t donor, int index, std:
                 if (why) *why = game::exists(p) ? "it changed model" : "the ped is gone";
                 return Result::NoPed;
             }
+            std::vector<metaped::Component> was;
+            metaped::look(p, &was, nullptr);
             last = gameDress(ped, h);
             ++calls;
             if (last < 0) {
@@ -564,6 +574,11 @@ Result wearTarget(const Ped& p, const Target& t, uint64_t donor, int index, std:
                 return Result::Faulted;
             }
             if (last == 1) {
+                metaped::PieceKey on;
+                memcpy(&on.lo, h.key, 8);
+                memcpy(&on.hi, h.key + 8, 4);
+                metaped::lookPut(p, on);  // 0.15.5 (#551): held while p wears it
+                metaped::lookComing(p, was);  // and until it shows, no piece goes on with it
                 util::log("looks: ped %llX (model %u) in look %d (%08X) after %.2f s, %d call%s, %d ask%s, files %s", (unsigned long long)ped, t.number,
                           index, id, util::now() - t0, calls, calls == 1 ? "" : "s", asks, asks == 1 ? "" : "s", resident == 1 ? "in" : "not reported in");
                 return Result::Done;

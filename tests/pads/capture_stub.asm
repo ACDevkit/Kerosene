@@ -1,4 +1,4 @@
-; Source of kStub in src\pads.cpp. The immediate is replaced with StubData.
+; GameInput capture-aware stub. The immediate is replaced with the GiStubData address.
 .code
 capture_stub PROC
     push rsi
@@ -13,13 +13,13 @@ capture_stub PROC
     test rsi, rsi
     jz done
     mov r10, 1122334455667788h
-    mov r11, QWORD PTR [r10+58h]
+    mov r11, QWORD PTR [r10+60h]
     test r11, r11
     jz timer
     mov r11d, DWORD PTR [r11]
     test r11b, 1
     jz timer
-    cmp DWORD PTR [r10+68h], 0
+    cmp DWORD PTR [r10+70h], 0
     je timer
     xor r11d, r11d
     mov QWORD PTR [rsi], r11
@@ -42,11 +42,13 @@ guard:
     and DWORD PTR [rsi], r11d
     cmp rax, QWORD PTR [r10+48h]
     jae inject
-    mov r11, QWORD PTR [r10+58h]
+    mov r11, QWORD PTR [r10+60h]
     test r11, r11
     jz apply_guard
     mov r11d, DWORD PTR [r11]
-    cmp r11d, DWORD PTR [r10+60h]
+    test r11b, 1
+    jnz inject
+    cmp r11d, DWORD PTR [r10+68h]
     jne inject
 apply_guard:
     mov r11d, DWORD PTR [r10+44h]
@@ -54,13 +56,13 @@ apply_guard:
 inject:
     cmp rax, QWORD PTR [r10+20h]
     jae zero
-    mov r11, QWORD PTR [r10+58h]
+    mov r11, QWORD PTR [r10+60h]
     test r11, r11
     jz apply_inject
     mov r11d, DWORD PTR [r11]
     test r11b, 1
     jnz zero
-    cmp r11d, DWORD PTR [r10+64h]
+    cmp r11d, DWORD PTR [r10+6ch]
     jne zero
 apply_inject:
     movss xmm0, DWORD PTR [rsi+4]
@@ -77,9 +79,14 @@ zero:
     mov QWORD PTR [rsi+0ch], r11
 zero_r:
     cmp rax, QWORD PTR [r10+38h]
-    jae done
+    jae zero_t
     xor r11d, r11d
     mov QWORD PTR [rsi+14h], r11
+zero_t:
+    cmp rax, QWORD PTR [r10+58h]
+    jae done
+    xor r11d, r11d
+    mov QWORD PTR [rsi+4], r11
 done:
     mov eax, ebx
     add rsp, 28h

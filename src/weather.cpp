@@ -24,6 +24,7 @@
 //
 // Translations (0.10.0): weather names in the selected language, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
+#include "undo.h"
 #include "version.h"
 #include <algorithm>
 
@@ -83,13 +84,22 @@ int g_rain = 0, g_wind = 0, g_snow = 0;  // g_snow: the snow level in force (0 o
 int g_snowSel = 0;        // the Snow list's position
 int g_beforeSnow = -1;    // the weather before Snow took over
 bool g_keep = false;      // Keep This Weather
+// Random Weather (0.15.5): one of these every few minutes, the everyday ones of the main list (no hurricane or sandstorm).
+const char* const kEveryday[] = {"am_highpressure", "am_clear", "am_sunny", "am_scattered_clouds", "am_clouds", "am_mixed",
+                                 "am_overcast_light", "am_overcast", "am_haze", "am_misty", "am_fog", "am_drizzle",
+                                 "am_shower", "am_rain", "am_heavyrain", "am_thunder", "am_thunder_storm"};
+bool g_random = false;
+int g_randomMin = 5;      // minutes each one stays
+int g_drawn = -1;         // the one it set (kTypes index), -1 none
+double g_nextDraw = 0;
 uint32_t g_hash = 0;      // what we asked for
 uint32_t g_seen = 0;      // the type the game reports for it
 uint32_t g_gameHash = 0;  // the game's own weather when Kerosene first took over (it's in the cycle)
 double g_check = 0;
 int g_reapplied = 0;
 
-// Our script timecycle modifier: its hash, strength and the index the game gave it.
+// Our script timecycle modifier: its hash, strength and the index the game gave it. The slot itself is undo.cpp's
+// (0.15.0): an addon's picture preset can be over ours, and then ours waits below it.
 uint32_t g_tcHash = 0;
 float g_tcStrength = 1.f;
 int g_tcIndex = -1;
@@ -99,7 +109,6 @@ int g_tcReapplied = 0;
 constexpr uint64_t kSetWeather = 0x01F6A4A5A6E8B0E5ull;
 constexpr uint64_t kFrozen = 0x247EEB5028B53208ull;
 constexpr uint64_t kForced = 0x0A2C87B322A9F541ull;
-constexpr uint64_t kTcTransition = 0x0B7E27F3006D85F6ull;  // SET_TRANSITION_TIMECYCLE_MODIFIER(hash, seconds)
 
 uint32_t forcedPersist() {
     if (!game::nativeOk(kForced)) return 0;
@@ -118,26 +127,28 @@ void setFrozen(bool on) {
 }
 
 // ---- the script timecycle modifier (Rain, Snow) ----
+void tcPut(float seconds) {
+    undo::Value v;
+    v.u = g_tcHash, v.f[0] = g_tcStrength, v.f[1] = seconds;
+    if (undo::set(undo::kKerosene, undo::picturePreset(), v)) g_tcIndex = GRAPHICS::GET_TIMECYCLE_MODIFIER_INDEX();
+}
+bool tcOurs() { return g_tcHash && undo::onTop(undo::kKerosene, undo::picturePreset()); }
 void tcApply(float seconds) {
-    if (!g_tcHash || !game::nativeOk(kTcTransition)) return;
-    vh::invoke<void>(kTcTransition, g_tcHash, seconds);
-    GRAPHICS::SET_TIMECYCLE_MODIFIER_STRENGTH(g_tcStrength);
-    g_tcIndex = GRAPHICS::GET_TIMECYCLE_MODIFIER_INDEX();
+    if (tcOurs()) tcPut(seconds);  // never over an addon's
 }
 
 void tcSet(const char* name, float strength) {
     g_tcHash = util::joaat(name);
     g_tcStrength = strength;
     g_tcReapplied = 0;
-    tcApply(1.0f);
+    tcPut(1.0f);
     g_tcCheck = util::now() + 2.0;
     util::log("weather: timecycle module %s (0x%08X) at %.2f, index %d", name, g_tcHash, strength, g_tcIndex);
 }
 
 void tcClear() {
     if (!g_tcHash) return;
-    // Only ours: another script's modifier (a mission's) is left alone.
-    if (GRAPHICS::GET_TIMECYCLE_MODIFIER_INDEX() == g_tcIndex) GRAPHICS::CLEAR_TIMECYCLE_MODIFIER();
+    undo::unset(undo::kKerosene, undo::picturePreset());  // only ours: another script's modifier (a mission's) is left alone
     g_tcHash = 0;
     g_tcIndex = -1;
 }
@@ -478,6 +489,7 @@ void apply(int i) {
     for (size_t r = 0; r < g_main.size(); ++r)
         if (g_main[r] == i) g_sel = int(r);
     g_check = util::now() + 0.5;
+    g_nextDraw = util::now() + g_randomMin * 60.0;  // Random Weather: this one stays its time, one you picked too
     if (g_tcHash) tcApply(0.5f);  // a weather change can drop the script modifier
 }
 
@@ -502,6 +514,27 @@ void releaseWeather() {
     }
     g_gameHash = 0;
 }
+
+// Random Weather, every frame. Keep This Weather, Snow and a mission's own weather go first: it waits, and its time starts
+// when they let go.
+void drawWeather(double now) {
+    if (g_keep || g_snow || weatherfix::missionNow() > 0) { g_nextDraw = now + g_randomMin * 60.0; return; }
+    if (now < g_nextDraw) return;
+    constexpr int n = int(sizeof(kEveryday) / sizeof(kEveryday[0]));
+    int k = rand() % n;
+    if (indexOf(kEveryday[k]) == g_cur) k = (k + 1 + rand() % (n - 1)) % n;  // always another one
+    g_drawn = indexOf(kEveryday[k]);
+    apply(g_drawn);
+}
+
+// The weather it set back to the game's own. One you picked since stays, and so does one Keep This Weather holds.
+void dropDrawn() {
+    if (g_drawn < 0) return;
+    if (g_snow) { if (g_beforeSnow == g_drawn) g_beforeSnow = -1; }  // Snow Off hands the weather to the game then
+    else if (g_cur == g_drawn && !g_keep) releaseWeather();
+    g_drawn = -1;
+}
+void unloadNow() { dropDrawn(); }  // before a plugin reload (world.cpp)
 
 // Snow on the Ground: what Snow and the list ask for, the snow level eased to it (tick), the look of the game's own
 // fallen snow, and winter held where the look can't be set.
@@ -568,6 +601,8 @@ void setRain(int i) {
 }
 
 void backToNormal() {
+    g_random = false;
+    g_drawn = -1;
     if (g_snow) snowOff();
     if (g_groundSel || g_groundNow) { g_groundSel = 0; groundUpdate(); }
     tcClear();
@@ -648,9 +683,10 @@ void dumpTypes() {
 }
 
 bool owned() { return g_cur >= 0 || g_keep || g_snow; }
+int hasFrozen() { return g_keep ? 2 : owned() ? 1 : 0; }
 
 void reset() {
-    if (g_cur >= 0 || g_keep || g_rain || g_wind || g_snow || g_tcHash || g_groundSel || g_groundNow) backToNormal();
+    if (g_cur >= 0 || g_keep || g_random || g_rain || g_wind || g_snow || g_tcHash || g_groundSel || g_groundNow) backToNormal();
 }
 
 // Lab (0.13.0): the fallen snow settings, one field of them, and Snow on the Ground by number.
@@ -795,6 +831,16 @@ void addItems(int menu) {
                     setFrozen(g_keep);
                     if (g_keep && g_cur < 0) apply(g_main.empty() ? 0 : g_main[size_t(g_sel)]);
                 })
+        .toggle("Random Weather", &g_random,
+                "Another everyday weather every few minutes: sun, clouds, fog, rain or thunder, no hurricane or sandstorm. "
+                "Waits in a mission, and while Keep This Weather or Snow is on. Off: the game's own weather goes on.",
+                [] { g_nextDraw = 0; if (!g_random) dropDrawn(); })
+        .exp()
+        .markNew("0.15.5")
+        .integer("New Weather Every", &g_randomMin, 1, 30, 1, "%d min",
+                 "How long Random Weather leaves each one. A weather you pick yourself stays that long too.",
+                 [] { g_nextDraw = std::min(g_nextDraw, util::now() + g_randomMin * 60.0); })
+        .markNew("0.15.5")
         .list("Rain", &g_rain, std::vector<std::string>(std::begin(kRainNames), std::end(kRainNames)),
               "Rain on top of any weather. Weather Decides hands it back. Rain and Snow take turns.",
               [] { setRain(g_rain); })
@@ -868,7 +914,7 @@ void tick(double now) {
         if (snowOk() && *g_snowLevel != g_levelNow) *g_snowLevel = g_levelNow;
         if (g_winterHeld) weatherfix::holdSeason(0);                // a loaded save put another season back
     }
-    if (g_tcHash && now >= g_tcCheck) {
+    if (now >= g_tcCheck && tcOurs()) {
         g_tcCheck = now + 2.0;
         const int idx = GRAPHICS::GET_TIMECYCLE_MODIFIER_INDEX();
         if (idx != g_tcIndex) {
@@ -877,6 +923,7 @@ void tick(double now) {
                 util::log("weather: timecycle module 0x%08X put back (was index %d, now %d)", g_tcHash, idx, g_tcIndex);
         }
     }
+    if (g_random) drawWeather(now);
     if (g_cur < 0 || !g_keep || now < g_check) return;
     g_check = now + 0.5;
     const uint32_t prev = MISC::GET_PREV_WEATHER_TYPE_HASH_NAME(), next = MISC::GET_NEXT_WEATHER_TYPE_HASH_NAME();

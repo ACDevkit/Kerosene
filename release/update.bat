@@ -82,6 +82,7 @@ if not defined DET if exist "%HERE%\updater\install.bat" call :det_ok "%%HERE%%\
 rem Double-clicked: first, what to update.
 if not defined WANT if not defined YES if not defined CHECK call :start_menu
 if "%MODE%"=="quit" goto cancelled
+if "%MODE%"=="app" goto get_app
 if "%MODE%"=="paste" call :ask_folder
 if "%MODE%"=="paste" if not defined WANT goto cancelled
 
@@ -106,6 +107,7 @@ set /a N=0
 if defined WANT echo  Looking at "%WANT%"...
 if not defined WANT echo  Looking for Kerosene on this PC (where install.bat puts it, and where it installed before)...
 call :find "%%DET%%"
+if %N%==0 call :find_newest
 if %N%==0 goto none_found
 call :states
 if defined CHECK goto show_check
@@ -168,6 +170,7 @@ echo.
 if %NFAIL% GTR 0 set "RC=1"
 if %NFAIL% GTR 0 echo  Not everything was updated. Close the game and run update.bat again, or download the newest zip
 if %NFAIL% GTR 0 echo  from https://kerosene.gg/download/ and run its install.bat. Help: https://kerosene.gg/support/
+if exist "%WORK%\more.txt" echo  Not finished yet: do what it says above at ONE MORE STEP first.
 if %NFAIL%==0 echo  Done: Kerosene %REL_VER%. Start the game: a message says "Kerosene v%REL_VER% ready".
 goto end
 
@@ -201,6 +204,7 @@ call :ask_folder
 if not defined WANT goto cancelled
 set /a N=0
 call :find "%%DET%%"
+if %N%==0 call :find_newest
 if %N%==0 goto none_found
 call :states
 if %NTODO%==0 goto all_current
@@ -234,6 +238,17 @@ goto end
 :failed
 echo  Nothing was changed. Help: https://kerosene.gg/support/
 set "RC=1"
+goto end
+
+rem ---- [A] The Kerosene Installer app (github.com/ACDevkit/Kerosene-Installer): its download page opens in the browser.
+rem      Nothing is downloaded or changed from here. KEROSENE_TEST_NO_BROWSER: tests only. -------------------------
+:get_app
+set "APP_URL=https://github.com/ACDevkit/Kerosene-Installer/releases/latest"
+if not defined KEROSENE_TEST_NO_BROWSER start "" "%APP_URL%"
+echo.
+echo  Opening the download page in your browser. If it doesn't open, go to:
+echo    %APP_URL%
+echo  Download Kerosene-Installer.exe there and open it. You can close this window: nothing was changed.
 goto end
 
 :no_work
@@ -277,7 +292,10 @@ rem ---- Double-clicked: what to update. MODE: auto, paste or quit -------------
 echo  Updates Kerosene to the newest release wherever it's installed on this PC.
 echo  Close the game first. Nothing is changed until you say yes.
 echo.
-echo    [1] Update every copy it finds   (recommended)
+echo    [A] Get the Kerosene Installer app   (new)
+echo        Keeps Kerosene, ViceHook, addons and themes up to date in a few clicks. Opens its download page.
+echo.
+echo    [1] Update every copy it finds   (recommended here)
 echo        Looks for Kerosene where install.bat puts it and where it installed before, and shows
 echo        you what it found and which version each copy has before changing anything.
 echo.
@@ -287,10 +305,12 @@ echo        .exe), or the mods folder Kerosene is in.
 echo.
 echo    [Q] Quit
 echo.
-choice /c 12Q /n /m " Press 1, 2 or Q: "
-if errorlevel 3 set "MODE=quit" & exit /b 0
-if errorlevel 2 set "MODE=paste" & exit /b 0
-set "MODE=auto"
+choice /c A12Q /n /m " Press A, 1, 2 or Q: "
+if errorlevel 4 set "MODE=quit" & exit /b 0
+if errorlevel 3 set "MODE=paste" & exit /b 0
+if errorlevel 2 set "MODE=auto" & echo.& exit /b 0
+if errorlevel 1 set "MODE=app" & exit /b 0
+set "MODE=quit"
 echo.
 exit /b 0
 
@@ -311,7 +331,7 @@ exit /b 0
 
 rem ---- The game must be closed: its files can't be replaced while it runs ---------------------------
 :closed
-set "PROCS=victory.exe foxhound.exe OceanDrive.exe darner.exe larp.exe larp-znver5.exe vodka.exe MiniXS.exe bandaid.exe Shadder.exe shadder-v10-engine.exe"
+set "PROCS=suspect-classic.exe suspect-classic-znver5.exe victory-suspect.exe victory-suspect-znver5.exe suspect-native.exe victory-suspect-native.exe leila.exe clancy.exe clancy-native.exe clancy-game.exe leonida.exe leonida-native.exe leonida-native-game.exe vcrr.exe kestrel-next.exe revive-runtime.exe shadder-native.exe shadder-classic.exe victory.exe foxhound.exe OceanDrive.exe darner.exe larp.exe larp-znver5.exe vodka.exe vodka-continued.exe tequila.exe victory-amd.exe MiniXS.exe bandaid.exe Shadder.exe shadder-v10-engine.exe shadder-v11-engine.exe shadder-v12-engine.exe shadder-legacy-engine.exe shadder-nort-engine.exe Coroq.exe coroq-desktop.exe coroq-cli.exe coroq-engine.exe coroq-engine-znver4.exe coroq-engine-znver5.exe coroq-watch.exe DarlingLucia.exe Nerr.exe hustler.exe "Nerr Launcher.exe" "DarlingLucia Launcher.exe" bandaid-launcher.exe"
 if defined KEROSENE_UPDATE_PROCS set "PROCS=%KEROSENE_UPDATE_PROCS%"
 set "RUNNING="
 for %%E in (%PROCS%) do tasklist /nh /fi "imagename eq %%~E" 2>nul | find /i ".exe" >nul && set "RUNNING=%%~E"
@@ -379,11 +399,29 @@ rem      and each line it prints reaches :add_copy in KS_1..KS_5.
 set "LISTF=%WORK%\list-%RANDOM%.txt"
 set "KS_I=%~1"
 setlocal EnableDelayedExpansion
-if defined WANT cmd /d /c ""!KS_I!" /which "!WANT!" /nopause" > "%LISTF%" 2>nul
-if not defined WANT cmd /d /c ""!KS_I!" /list /nopause" > "%LISTF%" 2>nul
+if defined WANT cmd /d /c ""!KS_I!" /which "!WANT!" /nopause" > "!LISTF!" 2>nul
+if not defined WANT cmd /d /c ""!KS_I!" /list /nopause" > "!LISTF!" 2>nul
 endlocal
 for /f "usebackq tokens=1-6 delims=|" %%A in ("%LISTF%") do if "%%A"=="KEROSENE-INSTALL" set "KS_1=%%B" & set "KS_2=%%C" & set "KS_3=%%D" & set "KS_4=%%E" & set "KS_5=%%F" & call :add_copy
 title Kerosene updater
+exit /b 0
+
+rem ---- Nothing found: the newest release's installer looks too, unless DET is that one. An emulator can move its files
+rem      after a Kerosene release (larp-more-better 0.9, issue #570), and the installer beside this file doesn't know the
+rem      new place then. Not with /check, which downloads nothing. ------------------------------------------------------
+:find_newest
+if defined CHECK exit /b 0
+if defined Z_VD exit /b 0
+if defined Z_LARP exit /b 0
+findstr /l /c:"%REL_VER%" "%DET%" >nul 2>&1 && exit /b 0
+echo  Not found yet. Looking again with the newest release's installer...
+call :fetch larp
+if "%RC%"=="1" set "RC=0" & exit /b 0
+set "NEWDET="
+call :newdet "%%Z_LARP%%\install.bat"
+if not defined NEWDET exit /b 0
+set "DET=%NEWDET%"
+call :find "%%DET%%"
 exit /b 0
 
 :add_copy
@@ -564,6 +602,8 @@ echo.
 echo  ---- %KN% ------------------------------------------------------------
 set "KS_I=%ZD%\install.bat"
 set "KS_ARG=%A%"
+rem install.bat makes this file when it leaves a step to the player.
+set "KEROSENE_MORE_FILE=%WORK%\more.txt"
 rem The installer may replace this very file (when it's the Kerosene folder's update.bat), while Windows still reads
 rem it line by line. So this block, read whole before it runs, keeps the new one aside and puts this one back;
 rem :end puts the new one in place. The installer runs as in :find: no CALL (it doubles every ^ in a path), its
@@ -577,6 +617,9 @@ rem command line in variables.
   fc /b "%SELF%" "%WORK%\update-running.bat" >nul 2>&1 || copy /y "%WORK%\update-running.bat" "%SELF%" >nul 2>&1
 )
 title Kerosene updater
+rem Some launchers got another folder for Kerosene (Nerr 7, 0.15.0): the installer's own note, the last line of
+rem installs.txt, says where it went and what it is called now.
+if "%IRC%"=="0" if exist "%LOCALAPPDATA%\Kerosene\installs.txt" fc /b "%ZD%\mods\Kerosene.asi" "%M%\Kerosene.asi" >nul 2>&1 || call :moved_to %I%
 rem Installed only if the copy there is now the release's, byte for byte.
 fc /b "%ZD%\mods\Kerosene.asi" "%M%\Kerosene.asi" >nul 2>&1 || set "IRC=1"
 if "%IRC%"=="0" set "C_STATE%I%=done"
@@ -585,11 +628,30 @@ if not "%IRC%"=="0" set "C_STATE%I%=failed"
 if not "%IRC%"=="0" set /a NFAIL+=1
 goto install_next
 
+rem ---- Where copy %1 went, when its launcher got another folder (Nerr 7): from the last line of installs.txt ------------
+:moved_to
+set "MT_K="
+set "MT_M="
+for /f "usebackq tokens=1-4 delims=|" %%A in ("%LOCALAPPDATA%\Kerosene\installs.txt") do set "MT_K=%%A" & set "MT_M=%%D"
+if not defined MT_M exit /b 0
+fc /b "%ZD%\mods\Kerosene.asi" "%MT_M%\Kerosene.asi" >nul 2>&1 || exit /b 0
+set "M=%MT_M%"
+set "C_MODS%1=%MT_M%"
+set "C_KIND%1=%MT_K%"
+exit /b 0
+
 rem ---- The menu key a layer gets by default -----------------------------------------------------------------
 :menu_key
 set "KEY=F4"
 if "%~1"=="VIctory / foxhound / Ocean Drive" set "KEY=F7"
 if "%~1"=="darner" set "KEY=F6"
 if "%~1"=="Nerr" set "KEY=F5"
+if "%~1"=="Nerr 7" set "KEY=F11"
+if "%~1"=="Coroq" set "KEY=F7"
+if "%~1"=="DarlingLucia" set "KEY=F9"
+if "%~1"=="Suspect" set "KEY=F6 with Suspect Native, F4 with Suspect Classic"
+if "%~1"=="Leila" set "KEY=F3"
+if "%~1"=="Mandy" set "KEY=F2"
+if "%~1"=="clancy-larp" set "KEY=F4, F6 in its native version"
 if "%~1"=="mods folder" set "KEY=F7, F6 under darner"
 exit /b 0
