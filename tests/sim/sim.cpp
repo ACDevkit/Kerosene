@@ -2960,6 +2960,10 @@ static int shopRun() {
     back(); back(); back();
     CHECK(open("Special Variants") && open("Police & Service") && selectRow("Police Rhode", 120) && selectRow("Lifeguard Verus", 120),
           "the kit versions the catalog sells are listed (Police Rhode, Lifeguard Verus)");
+    CHECK(selectRow("Bravado Gauntlet Hellfire (Police)", 120), "police variant retains the full model name");
+    back();
+    CHECK(open("Special Versions") && selectRow("Whiffler Bus (Version 2)", 60),
+          "the numbered variant uses the full vehicle title without the game text cache");
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

@@ -104,9 +104,15 @@ void catalogPanel(const Card& card, float x,float top,float w,float space) {
             }
             float limit=edge-l-X(4);
             if (estW(card.title,Y(15))>limit) {
-                auto name=wrap(card.title,limit,Y(16),2);
+                // Allow long localized vehicle names to fit beside both ratings.
+                float size=16.f;
+                auto name=wrap(card.title,limit,Y(size),car ? 3 : 2);
+                while (name.size()>2 && size>12.f) {
+                    size-=1.f;
+                    name=wrap(card.title,limit,Y(size),size>12.f ? 3 : 2);
+                }
                 for (size_t i=0;i<name.size();++i)
-                    put(name[i],l,y-Y(float(17+(name.size()-1-i)*19)),limit,16,0xFFFFFFFF);
+                    put(name[i],l,y-Y(float(17+(name.size()-1-i)*19)),limit,size,0xFFFFFFFF);
             } else put(card.title,l,y-Y(24),limit,24,0xFFFFFFFF);
             hgrad(x,top,w,Y(2),ax,bx);
         }
