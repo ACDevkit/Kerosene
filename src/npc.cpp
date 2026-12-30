@@ -41,8 +41,16 @@ void select(int dir) {
     g_sel = g_list[size_t(i)];
 }
 
+std::vector<Ped> g_frozen;  // by Freeze. The game doesn't say of a ped that it is
+void freeze(bool on) {
+    ENTITY::FREEZE_ENTITY_POSITION(g_sel, on ? TRUE : FALSE);
+    g_frozen.erase(std::remove_if(g_frozen.begin(), g_frozen.end(), [](const Ped& p) { return p == g_sel || !game::exists(p); }), g_frozen.end());
+    if (on) g_frozen.push_back(g_sel);
+}
+
 }  // namespace
 void select(const Ped& p) { g_sel = p; }
+bool frozen(const Entity& e) { return std::find(g_frozen.begin(), g_frozen.end(), e) != g_frozen.end(); }
 Ped selected() { return game::exists(g_sel) ? g_sel : Ped{}; }
 namespace {
 bool needSel() {
@@ -162,8 +170,8 @@ int buildMenu() {
         ;
     ui::get(actionsM)
         .info("Selected", "The ped your commands go to.", [] { return selName(); })
-        .action("Freeze", "Pin the selected ped in place.", [] { if (needSel()) ENTITY::FREEZE_ENTITY_POSITION(g_sel, TRUE); })
-        .action("Unfreeze", "Release a frozen ped.", [] { if (needSel()) ENTITY::FREEZE_ENTITY_POSITION(g_sel, FALSE); })
+        .action("Freeze", "Pin the selected ped in place.", [] { if (needSel()) freeze(true); })
+        .action("Unfreeze", "Release a frozen ped.", [] { if (needSel()) freeze(false); })
         .action("Clone", "Create a copy of the selected ped next to it (same model).", [] {
             if (!needSel()) return;
             uint64_t key = game::modelOf(g_sel);

@@ -250,6 +250,7 @@ void uiMain() {
             mtimers::off(true);  // nothing here ends the pause any more, and the other copy can't put its own hooks in
             world::clockOff();
             weather::settle();
+            stoptime::handOver();
             instance::waitForTurn();
             last = util::now();
             continue;

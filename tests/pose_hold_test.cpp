@@ -204,11 +204,19 @@ static void everybody() {
     }
 }
 
+static void leftBehind() {  // a vehicle of the copy before this one
+    using stoptime::stillThere;
+    CHECK(stillThere(0.f, 0.1) && stillThere(0.9f, 5));  // it stands where it was let go: pushed again
+    CHECK(!stillThere(1.f, 0.1) && !stillThere(30.f, 2));  // it drives already: left alone
+    CHECK(!stillThere(0.f, 10) && !stillThere(0.f, -1));  // too long ago, or a time that can't be
+}
+
 int main() {
     everybody();
     poses();
     list();
     rules();
+    leftBehind();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed != 0;
 }

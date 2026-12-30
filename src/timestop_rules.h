@@ -30,4 +30,8 @@ inline double pinAgainAfter(float metres) { return metres < 150.f ? 0 : metres <
 
 // Things: what flies or rolls, not what's near enough to be in your hands. The game's own unmoving props stay as they are.
 inline bool thingStops(bool attached, float speed, float metres) { return !attached && speed > 0.5f && metres > 1.5f; }
+
+// The copy of Kerosene that stopped a vehicle went before it could be sure the vehicle has its speed again (stoptime.cpp, Left): the next copy
+// gives it once more, but only to one that still stands where it was let go. One that moved has it, or its driver goes on by itself.
+inline bool stillThere(float metres, double seconds) { return metres < 1.f && seconds >= 0 && seconds < 10; }
 }  // namespace stoptime

@@ -10,6 +10,7 @@
 // Everybody means all the game has loaded (timestop/pools.h), or who is within Stop Time Area, and it looks each frame:
 // FREEZE_ENTITY_POSITION does nothing for an entity without a body of its own yet (game+0x3C32630 returns), and one far away can
 // get it later. So who moves again is pinned again.
+// Things in the air are looked for only within kThingReach of you, whatever the area: the game has thousands of objects.
 // What can't be stopped: water, smoke and fire, sounds, and a body that is already falling. Their minds run on as well, so a
 // fuse burns down and a fight goes on where it was. Ends by itself when you die or a cutscene starts. UI fiber.
 #include "kerosene.h"
@@ -32,7 +33,7 @@ const float kAreas[] = {10.f, 25.f, 50.f, 75.f, 100.f, 150.f, 200.f, 300.f, 500.
 const char* const kAreaNames[] = {"10 m", "25 m", "50 m", "75 m", "100 m", "150 m", "200 m", "300 m", "500 m", "Everywhere"};
 constexpr int kEverywhere = int(sizeof(kAreas) / sizeof(kAreas[0])) - 1;
 static_assert(sizeof(kAreaNames) / sizeof(kAreaNames[0]) == sizeof(kAreas) / sizeof(kAreas[0]));
-constexpr float kThingReach = 80.f, kPoseReach = 300.f;
+constexpr float kThingReach = 80.f /* the menu row says so too */, kPoseReach = 300.f;
 constexpr double kScan = 0.1;      // the things, the clock, and who notices you
 constexpr int kThingsAScan = 48;   // the loaded objects are many: some of them each time
 constexpr int kPeopleATick = 24;   // what they do is asked again in turn: a script call takes the game microseconds
@@ -55,6 +56,22 @@ struct Push {
     Vector3 speed;
     double until;
 };
+// What this copy of Kerosene leaves to the next one, in memory that stays (util::keptMemory): the vehicles it couldn't push long enough,
+// and, when the other copy has the game already, what only that one can set right.
+struct Left {
+    uint32_t size, count;
+    double at;    // util::now(), the same clock for every copy
+    uint32_t yours;  // the clock and who notices you are still as Stop Time had them: put them as your own options say
+    struct One {
+        Entity e;
+        Vector3 speed;
+        pools::Place at;
+    } all[512];
+};
+Left* left() {
+    static Left* const n = static_cast<Left*>(util::keptMemory(L"stoptime", sizeof(Left)));
+    return n;
+}
 bool g_want = false, g_on = false;
 int g_area = kEverywhere;  // Stop Time Area
 double g_next = 0;
@@ -74,7 +91,7 @@ std::vector<Push> g_pushes;
 // ---- a ped's skeleton ----
 // The game's own two lookups, as ViceHook's bone calls use them (its src/patterns.cpp, MIT, Ethan Aldrich): an entity from its
 // script reference, and that entity's skeleton. The pose function is found by code past its start: ViceHook puts its
-// own hook on the start when a bone is turned.
+// own hook on the start when a bone is turned. Either one can be on top: ViceHook looks for the function when it starts, before ours goes in.
 constexpr const char* kEntityOf = "56 48 83 EC 20 E8 ? ? ? ? 48 85 C0 74 1E 48 89 C6 48 8B 00 BA 59 16 82 94 48 89 F1 FF 50 08 84 C0 74 09 48 89 F0";
 constexpr const char* kSkeletonOf =
     "56 48 83 EC 20 48 89 CE E8 43 00 00 00 48 85 C0 74 1E 48 8B 88 70 01 00 00 48 8B 90 A0 01 00 00 E8 ? ? ? ? 48 85 C0 74 06 48 83 C4 20 "
@@ -84,7 +101,6 @@ constexpr size_t kPassStart = 0x49, kRowsRead = 0x20F;
 // movsxd rax, [rbx+0x1D8]; mov rsi, [rbx]; lea r15, [rax+rax*2]; shl r15, 5; add r15, rsi; cmp word [r15+r12*2+0x30], -1
 constexpr uint8_t kRowsCode[] = {0x48, 0x63, 0x83, 0xD8, 0x01, 0x00, 0x00, 0x48, 0x8B, 0x33, 0x4C, 0x8D, 0x3C, 0x40, 0x49,
                                  0xC1, 0xE7, 0x05, 0x49, 0x01, 0xF7, 0x66, 0x43, 0x83, 0x7C, 0x67, 0x30, 0xFF};
-constexpr int kForearm = 0xD3AB;  // SKEL_R_FOREARM
 using EntityOf = void*(__fastcall*)(const Entity*);
 using SkeletonOf = void*(__fastcall*)(void*);
 EntityOf g_entityOf = nullptr;
@@ -108,12 +124,7 @@ bool preparePoses() {
                   int(entity != nullptr), int(skeleton != nullptr), int(pass != nullptr));
         return false;
     }
-    // ViceHook's own hook goes in first, if it can: ours, put on top of it, then leaves it as it was when it goes.
-    if (vhx::ready(vhx::Feature::BoneTurn)) {
-        const Ped me = game::me();
-        if (vhx::calls().pedBoneRotationSet(me, kForearm, 0.f, 0.f, 0.f)) vhx::calls().pedBoneRotationClear(me, kForearm);
-    }
-    if (!posehold::install(pass - kPassStart)) {
+    if (!posehold::install(pass - kPassStart, util::keptMemory(L"stoptime.gate", sizeof(void*)))) {
         util::log("stop time: the pose hook didn't go in: people keep moving on the spot");
         return false;
     }
@@ -158,7 +169,7 @@ const uint64_t *g_pedPool = nullptr, *g_vehiclePool = nullptr, *g_handlePool = n
 pools::HandleOf g_handleOf = nullptr;
 pools::Watch g_watch[2];
 enum class Pools { Unknown, On, Off } g_pools = Pools::Unknown;
-int g_poolFaults = 0;
+int g_poolFaults[2] = {};  // in a row
 
 template <class T = uint8_t> T* target(uint8_t* disp) {  // what a rip-relative number at the end of an instruction points at
     int32_t d = 0;
@@ -202,35 +213,36 @@ bool header(const uint64_t* where, pools::Header* h) {
     std::memcpy(h, reinterpret_cast<const void*>(*where), sizeof(*h));
     return true;
 }
-void lookIn(int kind, const pools::Place& you, std::vector<pools::One>* out, int* budget) {
+// False: it can't be read, which isn't the same as nobody there.
+bool lookIn(int kind, const pools::Place& you, std::vector<pools::One>* out, int* budget) {
     pools::Header h{}, handles{};
-    if (!header(kind == VH_WORLD_PEDS ? g_pedPool : g_vehiclePool, &h) || !pools::sane(h) || !header(g_handlePool, &handles)) return;
+    if (!header(kind == VH_WORLD_PEDS ? g_pedPool : g_vehiclePool, &h) || !pools::sane(h) || !header(g_handlePool, &handles)) return false;
     *budget = std::min(64, pools::spare(handles));  // some each frame: a stop on a busy street isn't one long one
     g_watch[kind].look(h, g_handleOf, budget, you, kAreas[g_area], out);
+    return true;
 }
 #if defined(_WIN32) && defined(_MSC_VER)
 __declspec(noinline) bool guarded(int kind, const pools::Place& you, std::vector<pools::One>* out, int* budget) {
     __try {
-        lookIn(kind, you, out, budget);
-        return true;
+        return lookIn(kind, you, out, budget);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
 }
 #else
-bool guarded(int kind, const pools::Place& you, std::vector<pools::One>* out, int* budget) { return lookIn(kind, you, out, budget), true; }
+bool guarded(int kind, const pools::Place& you, std::vector<pools::One>* out, int* budget) { return lookIn(kind, you, out, budget); }
 #endif
 
-// All peds or vehicles there are now, where they are now.
+// All peds or vehicles there are now, where they are now. When the pools can't be read it's ViceHook's list, which has fewer.
 const std::vector<pools::One>& everyone(int kind, const pools::Place& you) {
     static std::vector<pools::One> s_all[2];
     std::vector<pools::One>& all = s_all[kind];
     all.clear();
     if (g_pools == Pools::On) {
         int budget = 0;
-        if (guarded(kind, you, &all, &budget)) return all;
+        if (guarded(kind, you, &all, &budget)) return g_poolFaults[kind] = 0, all;
         all.clear();
-        if (++g_poolFaults >= 5) {
+        if (++g_poolFaults[kind] >= 5) {
             g_pools = Pools::Off;
             util::log("stop time: the game's pools can't be read: only who ViceHook lists is held");
         }
@@ -267,7 +279,8 @@ void pinAgain(Held& h, float metres, double now) {
 void unpin(Held& h, bool push, double now) {
     if (!h.pinned) return;
     h.pinned = false;
-    if (world::frozen(h.e) || sandbox::frozen(h.e)) return;  // Freeze Traffic & Peds or the Freeze Gun has it too: it stays
+    // Freeze Traffic & Peds, the Freeze Gun, NPC Inspector's Freeze or Spooner Mode has it too: it stays.
+    if (world::frozen(h.e) || sandbox::frozen(h.e) || npc::frozen(h.e) || spooner::frozen(h.e)) return;
     ENTITY::FREEZE_ENTITY_POSITION(h.e, FALSE);
     if (!push || !(length(h.speed) > 0.3f)) return;
     ENTITY::SET_ENTITY_DYNAMIC(h.e, TRUE);
@@ -366,6 +379,7 @@ void hang(const entities::Seen& s) {
     Held& h = take(s.e, VH_WORLD_OBJECTS);
     const Vector3 at = game::coords(s.e);
     h.at = {at.x, at.y, at.z};
+    h.known = true;
     pin(h);
 }
 void things(const You& y) {
@@ -385,13 +399,10 @@ void scan(double now) {
     const You y = you();
     static std::vector<Held*> s_people;
     s_people.clear();
-    for (auto& [key, h] : g_held) h.listed = h.kind == VH_WORLD_OBJECTS;
+    for (auto& [key, h] : g_held) h.listed = false;
     const pools::Place mine{y.at.x, y.at.y, y.at.z};
     for (const int kind : {VH_WORLD_PEDS, VH_WORLD_VEHICLES}) {
         const std::vector<pools::One>& all = everyone(kind, mine);
-        if (all.empty())  // couldn't be read this time, or there is none: nobody is let go for that
-            for (auto& [key, h] : g_held)
-                if (h.kind == kind) h.listed = game::exists(h.e);
         for (const pools::One& one : all) {
             Held& h = take(entityOf(one.handle), kind);
             h.listed = true;
@@ -420,13 +431,17 @@ void scan(double now) {
         }
     }
     for (int i = 0; i < kPeopleATick && i < int(s_people.size()); ++i) person(y, *s_people[g_person++ % s_people.size()], now);
-    for (auto it = g_held.begin(); it != g_held.end();) {  // gone since
+    // Who isn't in the lists: a thing, somebody they missed this time (ViceHook's has fewer), or gone. Who is still there stays held
+    // until the area ends, as everybody does.
+    for (auto it = g_held.begin(); it != g_held.end();) {
         Held& h = it->second;
-        const bool there = h.listed && (h.kind != VH_WORLD_OBJECTS || game::exists(h.e));
-        // A thing goes on where the area ends, as everybody does.
-        const bool out = there && h.kind == VH_WORLD_OBJECTS && !inside(kAreas[g_area], pools::apart(h.at, mine), true);
-        if (there && !out) { ++it; continue; }
-        letGo(h, out, now);
+        if (h.listed) { ++it; continue; }
+        const bool there = h.known && game::exists(h.e);
+        if (there) {
+            const Vector3 at = game::coords(h.e);
+            if (inside(kAreas[g_area], pools::apart({at.x, at.y, at.z}, mine), true)) { ++it; continue; }
+        }
+        letGo(h, there, now);
         it = g_held.erase(it);
     }
 }
@@ -503,40 +518,82 @@ void start() {
     util::toast(poses ? "Time stopped, except for you" : "Time stopped. People may keep moving on the spot");
 }
 
-void finish(const char* why, bool push) {
+// The clock and who notices you, as this copy's own options have them.
+void ownAgain() {
+    CLOCK::PAUSE_CLOCK(world::clockFrozen() ? TRUE : FALSE, FALSE);
+    player::unnoticed(false);
+}
+
+// YOURS: this copy of Kerosene has the game. If not, the clock and who notices you are for the one that has it (left).
+void finish(const char* why, bool yours = true) {
     g_want = false;
     if (!g_on) return;
     g_on = false;
     const std::string held = tally();
     const double now = util::now();
     posehold::letAllGo();
-    for (auto& [key, h] : g_held) letGo(h, push, now);
+    for (auto& [key, h] : g_held) letGo(h, true, now);
     g_held.clear();
-    CLOCK::PAUSE_CLOCK(world::clockFrozen() ? TRUE : FALSE, FALSE);
-    player::unnoticed(false);
+    if (yours) ownAgain();
     util::log("stop time: off (%s), %s, %d unreadable", why, held.c_str(), posehold::faults());
 }
 
-// Insert, an update or Reset Kerosene: this module goes, so the game gets its own code back first.
-void unload() {
-    finish("unload", false);
-    posehold::uninstall();
+// This copy is about to do nothing any more: nobody's pose held, and to the next copy what is left to do.
+void leave(const char* why, bool yours) {
+    const bool was = g_on;
+    posehold::uninstall();  // first: who it lets go below would keep the game's threads waiting in it
+    finish(why, yours);
+    g_poses = Poses::Unknown;  // should this copy's turn come again
+    if (Left* const n = left(); n && (!g_pushes.empty() || (was && !yours))) {
+        n->count = 0;
+        for (const Push& p : g_pushes) {
+            if (n->count == std::size(n->all)) break;
+            if (!game::exists(p.e)) continue;
+            const Vector3 at = game::coords(p.e);
+            n->all[n->count++] = {p.e, p.speed, {at.x, at.y, at.z}};
+        }
+        n->at = util::now();
+        n->yours = was && !yours;
+        n->size = sizeof(Left);
+    }
+    g_pushes.clear();
 }
+// What the copy before this one left. A speed set once is sometimes lost, and that copy had no more than once.
+void takeOver(double now) {
+    Left* const n = left();
+    if (!n || n->size != sizeof(Left)) return;
+    n->size = 0;
+    int again = 0;
+    for (uint32_t i = 0; i < n->count && i < std::size(n->all); ++i) {
+        const Left::One& o = n->all[i];
+        if (!game::exists(o.e)) continue;
+        const Vector3 at = game::coords(o.e);
+        if (!stillThere(pools::apart({at.x, at.y, at.z}, o.at), now - n->at)) continue;
+        g_pushes.push_back({o.e, o.speed, now + kPushFor}), ++again;
+    }
+    if (n->yours && !g_on) ownAgain();
+    util::log("stop time: another copy of Kerosene ended it, %d of its %u vehicles pushed on", again, n->count);
+}
+
+// Insert, an update or Reset Kerosene: this module goes.
+void unload() { leave("unload", !instance::otherCopyOwns()); }
 }  // namespace
 
 bool on() { return g_on; }
-void off() { finish("everything off", true); }
+void off() { finish("everything off"); }
+void handOver() { leave("another copy of Kerosene has the game", false); }
 
 void tick(double now) {
+    takeOver(now);
     if (ui::hotkeyPressed(ui::Hotkey::StopTime)) {
         g_want = !g_on;
         if (g_want) start();
-        else finish("hotkey", true), util::toast("Time goes on");
+        else finish("hotkey"), util::toast("Time goes on");
     }
     if (!g_pushes.empty()) pushOn(now);
     if (!g_on) return;
     if (!canRun()) {
-        finish("you're down, or a cutscene", true);
+        finish("you're down, or a cutscene");
         return util::toast("Time goes on");
     }
     const auto from = std::chrono::steady_clock::now();
@@ -555,8 +612,8 @@ void rows(ui::Menu& m) {
     (void)s_unload;
     m.toggle("Stop Time Except You", &g_want,
              "Everyone and everything around you stands still, and you move as always. Vehicles get their speed back afterwards. "
-             "Water, smoke and sounds go on. Ends by itself when you die or a cutscene starts.",
-             [] { if (g_want) start(); else finish("menu", true); })
+             "What flies stops only within 80 m of you. Water, smoke and sounds go on. Ends by itself when you die or a cutscene starts.",
+             [] { if (g_want) start(); else finish("menu"); })
         .noSave()  // never on by itself at a start (Remember Options)
         .exp()
         .markNew("0.15.6");
