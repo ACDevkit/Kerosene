@@ -2,6 +2,7 @@
 //
 // Translations (0.10.0): Settings > Language, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
+#include "catalog_cards.h"
 #include "drivetrain.h"
 #include "surface_grip.h"
 #include "vhx.h"
@@ -528,7 +529,8 @@ void load() {
     ini.load(path());
     i18n::setLanguage(ini.get("language", "en-US"));
     ui::Settings& s = ui::settings;
-    s.language = i18n::language();
+    // A game-only catalog locale can use the English menu. Keep it across saves.
+    s.language = cards::catalogLanguage();
     s.x = std::max(0.f, std::min(0.75f, ini.getf("menu_x", s.x)));
     s.y = std::max(0.f, std::min(0.40f, ini.getf("menu_y", s.y)));
     s.width = std::max(0.20f, std::min(0.34f, ini.getf("menu_width", s.width)));
@@ -717,7 +719,7 @@ int buildMenu() {
         .real("Menu Width", &s.width, 0.20f, 0.34f, 0.005f, "%.3f", "Width as a fraction of the screen.", persist)
         // The picture options together (0.14.2): the menu's card, then the ScooterBros phone app's (Daniel210191's #257).
         // Each switch works on its own.
-        .toggle("Picture Previews", &s.pictures, "Shows vehicle pictures beside the Kerosene menu. "
+        .toggle("Picture Previews", &s.pictures, "Shows pictures for supported vehicles, animals, weapons, items, props, parts and clothing. "
                 "ScooterBros has its own switch.", persist)
         .markNew("0.13.0")
         .toggle("ScooterBros Preview", &s.scooterPreview, "Shows the vehicle on the left while browsing or requesting it in "
@@ -794,6 +796,7 @@ int buildMenu() {
             if (fulltest::on()) return util::notify("%s", "The 64-piece test is running: wait for its result");  // lab builds: it still has clothes to put back
             // 0.15.5: a shop menu opened where you are is closed by Kerosene's own ticks (its camera, prices, your clothes)
             if (nativeWardrobe::menuOpen()) return util::notify("%s", "A menu is already open");
+            weapons::stopVariantDraws();
             freecam::ghost(false);
             freecam::setActive(false);
             noclip::off();

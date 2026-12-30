@@ -24,6 +24,7 @@
 // favorite switch on or off at once (the idea of lemonteaau's pull request #103).
 #include "kerosene.h"
 
+#include <cstdlib>
 #include <set>
 
 namespace favorites {
@@ -112,6 +113,29 @@ void save() {
     remark();
 }
 
+// A vehicle ID is "<model>|<setup>". clean() stored the separators as
+// spaces. A kit's display name can change, but its ordered presets cannot.
+std::string restoreVehicleId(const std::string& saved) {
+    if (saved.size() < 16 || saved.substr(0, 16).find_first_not_of("0123456789ABCDEFabcdef") != std::string::npos)
+        return saved;
+    const auto prefix = saved.substr(0, 16) + "|";
+    if (saved.size() == 16 || (saved.size() == 17 && saved[16] == ' ')) return prefix;
+    if (saved[16] != ' ') return saved;
+    auto setup = saved.substr(17);
+    if (setup.compare(0, 7, "preset ") == 0 && setup.size() == 17)
+        return prefix + "preset=" + setup.substr(7);
+    const auto pos = setup.find(";presets ");
+    if (pos == std::string::npos || setup.compare(0, 5, "name ") != 0) return saved;
+    const auto key = strtoull(saved.c_str(), nullptr, 16);
+    const auto presets = ";presets=" + setup.substr(pos + 9);
+    for (const auto& row : models::list(models::VEHICLES)) {
+        if (row.key != key || row.category == "Captured") continue;
+        const auto at = row.setup.find(";presets=");
+        if (at != std::string::npos && row.setup.substr(at) == presets) return prefix + row.setup;
+    }
+    return saved;
+}
+
 void load() {
     util::Ini ini;
     ini.load(path());
@@ -148,7 +172,7 @@ void load() {
         const int n = atoi(kv.first.c_str() + strlen(kThingPrefix));
         const std::vector<std::string> p = util::split(kv.second, '|');
         if (n <= 0 || p.size() < 3 || p[0].empty() || p[1].empty()) continue;
-        things.push_back({n, ThingFav{p[0], p[1], p[2]}});
+        things.push_back({n, ThingFav{p[0], p[0] == "vehicle" ? restoreVehicleId(p[1]) : p[1], p[2]}});
     }
     std::stable_sort(things.begin(), things.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     g_things.clear();
@@ -543,7 +567,8 @@ void toggleSelected() {
         return;
     }
     const ui::Item& it = ui::get(cur).items[size_t(sel)];
-    add(r, it.ref ? it.ref->key : it.key, it.type == ui::Type::Link);
+    const bool catalog = ui::get(cur).catalogTitle || (it.target >= 0 && ui::get(it.target).catalogTitle);
+    add(r, catalog ? it.label : (it.ref ? it.ref->key : it.key), it.type == ui::Type::Link);
 }
 
 void toggleCurrentPage() {
@@ -557,7 +582,7 @@ void toggleCurrentPage() {
     }
     const int i = indexOf(r);
     if (i >= 0) return remove(i);
-    add(r, r.key, true);
+    add(r, ui::get(cur).catalogTitle ? ui::get(cur).title : r.key, true);
 }
 
 bool pageIsFavorite() {

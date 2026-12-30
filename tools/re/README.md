@@ -97,7 +97,44 @@ and the two armour slots, which no kit lists, are added under Performance. These
 in the pull request; they're in the generator now, so a regeneration keeps them. After a game update, check them
 against vehicle_metadata.rpf's presets (#262's thread says how they were read).
 
-`src/picture_keys.h` (0.14.2, afkarxyz's #151): the animals', weapons', items' and props' picture keys in the same store,
-made by the author from the game's files (catalog_sp.zmt's item icons, the GRID_SML_L_ANML_ names). There is no
-generator here yet: after a game update, ask the author for theirs or check the rows with tests/picture_keys_test.cpp
-and the new ttdb_ui.ttpf (a key that no longer decodes fails there).
+## Native picture tables
+
+The generator covers the original animal, weapon, item and prop tables from afkarxyz's #151 in 0.14.2 and the additional preview tables.
+
+Run `tools/re/gen_picture_keys.py` from a checkout with Python 3.9+ (standard library only).
+It uses the repository's PSIN reader and name hash. It reads the UI index and emits only IDs and labels.
+Keep both game files outside the checkout.
+
+1. Extract `catalog_sp.zmt` from the story item catalog listed above.
+2. Locate `data/ttdb/ui/ttdb_ui.ttpf` in the game root. The small copies under `pack/` are incomplete.
+3. From the repository root, compare the generated tables with the checked-in headers.
+
+```sh
+python tools/re/gen_picture_keys.py --catalog "/path/to/catalog_sp.zmt" --store "/game/data/ttdb/ui/ttdb_ui.ttpf" --check
+```
+
+Use `--write` instead of `--check` to regenerate both headers. Add `--out /path/to/scratch` to
+write a separate copy for review. Use `--base-only` with either mode for just the four tables
+in `picture_keys.h` used by 0.14.2. After a game update, refresh the four menu lists in `data/`
+(`peds.txt`, `objects.txt`, `items.txt`, `weapons.txt`) and `src/wardrobe_catalog.inc` first.
+Pass the new game version with `--build` (default `1.0.2.1`). Review the diff before committing.
+
+- `src/picture_keys.h` maps animal models, weapons, inventory items and prop models to textures.
+- `src/extra_picture_keys.h` covers Mod Shop parts, wardrobe styles, tattoos, category icons and wildlife items.
+- `picture_species.tsv` records exceptions to the animal naming convention and shared wildlife group names.
+  An animal's full model ID takes precedence over its stem. The last field is a suffix of
+  `GRID_SML_L_ANML_` or a verified texture key where the suffix is unknown. Check new aliases visually.
+  Ambiguous prop and part associations are skipped.
+
+On build 1.0.2.1 the two headers contain 434 and 3,057 rows respectively. The generator filters formats and
+chunk codecs supported by `src/ttpf.cpp`. If decoder support changes, update `texture_index` as well.
+`--check` compares both headers without writing them. It does not decode pixels. To check all rows and
+decode each picture with the actual reader, use the test below (a Visual Studio developer prompt at the repo root).
+
+```bat
+cl /nologo /std:c++17 /O2 /EHsc /W4 /WX tests\picture_keys_test.cpp src\ttpf.cpp /Fe:picture_keys_test.exe
+picture_keys_test.exe "D:\Game\data\ttdb\ui\ttdb_ui.ttpf"
+```
+
+Without a path or `KEROSENE_SIM_TTPF`, the test only checks the tables. Vehicle model name overrides and
+the game's store selection remain in `src/vpreview.cpp` and `src/vpreview_store.h`.

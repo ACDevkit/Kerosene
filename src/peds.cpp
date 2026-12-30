@@ -22,6 +22,7 @@
 // hotkey, and Phone Guard, which puts you back in your story character as soon as the phone comes up (tick()).
 // docs/KNOWN-LIMITS.md has the details.
 #include "kerosene.h"
+#include "catalog_cards.h"
 
 #include <algorithm>
 
@@ -422,10 +423,12 @@ void buildSavedNpcs() {
             return;
         }
         for (int i = 1, most = wardrobe::savedNpcSlots(); i <= most; ++i) {
-            if (!wardrobe::savedNpcModel(i)) continue;
+            const uint64_t model = wardrobe::savedNpcModel(i);
+            if (!model) continue;
             m.link(wardrobe::savedNpcLabel(i), g_npcPage, wardrobe::savedNpcSummary(i) +
                    i18n::tr(". Select: spawn them, become them, replace or delete. Right: spawn them now."), [i] { g_npcOpen = i; })
                 .right([i] { spawnSavedNpc(i); }, "Spawn")
+                .picture("ped", model)
                 .val([i] { return util::fmt("Slot %d", i); });
         }
         m.info("Slots Used", "Saved NPCs are kept between game sessions (Kerosene\\saved_npcs.ini).",
@@ -436,11 +439,13 @@ void buildSavedNpcs() {
     };
     ui::get(g_npcPage).rebuild = [](ui::Menu& m) {
         const int slot = g_npcOpen;
-        if (!wardrobe::savedNpcModel(slot)) {
+        const uint64_t model = wardrobe::savedNpcModel(slot);
+        if (!model) {
             m.info("Slot", "This slot is empty now.", [slot] { return util::fmt("%d, empty", slot); });
             return;
         }
         const std::string who = wardrobe::savedNpcLabel(slot);  // read once per rebuild, not per frame
+        m.pagePicture = {"ped", model, who};
         m.info("Who", wardrobe::savedNpcSummary(slot) + ".", [who] { return who; });
         m.action("Spawn Them", "Spawn them 3 m in front of you, dressed as they were saved.", [slot] { spawnSavedNpc(slot); });
         m.action("Become Them", "Become them, in their outfit. Model Changer > Restore Original Character brings you "
@@ -516,7 +521,8 @@ void buildSavedLooks() {
             const std::string name = models::prettyName(nameOf(l.model));
             m.link(util::fmt("%s, Look %d", name.c_str(), l.index), g_lookPage,
                    "Select: spawn it, become it or take the star off. Right: spawn it now.", [l] { g_lookOpen = l; })
-                .right([l] { spawnInLook(l); }, "Spawn");
+                .right([l] { spawnInLook(l); }, "Spawn")
+                .picture("ped", l.model);
         }
         m.info("Saved", "Starred looks are kept between game sessions (Kerosene\\saved_character_looks.ini).",
                [] { return util::fmt("%zu / %d", g_savedLooks.size(), kMaxSavedLooks); });
@@ -528,6 +534,7 @@ void buildSavedLooks() {
             return;
         }
         const std::string name = models::prettyName(nameOf(l.model));
+        m.pagePicture = {"ped", l.model, name};
         m.info("Look", "The model and its look.", [name, l] { return util::fmt("%s, Look %d", name.c_str(), l.index); });
         m.action("Spawn in This Look", "Spawn this model 3 m in front of you, in this look.", [l] { spawnInLook(l); });
         m.action("Become This Look", "Wear Their Look: you stay Jason or Lucia in this look. Become Them: you become "
@@ -570,20 +577,26 @@ std::string label(const models::Model& m) {
     }
     return models::prettyName(m.name);
 }
+std::string displayName(const models::Model& m) {
+    auto animal=cards::animalTitle(m.key);
+    return animal.empty()?i18n::name("ped",m.name,label(m)):animal;
+}
 void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::string& filter) {
     auto& all = models::list(models::PEDS);
-    std::string f = util::lower(filter);
+    std::string f = cards::searchKey(filter);
     std::vector<uint64_t> seen;
     for (int i : idx) {
         const models::Model& m = all[size_t(i)];
         if (!shown(m)) continue;
-        if (!f.empty() && util::lower(m.name).find(f) == std::string::npos && util::lower(label(m)).find(f) == std::string::npos &&
-            util::lower(i18n::name("ped", m.name, label(m))).find(f) == std::string::npos)
+        if (!f.empty() && cards::searchKey(m.name).find(f) == std::string::npos && cards::searchKey(label(m)).find(f) == std::string::npos &&
+            cards::searchKey(displayName(m)).find(f) == std::string::npos &&
+            (m.name != "crb_chickadee_carolina_m_00" ||
+             cards::searchKey(i18n::name("item_group", "Carolina Chickadee", "Carolina Chickadee")).find(f) == std::string::npos))
             continue;
         if (std::find(seen.begin(), seen.end(), m.key) != seen.end()) continue;
         seen.push_back(m.key);
         uint64_t key = m.key;
-        std::string pretty = i18n::name("ped", m.name, label(m));
+        std::string pretty = displayName(m);
         const char* st = m.state > 0 ? "accepted by the game" : m.state < 0 ? "REJECTED by this game build" : "not checked yet";
         const bool spawn = g_spawnHere;
         const std::string verb = i18n::tr(spawn ? "Spawn" : *wearlook::mode() == 0 ? "Wear the look of" : "Become");
@@ -637,7 +650,7 @@ Ped clothingCandidate() {
 
 std::string nameOf(uint64_t key) {
     const models::Model* m = models::find(models::PEDS, key);
-    return m ? i18n::name("ped", m->name, label(*m)) : util::fmt("0x%016llX", (unsigned long long)key);
+    return m ? displayName(*m) : util::fmt("0x%016llX", (unsigned long long)key);
 }
 
 // Outfits of the same ped: first the numbered siblings (x_00, x_01...), else the same character family

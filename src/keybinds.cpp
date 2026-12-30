@@ -32,7 +32,8 @@ struct Binding {
     int pad = 0;    // two pad buttons (ui::padComboName); 0: none
     int when = Always;
     bool keep = true;
-    std::string page, row, title;  // ui::pageName of its page, the row's English label, the page's English title
+    std::string page, row, title;
+    std::string label;  // optional display text when a catalog row has a non-display key
 };
 std::vector<Binding> g_binds;
 int g_menu = -1, g_editMenu = -1;
@@ -53,7 +54,7 @@ std::string inputText(const Binding& b) {
     return p.empty() ? std::string("-") : p;
 }
 std::string describe(const Binding& b) {
-    return i18n::tr(b.title.empty() ? b.page : b.title) + " > " + i18n::tr(b.row);
+    return i18n::tr(b.title.empty() ? b.page : b.title) + " > " + (b.label.empty() ? i18n::tr(b.row) : b.label);
 }
 
 // "Ctrl+Alt+E" -> mods and key ("Num +" is a key of its own: only the known prefixes are modifiers).
@@ -106,7 +107,7 @@ void save() {
         ini.set(kPrefix + std::to_string(i + 1),
                 (b.vk ? keyText(b) : std::string("none")) + "|" + (b.pad ? ui::padComboName(b.pad, true) : std::string("none")) +
                     "|" + std::to_string(b.when) + "|" + (b.keep ? "1" : "0") + "|" + clean(b.page) + "|" + clean(b.row) +
-                    "|" + clean(b.title));
+                    "|" + clean(b.title) + (b.label.empty() ? "" : "|" + clean(b.label)));
     }
     ini.save(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n");
     settingsm::save();  // rewrites the file with its full header, keeping the keybind.* keys (it keeps keys it doesn't own)
@@ -115,17 +116,39 @@ void save() {
 // The page and row of a binding now: (page id, row index), or (-1, -1). Pages that build their rows when opened are
 // built first, so the row is current (and there at all).
 std::pair<int, int> locate(const Binding& b) {
+    // Try current page IDs first. Older bindings can refer to a shared image,
+    // a translated label or a link that has since moved down one level.
+    std::pair<int, int> match{-1, -1};
+    int best = 0;
     for (int pass = 0; pass < 2; ++pass) {
         for (int id = 0; id < ui::menuCount(); ++id) {
-            ui::Menu& m = ui::get(id);
-            if (ui::pageName(id) != b.page && m.title != b.page) continue;
+            auto& m = ui::get(id);
             if (bool(m.rebuild) != (pass == 1)) continue;
+            const bool exact = ui::pageName(id) == b.page;
+            const bool moved = (!m.catalogId.empty() && m.image == b.page) ||
+                (b.page == "give_weapons" && m.image == "standard_weapons") ||
+                (b.page == "weapon_variants" && m.image == "weapon_variant_category");
+            if (!exact && !moved && m.title != b.page) continue;
             if (pass == 1) ui::rebuildMenu(id);
-            for (size_t i = 0; i < m.items.size(); ++i)
-                if (m.items[i].key == b.row) return {id, int(i)};
+            const bool localized = moved || m.catalogTitle || b.page == "give_weapons" ||
+                                   b.page == "vehicle_spawner" || b.page == "item_spawner";
+            for (size_t i = 0; i < m.items.size(); ++i) {
+                const auto& row = m.items[i];
+                if (exact && row.key == b.row) return {id, int(i)};
+                if (row.key != b.row && (!localized || row.label != b.row)) continue;
+                // A localized class such as Super can occur on several pages.
+                // Never run an arbitrary one when the old record is ambiguous.
+                const int score = (exact ? 4 : 1) + (m.title == b.title ? 1 : 0);
+                if (score > best) {
+                    match = {id, int(i)};
+                    best = score;
+                } else if (score == best) {
+                    match = {-1, -1};
+                }
+            }
         }
     }
-    return {-1, -1};
+    return match;
 }
 
 // A key a binding can't use: the emulator's or ViceHook's (reservedKey), a hotkey's (with any modifiers: the hotkey would
@@ -236,6 +259,9 @@ void startAdd() {
         b.page = ui::pageName(menu);
         b.title = m.title;
         b.row = it.key;
+        if (it.label != it.key && (m.catalogTitle || it.thing || b.page == "vehicle_spawner" ||
+                                   b.page == "give_weapons" || b.page == "item_spawner"))
+            b.label = it.label;
         ui::push(g_menu);
         askKey(-1, 0, b);
     });
@@ -284,13 +310,14 @@ void load() {
             at = 1;
             b.title = util::trim(f[3]);
             b.page = b.title;
-        } else if (f.size() >= 6) {  // key|pad|when|keep|page|row[|page title]
+        } else if (f.size() >= 6) {  // key|pad|when|keep|page|row[|page title[|display label]]
             parseKey(f[0], &b.mods, &b.vk);
             const std::string p = util::lower(util::trim(f[1]));
             b.pad = p.empty() || p == "none" ? 0 : ui::padComboFromName(p);
             at = 2;
             b.page = util::trim(f[4]);
             b.title = f.size() >= 7 ? util::trim(f[6]) : b.page;
+            if (f.size() >= 8) b.label = util::trim(f[7]);
         } else {
             util::log("keybinds: %s = %s isn't a key binding; skipped", kv.first.c_str(), kv.second.c_str());
             continue;

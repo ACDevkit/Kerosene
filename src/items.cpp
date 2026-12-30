@@ -17,9 +17,12 @@
 // marked found, once (never counted up twice). Missing Only hides what you have and what the registry has as found.
 // UI fiber (menu callbacks, the counts: natives without waits); gives on the worker fiber.
 #include "kerosene.h"
+#include "catalog_cards.h"
+#include "treasure_series.h"
 
 #include <cstdlib>
 #include <cstring>
+#include <map>
 
 namespace items {
 namespace {
@@ -70,7 +73,22 @@ const char* catDesc(int c) {
 }
 
 std::string catName(int c) { return i18n::name("category", kItemCats[c], kItemCats[c]); }
-std::string shownName(const CatItem& it) { return i18n::nameHash("item", it.hash, it.name); }
+std::map<uint32_t,std::string> itemLabels;
+std::string seriesName(const treasure::Series& group) {
+    const char* fallback = &group == &treasure::doubloons ? "Gold Doubloon" : "Meteorite";
+    return cards::itemTitle(group.name, i18n::nameHash("item", group.ids[0], fallback));
+}
+std::string shownName(const CatItem& it) {
+    if (it.cat==0) {
+        auto label=cards::cardLabel(it.hash);
+        if (!label.empty()) return label;
+    }
+    int number=0;
+    if (auto series=treasure::series(it.hash,&number); series && number<=series->numbered)
+        return seriesName(*series)+" "+std::to_string(number);
+    auto label=itemLabels.find(it.hash);
+    return label==itemLabels.end()?i18n::nameHash("item",it.hash,it.name):label->second;
+}
 std::string groupName(int g) { return i18n::name("item_group", kItemGroups[g], kItemGroups[g]); }
 const CatItem* findItem(uint32_t h) {
     for (const CatItem& it : kItems)
@@ -80,10 +98,12 @@ const CatItem* findItem(uint32_t h) {
 
 bool g_missingOnly = false, g_markFound = true;
 int g_amount = 1;
-int g_cat = 0, g_group = 0;
-int g_main = -1, g_catPage = -1, g_groupPage = -1, g_resultsPage = -1;
+int g_main = -1, g_resultsPage = -1;
+int g_categories[kCatCount], g_decks[std::size(cards::decks)];
+int g_coins, g_rocks;
+using Pair = std::pair<int, int>;
+std::map<Pair, int> g_groups, g_editions;
 std::string g_query;
-std::vector<const CatItem*> g_results;
 
 // ---- what you have ------------------------------------------------------------------------------------------------
 // How many you have: the game's own quantity (_INVENTORY_GET_INVENTORY_ITEM_COUNT_WITH_ITEMID, the item's quantity
@@ -244,6 +264,15 @@ void giveJob(uint32_t h, std::string nm) {
 }
 
 // ---- rows -------------------------------------------------------------------------------------------------------------
+// Item records in 0.15 have names only. Resolve descriptions from the local
+// catalog and share the series hint only for numbered pieces without their own.
+std::string itemDescription(const CatItem& it) {
+    if (it.cat == 0) return cards::description(it.hash);
+    auto own = cards::goodInfo(it.hash);
+    if (!own.empty()) return own;
+    const auto* group = treasure::series(it.hash);
+    return group ? cards::text(group->hint) : std::string();
+}
 std::string rowDesc(const CatItem& it) {
     const int c = it.cat;
     const char* note = c == kCatStory ? "A mission item: outside its mission it may do nothing or confuse it (save "
@@ -251,12 +280,16 @@ std::string rowDesc(const CatItem& it) {
                      : c == kCatHidden ? "In the game's files with no name of its own: it may do nothing."
                      : c == kCatHunting ? "A hunted animal, as hunting gives it (not checked in game)."
                                         : nullptr;
-    return i18n::tr(note ? note : "Into your inventory.") + util::fmt(" (0x%08X)", it.hash);
+    std::string d = itemDescription(it);
+    if (note) d = i18n::tr(note) + (d.empty() ? std::string() : " " + d);
+    if (d.empty()) d = i18n::tr("Into your inventory.");
+    return d + util::fmt(" (0x%08X)", it.hash);
 }
 void itemRow(ui::Menu& m, const CatItem& it) {
     const uint32_t h = it.hash;
     const std::string nm = shownName(it);
     m.action(nm, rowDesc(it), [h, nm] { giveJob(h, nm); }).val([h] { return haveText(h); }).thing("item", util::fmt("%08X", h));
+    m.originalLabel().saveAs(it.name);
     if (expCat(it.cat)) m.exp();
 }
 // Items of a category in a group (0: none), as listed; Missing Only filtered.
@@ -273,14 +306,112 @@ Tally tally(int cat) {
     return t;
 }
 
-void buildCategory(ui::Menu& m) {
-    if (g_cat < 0 || g_cat >= kCatCount) return;
+// STAKS keeps the original spawner actions, ownership filter and favorite IDs.
+void deckRows(ui::Menu& m, int deck) {
     refreshHave();
-    m.title = catName(g_cat);
+    m.title = cards::packName(deck);
+    std::map<int,std::vector<const CatItem*>> subjects;
+    for (const auto& p : cards::packs)
+        if (p.deck == deck)
+            if (auto* it = findItem(p.id)) subjects[p.subject].push_back(it);
+    for (const auto& group : subjects) {
+        int have = 0;
+        const CatItem* first = nullptr;
+        for (const auto* it : group.second) {
+            const bool miss = missing(*it);
+            if (!miss) ++have;
+            if (!first && (!g_missingOnly || miss)) first = it;
+        }
+        if (!first) continue;
+        if (group.second.size() == 1) {
+            itemRow(m,*first);
+            if (!m.items.empty()) {
+                auto label=cards::subject(first->hash);
+                if (!label.empty()) m.items.back().label=label;
+                m.val([have]{return util::fmt("%d / 1",have);});
+            }
+            continue;
+        }
+        const auto name = cards::subject(first->hash);
+        auto n = util::fmt("%d / %d",have,int(group.second.size()));
+        m.link(name.empty()?shownName(*first):name, g_editions.at({deck, group.first}), {}).originalLabel()
+            .saveAs(util::fmt("subject_%08X", group.second.front()->hash))
+            .val([n]{return n;}).picture("card_subject",first->hash);
+    }
+    if (m.items.empty()) m.info("Nothing Missing", "You have every one of these (Missing Only is on).");
+}
+void editionRows(ui::Menu& m, Pair subject) {
+    refreshHave();
+    for (const auto& p : cards::packs) {
+        if (p.deck != subject.first || p.subject != subject.second) continue;
+        const auto* it=findItem(p.id);
+        if (!it) continue;
+        if (m.items.empty()) {
+            m.title=cards::subject(it->hash);
+            if (m.title.empty()) m.title=shownName(*it);
+        }
+        if (!g_missingOnly || missing(*it)) itemRow(m,*it);
+    }
+    if (m.items.empty()) m.info("Nothing Missing", "You have every one of these (Missing Only is on).");
+}
+void listDecks(ui::Menu& m) {
+    Tally totals[std::size(cards::decks)]{};
+    for (const auto& p : cards::packs) {
+        auto* it=findItem(p.id);
+        if (!it) continue;
+        auto& t=totals[p.deck];
+        ++t.total;
+        if (!missing(*it)) ++t.mine;
+    }
+    for (int i=0; i<int(std::size(totals)); ++i) {
+        const auto& t=totals[i];
+        if (!t.total || (g_missingOnly && t.total==t.mine)) continue;
+        auto n=util::fmt("%d / %d",t.mine,t.total);
+        m.link(cards::packName(i), g_decks[i], {}).originalLabel().saveAs(ui::pageName(g_decks[i]))
+            .val([n] { return n; });
+    }
+    if (m.items.empty()) m.info("Nothing Missing", "You have every one of these (Missing Only is on).");
+}
+
+void seriesRows(ui::Menu& m, const treasure::Series& series) {
+    refreshHave();
+    m.title = seriesName(series);
+    for (int i=0;i<series.count;++i) {
+        auto it=findItem(series.ids[i]);
+        if (!it || (g_missingOnly && !missing(*it))) continue;
+        itemRow(m,*it);  // preserve the original action, favorite and inventory ID
+        auto& row=m.items.back();
+        row.label=std::to_string(i+1)+"  "+(i<series.numbered?m.title:shownName(*it));
+    }
+    if (m.items.empty()) m.info("Nothing Missing", "You have every one of these (Missing Only is on).");
+}
+void seriesLink(ui::Menu& m,const treasure::Series* group) {
+    int total=0,owned=0;
+    for (int i=0;i<group->count;++i) {
+        if (auto it=findItem(group->ids[i])) {
+            ++total;
+            if (!missing(*it)) ++owned;
+        }
+    }
+    if (!total || (g_missingOnly && owned==total)) return;
+    const int page = group == &treasure::doubloons ? g_coins : g_rocks;
+    m.link(seriesName(*group), page, cards::text(group->hint))
+        .originalLabel().saveAs(ui::pageName(page)).val([owned,total]{return util::fmt("%d / %d",owned,total);})
+        .picture("treasure_series",group->ids[0]);
+}
+void buildCategory(ui::Menu& m, int category) {
+    if (category < 0 || category >= kCatCount) return;
+    refreshHave();
+    m.title = catName(category);
+    if (category == 0 && cards::ready()) return listDecks(m);
     int lastGroup = -1;
     for (size_t i = 0; i < kItemCount; ++i) {
         const CatItem& it = kItems[i];
-        if (it.cat != g_cat) continue;
+        if (it.cat != category) continue;
+        if (auto group=treasure::series(it.hash)) {
+            if (it.hash==group->ids[0]) seriesLink(m,group);
+            continue;
+        }
         if (!it.group) {
             if (!g_missingOnly || missing(it)) itemRow(m, it);
             continue;
@@ -290,28 +421,33 @@ void buildCategory(ui::Menu& m) {
         const int g = it.group;
         Tally t;
         std::string names;
+        const CatItem* first = nullptr;
         int listed = 0;
-        for (size_t j = i; j < kItemCount && kItems[j].group == g && kItems[j].cat == g_cat; ++j) {
+        for (size_t j = i; j < kItemCount && kItems[j].group == g && kItems[j].cat == category; ++j) {
             const bool miss = missing(kItems[j]);
             ++t.total;
             t.mine += !miss;
-            t.shown += !g_missingOnly || miss;
+            if (g_missingOnly && !miss) continue;
+            ++t.shown;
+            if (!first) first = &kItems[j];
             if (listed < 4) names += (names.empty() ? "" : ", ") + shownName(kItems[j]), ++listed;  // a few, then a count
         }
-        if (t.total > listed) names += util::fmt(i18n::tr(" and %d more").c_str(), t.total - listed);
-        if (!t.shown) continue;
-        if (t.total == 1) { itemRow(m, it); continue; }
+        if (t.shown > listed) names += util::fmt(i18n::tr(" and %d more").c_str(), t.shown - listed);
+        if (!first) continue;
+        if (t.total == 1) { itemRow(m, *first); continue; }
         const std::string v = util::fmt("%d / %d", t.mine, t.total);
-        m.link(groupName(g), g_groupPage, names, [g] { g_group = g; }).val([v] { return v; });
-        if (expCat(g_cat)) m.exp();
+        m.link(groupName(g), g_groups.at({category, g}), names).originalLabel()
+            .saveAs(kItemGroups[g]).val([v] { return v; })
+            .picture("item", first->hash);
+        if (expCat(category)) m.exp();
     }
     if (m.items.empty()) m.info("Nothing Missing", g_missingOnly ? "You have everything here (Missing Only is on)." : "");
 }
-void buildGroup(ui::Menu& m) {
+void buildGroup(ui::Menu& m, Pair group) {
     refreshHave();
-    m.title = groupName(g_group);
+    m.title = groupName(group.second);
     for (const CatItem& it : kItems)
-        if (it.group == g_group && it.cat == g_cat && (!g_missingOnly || missing(it))) itemRow(m, it);
+        if (it.group == group.second && it.cat == group.first && (!g_missingOnly || missing(it))) itemRow(m, it);
     if (m.items.empty()) m.info("Nothing Missing", "You have every one of these (Missing Only is on).");
 }
 
@@ -321,13 +457,19 @@ std::vector<std::string> g_haystack;
 std::string g_haystackLang;
 bool matches(const CatItem& it, const std::vector<std::string>& words) {
     if (words.empty()) return false;
-    if (g_haystack.empty() || g_haystackLang != i18n::language()) {
-        g_haystackLang = i18n::language();
+    if (g_haystack.empty() || g_haystackLang != cards::catalogLanguage()) {
+        g_haystackLang = cards::catalogLanguage();
         g_haystack.clear();
         g_haystack.reserve(kItemCount);
         for (const CatItem& x : kItems) {
-            std::string h = util::lower(shownName(x)) + "\n" + util::lower(x.name);
-            if (x.group) h += "\n" + util::lower(groupName(x.group)) + "\n" + util::lower(kItemGroups[x.group]);
+            std::string h = cards::searchKey(shownName(x)) + "\n" + cards::searchKey(x.name);
+            if (x.group) h += "\n" + cards::searchKey(groupName(x.group)) + "\n" + cards::searchKey(kItemGroups[x.group]);
+            // The wildlife guide and the three hunting items name this bird differently.
+            if (x.group && !strcmp(kItemGroups[x.group], "Carolina Chickadee"))
+                h += "\n" + cards::searchKey(i18n::name("ped", "crb_chickadee_carolina_m_00", "Black-Capped Chickadee"));
+            if (cards::ready() && x.cat == 0)
+                if (const auto* entry = cards::pack(x.hash))
+                    h += "\n" + cards::searchKey(cards::packName(entry->deck));
             g_haystack.push_back(std::move(h));
         }
     }
@@ -338,23 +480,25 @@ bool matches(const CatItem& it, const std::vector<std::string>& words) {
 }
 std::vector<std::string> wordsOf(const std::string& text) {
     std::vector<std::string> w;
-    for (const std::string& t : util::split(util::lower(util::trim(text)), ' '))
+    for (const std::string& t : util::split(cards::searchKey(util::trim(text)), ' '))
         if (!t.empty()) w.push_back(t);
     return w;
-}
-void runSearch() {
-    g_results.clear();
-    const std::vector<std::string> words = wordsOf(g_query);
-    for (const CatItem& it : kItems)
-        if (matches(it, words) && g_results.size() < kSearchMost) g_results.push_back(&it);
 }
 void buildResults(ui::Menu& m) {
     refreshHave();
     m.title = g_query.empty() ? i18n::tr("Search Results") : g_query;
-    for (const CatItem* it : g_results)
-        if (!g_missingOnly || missing(*it)) itemRow(m, *it);
-    if (m.items.empty()) m.info("No results", g_results.empty() ? "Nothing by that name: try part of it (\"gold\", \"issue\", \"doubloon\")."
-                                                                 : "You have all of them (Missing Only is on).");
+    const auto words = wordsOf(g_query);
+    bool any = false;
+    for (const auto& it : kItems) {
+        if (!matches(it, words)) continue;
+        any = true;
+        if (g_missingOnly && !missing(it)) continue;
+        itemRow(m, it);
+        if (m.items.size() >= kSearchMost) break;
+    }
+    if (m.items.empty())
+        m.info("No results", any ? "You have all of them (Missing Only is on)."
+                                 : "Nothing by that name: try part of it (\"gold\", \"issue\", \"doubloon\").");
 }
 
 void buildMain(ui::Menu& m) {
@@ -363,7 +507,6 @@ void buildMain(ui::Menu& m) {
         ui::textInput(i18n::tr("Item name:"), g_query, [](const std::string& typed) {
             g_query = util::trim(typed);
             if (g_query.empty()) return;
-            runSearch();
             ui::push(g_resultsPage);
         });
     }).val([] { return g_query; });
@@ -375,7 +518,7 @@ void buildMain(ui::Menu& m) {
     for (int c = 0; c < kCatCount; ++c) {
         const Tally t = tally(c);
         const std::string v = util::fmt("%d / %d", t.mine, t.total);
-        m.link(catName(c), g_catPage, catDesc(c), [c] { g_cat = c; }).val([v] { return v; });
+        m.link(catName(c), g_categories[c], catDesc(c)).saveAs(kItemCats[c]).val([v] { return v; });
         if (expCat(c)) m.exp();
     }
     m.link("Unique Weapon Variants", weapons::variantsMenu(), "The 130 one-of-a-kind weapons: shop exclusives, story "
@@ -404,6 +547,42 @@ void buildMain(ui::Menu& m) {
 std::function<bool(uint32_t, int, std::string*)> simGive;
 const int& testAmount() { return g_amount; }
 
+// Native names can collapse distinct rows such as meteorites and gold
+// doubloons. Keep their original inventory numbers, never change a spawn ID.
+void refreshLabels() {
+    itemLabels.clear();
+    g_haystack.clear();
+    using Group=std::pair<int,std::string>;
+    std::map<Group,int> counts;
+    for (const auto& it:kItems) if (it.cat) {
+        auto name=cards::goodName(it.hash,i18n::nameHash("item",it.hash,it.name));
+        ++counts[{it.cat,name}];
+        itemLabels.emplace(it.hash,std::move(name));
+    }
+    std::map<Group,int> next;
+    for (const auto& it:kItems) if (it.cat) {
+        auto& name=itemLabels.at(it.hash);
+        const Group group{it.cat,name};
+        if (counts[group]<2) continue;
+        const int ordinal=++next[group];
+        std::string original=it.name;
+        auto mark=original.rfind(" #");
+        if (mark!=std::string::npos && mark+2<original.size() &&
+            original.find_first_not_of("0123456789",mark+2)==std::string::npos)
+            name+=original.substr(mark);
+        else if (ordinal>1) name+=" · "+std::to_string(ordinal);
+    }
+}
+cards::Data itemDetails(uint32_t id) {
+    cards::Data out;
+    auto it=findItem(id);
+    if (!it || it->cat==0) return out;
+    out.kind=cards::Data::Good;
+    out.title=shownName(*it);
+    out.tags.push_back(catName(it->cat));
+    out.description = itemDescription(*it);
+    return out;
+}
 int buildMenu() {
     // Favorites (0.13.0): = on an item anywhere puts it on Favorites > Items, given from there as from its category.
     favorites::addKind("item", "Items", "Your favorite items: Enter adds one to your inventory (the Amount set in Item Spawner).",
@@ -414,12 +593,38 @@ int buildMenu() {
         return true;
     });
     g_main = ui::create("Item Spawner", "item_spawner");
-    g_catPage = ui::create("Items", "item_category");
-    g_groupPage = ui::create("Items", "item_group");
+    for (int c = 0; c < kCatCount; ++c)
+        g_categories[c] = ui::catalogPage("Items", "item_category", util::fmt("item_category_%08X", util::joaat(kItemCats[c])),
+                                         [c](ui::Menu& m) { buildCategory(m, c); });
+    g_groups.clear();
+    // Adjacent rows form a group. Keep the original card groups for installs
+    // without deck data, but don't allocate pages for single-item actions.
+    for (size_t i = 0; i + 1 < kItemCount; ++i) {
+        const auto& it = kItems[i];
+        if (!it.group || it.group != kItems[i + 1].group || it.cat != kItems[i + 1].cat) continue;
+        const Pair key{it.cat, it.group};
+        if (g_groups.count(key)) continue;
+        g_groups[key] = ui::catalogPage("Items", "item_group", util::fmt("item_group_%08X", it.hash),
+                                        [key](ui::Menu& m) { buildGroup(m, key); });
+    }
+    for (int d = 0; d < int(std::size(cards::decks)); ++d)
+        g_decks[d] = ui::catalogPage("STAKS Cards", "staks_pack", util::fmt("staks_pack_%08X", cards::decks[d]),
+                                    [d](ui::Menu& m) { deckRows(m, d); });
+    g_editions.clear();
+    std::map<Pair, uint32_t> first;
+    for (const auto& p : cards::packs) {
+        const Pair key{p.deck, p.subject};
+        auto entry = first.emplace(key, p.id);
+        if (entry.second || g_editions.count(key)) continue;
+        g_editions[key] = ui::catalogPage("STAKS Cards", "staks_editions",
+            util::fmt("staks_editions_%08X", entry.first->second), [key](ui::Menu& m) { editionRows(m, key); });
+    }
+    g_coins = ui::catalogPage("Treasures & Relics", "treasure_series", "treasure_series_coins",
+                              [](ui::Menu& m) { seriesRows(m, treasure::doubloons); });
+    g_rocks = ui::catalogPage("Treasures & Relics", "treasure_series", "treasure_series_meteorites",
+                              [](ui::Menu& m) { seriesRows(m, treasure::meteorites); });
     g_resultsPage = ui::create("Search Results", "item_results");
     ui::get(g_main).rebuild = buildMain;
-    ui::get(g_catPage).rebuild = buildCategory;
-    ui::get(g_groupPage).rebuild = buildGroup;
     ui::get(g_resultsPage).rebuild = buildResults;
     // Search All (0.13.0): items by name, given as from the Item Spawner; More opens its own search with the text.
     search::addSource("Items", [](ui::Menu& m, const std::string& q) {
@@ -434,7 +639,6 @@ int buildMenu() {
         }
     }, [](const std::string& q) {
         g_query = util::trim(q);
-        runSearch();
         ui::push(g_resultsPage);
     });
     return g_main;
@@ -449,6 +653,10 @@ std::string label(uint32_t h) {
 std::string detail(uint32_t h) {
     const CatItem* it = findItem(h);
     if (!it) return std::string();
+    if (const auto* entry = cards::pack(h); entry && cards::ready()) {
+        auto deck = cards::packName(entry->deck);
+        if (!deck.empty()) return catName(it->cat) + ", " + deck;
+    }
     return it->group ? catName(it->cat) + ", " + groupName(it->group) : catName(it->cat);
 }
 // 0.14.2 (#236): how many of an item the ped holds, by the game's own count (-1: not Jason or Lucia, or unreadable).

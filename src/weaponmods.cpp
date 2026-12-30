@@ -65,9 +65,27 @@ int gunCopies(int inv, const uint64_t from[2], uint32_t item, Copy* out, int max
     }
     return n;
 }
+// A gun may move between locker slots. A tool stored elsewhere must
+// still be in its original slot. Never substitute a similar weapon.
+int findCopy(const Copy* copies, int count, const uint64_t guid[2], uint32_t slot) {
+    for (int i = 0; i < count; ++i)
+        if (copies[i].g[0] == guid[0] && copies[i].g[1] == guid[1] &&
+            (copies[i].slot == slot || (lockerSlot(slot) && lockerSlot(copies[i].slot)))) return i;
+    return -1;
+}
 }  // namespace
 
-bool readGun(const Ped& p, uint32_t weapon, Gun* g, std::string* why) {
+// A holstered gun need not be the first copy readGun would select. Check
+// membership directly, without walking the parts of an unrelated copy.
+bool hasGunCopy(const Ped& p, int inv, uint32_t weapon, int count, const uint64_t guid[2], uint32_t slot) {
+    uint64_t ch[2];
+    Copy copies[64];
+    if (count <= 0 || count > 64 || !characterNode(p, inv, ch) ||
+        gunCopies(inv, ch, weapon, copies, 64) != count) return false;
+    return findCopy(copies, count, guid, slot) >= 0;
+}
+
+static bool readCopy(const Ped& p, uint32_t weapon, Gun* g, std::string* why, const Gun* target) {
     *g = Gun{};
     g->weapon = weapon;
     g->inv = INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED(p);
@@ -90,16 +108,27 @@ bool readGun(const Ped& p, uint32_t weapon, Gun* g, std::string* why) {
     }
     // 0.15.5 (#432): the game says which one is in the hands; both of two can be marked equipped.
     int pick = -1;
-    uint64_t held[2];
-    if (n > 1 && weapons::heldGuid(p, held))
+    if (target) {
+        // A fit can yield. Locker order and the preferred copy may change
+        // before cleanup. Always walk the parts of the original GUID.
+        if (target->inv == g->inv && target->weapon == weapon && target->copies == n && n <= 64)
+            pick = findCopy(copies, n, target->guid, target->slot);
+        if (pick < 0) {
+            if (why) *why = "verify";
+            return false;
+        }
+    } else {
+        uint64_t held[2];
+        if (n > 1 && weapons::heldGuid(p, held))
+            for (int i = 0; i < n && i < 64 && pick < 0; ++i)
+                if (copies[i].g[0] == held[0] && copies[i].g[1] == held[1]) pick = i;
         for (int i = 0; i < n && i < 64 && pick < 0; ++i)
-            if (copies[i].g[0] == held[0] && copies[i].g[1] == held[1]) pick = i;
-    for (int i = 0; i < n && i < 64 && pick < 0; ++i)
-        if (lockerSlot(copies[i].slot) && copies[i].worn) pick = i;
-    for (int i = 0; i < n && i < 64 && pick < 0; ++i)
-        if (lockerSlot(copies[i].slot)) pick = i;
-    if (pick < 0) pick = 0;
-    if (g_forceCopy >= 0 && g_forceCopy < n && g_forceCopy < 64) pick = g_forceCopy;
+            if (lockerSlot(copies[i].slot) && copies[i].worn) pick = i;
+        for (int i = 0; i < n && i < 64 && pick < 0; ++i)
+            if (lockerSlot(copies[i].slot)) pick = i;
+        if (pick < 0) pick = 0;
+        if (g_forceCopy >= 0 && g_forceCopy < n && g_forceCopy < 64) pick = g_forceCopy;
+    }
     memcpy(g->guid, copies[pick].g, 16);
     g->slot = copies[pick].slot;
     g->copies = n;
@@ -136,6 +165,9 @@ bool readGun(const Ped& p, uint32_t weapon, Gun* g, std::string* why) {
         }
     }
     return true;
+}
+bool readGun(const Ped& p, uint32_t weapon, Gun* g, std::string* why) {
+    return readCopy(p, weapon, g, why, nullptr);
 }
 // The carried copies of a gun (in the weapon locker's gun slots), as gunCopies numbers them: the one in your hands is
 // one of these. Empty when it can't be read.
@@ -255,10 +287,11 @@ bool childIn(int inv, const uint64_t owner[2], uint32_t item, uint32_t slot, Fou
 }
 
 // Worker fiber. "" when the part is on the gun, fitted; else what stopped it ("inventory", "gun", "slot", "noslot", "equip").
-std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std::string* how) {
+std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std::string* how, const Gun* target) {
     Gun g;
     std::string why;
-    if (!readGun(p, weapon, &g, &why)) {
+    if (!readCopy(p, weapon, &g, &why, target)) {
+        if (target) return "verify";
         util::log("wmods: fit %08X on %08X: %s", part, weapon, why == "gun" ? "the gun isn't in your inventory" : "not a story character");
         return why;
     }
@@ -367,6 +400,8 @@ std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std
     bool on = f.worn;
     int r1 = -99;
     if (!on) {
+        if (target && (INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED(p) != g.inv ||
+                       !hasGunCopy(p, g.inv, weapon, g.copies, g.guid, g.slot))) return "verify";
         r1 = wardrobe::equip(g.inv, f.guid, true, f.slot);
         for (int i = 0; i < 10 && !on; ++i) {
             WAIT(i ? 50 : 0);
@@ -378,7 +413,7 @@ std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std
     int offs = 0;
     if (on) {
         Gun now;
-        if (readGun(p, weapon, &now))
+        if (readCopy(p, weapon, &now, nullptr, target))
             for (const Part& o : now.parts)
                 if (o.slot == f.slot && o.fitted && (o.guid[0] != f.guid[0] || o.guid[1] != f.guid[1])) {
                     wardrobe::equip(g.inv, o.guid, false, 0);
@@ -388,7 +423,8 @@ std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std
     util::log("wmods: fit %08X on %08X: in slot %08X (held %08X before, %d taken off), %s, equip %d, %s", part, weapon, f.slot, before,
               offs, steps.c_str(), r1, on ? "fitted" : "not fitted");
     if (how) *how = steps;
-    if (on && WEAPON::HAS_PED_GOT_WEAPON(p, weapon, 0, FALSE)) WEAPON::SET_CURRENT_PED_WEAPON(p, weapon, TRUE, 0, FALSE, FALSE, 0);
+    if (on && !target && WEAPON::HAS_PED_GOT_WEAPON(p, weapon, 0, FALSE))
+        WEAPON::SET_CURRENT_PED_WEAPON(p, weapon, TRUE, 0, FALSE, FALSE, 0);
     return on ? "" : "equip";
 }
 
@@ -406,7 +442,7 @@ void redraw(const Ped& p, uint32_t weapon) {
 }
 
 // 0.15.0: the base part is the gun you see, and its other parts hang under it (gun_base.h).
-void whole(const Ped& p, uint32_t weapon) {
+void whole(const Ped& p, uint32_t weapon, bool draw) {
     const WmWeapon* w = nullptr;
     for (const WmWeapon& x : kWmWeapons) if (x.weapon == weapon) w = &x;
     Gun g;
@@ -415,15 +451,15 @@ void whole(const Ped& p, uint32_t weapon) {
     std::vector<gunbase::Base> held;
     for (const Part& x : g.parts) if (x.depth == 0 && x.slot == w->baseSlot) held.push_back({x.item, x.fitted, false});
     if (!gunbase::missing(w->basePart, held)) return;
-    const std::string r = fit(p, weapon, w->basePart, w->baseSlot, &how);
-    redraw(p, weapon);
+    const std::string r = fit(p, weapon, w->basePart, w->baseSlot, &how, draw ? nullptr : &g);
+    if (draw) redraw(p, weapon);
     util::log("wmods: %08X was given without its base part %08X, so it couldn't be seen: %s (%s)", weapon, w->basePart, r.empty() ? "fitted" : r.c_str(), how.c_str());
 }
 
 // 0.15.5 (#432): a gun Kerosene has just put in the weapon locker. Whether the game puts the parts on it that it comes with
 // isn't known, so if there's nothing at all on its base part it gets those (as Stock Setup). Worker fiber.
-void wholeNew(const Ped& p, uint32_t weapon) {
-    whole(p, weapon);
+void wholeNew(const Ped& p, uint32_t weapon, bool draw) {
+    whole(p, weapon, draw);
     const WmWeapon* w = nullptr;
     for (const WmWeapon& x : kWmWeapons) if (x.weapon == weapon) w = &x;
     Gun g;
@@ -436,11 +472,11 @@ void wholeNew(const Ped& p, uint32_t weapon) {
             const WmSlot& s = kWmSlots[w->first + i];
             for (uint16_t k = 0; !s.finish && k < s.count; ++k)
                 if (kWmParts[s.first + k].flags & 1) {
-                    ++(fit(p, weapon, kWmParts[s.first + k].hash, s.slot).empty() ? put : no);
+                    ++(fit(p, weapon, kWmParts[s.first + k].hash, s.slot, nullptr, draw ? nullptr : &g).empty() ? put : no);
                     break;
                 }
         }
-    if (put) redraw(p, weapon);
+    if (put && draw) redraw(p, weapon);
     util::log("wmods: the new %08X has %zu parts, %d of them on its base part; stock parts put on: %d, not taken: %d", weapon, g.parts.size(), on, put, no);
 }
 
@@ -835,6 +871,7 @@ std::string stopText(const std::string& r) {
 }
 void applyJob(uint32_t weapon, int slotIndex, uint32_t hash, std::string shown) {
     jobs::post(util::fmt("Fitting %s", shown.c_str()).c_str(), [weapon, slotIndex, hash, shown] {
+        weapons::cancelVariantDraw();
         std::string note;
         std::string r = "gun";
         uint32_t cameOff = 0;
@@ -853,6 +890,7 @@ void applyJob(uint32_t weapon, int slotIndex, uint32_t hash, std::string shown) 
 // A whole setup (slot -> part, 0 off), one slot after another, in one job.
 void setupJob(uint32_t weapon, std::vector<std::pair<int, uint32_t>> plan, std::string label) {
     jobs::post(util::fmt("Fitting %s", label.c_str()).c_str(), [weapon, plan, label] {
+        weapons::cancelVariantDraw();
         int ok = 0, no = 0;
         for (const auto& [si, h] : plan) {
             bool any = false;
@@ -999,6 +1037,7 @@ void putOnJob(int i) {
     if (i < 0 || i >= kWMax || g_saved[size_t(i)].empty()) return;
     const Saved sv = g_saved[size_t(i)];
     jobs::post(util::fmt("Fitting %s", sv.name.c_str()).c_str(), [sv] {
+        weapons::cancelVariantDraw();
         const Ped me = game::me();
         Gun g;
         if (!weapons::onPed(me, sv.kit.weapon) || !readGun(me, sv.kit.weapon, &g)) {
@@ -1027,7 +1066,8 @@ void savedRow(ui::Menu& m, int i) {
             g_savedSel = i;
             ui::push(g_savedPage);
         }, "Open")
-        .thing("weapon_setup", std::to_string(i + 1));
+        .thing("weapon_setup", std::to_string(i + 1))
+        .picture("base_icon", s.kit.weapon, gun);
 }
 
 // ---- the game's own builds (kWmBuilds: its loadout presets and mod sets, 0.13.0) and the weapon's facts (kWmInfo)
@@ -1084,6 +1124,7 @@ std::pair<std::string, std::string> buildText(const WmWeapon& g, const WmBuild& 
 void gunRow(ui::Menu& m, uint32_t w, const std::string& value) {
     const std::string name = weapons::label(w).empty() ? util::fmt("%08X", w) : weapons::label(w);
     m.link(name, g_gunMenu, "Its parts, finishes, unique variants and setups.", [w] { g_weapon = w; g_pick.clear(); });
+    m.picture("weapon", w, name);
     if (!value.empty()) m.val([value] { return value; });
 }
 
@@ -1091,6 +1132,7 @@ void buildGun(ui::Menu& m) {
     const WmWeapon* g = findGun(g_weapon);
     m.title = weapons::label(g_weapon);
     if (!g) return;
+    m.pagePicture = {"base_icon", g_weapon, m.title};
     readNow();
     if (!g_owned) {
         m.info(g_whyNot == "inventory" ? "Only Jason and Lucia" : "Not Yours Yet",
@@ -1194,6 +1236,7 @@ void buildFinishes(ui::Menu& m) {
     const WmWeapon* g = findGun(g_weapon);
     if (!g) return;
     m.title = weapons::label(g_weapon) + " - " + i18n::tr("Finishes");
+    m.pagePicture = {"base_icon", g_weapon, weapons::label(g_weapon)};
     for (const char* r : kWmRegions) {
         int n = 0;
         for (uint16_t i = 0; i < g->count; ++i) {
@@ -1210,6 +1253,7 @@ void buildRegion(ui::Menu& m) {
     const WmWeapon* g = findGun(g_weapon);
     if (!g) return;
     m.title = i18n::tr(g_region);
+    m.pagePicture = {"base_icon", g_weapon, weapons::label(g_weapon)};
     readNow();
     const uint32_t w = g_weapon;
     int n = 0;
@@ -1374,6 +1418,7 @@ int buildMenu() {
     ui::get(g_buildsMenu).rebuild = [](ui::Menu& m) {
         const WmWeapon* g = findGun(g_weapon);
         const int gi = gunIndex(g_weapon);
+        if (gi >= 0) m.pagePicture = {"base_icon", g_weapon, weapons::label(g_weapon)};
         m.title = weapons::label(g_weapon) + " - " + i18n::tr("Game Builds");
         if (!g) return;
         readNow();
@@ -1393,6 +1438,7 @@ int buildMenu() {
     };
     ui::get(g_aboutMenu).rebuild = [](ui::Menu& m) {
         const int gi = gunIndex(g_weapon);
+        if (gi >= 0) m.pagePicture = {"base_icon", g_weapon, weapons::label(g_weapon)};
         m.title = weapons::label(g_weapon) + " - " + i18n::tr("About");
         if (gi < 0) return;
         const WmInfo& f = kWmInfo[gi];
@@ -1441,6 +1487,7 @@ int buildMenu() {
             const std::string name = weapons::label(h);
             m.link("Weapon in Hand", g_gunMenu, "The weapon you're holding: its parts, finishes, unique variants and setups.",
                    [h] { g_weapon = h; g_pick.clear(); })
+                .picture("base_icon", h, name)
                 .val([name] { return name; });
         } else {
             m.info("Weapon in Hand", "Hold a firearm (or a knife, a bat...) to customize it here.", [] { return i18n::tr("None"); });
@@ -1515,6 +1562,7 @@ int buildMenu() {
                     ui::pop();
                 });
             });
+            if (!sv.empty()) m.picture("base_icon", sv.kit.weapon, weapons::label(sv.kit.weapon));
         }
     };
     ui::get(g_savedPage).rebuild = [](ui::Menu& m) {
@@ -1522,6 +1570,7 @@ int buildMenu() {
         if (g_savedSel < 0 || g_savedSel >= kWMax || g_saved[size_t(g_savedSel)].empty()) return;
         const Saved& sv = g_saved[size_t(g_savedSel)];
         m.title = sv.name;
+        m.pagePicture = {"base_icon", sv.kit.weapon, weapons::label(sv.kit.weapon)};
         m.action("Put It On", "Equips the weapon exactly as saved: parts, finishes and unique variant (given first "
                               "if needed).",
                  [] { putOnJob(g_savedSel); });
@@ -1554,8 +1603,9 @@ int buildMenu() {
         // what's on it, slot by slot
         const WmWeapon* g = findGun(w);
         if (g && sv.kit.base && sv.kit.base != g->basePart)
-            m.info("Unique Variant", "", [b = sv.kit.base, n = std::string(i18n::nameHash("weapon", sv.kit.base, ""))] {
-                return n.empty() ? util::fmt("%08X", b) : n;
+            m.info("Unique Variant", "", [b = sv.kit.base] {
+                const auto name = weapons::variantLabel(b);
+                return name.empty() ? i18n::nameHash("weapon", b, util::fmt("%08X", b)) : name;
             });
         for (const auto& [slot, part] : sv.kit.slots) {
             if (!g || !part) continue;

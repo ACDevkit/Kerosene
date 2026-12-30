@@ -1,0 +1,169 @@
+# Class, model stem (or full model ID) / English wildlife group, GRID_SML_L_ANML_ suffix or verified key.
+# Tab-separated. Only exceptions to exact names need rows. Full model IDs take precedence.
+animal	alligator_legendary	legendary_alligator
+animal	anhinga_anhinga	anhinga
+animal	bass_searock	bass_rock_sea
+animal	bat_brownbig	bat_bigbrown
+animal	bear_blackamerican	bear_americanblack
+animal	bear_legendary	legendary_bear
+animal	bear_polar	polarbear
+animal	boar_legendary	legendary_boar
+animal	boar_rarespotted	boar_spotted_wild
+animal	bobcat_rareblack	bobcat_black
+animal	caracara_crestednorthern	caracara_crested
+animal	carp_koi	koi
+animal	cat_shorthairamerican	cat_americanshorthair
+animal	chimpanzee_western	chimpanzee
+animal	cockatoo_crestedyellow	cockatoo_yellowcrested
+animal	coyote_legendary	legendary_coyote
+animal	crab_landblue	crab_blueland
+animal	crab_stoneflorida	crab_floridastone
+animal	crb_peafowl_indian_m_00	0xA5EDEC9EDF9324A3
+animal	crm_cattle_holstein_m_00	cattle_holstein_male
+animal	crm_deer_whitetailed_m_00	deer_whitetailed_male
+animal	crocodile_legendary	legendary_crocodile
+animal	deer_legendary	legendary_deer
+animal	dodo_generic	dodo
+animal	dog_boxerstray	dog_boxer
+animal	dog_bulldogfrench	dog_frenchbulldog
+animal	dog_bulldogfrenchstray	dog_frenchbulldog
+animal	dog_carolinastray	dog_carolina
+animal	dog_catahoulacurstray	dog_catahoulacur
+animal	dog_chihuahuastray	dog_chihuahua
+animal	dog_collieborder	dog_bordercollie
+animal	dog_collieborderstray	dog_bordercollie
+animal	dog_foxhoundamerican	dog_americanfoxhound
+animal	dog_foxhoundamericanstray	dog_americanfoxhound
+animal	dog_malinoisbelgian	dog_belgianmalinois
+animal	dog_pinscherdoberman	dog_dobermanpinscher
+animal	dog_poodlestandard	dog_standardpoodle
+animal	dog_retrieverlabrador	dog_labradorretriever
+animal	dog_retrieverlabradorstray	dog_labradorretriever
+animal	dog_rottweilerstray	dog_rottweiler
+animal	dog_shepherdaustralian	dog_australianshepherd
+animal	dog_shepherdgerman	dog_germanshepherd
+animal	dog_shepherdgermanstray	dog_germanshepherd
+animal	dog_terrierbullpitamerican	dog_americanpitbullterrier
+animal	dog_terrierbullpitamericanstray	dog_americanpitbullterrier
+animal	dog_terrieryorkshire	dog_yorkshireterrier
+animal	dog_terrieryorkshirestray	dog_yorkshireterrier
+animal	dolphin_bottlenosecommon	dolphin_bottlenose
+animal	dolphinfish_common	mahimahi
+animal	duck_pekinamerican	duck_americanpekin
+animal	eel_moraygreen	eel_moray_green
+animal	eel_morayspotted	eel_moray_spotted
+animal	falcon_peregrineamerican	falcon_americanperegrine
+animal	finch_goldamerican	finch_american_gold
+animal	fish_salt	salt_fish
+animal	fish_sugar	sugarfish
+animal	fox_legendary	legendary_fox
+animal	fox_rareblack	fox_black
+animal	fox_raregolden	fox_golden
+animal	fox_redamerican	fox_red
+animal	frog_bullamerican	frog_americanbull
+animal	frog_leopardsouthern	frog_southernleopard
+animal	frog_treegreenamerican	frog_americangreentree
+animal	gallinule_purpleamerican	gallinule_americanpurple
+animal	grouper_goliathatlantic	grouper_atlanticgoliath
+animal	gull_herringamerican	gull_americanherring
+animal	gull_mutated	seagull_mutated
+animal	hawk_shoulderedred	hawk_redshouldered
+animal	hawk_tailedredeastern	hawk_redtailed
+animal	heron_bluegreat	heron_greatblue
+animal	herring_threadatlantic	herring_thread
+animal	hogfish_generic	hogfish
+animal	iguana_rareblue	iguana_axanthic_blue
+animal	iguana_rarered	iguana_super_red
+animal	jack_ambergreater	amberjack
+animal	jay_blueflorida	jay_floridablue
+animal	jay_scrubflorida	jay_scrub
+animal	mackerel_spanishatlantic	mackerel_atlanticspanish
+animal	monkey_capuchinwhiteheaded	monkey_whiteheadedcapuchin
+animal	mouse_house	mouse
+animal	oriole_breastedspot	oriole_spotbreasted
+animal	otter_riveramericannorth	otter_river
+animal	owl_barnamerican	owl_americanbarn
+animal	owl_hornedgreateastern	owl_easterngreathorned
+animal	panther_black	black_panther_leonida
+animal	panther_legendary	legendary_panther
+animal	parrot_amazonredcrowned	parrot_redcrowned
+animal	parrot_macawblueyellow	parrot_blueyellowmacaw
+animal	parrot_macawscarlet	parrot_scarletmacaw
+animal	pelican_browneastern	pelican_easternbrown
+animal	pelican_whiteamerican	pelican_americanwhite
+animal	pig_yorkshireamerican	pig
+animal	rabbit_cottontaileastern	rabbit_cottontail_eastern
+animal	ray_eaglespotted	ray_spottedeagle
+animal	ray_mantaoceanicgiant	ray_giantoceanicmanta
+animal	sanderling_generic	sanderling
+animal	shark_hammerheadgreat	shark_hammerhead
+animal	sheep_coastgulf	sheep_gulfcoast
+animal	skunk_spottedeastern	skunk_spotted_eastern
+animal	snake_coraleastern	snake_coral_eastern
+animal	snake_cottonmouthflorida	snake_cottonmouth
+animal	snake_kingflorida	snake_king_florida
+animal	snake_pythonburmese	snake_python_burmese
+animal	snake_rattlediamondbackeastern	snake_rattle_diamondback_eastern
+animal	snapper_rednorthern	snapper_northern_red
+animal	squirrel_grayeastern	squirrel_gray
+animal	swordfish_atlanticnorth	north_atlantic_swordfish
+animal	tuna_bluefinatlantic	tuna_atlanticbluefin
+animal	turkey_wildflorida	turkey_wild
+animal	turtle_boxflorida	turtle_box_florida
+animal	turtle_seagreen	turtle_greensea
+animal	turtle_snappingflorida	turtle_snapping_common
+animal	turtle_softshellflorida	turtle_softshell_florida
+animal	whale_orca	orca
+animal	woodpecker_cockadedred	woodpecker_redcockaded
+wildlife	Adult Green Iguana	iguana_green
+wildlife	Albino American Alligator	alligator_albino_american
+wildlife	Albino Spectacled Caiman	albino_caiman_spectacled
+wildlife	American Anhinga	anhinga
+wildlife	Black Fox	fox_black
+wildlife	Blue Axanthic Iguana	iguana_axanthic_blue
+wildlife	Blue Jay	jay_floridablue
+wildlife	Blue and Yellow Macaw	parrot_blueyellowmacaw
+wildlife	Box Turtle	turtle_box_florida
+wildlife	Capuchin	monkey_whiteheadedcapuchin
+wildlife	Crested Caracara	caracara_crested
+wildlife	Cubalaya Hen	chicken_cubalaya
+wildlife	Cubalaya Rooster	chicken_cubalaya
+wildlife	Eastern Cottontail Rabbit	rabbit_cottontail_eastern
+wildlife	Golden Fox	fox_golden
+wildlife	Green Tree Frog	frog_americangreentree
+wildlife	Gulf Coast Box Turtle	turtle_gulf_coast_box
+wildlife	Holstein Bull	cattle_holstein_male
+wildlife	Horse	horse_generic
+wildlife	Housefinch	finch_house
+wildlife	Indian Peacock	0xA5EDEC9EDF9324A3
+wildlife	Juvenile Green Iguana	iguana_green
+wildlife	Leghorn Hen	chicken_leghorn
+wildlife	Leghorn Rooster	chicken_leghorn
+wildlife	Leonida Black Bobcat	bobcat_black
+wildlife	Leonida Black Panther	black_panther_leonida
+wildlife	Leonida Bobcat	bobcat_florida
+wildlife	Leonida Kingsnake	snake_king_florida
+wildlife	Leonida Panther	panther_florida
+wildlife	Leonida Stone Crab	crab_floridastone
+wildlife	Leonida Wild Hen	turkey_wild
+wildlife	Leonida Wild Tom	turkey_wild
+wildlife	Northern Albino Raccoon	albino_raccoon_northern
+wildlife	Northern Black Coyote	black_coyote_northern
+wildlife	Northern Coyote	coyote
+wildlife	Northern Silver Coyote	silver_coyote_northern
+wildlife	Pekin Duck	duck_americanpekin
+wildlife	Peregrine Falcon	falcon_americanperegrine
+wildlife	Piebald Whitetail Buck	0x5750ADC03A8FE6C6
+wildlife	Purple Gallinule	gallinule_americanpurple
+wildlife	Red-Crowned Parrot	parrot_redcrowned
+wildlife	Red-Tailed Hawk	hawk_redtailed
+wildlife	Scarlett Macaw	parrot_scarletmacaw
+wildlife	Scrub Jay	jay_scrub
+wildlife	Snapping Turtle	turtle_snapping_common
+wildlife	Softshell Turtle	turtle_softshell_florida
+wildlife	Soot-Spotted Cottontail Rabbit	rabbit_soot_spotted_cottontail
+wildlife	Spotted Wild Boar	boar_spotted_wild
+wildlife	Super Red Iguana	iguana_super_red
+wildlife	White Pelican	pelican_americanwhite
+wildlife	White River Otter	white_otter_river
+wildlife	Whitetail Buck	deer_whitetailed_male

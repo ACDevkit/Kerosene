@@ -741,10 +741,10 @@ std::string setupMark(uint32_t slot, uint32_t item) {
     return n ? util::fmt(i18n::tr("%d of %d").c_str(), n, int(parts.size())) : std::string();
 }
 // What a slot's link shows: the part in it, or the setup that's on.
-std::string slotText(uint32_t slot) {
+std::string slotText(uint32_t slot, uint32_t& item) {
     const int64_t cur = readSlot(g_car.v, slot);
-    if (cur > 0) return itemName(uint32_t(cur));
-    if (const uint32_t on = setupOn(slot)) return itemName(on);
+    item = cur > 0 ? uint32_t(cur) : setupOn(slot);
+    if (item) return itemName(item);
     return cur == 0 && !setupSlot(slot) ? i18n::tr("None") : std::string();
 }
 // A setup holds the part in a slot: one Kerosene put on, or one the car came with.
@@ -1269,6 +1269,14 @@ bool g_bulletproof = false;
 std::string countText(size_t n) { return n ? util::fmt("%zu", n) : std::string(); }
 
 int g_unnamedOnPage = 0;  // the unnamed parts numbered on the page being built
+// The shop already resolves the RGB value when building a paint label.
+void previewPart(ui::Menu& m, uint32_t item, const std::string& title = {}) {
+    if (!item) return;
+    const auto rgb = colourOf(item);
+    if (rgb >= 0) m.picture("paint_rgb", uint32_t(rgb), title);
+    else m.picture("vehicle_part", item, title);
+}
+
 void partRow(ui::Menu& m, uint32_t slot, uint32_t item, bool anyPart, const char* desc) {
     m.action(label(slot, item, &g_unnamedOnPage), desc, [slot, item, anyPart] {
          const Vehicle v = needCar();
@@ -1277,6 +1285,7 @@ void partRow(ui::Menu& m, uint32_t slot, uint32_t item, bool anyPart, const char
         .val([slot, item, setup = isSetup(item)] {
             return setup ? setupMark(slot, item) : current(slot) == int64_t(item) ? i18n::tr("Fitted") : std::string();
         });
+    previewPart(m, item);
 }
 
 void buildSlot(ui::Menu& m) {
@@ -1297,6 +1306,7 @@ void buildSlot(ui::Menu& m) {
                 const Vehicle v = needCar();
                 if (v.valid()) fit(v, g_slot, own, true);
             });
+            previewPart(m, own);
         }
     const bool ofSetups = setupSlot(g_slot);  // 0.15.5: such a slot is always empty, whatever is on
     if (!wheelSlot) m.action("Remove", "Takes the part in this slot off. Some slots (body, rims) need a part, so the game may put "
@@ -1440,8 +1450,11 @@ void slotLinks(ui::Menu& m, std::vector<uint32_t> slots) {
                            : hasSlot(s) ? util::fmt(i18n::tr("%zu parts listed for this vehicle.").c_str(), n)
                                         : i18n::tr("This vehicle doesn't list this slot: parts may go on without "
                                                    "showing.");
+        uint32_t item = 0;
+        const std::string text = slotText(s, item);
         m.link(slotName(s), g_slotPage, desc, [s] { g_slot = s; })
-            .val([text = slotText(s)] { return text; });
+            .val([text] { return text; });
+        if (item && item != 0xffffffffu) previewPart(m, item, text);
         if (!hasSlot(s) && s != kRimsSlot) m.exp();
     }
 }
@@ -1532,6 +1545,7 @@ void buildRoot(ui::Menu& m) {
                "Kerosene.asi). Without it the Mod Shop can't name or group parts.");
     m.info(carName(), c.readable ? util::fmt(i18n::tr("%zu slots read from the game.").c_str(), c.slots.size())
                                  : i18n::tr("The parts list is read from the game: build 1.0.2.1 only."));
+    m.picture("base_vehicle", c.model);
     m.action("Full Upgrade", "The best engine, brakes, gearbox, suspension and intake the game lists for this "
              "vehicle. Its looks stay the same.", [] { fullUpgrade(); })
         .action("Back to Stock", "Puts back every part Kerosene changed on this vehicle (the last six vehicles you changed).",

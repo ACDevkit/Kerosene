@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "catalog_display.h"
 #include "engine.h"
 #include "version.h"
 
@@ -273,6 +274,13 @@ struct Thing {
     std::string id;    // the module's own id for it (a model key, a hash, a location's id)
 };
 
+// A row can show a picture without changing its action or Favorites identity.
+struct PictureRef {
+    const char* kind = nullptr;
+    uint64_t key = 0;
+    std::string title;
+};
+
 struct Item {
     Type type = Type::Action;
     std::string label, desc;
@@ -304,6 +312,7 @@ struct Item {
     int hotkeyRow = -1;                  // 0.15.0 (#411): the Hotkey this row picks a key for (setsHotkey()), or -1
     std::function<uint32_t()> swatch;    // 0.13.5: a colour drawn as a small chip before its value (the Theme Studio)
     std::string offWhy;                  // 0.15.0: why the row can't be used (offIf()), shown with its N/A badge; "" when it can
+    std::function<PictureRef()> preview;  // evaluated only while selected
     bool adjustable() const { return type == Type::Toggle || type == Type::Int || type == Type::Float || type == Type::List; }
 };
 
@@ -326,6 +335,9 @@ struct Menu {
     std::function<bool(int from, int to)> reorder;
     bool copies = false;
     bool noSearch = false;  // 0.13.1: Search All doesn't index this page's rows (About: credits and versions, not options)
+    PictureRef pagePicture;  // fallback on detail pages, reset on rebuild
+    Menu& picture(const char* kind, uint64_t key, std::string title = {});
+    Menu& picture(std::function<PictureRef()> getPicture);
 
     Menu& action(std::string label, std::string desc, std::function<void()> fn);
     Menu& toggle(std::string label, bool* v, std::string desc, std::function<void()> onChange = {});
@@ -352,12 +364,20 @@ struct Menu {
     Menu& setsHotkey(Hotkey h);                  // the last item picks that hotkey's key: Key Bindings can't bind it (#411)
     Menu& markNew(const char* version);          // the last item is new in `version` ("0.11.0"): a NEW tag until it's seen
     Menu& rememberUnder(const char* page);       // the last item is remembered under that page's name (it moved off it)
+    // Titles and row labels resolved by the game must not be translated a second time.
+    bool catalogTitle = false;
+    std::string catalogId;  // stable page identity, independent of shared title artwork
+    Menu& originalLabel() {
+        if (!items.empty()) items.back().label=items.back().key;
+        return *this;
+    }
     Menu& thing(const char* kind, std::string id);  // 0.13.0: the last item stands for this thing (favorites::addKind)
     Menu& swatch(std::function<uint32_t()> colour);  // 0.13.5: a chip of this colour before the last item's value
 };
 
 int create(const char* title, const char* image = nullptr);
 Menu& get(int id);
+int catalogPage(const char* title, const char* image, std::string key, std::function<void(Menu&)> rebuild);
 void push(int id);
 void pop();
 void open();
@@ -391,12 +411,14 @@ void textInputStop();             // ends any text box without running its callb
 int selected();                   // the selected row of the current page, -1 if none
 // 0.13.0: a picture card beside the menu for the selected row when it stands for a thing (Item::thing) of a kind
 // with a card: the module's code fills it each frame it's drawn (true: show it). tex -1: no picture (note says why);
-// loading true: the picture is on its way (the card keeps its last one a moment, no flicker). From kipavy's side card
+// loading true: the picture is on its way (the card draws a loading shimmer). From kipavy's side card
 // (pull request #221).
 // iconAspect (0.14.2, afkarxyz's #151): above 0, tex is the game's inventory art (transparent; width / height), fitted on
 // the card's backdrop instead of filling it (weapons, items, props).
-struct Card { int tex = -1; float aspect = 2.f; bool loading = false; std::string title, note; std::vector<std::string> tags; float iconAspect = 0.f; };  // title "": the row's name
+struct Card { int tex = -1; float aspect = 2.f; bool loading = false; std::string title, note; std::vector<std::string> tags; float iconAspect = 0.f; int32_t swatch = -1; bool light = false; cards::Data detail; };  // title "": the row's name
 void cardFor(const char* kind, std::function<bool(const std::string& id, Card* out)> fill);
+// Shared by the standard menu and Spooner's free-camera browser.
+void drawPictureCard(const Thing* thing, const std::string& label, float x, float w, float top);
 // 0.14.2 (Daniel210191's #257): the same card for the ScooterBros phone app, on the left, level with the minimap, while
 // the menu is closed (vpreview::drawPhone). Draws nothing while the menu shows or in clean recording mode.
 void drawPhoneCard(const Card& c);

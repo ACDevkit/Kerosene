@@ -17,6 +17,7 @@
 // of pull requests #80 (French, urattems), #73 (Brazilian Portuguese, Guilherme) and #51 (Turkish, akarakalp). Polish
 // (0.12.1): An0th3r, pull request #141.
 #include "kerosene.h"
+#include "catalog_cards.h"
 
 #include <cctype>
 #include <cstring>
@@ -150,6 +151,9 @@ bool setLanguage(const std::string& requested) {
         util::log("i18n: %s loaded, %zu entries (%d dropped for a format mismatch)", selected.c_str(), g_active.size(), dropped);
     }
     g_language = selected;
+    // Keep explicit game-only locale codes usable for catalog data when
+    // this Kerosene build has no matching menu translation yet.
+    cards::selectLanguage(requested=="ja-JP" || requested=="zh-TW" || requested=="es-ES" ? requested : selected);
     return selected == requested || requested.empty();
 }
 
