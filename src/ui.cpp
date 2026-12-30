@@ -4247,6 +4247,13 @@ bool clippedRect(float x0, float y0, float x1, float y1, uint32_t c) {
 }
 }  // namespace
 
+bool hudPolygon(const float* xy, int count, uint32_t rgba) {
+    if (count < 3 || count > 64 || !havePoly()) return false;
+    g_drew = true;
+    g_sh.poly(xy, count, Faded(rgba));
+    return true;
+}
+
 void rect(float x, float y, float w, float h, uint32_t c) {
     c = Faded(c);
     if ((c & 0xFFu) == 0) return;
