@@ -715,10 +715,18 @@ void init() {
         return true;
     };
     ui::cardFor("item",item);
-    ui::cardFor("treasure_series",[item](const std::string& id,ui::Card* c) {
-        if (!item(id,c) || !treasure::series(uint32_t(strtoul(id.c_str(),nullptr,16)))) return false;
-        c->title.clear(); // let the parent row supply the series name without an ordinal
-        return true;
+    ui::cardFor("treasure_series",[](const std::string& id, ui::Card* c) {
+        if (!ui::settings.pictures || id.size()!=8 || id.find_first_not_of("0123456789abcdefABCDEF")!=std::string::npos) return false;
+        const auto* group = treasure::series(uint32_t(strtoul(id.c_str(), nullptr, 16)));
+        if (!group) return false;
+        const auto key = treasure::coverTexture(*group, [](uint32_t member) {
+            return picture_keys::lookup(picture_keys::collectibleArt, member);
+        });
+        if (key && fillTexture(key, c, false) && c->loading) return false;
+        c->detail.kind = cards::Data::Good;
+        c->detail.description = cards::text(group->hint);
+        // The link supplies the localized group name, never a member's ordinal or description.
+        return c->tex>=0 || !c->detail.description.empty();
     });
     ui::cardFor("card_subject",[item](const std::string& id,ui::Card* c) {
         if (!item(id,c)) return false;

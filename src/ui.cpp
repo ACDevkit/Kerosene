@@ -6249,7 +6249,7 @@ void drawPictureCard(const Thing* thing, const std::string& label, float x, floa
     if (c.title.empty()) c.title = label;
     // Keep original studio photos for individually named finds. Generic
     // objects use the game's own small collection symbol, never a different find.
-    if (c.detail.kind==cards::Data::Good && c.tex<0) {
+    if (thing->kind=="item" && c.detail.kind==cards::Data::Good && c.tex<0) {
         auto group=treasure::series(uint32_t(strtoul(thing->id.c_str(),nullptr,16)));
         if (group) {
             static int cache[2]={-2,-2};

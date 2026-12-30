@@ -229,6 +229,13 @@ int main(int argc, char** argv) {
         }
     }
     CHECK(treasures.size()==21 && !treasure::series(0), "8 doubloons, 13 meteorites");
+    const auto photo = [](uint32_t id) { return lookup(collectibleArt, id); };
+    CHECK(treasure::series(treasure::doubloons.cover)==&treasure::doubloons &&
+          treasure::coverTexture(treasure::doubloons, photo)==0x70F4FBDFF945F7D1ull, "gold coin cover");
+    CHECK(!treasure::coverTexture(treasure::meteorites, [](uint32_t) { return 0ull; }), "no unrelated art on an empty series");
+    CHECK(treasure::coverTexture(treasure::meteorites, [](uint32_t id) {
+        return id==treasure::rocks[11] ? 123ull : 0ull;
+    })==123ull, "series can use a later member without changing its item ID");
     CHECK(!lookup(weaponArt,0xEC26DA4Au) && lookup(weapons,0xEC26DA4Au) &&
         lookup(weapons,0xEC26DA4Au)!=lookup(variantArt,0x02679E44u), "the two knives have distinct pictures");
     if (store && *store) for (const auto id : images) {

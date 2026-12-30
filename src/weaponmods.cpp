@@ -1603,8 +1603,9 @@ int buildMenu() {
         // what's on it, slot by slot
         const WmWeapon* g = findGun(w);
         if (g && sv.kit.base && sv.kit.base != g->basePart)
-            m.info("Unique Variant", "", [b = sv.kit.base, n = std::string(i18n::nameHash("weapon", sv.kit.base, ""))] {
-                return n.empty() ? util::fmt("%08X", b) : n;
+            m.info("Unique Variant", "", [b = sv.kit.base] {
+                const auto name = weapons::variantLabel(b);
+                return name.empty() ? i18n::nameHash("weapon", b, util::fmt("%08X", b)) : name;
             });
         for (const auto& [slot, part] : sv.kit.slots) {
             if (!g || !part) continue;

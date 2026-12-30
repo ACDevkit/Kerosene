@@ -92,6 +92,13 @@ std::string raw(uint32_t k) {
     auto fallback = english.find(k);
     return fallback == english.end() ? std::string() : fallback->second;
 }
+std::string trimLabel(std::string r) {
+    // Russian captions and French stat labels can end in a non-breaking space.
+    // Preserve separators inside numbers and names.
+    r = util::trim(r);
+    while (r.size() >= 2 && r.compare(r.size()-2, 2, "\xC2\xA0")==0) r.resize(r.size()-2);
+    return util::trim(r);
+}
 std::string clean(const std::string& v) {
     std::string r;
     for (size_t i=0;i<v.size();) {
@@ -104,7 +111,7 @@ std::string clean(const std::string& v) {
         }
         r+=v[i++];
     }
-    return util::trim(r);
+    return trimLabel(r);
 }
 void add(std::vector<std::string>& v, const std::string& s) { if (!s.empty()) v.push_back(s); }
 std::string join(const std::string& a,const std::string& b) {
@@ -125,7 +132,7 @@ void cardBack(Data& out,const std::string& value,int deck) {
         if (p==std::string::npos) p=line.find(':');
         if (p==std::string::npos) p=line.find("："),n=3;
         if (!p || p==std::string::npos) continue;
-        auto label=util::trim(line.substr(0,p)), v=util::trim(line.substr(p+n));
+        auto label=trimLabel(line.substr(0,p)), v=trimLabel(line.substr(p+n));
         // Some labels put the separator inside the last word ("Combate:s 1832").
         // Keep the native letters and accept only a separate numeric suffix.
         if (!v.empty() && v.front()>='a' && v.front()<='z' && v.size()>2 && v[1]==' ' &&
@@ -231,7 +238,9 @@ void selectLanguage(const std::string& code) {
         if (language=="tr-TR") name=i18n::nameHash("weapon",row.id,name);
         if (!name.empty()) weaponLabels.emplace(row.id,std::move(name));
     }
-    distinguish(weaponLabels,[](uint32_t id){ return i18n::nameHash("weapon",id,""); });
+    distinguish(weaponLabels,[](uint32_t id) {
+        return i18n::nameHash("weapon", id, weapons::catalogName(id));
+    });
     items::refreshLabels();
     util::log("Catalog: %s, native text index %zu, English %zu (previous %s)", language.c_str(), selected.size(),
               english.size(), previous.empty() ? "none" : previous.c_str());
@@ -344,13 +353,8 @@ CardCaption parseCaption(uint32_t id) {
         left=name.rfind('('); end=name.rfind(')'); step=1;
     }
     bool multi=left!=std::string::npos && end!=std::string::npos && end>left && end+step==name.size();
-    auto trim=[](std::string value){
-        value=util::trim(value);
-        while (value.size()>=2 && value.compare(value.size()-2,2,"\xC2\xA0")==0) value.resize(value.size()-2);
-        return util::trim(value);
-    };
-    std::string title=multi?trim(name.substr(0,left)):name;
-    std::string edition=multi?trim(name.substr(left+step,end-left-step)):"";
+    std::string title=multi?trimLabel(name.substr(0,left)):name;
+    std::string edition=multi?trimLabel(name.substr(left+step,end-left-step)):"";
     if (multi || language=="tr-TR") {
         // Pick the rightmost separator, even if the name itself contains a dash.
         size_t pos=std::string::npos, step=0;
@@ -362,12 +366,12 @@ CardCaption parseCaption(uint32_t id) {
             }
         }
         if (pos!=std::string::npos) {
-            if (language=="tr-TR") title=trim(full.substr(0,pos));
+            if (language=="tr-TR") title=trimLabel(full.substr(0,pos));
             if (multi) {
-                const auto suffix=trim(full.substr(pos+step));
+                const auto suffix=trimLabel(full.substr(pos+step));
                 if (!suffix.empty()) edition=suffix;
                 if (edition.size()>2 && edition.front()=='(' && edition.back()==')')
-                    edition=trim(edition.substr(1,edition.size()-2));
+                    edition=trimLabel(edition.substr(1,edition.size()-2));
             }
         }
     }

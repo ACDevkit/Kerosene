@@ -143,6 +143,15 @@ const CatVariant* findVariant(uint32_t mod) {
 }
 std::string giveVariant(const Ped& p, const CatVariant& v, bool lab = false);
 }  // namespace
+std::string catalogName(uint32_t hash) {
+    for (const auto& c : kCatalog) if (c.hash == hash) return c.name;
+    return {};
+}
+std::string variantLabel(uint32_t mod) {
+    const auto* v = findVariant(mod);
+    if (!v) return {};
+    return cards::itemName(mod, i18n::nameHash("weapon", mod, v->name));
+}
 std::string pictureCategory(uint32_t hash) {
     for (auto& w : kCatalog) if (w.hash == hash)
         return i18n::name("category", kCatNames[w.cat], kCatNames[w.cat]);
@@ -1402,7 +1411,7 @@ void giveRow(ui::Menu& m, const Weapon& w) {
 #include "variant_draw.inc"
 std::string giveVariant(const Ped& p,const CatVariant& v,bool lab) {return fitAndDraw(p,v,lab);}
 void variantJob(const CatVariant* v) {
-    const std::string nm = cards::itemName(v->mod, i18n::nameHash("weapon",v->mod,v->name)), gun = shownName(v->base);
+    const std::string nm = variantLabel(v->mod), gun = shownName(v->base);
     if (jobs::post(util::fmt("Giving %s", nm.c_str()).c_str(), [v, nm, gun] {
         const std::string r = giveVariant(game::me(), *v);
         util::log("variant draw %08X/%08X: %s",v->base,v->mod,r.empty()?"slot and draw confirmed":r.c_str());
@@ -1417,7 +1426,7 @@ void variantJob(const CatVariant* v) {
     })) cancelDraw();
 }
 void variantRow(ui::Menu& m, const CatVariant& v) {
-    const std::string nm = cards::itemName(v.mod, i18n::nameHash("weapon",v.mod,v.name)), gun = shownName(v.base);
+    const std::string nm = variantLabel(v.mod), gun = shownName(v.base);
     std::string d = cards::description(v.mod);
     if (d.empty()) d = *v.shop ? util::fmt(i18n::tr("Sold in one shop only (%s).").c_str(), i18n::name("weapon_shop", v.shop, v.shop).c_str())
                   : v.kind == 1 ? i18n::tr("A story signature.")
@@ -1440,7 +1449,7 @@ void variantCategory(ui::Menu& m, int category) {
         std::string names;
         for (const auto* v : group.parts) {
             if (!names.empty()) names += ", ";
-            names += cards::itemName(v->mod, i18n::nameHash("weapon", v->mod, v->name));
+            names += variantLabel(v->mod);
         }
         m.link(shownName(w->hash), group.page, names).originalLabel().saveAs(w->name)
             .picture("weapon", w->hash).val([n = group.parts.size()] { return std::to_string(n); });
@@ -1581,7 +1590,7 @@ int buildMenu() {
         }
         // The unique variants (their pages are shared, one per weapon, so Search All doesn't index them)
         for (const CatVariant* v : g_variants) {
-            const std::string nm = cards::itemName(v->mod, i18n::nameHash("weapon",v->mod,v->name));
+            const std::string nm = variantLabel(v->mod);
             if (util::lower(nm).find(l) == std::string::npos && util::lower(v->name).find(l) == std::string::npos) continue;
             variantRow(m, *v);
             m.items.back().label = nm;

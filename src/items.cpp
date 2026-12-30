@@ -627,6 +627,10 @@ std::string label(uint32_t h) {
 std::string detail(uint32_t h) {
     const CatItem* it = findItem(h);
     if (!it) return std::string();
+    if (const auto* entry = cards::pack(h)) {
+        auto deck = cards::packName(entry->deck);
+        if (!deck.empty()) return catName(it->cat) + ", " + deck;
+    }
     return it->group ? catName(it->cat) + ", " + groupName(it->group) : catName(it->cat);
 }
 // 0.14.2 (#236): how many of an item the ped holds, by the game's own count (-1: not Jason or Lucia, or unreadable).
