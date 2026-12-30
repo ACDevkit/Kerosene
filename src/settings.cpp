@@ -799,6 +799,7 @@ int buildMenu() {
             noclip::off();
             spooner::off();
             firstperson::off();
+            triggerbot::off();
             player::reset();
             world::reset();
             mtimers::off(true);  // 0.15.5: at once, nothing ticks after this
@@ -865,6 +866,7 @@ int buildMenu() {
             spooner::off();
             firstperson::off();
             player::reset();
+            triggerbot::off();
             world::reset();
             mtimers::off();
             sandbox::reset();

@@ -1467,6 +1467,7 @@ int buildMenu() {
     int ammo = ui::create("Ammo", "ammo");
     int gun = ui::create("Bullets & Gun Modes", "gun_modes");
     int aim = aimassist::buildMenu();
+    triggerbot::rows(ui::get(aim));
     const int customize = wmods::buildMenu();
 
     ui::get(id)
