@@ -1,0 +1,12 @@
+#!/bin/bash
+# g++ as run_sim.sh calls it, done by zig. The simulator itself (-Ishim) gets compat.h too; the small tests build as they are.
+# (zig defines NDEBUG with -O1 and up, which would leave out the tests' asserts)
+args=(-target x86_64-windows-gnu -UNDEBUG)
+for a in "$@"; do
+    case $a in
+        -ldl | -lpthread | -pthread | -fPIC) ;;
+        -Ishim) args+=(-include "$KEROSENE_SIM_COMPAT/compat.h" -I"$KEROSENE_SIM_COMPAT" "$KEROSENE_SIM_COMPAT/compat.o" -Wl,--stack,33554432 "$a") ;;
+        *) args+=("$a") ;;
+    esac
+done
+exec "$ZIG" c++ "${args[@]}"
