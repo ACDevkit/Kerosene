@@ -86,8 +86,9 @@ void WAIT(int) {
     if (s.onWait) { auto fn = s.onWait; s.onWait = {}; fn(); }
 }
 enum class GiveMode { Carry, Equip, FitVariant };
-bool give(Ped, uint32_t, GiveMode mode) {
-    CHECK(mode == GiveMode::FitVariant);
+enum class Keep { No, TakeOut, Yes };
+bool give(Ped, uint32_t, GiveMode mode, bool* inHand, bool replace, bool* noRoom, Keep keep) {
+    CHECK(mode == GiveMode::FitVariant && !inHand && replace && !noRoom && keep == Keep::Yes);
     return true;
 }
 uint32_t currentWeapon(Ped) { return s.selected; }

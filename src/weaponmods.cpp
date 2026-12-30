@@ -26,6 +26,7 @@ using namespace inv;
 std::function<bool(uint32_t, const uint64_t*, uint32_t)> simFit;
 namespace {
 constexpr uint32_t kLockerSlots[] = {0x7A78C04Du, 0xB0D77466u, 0x1D2757A5u};  // where the weapon locker keeps guns
+constexpr uint32_t kWeaponLocker = 0x7A2BBA25u, kWardrobe = 0x350BCC77u;
 bool lockerSlot(uint32_t s) { return s == kLockerSlots[0] || s == kLockerSlots[1] || s == kLockerSlots[2]; }
 // Every copy of `item` under `from` (not inside another copy): each Give Weapon adds one, so there can be many.
 struct Copy { uint64_t g[2]; uint32_t slot; bool worn; };
@@ -39,6 +40,7 @@ int gunCopies(int inv, const uint64_t from[2], uint32_t item, Copy* out, int max
         stack.pop_back();
         PartRec cur;
         if (!recOf(inv, nd.g, &cur)) continue;
+        std::vector<Node> locker;
         for (uint32_t i = 0; i < cur.kids() && i < 512; ++i) {
             PartRec c;
             if (!childOf(inv, nd.g, i, &c)) continue;
@@ -48,13 +50,18 @@ int gunCopies(int inv, const uint64_t from[2], uint32_t item, Copy* out, int max
                 ++n;
                 continue;
             }
+            // 0.15.5 (from DineshSolanki's #575): not the wardrobe (thousands of clothes, no gun), and the weapon locker before
+            // the rest, so the search ends with it found and not at its limit.
+            if (c.item() == kWardrobe) continue;
             if (c.kids() && nd.depth < 6) {
                 Node k;
                 memcpy(k.g, c.b, 16);
                 k.depth = nd.depth + 1;
-                stack.push_back(k);
+                if (c.item() == kWeaponLocker) locker.push_back(k);
+                else stack.push_back(k);
             }
         }
+        stack.insert(stack.end(), locker.begin(), locker.end());
     }
     return n;
 }
@@ -99,6 +106,7 @@ static bool readCopy(const Ped& p, uint32_t weapon, Gun* g, std::string* why, co
         if (why) *why = "gun";
         return false;
     }
+    // 0.15.5 (#432): the game says which one is in the hands; both of two can be marked equipped.
     int pick = -1;
     if (target) {
         // A fit can yield. Locker order and the preferred copy may change
@@ -110,6 +118,10 @@ static bool readCopy(const Ped& p, uint32_t weapon, Gun* g, std::string* why, co
             return false;
         }
     } else {
+        uint64_t held[2];
+        if (n > 1 && weapons::heldGuid(p, held))
+            for (int i = 0; i < n && i < 64 && pick < 0; ++i)
+                if (copies[i].g[0] == held[0] && copies[i].g[1] == held[1]) pick = i;
         for (int i = 0; i < n && i < 64 && pick < 0; ++i)
             if (lockerSlot(copies[i].slot) && copies[i].worn) pick = i;
         for (int i = 0; i < n && i < 64 && pick < 0; ++i)
@@ -442,6 +454,30 @@ void whole(const Ped& p, uint32_t weapon, bool draw) {
     const std::string r = fit(p, weapon, w->basePart, w->baseSlot, &how, draw ? nullptr : &g);
     if (draw) redraw(p, weapon);
     util::log("wmods: %08X was given without its base part %08X, so it couldn't be seen: %s (%s)", weapon, w->basePart, r.empty() ? "fitted" : r.c_str(), how.c_str());
+}
+
+// 0.15.5 (#432): a gun Kerosene has just put in the weapon locker. Whether the game puts the parts on it that it comes with
+// isn't known, so if there's nothing at all on its base part it gets those (as Stock Setup). Worker fiber.
+void wholeNew(const Ped& p, uint32_t weapon, bool draw) {
+    whole(p, weapon, draw);
+    const WmWeapon* w = nullptr;
+    for (const WmWeapon& x : kWmWeapons) if (x.weapon == weapon) w = &x;
+    Gun g;
+    if (!w || !readGun(p, weapon, &g)) return;
+    const Part* base = basePart(g);
+    const int on = int(std::count_if(g.parts.begin(), g.parts.end(), [](const Part& x) { return x.depth > 0; }));
+    int put = 0, no = 0;
+    if (base && !on)
+        for (uint16_t i = 0; i < w->count; ++i) {
+            const WmSlot& s = kWmSlots[w->first + i];
+            for (uint16_t k = 0; !s.finish && k < s.count; ++k)
+                if (kWmParts[s.first + k].flags & 1) {
+                    ++(fit(p, weapon, kWmParts[s.first + k].hash, s.slot, nullptr, draw ? nullptr : &g).empty() ? put : no);
+                    break;
+                }
+        }
+    if (put && draw) redraw(p, weapon);
+    util::log("wmods: the new %08X has %zu parts, %d of them on its base part; stock parts put on: %d, not taken: %d", weapon, g.parts.size(), on, put, no);
 }
 
 // Worker fiber: a fitted part taken off (it stays the gun's, in its slot, unfitted). "" done.
@@ -1004,8 +1040,8 @@ void putOnJob(int i) {
         weapons::cancelVariantDraw();
         const Ped me = game::me();
         Gun g;
-        if (!readGun(me, sv.kit.weapon, &g)) {
-            weapons::giveTo(me, sv.kit.weapon);
+        if (!weapons::onPed(me, sv.kit.weapon) || !readGun(me, sv.kit.weapon, &g)) {
+            weapons::giveKept(me, sv.kit.weapon);  // 0.15.5: theirs from the locker, or a new one that a save keeps
             for (int k = 0; k < 30 && !readGun(me, sv.kit.weapon, &g); ++k) WAIT(100);
         }
         int no = 0;
@@ -1106,7 +1142,11 @@ void buildGun(ui::Menu& m) {
             const uint32_t w = g_weapon;
             m.action("Give It to Me", "Into your hands, as Give Weapons gives it; then its parts can be fitted.", [w] {
                 weapons::giveMe(w);
-                jobs::post("Reading the weapon", [] { ui::refresh(); });
+                jobs::post("Reading the weapon", [w] {  // its record can come a moment later (DineshSolanki's #575)
+                    Gun got;
+                    for (int i = 0; i < 10 && !readGun(game::me(), w, &got); ++i) WAIT(50);
+                    ui::refresh();
+                });
             });
         }
     } else {

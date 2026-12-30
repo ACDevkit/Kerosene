@@ -253,7 +253,7 @@ static std::string fitAndDraw(const Ped& p,const CatVariant& v,bool lab=false) {
     if(!game::exists(p)||p!=game::me()||ENTITY::IS_ENTITY_DEAD(p)||PED::IS_PED_SHOOTING(p))return "gun";
     const auto generation=drawGeneration;
     const auto initial=currentWeapon(p);
-    if (!give(p, v.base, GiveMode::FitVariant)) return "gun";
+    if (!give(p, v.base, GiveMode::FitVariant, nullptr, true, nullptr, Keep::Yes)) return "gun";
     if(p!=game::me()||!game::exists(p)||ENTITY::IS_ENTITY_DEAD(p))return "gun";
     wmods::Gun g;
     std::string why;
