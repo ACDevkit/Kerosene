@@ -705,6 +705,8 @@ bool poseHookFirst() { return g.poseAsked = !g.poseWay; }
 bool holdsControl(Ped p, uint32_t id) { return g.holds.count({p.a, id}) != 0; }
 bool holdsBone(Ped p, int tag) { return g.holds.count({p.a, uint32_t(tag)}) != 0; }
 }
+static std::set<uint64_t> g_leftAlone;  // peds in the look of someone who is never changed (0.15.5, #494)
+namespace wearlook { bool leftAlone(const Ped& p) { return g_leftAlone.count(p.a) != 0; } }
 void* getGameBase() { return nullptr; }
 namespace vhx {
 const Calls& calls() {
@@ -3868,6 +3870,18 @@ static void testBodies() {
     g.holds = {{ped(0).a, 1}, {ped(0).a, 7}}, bodyAt(0, 1) = 1.2f;
     undo::set(C, fat, part(0.8f, 2)), undo::set(C, undo::boneMove(ped(0), 7), moveBy(0.5f)), undo::stop(C, "c");
     check(bodyNow(0, 1) == 1.2f && undo::g_parts.empty() && undo::g_boneWaits.empty() && !g.bad, "only ever waited: nothing was touched");
+
+    // The ped is in the look of a child: nothing of an addon's is on it, until that look is off (#494)
+    fresh();
+    undo::set(A, fat, part(0.8f, 2)), undo::set(A, undo::boneTurn(ped(0), 7), num(5));
+    g_leftAlone = {ped(0).a}, frame(1.1);
+    check(bodyNow(0, 1) == stockBody(0, 1) && bodyNow(0, 2) == stockBody(0, 2) && !g.bone[0].on, "left alone: its own body and bones are back");
+    undo::set(B, size, part(0.8f)), undo::set(B, undo::boneMove(ped(0), 7), moveBy(0.5f)), frame(1.1);
+    check(bodyNow(0, 5) == stockBody(0, 5) && !g.bone[0].on, "and nothing new goes on");
+    g_leftAlone.clear(), frame(1.1);
+    check(bodyNow(0, 1) == 0.8f && bodyNow(0, 5) == 0.8f && g.bone[0].turn && g.bone[0].move, "that look is off: they're on again");
+    undo::stop(A, "a"), undo::stop(B, "b");
+    check(gameNow().find("body") == std::string::npos && !g.bone[0].on && !g.bad, "stopped: as it was");
 
     // Peds, and how many
     fresh();

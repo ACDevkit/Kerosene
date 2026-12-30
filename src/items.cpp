@@ -167,6 +167,7 @@ int anywhere(int invId, const uint64_t root[2], uint32_t h, inv::Found* where = 
     return n;
 }
 std::string giveNow(uint32_t h, int amount, bool mark) {
+    if (std::string gone; failsafe::inventoryGone(&gone)) return i18n::tr(gone);  // 0.15.5 (#454)
     const Ped p = game::me();
     // -1 is "no inventory"; a story character's id can be any other value, negative ones too (Jason's is 0xC0000003).
     const int invId = wardrobe::inventoryOf(p);
