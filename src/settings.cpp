@@ -2,6 +2,7 @@
 //
 // Translations (0.10.0): Settings > Language, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
+#include "catalog_cards.h"
 #include "drivetrain.h"
 #include "surface_grip.h"
 #include "vhx.h"
@@ -528,7 +529,8 @@ void load() {
     ini.load(path());
     i18n::setLanguage(ini.get("language", "en-US"));
     ui::Settings& s = ui::settings;
-    s.language = i18n::language();
+    // A game-only catalog locale can use the English menu. Keep it across saves.
+    s.language = cards::catalogLanguage();
     s.x = std::max(0.f, std::min(0.75f, ini.getf("menu_x", s.x)));
     s.y = std::max(0.f, std::min(0.40f, ini.getf("menu_y", s.y)));
     s.width = std::max(0.20f, std::min(0.34f, ini.getf("menu_width", s.width)));

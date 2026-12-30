@@ -266,6 +266,27 @@ void selectLanguage(const std::string& code) {
 }
 bool ready() { return deckIndex; }
 bool vehicleCatalogReady() { return vehicleIndex; }
+const std::string& catalogLanguage() { return language; }
+
+// Localized names can contain nonbreaking and narrow nonbreaking spaces.
+// Keep the original typography on screen, but accept a normal space when typing.
+std::string searchKey(std::string s) {
+    size_t out = 0;
+    for (size_t i = 0; i < s.size();) {
+        const unsigned char c = s[i++];
+        if (c == 0xC2 && i < s.size() && (unsigned char)s[i] == 0xA0) {
+            ++i;
+            s[out++] = ' ';
+        } else if (c == 0xE2 && s.compare(i, 2, "\x80\xAF") == 0) {
+            i += 2;
+            s[out++] = ' ';
+        } else {
+            s[out++] = char(c >= 'A' && c <= 'Z' ? c + 32 : c);
+        }
+    }
+    s.resize(out);
+    return s;
+}
 std::string text(uint32_t key) { return clean(raw(key)); }
 std::string baseModelLabel() {
     // A missing native language pack must not mask a translated trainer label.
@@ -317,6 +338,7 @@ std::string vehicleName(const std::string& model,const std::string& setup,const 
         auto name=text(special->label);
         if (!name.empty() && !missingLocal(special->label)) return name;
         const auto pos = setup.find("presets=");
+        if (pos == std::string::npos) return name.empty() ? original : name;
         auto fallback=name.empty() ? original : name;
         if (name.empty() && setup.rfind("name=",0)==0 && pos>6 && setup[pos-1]==';')
             fallback=setup.substr(5,pos-6);

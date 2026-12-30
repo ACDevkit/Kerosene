@@ -152,6 +152,13 @@ static bool showVariant(VariantDraw& d, bool settled){
         if (d.expired() || !samePlayer(d) || PED::IS_PED_SHOOTING(d.ped)) return false;
         const auto after=currentWeapon(d.ped);
         if(after && after!=kUnarmed && after!=d.weapon)return false;
+        // A player can switch to another copy during WAIT without changing the hash.
+        if (after == d.weapon) {
+            uint64_t held[2]{};
+            if (heldGuid(d.ped, held)) {
+                if (held[0] != d.guid[0] || held[1] != d.guid[1]) return false;
+            } else if (d.copies > 1 || !sameCopy(d)) return false;
+        }
         away=(!after||after==kUnarmed)?away+1:0;
         if (away && !copyPresent(d)) return false;
     }

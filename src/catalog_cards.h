@@ -41,6 +41,8 @@ inline constexpr uint64_t taxiImage = 0xD8C0E56EC5D2FD4Cull;
 #include "catalog_routes.inc"
 bool ready();
 bool vehicleCatalogReady();
+const std::string& catalogLanguage();
+std::string searchKey(std::string s);
 const BaseVehicle* baseRow(const std::string& model);
 const SpecialRow* kitRow(const std::string& model, const std::string& setup);
 std::string taxiName();

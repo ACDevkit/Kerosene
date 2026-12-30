@@ -583,13 +583,15 @@ std::string displayName(const models::Model& m) {
 }
 void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::string& filter) {
     auto& all = models::list(models::PEDS);
-    std::string f = util::lower(filter);
+    std::string f = cards::searchKey(filter);
     std::vector<uint64_t> seen;
     for (int i : idx) {
         const models::Model& m = all[size_t(i)];
         if (!shown(m)) continue;
-        if (!f.empty() && util::lower(m.name).find(f) == std::string::npos && util::lower(label(m)).find(f) == std::string::npos &&
-            util::lower(displayName(m)).find(f) == std::string::npos)
+        if (!f.empty() && cards::searchKey(m.name).find(f) == std::string::npos && cards::searchKey(label(m)).find(f) == std::string::npos &&
+            cards::searchKey(displayName(m)).find(f) == std::string::npos &&
+            (m.name != "crb_chickadee_carolina_m_00" ||
+             cards::searchKey(i18n::name("item_group", "Carolina Chickadee", "Carolina Chickadee")).find(f) == std::string::npos))
             continue;
         if (std::find(seen.begin(), seen.end(), m.key) != seen.end()) continue;
         seen.push_back(m.key);

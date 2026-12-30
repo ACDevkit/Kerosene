@@ -567,7 +567,8 @@ void toggleSelected() {
         return;
     }
     const ui::Item& it = ui::get(cur).items[size_t(sel)];
-    add(r, it.ref ? it.ref->key : it.key, it.type == ui::Type::Link);
+    const bool catalog = ui::get(cur).catalogTitle || (it.target >= 0 && ui::get(it.target).catalogTitle);
+    add(r, catalog ? it.label : (it.ref ? it.ref->key : it.key), it.type == ui::Type::Link);
 }
 
 void toggleCurrentPage() {
@@ -581,7 +582,7 @@ void toggleCurrentPage() {
     }
     const int i = indexOf(r);
     if (i >= 0) return remove(i);
-    add(r, r.key, true);
+    add(r, ui::get(cur).catalogTitle ? ui::get(cur).title : r.key, true);
 }
 
 bool pageIsFavorite() {

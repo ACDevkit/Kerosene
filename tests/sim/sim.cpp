@@ -2994,6 +2994,8 @@ static int weaponsRun() {
         FILE* f = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "a");
         if (!f) return 1;
         fprintf(f, "\nkeybind.1=Ctrl+J|none|0|0|weapon_variant_category|Duke 1922|Pistols\n");
+        fprintf(f, "keybind.3=Ctrl+U|none|0|0|weapon_variants|Duke 1922|Unique Weapon Variants\n");
+        fprintf(f, "keybind.4=Ctrl+I|none|0|0|give_weapons|Pistols|Give Weapons\n");
         fprintf(f, "keybind.2=Ctrl+Y|none|0|0|weapon_variant_category_%08X|Duke 1922|Pistols\n", joaat("Pistols"));
         fclose(f);
     }
@@ -3011,6 +3013,14 @@ static int weaponsRun() {
     auto key = [](int vk, bool down) { g_pending.push_back({vk, down}); frame(); };
     auto chord = [&](int mod, int vk) { key(mod, true); tap(vk); key(mod, false); };
     auto back = [] { tap(VK_BACK); frames(3); };
+    for (int vk : {'U', 'I'}) {
+        tap(VK_F7); frames(5);
+        chord(VK_CONTROL, vk); frames(5);
+        CHECK(ui::testCurrentTitle() == (vk == 'U' ? "Duke 1922" : "Pistols"),
+              "original weapon browser shortcut Ctrl+%c follows the moved link", vk);
+        if (ui::isOpen()) back();
+        if (!ui::isOpen()) { tap(VK_F7); frames(5); }
+    }
     CHECK(open("Weapons") && open("Give Weapons"), "Weapons > Give Weapons");
     const int give = ui::testPageByTitle("Give Weapons");
     std::vector<std::string> rows = labels();
@@ -4149,6 +4159,12 @@ static int itemsRun() {
     CHECK(std::size(simitems::kItems) == 1627 && std::size(simitems::kItemCats) == 15 && perCat[0] == 513 && perCat[12] == 633,
           "the catalog: 1,627 items in 15 categories, 513 STAKS cards, 633 hunting (%zu, %zu)", std::size(simitems::kItems), std::size(simitems::kItemCats));
     CHECK(unique && named, "every item named, no name twice in a category");
+    {
+        FILE* f = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "a");
+        if (!f) return 1;
+        fprintf(f, "\nkeybind.1=Ctrl+J|none|0|0|treasure_series|Rusty Doubloon|Gold Doubloon\n");
+        fclose(f);
+    }
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
     frames(60);
     tap(VK_F7); frames(10);
@@ -4190,6 +4206,13 @@ static int itemsRun() {
           ui::testRowValue(main, "Treasures & Relics") == "0 / 57",
           "what you have, by category: a card in your pockets, a membership at the top (%s, %s)",
           ui::testRowValue(main, "STAKS Cards").c_str(), ui::testRowValue(main, "Memberships & Passes").c_str());
+    CHECK(open("Treasures & Relics") && open("Meteorite"), "open the other treasure series first");
+    tap(VK_F7); frames(5);
+    chord(VK_CONTROL, 'J'); frames(30);
+    CHECK(notedSince("Rusty Doubloon: in your inventory", 0), "a doubloon binding survives browsing meteorites");
+    if (!ui::isOpen()) { tap(VK_F7); frames(5); }
+    home();
+    CHECK(open("Spawner") && open("Item Spawner"), "return to the spawner after using a binding");
     CHECK(open("STAKS Cards") && selectRow("Jesenia") && ui::testRowValue(ui::testPageByTitle("STAKS Cards"), "Jesenia") == "1 / 3",
           "STAKS Cards > Jesenia: 1 of its 3 (%s)", ui::testRowValue(ui::testPageByTitle("STAKS Cards"), "Jesenia").c_str());
     CHECK(open("Jesenia"), "Jesenia");

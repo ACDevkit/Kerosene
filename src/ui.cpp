@@ -1390,6 +1390,18 @@ int create(const char* title, const char* image) {
     return int(g_menus.size() - 1);
 }
 Menu& get(int id) { return g_menus[size_t(id)]; }
+
+// Register subpages before the first visit so saved shortcuts work on a cold start.
+// The dedicated search providers already index these catalogs.
+int catalogPage(const char* title, const char* image, std::string key, std::function<void(Menu&)> rebuild) {
+    const int id = create(title, image);
+    auto& page = get(id);
+    page.catalogId = std::move(key);
+    page.catalogTitle = true;
+    page.noSearch = true;
+    page.rebuild = std::move(rebuild);
+    return id;
+}
 int menuCount() { return int(g_menus.size()); }
 static void refreshThemeLists(const std::vector<std::string>& names) {
     for (Menu& m : g_menus)
@@ -1400,6 +1412,7 @@ int currentMenu() { return g_nav.empty() ? -1 : g_nav.back().menu; }
 std::string pageName(int id) {
     if (id < 0 || id >= int(g_menus.size())) return std::string();
     const Menu& m = g_menus[size_t(id)];
+    if (!m.catalogId.empty()) return m.catalogId;
     return m.image.empty() ? m.title : m.image;
 }
 
@@ -5292,15 +5305,19 @@ bool sameKey(const std::string& a, const std::string& b) {
     }
     return true;
 }
-int linkByKey(const std::vector<Item>& items, const std::string& key) {
-    for (size_t i = 0; i < items.size(); ++i)
-        if (items[i].type == Type::Link && sameKey(items[i].key, key)) return int(i);
-    return -1;
-}
-int rowByKey(const std::vector<Item>& items, const std::string& key) {
-    for (size_t i = 0; i < items.size(); ++i)
-        if (sameKey(items[i].key, key)) return int(i);
-    return -1;
+int rowByKey(const Menu& page, const std::string& key, bool linkOnly = false) {
+    // Old catalog favorites stored a translated link. A stable key always
+    // takes precedence; an ambiguous label must not open the wrong branch.
+    const bool legacy = page.catalogTitle || page.image == "vehicle_spawner" ||
+                        page.image == "item_spawner" || page.image == "give_weapons";
+    int match = -1;
+    for (size_t i = 0; i < page.items.size(); ++i) {
+        const auto& row = page.items[i];
+        if (linkOnly && row.type != Type::Link) continue;
+        if (sameKey(row.key, key)) return int(i);
+        if (legacy && sameKey(row.label, key)) match = match == -1 ? int(i) : -2;
+    }
+    return match < 0 ? -1 : match;
 }
 // Builds a dynamic page's rows now, once a frame (findRef of many rows on one page builds it once).
 void buildOnce(int id) {
@@ -5351,7 +5368,7 @@ bool currentPageRef(RowRef* out) {
     if (!f.chain || f.chain->empty()) return false;
     int page = 0;  // the parent: follow the links but the last (by their targets: nothing runs, nothing is built)
     for (size_t i = 0; i + 1 < f.chain->size(); ++i) {
-        const int li = linkByKey(get(page).items, (*f.chain)[i]);
+        const int li = rowByKey(get(page), (*f.chain)[i], true);
         if (li < 0) return false;
         page = get(page).items[size_t(li)].target;
         if (page < 0 || page >= int(g_menus.size())) return false;
@@ -5394,7 +5411,7 @@ int findRef(const RowRef& r, int* index, bool* live, bool* setupOut) {
         for (const std::string& k : r.chain) {
             if (!setup) buildOnce(page);  // rows that depend only on the game's state: built afresh
             const std::vector<Item>& items = get(page).items;
-            const int li = linkByKey(items, k);
+            const int li = rowByKey(get(page), k, true);
             if (li < 0) return -1;
             const Item& link = items[size_t(li)];
             if (link.fn) setup = true;
@@ -5407,7 +5424,7 @@ int findRef(const RowRef& r, int* index, bool* live, bool* setupOut) {
         if (page < 0) return -1;
         setup = true;  // opened by an action: what it set up isn't known
     }
-    const int i = rowByKey(get(page).items, r.key);
+    const int i = rowByKey(get(page), r.key);
     if (index) *index = i;
     if (live) *live = i >= 0 && !setup;
     if (setupOut) *setupOut = setup;
@@ -5430,7 +5447,7 @@ bool goToRef(const RowRef& r, bool run) {
         for (const std::string& k : r.chain) {
             Frame& f = g_nav.back();
             std::vector<Item>& items = get(f.menu).items;
-            const int li = linkByKey(items, k);
+            const int li = rowByKey(get(f.menu), k, true);
             if (li < 0) return lost("no link", k);
             f.sel = li;
             clampScroll(f, int(items.size()));
@@ -5448,7 +5465,7 @@ bool goToRef(const RowRef& r, bool run) {
     }
     Frame& f = g_nav.back();
     std::vector<Item>& items = get(f.menu).items;
-    const int i = rowByKey(items, r.key);
+    const int i = rowByKey(get(f.menu), r.key);
     if (i < 0) return lost("no row", r.key);
     f.sel = i;
     clampScroll(f, int(items.size()));

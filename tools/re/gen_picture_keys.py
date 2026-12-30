@@ -50,7 +50,11 @@ def texture_index(path):
         if ((flags >> 21) & 3) != 1 or ((flags >> 10) & 0x7FF) or ((flags >> 24) & 15) > 3:
             continue
         i = bisect.bisect_right(starts, page & 0x1FFFFF) - 1
-        if 0 <= i < count - 1 and ((chunks[i][0] >> 24) & 0x3C) in (0, 0x20, 0x1C):
+        if not 0 <= i < count - 1:
+            continue
+        codec = (chunks[i][0] >> 24) & 0x3C
+        # Raw and zlib support both formats. BCPack is format-specific.
+        if codec in (0, 0x20) or codec == (0x04 if dxgi <= 72 else 0x1C):
             supported.add(key)
     if not any(name64("grid_sml_l_veh_" + name) in supported for name in ("emerus", "furia", "tempesta")):
         raise ValueError("no known vehicle pictures; use the main UI store, not a pack layer")

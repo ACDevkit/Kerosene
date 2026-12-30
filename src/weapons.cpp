@@ -54,10 +54,9 @@ struct Weapon {
 std::vector<Weapon> g_all;  // the catalog's weapons the running game accepts, in catalog order (category, then name)
 bool g_validated = false;
 int g_rejected = 0;         // catalog weapons IS_WEAPON_VALID said no to
-int g_catMenu = -1, g_cat = 0;
 int g_varMenu = -1, g_makerMenu = -1, g_makerPage = -1, g_maker = 0;
 constexpr int kCatCount = int(sizeof kCatNames / sizeof kCatNames[0]);
-int g_variantCategories[kCatCount];
+int g_standardCategories[kCatCount], g_variantCategories[kCatCount];
 struct VariantPage {
     uint32_t gun;
     int page;
@@ -1403,7 +1402,7 @@ void giveRow(ui::Menu& m, const Weapon& w) {
     }
     auto cls = cards::field(h, cards::Class);
     if (cls.empty() && *w.c->cls) cls = i18n::name("weapon_label", w.c->cls, w.c->cls);
-    m.action(nm, rowDesc(w), [h, nm] { giveJob(h, nm); }).originalLabel().thing("weapon", util::fmt("%08X", h));
+    m.action(nm, rowDesc(w), [h, nm] { giveJob(h, nm); }).originalLabel().saveAs(w.name).thing("weapon", util::fmt("%08X", h));
     if (!cls.empty()) m.val([cls] { return cls; });
 }
 
@@ -1459,11 +1458,16 @@ void variantCategory(ui::Menu& m, int category) {
 void buildVariantPages() {
     g_variantPages.clear();
     for (int k = 0; k < kCatCount; ++k) {
-        const auto id = util::fmt("weapon_variant_category_%08X", util::joaat(kCatNames[k]));
-        const int page = g_variantCategories[k] = ui::create("Category", id.c_str());
-        ui::get(page).catalogTitle = true;
-        ui::get(page).noSearch = true;  // Search All already indexes the weapon catalog directly
-        ui::get(page).rebuild = [k](ui::Menu& m) { variantCategory(m, k); };
+        const auto key = util::joaat(kCatNames[k]);
+        g_standardCategories[k] = ui::catalogPage("Category", "weapon_category",
+            util::fmt("weapon_category_%08X", key), [k](ui::Menu& m) {
+                validate();
+                m.title = i18n::name("category", kCatNames[k], kCatNames[k]);
+                for (const Weapon& w : g_all)
+                    if (w.cat == k) giveRow(m, w);
+            });
+        g_variantCategories[k] = ui::catalogPage("Category", "weapon_variant_category",
+            util::fmt("weapon_variant_category_%08X", key), [k](ui::Menu& m) { variantCategory(m, k); });
     }
     for (const auto& v : kVariants) {
         const uint32_t gun = v.base;
@@ -1474,18 +1478,15 @@ void buildVariantPages() {
             continue;
         }
         const auto id = util::fmt("weapon_variants_of_%08X", gun);
-        const int page = ui::create("Variants", id.c_str());
         const auto index = g_variantPages.size();
-        g_variantPages.push_back({gun, page, {&v}});
-        ui::get(page).catalogTitle = true;
-        ui::get(page).noSearch = true;
-        ui::get(page).rebuild = [index](ui::Menu& m) {
+        const int page = ui::catalogPage("Variants", "weapon_variants_of", id, [index](ui::Menu& m) {
             validate();
             const auto& group = g_variantPages[index];
             if (!find(group.gun)) return;
             m.title = shownName(group.gun);
             for (const auto* part : group.parts) variantRow(m, *part);
-        };
+        });
+        g_variantPages.push_back({gun, page, {&v}});
     }
 }
 }  // namespace
@@ -1513,7 +1514,6 @@ int buildMenu() {
     });
     buildLoadoutMenus();
     int giveM = ui::create("Give Weapons", "give_weapons");
-    g_catMenu = ui::create("Category", "weapon_category");
     const int ordinary = ui::create("Standard Weapons", "standard_weapons");
     g_varMenu = ui::create("Unique Weapons", "weapon_variants");
     buildVariantPages();
@@ -1548,7 +1548,7 @@ int buildMenu() {
             return k ? shownName(w) : (w == kUnarmed ? i18n::tr("Unarmed") : util::fmt("0x%08X", w));
         });
 
-    for (int page : {ordinary, g_catMenu, g_varMenu}) ui::get(page).catalogTitle = true;
+    for (int page : {ordinary, g_varMenu}) ui::get(page).catalogTitle = true;
     ui::get(ordinary).rebuild = [](ui::Menu& m) {
         validate();
         m.title = cards::caption(cards::StandardGun);
@@ -1558,8 +1558,8 @@ int buildMenu() {
             const char* desc = k == kCatStory ? "The versions story missions and NPCs carry: no maker of their own, or a type of their own."
                              : k == kCatHidden ? "In the game's files with no name and no shop. They may do little or nothing in your hands."
                                                : "";
-            m.link((i18n::name("category", kCatNames[k], kCatNames[k])), g_catMenu,
-                   *desc ? std::string(i18n::tr(desc)) : util::fmt(i18n::tr("%d weapons.").c_str(), n), [k] { g_cat = k; }).originalLabel()
+            m.link((i18n::name("category", kCatNames[k], kCatNames[k])), g_standardCategories[k],
+                   *desc ? std::string(i18n::tr(desc)) : util::fmt(i18n::tr("%d weapons.").c_str(), n)).originalLabel().saveAs(kCatNames[k])
                 .val([n] { return util::fmt("%d", n); });
             if (k >= kCatStory) m.exp();
             if (k >= kCatStory || k == 9 || k >= 13) m.markNew("0.13.0");  // Special Guns, Sports & Toys, Gadgets, Story, Hidden
@@ -1567,8 +1567,8 @@ int buildMenu() {
     };
     ui::get(giveM).rebuild = [ordinary](ui::Menu& m) {
         validate();
-        m.link(cards::caption(cards::StandardGun), ordinary, {}).originalLabel().val([] { return std::to_string(g_all.size()); });
-        m.link(cards::caption(cards::UniqueGun), g_varMenu, {}).originalLabel().val([] { return std::to_string(g_variants.size()); });
+        m.link(cards::caption(cards::StandardGun), ordinary, {}).originalLabel().saveAs("Standard Weapons").val([] { return std::to_string(g_all.size()); });
+        m.link(cards::caption(cards::UniqueGun), g_varMenu, {}).originalLabel().saveAs("Unique Weapons").val([] { return std::to_string(g_variants.size()); });
         m.action("Search Weapons", "Find any weapon or unique variant by typing its name.", [] { search::openIn("Weapons"); })
             .val([] { return std::string("/"); })
             .markNew("0.13.0");
@@ -1580,29 +1580,22 @@ int buildMenu() {
     // Search All (0.13.0): weapons by name, given as from Give Weapons (the category pages are shared, so not indexed).
     search::addSource("Weapons", [](ui::Menu& m, const std::string& q) {
         validate();
-        const std::string l = util::lower(util::trim(q));
+        const std::string l = cards::searchKey(util::trim(q));
         if (l.empty()) return;
         for (const Weapon& w : g_all) {
             const std::string nm = shownName(w.hash);
-            if (util::lower(nm).find(l) == std::string::npos && util::lower(w.name).find(l) == std::string::npos) continue;
+            if (cards::searchKey(nm).find(l) == std::string::npos && cards::searchKey(w.name).find(l) == std::string::npos) continue;
             giveRow(m, w);
             m.items.back().label = nm;
         }
         // The unique variants (their pages are shared, one per weapon, so Search All doesn't index them)
         for (const CatVariant* v : g_variants) {
             const std::string nm = variantLabel(v->mod);
-            if (util::lower(nm).find(l) == std::string::npos && util::lower(v->name).find(l) == std::string::npos) continue;
+            if (cards::searchKey(nm).find(l) == std::string::npos && cards::searchKey(v->name).find(l) == std::string::npos) continue;
             variantRow(m, *v);
             m.items.back().label = nm;
         }
     });
-    ui::get(g_catMenu).rebuild = [](ui::Menu& m) {
-        validate();
-        if (g_cat < 0 || g_cat >= kCatCount) return;
-        m.title = (i18n::name("category", kCatNames[g_cat], kCatNames[g_cat]));
-        for (const Weapon& w : g_all)
-            if (w.cat == g_cat) giveRow(m, w);
-    };
     ui::get(g_varMenu).rebuild = [](ui::Menu& m) {
         validate();
         m.title = cards::caption(cards::UniqueGun);

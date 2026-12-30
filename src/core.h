@@ -366,6 +366,7 @@ struct Menu {
     Menu& rememberUnder(const char* page);       // the last item is remembered under that page's name (it moved off it)
     // Titles and row labels resolved by the game must not be translated a second time.
     bool catalogTitle = false;
+    std::string catalogId;  // stable page identity, independent of shared title artwork
     Menu& originalLabel() {
         if (!items.empty()) items.back().label=items.back().key;
         return *this;
@@ -376,6 +377,7 @@ struct Menu {
 
 int create(const char* title, const char* image = nullptr);
 Menu& get(int id);
+int catalogPage(const char* title, const char* image, std::string key, std::function<void(Menu&)> rebuild);
 void push(int id);
 void pop();
 void open();
