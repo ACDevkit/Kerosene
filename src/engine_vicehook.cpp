@@ -420,8 +420,9 @@ bool isDown(H p) {
 H vehicleUsing(H p) { return Hd(PED::GET_VEHICLE_PED_IS_USING(E(p), FALSE)); }
 // Killed peds are often left at 6-10 health and not flagged dead (see isDown); no ragdoll rule here, so a ped
 // knocked over but alive isn't counted.
+int downHealth() { return table().downHealth; }
 bool isKilled(H p) {
-    const int down = table().downHealth;
+    const int down = downHealth();
     // Health only for peds that have plenty to lose: a small animal's full health can be under the line.
     if (entity::health(p) <= down && entity::maxHealth(p) > down * 3) return true;
     return entity::isDead(p);
@@ -432,6 +433,8 @@ void ignoreEvents(H p) {
     PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(E(p), TRUE);
     PED::SET_PED_KEEP_TASK(E(p), TRUE);
 }
+int accuracy(H p) { return PED::GET_PED_ACCURACY(E(p)); }
+void setAccuracy(H p, int percent) { PED::SET_PED_ACCURACY(E(p), percent); }
 void setAim(H p, int accuracy, int shootRate) {
     PED::SET_PED_ACCURACY(E(p), accuracy);
     PED::SET_PED_SHOOT_RATE(E(p), shootRate);

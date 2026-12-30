@@ -160,11 +160,14 @@ bool gaveUp(Handle p);                              // hands up, cuffed or knock
 bool isDown(Handle p);                              // dead or out of a fight (this build's rules: builds/)
 Handle vehicleUsing(Handle p);                      // in it, or getting in or out
 bool isKilled(Handle p);                            // dead as this build leaves them: flagged dead, or at or below down health
+int downHealth();                                   // that line: people at or below it count as down
 bool inAnyVehicle(Handle p);                        // sitting in one now (IS_PED_IN_ANY_VEHICLE, as Freeze World uses it)
 
 // Behaviour
 void ignoreEvents(Handle p);                        // no reacting to fear and shock events; keep our task
 void setAim(Handle p, int accuracy, int shootRate);
+int accuracy(Handle p);  // percent; setAccuracy: only that, not the shoot rate
+void setAccuracy(Handle p, int percent);
 void setRagdoll(Handle p, bool allowed);            // from anything, the player's bumps included
 void resistKnockdown(Handle p);                     // bullet hits and bumps don't knock it over
 void giveWeaponSet(Handle p, int index);            // the game's loadouts, see weaponSetNames()

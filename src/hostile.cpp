@@ -214,6 +214,10 @@ Level level(const Handle& p) {
     const Known* k = ask(p);
     return k ? k->level : Level::None;
 }
+bool isNow(const Handle& p) {
+    g_looks = std::max(g_looks, 1);
+    return is(p);
+}
 bool attacksYou(const Handle& p) {
     const Known* k = ask(p);
     return k && k->you;

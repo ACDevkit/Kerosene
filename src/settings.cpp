@@ -799,6 +799,7 @@ int buildMenu() {
             noclip::off();
             spooner::off();
             firstperson::off();
+            enemies::reset();
             player::reset();
             world::reset();
             mtimers::off(true);  // 0.15.5: at once, nothing ticks after this
@@ -860,6 +861,7 @@ int buildMenu() {
                                        "noclip, Spooner Mode and the Sandbox.", [] {
             remember::beforeOff();
             freecam::ghost(false);
+            enemies::reset();
             freecam::setActive(false);
             noclip::off();
             spooner::off();
