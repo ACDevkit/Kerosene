@@ -854,20 +854,20 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
     for (int i : idx) {
         const models::Model& m = all[size_t(i)];
         if (!shown(m)) continue;
-        if (!f.empty() && util::lower(m.name).find(f) == std::string::npos &&
-            util::lower(models::prettyName(m.name)).find(f) == std::string::npos &&
-            util::lower(models::vehicleName(m)).find(f) == std::string::npos)
-            continue;
-        const std::string id = util::fmt("%016llX|", (unsigned long long)m.key) + m.setup;
-        if (std::find(seen.begin(), seen.end(), id) != seen.end()) continue;
-        seen.push_back(id);
-        uint64_t key = m.key;
         std::string pretty = models::vehicleName(m);
         const std::string setup = m.setup;
         if (!setup.empty()) {  // a version: its name ("Police Lowline")
             const vpresets::Setup s = vpresets::decode(setup);
             pretty = !s.name.empty() && m.category != "Captured" ? variantName(m.name, s, s.name) : s.name.empty() ? util::fmt("%s (captured version)", pretty.c_str()) : s.name;
         }
+        if (!f.empty() && util::lower(m.name).find(f) == std::string::npos &&
+            util::lower(models::prettyName(m.name)).find(f) == std::string::npos &&
+            util::lower(models::vehicleName(m)).find(f) == std::string::npos && util::lower(pretty).find(f) == std::string::npos)
+            continue;
+        const std::string id = util::fmt("%016llX|", (unsigned long long)m.key) + m.setup;
+        if (std::find(seen.begin(), seen.end(), id) != seen.end()) continue;
+        seen.push_back(id);
+        uint64_t key = m.key;
         menu.action(pretty, modelDesc(m) + "  " + i18n::tr("Right: every version of it."), [key, pretty, setup] { spawn(key, pretty, setup); })
             .right([key] {
                 g_versionsKey = key;

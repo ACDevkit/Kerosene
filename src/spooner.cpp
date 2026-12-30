@@ -445,6 +445,7 @@ void loadLists() {
     for (int k = 0; k < 2; ++k) {
         std::vector<models::Model>& list = models::list(kinds[k]);
         for (const models::Category& c : models::categories(kinds[k])) {
+            if (k == 0 && c.name == "Standout Vehicles") continue;  // versions of a model: the Spooner places the plain one
             Cat cat{i18n::name("category", c.name, c.name), {}};
             for (int i : c.items) {
                 if (i < 0 || size_t(i) >= list.size() || list[size_t(i)].state < 0) continue;  // the game turned it down
