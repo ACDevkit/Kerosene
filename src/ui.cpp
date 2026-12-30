@@ -2154,7 +2154,7 @@ double g_captureSince = 0;
 int g_swallowUp = 0;        // the captured key: its release is not a press for the menu
 // The pad (0.11.0): every button of every pad Kerosene reads, this frame and last (padBits()), and the buttons held when
 // a capture began or ended, which are ignored until they're let go (the A that pressed the row, the combo just picked).
-WORD g_padNow = 0, g_padPrev = 0, g_padSwallow = 0;
+WORD g_padNow = 0, g_padPrev = 0, g_padSwallow = 0, g_captureSwallow = 0;
 WORD g_capFirst = 0;        // capturing: the first pad button held (a combo is it and the next one pressed)
 bool g_capLone = false;     // capturing: a single button was pressed and let go (the row says to hold it)
 constexpr WORD kMenuPadAuto = 0x0200 | 0x0004;  // RB + d-pad left
@@ -3065,7 +3065,13 @@ void layerOnly(WORD all, WORD down, double now) {
     for (int x = 0; x < 16; ++x) {
         const WORD bit = WORD(1u << x);
         LayerBit& lb = g_layerOnly[x];
-        if (!(all & bit) || !have) { lb = LayerBit{}; continue; }
+        if (!(all & bit)) { lb = LayerBit{}; continue; }
+        if (!have) {
+            const double padAt = (g_captureSwallow & bit) ? now : lb.padAt;
+            lb = LayerBit{};
+            lb.padAt = padAt;
+            continue;
+        }
         if (down & bit) {  // Kerosene's pad has it: the guard's own (and a press the layer saw first isn't the keyboard's)
             lb.padAt = now, lb.frames = 0, lb.passed = false;
             continue;
@@ -3083,8 +3089,12 @@ void layerOnly(WORD all, WORD down, double now) {
         if (lb.frames >= kLayerFrames && now - lb.since >= kLayerSecs) lb.passed = true;
     }
 }
-void layerOnlyReset() {
-    for (LayerBit& lb : g_layerOnly) lb = LayerBit{};
+void layerOnlyReset(bool preservePadTimes = false) {
+    for (LayerBit& lb : g_layerOnly) {
+        const double padAt = lb.padAt;
+        lb = LayerBit{};
+        if (preservePadTimes) lb.padAt = padAt;
+    }
     g_layerPrev = 0;
 }
 void padGuard(bool reading, double now, bool haveCaptureEpoch, uint32_t captureEpoch) {
@@ -3094,15 +3104,23 @@ void padGuard(bool reading, double now, bool haveCaptureEpoch, uint32_t captureE
     const uint32_t* capture = haveCaptureEpoch ? &captureEpoch : nullptr;
     if (haveCaptureEpoch) {
         if ((!hadCaptureEpoch && captureEpoch != 0) || (hadCaptureEpoch && captureEpoch != lastCaptureEpoch)) {
-            // Discard pending pad replays; held layer buttons must be released before they can be new input again.
-            for (GuardBit& bit : g_guard) bit = GuardBit{};
-            layerOnlyReset();
+            // Discard pending replays, but keep physical presses already passed to the game while held.
+            for (int x = 0; x < 16; ++x) {
+                GuardBit& bit = g_guard[x];
+                if (bit.state == kGPassed && (g_padNow & (1u << x))) bit.replayUntil = 0;
+                else bit = GuardBit{};
+            }
+            layerOnlyReset(true);
             uint32_t layer = 0;
             if (pads::layerButtons(&layer)) g_layerPrev = WORD(layer);
         }
         hadCaptureEpoch = true;
         lastCaptureEpoch = captureEpoch;
         if (captureEpoch & 1) {
+            for (int x = 0; x < 16; ++x) {
+                if (!(g_padNow & (1u << x))) g_guard[x] = GuardBit{};
+                if ((g_padNow | g_captureSwallow) & (1u << x)) g_layerOnly[x].padAt = now;
+            }
             pads::guardPad(0, 0, 0, 0, capture);
             g_guardOn = false;
             return;
@@ -3132,10 +3150,11 @@ void padGuard(bool reading, double now, bool haveCaptureEpoch, uint32_t captureE
             if (validCombo(combos[i])) combos[k++] = combos[i], all |= WORD(combos[i]);
         n = k;
     }
-    const WORD down = g_padNow, prev = g_padPrev, fresh = WORD(down & ~prev);
+    const WORD down = g_padNow, prev = g_padPrev, fresh = WORD(down & ~prev & ~g_captureSwallow);
     for (int x = 0; x < 16; ++x) {
         const WORD bit = WORD(1u << x);
         GuardBit& gb = g_guard[x];
+        if (g_captureSwallow & bit) { gb = GuardBit{}; continue; }
         if (!(all & bit)) { gb = GuardBit{}; continue; }
         if (fresh & bit) {
             bool chord = false;
@@ -3187,7 +3206,7 @@ void padGuard(bool reading, double now, bool haveCaptureEpoch, uint32_t captureE
         g_heldPrev = down;
         return;
     }
-    layerOnly(all, down, now);
+    layerOnly(all, WORD(down | g_captureSwallow), now);
     const WORD heldNow = WORD(down | g_layerPrev);
     if (isOpen()) g_menuTook |= WORD(heldNow & ~g_heldPrev & kPadNav);
     g_heldPrev = heldNow;
@@ -3210,6 +3229,7 @@ void padGuard(bool reading, double now, bool haveCaptureEpoch, uint32_t captureE
     }
     if (isOpen()) pass &= WORD(~kPadNav);  // the open menu's own buttons stay the menu's
     pass &= WORD(~g_menuTook);             // and the one that closed it, until it's let go
+    pass &= WORD(~g_captureSwallow);
     const WORD hide = WORD(all & ~(kPadLT | kPadRT));  // the triggers are analog to the game: never kept
     g_guardOn = pads::guardPad(hide, pass, uint32_t(passFor * 1000.0 + 0.5), used, capture) || g_guardOn;
 }
@@ -3225,14 +3245,42 @@ static void pollPad() {
     util::Pad pad{};
     const bool front = padReachesMenu();
     uint32_t captureEpoch = 0;
-    // Sample before the pad read so input crossing a capture transition is tagged with the older epoch.
+    // Keep only already-held buttons from a sample that crossed a capture transition.
     const bool haveCaptureEpoch = pads::inputCaptureEpoch(&captureEpoch);
-    const bool any = util::padState(&pad) && front;
+    bool any = util::padState(&pad) && front;
+    uint32_t afterCaptureEpoch = 0;
+    const bool crossedCapture = haveCaptureEpoch && pads::inputCaptureEpoch(&afterCaptureEpoch) && captureEpoch != afterCaptureEpoch;
+    WORD crossedNewBits = 0;
+    if (crossedCapture) {
+        util::Pad confirmed{};
+        const bool confirmedAny = util::padState(&confirmed) && front;
+        uint32_t confirmedEpoch = 0;
+        auto sampledBits = [](const util::Pad& p, bool present) {
+            if (!present) return WORD(0);
+            return WORD(p.buttons | (p.leftTrigger > 64 ? kPadLT : 0) | (p.rightTrigger > 64 ? kPadRT : 0));
+        };
+        crossedNewBits = WORD(sampledBits(confirmed, confirmedAny) & ~g_padNow);
+        g_padSwallow |= crossedNewBits;
+        g_captureSwallow |= crossedNewBits;
+        if (!pads::inputCaptureEpoch(&confirmedEpoch) || confirmedEpoch != afterCaptureEpoch) {
+            g_padPrev = g_padNow;
+            padGuard(front && g_padRawAny, util::now(), true, captureEpoch);
+            return;
+        }
+        any = any && confirmedAny;
+        pad.buttons &= WORD(confirmed.buttons & g_padNow);
+        pad.leftTrigger = (g_padNow & kPadLT) ? std::min(pad.leftTrigger, confirmed.leftTrigger) : 0;
+        pad.rightTrigger = (g_padNow & kPadRT) ? std::min(pad.rightTrigger, confirmed.rightTrigger) : 0;
+        pad.lx = pad.ly = pad.rx = pad.ry = 0;
+        captureEpoch = afterCaptureEpoch;
+    }
     g_padRaw = any ? pad : util::Pad{};  // 0.13.5: for addons (pad_state)
     g_padRawAny = any;
     g_padPrev = g_padNow;
     g_padNow = front ? padBits(pad, any) : 0;
-    g_padSwallow &= g_padNow;  // a swallowed button counts again once it's been let go
+    if (crossedCapture) g_padNow &= g_padPrev;
+    g_padSwallow &= WORD(g_padNow | crossedNewBits);  // a swallowed button counts again once it's been let go
+    g_captureSwallow &= WORD(g_padNow | crossedNewBits);
     padGuard(front && any, util::now(), haveCaptureEpoch, captureEpoch);
     // #386: each new press ViceHook shows (swallowed or not) marks the pad thread's press of it as seen.
     static WORD s_rawLast = 0;
