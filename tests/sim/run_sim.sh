@@ -393,6 +393,11 @@ KEROSENE_SIM_ROOT="$PWD/run_padkeys/" KEROSENE_SIM_PADKEYS=2 ./sim
 rm -rf run_mtimers && mkdir -p run_mtimers/mods/Kerosene && cp -r ../../data/* run_mtimers/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_mtimers/" KEROSENE_SIM_MTIMERS=1 ./sim
 rm -rf run_mtimers
+# Protection & Repair: Auto-Flip, Missile Jammer, the boat rows (0.15.6), then a game build without their natives.
+rm -rf run_protect && mkdir -p run_protect/mods/Kerosene && cp -r ../../data/* run_protect/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_protect/" KEROSENE_SIM_PROTECT=1 ./sim
+KEROSENE_SIM_ROOT="$PWD/run_protect/" KEROSENE_SIM_PROTECT=2 ./sim
+rm -rf run_protect
 # The pad works the menu (0.10.2), and Spooner Mode on a pad: flying, looking, the object browser, rotating (0.12.0).
 rm -rf run_pad && mkdir -p run_pad/mods/Kerosene && cp -r ../../data/* run_pad/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_pad/" KEROSENE_SIM_PAD=1 ./sim
