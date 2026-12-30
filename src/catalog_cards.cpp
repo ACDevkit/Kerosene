@@ -18,9 +18,14 @@ const T* record(const T (&table)[N],K id) {
 }
 using Labels = std::map<uint32_t, std::string>;
 Labels english, selected;
-bool vehicleIndex = false;
-std::map<uint64_t,std::string> animalLabels;
+bool vehicleIndex = false, deckIndex = false;
 std::string language;
+
+// Prefer Kerosene's local labels to English when the game index is absent or incomplete.
+bool missingLocal(uint32_t key) {
+    return language!="en-US" && selected.count(key)==0;
+}
+std::map<uint64_t,std::string> animalLabels;
 struct CardCaption { std::string title, edition; };
 std::unordered_map<uint32_t, CardCaption> captions;
 std::map<uint32_t,std::string> weaponLabels;
@@ -75,7 +80,7 @@ void basePerformance(Data& out,const std::string& model,bool modified) {
     const uint32_t keys[]={0x0968799F,0x87FA1F00,0x2094CFEC,0x9701E5DC,0x10D2C716};
     for (int i=0;i<5;++i) {
         auto label=text(keys[i]);
-        if (language=="tr-TR" && !selected.count(keys[i])) label=i18n::tr(label);
+        if (missingLocal(keys[i])) label=i18n::tr(label);
         int value=score[i+2];
         if (!label.empty() && value>0)
             out.metrics.emplace_back(label,util::fmt("%d.%d",value/10,value%10));
@@ -203,11 +208,22 @@ static void distinguish(std::map<Key,std::string>& labels, Lookup localized) {
 void selectLanguage(const std::string& code) {
     const auto previous = language;
     language = code;
-    if (english.empty()) {
+    if (!deckIndex || !vehicleIndex) {
         english=readLabels("en-US");
         // A pre-Progress cache can still serve the original menus. Do not show
         // raw IDs or dead links for names it predates.
         auto has=[](uint32_t key) { return english.count(key)!=0; };
+        // Older caches may be readable but have no pack or subject labels.
+        deckIndex=true;
+        for (auto key : decks)
+            if (key && !has(key)) deckIndex=false;
+        for (const auto& entry : packs) {
+            const auto* row=lookup(entry.id);
+            if (!row || !has(row->labels[Name]) || !has(row->labels[Subject])) {
+                deckIndex=false;
+                break;
+            }
+        }
         vehicleIndex=has(0x3B1882F9) && has(0x5D8ADFDA);
         for (const auto& cls : vehicleClasses)
             vehicleIndex &= has(cls.label);
@@ -225,9 +241,12 @@ void selectLanguage(const std::string& code) {
     weaponLabels.clear();
     for (const auto& row : models) {
         auto name=text(row.progress);
-        if (name.empty()) {
-            name=text(row.label);
-            if (language=="tr-TR") name=i18n::name("vehicle",row.model,name);
+        if (name.empty()) name=text(row.label);
+        // The Progress name includes the make. The trainer only knows the
+        // short model name, so keep the full English label in Turkish.
+        if (missingLocal(row.progress) && (language!="tr-TR" || !row.progress)) {
+            if (row.label && selected.count(row.label)) name=text(row.label);
+            else name=i18n::name("vehicle",row.model,name);
         }
         if (!name.empty()) modelLabels.emplace(row.model,std::move(name));
     }
@@ -235,7 +254,7 @@ void selectLanguage(const std::string& code) {
     for (const auto& row : details) {
         if (pack(row.id) || weapons::variantPictureBase(row.id)) continue;
         auto name=text(row.labels[Name]);
-        if (language=="tr-TR") name=i18n::nameHash("weapon",row.id,name);
+        if (missingLocal(row.labels[Name])) name=i18n::nameHash("weapon",row.id,name);
         if (!name.empty()) weaponLabels.emplace(row.id,std::move(name));
     }
     distinguish(weaponLabels,[](uint32_t id) {
@@ -245,13 +264,13 @@ void selectLanguage(const std::string& code) {
     util::log("Catalog: %s, native text index %zu, English %zu (previous %s)", language.c_str(), selected.size(),
               english.size(), previous.empty() ? "none" : previous.c_str());
 }
-bool ready() { return !english.empty(); }
+bool ready() { return deckIndex; }
 bool vehicleCatalogReady() { return vehicleIndex; }
 std::string text(uint32_t key) { return clean(raw(key)); }
 std::string baseModelLabel() {
     // A missing native language pack must not mask a translated trainer label.
     constexpr uint32_t key = 0x00C8182E;
-    if (language=="en-US" || selected.count(key)) {
+    if (!missingLocal(key)) {
         auto label = text(key);
         if (!label.empty()) return label;
     }
@@ -270,9 +289,7 @@ std::string field(uint32_t id, Field f) {
         if (it!=weaponLabels.end()) return it->second;
     }
     auto value=text(row->labels[f]);
-    // Turkish is a community locale in Kerosene. Resolve each existing domain
-    // separately, without inventing translations for newly exposed game fields.
-    if (language!="tr-TR" || selected.count(row->labels[f])) return value;
+    if (!missingLocal(row->labels[f])) return value;
     if (f==Name) return i18n::nameHash(pack(id)?"item":"weapon",id,value);
     // Kerosene’s variant summaries identify a seller, not this artwork’s blurb.
     if (f==Description && !pack(id) && !weapons::variantPictureBase(id)) return i18n::nameHash("weapon_desc",id,value);
@@ -298,7 +315,7 @@ std::string vehicleName(const std::string& model,const std::string& setup,const 
         const auto* special=kitRow(model,setup);
         if (!special) return original;
         auto name=text(special->label);
-        if (!name.empty() && (language!="tr-TR" || selected.count(special->label))) return name;
+        if (!name.empty() && !missingLocal(special->label)) return name;
         const auto pos = setup.find("presets=");
         auto fallback=name.empty() ? original : name;
         if (name.empty() && setup.rfind("name=",0)==0 && pos>6 && setup[pos-1]==';')
@@ -355,7 +372,9 @@ CardCaption parseCaption(uint32_t id) {
     bool multi=left!=std::string::npos && end!=std::string::npos && end>left && end+step==name.size();
     std::string title=multi?trimLabel(name.substr(0,left)):name;
     std::string edition=multi?trimLabel(name.substr(left+step,end-left-step)):"";
-    if (multi || language=="tr-TR") {
+    const auto* row=lookup(id);
+    const bool useFullName=row && missingLocal(row->labels[Subject]);
+    if (multi || useFullName) {
         // Pick the rightmost separator, even if the name itself contains a dash.
         size_t pos=std::string::npos, step=0;
         for (const std::string sep:{"：",": "," - "," – ","\xC2\xA0– "," — "}) {
@@ -366,7 +385,7 @@ CardCaption parseCaption(uint32_t id) {
             }
         }
         if (pos!=std::string::npos) {
-            if (language=="tr-TR") title=trimLabel(full.substr(0,pos));
+            if (useFullName) title=trimLabel(full.substr(0,pos));
             if (multi) {
                 const auto suffix=trimLabel(full.substr(pos+step));
                 if (!suffix.empty()) edition=suffix;
@@ -394,7 +413,7 @@ CardCaption makeCaption(uint32_t id) {
     return c;
 }
 CardCaption cardCaption(uint32_t id) {
-    if (!pack(id)) return {};
+    if (!ready() || !pack(id)) return {};
     auto it = captions.find(id);
     if (it != captions.end()) return it->second;
     return captions.emplace(id, makeCaption(id)).first->second;
@@ -407,10 +426,14 @@ std::string cardLabel(uint32_t id) {
     if (language=="zh-CN" || language=="zh-TW" || language=="ja-JP") return c.title+"（"+c.edition+"）";
     return c.title+" ("+c.edition+")";
 }
+std::string itemTitle(uint32_t key,const std::string& fallback) {
+    if (missingLocal(key) && !fallback.empty()) return fallback;
+    auto name=text(key);
+    return name.empty() ? fallback : name;
+}
 std::string goodName(uint32_t id,const std::string& fallback) {
     auto row=record(goods,id);
-    auto v=row?text(row->name):std::string();
-    return v.empty() || (language=="tr-TR" && !fallback.empty()) ? fallback : v;
+    return row ? itemTitle(row->name,fallback) : fallback;
 }
 std::string goodInfo(uint32_t id) {
     auto row = record(goods, id);
@@ -458,7 +481,7 @@ std::string animalTitle(uint64_t id) {
         };
         for (const auto& a:fauna) {
             auto name=text(a.name);
-            if (name.empty() || language=="tr-TR") {
+            if (name.empty() || missingLocal(a.name)) {
                 auto local=byModel(a.id);
                 if (!local.empty()) name=local;
             }
@@ -512,7 +535,7 @@ Data vehicle(const std::string& model,const std::string& category,const std::str
 Data weapon(uint32_t id,uint32_t base,const std::string& category) {
     Data out;
     auto r=lookup(id);
-    if (!r) return out;
+    if (!r || pack(id)) return out;
     if (base!=weapons::variantPictureBase(id)) return out;
     out.kind=Data::Weapon;
     add(out.tags,caption(base?UniqueGun:StandardGun));
@@ -528,14 +551,14 @@ Data weapon(uint32_t id,uint32_t base,const std::string& category) {
     add(out.specs,field(id,Fire));
     if (r->stats[4] && !base) {
         auto label=text(0xD69B1071);
-        if (language=="tr-TR" && !selected.count(0xD69B1071)) label=i18n::tr(label);
+        if (missingLocal(0xD69B1071)) label=i18n::tr(label);
         if (!label.empty()) add(out.specs,label+" "+std::to_string(r->stats[4]));
     }
     if (!base && r->stats[0]) {
         constexpr uint32_t keys[]={0xE6802F30,0x11C4AAB3,0xF0F0D04D,0x13838836};
         for (int i=0;i<4;++i) {
             auto label=text(keys[i]);
-            if (language=="tr-TR" && !selected.count(keys[i])) label=i18n::tr(label);
+            if (missingLocal(keys[i])) label=i18n::tr(label);
             if (!label.empty()) out.metrics.emplace_back(label,std::to_string(r->stats[i]));
         }
     }

@@ -75,11 +75,8 @@ const char* catDesc(int c) {
 std::string catName(int c) { return i18n::name("category", kItemCats[c], kItemCats[c]); }
 std::map<uint32_t,std::string> itemLabels;
 std::string seriesName(const treasure::Series& group) {
-    auto name=cards::text(group.name);
-    const uint32_t first=group.ids[0];
-    if (name.empty() || i18n::language()=="tr-TR")
-        name=i18n::nameHash("item",first,&group==&treasure::doubloons?"Gold Doubloon":"Meteorite");
-    return name;
+    const char* fallback = &group == &treasure::doubloons ? "Gold Doubloon" : "Meteorite";
+    return cards::itemTitle(group.name, i18n::nameHash("item", group.ids[0], fallback));
 }
 std::string shownName(const CatItem& it) {
     if (it.cat==0) {
@@ -104,7 +101,6 @@ int g_amount = 1;
 int g_cat = 0, g_group = 0;
 int g_main = -1, g_catPage = -1, g_groupPage = -1, g_resultsPage = -1;
 std::string g_query;
-std::vector<const CatItem*> g_results;
 
 // ---- what you have ------------------------------------------------------------------------------------------------
 // How many you have: the game's own quantity (_INVENTORY_GET_INVENTORY_ITEM_COUNT_WITH_ITEMID, the item's quantity
@@ -423,20 +419,23 @@ void buildCategory(ui::Menu& m) {
         const int g = it.group;
         Tally t;
         std::string names;
+        const CatItem* first = nullptr;
         int listed = 0;
         for (size_t j = i; j < kItemCount && kItems[j].group == g && kItems[j].cat == g_cat; ++j) {
             const bool miss = missing(kItems[j]);
             ++t.total;
             t.mine += !miss;
-            t.shown += !g_missingOnly || miss;
+            if (g_missingOnly && !miss) continue;
+            ++t.shown;
+            if (!first) first = &kItems[j];
             if (listed < 4) names += (names.empty() ? "" : ", ") + shownName(kItems[j]), ++listed;  // a few, then a count
         }
-        if (t.total > listed) names += util::fmt(i18n::tr(" and %d more").c_str(), t.total - listed);
-        if (!t.shown) continue;
-        if (t.total == 1) { itemRow(m, it); continue; }
+        if (t.shown > listed) names += util::fmt(i18n::tr(" and %d more").c_str(), t.shown - listed);
+        if (!first) continue;
+        if (t.total == 1) { itemRow(m, *first); continue; }
         const std::string v = util::fmt("%d / %d", t.mine, t.total);
         m.link(groupName(g), g_groupPage, names, [g] { g_group = g; }).val([v] { return v; })
-            .picture("item", it.hash);
+            .picture("item", first->hash);
         if (expCat(g_cat)) m.exp();
     }
     if (m.items.empty()) m.info("Nothing Missing", g_missingOnly ? "You have everything here (Missing Only is on)." : "");
@@ -462,6 +461,9 @@ bool matches(const CatItem& it, const std::vector<std::string>& words) {
         for (const CatItem& x : kItems) {
             std::string h = util::lower(shownName(x)) + "\n" + util::lower(x.name);
             if (x.group) h += "\n" + util::lower(groupName(x.group)) + "\n" + util::lower(kItemGroups[x.group]);
+            if (cards::ready() && x.cat == 0)
+                if (const auto* entry = cards::pack(x.hash))
+                    h += "\n" + util::lower(cards::packName(entry->deck));
             g_haystack.push_back(std::move(h));
         }
     }
@@ -476,19 +478,21 @@ std::vector<std::string> wordsOf(const std::string& text) {
         if (!t.empty()) w.push_back(t);
     return w;
 }
-void runSearch() {
-    g_results.clear();
-    const std::vector<std::string> words = wordsOf(g_query);
-    for (const CatItem& it : kItems)
-        if (matches(it, words) && g_results.size() < kSearchMost) g_results.push_back(&it);
-}
 void buildResults(ui::Menu& m) {
     refreshHave();
     m.title = g_query.empty() ? i18n::tr("Search Results") : g_query;
-    for (const CatItem* it : g_results)
-        if (!g_missingOnly || missing(*it)) itemRow(m, *it);
-    if (m.items.empty()) m.info("No results", g_results.empty() ? "Nothing by that name: try part of it (\"gold\", \"issue\", \"doubloon\")."
-                                                                 : "You have all of them (Missing Only is on).");
+    const auto words = wordsOf(g_query);
+    bool any = false;
+    for (const auto& it : kItems) {
+        if (!matches(it, words)) continue;
+        any = true;
+        if (g_missingOnly && !missing(it)) continue;
+        itemRow(m, it);
+        if (m.items.size() >= kSearchMost) break;
+    }
+    if (m.items.empty())
+        m.info("No results", any ? "You have all of them (Missing Only is on)."
+                                 : "Nothing by that name: try part of it (\"gold\", \"issue\", \"doubloon\").");
 }
 
 void buildMain(ui::Menu& m) {
@@ -497,7 +501,6 @@ void buildMain(ui::Menu& m) {
         ui::textInput(i18n::tr("Item name:"), g_query, [](const std::string& typed) {
             g_query = util::trim(typed);
             if (g_query.empty()) return;
-            runSearch();
             ui::push(g_resultsPage);
         });
     }).val([] { return g_query; });
@@ -612,7 +615,6 @@ int buildMenu() {
         }
     }, [](const std::string& q) {
         g_query = util::trim(q);
-        runSearch();
         ui::push(g_resultsPage);
     });
     return g_main;
@@ -627,7 +629,7 @@ std::string label(uint32_t h) {
 std::string detail(uint32_t h) {
     const CatItem* it = findItem(h);
     if (!it) return std::string();
-    if (const auto* entry = cards::pack(h)) {
+    if (const auto* entry = cards::pack(h); entry && cards::ready()) {
         auto deck = cards::packName(entry->deck);
         if (!deck.empty()) return catName(it->cat) + ", " + deck;
     }

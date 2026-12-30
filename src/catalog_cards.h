@@ -64,6 +64,7 @@ Data vehicle(const std::string& model, const std::string& category, const std::s
 Data weapon(uint32_t id, uint32_t base, const std::string& category);
 Data collectible(uint32_t id);
 std::string cardLabel(uint32_t id);
+std::string itemTitle(uint32_t key,const std::string& fallback);
 std::string goodName(uint32_t id,const std::string& fallback);
 std::string goodInfo(uint32_t id);
 std::string animalTitle(uint64_t id);
