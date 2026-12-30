@@ -75,7 +75,7 @@ and Z-ROX), `tuner.cpp` (0.15.0: the Handling Tuner; `handling_tune.h`), `shots.
 that's loaded, and whose it is), `vault.cpp` (0.15.0: Open Nearest Vault), `camera_feel.cpp` with `camera_motion.h` and `mouse_turn.h` (0.15.0: one camera core for
 the Spooner, the Detached Freecam and Noclip), `game_values.h` and `body_parts.h` (0.15.0: the names an addon can use), the `addon_*.inl` parts of `addons.cpp` and the
 `undo_*.inl` parts of `undo.cpp` (0.15.0). Rules that need no game are in small headers of their own (`menu_stack.h`, `window_chain.h`, `click_claim.h`, `row_step.h`, `piece_asks.h`,
-`saved_lines.h`, `gun_base.h`, `ignore_you.h`, `plane_boost.h`, `wardrobe_rules.h`, `theme_delete.h`), each with a test in `tests/` that says at its top what it checks.
+`saved_lines.h`, `gun_base.h`, `ignore_you.h`, `plane_boost.h`, `wardrobe_rules.h`, `theme_delete.h`, `script_heap.h`), each with a test in `tests/` that says at its top what it checks.
 Then `keybinds.cpp` (Settings > Key Bindings: any key, combination or pad combo runs a menu row with the menu
 closed, through `ui::pickRow` / `ui::runRow`; 0.11.0, from Gamen0ut's #109), `favorites.cpp` and `search.cpp` (0.13.0:
 Favorites and Search All, on the menu engine alone: rows named by `ui::RowRef`, found with `ui::findRef`, reached with
