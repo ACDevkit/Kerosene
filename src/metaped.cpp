@@ -251,13 +251,23 @@ bool has(const std::vector<uint32_t>& v, uint32_t h) { return std::find(v.begin(
 // grown-up only when the game's ped data (ped_bodies.inc) gives it a grown-up's body. A child's or a baby's body, a model
 // the data doesn't have, and a body made much smaller than any other grown-up's (0.89 and 0.92 of the usual size, two story
 // characters: the data doesn't say how old they are; Lucia is 0.94) are all left alone.
+// 0.15.6: a model that isn't in the data at all is a grown-up when the running game's own record of its body shows one of the
+// crowd's (wearlook::bodyInGame).
 constexpr int kSmallestGrownUp = 930;
+char grownUp(uint64_t model) {
+    static std::map<uint64_t, char> asked;  // the ones the data doesn't have: the game says the same all along
+    const models::BuiltInPed* m = models::builtInPed(model);
+    if (m && m->animal) return 0;
+    if (const auto it = asked.find(model); !m && it != asked.end()) return it->second;
+    int scale = 0;
+    char body = m ? wearlook::bodyData(m->name, &scale) : wearlook::bodyInGame(model, &scale);
+    if (!body || !strchr("mfMFb", body) || scale < kSmallestGrownUp) body = 0;
+    if (!m) asked[model] = body;
+    return body;
+}
 bool mayChange(uint64_t model) {
     const models::BuiltInPed* m = models::builtInPed(model);
-    if (!m || m->animal) return m != nullptr;
-    int scale = 0;
-    const char body = wearlook::bodyData(m->name, &scale);
-    return body && strchr("mfMFb", body) && scale >= kSmallestGrownUp;
+    return m && m->animal ? true : grownUp(model) != 0;
 }
 bool handsOff(const Ped& p, std::string* why) {
     if (!game::exists(p) || (mayChange(game::modelOf(p)) && !wearlook::leftAlone(p))) return false;
@@ -1130,11 +1140,13 @@ static void simTakeOff(const std::set<uint32_t>& items) {
     simDrop(&b.look, &b.defs, items);
     simBuilds.push_back(b);
 }
-bool read(const Ped&, std::vector<uint32_t>* out, std::string* why) {
+std::map<uint64_t, std::vector<Component>> simWorn;  // peds with a look of their own, by handle (0.15.6); the others share simLook
+bool read(const Ped& p, std::vector<uint32_t>* out, std::string* why) {
     out->clear();
     if (!simOn) { if (why) *why = "needs game build 1.0.2.1"; return false; }
     simLand();
-    *out = simLook;
+    const auto own = simWorn.find(p.a);
+    *out = own == simWorn.end() ? simLook : cats(own->second);
     return true;
 }
 std::function<void(const std::vector<uint32_t>&)> simDress;  // what the game's dressing does in the simulator (tests set it)
@@ -1175,6 +1187,7 @@ bool look(const Ped& p, std::vector<Component>* out, std::string* why) {
     out->clear();
     if (simOn && simLookOf && simLookOf(p, out)) return true;
     if (!read(p, &cats, why)) return false;
+    if (const auto own = simWorn.find(p.a); own != simWorn.end()) return *out = own->second, true;
     for (size_t i = 0; i < cats.size(); ++i) out->push_back({cats[i], i < simDefs.size() && simDefs[i] ? simDefs[i] : cats[i]});
     return true;
 }
@@ -1182,6 +1195,10 @@ bool remove(const Ped& p, const std::vector<uint32_t>& cats, std::string* why) {
     if (!simOn) { if (why) *why = "needs game build 1.0.2.1"; return false; }
     if (handsOff(p, why)) return false;
     ++simRemoves;
+    if (const auto own = simWorn.find(p.a); own != simWorn.end()) {
+        auto& v = own->second;
+        return v.erase(std::remove_if(v.begin(), v.end(), [&](const Component& c) { return has(cats, c.cat); }), v.end()), true;
+    }
     if (!simRefit.empty()) {
         std::set<uint32_t> items;
         for (size_t i = 0; i < simLook.size() && i < simDefs.size(); ++i)
@@ -1230,6 +1247,10 @@ std::set<uint32_t> simUnregistered;  // items no registered kit defines (0.12.0)
 int itemFits(uint32_t item, int gender) { return !simOn || gender < 0 ? -1 : simNoKey.count(item) || simUnregistered.count(item) ? 0 : 1; }
 bool removeItem(const Ped& p, uint32_t item, std::string* why) {
     if (!supported(why) || handsOff(p, why)) return false;
+    if (const auto own = simWorn.find(p.a); own != simWorn.end()) {
+        auto& v = own->second;
+        return v.erase(std::remove_if(v.begin(), v.end(), [item](const Component& c) { return c.def == item; }), v.end()), true;
+    }
     if (!simRefit.empty()) { simTakeOff({item}); return true; }
     for (size_t i = simDefs.size(); i-- > 0;)
         if (simDefs[i] == item) { simDefs.erase(simDefs.begin() + i); if (i < simLook.size()) simLook.erase(simLook.begin() + i); }

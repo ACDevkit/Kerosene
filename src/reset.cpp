@@ -80,6 +80,7 @@ void effectsOff() {
     aimassist::off();
     surfaceGrip::off();
     wardrobe::alwaysShoelessOff();
+    undress::off();
     addons::effectsOff();  // 0.15.0: what addons changed goes back, then they're told
 }
 
@@ -125,6 +126,7 @@ bool settingsNow() {
 // Worker fiber: Jason and Lucia back as they were before Kerosene. How many were restored.
 int charactersNow() {
     wardrobe::stayUndressedOff("you reset your characters");
+    undress::off();  // 0.15.6: nor by Keep Everyone Undressed, which has Include Me
     const int n = failsafe::restoreBothNow(true);  // their first good points, the other lead first
     util::log("reset: characters back to their first good points: %d", n);
     return n;

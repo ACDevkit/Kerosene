@@ -590,7 +590,9 @@ bool* match();                                        // Match Body: a woman's l
 char bodyOf(uint64_t model);                          // the model's body: m, f, M / F (XXL), b (bodybuilder), k, i (child); 0 unknown
 char bodyData(const std::string& name, int* scale);   // 0.15.5: only what the game's data says of that model (its size x 1000 too), never a guess; 0 nothing
 bool leftAlone(const Ped& p);                         // 0.15.5: p is a lead showing the look of someone whose clothes are never changed
+bool mayBeLeftAlone(const Ped& p);                    // 0.15.6: that, or nothing shows that it isn't so any more
 bool ownLookFirst(const Ped& p);                      // 0.15.5, worker fiber: such a lead, that look switched off: their own model's look first
+char bodyInGame(uint64_t model, int* scale);          // 0.15.6: what the running game's own record of the model says, for one the data doesn't have; 0 nothing
 int start(uint64_t model, int index, std::string* why);   // worker fiber; 1 worn, 0 can't be worn (why: become it instead),
                                                           // -1 refused and said why (the switch to the right lead failed)
 void nextLook(int dir);
@@ -637,6 +639,8 @@ void becameAnimal(const Ped& me); // worker fiber, after a model change: its ani
 void rows(ui::Menu& m);           // the Animal Controls rows
 }  // namespace animals
 namespace npc       { int buildMenu(); void tick(double now); void drawHud(); void reset(); void select(const Ped& p); Ped selected(); void reloadScenarios(); }  // select / selected: the inspector's ped; reloadScenarios: addons came or went
+// Everyone's Clothes (undress.cpp, 0.15.6): NPC Inspector's page. allowed: whether p's clothes may come off there: 1 a woman, 2 a man, 0 never
+namespace undress   { int buildMenu(); void tick(double now); void off(); int allowed(const Ped& p); }
 // Weather (weather.cpp, 0.9.2): forced now and persistent; Keep also stops the game's weather update.
 namespace weather   { void addItems(int menu); void apply(int i); bool applyName(const std::string& name); void logState(const char* tag); void snowLab(float v); void snowLevelLab(float v); void dumpTypes();
                       void backToNormal(); void reset(); void tick(double now);
@@ -1071,6 +1075,12 @@ uint32_t heldOutfitOf(uint32_t character);                   // _GET_PERSCHAR_OU
 void setHeldOutfitOf(uint32_t character, uint32_t outfit);   // _SET_PERSCHAR_OUTFIT
 void alwaysShoelessOff();               // Turn Everything Off
 void stayUndressedOff(const char* why);  // Stay Undressed off (Restore dresses them as they were)
+// Everyone's Clothes (0.15.6): Take Off Everything, Stay Undressed and Put Clothes Back for one of the people it's for, you included.
+std::vector<uint32_t> comesOff(const Ped& p);  // the categories on p that come off now
+bool undressQuiet(const Ped& p);         // worker fiber (waits only for you); false: left alone, or nothing to take off
+bool dressQuiet(const Ped& p);           // worker fiber (waits); false: not, or not all of it
+void keepUndressed(const Ped& p, bool on);  // off: only what this turned on
+bool keptUndressed(const Ped& p);        // Stay Undressed is on for p, turned on by this
 void recordHeld(bool on);           // off while a look comes off: the outfit the game holds then isn't kept as a story outfit
 bool load(const Ped& p, Contents* out, std::string* why, int who = -1); // what a story character owns and wears (who: 1 Jason, 0 Lucia)
 int equip(int inv, const uint64_t guid[2], bool on, uint32_t reason = 0);                  // put on / take off an owned item
@@ -1166,6 +1176,7 @@ bool canWear(std::string* why = nullptr);
 // 0.15.5 (#494 maqrashi): children always keep their clothes and their body as they are, and so does everyone whose age the
 // game's data doesn't tell. Every call here that changes a ped asks for itself; so must anything else that changes one.
 constexpr const char* kHandsOff = "This isn't available for this character.";
+char grownUp(uint64_t model);                                        // 0.15.6: a grown-up's body (m f, M F big, b a bodybuilder), 0 when nothing shows it is one
 bool mayChange(uint64_t model);                                      // the game's data lists the model as a grown-up, or it's an animal
 bool handsOff(const Ped& p, std::string* why = nullptr);             // p's clothes and body are never changed (why: kHandsOff)
 // pack 0: the item's default pack (0x44E21C90); another pack keeps a piece from the game's own packs.
@@ -1291,9 +1302,13 @@ bool loaded(const Ped& p, std::vector<int>* indices, std::string* why = nullptr)
 // does), so the clothing items the kit defines can be loaded by key (RE: 0x02795A70 / 0x027A35B0). 1 asked, 0 the model
 // has no look or isn't in the game's model list, -1 unavailable. Asked again every few seconds to keep the kit registered.
 int pinKit(uint64_t model, std::string* why = nullptr);
+// 0.15.6: what a ped model's own record in the game says of its body. False: no such model, or not this game build.
+struct RecordBody { uint32_t body = 0, shape = 0, group = 0; float size = 0; };
+bool recordBody(uint64_t model, RecordBody* out);
 #if !(defined(_WIN32) && defined(_MSC_VER))
 extern std::set<uint64_t> simPinned;               // simulator: models asked for (the test registers their items)
 extern std::function<void(uint64_t)> simPin;
+extern std::function<bool(uint64_t, RecordBody*)> simBody;  // 0.15.6: the records
 #endif
 }  // namespace looks
 // One Kerosene per game (instance.cpp): copies of Kerosene in the same game elect one that runs; the others wait.

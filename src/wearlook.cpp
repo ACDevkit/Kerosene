@@ -308,6 +308,48 @@ char bodyData(const std::string& name, int* scale) {
     *scale = r->scale;
     return r->body;
 }
+// 0.15.6: the models neither peds.txt nor the data has. 1.0.2.1 has 231 with a human body, the dancers and most guests of
+// Dre'quan's club among them; none is a child's. The game's own record of the model says which body it's built on. It's
+// believed only while it says the same as the data for every model the data lists, the child and baby models above all, and
+// only for a model in one of the groups the game's crowd models (a_..., s_...) are in: 65 of the 231 are in none of them, and
+// nothing tells who they are. 0: nothing says so.
+char bodyInGame(uint64_t model, int* scale) {
+    struct Row { uint32_t hash; char body; };
+    static const Row kRows[] = {{0x58EEB7E9u, 'm'}, {0xC2025E07u, 'f'}, {0x4B269021u, 'M'}, {0xB7D91B9Eu, 'F'}, {0x6332E5B5u, 'b'}, {0x05DBC6F8u, 'k'}, {0x862350A7u, 'i'}};
+    constexpr uint32_t kChildShape = 0xF820389Eu;
+    const auto read = [](uint64_t m, looks::RecordBody* r) -> char {
+        if (!looks::recordBody(m, r)) return 0;
+        for (const Row& w : kRows) if (w.hash == r->body) return w.body;
+        return 0;
+    };
+    static const std::set<uint32_t> crowd = [&read] {  // empty: the records aren't what they're taken for
+        std::set<uint32_t> groups;
+        int same = 0, children = 0, other = 0;
+        for (const auto& [key, m] : models::builtInPeds()) {
+            int size = 0;
+            const char listed = m.animal ? 0 : bodyData(m.name, &size);
+            if (!listed) continue;
+            looks::RecordBody r;
+            const char body = read(key, &r);
+            const bool child = listed == 'k' || listed == 'i';
+            // One of the big men has the other men's hash.
+            const bool bodySame = body == listed || (listed == 'M' && body == 'm');
+            const bool sizeSame = std::abs(r.size * 1000.f - float(size)) <= 1.f;
+            if (!bodySame || !sizeSame || child != (r.shape == kChildShape)) { ++other; continue; }
+            ++same, children += child;
+            if (m.name.rfind("a_", 0) == 0 || m.name.rfind("s_", 0) == 0) groups.insert(r.group);
+        }
+        if (other || !children) groups.clear();
+        util::log("wear look: the game's own records of the bodies: %d as the data has them (%d children), %d not: %s", same, children, other,
+                  groups.empty() ? "not used" : "used for models the data doesn't have");
+        return groups;
+    }();
+    looks::RecordBody r;
+    const char body = read(model, &r);
+    if (!body || !crowd.count(r.group)) return 0;
+    *scale = int(std::lround(r.size * 1000.f));
+    return r.shape == kChildShape ? 'k' : body;
+}
 namespace {
 // Which lead a body's look fits: 0 Lucia, 1 Jason, -1 either / not known (a child, a model not in the data).
 int leadFor(char body) { return body == 'f' || body == 'F' ? 0 : body == 'm' || body == 'M' || body == 'b' ? 1 : -1; }
@@ -563,6 +605,20 @@ bool leftAlone(const Ped& p) {
     return std::any_of(on.begin(), on.end(), [&k](const metaped::Worn& x) {
         return metaped::buildPart(x.cat) && has(k.donor, x.item) && !has(k.base, x.item);
     });
+}
+// 0.15.6, for the undressing options: the same, but unknown means yes. leftAlone goes by the switch while neither the look's
+// pieces nor the head they had before are known, and restoring the other lead switches both off.
+bool mayBeLeftAlone(const Ped& p) {
+    load();
+    auto one = [](int w) { return g_st[w].model && !metaped::mayChange(g_st[w].model); };
+    if (!one(0) && !one(1)) return false;
+    const int w = who(p);
+    if (w < 0 || !one(w)) return false;
+    const Back& k = g_back[w];
+    std::vector<metaped::Worn> on;
+    if (!piecesOn(p, &on) || leftAlone(p)) return true;
+    const bool known = !k.donor.empty() && k.donorModel == g_st[w].model && k.donorLook == g_st[w].look;
+    return !known && std::none_of(on.begin(), on.end(), [&k](const metaped::Worn& x) { return isHeadCat(x.cat) && wasBefore(k, x.item); });
 }
 // Worker fiber: a lead whose look is off, but whose fresh build has the head of someone who is left alone again (the game gives
 // it the outfit it made for that look). The wardrobe's dressing is refused on them then, and it's what puts that right for any
