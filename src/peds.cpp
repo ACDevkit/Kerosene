@@ -414,6 +414,7 @@ void buildSavedNpcs() {
                  "nearest) with their model and exact outfit, in the first free slot of %d.", wardrobe::savedNpcSlots()), [] { saveNpcTo(0, false); });
         m.action("Save NPC Inspector's Ped", "Save the ped selected in the NPC Inspector, with their model and exact "
                  "outfit, in the first free slot.", [] { saveNpcTo(0, true); });
+        wardrobe::clothesOnlyRow(m);  // the Wardrobe's Clothes Only switch: saved NPCs are outfits too
         const int used = savedNpcCount(true);
         if (!used) {
             m.info("No Saved NPCs", "Save someone with one of the two rows above. They're kept between game sessions.",
@@ -485,9 +486,10 @@ void readSavedLooks() {
         if (util::trim(value) != "1" || dot == std::string::npos || dot == 0 || dot + 1 >= key.size()) continue;
         char* end = nullptr;
         SavedLook l;
-        l.model = strtoull(key.substr(0, dot).c_str(), &end, 16);
+        const std::string model = key.substr(0, dot), index = key.substr(dot + 1);
+        l.model = strtoull(model.c_str(), &end, 16);
         if (!end || *end) continue;
-        l.index = int(strtol(key.substr(dot + 1).c_str(), &end, 10));
+        l.index = int(strtol(index.c_str(), &end, 10));
         if (!end || *end || !l.model || l.index < 0) continue;
         if (std::find(g_savedLooks.begin(), g_savedLooks.end(), l) == g_savedLooks.end()) g_savedLooks.push_back(l);
     }
@@ -829,6 +831,7 @@ int buildMenu() {
                 [] { settingsm::rebindHotkey(ui::Hotkey::RestoreCharacter); })
         .val([] { return settingsm::hotkeyValue(ui::Hotkey::RestoreCharacter); })
         .right([] { settingsm::clearHotkey(ui::Hotkey::RestoreCharacter); }, "Clear Hotkey")
+        .setsHotkey(ui::Hotkey::RestoreCharacter)
         .markNew("0.11.0");
 
     auto fillCategories = [](ui::Menu& m, bool spawn) {

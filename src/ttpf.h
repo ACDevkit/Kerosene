@@ -11,6 +11,7 @@
 // Microsoft's silicon-rans (MIT). Notices in ttpf.cpp.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -37,5 +38,19 @@ bool has(uint64_t key);
 // Level 0 of one texture, decoded, optionally box-filtered down by an integer factor (1 = full size, 2 = half each
 // way, ...). Thread-safe: may run on a worker thread while other threads call has() or decode().
 bool decode(uint64_t key, Picture* out, int downscale, std::string* why);
+
+// A zlib stream's first size bytes (kitfiles.cpp). False: damaged, or shorter than that.
+bool inflate(const uint8_t* from, size_t n, uint8_t* to, size_t size);
+
+// One piece of the store's file that a texture is in, and what the game holds once it has read it (tiled, not packed).
+struct Piece {
+    uint64_t offset = 0;               // in the file
+    uint32_t stored = 0, padding = 0;  // its bytes there, with the padding at its end
+    std::vector<uint8_t> bytes;
+};
+// The pieces of texture KEY with another picture in it, for ViceHook's textureSwapAdd: BLOCKS has the BC1 blocks (8 bytes each) of
+// all its levels, the biggest first, row by row. The texture must be a BC1 one of WIDTH x HEIGHT with LEVELS levels. What shares a
+// piece with it stays as it is. The file is only read. Thread-safe.
+bool repaint(uint64_t key, int width, int height, int levels, const uint64_t* blocks, std::vector<Piece>* out, std::string* why);
 
 }  // namespace ttpf

@@ -1,4 +1,4 @@
-; ViceHook exports, from sdk/inc/main.h of ViceHook 0.29.2 (the official release, https://github.com/0x000NULL/vicehook),
+; ViceHook exports, from sdk/inc/main.h of ViceHook 0.38.0 (the official release, https://github.com/0x000NULL/vicehook),
 ; for building Kerosene without a ViceHook build of your own. build.bat (lib.exe) and the Makefile (llvm-lib) turn
 ; this into ViceHook.lib. Written by update_vicehook.cmd.
 LIBRARY ViceHook.dll
@@ -13,8 +13,10 @@ EXPORTS
     nativeExists
     keyboardHandlerRegister
     keyboardHandlerUnregister
+    keyIsDown
     blockGameInput
     blockGameKey
+    holdGamePad
     keyToText
     getPadState
     getPadKind
@@ -22,6 +24,7 @@ EXPORTS
     drawRect
     drawText
     getTextWidth
+    getTextHeight
     createTexture
     drawImage
     createTextureFromPixels
@@ -79,14 +82,20 @@ EXPORTS
     pedBoneRotationClear
     pedBoneTransformSet
     pedBoneTransformClear
+    pedBonesSet
     cameraViewMode
     cameraViewModeSet
+    raycast
+    worldToScreen
     weaponStatGet
     weaponStatSet
     weaponStatClear
     pedAmmo
     pedAmmoSet
     vehiclePedal
+    gravitySet
+    gravityReset
+    gravityGet
     itemInfoAdd
     itemInfoRemove
     itemInfoHas
@@ -128,6 +137,7 @@ EXPORTS
     wheelItemHas
     streamFiles
     worldGetAll
+    worldGetNear
     poolCapacity
     scriptSpawnCount
     scriptSpawnCounts
@@ -155,6 +165,10 @@ EXPORTS
     hudSubtitleCount
     hudNotice
     hudNoticeClear
+    hudTextCard
+    hudTextCardStatus
+    hudTextCardOpened
+    hudTextCardClear
     hudPrompt
     hudPromptFor
     hudPromptPressed
@@ -176,6 +190,15 @@ EXPORTS
     settingsSectionRemove
     settingsRowAdd
     settingsRowRemove
+    animSceneMake
+    animSceneRelease
+    animSceneBind
+    animSceneStart
+    animSceneEnter
+    animSceneState
+    animSceneSet
+    animSceneGet
+    animSceneList
     textureSwapAdd
     textureSwapRemove
     textureReplace
@@ -225,6 +248,8 @@ EXPORTS
     holdGameSaves
     dropHeldSaves
     autosaveRunning
+    holdPauseSave
+    pauseSavesRefused
     nativeWatch
     scriptList
     scriptStatics
@@ -232,6 +257,7 @@ EXPORTS
     scriptNativeAs
     phoneAppAdd
     phoneAppRemove
+    phoneAppBadge
     phoneAppShown
     phoneHomeApps
     phoneHomeStatus
@@ -243,6 +269,8 @@ EXPORTS
     phoneContacts
     phoneSims
     phoneSimThreads
+    phoneReminders
+    phoneCall
     phoneScreenShow
     phoneScreenOpen
     audioPlay
@@ -289,23 +317,47 @@ EXPORTS
     getNativeCount
     getLayerName
     getLogPath
+    configGetInt
+    configGetFloat
+    configGetBool
+    configGetString
+    configSet
+    configVersion
+    modLog
+    configGetStringIn
+    configSetIn
+    configVersionIn
+    modLogIn
     getPatterns
     pluginsReload
     unloadHandlerRegister
     getPluginCount
     getPluginTime
     getPluginNeeds
+    turnPluginOn
+    getModAside
     getPluginInfo
     getHookBuild
     supportBundle
     getHookKey
     setHookKey
+    getHookKeyName
+    getHookKeyDefault
+    resetHookKeys
+    passHookKeys
     requestPluginReload
     setPerfLog
     gameInView
+    gameState
     rpfModInstall
     rpfModUninstall
     rpfModList
     rpfModJobState
     rpfModJobOutput
     rpfModInfo
+    savesState
+    savesInfo
+    savesList
+    savesBackup
+    savesRestore
+    savesCancel

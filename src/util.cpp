@@ -3,6 +3,7 @@
 // Translations (0.10.0): fmt / notify / toast translate their format text, by xuanwoa (github.com/xuanwoa, pull
 // request #15).
 #include "kerosene.h"
+#include "text_format.h"
 #include <xinput.h>
 
 #include <algorithm>
@@ -14,14 +15,14 @@ extern HMODULE g_module;  // main.cpp
 
 namespace util {
 
+// 0.15.0 (#413): any length (it cut at 1,023 bytes, and saved loadouts are longer: text_format.h).
 std::string fmt(const char* f, ...) {
-    char buf[1024];
     const std::string translated = i18n::tr(f ? f : "");
     va_list ap;
     va_start(ap, f);
-    vsnprintf(buf, sizeof(buf), translated.c_str(), ap);
+    std::string out = textfmt::vformat(translated.c_str(), ap);
     va_end(ap);
-    return buf;
+    return out;
 }
 
 void log(const char* f, ...) {
@@ -101,16 +102,7 @@ size_t utf8Len(const std::string& s) {
     return n;
 }
 
-std::string utf8Prefix(const std::string& s, size_t chars) {
-    size_t n = 0, i = 0;
-    for (; i < s.size(); ++i) {
-        if ((static_cast<unsigned char>(s[i]) & 0xC0) != 0x80) {
-            if (n == chars) break;
-            ++n;
-        }
-    }
-    return s.substr(0, i);
-}
+std::string utf8Prefix(const std::string& s, size_t chars) { return textfmt::utf8Prefix(s, chars); }
 
 std::vector<std::string> split(const std::string& s, char sep) {
     std::vector<std::string> out;
@@ -528,6 +520,21 @@ bool util::onPluginUnload(void (*handler)()) {
     if (!add || !handler || !g_module) return false;
     add(g_module, handler);
     return true;
+}
+
+void* util::keptMemory(const wchar_t* name, size_t size) {
+#if defined(_WIN32)
+    wchar_t full[80];
+    swprintf_s(full, L"Kerosene.%ls.%lu", name, GetCurrentProcessId());
+    // neither the handle nor the view is ever given back: that is what keeps it for the next copy
+    const HANDLE h = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, DWORD(size), full);
+    return h ? MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, size) : nullptr;
+#else
+    static std::map<std::wstring, std::vector<uint64_t>> kept;  // the simulator: one copy, so it only reads back its own
+    auto& m = kept[name];
+    if (m.empty()) m.resize(size / 8 + 1);
+    return m.data();
+#endif
 }
 
 namespace {

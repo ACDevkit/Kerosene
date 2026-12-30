@@ -246,6 +246,10 @@ bool waitForTurn() {
     return true;
 }
 
+#ifndef _WIN32
+void simTakenOver() { g_shared->owner = 1; }  // the simulator: another copy has the game now, and stalls: it comes back
+#endif
+
 bool heartbeat(double now) {
     if (!g_shared) return true;
     if (g_shared->owner != g_self) {  // taken over (this copy's fibers stalled): stop acting at once
