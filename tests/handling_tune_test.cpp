@@ -34,6 +34,8 @@ int main() {
     check(read("100,100,100,100,100,120,7,8").v[Gears] == 120, "a longer line from a later version is fine");
 
     check(value(1565.f, 200, 10.f, 500000.f) == 3130.f, "percent of the car's own");
+    check(heavier(100, 3.f) == 300 && heavier(250, 10.f) == 2500 && heavier(100, 1.f) == 100, "Heavy Vehicle is on top of Weight");
+    check(value(3000.f, heavier(100, 10.f), 10.f, 500000.f) == 30000.f && value(30000.f, heavier(300, 10.f), 10.f, 500000.f) == 500000.f, "ten times a pickup's mass, and kept to what ViceHook takes");
     check(value(1.2f, 150, 0.01f, 1.5f) == 1.5f && value(0.f, 100, 0.01f, 9.f) == 0.01f, "kept to what ViceHook takes");
 
     std::string s = "OLD";
