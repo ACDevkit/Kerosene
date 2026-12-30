@@ -902,7 +902,8 @@ int capturedMods() { return 0; }
 bool reservedKey(int, std::string*) { return false; }
 bool capturingKey() { return false; }
 void captureAnyKey(std::function<void(int)>) {}
-bool captureLonePad() { return false; }
+std::string captureText() { return {}; }
+bool askLoneButton(int) { return false; }
 bool pickingRow() { return false; }
 bool textInputActive() { return g_ph.typing; }
 void collectTyped(bool) {}

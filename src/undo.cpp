@@ -11,6 +11,7 @@
 #include "game_values.h"
 #include "radio_songs.h"
 #include "undo.h"
+#include "look_dress.h"
 #include "vhx.h"
 #include "kero_station.h"
 
