@@ -71,6 +71,7 @@ void effectsOff() {
     world::reset();
     mtimers::off();
     sandbox::reset();
+    loot::reset();
     visuals::reset();
     npc::reset();
     drive::off();
