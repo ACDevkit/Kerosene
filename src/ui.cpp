@@ -2617,6 +2617,10 @@ bool padCombosClash(int a, int b) {  // the same combo, or one button on its own
 }
 bool padComboHeld(int combo) { return validCombo(combo) && (WORD(g_padNow & ~g_padSwallow) & combo) == combo; }
 bool padComboPressed(int combo) { return !textInputActive() && !g_capturing && comboPressed(combo); }
+// larp-more-better's and Suspect's Ctrl+F12 (their bug bundle) is their own, not an F12 for a hotkey (0.13.1)
+bool bugBundleKey(int vk) {
+    return vk == VK_F12 && (keyMods(VK_F12) & kModCtrl) && (underLarpMoreBetter() || layer() == Layer::Suspect);
+}
 // A hotkey's key, or its pad combo, went down this frame. A combo with a button the open menu moves with (the d-pad, A,
 // B) waits until the menu is closed, so it never moves the menu as well.
 bool hotkeyPressed(Hotkey h) {
@@ -2624,8 +2628,7 @@ bool hotkeyPressed(Hotkey h) {
     const int vk = hotkey(h);  // looked up once: it isn't free, and this runs for every hotkey every frame
     // While flying with noclip, its speed keys change the speed: a hotkey on one of them waits (its pad combo doesn't).
     if (h != Hotkey::ReloadPlugins && keyPressed(vk) && !noclip::ownsKey(vk)) {  // ViceHook runs its own reload key
-        // larp-more-better's and Suspect's Ctrl+F12 (their bug bundle) is their own, not an F12 for a hotkey (0.13.1)
-        if (!(vk == VK_F12 && (keyMods(VK_F12) & kModCtrl) && (underLarpMoreBetter() || layer() == Layer::Suspect))) return true;
+        if (!bugBundleKey(vk)) return true;
     }
     const int c = padCombo(h);
     if (!c || (isOpen() && (c & kPadNav))) return false;
@@ -3190,7 +3193,7 @@ static void updateInput(double now) {
             const bool pad = !g_capturing && padComboHeld(menuPad);
             const bool padP = !g_capturing && comboPressed(menuPad);
             const int key = hotkey(Hotkey::Menu);
-            const bool kb = !textInputActive();  // a letter or digit menu key while you type a name is text, not the menu
+            const bool kb = !textInputActive() && !bugBundleKey(key);  // a letter or digit menu key while you type a name is text, not the menu
             return {(kb && g_down[key]) || pad, (kb && g_pressedNow[key]) || padP};
         }
         }
@@ -6885,7 +6888,7 @@ void tick(double now, float dt) {
                 clampScroll(f, n);
             }
             const int mk = hotkey(Hotkey::Menu);
-            if ((mk > 0 && mk < 256 && g_pressedNow[mk] && !charFor(mk, false) && !(mk >= 'A' && mk <= 'Z')) ||
+            if ((mk > 0 && mk < 256 && g_pressedNow[mk] && !bugBundleKey(mk) && !charFor(mk, false) && !(mk >= 'A' && mk <= 'Z')) ||
                 g_btn[B_TOGGLE].pressed) {
                 textInputStop();
                 close();

@@ -2885,7 +2885,8 @@ int buildMenu() {
 
 void tick(double now, float dt) {
     g_keysOff = ui::textInputActive() || ui::capturingKey();
-    if (ui::keyPressed(ui::hotkey(ui::Hotkey::Spooner)) && !g_keysOff) g_want = !g_want;
+    const int modeVk = ui::hotkey(ui::Hotkey::Spooner);
+    if (ui::keyPressed(modeVk) && !ui::bugBundleKey(modeVk) && !g_keysOff) g_want = !g_want;
 
     // The pages follow the selection while they're open.
     if (ui::isOpen()) {

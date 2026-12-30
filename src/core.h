@@ -416,6 +416,7 @@ std::string takeTyped();
 // Modifiers (Key Bindings' combinations, 0.11.0): held when a key was last pressed, held now, held with the key a
 // capture got.
 constexpr int kModCtrl = 1, kModAlt = 2, kModShift = 4;
+bool bugBundleKey(int vk);  // its last press was Ctrl+F12, the bug bundle of larp-more-better and Suspect: not a hotkey's F12
 int keyMods(int vk);
 int modsNow();
 int capturedMods();
