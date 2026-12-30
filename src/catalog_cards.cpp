@@ -18,6 +18,7 @@ const T* record(const T (&table)[N],K id) {
 }
 using Labels = std::map<uint32_t, std::string>;
 Labels english, selected;
+bool vehicleIndex = false;
 std::map<uint64_t,std::string> animalLabels;
 std::string language;
 struct CardCaption { std::string title, edition; };
@@ -86,10 +87,6 @@ const Details* lookup(uint32_t id) {
     auto it = std::lower_bound(std::begin(details),std::end(details),id,[](const Details& a,uint32_t b){return a.id<b;});
     return it!=std::end(details) && it->id==id ? it : nullptr;
 }
-const BaseVehicle* baseRow(const std::string& model) {
-    for (auto& b : models) if (model == b.model) return &b;
-    return nullptr;
-}
 std::string raw(uint32_t k) {
     if (!k) return {};
     auto local = selected.find(k);
@@ -154,6 +151,29 @@ void cardBack(Data& out,const std::string& value,int deck) {
 }
 } // namespace
 
+const BaseVehicle* baseRow(const std::string& model) {
+    static const auto index = [] {
+        std::unordered_map<std::string, const BaseVehicle*> rows;
+        for (const auto& row : models) rows.emplace(row.model, &row);
+        return rows;
+    }();
+    const auto it = index.find(model);
+    return it == index.end() ? nullptr : it->second;
+}
+
+const SpecialRow* kitRow(const std::string& model, const std::string& setup) {
+    const auto pos = setup.find("presets=");
+    if (pos == std::string::npos || (pos && setup[pos-1] != ';')) return nullptr;
+    for (const auto& row : versions)
+        if (model == row.model && setup.compare(pos, std::string::npos, row.setup) == 0) return &row;
+    return nullptr;
+}
+std::string taxiName() {
+    auto label = text(0x3B1882F9);
+    return label.empty() ? i18n::tr("Taxi") : label;
+}
+std::string taxiDescription() { return text(0x5D8ADFDA); }
+
 // Some models share the same in-game title (trailers, tools, golf clubs).
 // Prefer the trainer’s more specific per-ID label, then number only true ties.
 // This only changes presentation; favorites, spawns and pictures keep their IDs.
@@ -178,15 +198,32 @@ static void distinguish(std::map<Key,std::string>& labels, Lookup localized) {
 void selectLanguage(const std::string& code) {
     const auto previous = language;
     language = code;
-    if (english.empty()) english=readLabels("en-US");
+    if (english.empty()) {
+        english=readLabels("en-US");
+        // A pre-Progress cache can still serve the original menus. Do not show
+        // raw IDs or dead links for names it predates.
+        auto has=[](uint32_t key) { return english.count(key)!=0; };
+        vehicleIndex=has(0x3B1882F9) && has(0x5D8ADFDA);
+        for (const auto& cls : vehicleClasses)
+            vehicleIndex &= has(cls.label);
+        for (const auto& row : models)
+            if (row.progress) vehicleIndex &= has(row.progress) && has(row.description);
+        for (const auto& theme : themes) vehicleIndex &= has(theme.label);
+        for (const auto& row : standouts) vehicleIndex &= has(row.label) && has(row.description);
+        for (const auto& row : extraPresets) vehicleIndex &= has(row.label) && has(row.description);
+        if (!vehicleIndex && !english.empty()) util::log("Catalog: rebuild the vehicle text cache for the Progress menu");
+    }
     selected = language=="en-US" ? Labels{} : readLabels(language);
     captions.clear();
     animalLabels.clear();
     modelLabels.clear();
     weaponLabels.clear();
     for (const auto& row : models) {
-        auto name=text(row.label);
-        if (language=="tr-TR") name=i18n::name("vehicle",row.model,name);
+        auto name=text(row.progress);
+        if (name.empty()) {
+            name=text(row.label);
+            if (language=="tr-TR") name=i18n::name("vehicle",row.model,name);
+        }
         if (!name.empty()) modelLabels.emplace(row.model,std::move(name));
     }
     distinguish(modelLabels,[](const auto& model){ return i18n::name("vehicle",model,""); });
@@ -202,10 +239,11 @@ void selectLanguage(const std::string& code) {
               english.size(), previous.empty() ? "none" : previous.c_str());
 }
 bool ready() { return !english.empty(); }
+bool vehicleCatalogReady() { return vehicleIndex; }
 std::string text(uint32_t key) { return clean(raw(key)); }
 std::string caption(Section id) {
     // Navigation only. These names describe the organization of the trainer.
-    static const char* const en[]={"Standard Vehicles","Standout Vehicles","Special Variants","Standard Weapons","Unique Weapons","Unassigned","Preset not verified in game."};
+    static const char* const en[]={"Standard Vehicles","Standout Vehicles","Special Variants","Standard Weapons","Unique Weapons","Unassigned","Preset not verified in game.","Other Models"};
     return i18n::tr(en[id]);
 }
 std::string field(uint32_t id, Field f) {
@@ -241,24 +279,15 @@ std::string themeName(const Theme& v) {
 }
 std::string vehicleName(const std::string& model,const std::string& setup,const std::string& original) {
     if (!setup.empty()) {
+        const auto* special=kitRow(model,setup);
+        if (!special) return original;
+        auto name=text(special->label);
+        if (!name.empty() && (language!="tr-TR" || selected.count(special->label))) return name;
         const auto pos = setup.find("presets=");
-        if (pos == std::string::npos || (pos && setup[pos-1] != ';')) return original;
-        for (const auto& special : versions) {
-            if (model==special.model && setup.compare(pos,std::string::npos,special.setup)==0) {
-                auto name=text(special.label);
-                if (name.empty()) {
-                    // With no native preset label, preserve the spawner's own version name.
-                    auto fallback=original;
-                    if (setup.rfind("name=",0)==0 && pos>6 && setup[pos-1]==';')
-                        fallback=setup.substr(5,pos-6);
-                    return i18n::name("vehicle_variant",model+"|"+setup.substr(pos+8),fallback);
-                }
-                if (language=="tr-TR" && !selected.count(special.label))
-                    return i18n::name("vehicle_variant",model+"|"+setup.substr(pos+8),name);
-                return name;
-            }
-        }
-        return original;
+        auto fallback=name.empty() ? original : name;
+        if (name.empty() && setup.rfind("name=",0)==0 && pos>6 && setup[pos-1]==';')
+            fallback=setup.substr(5,pos-6);
+        return i18n::name("vehicle_variant",model+"|"+setup.substr(pos+8),fallback);
     }
     auto it=modelLabels.find(model);
     return it!=modelLabels.end()?it->second:original;
@@ -267,10 +296,14 @@ const StandoutRow* standout(uint64_t model,const std::string& setup) {
     if (setup.empty()) return nullptr;
     static const auto byModel = [] {
         std::unordered_multimap<uint64_t, const StandoutRow*> index;
-        index.reserve(standouts.size());
+        index.reserve(standouts.size()+extraPresets.size());
+        for (const auto& v : extraPresets) index.emplace(v.baseKey, &v);
         for (const auto& v : standouts) index.emplace(v.baseKey, &v);
         return index;
     }();
+    // Preserve favorites saved with the former scooter preset typo.
+    if (model==0x3CBD42C50F146E14ULL && setup=="preset=0xD46930C2")
+        return standout(model,"preset=0xF7F4B8EE");
     auto range = byModel.equal_range(model);
     for (auto it = range.first; it != range.second; ++it)
         if (setup == it->second->setup) return it->second;
@@ -436,35 +469,30 @@ Data animal(uint64_t id) {
     add(out.tags,i18n::name("category",a->category,a->category));
     return out;
 }
-uint64_t kitPicture(const std::string& model,const std::string& setup) {
-    // Each photo represents a verified kit. Never match on the base model alone.
-    auto pos=setup.find("presets=");
-    if (pos==std::string::npos) return 0;
-    const auto list=setup.substr(pos);
-    if (model=="lowline" && list=="presets=0x25A217E7,0xFEB8CA15,0xF8C7DE61,0xA8CE1EF9,0x8FAD92A8,0xAA183385")
-        return 0x78C31B5EE1F4DBC4ull; // GRID_SML_L_VEH_LOWLINE_POLICE
-    if (model=="stanierg2" && list=="presets=0x56C55834,0x9B0D3072,0x6A501E37")
-        return 0xD8C0E56EC5D2FD4Cull; // GRID_SML_L_VEH_STANIERG2_TAXI
-    return 0;
-}
 Data vehicle(const std::string& model,const std::string& category,const std::string& setup,const StandoutRow* v) {
     Data out;
     const auto* b=baseRow(model);
-    if (!b || (v && (model!=v->model || setup!=v->setup))) return out;
+    if (!b || (v && (model!=v->model ||
+        (setup!=v->setup && standout(v->baseKey,setup)!=v)))) return out;
     out.kind=Data::Vehicle;
-    add(out.tags,caption(v?Standout:setup.empty()?StandardVehicle:Special));
-    if (v) add(out.tags,themeName(themes[v->theme]));
-    // Follow the actual menu path (the compendium can use a different class).
-    add(out.tags,category.empty()?text(b->category):category);
+    const auto* kit = !v && !setup.empty() ? kitRow(model,setup) : nullptr;
+    const bool taxi = kit && kit->taxi;
+    const bool listed = v && v->theme>=0 && size_t(v->theme)<themes.size();
+    const bool standard = taxi || (setup.empty() && b->progress);
+    add(out.tags,caption(listed ? Standout : standard ? StandardVehicle : setup.empty() ? OtherModels : Special));
+    if (listed) add(out.tags,themeName(themes[v->theme]));
+    const auto cls = text(taxi ? transportClass : b->category);
+    add(out.tags,cls.empty() ? category : cls);
     basePerformance(out,model,v || !setup.empty());
-    auto baseName=vehicleName(model,{},text(b->label));
     if (!v && !setup.empty()) {
         out.title=vehicleName(model,setup,{});
-        // A single vehicle ID can have several kits. Do not use the stock blurb or photo.
+        if (kit) out.description=text(kit->description);
+        if (taxi && out.description.empty()) out.description=taxiDescription();
         return out;
     }
+    const auto baseName=vehicleName(model,{},text(b->label));
     out.title=v?text(v->label):baseName;
-    out.line=join(text(b->make),baseName);
+    out.line=text(b->progress).empty()?join(text(b->make),baseName):baseName;
     out.maker=text(b->era);
     out.description=text(v?v->description:b->description);
     if (out.title==out.line) out.line.clear();

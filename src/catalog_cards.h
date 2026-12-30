@@ -5,7 +5,7 @@
 #include "catalog_display.h"
 
 namespace cards {
-enum Section { StandardVehicle, Standout, Special, StandardGun, UniqueGun, Other, PresetWarning };
+enum Section { StandardVehicle, Standout, Special, StandardGun, UniqueGun, Other, PresetWarning, OtherModels };
 enum Field { Name, Description, Subject, Back, Class, Maker, Caliber, Fire };
 struct Details {
     uint32_t id, labels[8];
@@ -14,8 +14,20 @@ struct Details {
 };
 struct PackEntry { uint32_t id; int deck, subject; };
 struct Theme { uint32_t label; int first, count; };
-struct BaseVehicle { const char* model; uint32_t label, make, description, category, era; };
-struct SpecialRow { const char *model,*setup; uint32_t label; };
+// A Progress entry and a spawnable model are different identities. In particular,
+// one Taxi entry covers two distinct kits, and many models have no Progress entry.
+struct VehicleClass { uint32_t label; };
+struct BaseVehicle {
+    const char* model;
+    uint32_t label, make, description, category, era, progress;
+};
+struct SpecialRow {
+    const char *model, *setup;
+    uint32_t label;
+    bool taxi = false;
+    uint64_t texture = 0;
+    uint32_t description = 0;
+};
 struct StandoutRow {
     const char *model, *setup;
     uint64_t baseKey;
@@ -25,8 +37,15 @@ struct StandoutRow {
     int theme;
     bool uncertain;
 };
+inline constexpr uint64_t taxiImage = 0xD8C0E56EC5D2FD4Cull;
 #include "catalog_routes.inc"
 bool ready();
+bool vehicleCatalogReady();
+const BaseVehicle* baseRow(const std::string& model);
+const SpecialRow* kitRow(const std::string& model, const std::string& setup);
+std::string taxiName();
+std::string taxiDescription();
+inline constexpr uint32_t transportClass = 0x9FA6DD9Fu;
 void selectLanguage(const std::string& code);
 std::string text(uint32_t key);
 std::string caption(Section id);
@@ -48,7 +67,6 @@ std::string goodName(uint32_t id,const std::string& fallback);
 std::string goodInfo(uint32_t id);
 std::string animalTitle(uint64_t id);
 Data animal(uint64_t id);
-uint64_t kitPicture(const std::string& model,const std::string& setup);
 } // namespace cards
 namespace items {
 void refreshLabels();

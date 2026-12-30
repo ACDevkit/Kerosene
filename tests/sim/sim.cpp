@@ -2958,7 +2958,7 @@ static int shopRun() {
     tap(VK_RIGHT); frames(5);
     CHECK(selectRow("Elegy (1990) 19", 60) && selectRow("Elegy (1990) (as the game makes it)", 60), "Right: its Versions page, all 19 presets of its kit");
     back(); back(); back();
-    CHECK(open("Special Variants") && selectRow("Police Rhode", 120) && selectRow("Lifeguard Verus", 120),
+    CHECK(open("Special Variants") && open("Police & Service") && selectRow("Police Rhode", 120) && selectRow("Lifeguard Verus", 120),
           "the kit versions the catalog sells are listed (Police Rhode, Lifeguard Verus)");
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
@@ -7925,7 +7925,7 @@ static int runSimulation() {
 
     printf("== Police & Service: a police car is the model with a police preset applied (0.9.2)\n");
     tap(VK_BACK); tap(VK_BACK); frames(3);
-    CHECK(open("Special Variants"), "opened Special Variants");
+    CHECK(open("Special Variants") && open("Police & Service"), "opened Special Variants > Police & Service");
     CHECK(selectRow("Police Lowline", 60), "found Police Lowline");
     { size_t notes = g_notes.size(); tap(VK_RETURN); frames(40);
       const uint64_t car = g_playerVeh;
@@ -7943,7 +7943,7 @@ static int runSimulation() {
     { const uint64_t car = g_playerVeh;  // the second Police Lowline: its police preset has integrated_tracker
       CHECK(!g_tracker.count(car) && g_applied.count(car) && g_applied[car] == 0xFEB8CA15u,
             "Police Lowline: the tracker its police preset fits is taken off, and it stays the police car (preset 0x%08X)", g_applied.count(car) ? g_applied[car] : 0u); }
-    tap(VK_BACK); frames(3);
+    tap(VK_BACK); tap(VK_BACK); frames(3);
     CHECK(open("Standard Vehicles") && open("Super"), "opened Super");
     CHECK(selectRow("Emerus", 20), "found Emerus");
     { const int calls = g_removeCalls; tap(VK_RETURN); frames(60); const uint64_t car = g_playerVeh;
@@ -7956,14 +7956,14 @@ static int runSimulation() {
             "the game ignores the remove call: the plain spawn is put on a tracker-free preset (0x%08X), no tracker", g_applied.count(car) ? g_applied[car] : 0u);
       CHECK(W[car].visible, "and it's drawn after the preset change"); }
     { size_t logs = g_logs.size(), notes = g_notes.size(); tap(VK_BACK); tap(VK_BACK); frames(3);
-      CHECK(open("Special Variants") && selectRow("Police Lowline", 60), "back to Police Lowline");
+      CHECK(open("Special Variants") && open("Police & Service") && selectRow("Police Lowline", 60), "back to Police Lowline");
       tap(VK_RETURN); frames(150); const uint64_t car = g_playerVeh;
       bool said = false; for (size_t i = logs; i < g_logs.size(); ++i) said = said || g_logs[i].find("stays on after") != std::string::npos;
       CHECK(g_applied.count(car) && !vtrackers::presetHasTracker(0x06540D01u) && g_applied[car] != 0x06540D01u && g_applied[car] != 0x1A465A63u && said &&
             notedSince("Couldn't remove the tracker from Police Lowline", notes),
             "a police version whose tracker won't come off keeps its police preset (0x%08X), and you're told", g_applied.count(car) ? g_applied[car] : 0u); }
     g_removeWorks = true;
-    tap(VK_BACK); frames(3);
+    tap(VK_BACK); tap(VK_BACK); frames(3);
     CHECK(selectRow("No Trackers", 30), "Vehicle Spawner has No Trackers");
     tap(VK_RETURN); frames(3);
     CHECK(open("Standard Vehicles") && open("Super") && selectRow("Emerus", 20), "Super > Emerus with No Trackers off");

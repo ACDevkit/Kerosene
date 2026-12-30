@@ -31,6 +31,7 @@ inline bool has(uint64_t) { return false; }
 inline bool decode(uint64_t, Picture*, int, std::string*) { return false; }
 }  // namespace ttpf
 #endif
+#include "vehicle_art.h"
 
 #if defined(_WIN32) && defined(_MSC_VER)
 #include <psapi.h>
@@ -70,26 +71,6 @@ std::map<std::string, Entry> g_entries;
 Slot g_slots[kSlots];
 uint64_t g_useClock = 1;
 
-// The game's picture names that aren't GRID_SML_L_VEH_<MODEL> (research/vehicles/PICTURES.md): spelled with an
-// underscore, or only as one of the model's presets.
-const std::pair<const char*, const char*> kNames[] = {
-    {"cometretro", "GRID_SML_L_VEH_COMET_RETRO"},
-    {"italirsx", "GRID_SML_L_VEH_ITALI_RSX"},
-    {"wymankitcar", "GRID_SML_L_VEH_WYMAN_KITCAR"},
-    {"216cstreamer", "GRID_SML_L_VEH_216C_STREAMER"},
-    {"coastguard", "GRID_SML_L_VEH_COASTGUARD_POLICE"},
-    {"digger", "GRID_SML_L_VEH_DIGGER_BUCKET"},
-    {"taco", "GRID_SML_L_VEH_TACO_TRUCK"},
-    {"inflatableflamingo", "GRID_SML_L_VEH_FLAMINGO"},  // afkarxyz, #151
-};
-std::string textureName(const std::string& model) {
-    for (const auto& [m, n] : kNames)
-        if (model == m) return n;
-    std::string up = "GRID_SML_L_VEH_";
-    for (char c : model) up += char(c >= 'a' && c <= 'z' ? c - 32 : c);
-    return up;
-}
-
 // The store, data\ttdb\ui\ttdb_ui.ttpf under the game's folder. Where that folder is depends on how the game runs, and
 // most layers don't run from it: Vodka maps the game into vodka.exe, larp's forks keep their own folder, some unpack
 // the game's image elsewhere. 0.13.0 looked at the game's module, the executable, the working directory and Vodka's
@@ -109,7 +90,7 @@ long long fileSize(const std::wstring& p) {  // bytes, below 0 when there is no 
 // in game in #371's test). A pack's patch layer has none of them: every card would stay empty with nothing said.
 int vehiclePicturesIn() {
     int n = 0;
-    for (const char* m : {"buccaneer", "chino", "deviant"}) n += ttpf::has(ttpf::name64(textureName(m))) ? 1 : 0;
+    for (const char* m : {"buccaneer", "chino", "deviant"}) n += ttpf::has(vehicleArt::baseKey(m)) ? 1 : 0;
     return n;
 }
 std::wstring jsonString(const std::string& json, const char* key) {  // "key": "C:\\Games\\..." (no full JSON parser needed)
@@ -270,13 +251,7 @@ constexpr double kLookAgain = 30.0;
 // The texture key of a cache entry: "#<hex>" names one directly (0.14.2, #151), else it's a vehicle's model name.
 uint64_t textureKey(const std::string& entry) {
     if (!entry.empty() && entry[0] == '#') return strtoull(entry.c_str() + 1, nullptr, 16);
-    // The stock studio images have their own store IDs. The EXCON, CMP
-    // and UNIQUE pictures belong exclusively to named standout presets.
-    if (entry=="comet7") return 0x3B7D228373F31F84ull;
-    if (entry=="gauntlet5") return 0x590FD14E6E4E7A24ull;
-    if (entry=="tulip2") return 0xA255C1A9D806399Bull;
-    if (entry=="baller8") return 0x1F5260669AE1CBB8ull;
-    return ttpf::name64(textureName(entry));
+    return vehicleArt::baseKey(entry);
 }
 void openStoreIfDue() {
     if (!ttpf::isOpen() && util::now() - g_lookedAt > kLookAgain) {
@@ -462,7 +437,7 @@ bool fill(const std::string& id, ui::Card* c) {
     if (!ui::settings.pictures) return false;
     const size_t bar = id.find('|');
     const uint64_t key = strtoull(id.substr(0, bar).c_str(), nullptr, 16);
-    return fillVehicle(models::find(models::VEHICLES, key), c, true);
+    return fillVehicle(models::find(models::VEHICLES, key), c, true) && !c->loading && c->tex >= 0;
 }
 
 // ---- Animals, weapons, items and props (0.14.2, afkarxyz's #151) -------------------------------------------------
@@ -597,6 +572,18 @@ void drawPhone(double now) {
 
 bool* enabled() { return &ui::settings.pictures; }  // Settings > Appearance > Picture Previews (saved there)
 void init() {
+    // The reference picture belongs to the shared Taxi entry, not every taxi body.
+    ui::cardFor("taxi_catalog", [](const std::string&, ui::Card* c) {
+        if (!ui::settings.pictures || !fillTexture(cards::taxiImage,c,false) || c->loading || c->tex<0) return false;
+        c->detail.kind=cards::Data::Vehicle;
+        c->title=c->detail.title=cards::taxiName();
+        c->detail.description=cards::taxiDescription();
+        c->tags={cards::caption(cards::StandardVehicle)};
+        const auto transport=cards::text(cards::transportClass);
+        if (!transport.empty()) c->tags.push_back(transport);
+        c->detail.tags=c->tags;
+        return true;
+    });
     ui::cardFor("vehicle", [](const std::string& id, ui::Card* c) {
         if (!ui::settings.pictures) return false;
         auto split=id.find('|');
@@ -616,16 +603,20 @@ void init() {
             if (exact==all.end()) return false;
             m=&*exact;
         }
-        // A capture may be the only row left for this model. It doesn't describe the named preset.
+        // A captured row can share the key without describing the requested setup.
+        const std::string model = v ? v->model : m->name;
+        const auto* kit = !v && !setup.empty() ? cards::kitRow(model,setup) : nullptr;
+        const auto exact = v ? v->texture : kit ? kit->texture : 0;
+        const auto source = vehicleArt::select(model, exact, !setup.empty(), [&](uint64_t texture) {
+            return fillTexture(texture,c,false);
+        });
+        if (source == vehicleArt::Source::None || c->loading || c->tex < 0) return false;
         const auto category = m && m->category != "Captured" ? i18n::name("category",m->category,m->category) : std::string{};
-        c->detail=cards::vehicle(v ? v->model : m->name,category,setup,v);
-        if (c->detail.kind==cards::Data::None) return !v && fill(id,c);
-        const auto kit=v ? 0 : cards::kitPicture(m->name,setup);
-        const bool ready=(v || kit) ? fillTexture(v?v->texture:kit,c,false) : setup.empty() && fillVehicle(m,c,true);
-        if (c->loading) return false;
+        c->detail=cards::vehicle(model,category,setup,v);
+        if (source == vehicleArt::Source::Base) c->detail.tags.push_back(i18n::tr("Base model photo"));
         c->tags=c->detail.tags;
         c->title=c->detail.title;
-        return (ready && c->tex>=0) || !c->detail.description.empty() || !c->detail.line.empty() || !c->detail.metrics.empty();
+        return true;
     });
     ui::cardFor("base_vehicle", [](const std::string& id, ui::Card* c) {
         if (!fill(id, c)) return false;

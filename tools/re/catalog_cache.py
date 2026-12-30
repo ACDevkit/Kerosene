@@ -123,9 +123,9 @@ def catalog_keys(root):
         elif line.startswith('    {'):
             if table == 'details':
                 add(line.split('{')[2].split('}')[0])
-            elif table in ('themes', 'models', 'versions'):
+            elif table in ('themes', 'models', 'versions', 'vehicleClasses'):
                 add(line.rsplit('"', 1)[-1])
-            elif table == 'standouts':
+            elif table in ('standouts', 'extraPresets'):
                 add(line.rsplit('ull,', 1)[-1])
     for line in (root / 'catalog_extra.inc').read_text('ascii').splitlines():
         if line.startswith('    {'):

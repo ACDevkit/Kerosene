@@ -11,6 +11,7 @@
 #include "../src/catalog_cards.h"
 #include <set>
 #include "../src/ttpf.h"
+#include "../src/vehicle_art.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -113,6 +114,29 @@ int main(int argc, char** argv) {
         CHECK(row.id > previous, "catalog detail keys must be strictly increasing for lookup: %08X", row.id);
         previous = row.id;
     }
+    // Progress counts entries, not raw model keys or permutations of paint.
+    std::set<uint32_t> classes, names, blurbs;
+    for (const auto& c : cards::vehicleClasses)
+        CHECK(c.label && classes.insert(c.label).second, "unique vehicle class");
+    size_t ordinary = 0, other = 0, taxi = 0, variants = 0;
+    for (const auto& b : cards::models) {
+        if (!b.progress) {
+            ++other;
+            CHECK(!b.category, "non-Progress model follows trainer categories: %s", b.model);
+            continue;
+        }
+        ++ordinary;
+        CHECK(classes.count(b.category) && names.insert(b.progress).second &&
+              b.description && blurbs.insert(b.description).second, "progress row %s", b.model);
+        CHECK(images.insert(vehicleArt::baseKey(b.model)).second, "one stock picture for %s", b.model);
+    }
+    for (const auto& kit : cards::versions) {
+        if (kit.taxi) ++taxi;
+        else ++variants;
+    }
+    CHECK(taxi == 2 && ordinary + 1 == 277 && other == 51 && classes.count(cards::transportClass) &&
+          images.insert(cards::taxiImage).second, "277 standard entries including one taxi, 51 other models");
+    CHECK(variants + cards::extraPresets.size() == 37, "37 variants excluding taxi bodies");
     size_t cursor = 0;
     for (size_t i = 0; i < cards::themes.size(); ++i) {
         const auto& theme = cards::themes[i];
@@ -136,6 +160,56 @@ int main(int argc, char** argv) {
         CHECK(v.baseKey == ttpf::name64(v.model) && v.preset && presets.emplace(v.baseKey, v.preset).second &&
               v.theme >= 0 && size_t(v.theme) < cards::themes.size(), "standout %s %s", v.model, v.setup);
         CHECK(v.label && v.description && v.texture && images.insert(v.texture).second, "standout picture %s %s", v.model, v.setup);
+    }
+    CHECK(cards::standouts.size() == 281 && cards::themes.size() == 25, "281 entries across 25 themes");
+    for (const auto& v : cards::standouts)
+        CHECK(names.insert(v.label).second && blurbs.insert(v.description).second,
+              "unique progress text: %s %s", v.model, v.setup);
+    for (const auto& v : cards::extraPresets) {
+        CHECK(v.theme < 0 && v.preset && v.baseKey == ttpf::name64(v.model) &&
+              presets.emplace(v.baseKey,v.preset).second && v.label && v.description, "non-progress preset %s", v.model);
+        if (v.texture) CHECK(images.insert(v.texture).second, "unique variant art for %s", v.model);
+    }
+    using Source = vehicleArt::Source;
+    size_t exact = 0, stock = 0;
+    auto checkVehicle = [&](const char* model, uint64_t own) {
+        const auto base = vehicleArt::baseKey(model);
+        uint64_t selected = 0;
+        auto choose = [&](uint64_t id) { selected = id; return true; };
+        const auto source = vehicleArt::select(model,own,true,choose);
+        CHECK(selected == (own ? own : base) && source == (own ? Source::Exact : Source::Base),
+              "variant image priority %s",model);
+        CHECK(vehicleArt::select(model,own,true,[&](uint64_t id){ return id == base; }) == Source::Base,
+              "only the matching stock model may substitute for %s",model);
+        CHECK(vehicleArt::select(model,own,true,[](uint64_t){ return false; }) == Source::None,
+              "no vehicle panel without a picture: %s",model);
+        if (store && *store) CHECK(ttpf::has(selected),"vehicle photo exists: %s",model);
+        images.insert(selected);
+    };
+    for (const auto& kit : cards::versions) {
+        checkVehicle(kit.model,kit.texture);
+        if (kit.taxi) {
+            CHECK(kit.description && kit.label && (std::string(kit.model) == "minivan" ? !kit.texture :
+                  std::string(kit.model) == "stanierg2" && kit.texture == cards::taxiImage),
+                  "taxi label, description and photo match %s",kit.model);
+        } else if (kit.texture) ++exact;
+        else ++stock;
+    }
+    for (const auto& v : cards::extraPresets) {
+        checkVehicle(v.model,v.texture);
+        if (v.texture) ++exact;
+        else ++stock;
+    }
+    CHECK(exact == 2 && stock == 35, "37 specials use two kit photos and 35 stock references");
+    if (store && *store) {
+        size_t withPhoto = 0;
+        for (const auto& b : cards::models) if (!b.progress) {
+            const auto result = vehicleArt::select(b.model,0,false,[](uint64_t key) { return ttpf::has(key); });
+            if (result == Source::Exact) { ++withPhoto; images.insert(vehicleArt::baseKey(b.model)); }
+            CHECK((result == Source::Exact) == (std::string(b.model) == "bison4" ||
+                  std::string(b.model) == "inflatableflamingo"),"other model %s",b.model);
+        }
+        CHECK(withPhoto==2,"two other models with art, 49 without panels");
     }
     auto art = [&](const auto& rows) {
         for (const auto& row : rows)
