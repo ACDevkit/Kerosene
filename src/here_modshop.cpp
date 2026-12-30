@@ -178,7 +178,7 @@ void modShopTick(double now) {
             const auto s = currentStoryScript();
             bool o = false;
             const auto c = vccInList(img, s, &o);
-            if (!c || !o) util::log("Mod Shop Anywhere: the controller %llX is still in the short-term heap (from %llX)", (unsigned long long)c, (unsigned long long)read<uintptr_t>(img + scriptheap::kYoungAt));
+            if (!c || !o) util::log("Mod Shop Anywhere: the controller isn't ready (it's at %llX, the short-term heap starts at %llX; 0: not found)", (unsigned long long)c, (unsigned long long)read<uintptr_t>(img + scriptheap::kYoungAt));
             const bool ok = c && o && vccStart(img, s, c);
             util::log("Mod Shop Anywhere: start %s", ok ? "run" : "FAILED");
             if (!ok) { vccGiveBack(); util::notify("Mod Shop Anywhere doesn't work here"); }
