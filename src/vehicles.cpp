@@ -1320,8 +1320,26 @@ int buildSpawner() {
         for (size_t k = 0; k < kits.size(); ++k) {
             const vshop::Kit& kit = kits[k];
             if (kit.presets.empty()) continue;
-            std::string name = kit.name.empty() ? util::fmt(i18n::tr("%s (Version %d)").c_str(), title.c_str(), int(k) + 1) : kit.name;
-            if (k > 0 && name == title) name = util::fmt(i18n::tr("%s (Version %d)").c_str(), title.c_str(), int(k) + 1);
+            // The first kit belongs to the model itself. Match other kits by their
+            // ordered presets, never by the English display name in vehicle_parts.txt.
+            std::string name = title;
+            if (k > 0) {
+                vpresets::Setup group;
+                group.presets = kit.presets;
+                const auto setup = vpresets::encode(group);
+                name = i18n::tr(kit.name);
+                if (const auto* version = cards::kitRow(modelName, setup)) {
+                    // English names are stored in vehicles.txt, not loaded from en-US.ini.
+                    for (const auto& row : models::list(models::VEHICLES)) {
+                        if (row.name != modelName || row.category == "Captured") continue;
+                        if (cards::kitRow(modelName, row.setup) != version) continue;
+                        name = cards::vehicleName(modelName, row.setup, name);
+                        break;
+                    }
+                }
+                if (name.empty() || name == title)
+                    name = util::fmt(i18n::tr("%s (Version %d)").c_str(), title.c_str(), int(k) + 1);
+            }
             for (size_t p = 0; p < kit.presets.size(); ++p) {
                 const std::string label = kit.presets.size() == 1 ? name : util::fmt("%s %d", name.c_str(), int(p) + 1);
                 const std::string setup = vpresets::encode([&] { vpresets::Setup s; s.name = label; s.preset = kit.presets[p]; return s; }());

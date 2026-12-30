@@ -68,9 +68,7 @@ void basePerformance(Data& out,const std::string& model,bool modified) {
     if (it==ratings.end()) return;
     if (modified) {
         // Shared model data is not a measurement of the selected build.
-        out.ratingScope=language=="zh-CN" ? "基础款" : text(0x00C8182E);
-        if (language=="tr-TR") out.ratingScope=i18n::tr("Base model");
-        if (out.ratingScope.empty()) return;
+        out.ratingScope=baseModelLabel();
     }
     const auto& score=it->second;
     out.road=score[0]; out.offroad=score[1];
@@ -241,6 +239,15 @@ void selectLanguage(const std::string& code) {
 bool ready() { return !english.empty(); }
 bool vehicleCatalogReady() { return vehicleIndex; }
 std::string text(uint32_t key) { return clean(raw(key)); }
+std::string baseModelLabel() {
+    // A missing native language pack must not mask a translated trainer label.
+    constexpr uint32_t key = 0x00C8182E;
+    if (language=="en-US" || selected.count(key)) {
+        auto label = text(key);
+        if (!label.empty()) return label;
+    }
+    return language=="en-US" ? "Base Model" : i18n::tr("Base model");
+}
 std::string caption(Section id) {
     // Navigation only. These names describe the organization of the trainer.
     static const char* const en[]={"Standard Vehicles","Standout Vehicles","Special Variants","Standard Weapons","Unique Weapons","Unassigned","Preset not verified in game.","Other Models"};

@@ -48,6 +48,7 @@ std::string taxiDescription();
 inline constexpr uint32_t transportClass = 0x9FA6DD9Fu;
 void selectLanguage(const std::string& code);
 std::string text(uint32_t key);
+std::string baseModelLabel();
 std::string caption(Section id);
 std::string field(uint32_t id, Field f);
 std::string itemName(uint32_t id, const std::string& original);

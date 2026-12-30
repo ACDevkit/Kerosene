@@ -620,7 +620,7 @@ void init() {
     });
     ui::cardFor("base_vehicle", [](const std::string& id, ui::Card* c) {
         if (!fill(id, c)) return false;
-        c->tags.front() = i18n::tr("Base model");
+        c->tags.front() = cards::baseModelLabel();
         return true;
     });
     ui::cardFor("base_icon", [](const std::string& id, ui::Card* c) {

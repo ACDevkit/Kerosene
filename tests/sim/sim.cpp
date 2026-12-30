@@ -2953,10 +2953,10 @@ static int shopRun() {
 
     printf("== 0.11.1 Every vehicle and every version\n");
     CHECK(open("Spawner") && open("Vehicle Spawner") && open("Standard Vehicles") && open("Sports"), "Spawner > Vehicle Spawner > Standard Vehicles > Sports");
-    CHECK(selectRow("Elegy (1990)", 80) && selectRow("Comet S2", 80), "the game's own names (Elegy (1990), Comet S2), not Elegy / Comet7");
-    CHECK(selectRow("Elegy (1990)", 80), "Elegy (1990)");
+    CHECK(selectRow("'90 Elegy", 80) && selectRow("Comet S2", 80), "the game's own names ('90 Elegy, Comet S2), not Elegy / Comet7");
+    CHECK(selectRow("'90 Elegy", 80), "'90 Elegy");
     tap(VK_RIGHT); frames(5);
-    CHECK(selectRow("Elegy (1990) 19", 60) && selectRow("Elegy (1990) (as the game makes it)", 60), "Right: its Versions page, all 19 presets of its kit");
+    CHECK(selectRow("'90 Elegy 19", 60) && selectRow("'90 Elegy (as the game makes it)", 60), "Right: its Versions page, all 19 presets of its kit");
     back(); back(); back();
     CHECK(open("Special Variants") && open("Police & Service") && selectRow("Police Rhode", 120) && selectRow("Lifeguard Verus", 120),
           "the kit versions the catalog sells are listed (Police Rhode, Lifeguard Verus)");
@@ -5303,7 +5303,7 @@ static int quickRun(int phase) {
         back();
         CHECK(ui::testCurrentTitle() == "Main Menu", "Back from there: up the menu as if you'd gone there yourself");
         tap(VK_OEM_2); frames(2); chord(VK_CONTROL, 'A'); type("infernus");
-        { auto l = labels(); CHECK(hasLabel(l, "Vehicles") && hasLabel(l, "Infernus"), "\"infernus\": Vehicles, and the Infernus"); }
+        { auto l = labels(); CHECK(hasLabel(l, "Vehicles") && hasLabel(l, "'96 Infernus"), "\"infernus\": Vehicles, and the Infernus"); }
         { int vehBefore = countCalls("CREATE_VEHICLE"); (void)vehBefore; }
         chord(VK_CONTROL, 'A'); type("airport");
         { auto l = labels(); CHECK(hasLabel(l, "Locations"), "\"airport\": Locations"); }
@@ -5421,9 +5421,9 @@ static int quickRun(int phase) {
             const int c0 = favorites::count();
             size_t nt = g_notes.size();
             tap(VK_OEM_2); frames(2); chord(VK_CONTROL, 'A'); type("infernus"); tap(VK_ESCAPE); frames(2);
-            CHECK(selectRow("Infernus", 60), "Search All \"infernus\": the Infernus");
+            CHECK(selectRow("'96 Infernus", 60), "Search All \"infernus\": the Infernus");
             tap(VK_OEM_PLUS); frames(2);
-            CHECK(favorites::thingTotal() == 1 && favorites::count() == c0 && notedSince("Added to Favorites > Vehicles (1): Infernus", nt),
+            CHECK(favorites::thingTotal() == 1 && favorites::count() == c0 && notedSince("Added to Favorites > Vehicles (1): '96 Infernus", nt),
                   "= on it: the vehicle itself, on Favorites > Vehicles (not a row favorite)");
             CHECK(settingsHas("favthing.1=vehicle|"), "kept in settings.ini as favthing.1=vehicle|<model key>|...");
             chord(VK_CONTROL, 'A'); tap(VK_OEM_2); frames(2); chord(VK_CONTROL, 'A'); type("golden llama"); tap(VK_ESCAPE); frames(2);
@@ -5439,7 +5439,7 @@ static int quickRun(int phase) {
             CHECK(open("Favorites"), "Main Menu > Favorites");
             { auto l = labels(); CHECK(hasLabel(l, "Vehicles") && hasLabel(l, "Items"), "Favorites lists Vehicles and Items"); }
             CHECK(open("Vehicles"), "Favorites > Vehicles");
-            { auto l = labels(); CHECK(!l.empty() && l[0].rfind("Infernus", 0) == 0, "the Infernus, made by the spawner's own code (%s)", l.empty() ? "-" : l[0].c_str()); }
+            { auto l = labels(); CHECK(!l.empty() && l[0].rfind("'96 Infernus", 0) == 0, "the Infernus, made by the spawner's own code (%s)", l.empty() ? "-" : l[0].c_str()); }
             const size_t made = g_notes.size();
             tap(VK_RETURN); frames(120);
             CHECK(notedSince("Spawned", made), "Enter spawns it, as from its category");

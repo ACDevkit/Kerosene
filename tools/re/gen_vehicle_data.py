@@ -354,15 +354,7 @@ for f in sorted(os.listdir(COMMON)):
         tabled += 1
 print('%d parts named by their table, %d of the models\' parts still unnamed (their own, no name in the files)' % (tabled, len(unnamed)))
 
-# ---- English model names: the game's text (label = joaat(model)), else its catalog product, tidied --------------
-def tidy_title(t):
-    m = re.match(r"^'(\d\d) (.+)$", t)  # "'90 Elegy" -> "Elegy (1990)", as the locale files have it
-    if m:
-        yy = int(m.group(1))
-        return '%s (%d)' % (m.group(2), 1900 + yy if yy >= 30 else 2000 + yy)
-    return t
-
-
+# ---- English model names: the game's text (label = joaat(model)), else its catalog product --------------
 title = {'apc': 'APC', 'inflatabletowring': 'Inflatable Towring', 'bus2_dmg': 'Bus (Damaged)', 'bus2_frag': 'Bus (Wrecked)'}
 for m in models:
     if m in title:
@@ -372,7 +364,7 @@ for m in models:
         named = [n for _, n in kits[m] if n]
         t = named[0] if named else ''
     if t:
-        title[m] = tidy_title(clean(t))
+        title[m] = clean(re.sub(r'~[^~]+~', '', t))
 
 # ---- vehicles.txt: titles on every row, and every kit version not yet listed ----------------------------------
 lines = open(VEHICLES, encoding='utf-8').read().splitlines()
@@ -489,7 +481,7 @@ with open(os.path.join(OUT, 'vehicle_parts.txt'), 'w', encoding='utf-8', newline
         f.write('P|%08X|%s\n' % (h, parts[h]))
     for m, ks in kits.items():
         for kit, kname in ks:
-            f.write('K|%s|%s|%s|%s\n' % (m, kit, tidy_title(kname), ','.join(presets.get((m, kit), []))))
+            f.write('K|%s|%s|%s|%s\n' % (m, kit, kname, ','.join(presets.get((m, kit), []))))
         # presets on a kit with no catalog product (rare): listed under the model's own kit name
         known = {k for k, _ in ks}
         for (mm, kit), ps in presets.items():
