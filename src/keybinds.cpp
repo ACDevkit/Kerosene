@@ -244,14 +244,16 @@ bool runBinding(const Binding& b) {
 
 // Captures a key or two pad buttons for binding `index` (-1: the new binding `fresh`), then saves it. `row`: 0 the Key
 // row, 1 the Pad Combo row (what Esc clears). Esc on a new binding, Backspace or B alone: nothing changes.
-void askKey(int index, int row, Binding fresh, bool retry = false) {
+// again: the button that was just asked about (ui::askLoneButton).
+void askKey(int index, int row, Binding fresh, bool retry = false, bool again = false) {
     if (valid(index) && g_binds[size_t(index)].needsRebind)
         return util::notify("Open that row's own page to set its shortcut");
     g_waitRow = row;
     g_edit = index;
-    util::notify("Press the key for %s (Ctrl, Alt or Shift too), or hold one pad button and press another. Esc: no key, "
-                 "Backspace: cancel",
-                 describe(index < 0 ? fresh : g_binds[size_t(index)]).c_str());
+    if (!again)
+        util::notify("Press the key for %s (Ctrl, Alt or Shift too), or hold one pad button and press another. Esc: no key, "
+                     "Backspace: cancel",
+                     describe(index < 0 ? fresh : g_binds[size_t(index)]).c_str());
     ui::captureAnyKey([index, row, fresh, retry](int got) mutable {
         g_waitRow = -1;
         if (index >= 0 && !valid(index)) return ui::refresh();  // deleted meanwhile
@@ -276,6 +278,7 @@ void askKey(int index, int row, Binding fresh, bool retry = false) {
                 if (retry) return askKey(index, row, fresh, retry);
                 return ui::refresh();
             }
+            if (ui::askLoneButton(combo)) return askKey(index, row, fresh, retry, true);  // 0.15.5
             b.pad = combo;
             b.padBlocked = false;
         } else {
@@ -543,7 +546,7 @@ int buildMenu() {
                  [] { startAdd(); })
             .val([] {
                 if (ui::pickingRow()) return i18n::tr("Pick a row...");
-                if (g_waitRow >= 0 && g_edit < 0 && ui::capturingKey()) return i18n::tr("Key or 1-2 pad buttons...");
+                if (g_waitRow >= 0 && g_edit < 0 && ui::capturingKey()) return ui::captureText();
                 return util::fmt("%zu / %d", g_binds.size(), kMax);
             });
         for (size_t i = 0; i < g_binds.size(); ++i) {
@@ -575,7 +578,7 @@ int buildMenu() {
                  "key. Right clears it.",
                  [] { if (valid(g_edit)) askKey(g_edit, 0, Binding()); })
             .val([] {
-                if (g_waitRow == 0 && ui::capturingKey()) return i18n::tr("Key or 1-2 pad buttons...");
+                if (g_waitRow == 0 && ui::capturingKey()) return ui::captureText();
                 if (!valid(g_edit)) return std::string();
                 const Binding& x = g_binds[size_t(g_edit)];
                 return x.needsRebind ? i18n::tr("Rebind Shortcut") : inputStatus(keyText(x), x.keyBlocked);
@@ -611,8 +614,7 @@ int buildMenu() {
                  "combo. Right clears it. The two buttons don't reach the game.",
                  [] { if (valid(g_edit)) askKey(g_edit, 1, Binding()); })
             .val([] {
-                if (g_waitRow == 1 && ui::capturingKey())
-                    return i18n::tr(ui::captureLonePad() ? "Hold one, press another" : "Key or 1-2 pad buttons...");
+                if (g_waitRow == 1 && ui::capturingKey()) return ui::captureText();
                 if (!valid(g_edit)) return std::string();
                 const Binding& x = g_binds[size_t(g_edit)];
                 return x.needsRebind ? i18n::tr("Rebind Shortcut") : inputStatus(padText(x), x.padBlocked);
