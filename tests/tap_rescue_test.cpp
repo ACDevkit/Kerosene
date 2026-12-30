@@ -236,6 +236,8 @@ int main() {
     CHECK(e.up(0x28, 700, &tap) && tap.down == 100 && tap.up == 700, "the tap runs from the first down to the up");
     CHECK(!e.up(0x28, 701, &tap), "the second up (raw input after the message) is nothing");
     CHECK(!e.down(0, 1) && !e.down(256, 1), "keys outside 1..255 are ignored");
+    CHECK(e.down(0x7B, 800, 0) && e.up(0x7B, 840, &tap) && tap.mods == 0, "a plain tap has no modifiers");
+    CHECK(e.down(0x7B, 900, 1) && !e.down(0x7B, 910, 0) && e.up(0x7B, 940, &tap) && tap.mods == 1, "a tap keeps the modifiers it went down with");
 
     padTests();
     std::printf("tap_rescue_test: %d passed, %d failed\n", g_pass, g_fail);

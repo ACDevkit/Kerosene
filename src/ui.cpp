@@ -1796,13 +1796,15 @@ bool g_pressedNow[256];   // this frame's view
 int g_pressMods[256];     // the modifiers held when each key was last pressed (kModCtrl | kModAlt | kModShift)
 int g_capturedMods = 0;   // the modifiers held with the key a capture got (captureAnyKey)
 double g_keepAllUntil = 0;  // every key kept from the game until then: Esc that ended a capture (no pause menu)
-int modsFrom(BOOL alt) {
+template <typename Down>
+int modsOf(Down down) {
     int m = 0;
-    if (g_down[VK_CONTROL] || g_down[VK_LCONTROL] || g_down[VK_RCONTROL]) m |= kModCtrl;
-    if (alt || g_down[VK_MENU] || g_down[VK_LMENU] || g_down[VK_RMENU]) m |= kModAlt;
-    if (g_down[VK_SHIFT] || g_down[VK_LSHIFT] || g_down[VK_RSHIFT]) m |= kModShift;
+    if (down(VK_CONTROL) || down(VK_LCONTROL) || down(VK_RCONTROL)) m |= kModCtrl;
+    if (down(VK_MENU) || down(VK_LMENU) || down(VK_RMENU)) m |= kModAlt;
+    if (down(VK_SHIFT) || down(VK_LSHIFT) || down(VK_RSHIFT)) m |= kModShift;
     return m;
 }
+int modsFrom(BOOL alt) { return modsOf([](int vk) { return g_down[vk]; }) | (alt ? kModAlt : 0); }
 bool isModifier(int vk) {
     return vk == VK_CONTROL || vk == VK_LCONTROL || vk == VK_RCONTROL || vk == VK_MENU || vk == VK_LMENU ||
            vk == VK_RMENU || vk == VK_SHIFT || vk == VK_LSHIFT || vk == VK_RSHIFT;
@@ -1872,7 +1874,10 @@ void noteWindowKey(int vk, bool down, uint32_t t) {
         if (!g_msgEdges.isDown(vk)) g_consoleMaybe = !g_consoleMaybe.load(), g_consoleAt = t;
     }
     std::lock_guard<std::mutex> lk(g_tapMx);
-    if (down) { g_msgEdges.down(vk, t); return; }
+    if (down) {  // with the modifiers held now: by the time the menu gets the tap they may have changed
+        g_msgEdges.down(vk, t, modsOf([](int k) { return g_msgEdges.isDown(k); }));
+        return;
+    }
     taps::Tap tap;
     if (g_msgEdges.up(vk, t, &tap) && g_rescueKey[vk].load(std::memory_order_relaxed) && g_tapQueue.size() < 256)
         g_tapQueue.push_back(tap);
@@ -3114,7 +3119,7 @@ static void rescueTaps() {
         if (tap.gen ? g_padSawGen[tap.key].has(tap.gen) : !missed) continue;
         if (blocked || !g_rescueKey[tap.key].load() || (isPadKey(tap.key) && !padOk)) continue;
         ++g_presses[tap.key];
-        g_pressMods[tap.key] = modsFrom(FALSE);
+        g_pressMods[tap.key] = isPadKey(tap.key) ? modsFrom(FALSE) : tap.mods;
         if (isPadKey(tap.key)) g_usingPad = true;
         if (++g_rescued <= 5)
             util::log("input: a %ld ms tap of key 0x%02X fell between two of ViceHook's key reads; the menu got it%s",

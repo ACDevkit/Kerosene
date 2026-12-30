@@ -22,6 +22,7 @@ struct Tap {
     uint32_t down = 0;   // when it went down
     uint32_t up = 0;     // when it came up
     uint32_t gen = 0;    // a pad press's number from Debounce (#386); 0 for a key
+    int mods = 0;        // a key's modifiers when it went down (Edges::down)
 };
 
 // GetTickCount moves in steps of 10 to 16 ms, and ViceHook's read of a key and the message's time come from two
@@ -93,18 +94,19 @@ private:
 // raw input both): the first down is the press, every down after it a repeat until an up. A tap when it comes up.
 class Edges {
 public:
-    // A key went down at t; true for a new press (not a repeat).
-    bool down(int key, uint32_t t) {
+    // A key went down at t with these modifiers held; true for a new press (not a repeat).
+    bool down(int key, uint32_t t, int mods = 0) {
         if (key <= 0 || key >= 256 || m_down[key]) return false;
         m_down[key] = true;
         m_at[key] = t;
+        m_mods[key] = mods;
         return true;
     }
     // A key came up at t; true (and the tap in *out) when it was down.
     bool up(int key, uint32_t t, Tap* out) {
         if (key <= 0 || key >= 256 || !m_down[key]) return false;
         m_down[key] = false;
-        *out = Tap{key, m_at[key], t};
+        *out = Tap{key, m_at[key], t, 0, m_mods[key]};
         return true;
     }
     bool isDown(int key) const { return key > 0 && key < 256 && m_down[key]; }
@@ -115,6 +117,7 @@ public:
 private:
     bool m_down[256] = {};
     uint32_t m_at[256] = {};
+    int m_mods[256] = {};
 };
 
 // Pad buttons as the pad thread samples them (#386). A pad's contacts chatter and a d-pad rocks under the thumb: a
