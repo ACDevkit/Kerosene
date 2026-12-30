@@ -1,5 +1,6 @@
 // Kerosene - Mod Shop Anywhere: the game's own mod shop menu on the vehicle you sit in, anywhere, with the parts of every shop, free of charge.
 #include "here_modshop.h"
+#include "script_heap.h"
 
 #if defined(_WIN32) && defined(_MSC_VER)
 #include <cstring>
@@ -177,6 +178,7 @@ void modShopTick(double now) {
             const auto s = currentStoryScript();
             bool o = false;
             const auto c = vccInList(img, s, &o);
+            if (!c || !o) util::log("Mod Shop Anywhere: the controller %llX is still in the short-term heap (from %llX)", (unsigned long long)c, (unsigned long long)read<uintptr_t>(img + scriptheap::kYoungAt));
             const bool ok = c && o && vccStart(img, s, c);
             util::log("Mod Shop Anywhere: start %s", ok ? "run" : "FAILED");
             if (!ok) { vccGiveBack(); util::notify("Mod Shop Anywhere doesn't work here"); }

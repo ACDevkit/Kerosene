@@ -1,5 +1,6 @@
 // Kerosene - Mod Shop Anywhere: the mod shop menu's controller. The game only has one near a mod shop.
 #include "here_modshop.h"
+#include "script_heap.h"
 
 #if defined(_WIN32) && defined(_MSC_VER)
 #include <algorithm>
@@ -103,8 +104,7 @@ uintptr_t vccInList(uintptr_t image, ScriptContext script, bool* old) {
     for (uint32_t i = n; rec && i-- > 0;) {
         const auto o = read<uintptr_t>(arr + 0x28 + 8 * i);
         if (!o || (read<uint64_t>(o) & kObjectTypeMask) != rec) continue;
-        const auto young = allocation(read<uintptr_t>(image + 0xABCE178)), home = allocation(read<uintptr_t>(image + 0xABCE1E8));
-        *old = young == home ? o > 0x283A00000ull : allocation(o) == home;
+        *old = scriptheap::settled(o, read<uintptr_t>(image + scriptheap::kYoungAt));
         return o;
     }
     return 0;
