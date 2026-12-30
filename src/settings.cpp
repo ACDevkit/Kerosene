@@ -917,6 +917,7 @@ int buildMenu() {
             {H::VehicleJump, "Your vehicle hops."},
             {H::RestoreCharacter, "Back to Jason or Lucia as they were (Restore Original Character)."},
             {H::Screenshot, "Saves the game's picture as a PNG, without the menu. A key works in Photo Mode too, a pad combo doesn't."},
+            {H::HighContrast, "The game's High Contrast Shaders on and off."},
             {H::ReloadPlugins, ""},
         };
         static_assert(std::size(kOrder) == size_t(H::Count), "every hotkey on the page");

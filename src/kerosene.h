@@ -729,6 +729,15 @@ void off();                     // switch off and put the game's camera back
 void shutdown();                // DllMain detach: put the game back, nothing else
 void lab(const std::string& sub);
 }  // namespace firstperson
+// High Contrast Shaders (highcontrast.cpp): the game's native Display > High Contrast Shaders as a Kerosene
+// switch and hotkey. Build 1.0.2.1 only, checked; applied through the game's own frame settings pipeline.
+namespace highcontrast {
+void start();                   // after vhx::start, before the menus are built
+int buildMenu();                // Visuals > High Contrast Shaders
+void reset();                   // Turn All Visuals Off / Turn Everything Off / Unload: release and reapply game value
+void tick(double now);
+void shutdown();
+}  // namespace highcontrast
 // Named places in Leonida from locations.txt: search, region, category, nearest; teleport, fix and calibrate (locations.cpp).
 namespace locations {
 void load();
