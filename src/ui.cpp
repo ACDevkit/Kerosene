@@ -4105,6 +4105,7 @@ struct ShapeCalls {
     void (*poly)(const float*, int, uint32_t) = nullptr;
     void (*maskOn)(const uint8_t*, int, int) = nullptr;
     void (*maskOff)() = nullptr;
+    void (*line)(float, float, float, float, float, uint32_t) = nullptr;
     double tried = -1e9;
     bool saidPoly = false, saidMask = false;
 } g_sh;
@@ -4121,6 +4122,7 @@ void resolveShapes() {
     find("drawPoly", g_sh.poly);
     find("beginMask", g_sh.maskOn);
     find("endMask", g_sh.maskOff);
+    find("drawLine", g_sh.line);
 }
 bool havePoly() {
     resolveShapes();
@@ -4256,6 +4258,17 @@ void rect(float x, float y, float w, float h, uint32_t c) {
     if (y1 <= y0) y1 = y0 + PY(1);
     if (g_clip.on && clippedRect(std::round(x0 * g_winW), std::round(y0 * g_winH), std::round(x1 * g_winW), std::round(y1 * g_winH), c)) return;
     drawRect(x0, y0, x1 - x0, y1 - y0, c);
+}
+
+// 0.15.6: a straight line, by ViceHook's drawLine (0.11.0 and later, like drawPoly). false: this ViceHook hasn't got it.
+bool line(float x0, float y0, float x1, float y1, float px, uint32_t c) {
+    resolveShapes();
+    if (!g_sh.line) return false;
+    c = Faded(c);
+    if ((c & 0xFFu) == 0) return true;
+    g_drew = true;
+    g_sh.line(x0, y0, x1, y1, PY(px), c);
+    return true;
 }
 
 void text(const std::string& s, float x, float cy, float size, uint32_t c, int align) {
