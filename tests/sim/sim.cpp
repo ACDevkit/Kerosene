@@ -187,7 +187,7 @@ namespace looks {
 extern std::function<void(const Ped&, int)> simDress;
 }
 namespace npc { void select(const Ped& p); }
-namespace ui { void open(); void close(); void pop(); void refresh(); bool isOpen(); std::vector<std::string> testToasts(); void testWarnings(bool on); }
+namespace ui { void open(); void close(); void pop(); void refresh(); bool isOpen(); bool hidden(); std::vector<std::string> testToasts(); void testWarnings(bool on); }
 namespace util { void notify(const char* f, ...); bool isWarning(const char* english); }
 namespace util {  // util.cpp (Reset Kerosene's tests, 0.12.0; the Spooner's, 0.12.0)
 std::string trim(const std::string& s); uint64_t modelKey(const std::string& name);
@@ -1190,7 +1190,7 @@ static int nerrRun(const std::string& mode) {
 // performance monitor) goes back to Home, and F7 and F9, Suspect's own, don't open the menu.
 static int suspectRun() {
     printf("== Suspect: hotkeys\n");
-    { FILE* f = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "w"); fprintf(f, "ghost_key=F9\n"); fclose(f); }
+    { FILE* f = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "w"); fprintf(f, "ghost_key=F9\nfreecam_cam_hash=0x%08X\n", joaat("DEFAULT_SCRIPTED_FLY_CAMERA")); fclose(f); }
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
     frames(10);
     std::string ready; for (auto& l : g_logs) if (l.find(" ready (game ") != std::string::npos) ready = l;
@@ -1204,6 +1204,27 @@ static int suspectRun() {
     }
     tap(VK_F4); frames(5);
     CHECK(g_block & VH_BLOCK_KEYBOARD, "F4 opens it");
+    tap(VK_F4); frames(5);
+    // Spooner Mode is on Pause, and its Page Up, Page Down and Home stay its own: no hotkey runs on them there.
+    tap(VK_PAUSE); frames(60);
+    CHECK(spooner::active(), "Pause: Spooner Mode");
+    tap(VK_PRIOR); frames(5);
+    CHECK(spooner::active(), "Page Up (Nearer) doesn't leave it");
+    tap(VK_NEXT); frames(5);
+    CHECK(!ui::hidden(), "Page Down (Farther) doesn't start clean recording");
+    tap(VK_TAB); frames(5);
+    CHECK(spooner::browserShown(), "Tab opens the object browser");
+    for (int vk : {VK_NEXT, VK_PRIOR, VK_HOME}) { tap(vk); frames(30); }
+    CHECK(spooner::browserShown() && !ui::hidden() && W[PLAYER].visible, "Page Down, Page Up and Home only move in the browser");
+    tap(VK_ESCAPE); frames(5);
+    tap(VK_PAUSE); frames(10);
+    CHECK(!spooner::active(), "Pause again leaves Spooner Mode");
+    tap(VK_NEXT); frames(5);
+    CHECK(ui::hidden(), "Page Down is clean recording again");
+    tap(VK_NEXT); frames(5);
+    tap(VK_HOME); frames(40);
+    CHECK(!ui::hidden() && !W[PLAYER].visible, "Home is Ghost Observer again");
+    tap(VK_HOME); frames(10);
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

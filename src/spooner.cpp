@@ -2975,6 +2975,12 @@ void tick(double now, float dt) {
 
 bool browserShown() { return g_on && g_br.open && !ui::isOpen(); }
 bool hudHidden() { return g_on && g_hudOff; }
+// Under Suspect, Clean Recording and Ghost Observer are on Page Down and Home, which Spooner Mode uses too.
+bool ownsKey(int vk) {
+    if (!vk || !g_on || ui::isOpen() || ui::layer() != ui::Layer::Suspect) return false;
+    if (g_br.open) return vk == VK_HOME || vk == VK_PRIOR || vk == VK_NEXT;
+    return vk == vkOf(aNear) || vk == vkOf(aFar);
+}
 bool mouseTurn(bool on, bool sticksKept, float gameTurned, float fov, float* yaw, float* pitch) {
     if (on) return turnByMouse(true, sticksKept, gameTurned, fov, yaw, pitch);
     return mouse::turn(nullptr, false, false, 0.f, yaw, pitch);

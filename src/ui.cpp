@@ -2096,7 +2096,8 @@ const int kAutoLucia[] = {VK_F9, VK_NEXT, VK_HOME, VK_F11, VK_END, 0, 0, 0, 0, 0
 // Suspect (DKSus17/Suspect): suspect-classic.exe. Read in 3.1.1's source: F3 compares settings, F5 on-foot keys, F6 the mouse,
 // F7 first person, F8 auto-center, F9 its performance monitor, F10 its settings, F11 screenshots, End switches the game's
 // keyboard and mouse off, [ and ] mouse sensitivity; Ctrl+F12 is its bug bundle.
-const int kAutoSuspect[] = {VK_F4, VK_NEXT, VK_HOME, VK_F2, VK_F12, 0, 0, 0, 0, 0, VK_PRIOR, 0, 0, 0, VK_OEM_PLUS, VK_OEM_PERIOD, VK_OEM_COMMA, 0};
+// Spooner Mode is Pause: Page Up is a key of its own there (Nearer / Faster), so it would leave the mode.
+const int kAutoSuspect[] = {VK_F4, VK_NEXT, VK_HOME, VK_F2, VK_F12, 0, 0, 0, 0, 0, VK_PAUSE, 0, 0, 0, VK_OEM_PLUS, VK_OEM_PERIOD, VK_OEM_COMMA, 0};
 // Teleport to Waypoint, Undo Last Teleport, Auto Drive (0.11.0, akarakalp's #92 and #94), Vehicle Jump (0.11.0,
 // Gamen0ut's #72: its F3 under larp is larp's clean recording key now, and larp has no F key left) and Restore Original
 // Character (0.11.0, issue #41) and Take Screenshot (0.15.0, #305) have no automatic key (0 above) on any layer (Spooner Mode, 0.12.0, Kyuhl's #106, has one:
@@ -2627,7 +2628,8 @@ bool hotkeyPressed(Hotkey h) {
     if (textInputActive() || g_capturing) return false;
     const int vk = hotkey(h);  // looked up once: it isn't free, and this runs for every hotkey every frame
     // While flying with noclip, its speed keys change the speed: a hotkey on one of them waits (its pad combo doesn't).
-    if (h != Hotkey::ReloadPlugins && keyPressed(vk) && !noclip::ownsKey(vk)) {  // ViceHook runs its own reload key
+    // The same for Spooner Mode's Nearer / Farther and its browser's keys under Suspect.
+    if (h != Hotkey::ReloadPlugins && keyPressed(vk) && !noclip::ownsKey(vk) && !spooner::ownsKey(vk)) {  // ViceHook runs its own reload key
         if (!bugBundleKey(vk)) return true;
     }
     const int c = padCombo(h);
