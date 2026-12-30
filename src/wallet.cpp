@@ -751,16 +751,11 @@ bool clothingRoom(int* used, int* most) {
     if (!peek(base + kPool, &pool, 8) || !pool || !peek(pool + 0x0C, most, 4) || !peek(pool + 0x10, used, 4)) return false;
     return *most > 0 && *most < 0x20000 && *used >= 0 && *used <= *most;
 }
-int addItems(const Ped& who, const uint32_t* items, int count, int* kept, int* refused, bool quiet) {
-    if (failsafe::inventoryGone()) return 1;  // 0.15.5 (#454): not ready
-    if (kept) *kept = 0;
-    if (refused) *refused = 0;
-    if (g_faulted) return -1;
-    if (!bankCreditSupported()) return -1;  // the bytes of the transaction routines it calls
-    Purse p;
-    if (!guardedPurse(who, &p) || !p.query) return -2;
+// trunk (0.15.6): a car's inventory instead of a person's. The new transaction checks by itself that it's ready, and a slot
+// without room is passed over (a piece booked into a full one shows nowhere: wardrobe.cpp).
+static int addTo(const Purse& p, bool trunk, bool quiet, const uint32_t* items, int count, int* kept, int* refused) {
     __try {
-        if (!reinterpret_cast<ReadyFn>(g_base + kReadyRva)(p.id, p.storage)) return 1;
+        if (!trunk && !reinterpret_cast<ReadyFn>(g_base + kReadyRva)(p.id, p.storage)) return 1;
         const uint32_t none = *reinterpret_cast<const uint32_t*>(g_base + kNoTransactionRva);
         uint32_t transaction = none;
         // The reason decides whether the game shows "+ item" for each piece (shared script 0x6D9B77 lists the ones it shows, kPayReason
@@ -779,11 +774,12 @@ int addItems(const Ped& who, const uint32_t* items, int count, int* kept, int* r
                 reinterpret_cast<FindSlotsFn>(g_base + kFindSlotsRva)(p.query, item, 1, &slots, nullptr, nullptr) != 0;
             alignas(16) uint8_t slotCopy[kSlotSize] = {};
             uint32_t slotId = 0;
-            for (uint32_t k = 0; found && slots.data && k < slots.count && k < 8; ++k) {
+            for (uint32_t k = 0; found && slots.data && k < slots.count && k < (trunk ? 64u : 8u); ++k) {
                 const uint8_t* slot = slots.data + k * kSlotSize;
                 const uint32_t id = *reinterpret_cast<const uint32_t*>(slot + 0x30);
                 if (!id || !*reinterpret_cast<const uint64_t*>(slot) || !*reinterpret_cast<const uint64_t*>(slot + 8))
                     continue;
+                if (trunk && *reinterpret_cast<const int64_t*>(slot + 0x20) <= 0) continue;
                 memcpy(slotCopy, slot, kSlotSize);
                 slotId = id;
                 break;
@@ -812,6 +808,16 @@ int addItems(const Ped& who, const uint32_t* items, int count, int* kept, int* r
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 4;
     }
+}
+int addItems(const Ped& who, const uint32_t* items, int count, int* kept, int* refused, bool quiet) {
+    if (failsafe::inventoryGone()) return 1;  // 0.15.5 (#454): not ready
+    if (kept) *kept = 0;
+    if (refused) *refused = 0;
+    if (g_faulted) return -1;
+    if (!bankCreditSupported()) return -1;  // the bytes of the transaction routines it calls
+    Purse p;
+    if (!guardedPurse(who, &p) || !p.query) return -2;
+    return addTo(p, false, quiet, items, count, kept, refused);
 }
 
 // A GUID as the inventory records hold it and as the slot search writes its owners: the same four 32-bit words, each
@@ -1080,6 +1086,37 @@ int removeItemAt(const Ped& who, uint32_t item, const uint64_t guid[2]) {
     return r;
 }
 
+// Into an inventory by its id (0.15.6): found and locked as above, booked as addItems books yours.
+static int guardedAddIn(int invId, uint32_t item) {
+    int result = 4;
+    __try {
+        void* const mutex = reinterpret_cast<void*>(g_base + kAddMutex);
+        reinterpret_cast<void (*)(void*)>(g_base + kAddLock)(mutex);
+        int r = -2;
+        __try {
+            void* const manager = *reinterpret_cast<void* const*>(g_base + kAddManager);
+            const uint64_t inventory = manager ? reinterpret_cast<uint64_t (*)(void*, int)>(g_base + kAddFind)(manager, invId) : 0;
+            Purse p;
+            if (inventory) p.query = *reinterpret_cast<const uint64_t*>(inventory + kQueryOff);
+            if (p.query) {
+                reinterpret_cast<void (*)()>(g_base + kAddThread)();
+                int kept = 0;
+                r = addTo(p, true, false, &item, 1, &kept, nullptr);
+                if (r == 3 && !kept) r = 5;
+            }
+        } __finally {
+            reinterpret_cast<void (*)(void*)>(g_base + kAddUnlock)(mutex);
+        }
+        result = r;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return result;
+}
+int addItemIn(int inventory, uint32_t item) {
+    if (failsafe::inventoryGone()) return 1;  // 0.15.5 (#454): as every other way into an inventory
+    return g_faulted || !bankCreditSupported() || !addSigsOk() ? -1 : guardedAddIn(inventory, item);
+}
+
 #else  // the simulator, and builds that aren't MSVC: nothing to call
 bool supported(std::string* why) {
     if (why) *why = "needs the MSVC build on Windows";
@@ -1103,6 +1140,7 @@ int addItems(const Ped&, const uint32_t* items, int count, int* kept, int*, bool
 int addItemTo(const Ped&, uint32_t, const uint64_t*, uint32_t, int* offered) { if (offered) *offered = 0; return failsafe::inventoryGone() ? 1 : -3; }
 int addItemAt(const Ped&, uint32_t, const uint64_t*, uint32_t, int) { return -3; }
 int removeItemAt(const Ped&, uint32_t, const uint64_t*) { return -3; }
+int addItemIn(int, uint32_t) { return -3; }
 int slotOwners(const Ped&, uint32_t, uint32_t, SlotOwner*, int) { return -1; }
 #endif
 
