@@ -90,7 +90,10 @@ int main() {
     {   // one an animation drives
         Game g;
         g.driven = true;
-        check(g.run(10) == kFights && g.held.written.count(1), "a control an animation drives is left to the game");
+        const int first = g.run(0.1);
+        const bool before = g.held.anyLeft() || g.held.left(1);
+        check(first + g.run(10) == kFights && g.held.written.count(1), "a control an animation drives is left to the game");
+        check(!before && g.held.anyLeft() && g.held.left(1) && !g.held.left(2) && !g.held.left(9), "and only that one is said to be");
         g.held.again(false);
         const int clothes = g.run(5);
         check(clothes == 2 && g.body[1] == g.own[1], "other clothes: it isn't touched again (only the other input is nudged)");
@@ -99,6 +102,7 @@ int main() {
         check(trial == kTrial, "after a load: a trial of a few frames, then left again");
         check(g.last.left.empty() && g.last.lost == 0, "a trial that fails isn't counted as another mod's doing");
         g.held.fresh();
+        check(!g.held.anyLeft() && !g.held.left(1), "a slider moved: nothing is said to be left any more");
         g.driven = false;
         g.run(1);
         check(g.body[1] == 0.60f, "a slider moved: it's tried from the start");

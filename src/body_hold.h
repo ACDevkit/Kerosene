@@ -115,6 +115,16 @@ public:
     }
     // A slider moved: every control from the start.
     void fresh() { m_controls.clear(), m_others = false; }
+    // Is this control left to the game (or the other mod) now? Any at all? The rows say so.
+    bool left(uint32_t id) const {
+        const auto c = m_controls.find(id);
+        return c != m_controls.end() && c->second.left;
+    }
+    bool anyLeft() const {
+        for (const auto& c : m_controls)
+            if (c.second.left) return true;
+        return false;
+    }
     // Another ped or character.
     void clear() { *this = Held{}; }
 
