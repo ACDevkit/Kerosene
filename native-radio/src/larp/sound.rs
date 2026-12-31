@@ -127,6 +127,7 @@ static SOURCE: OnceLock<Source> = OnceLock::new();
 static STREAMS: AtomicU32 = AtomicU32::new(0);
 static DROPPED: AtomicBool = AtomicBool::new(false);
 static KEEP: OnceLock<u64> = OnceLock::new();
+static CLEAR_ORIGINAL: OnceLock<u64> = OnceLock::new();
 static CALLBACKS: OnceLock<[super::callback::Gate; 3]> = OnceLock::new();
 
 pub fn take_dropped() -> bool {
@@ -140,11 +141,16 @@ pub fn set_source(source: Source) {
 pub fn install_callbacks() -> bool {
     if CALLBACKS.get().is_some() { return true; }
     let Some(methods) = read_all::<u64>(image(DECK_VTABLE), DECK_METHODS) else { return false; };
+    let clear_original = if let Some(original) = CLEAR_ORIGINAL.get() { *original } else {
+        let Some(original) = super::callback::guarded_clear(methods[DECK_CLEAR], titles::CLEAR_OFFSET) else { return false; };
+        if CLEAR_ORIGINAL.set(original).is_err() { return false; }
+        original
+    };
     let make = |method: usize, target| super::callback::Gate::new(methods[method], target);
     let (Some(a), Some(b), Some(c)) = (
         make(DECK_PREPARE, prepare as *const () as u64),
         make(DECK_UPDATE, update as *const () as u64),
-        make(DECK_CLEAR, clear as *const () as u64),
+        super::callback::Gate::new(clear_original, clear as *const () as u64),
     ) else { return false; };
     let gates = [a, b, c];
     if !super::callback::retain(gates) {
@@ -176,8 +182,19 @@ pub fn take_over(station: u64) -> bool {
     write_all(station + block::VTABLE, &methods) && write(deck, station + block::VTABLE)
 }
 
+// Only called for a partially built deck which hasn't been inserted into the
+// station's deck list. Stock setup can allocate arrays before reporting failure.
+pub fn discard_unlisted(deck: u64) {
+    if let Some(at) = CLEAR_ORIGINAL.get() {
+        let original: DeckCall = function(*at);
+        original(deck);
+    }
+}
+
 pub fn give_back(station: u64) {
-    for method in [DECK_PREPARE, DECK_UPDATE, DECK_CLEAR] {
+    // Keep the clear gate process-owned, even when closed. Its fallback
+    // brackets stock clear using the same access word as future ASI copies.
+    for method in [DECK_PREPARE, DECK_UPDATE] {
         if let Some(original) = read::<u64>(image(DECK_VTABLE) + method as u64 * 8) {
             write(station + block::VTABLE + method as u64 * 8, original);
         }
@@ -212,8 +229,8 @@ extern "system" fn update(deck: u64) -> i32 {
 extern "system" fn clear(deck: u64) -> i32 {
     super::called_by_game(|| {
         vicehook::log("the game dropped the track of a station: it gets a new one");
-        let original: DeckCall = function(peek(image(DECK_VTABLE) + DECK_CLEAR as u64 * 8));
-        let result = titles::clear_with(deck, |at| original(at));
+        let original: DeckCall = function(*CLEAR_ORIGINAL.get().expect("installed clear gate"));
+        let result = original(deck);
         // A rebuild is only due after stock clear has finished releasing its
         // arrays, not while the game's native clear is still running.
         DROPPED.store(true, Ordering::SeqCst);
@@ -224,6 +241,9 @@ extern "system" fn clear(deck: u64) -> i32 {
 fn call(deck: u64, method: usize) -> i32 {
     super::called_by_game(|| {
         let original: DeckCall = function(peek(image(DECK_VTABLE) + method as u64 * 8));
+        // The script only queues a title; apply on the game's deck callback,
+        // guarded against stock clear even across closed gates/reloads.
+        titles::apply(deck);
         let station = deck - block::DECK;
         let bus: u32 = peek(station + STATION_BUS);
         if bus == NO_BUS && peek::<u32>(station + block::STREAM) == 0 {

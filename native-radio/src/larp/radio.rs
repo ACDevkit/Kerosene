@@ -147,7 +147,9 @@ impl Radio {
     }
 
     pub fn settled(&mut self) -> bool {
-        self.settled &= !sound::take_dropped();
+        self.settled &= !sound::take_dropped() &&
+            self.listings.iter().all(|l| station_of(l.hash)
+                .is_some_and(|station| read::<u32>(station + STATION_DECK_COUNT) == Some(1)));
         self.settled
     }
 
@@ -176,17 +178,15 @@ impl Radio {
             .map(|settings| settings[SETTINGS_ORDER])
             .max()
             .unwrap_or(0);
-        // Don't remove an otherwise wanted station just because its native
-        // clear is in flight. Try again on the next pump.
-        let Some(mut title_access) = titles::try_access() else { return; };
-        let stations: Vec<u64> = self
+        // A stock clear may still be unwinding its old deck. Keep the wheel
+        // list intact until setup can safely publish the requested stations.
+        let Some(stations): Option<Vec<u64>> = self
             .listings
             .iter()
             .take(room)
             .enumerate()
-            .map_while(|(at, listing)| self.station(listing, &games, timer, last + (at as u32 + 1) * ORDER_STEP, &mut title_access))
-            .collect();
-        drop(title_access);
+            .map(|(at, listing)| self.station(listing, &games, timer, last + (at as u32 + 1) * ORDER_STEP))
+            .collect() else { return; };
         let stays = |station: &u64| games.contains(station) || heard.contains(station) || stations.contains(station);
         let mut kept: Vec<u64> = list.iter().copied().filter(stays).collect();
         kept.extend(stations.iter().filter(|station| !list.contains(station)));
@@ -243,8 +243,7 @@ impl Radio {
             return false;
         };
         let id = self.songs.id(number, shown, title, artist);
-        text::show_song(id, title, artist)
-            && titles::try_access().is_some_and(|mut access| access.publish(station, id))
+        text::show_song(id, title, artist) && titles::queue(station, id)
     }
 
     pub fn show_next_logo(&mut self, folder: &Path) -> bool {
@@ -305,10 +304,10 @@ impl Radio {
         vicehook::log(&format!("{} stations taken off the radio {left}", gone.len()));
     }
 
-    fn station(&self, listing: &Listing, games: &[u64], timer: Option<u16>, order: u32, titles: &mut titles::Access) -> Option<u64> {
+    fn station(&self, listing: &Listing, games: &[u64], timer: Option<u16>, order: u32) -> Option<u64> {
         let station = match station_of(listing.hash) {
-            Some(station) => refresh(station, listing.hash, titles)?,
-            None => build(games, listing.hash, timer, titles)?,
+            Some(station) => refresh(station, listing.hash)?,
+            None => build(games, listing.hash, timer)?,
         };
         let placed = write(station + block::SETTINGS + SETTINGS_ORDER as u64 * 4, order);
         sound::set_volume(station, self.volume);
@@ -323,15 +322,17 @@ pub fn station_of(hash: u32) -> Option<u64> {
         .find(|block| block::hash_of(*block) == Some(hash))
 }
 
-fn refresh(station: u64, hash: u32, titles: &mut titles::Access) -> Option<u64> {
+fn refresh(station: u64, hash: u32) -> Option<u64> {
     let track = track_record(hash)?;
-    let kept = read::<u32>(station + STATION_DECK_COUNT)? > 0
-        && titles.ready(station);
-    let has_deck = write_all(station + block::TRACK, &track) && (kept || add_deck(station, titles));
+    // The game removes the deck only after clear and destructor have both
+    // returned (0x1479520). Never re-construct a deck still on its list.
+    let kept = read::<u32>(station + STATION_DECK_COUNT)? > 0;
+    if !titles::idle(station) { return None; }
+    let has_deck = write_all(station + block::TRACK, &track) && (kept || add_deck(station));
     (has_deck && sound::take_over(station)).then_some(station)
 }
 
-fn build(games: &[u64], hash: u32, timer: Option<u16>, titles: &mut titles::Access) -> Option<u64> {
+fn build(games: &[u64], hash: u32, timer: Option<u16>) -> Option<u64> {
     let Some(mut settings) = plain_settings(games) else {
         vicehook::log("no plain wheel station to take the settings layout from: no station added");
         return None;
@@ -356,14 +357,14 @@ fn build(games: &[u64], hash: u32, timer: Option<u16>, titles: &mut titles::Acce
     }
     sound::build_ring(station);
     let first_song = text::empty_id(block::number(station)?);
-    if !write_all(station + block::TITLES, &[0, first_song]) || !add_deck(station, titles) || !sound::take_over(station) {
+    if !write_all(station + block::TITLES, &[0, first_song]) || !add_deck(station) || !sound::take_over(station) {
         vicehook::log("the game refused the endless track: no station added");
         return None;
     }
     Some(station)
 }
 
-fn add_deck(station: u64, titles: &mut titles::Access) -> bool {
+fn add_deck(station: u64) -> bool {
     let records: Records = game(RECORDS);
     let find: RecordFind = game(RECORD_FIND);
     let init: RequestInit = game(DECK_REQUEST_INIT);
@@ -374,16 +375,18 @@ fn add_deck(station: u64, titles: &mut titles::Access) -> bool {
     init(&mut request);
     request.0[REQUEST_CATEGORY] = find(records(RADIO_RECORDS), SONG_CATEGORY, CATEGORY_RECORD);
     request.0[REQUEST_TRACK] = station + block::TRACK;
-    if !titles.discard_before_construct(station) { return false; }
+    if read::<u32>(station + STATION_DECK_COUNT) != Some(0) || !titles::empty(station) { return false; }
     construct(deck);
-    if setup(deck, station, &mut request) == 0 {
-        return false;
+    let ready = setup(deck, station, &mut request) != 0
+        && read(station + block::TITLES + titles::ID).is_some_and(|id|
+            write(deck + DECK_LENGTH, ENDLESS)
+                && titles::install_game(station, id)
+                && write(station + STATION_DECKS, deck)
+                && write(station + STATION_DECK_COUNT, 1u32));
+    if !ready && read::<u32>(station + STATION_DECK_COUNT) == Some(0) {
+        sound::discard_unlisted(deck);
     }
-    let Some(id) = read(station + block::TITLES + titles::ID) else { return false; };
-    write(deck + DECK_LENGTH, ENDLESS)
-        && titles.install_game(station, id)
-        && write(station + STATION_DECKS, deck)
-        && write(station + STATION_DECK_COUNT, 1u32)
+    ready
 }
 
 fn started(station: u64) -> bool {

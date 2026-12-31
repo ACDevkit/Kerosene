@@ -28,6 +28,9 @@ void gameFree(uint64_t address) {
 }
 int gameClear(uint64_t deck) {
     auto& slot = *reinterpret_cast<TitleSlot*>(deck + 0xb8);
+    // The process-owned clear guard outlives the DLL. It must own the
+    // per-station access word while calling the game's allocator cleanup.
+    if (*reinterpret_cast<uint32_t*>(deck - 0x318) != 1) return -3;
     if (!slot.data || slot.data != gameTitle) return -1;
     gameFree(slot.data);
     if (gameTitle) return -2;
@@ -82,7 +85,8 @@ int main() {
     check(slot.data == gameTitle && gameTitle != 0 && slot.data != station + 0x940, "title uses host allocator, not ASI's station block");
     stop(); FreeLibrary(callback);
     check(waitFor([&] { return GetModuleHandleW(callbackName) == nullptr; }), "title owner DLL actually unloads");
-    check(lateClear(deck) == 0 && !gameTitle && !slot.data, "late stock clear releases title after actual ASI unload");
+    check(lateClear(deck) == 0 && !gameTitle && !slot.data && !*reinterpret_cast<uint32_t*>(deck - 0x318),
+        "late stock clear releases title and its access word after actual ASI unload");
     VirtualFree(reinterpret_cast<void*>(station), 0, MEM_RELEASE);
     entered = release = 0;
     const wchar_t* airName = L"native_air_lifetime_dll.dll";

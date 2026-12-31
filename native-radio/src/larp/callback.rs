@@ -67,6 +67,58 @@ impl Gate {
     pub fn idle(self) -> bool { self.data().busy.load(Ordering::SeqCst) == 0 }
 }
 
+// A closed gate must still synchronize title release with a later ASI's
+// active title writer. This wrapper has no ASI addresses, lives for the
+// process, and uses the station block's persistent atomic word. Low bits count
+// in-flight stock clears; the high bit means a short title write is in flight.
+// No game method is called while the title-write bit is held.
+#[repr(C)]
+struct ClearThunk {
+    function: [u32; 3],
+    unwind: [u8; 8],
+    code: [u8; 96],
+}
+pub fn guarded_clear(original: u64, offset: i32) -> Option<u64> {
+    if original == 0 { return None; }
+    let address = allocate_code(size_of::<ClearThunk>())?;
+    let disp = offset.to_le_bytes();
+    let mut code = vec![0x48, 0x83, 0xec, 0x28, // sub rsp,28h
+                        0x48, 0x89, 0x4c, 0x24, 0x20]; // save deck beyond shadow space
+    let retry = code.len();
+    code.extend_from_slice(&[0xf3, 0x90, 0x8b, 0x81]); // pause; mov eax,[rcx+disp32]
+    code.extend_from_slice(&disp);
+    code.extend_from_slice(&[0x85, 0xc0, 0x78]); // test eax,eax; js retry (writer)
+    let jump = (retry as isize - (code.len() + 1) as isize) as i8;
+    code.push(jump as u8);
+    code.extend_from_slice(&[0x8d, 0x50, 0x01, 0xf0, 0x0f, 0xb1, 0x91]); // lea edx,[rax+1]; lock cmpxchg [rcx+disp32],edx
+    code.extend_from_slice(&disp);
+    code.push(0x75); // jne retry
+    let jump = (retry as isize - (code.len() + 1) as isize) as i8;
+    code.push(jump as u8);
+    code.extend_from_slice(&[0x48, 0xb8]); // mov rax,original
+    code.extend_from_slice(&original.to_le_bytes());
+    code.extend_from_slice(&[0xff, 0xd0, // call stock clear (rcx is the original deck)
+                             0x48, 0x8b, 0x4c, 0x24, 0x20, // restore deck
+                             0xf0, 0xff, 0x89]); // lock dec dword [rcx+disp32]
+    code.extend_from_slice(&disp);
+    code.extend_from_slice(&[0x48, 0x83, 0xc4, 0x28, 0xc3]); // preserve eax result
+    let mut bytes = [0; 96];
+    bytes[..code.len()].copy_from_slice(&code);
+    let thunk = ClearThunk {
+        function: [offset_of!(ClearThunk, code) as u32, (offset_of!(ClearThunk, code) + code.len()) as u32,
+            offset_of!(ClearThunk, unwind) as u32],
+        unwind: [1, 4, 1, 0, 4, 0x42, 0, 0],
+        code: bytes,
+    };
+    unsafe {
+        let ptr = address as *mut ClearThunk;
+        ptr.write(thunk);
+        if RtlAddFunctionTable(std::ptr::addr_of_mut!((*ptr).function).cast(), 1, address) == 0 { return None; }
+        if FlushInstructionCache(GetCurrentProcess(), (*ptr).code.as_ptr().cast(), code.len()) == 0 { return None; }
+    }
+    Some(address + offset_of!(ClearThunk, code) as u64)
+}
+
 struct Reaper { event: u64, module: u64, gates: [Gate; 3] }
 static EVENT: AtomicU64 = AtomicU64::new(0);
 

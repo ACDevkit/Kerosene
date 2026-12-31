@@ -8,7 +8,7 @@
 //! invokes the original deck constructor/setup. A closed callback gate or a
 //! restored vtable can then use stock clear without knowing about this ASI.
 use super::{Signature, block, memory::{game, read, write, write_all}};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 const ALLOC: u64 = 0x04D9_C140;
 const RELEASE: u64 = 0x04D9_C130;
@@ -39,44 +39,58 @@ fn slot(station: u64) -> Option<Slot> {
     read(station + block::DECK + SLOT)
 }
 
-// The script fiber owns registration and metadata. The native clear callback
-// may run on another game thread. Serialize the short memory operations with
-// that callback; never wait on the script fiber for an in-progress clear.
-// Unload closes the callbacks on the same script fiber, so there are no new
-// metadata writes once a closed gate can forward to unwrapped stock clear.
-static ACCESS: Mutex<()> = Mutex::new(());
-pub struct Access { _guard: MutexGuard<'static, ()> }
-pub fn try_access() -> Option<Access> {
-    ACCESS.try_lock().ok().map(|guard| Access { _guard: guard })
+// The script fiber publishes a desired ID into permanent station storage.
+// Only a game deck callback applies it to the owned array. The atomic word
+// lives in the same permanent block: closed, cached clear thunks in a previous
+// ASI generation use it too. Waiting is bounded by the short memory write,
+// never by a game call or by another clear operation.
+const WRITING: u32 = 0x8000_0000;
+pub const CLEAR_OFFSET: i32 = block::TITLE_ACCESS as i32 - block::DECK as i32;
+
+fn access(station: u64) -> &'static AtomicU32 {
+    // All station blocks are VirtualAlloc'ed for process lifetime; this field
+    // is naturally aligned and reserved exclusively for the atomic protocol.
+    unsafe { &*((station + block::TITLE_ACCESS) as *const AtomicU32) }
 }
-impl Access {
-    pub fn ready(&self, station: u64) -> bool {
-        slot(station).is_some_and(|s| s.usable(station))
-    }
+struct WriteGuard(&'static AtomicU32);
+impl Drop for WriteGuard {
+    fn drop(&mut self) { self.0.store(0, Ordering::Release); }
+}
+fn try_write(station: u64) -> Option<WriteGuard> {
+    let a = access(station);
+    a.compare_exchange(0, WRITING, Ordering::Acquire, Ordering::Relaxed).ok().map(|_| WriteGuard(a))
+}
+pub fn idle(station: u64) -> bool {
+    access(station).load(Ordering::Acquire) == 0
+}
 
-    pub fn discard_before_construct(&mut self, station: u64) -> bool {
-        let Some(old) = slot(station) else { return false; };
-        if old.data == 0 { return true; }
-        if !write(station + block::DECK + SLOT, Slot::default()) { return false; }
-        // Old releases used a borrowed inline array. Never pass that to free.
-        // Any other array here came from the stock setup or our game allocator.
-        if old.data != station + block::TITLES {
-            let release: Release = game(RELEASE);
-            release(old.data);
-        }
-        true
-    }
+fn desired(station: u64) -> &'static AtomicU32 {
+    unsafe { &*((station + block::TITLES + ID) as *const AtomicU32) }
+}
+pub fn queue(station: u64, id: u32) -> bool {
+    // Only the script fiber writes this cache; its aligned 32-bit ID is
+    // independent of the game's allocation and survives a deck clear.
+    desired(station).store(id, Ordering::Release);
+    true
+}
+pub fn apply(deck: u64) -> bool {
+    let station = deck - block::DECK;
+    let Some(_guard) = try_write(station) else { return false; };
+    let Some(current) = slot(station).filter(|s| s.usable(station)) else { return false; };
+    let id = desired(station).load(Ordering::Acquire);
+    if read::<u32>(current.data + ID) == Some(id) { return true; }
+    write(current.data + ID, id)
+}
 
-    pub fn install_game(&mut self, station: u64, id: u32) -> bool {
-        let alloc: Allocate = game(ALLOC);
-        let release: Release = game(RELEASE);
-        install(station, id, |alignment, bytes| alloc(alignment, bytes), |p| release(p))
-    }
-
-    pub fn publish(&mut self, station: u64, id: u32) -> bool {
-        let Some(current) = slot(station).filter(|s| s.usable(station)) else { return false; };
-        write(current.data + ID, id) && write(station + block::TITLES + ID, id)
-    }
+// Only reconstruct an unlisted/fully removed deck; by then the game's clear
+// has freed its array. Do not proactively free a still-live game's title.
+pub fn empty(station: u64) -> bool {
+    idle(station) && slot(station).is_some_and(|s| s.data == 0)
+}
+pub fn install_game(station: u64, id: u32) -> bool {
+    let alloc: Allocate = game(ALLOC);
+    let release: Release = game(RELEASE);
+    install(station, id, |alignment, bytes| alloc(alignment, bytes), |p| release(p))
 }
 
 pub(super) fn install(station: u64, id: u32, alloc: impl FnOnce(u32, u64)->u64, free: impl FnOnce(u64)) -> bool {
@@ -91,7 +105,7 @@ pub(super) fn install(station: u64, id: u32, alloc: impl FnOnce(u32, u64)->u64, 
     // unpublished new allocation, never one the game already owns.
     if write_all(data, &[0u32, id])
         && write(station + block::DECK + SLOT, replacement)
-        && write(station + block::TITLES + ID, id)
+        && queue(station, id)
     {
         return true;
     }
@@ -101,20 +115,10 @@ pub(super) fn install(station: u64, id: u32, alloc: impl FnOnce(u32, u64)->u64, 
     false
 }
 
-pub fn clear_with(deck: u64, original: impl FnOnce(u64) -> i32) -> i32 {
-    let _guard = ACCESS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    // If upgrading a live old block, detach its borrowed pointer only. Normal
-    // game-owned storage must reach stock clear unmodified, or it leaks.
-    let station = deck - block::DECK;
-    if slot(station).is_some_and(|s| s.data == station + block::TITLES) {
-        write(deck + SLOT, Slot::default());
-    }
-    original(deck)
-}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::{callback::Gate, memory::allocate};
+    use super::super::{callback::{Gate, guarded_clear}, memory::{allocate, function}};
     use std::{collections::BTreeSet, sync::Mutex};
     static HEAP: Mutex<BTreeSet<u64>> = Mutex::new(BTreeSet::new());
     fn alloc(alignment: u32, bytes: u64) -> u64 {
@@ -127,8 +131,8 @@ mod tests {
         assert!(HEAP.lock().unwrap().remove(&p));
         unsafe { drop(Box::from_raw(p as *mut [u32; 2])); }
     }
-    // Stand-in for the actual stock clear: it frees +0xc0 and clears its
-    // count/capacity. A foreign pointer is a denied release, not a valid allocation.
+    // Stand-in for actual stock clear: it frees +0xc0 and clears its
+    // count/capacity. A foreign pointer is a denied release.
     extern "system" fn stock_clear(deck: u64) -> i32 {
         let slot: Slot = read(deck + SLOT).unwrap();
         if slot.data != 0 {
@@ -138,64 +142,62 @@ mod tests {
         write(deck + SLOT, Slot::default());
         0
     }
-    extern "system" fn active(deck: u64) -> i32 { clear_with(deck, |at| stock_clear(at)) }
+    fn clear_wrapper() -> u64 {
+        guarded_clear(stock_clear as *const () as u64, CLEAR_OFFSET).unwrap()
+    }
     #[test]
     fn stock_clear_can_release_titles_after_gate_closes() {
         let station = allocate(0x2000).unwrap();
         let deck = station + block::DECK;
         assert!(install(station, 123, alloc, free));
-        let slot: Slot = read(deck + SLOT).unwrap();
-        let gate = Gate::new(stock_clear as *const () as u64, active as *const () as u64).unwrap();
-        let cached: extern "system" fn(u64)->i32 = unsafe { std::mem::transmute(gate.entry()) };
+        let current: Slot = read(deck + SLOT).unwrap();
+        let wrapper = clear_wrapper();
+        let gate = Gate::new(wrapper, wrapper).unwrap();
+        let cached: extern "system" fn(u64)->i32 = function(gate.entry());
         gate.close();
-        assert_eq!(cached(deck), 0, "closed gate must forward a pointer owned by the game allocator");
-        assert!(!HEAP.lock().unwrap().contains(&slot.data));
+        assert_eq!(cached(deck), 0);
+        assert!(idle(station));
+        assert!(!HEAP.lock().unwrap().contains(&current.data));
         assert_eq!(read::<Slot>(deck+SLOT).unwrap().data, 0);
     }
     #[test]
-    fn restored_stock_method_can_clear_and_rebuild_the_same_station() {
+    fn even_direct_stock_clear_can_release_and_rebuild_the_same_station() {
         let station = allocate(0x2000).unwrap();
         let deck = station + block::DECK;
         for id in [42u32, 99] {
             assert!(install(station, id, alloc, free));
-            let slot: Slot = read(deck + SLOT).unwrap();
-            assert_eq!(read::<[u32; 2]>(slot.data), Some([0, id]));
-            assert_eq!(stock_clear(deck), 0, "retained station is not stranded by direct stock clear");
-            assert!(!HEAP.lock().unwrap().contains(&slot.data));
+            let current: Slot = read(deck + SLOT).unwrap();
+            assert_eq!(read::<[u32; 2]>(current.data), Some([0, id]));
+            assert_eq!(stock_clear(deck), 0);
+            assert!(!HEAP.lock().unwrap().contains(&current.data));
+            assert!(empty(station));
         }
     }
-
     #[test]
-    fn active_clear_releases_owned_array_and_title_publish_retries_until_rebuild() {
+    fn queue_is_independent_of_game_array_and_game_callback_applies_latest_id() {
         let station = allocate(0x2000).unwrap();
         let deck = station + block::DECK;
-        {
-            let mut access = Access { _guard: ACCESS.lock().unwrap() };
-            assert!(install(station, 42, alloc, free));
-            let current: Slot = read(deck+SLOT).unwrap();
-            assert!(access.ready(station));
-            assert!(access.publish(station, 123));
-            assert_eq!(read::<[u32; 2]>(current.data), Some([0, 123]));
-            assert_eq!(read::<u32>(station + block::TITLES + ID), Some(123));
-        }
+        assert!(install(station, 42, alloc, free));
         let current: Slot = read(deck+SLOT).unwrap();
-        let gate = Gate::new(stock_clear as *const () as u64, active as *const () as u64).unwrap();
-        let call: extern "system" fn(u64)->i32 = unsafe { std::mem::transmute(gate.entry()) };
+        assert!(queue(station, 123));
+        assert!(queue(station, 456));
+        assert_eq!(read::<[u32; 2]>(current.data), Some([0, 42]), "script must never dereference the game-owned array");
+        assert!(apply(deck));
+        assert_eq!(read::<[u32; 2]>(current.data), Some([0, 456]));
+        let wrapper = clear_wrapper();
+        let gate = Gate::new(wrapper, wrapper).unwrap();
+        let call: extern "system" fn(u64)->i32 = function(gate.entry());
         assert_eq!(call(deck), 0);
-        // Unconditionally zeroing +0xc0 in active clear loses the game allocation.
         assert!(!HEAP.lock().unwrap().contains(&current.data));
-        let mut access = Access { _guard: ACCESS.lock().unwrap() };
-        assert!(!access.publish(station, 456), "never write into cleared game memory");
-        assert_eq!(read::<u32>(station + block::TITLES + ID), Some(123), "failed publish keeps current id");
+        assert!(queue(station, 789));
+        assert!(!apply(deck), "never write into cleared game memory");
         let retained = read::<u32>(station+block::TITLES+ID).unwrap();
+        assert_eq!(retained, 789);
         assert!(install(station, retained, alloc, free));
-        assert!(access.publish(station, 456));
-        let slot: Slot = read(deck+SLOT).unwrap();
-        assert_eq!(read::<[u32; 2]>(slot.data), Some([0, 456]));
-        drop(access);
+        let current: Slot = read(deck+SLOT).unwrap();
+        assert_eq!(read::<[u32; 2]>(current.data), Some([0, 789]));
         assert_eq!(stock_clear(deck), 0);
     }
-
     #[test]
     fn allocation_failure_does_not_publish_foreign_memory_and_stock_array_is_reused() {
         let station = allocate(0x2000).unwrap();
@@ -209,24 +211,70 @@ mod tests {
         assert_eq!(read::<[u32; 2]>(data), Some([0, 7]));
         assert_eq!(stock_clear(deck), 0);
     }
-
+    // Use per-station test words in its otherwise unused tail; the wrapper
+    // doesn't reference a global in either the old or the new module.
+    const ENTERED: u64 = 0x7e0;
+    const FINISH: u64 = 0x7e4;
+    fn flag(station: u64, offset: u64) -> &'static AtomicU32 {
+        unsafe { &*((station + offset) as *const AtomicU32) }
+    }
+    extern "system" fn blocking_clear(deck: u64) -> i32 {
+        let station = deck-block::DECK;
+        flag(station, ENTERED).store(1, Ordering::Release);
+        while flag(station, FINISH).load(Ordering::Acquire) == 0 { std::thread::yield_now(); }
+        stock_clear(deck)
+    }
     #[test]
-    fn clearing_and_late_publish_cannot_access_the_same_title() {
+    fn stale_clear_waits_only_for_the_short_title_write() {
         let station = allocate(0x2000).unwrap();
         let deck = station + block::DECK;
         assert!(install(station, 1, alloc, free));
-        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
-        let (finish_tx, finish_rx) = std::sync::mpsc::channel();
-        let thread = std::thread::spawn(move || clear_with(deck, |at| {
-            entered_tx.send(()).unwrap();
-            finish_rx.recv().unwrap();
-            stock_clear(at)
-        }));
-        entered_rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
-        assert!(try_access().is_none(), "script metadata must not wait or read while stock clear runs");
-        finish_tx.send(()).unwrap();
+        let guard = try_write(station).unwrap();
+        let (attempt, started) = std::sync::mpsc::channel();
+        let wrapper = guarded_clear(blocking_clear as *const () as u64, CLEAR_OFFSET).unwrap();
+        let gate = Gate::new(wrapper, wrapper).unwrap();
+        gate.close();
+        let cached: extern "system" fn(u64)->i32 = function(gate.entry());
+        let thread = std::thread::spawn(move || {
+            attempt.send(()).unwrap();
+            cached(deck)
+        });
+        started.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let remained_outside = flag(station, ENTERED).load(Ordering::Acquire) == 0;
+        drop(guard);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while flag(station, ENTERED).load(Ordering::Acquire)==0 && std::time::Instant::now()<deadline {
+            std::thread::yield_now();
+        }
+        let entered = flag(station, ENTERED).load(Ordering::Acquire) != 0;
+        flag(station, FINISH).store(1, Ordering::Release);
         assert_eq!(thread.join().unwrap(), 0);
-        let mut access = Access { _guard: ACCESS.lock().unwrap() };
-        assert!(!access.publish(station, 2));
+        assert!(remained_outside && entered && empty(station));
+    }
+
+    #[test]
+    fn previous_generations_closed_gate_blocks_new_writer_without_blocking_script() {
+        let station = allocate(0x2000).unwrap();
+        let deck = station + block::DECK;
+        assert!(install(station, 1, alloc, free));
+        let wrapper = guarded_clear(blocking_clear as *const () as u64, CLEAR_OFFSET).unwrap();
+        let old_gate = Gate::new(wrapper, wrapper).unwrap();
+        old_gate.close();
+        let cached: extern "system" fn(u64)->i32 = function(old_gate.entry());
+        let thread = std::thread::spawn(move || cached(deck));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while flag(station, ENTERED).load(Ordering::Acquire) == 0 && std::time::Instant::now()<deadline {
+            std::thread::yield_now();
+        }
+        let entered = flag(station, ENTERED).load(Ordering::Acquire) != 0;
+        let busy = !idle(station);
+        let queued = queue(station, 2);
+        let applied = apply(deck);
+        flag(station, FINISH).store(1, Ordering::Release);
+        assert_eq!(thread.join().unwrap(), 0);
+        assert!(entered && busy && queued && !applied, "closed gate must use the process-owned access word");
+        assert!(idle(station) && empty(station));
+        assert!(!apply(deck));
     }
 }

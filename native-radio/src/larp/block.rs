@@ -3,6 +3,8 @@ use std::sync::OnceLock;
 use super::memory::{allocate, read, read_all, write};
 use crate::vicehook;
 
+// Shared by every module generation and its process-owned clear thunks.
+pub const TITLE_ACCESS: u64 = 0x7e8;
 pub const MARK: u64 = 0x7f0;
 pub const STREAM: u64 = 0x7f8;
 pub const SETTINGS: u64 = 0x800;

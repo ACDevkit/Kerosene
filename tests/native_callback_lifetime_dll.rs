@@ -42,15 +42,16 @@ static TITLE_ORIGINAL: AtomicU64 = AtomicU64::new(0);
 extern "system" fn title_active(deck: u64) -> i32 {
     let original: extern "system" fn(u64)->i32 =
         memory::function(TITLE_ORIGINAL.load(Ordering::Acquire));
-    titles::clear_with(deck, |at| original(at))
+    original(deck)
 }
 #[unsafe(no_mangle)]
 pub extern "system" fn test_title_start(station: u64, alloc: u64, free: u64, original: u64) -> u64 {
     let alloc: extern "system" fn(u32,u64)->u64 = memory::function(alloc);
     let free: extern "system" fn(u64) = memory::function(free);
     if !titles::install(station, 123, |align, bytes| alloc(align, bytes), |p| free(p)) { return 0; }
-    TITLE_ORIGINAL.store(original, Ordering::Release);
-    let Some(gate) = callback::Gate::new(original, title_active as *const () as u64) else { return 0; };
+    let Some(wrapper) = callback::guarded_clear(original, titles::CLEAR_OFFSET) else { return 0; };
+    TITLE_ORIGINAL.store(wrapper, Ordering::Release);
+    let Some(gate) = callback::Gate::new(wrapper, title_active as *const () as u64) else { return 0; };
     if !callback::retain([gate; 3]) { return 0; }
     GATE.set(gate).ok().map_or(0, |_| gate.entry())
 }

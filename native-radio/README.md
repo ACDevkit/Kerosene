@@ -45,8 +45,11 @@ dependencies and normal SafetyHook archive first.
   only until the outstanding decoder and admitted callbacks have completed.
   A cached game callback after reload forwards to the original game method.
   Radio title arrays use the game's own allocator and are released by stock
-  deck cleanup, even when the station remains in use after reload. Restart
-  the game fully when replacing an older optional-radio build.
+  deck cleanup, even when the station remains in use after reload. The
+  permanent clear thunk also coordinates with title writes in subsequent
+  plugin generations; the script queues metadata in permanent station storage
+  rather than writing into a potentially freed deck array. Restart the game
+  fully when replacing an older optional-radio build.
 * MP3 and FLAC lengths come from file headers. MP3s without an index may
   require scanning compressed frames. Other formats rely on Windows Media
   Foundation for duration information. Missing codecs and malformed files
