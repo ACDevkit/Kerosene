@@ -32,6 +32,9 @@ each one is in.
   a 65th piece on one person, found in game, and Put Clothes Back leaving some off),
   [UnexpectedRobot](https://github.com/UnexpectedRobot) (#558 in 0.15.5: the menu's key presses kept from the game's window in native builds, the cause and the
   way to do it; written anew, for the keyboard only), with [DarthPotato](https://github.com/DarthPotato)'s finding on Anachronic that VISE needs those presses,
+  [vulcan-raven](https://github.com/vulcan-raven) (#646 in 0.15.6, Mod Shop Anywhere on Tequila 1.0: where the game keeps its short-lived script objects, with the test, played on Tequila),
+  [Ruslik31](https://github.com/Ruslik31) (#614 and #616 in 0.15.6, the crash with KERO Radio on VISE: the station added again and again, with the logs, the fix and its test),
+  [3150214587](https://github.com/3150214587) (#610 in 0.15.6, Search All and the Turkish İ, I, ı and i, with the test),
   [chendaleiQ](https://github.com/chendaleiQ) (#181, Auto Drive along the GPS route: reading the route, which 0.15.5 slows down for bends with; the recovery when the route doesn't
   take the car closer, and the drive loop's checks after backing out and on a style change),
   [xuanwoa](https://github.com/xuanwoa) (#15, the translation system and Chinese),
@@ -93,7 +96,7 @@ each one is in.
   the game's map data),
   [codeApe-7](https://github.com/codeApe-7) (#259 in 0.14.2, Chinese for 0.13.0; #160, max health and stamina and the reward per training level; #227, Super Punch on contact,
   grapples left to the game and vehicle hits from any side; #355, Super Punch only on a real melee hit),
-  [fraustiz](https://github.com/fraustiz) (#128, Full Upgrade and the part lists' method; #419 in 0.15.5, Make It My Personal Vehicle),
+  [fraustiz](https://github.com/fraustiz) (#128, Full Upgrade and the part lists' method; #419 in 0.15.5, Make It My Personal Vehicle, and in 0.15.6 the car that disappeared, with the call behind it),
   [PhialsBasement](https://github.com/PhialsBasement) (#348, Lock Wanted Level holding the chase: the police pursuit's
   evasion and the pursuit id, read from the game's executable),
   [SixEyedVixen](https://github.com/SixEyedVixen) (#68, health regeneration and armour; in 0.15.0 #399, Clean Up, #401,
@@ -184,6 +187,9 @@ each one is in.
   [Screamir](https://github.com/Screamir) (#573, hiding the ready message) and [RoseYerka](https://github.com/RoseYerka) (#566, the drivetrain's shift buttons on darner), in 0.15.5,
   [IAmZT90](https://github.com/IAmZT90) (#475, Coroq), [Randomx6hype](https://github.com/Randomx6hype) (#568) and [SHambles1](https://github.com/SHambles1) (#588): clancy-larp, in 0.15.5,
   [abdelrahmanfv-dotcom](https://github.com/abdelrahmanfv-dotcom) (#471, tattoos all marked as worn) and [yk730166-create](https://github.com/yk730166-create) (#624, the arrow keys in Vodka Continued 1.1.4), in 0.15.5,
+  [IAmZT90](https://github.com/IAmZT90) (#644, the weather that changed back, with a log and a video), [jonaaa20](https://github.com/jonaaa20) (#638, Mod Shop Anywhere on Tequila 1.0, with a log) and
+  [tw1st31337](https://github.com/tw1st31337) (#637, the same on Coroq, whose log showed two copies of Kerosene), [RadicalInquisitor](https://github.com/RadicalInquisitor) (#617, health and stamina worn out by the training locks, with the cause
+  and what 39 saves show) and [bugycugy](https://github.com/bugycugy) (#542, Turkish letters in Search All), in 0.15.6,
   [mokkamokacaffe](https://github.com/mokkamokacaffe) and BIGWORM (testing #548 on Tequila's native version with a DualSense),
   [p0nx77](https://github.com/p0nx77) (#409, Everyone Ignores You when you shoot),
   [Dedwait](https://github.com/Dedwait) (#408, the installer calling the Vodka zip darner's),

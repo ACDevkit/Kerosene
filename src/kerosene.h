@@ -641,6 +641,7 @@ namespace npc       { int buildMenu(); void tick(double now); void drawHud(); vo
 namespace weather   { void addItems(int menu); void apply(int i); bool applyName(const std::string& name); void logState(const char* tag); void snowLab(float v); void snowLevelLab(float v); void dumpTypes();
                       void backToNormal(); void reset(); void tick(double now);
                       void unloadNow();  // before a plugin reload: Random Weather's back to the game's own (0.15.5)
+                      void settle();     // 0.15.6: no more ticks for now: the game's frozen flag as Keep This Weather has it
                       bool owned();  // 0.13.0: Kerosene's own weather (a pick, Keep or Snow) is in force
                       int hasFrozen();  // 0.15.0, as player::hasSpeed: any weather of Kerosene's
                       void fallenLab(); void fallenSetLab(const std::string& which, const std::string& field, float v);
@@ -651,6 +652,7 @@ namespace weather   { void addItems(int menu); void apply(int i); bool applyName
 namespace weatherfix { void addItems(int timeMenu); void tick(double now); bool on(); void logState(); void letGoNow(); void shutdown();
                        void testUseImage(void* base); void holdSeason(int rank);
                        int missionNow();    // 0.13.1: 1 a mission or activity runs, 0 none, -1 can't tell (not 1.0.2.1)
+                       int activityNow();   // 0.15.6: the activity flag alone, the one launchers' weather fixes look at; -1 can't tell
                        bool missionOn(); }  // 0.15.5: a mission alone: a shop menu may count as an activity itself
 // No Restricted Areas (World > Restricted Areas, EXP): the neighbourhood's limits on you lifted (src/restricted.cpp)
 namespace restricted { void addItems(int worldMenu); void tick(double now); void off(); void shutdown(bool processExit); }
@@ -999,6 +1001,8 @@ void start();     // DLL attach (its thread; the pieces themselves only with Pas
 void shutdown();  // DLL detach
 void stop();      // its thread ends (before a reload, so the next copy has the game to itself)
 bool alone();     // no copy from before a reload is left
+void aside();     // 0.15.6: another copy of Kerosene has the game: this one gives it the turn (#637)
+void back();      // and this one has the game after all
 bool ready();     // they're in the game's item tables
 bool failed();    // they couldn't be read or put in: owned ones are missing until the next start
 const std::vector<Piece>& pieces();  // empty until ready

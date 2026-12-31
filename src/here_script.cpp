@@ -161,6 +161,14 @@ bool CodeSet::put(const CodeValue& v, uint32_t was, uint32_t now) const {
     const uint32_t mask = v.byte ? 0xFFu : ~0u, here = read<uint32_t>(code + v.at);
     return ((here ^ vmOperand(was)) & mask) == 0 && codeWrite(code + v.at, (here & ~mask) | (vmOperand(now) & mask));
 }
+bool CodeSet::change(size_t i, uint32_t now) {
+    if (!code || i >= values.size()) return false;
+    CodeValue& v = values[i];
+    if (v.ours == now) return true;
+    if (!put(v, v.ours, now)) return false;
+    v.ours = now;
+    return true;
+}
 void CodeSet::off() {
     if (!code) return;
     bool ok = true;

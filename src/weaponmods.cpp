@@ -10,6 +10,7 @@
 // [SLOT]` fits one, so one attachment is tested before anything else is built on it.
 #include "kerosene.h"
 #include "gun_base.h"
+#include "search_text.h"
 #include "undo.h"
 
 #include <array>
@@ -1461,12 +1462,12 @@ int buildMenu() {
     };
     // Search All (0.13.0): the weapons that take parts, by name, each opening its Customize Weapons page.
     search::addSource("Customize Weapons", [](ui::Menu& m, const std::string& q) {
-        const std::string l = util::lower(util::trim(q));
+        const std::string l = searchtext::fold(util::trim(q));
         if (l.empty()) return;
         std::vector<std::pair<std::string, uint32_t>> hits;
         for (const WmWeapon& g : kWmWeapons) {
             const std::string nm = weapons::label(g.weapon);
-            if (!nm.empty() && util::lower(nm).find(l) != std::string::npos) hits.push_back({nm, g.weapon});
+            if (!nm.empty() && searchtext::fold(nm).find(l) != std::string::npos) hits.push_back({nm, g.weapon});
         }
         std::sort(hits.begin(), hits.end());
         for (const auto& h : hits) gunRow(m, h.second, "");

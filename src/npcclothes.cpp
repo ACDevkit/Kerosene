@@ -106,6 +106,7 @@ bool load(const std::vector<uint8_t>& file) {
         g_pieces.push_back({p[0], p[1], int(p[2] & 0xFF), p[3], p[4], p[5], p[6], (p[2] & 0x10000) != 0});
     }
     static std::vector<uint32_t> ids;  // the hooks read it as long as they're in
+    ids.clear();
     for (const Piece& p : g_pieces) ids.push_back(p.item);
     std::sort(ids.begin(), ids.end());
     ok = ok && kitHook::install(reinterpret_cast<uintptr_t>(getGameBase()), entries, int(h[3]), ids.data(), int(ids.size()));
@@ -312,6 +313,7 @@ int swatches(uintptr_t image, HMODULE self) {
 // After a reload the copy before this one takes its hooks out only when it's unloaded, up to seconds later, and would take ours out
 // with them: this one waits for that, however long it takes. The event is there as long as a copy has hooks in.
 std::atomic<HANDLE> g_here{nullptr};
+std::atomic<bool> g_unchecked{false};  // Windows made no event: no way to tell, so no waiting for others
 void takeOut() {  // the next copy starts at once
     kitHook::remove();
     if (const HANDLE h = g_here.exchange(nullptr)) CloseHandle(h);
@@ -321,29 +323,34 @@ void waitForLast() {
     swprintf_s(name, L"Kerosene.npcclothes.%lu", GetCurrentProcessId());
     const DWORD t0 = GetTickCount();
     bool told = false;
-    while (!g_stop) {
-        HANDLE last = OpenEventW(SYNCHRONIZE, FALSE, name);
-        if (!last) break;
-        CloseHandle(last);
-        if (!told && GetTickCount() - t0 > 20000) {
-            told = true;
-            util::log("npcclothes: the copy before this one is still there after 20 s: waiting on");
-        }
-        Sleep(20);
-    }
-    if (GetTickCount() - t0 > 100) util::log("npcclothes: waited %u ms for the copy before this one", GetTickCount() - t0);
     while (!g_stop) {  // whoever makes it has the turn; one that is there already is another copy's
         const HANDLE mine = CreateEventW(nullptr, TRUE, FALSE, name);
-        if (!mine) break;
-        if (GetLastError() != ERROR_ALREADY_EXISTS) {
+        const DWORD error = GetLastError();
+        if (!mine) {
+            util::log("npcclothes: no event (Windows error %lu): going on without a look for other copies", (unsigned long)error);
+            g_unchecked = true;
+            break;
+        }
+        if (error != ERROR_ALREADY_EXISTS) {
             g_here = mine;
             break;
         }
         CloseHandle(mine);
+        if (!told && GetTickCount() - t0 > 20000) {
+            told = true;
+            util::log("npcclothes: another copy of Kerosene still has the turn after 20 s: waiting on");
+        }
         Sleep(20);
     }
+    if (GetTickCount() - t0 > 100) util::log("npcclothes: waited %u ms for the copy before this one", GetTickCount() - t0);
 }
+std::atomic<bool> g_aside{false}, g_again{false};  // this copy stood aside; its next thread comes after that
 DWORD WINAPI worker(void* self) {
+    if (g_again.exchange(false)) {
+        while (!g_leaving.left()) Sleep(5);  // the thread before this one is still on its way out
+        if (!g_leaving.back()) FreeLibraryAndExitThread(static_cast<HMODULE>(self), 0);
+        g_pieces.clear();
+    }
     waitForLast();
     const auto image = reinterpret_cast<uintptr_t>(getGameBase());
     if (!clothingRoom::passersBy()) {  // off: nothing of it goes into the game. (The turn is taken all the same: the other Here menus go by it)
@@ -403,7 +410,20 @@ void start() {
     else FreeLibrary(self);
 }
 void stop() { if (g_leaving.asked()) takeOut(); }
-bool alone() { return g_here != nullptr; }
+// Two copies in one game (instance.cpp, #637): the one that only waits doesn't keep the turn, or the Anywhere menus of the one that runs would
+// wait for it forever ("Kerosene was just reloaded").
+void aside() {
+    if (g_leaving.stop) return;
+    g_aside = true;
+    if (g_leaving.aside()) takeOut();
+}
+void back() {  // this copy has the game now
+    if (!g_aside.exchange(false)) return;
+    g_state = 0;
+    g_again = true;
+    start();
+}
+bool alone() { return g_here != nullptr || g_unchecked; }
 void shutdown() {
     g_stop = true;
     takeOut();
@@ -429,6 +449,8 @@ void start() {}
 void shutdown() {}
 void stop() {}
 bool alone() { return true; }
+void aside() {}
+void back() {}
 bool ready() { return false; }
 bool failed() { return false; }
 bool forSale() { return false; }

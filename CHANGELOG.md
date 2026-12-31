@@ -5,6 +5,89 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.15.6-alpha (2026-12-30)
+
+**Mod Shop Anywhere opens on Tequila 1.0, and with a second Kerosene in the game, without the big FPS drop. The weather you pick stays on launchers
+with a weather fix of their own, training locks no longer wear out your health and stamina, and searches find every Turkish letter.**
+
+<!-- highlights: Mod Shop Anywhere opens on Tequila 1.0 (vulcan-raven, #646, #638), with a second Kerosene in the game (#637), and without the big FPS drop | The weather you pick no longer changes back (#644) | Training locks no longer wear out your health and stamina (#617) | KERO Radio should no longer crash the game with VISE (Ruslik31, #616) | Make It My Personal Vehicle no longer makes the car disappear (fraustiz, #419) | Searches find every Turkish i, and accented capitals (3150214587, #610) | install.bat no longer sets off a false virus alarm -->
+
+Thanks to [IAmZT90](https://github.com/IAmZT90) for the report with a log and a video, and to [kellne](https://github.com/kellne), who saw the weather change back too. Thanks to [vulcan-raven](https://github.com/vulcan-raven) for
+the Mod Shop Anywhere fix on Tequila 1.0 ([#646](https://github.com/ACDevkit/Kerosene/pull/646)), and to [jonaaa20](https://github.com/jonaaa20) and [tw1st31337](https://github.com/tw1st31337) for their reports with logs.
+Thanks as well to [Ruslik31](https://github.com/Ruslik31) ([#616](https://github.com/ACDevkit/Kerosene/pull/616)), [3150214587](https://github.com/3150214587) ([#610](https://github.com/ACDevkit/Kerosene/pull/610)) and [fraustiz](https://github.com/fraustiz) ([#419](https://github.com/ACDevkit/Kerosene/pull/419)) for their fixes, and to [RadicalInquisitor](https://github.com/RadicalInquisitor) and
+[bugycugy](https://github.com/bugycugy) for their reports.
+
+What says **works in game** was checked there. Everything else passed the tests outside the game only.
+
+### Fixed
+
+- **Mod Shop Anywhere opens on Tequila 1.0** ([#638](https://github.com/ACDevkit/Kerosene/issues/638), [#646](https://github.com/ACDevkit/Kerosene/pull/646) by [vulcan-raven](https://github.com/vulcan-raven)): it said "doesn't work here", because it waited for the shop at a place in memory only
+  Vodka Continued has. Now it asks the game where that is, so other launchers with the same trouble should open it too. The figures on the right follow the parts there as well.
+  **Works in game** (Tequila 1.0.0 Classic, played by vulcan-raven; Tequila 0.8.1 and Vodka Continued).
+- **No more "Kerosene was just reloaded" at every try** ([#637](https://github.com/ACDevkit/Kerosene/issues/637), reported by [tw1st31337](https://github.com/tw1st31337) on Coroq): with two copies of Kerosene in the game, the one that only waits kept the
+  Anywhere menus of the other one shut for good. That was Mod Shop, Barber, Nails, Tattoo and Clothes Anywhere. **Works in game** (Vodka Continued, with a second copy put in on purpose).
+- **Mod Shop Anywhere no longer drops your FPS to 3 to 10 while it opens**: 0.15.5 had the game build 20 times as much of the shop in each frame. Now the loading follows your
+  frame rate. The shop takes about 2 seconds, with "Opening the mod shop..." on the screen at once. On the same PC the longest frame was 327 ms, and is 58 to 114 ms now.
+  **Works in game** (Vodka Continued, Tequila 0.8.1).
+- **Barber, Nails, Tattoo and Clothes Anywhere load at your frame rate too**, and all five say so when you press the row again while the menu is still opening.
+- **The weather you pick no longer changes back** ([#644](https://github.com/ACDevkit/Kerosene/issues/644)): many launchers let go of a weather they take for one a script left behind, 15 seconds after a mission,
+  30 seconds after a save, or else after 2 minutes. A weather from Time & Weather looked just like that. Now their count starts anew every few seconds,
+  for a weather you pick, Snow and Random Weather, with and without Keep This Weather. Coroq, Vodka, Vodka Continued, Tequila, LARP More Better, SHADDER
+  and Nerr have such a fix. **Works in game** (Vodka Continued: the fog stayed after the game saved).
+- **Keep This Weather puts a changed weather back at once** ([#644](https://github.com/ACDevkit/Kerosene/issues/644)): it took up to half a second, and the other weather flashed up.
+- **Training locks no longer wear out your health and stamina** ([#617](https://github.com/ACDevkit/Kerosene/issues/617), found by [RadicalInquisitor](https://github.com/RadicalInquisitor)): each time the game took a locked Strength or Cardio level and the lock
+  put it back, the health or stamina under the maximum stayed 10 lower for good, down to blurred sight and staggering. Now both numbers move together, as the game does it. Changing
+  a level by hand and Max Out Training left the same gap, and don't any more. **Works in game** (Vodka Continued, levels changed by hand; a lock at work only in the simulator).
+- **KERO Radio should no longer crash the game with VISE** ([#614](https://github.com/ACDevkit/Kerosene/issues/614), [#616](https://github.com/ACDevkit/Kerosene/pull/616) by [Ruslik31](https://github.com/Ruslik31)): VISE refuses the station's picture, and Kerosene added the station anew every
+  10 seconds. Each time it took the place of one more of the game's own stations. Now it's added once and stays, without its picture. The same for stations of addons.
+  Not tried with VISE yet; without VISE, KERO Radio **works in game** as before.
+- **Make It My Personal Vehicle no longer makes the car disappear** ([#419](https://github.com/ACDevkit/Kerosene/pull/419) by [fraustiz](https://github.com/fraustiz)): when the game was slow to follow the new car, Kerosene called a second function
+  of the game, and the car was gone until a save was loaded. Now it only waits, and says what went wrong if it did. **Works in game** (Vodka Continued; the game followed at once there, so the wait itself is only tested outside it).
+- **Searches find every Turkish i, and accented capitals** ([#542](https://github.com/ACDevkit/Kerosene/issues/542), reported by [bugycugy](https://github.com/bugycugy); [#610](https://github.com/ACDevkit/Kerosene/pull/610) by [3150214587](https://github.com/3150214587)): İ, I, ı and i are the same letter to Search All,
+  and É finds é. That goes for the menu's rows, and for vehicles, people, weapons, items, clothes, animations, the Workshop and the search boxes in their pages too. **Works in game** (Search All, in English, with Turkish letters typed).
+- **`install.bat` no longer sets off a false virus alarm**: an antivirus took it for a hidden script, only because of how many of its variables had names in
+  capitals. They have other names now, and it does just what it did before. On December 30, VirusTotal found nothing in `install.bat` or `update.bat` (0 of 62).
+
+### Changed
+
+- **ViceHook 0.38.1 in both zips** (0.15.5 had 0.38.0), with [one crash fix](https://github.com/0x000NULL/vicehook/releases/tag/v0.38.1): the game could close when you loaded a save after something a mod
+  tried to spawn had failed. `install.bat` and `update.bat` put it in for you.
+
+### Known limits
+
+- **Barber, Nails and Tattoo Anywhere can still hitch once as they open**: 0.07 to 0.1 seconds on Vodka Continued, up to 0.3 seconds with the barber on Tequila.
+- **Tire Sidewall is still missing in Every Part in the Game**, the other half of [#638](https://github.com/ACDevkit/Kerosene/issues/638).
+- **Mod Shop Anywhere without any message** ([#637](https://github.com/ACDevkit/Kerosene/issues/637), [kellne](https://github.com/kellne)): no cause found yet. A ViceHook.log from it would help.
+- **A save that already lost health or stamina to a training lock isn't repaired by itself** ([#617](https://github.com/ACDevkit/Kerosene/issues/617)): Kerosene can't tell it from a character who is just worn out.
+- **With VISE a radio station stays on the wheel, silent, once it's off**, until the game is restarted, and each Insert reload takes the place of one more of the game's stations.
+- **Places on the map are found by their English names only**, in every language.
+- **A mission can still change a weather you picked** while Keep This Weather is off. Switch it on to keep yours.
+
+### Developer notes
+
+- **Short-term heap** (`src/script_heap.h`, [#646](https://github.com/ACDevkit/Kerosene/pull/646)): the controller is settled once it is outside the 2 MiB from `game+0xABCE178`. `tests/script_heap_test.cpp` has addresses from real logs.
+- **Two copies** (`npcClothes::aside`, `back`, called by `instance::waitForTurn`): the copy that waits gives the named event away, and takes it again when the game is its own.
+  `tests/unload_test.cpp`. ViceHook.log now has the full paths of both copies.
+- **Load pace** (`src/load_pace.h`, `src/here_loading.cpp`): the points the shop scripts may use in a frame go up while three frames together stay within a tenth (or 3 ms) of the usual
+  frame, and down otherwise. ViceHook.log has a line for each opening (`loaded in ...`). `tests/load_pace_test.cpp` runs it on a model made from frames measured in game.
+- **The flow manager is remembered** for a story session (`vccEnlist`): finding it read the whole script heap at each opening, some 40 ms in one frame.
+- **Weather hold** (`src/weather_hold.h`, `holdTick` in `weather.cpp`, #644): the game's frozen flag flips for 0.1 s every 4 s while the forced weather is Kerosene's. Not while the
+  activity flag is set (the launchers don't count then), and not while an addon has the flag. ViceHook.log says `weather: holding ...`, and `was taken away` with
+  what the game has instead. `tests/weather_hold_test.cpp` runs it against a model of the launchers' fix.
+- **Training rewards** (`src/training_rewards.h`, #617): the game's own reward (Shared `3DCECF`) keeps the difference between attribute 30 or 31 and 0 or 1; so does `syncRewards` now,
+  for the character and for the ped you play. `tests/training_rewards_test.cpp`, and the simulator's training session.
+- **Stations with VISE** (`undo.cpp`, `vhx::viseBridge`, #614, #616): VISE is known by an export of its own ViceHook.dll. A station Kerosene plays isn't removed there; it goes silent,
+  and is used again under the same name. `tests/undo_test.cpp` has a model of it.
+- **Personal vehicle** (#419): `0x3A1A82` isn't called any more, only `0x3B079C`. The wait ends after 20 answers or 30 seconds.
+- **Search text** (`src/search_text.h`, #610): `searchtext::fold` is for both sides of a search only. Model names, keys and paths stay on `util::lower`.
+
+### Pull requests in this release
+
+- [#646](https://github.com/ACDevkit/Kerosene/pull/646), [vulcan-raven](https://github.com/vulcan-raven), "Mod Shop Anywhere: ask the game where its short-term heap is (#638)". Thank you!
+- [#616](https://github.com/ACDevkit/Kerosene/pull/616), [Ruslik31](https://github.com/Ruslik31), "Prevent repeated KERO Radio registration after VISE rejects a station icon". Thank you!
+- [#610](https://github.com/ACDevkit/Kerosene/pull/610), [3150214587](https://github.com/3150214587), "Fix Search All matching for Turkish dotted and dotless I". Thank you!
+- [#419](https://github.com/ACDevkit/Kerosene/pull/419), [fraustiz](https://github.com/fraustiz), the last commit, "Personal Vehicle: only wait for the tracking, never finish it". Thank you!
+
 ## 0.15.5-alpha (2026-12-30)
 
 **The game's own barber, nail salon, tattoo parlour, clothes shop and mod shop open right where you stand, guns Kerosene gives you stay after a

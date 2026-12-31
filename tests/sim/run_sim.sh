@@ -129,6 +129,36 @@ pc_clock_test=$(mktemp)
 trap 'rm -f -- "$pc_clock_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../pc_clock_test.cpp -o "$pc_clock_test" && "$pc_clock_test"
 )
+# A picked weather stays with a launcher's weather fix running (0.15.6, #644).
+(
+hold_test=$(mktemp)
+trap 'rm -f -- "$hold_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../weather_hold_test.cpp -o "$hold_test" && "$hold_test"
+)
+# Mod Shop Anywhere: whether an object left the game's short-term heap (0.15.6, #638).
+(
+heap_test=$(mktemp)
+trap 'rm -f -- "$heap_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../script_heap_test.cpp -o "$heap_test" && "$heap_test"
+)
+# The pace the Anywhere menus load at (0.15.6).
+(
+load_test=$(mktemp)
+trap 'rm -f -- "$load_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../load_pace_test.cpp -o "$load_test" && "$load_test"
+)
+# Training Levels: the health and stamina under a maximum that moves (0.15.6, #617).
+(
+rewards_test=$(mktemp)
+trap 'rm -f -- "$rewards_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../training_rewards_test.cpp -o "$rewards_test" && "$rewards_test"
+)
+# What a search takes for the same text (#542, #610): every I, and that each search box folds both sides.
+(
+fold_test=$(mktemp)
+trap 'rm -f -- "$fold_test"' 0
+g++ -std=c++17 -O2 -w -Ishim ../search_text_test.cpp -o "$fold_test" && "$fold_test"
+)
 # Pause Mission Timers' clock (0.15.5, #387): what a script is told through a pause, and when it goes off by itself.
 (
 clock_test=$(mktemp)

@@ -1,4 +1,4 @@
-{"version":"0.15.5-alpha","pages":{
+{"version":"0.15.6-alpha","pages":{
 "main":{"title":"Main Menu","items":[
 {"label":"Search All","desc":"Find anything as you type: every option and page, plus vehicles, peds, animations and places. Use a result there or press Right to go to it. / opens it anywhere.","type":"link","to":"m281"},
 {"label":"Favorites","desc":"Your own shortlist of up to 50 rows and pages, plus favorite vehicles, peds, weapons, items, places and animations. = adds or removes a row; Shift+= the page.","type":"link","info":"0","to":"m277"},
@@ -29330,7 +29330,7 @@
 {"label":"Trusted Keys","desc":"How many Workshop signing keys this Kerosene trusts. 0: a developer build, which can't use the Workshop.","type":"info","info":"1"}]},
 "m254":{"title":"Diagnostics","items":[
 {"label":"Export Diagnostic Log","desc":"Save Kerosene version, paths, loaded addons, Workshop state and the recent ViceHook/VISE log to a single text file on your Desktop (or Kerosene folder) for support. It names folders on your PC, so look through it before you share it.","type":"action"},
-{"label":"Kerosene","desc":"Plugin version.","type":"info","info":"v0.15.5-alpha"},
+{"label":"Kerosene","desc":"Plugin version.","type":"info","info":"v0.15.6-alpha"},
 {"label":"Game Build","desc":"Kerosene was built and checked against Xbox Series 1.0.2.1.","type":"info","info":"Xbox Series 1.0.2.1 (OK)"},
 {"label":"ViceHook","desc":"Hook version.","type":"info","info":"0.3.0"},
 {"label":"ViceHook Features","desc":"What Kerosene can use from your ViceHook.dll, and why anything is off.","type":"link","info":"47 of 47","isNew":true,"to":"m255"},
@@ -29418,7 +29418,7 @@
 {"label":"Other mods' menus","desc":"Your ViceHook.dll has this.","type":"info","info":"ready"},
 {"label":"ViceHook's support report","desc":"Your ViceHook.dll has this.","type":"info","info":"ready"}]},
 "m256":{"title":"About","items":[
-{"label":"Kerosene","desc":"A story-mode menu for GTA VI, built on the ViceHook SDK.","type":"info","info":"v0.15.5-alpha"},
+{"label":"Kerosene","desc":"A story-mode menu for GTA VI, built on the ViceHook SDK.","type":"info","info":"v0.15.6-alpha"},
 {"label":"Target","desc":"","type":"info","info":"Xbox Series 1.0.2.1"},
 {"label":"ViceHook","desc":"Script hook, overlay and spawn calls: github.com/0x000NULL/vicehook (MIT).","type":"info"},
 {"label":"GTA VI NativeDB","desc":"Native names and signatures: ScriptHook VI's NativeDB (CC BY 4.0), github.com/modpapi/scripthook-vi.","type":"info"},

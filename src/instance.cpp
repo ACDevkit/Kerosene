@@ -236,13 +236,15 @@ bool waitForTurn() {
             if (!told) {
                 told = true;
                 util::log("instance: another Kerosene (%s) already runs this game; this copy (%s) waits and does nothing",
-                          fileName(g_shared->ownerPath).c_str(), fileName(g_selfPath).c_str());
+                          util::toUtf8(g_shared->ownerPath).c_str(), util::toUtf8(g_selfPath).c_str());
+                npcClothes::aside();
             }
         }
         WAIT(0);
     }
     g_owner = true;
     g_nextScan = 0;
+    npcClothes::back();
     return true;
 }
 

@@ -48,6 +48,7 @@
 // Once the parts of a change to the wheels are on, the game's own tire repair runs (repairWheels): a wheel keeps "burst", "tire
 // gone" and "runs on its brake disc" through a change of parts, Back to Stock's too, and went on scraping the road.
 #include "kerosene.h"
+#include "search_text.h"
 #include "vehshop_setups.h"
 #include "vehshop_stock.h"
 #include "vehshop_tires.h"
@@ -1393,11 +1394,11 @@ void buildEveryPart(ui::Menu& m) {
     size_t other = 0;
     const std::vector<uint32_t> all = gameParts(c.v, g_slot, &other);
     if (all.empty()) { m.info("No parts", "The game's catalog has no part for this slot."); return; }
-    const std::string f = util::lower(m.filter);
+    const std::string f = searchtext::fold(m.filter);
     std::vector<std::pair<std::string, uint32_t>> rows;
     for (uint32_t item : all) {
         const std::string n = itemName(item);
-        if (!f.empty() && util::lower(n).find(f) == std::string::npos) continue;
+        if (!f.empty() && searchtext::fold(n).find(f) == std::string::npos) continue;
         rows.emplace_back(n, item);
     }
     std::sort(rows.begin(), rows.end());
@@ -1595,11 +1596,10 @@ int fitByHash(uint32_t item) {
 std::vector<std::pair<uint32_t, std::string>> findParts(const std::string& text, size_t most) {
     load();
     std::vector<std::pair<uint32_t, std::string>> out;
-    std::vector<std::string> words;
-    for (const std::string& w : util::split(util::lower(util::trim(text)), ' ')) if (!w.empty()) words.push_back(w);
+    const std::vector<std::string> words = searchtext::terms(searchtext::fold(util::trim(text)));
     if (words.empty()) return out;
     for (const auto& [item, name] : g_parts) {
-        const std::string l = util::lower(name);
+        const std::string l = searchtext::fold(name);
         bool all = true;
         for (const std::string& w : words) if (l.find(w) == std::string::npos) { all = false; break; }
         if (all) out.emplace_back(item, name);

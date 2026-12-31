@@ -1,5 +1,6 @@
 // Kerosene - Mod Shop Anywhere: the game's own mod shop menu on the vehicle you sit in, anywhere, with the parts of every shop, free of charge.
 #include "here_modshop.h"
+#include "script_heap.h"
 
 #if defined(_WIN32) && defined(_MSC_VER)
 #include <cstring>
@@ -7,7 +8,9 @@
 namespace nativeWardrobe {
 namespace {
 // The mod shop. It asks for the parts of 10 slots a frame (5AA423; a car has some 400), then builds its pages with 350 points a frame (99F01D).
-CodeSet g_modShopLoad{"the mod shop's load limits", {{0x5AA693, 10, 200, true}, {0x99F183, 350, 7000, false}, {0x99F199, 350, 7000, false}}, 0};
+// That takes 5 s and more; 200 and 7000 took one, with frames of 100 to 330 ms. So ours follow the frames (here_loading.cpp).
+CodeSet g_modShopLoad{"the mod shop's load limits", {{0x5AA693, 10, 20, true}, {0x99F183, 350, 700, false}, {0x99F199, 350, 700, false}}, 0};
+constexpr loadPace::Limits kModShopPace{200, 7000, 28.0, 21.0};
 // Mod Shop Anywhere: the game's own mod shop menu on the car you sit in, anywhere. Steps, as the shop's own script does them:
 // make the controller (vccReady), let it run in the story's flow manager (vccEnlist), prepare and start it, say "go" (3BD79F: the
 // shop does that once the car is parked), and after you leave say "done" (3BD839), which gives the camera and controls back.
@@ -71,6 +74,10 @@ bool vccTakeOver(ScriptContext script, double now) {
     g_vccOwed = was.owed;
     holdCar(true);
     shopOn();
+    if (Vcc(was.state) == Vcc::Started) {  // it was still loading
+        paceStart(g_modShopLoad, "Mod Shop Anywhere", kModShopPace, true);
+        g_modShopLoad.on(script.shared);
+    }
     vccState(Vcc(was.state), now);
     util::log("Mod Shop Anywhere: goes on after the reload (state %u)", was.state);
     return true;
@@ -92,6 +99,7 @@ bool vccStart(uintptr_t image, ScriptContext script, uintptr_t ctl) {
     if (!vccEnlist(image, script, ctl)) return false;
     g_vccCtl = ctl;
     g_vccCar = v;
+    paceStart(g_modShopLoad, "Mod Shop Anywhere", kModShopPace, true);
     g_modShopLoad.on(script.shared);
     shopOn();
     uint64_t r = 0;
@@ -118,12 +126,14 @@ bool vccStart(uintptr_t image, ScriptContext script, uintptr_t ctl) {
 }
 }  // namespace
 bool modShopOpen() { return g_vcc != Vcc::Off; }
+bool modShopShown() { return g_vcc == Vcc::Open; }
 void modShopHere() {
     jobs::post("Mod Shop Anywhere", [] {
         const auto image = reinterpret_cast<uintptr_t>(getGameBase());
         const auto script = currentStoryScript();
         const double now = util::now();
         const VccNote* n = vccNote();  // also one a reload left open, not taken over yet
+        if (g_vcc == Vcc::Made || g_vcc == Vcc::Started) return util::notify("Still opening the mod shop, one moment");
         if (g_vcc != Vcc::Off || menuOpen() || (n && n->size == sizeof(VccNote) && n->state >= uint32_t(Vcc::Started))) return util::notify("A menu is already open");
         if (vmUncertain) return util::notify("Mod Shop Anywhere is off after an error: restart the game");
         if (!script.shared) return util::notify("Not possible right now");
@@ -134,6 +144,7 @@ void modShopHere() {
         if (weatherfix::missionNow() == 1) return util::notify("Mod Shop Anywhere: not in a mission or activity");
         if (!npcClothes::alone()) return util::notify("One moment, Kerosene was just reloaded. Try again in a few seconds");
         if (!vccReady(image, script)) return util::notify("Mod Shop Anywhere doesn't work here");
+        util::notify("Opening the mod shop...");
         g_vccAsked = game::vehicle();
         vccState(Vcc::Made, now);
     });
@@ -177,6 +188,7 @@ void modShopTick(double now) {
             const auto s = currentStoryScript();
             bool o = false;
             const auto c = vccInList(img, s, &o);
+            if (!c || !o) util::log("Mod Shop Anywhere: the controller isn't ready (it's at %llX, the short-term heap starts at %llX; 0: not found)", (unsigned long long)c, (unsigned long long)read<uintptr_t>(img + scriptheap::kYoungAt));
             const bool ok = c && o && vccStart(img, s, c);
             util::log("Mod Shop Anywhere: start %s", ok ? "run" : "FAILED");
             if (!ok) { vccGiveBack(); util::notify("Mod Shop Anywhere doesn't work here"); }
@@ -190,8 +202,9 @@ void modShopTick(double now) {
             return;
         }
         if ((flags & 0x10) != 0) { util::log("Mod Shop Anywhere: open after %.2f s", t); return vccState(Vcc::Open, now); }
-        if (t < 25) return;
+        if (t < 17) return;  // (the game itself gives up after 15 s: 3BD7D5)
         util::log("Mod Shop Anywhere: not open in time (menu %llX flags %X): stopped", (unsigned long long)menu, flags);
+        util::notify("Mod Shop Anywhere doesn't work here");
         g_vccOwed = 2;
         return vccState(Vcc::Leaving, now);
     case Vcc::Open:  // leaving in the menu clears +0x158 and waits for the shop to say "done"

@@ -75,7 +75,7 @@ and Z-ROX), `tuner.cpp` (0.15.0: the Handling Tuner; `handling_tune.h`), `shots.
 that's loaded, and whose it is), `vault.cpp` (0.15.0: Open Nearest Vault), `camera_feel.cpp` with `camera_motion.h` and `mouse_turn.h` (0.15.0: one camera core for
 the Spooner, the Detached Freecam and Noclip), `game_values.h` and `body_parts.h` (0.15.0: the names an addon can use), the `addon_*.inl` parts of `addons.cpp` and the
 `undo_*.inl` parts of `undo.cpp` (0.15.0). Rules that need no game are in small headers of their own (`menu_stack.h`, `window_chain.h`, `click_claim.h`, `row_step.h`, `piece_asks.h`,
-`saved_lines.h`, `gun_base.h`, `ignore_you.h`, `plane_boost.h`, `wardrobe_rules.h`, `theme_delete.h`), each with a test in `tests/` that says at its top what it checks.
+`saved_lines.h`, `gun_base.h`, `ignore_you.h`, `plane_boost.h`, `wardrobe_rules.h`, `theme_delete.h`, `script_heap.h`, `load_pace.h`, `training_rewards.h`, `search_text.h`), each with a test in `tests/` that says at its top what it checks.
 Then `keybinds.cpp` (Settings > Key Bindings: any key, combination or pad combo runs a menu row with the menu
 closed, through `ui::pickRow` / `ui::runRow`; 0.11.0, from Gamen0ut's #109), `favorites.cpp` and `search.cpp` (0.13.0:
 Favorites and Search All, on the menu engine alone: rows named by `ui::RowRef`, found with `ui::findRef`, reached with
@@ -125,7 +125,7 @@ turns a used-up share into `KEROSENE_LIMIT` and a log line. The game's own messa
 `undo.cpp` alone, `tests/undo_addons_test.cpp` the test addons on the real `addons.cpp`, stopped in every way, and all of *Run All Automatic Tests*; `tests/street_race_test.cpp` drives whole races with `examples/street-race` on a stand-in Kerosene),
 the game's own menus where you stand (Barber, Nails, Tattoo, Clothes and Mod Shop Anywhere): `here.h` lists its files. The shop's
 script controller is started through the script VM, on the story script's thread, with a camera of Kerosene's own
-(`here_script.cpp`, `here_shop.cpp`, `here_camera.cpp`), `here_prices.cpp` (the prices, 0 while such a menu is open),
+(`here_script.cpp`, `here_shop.cpp`, `here_camera.cpp`, `here_loading.cpp`), `here_prices.cpp` (the prices, 0 while such a menu is open),
 `modshop_extras.h` (the mod shop's Extras tab and its files; its full upgrades are chosen by `vehperf.cpp`, the game's own rating of
 the car, and `allround.h` with `perf_parts.inc`, each part's measured effect; tests/allround_test.cpp, tests/modshop_upgrade_test.cpp), `nhook.cpp` (a stub over one of the game's native handlers),
 `barber/sync_hook.cpp` (you stay where you are when the menu ends), `nails/hand_mix.cpp` (her hand follows the stick),

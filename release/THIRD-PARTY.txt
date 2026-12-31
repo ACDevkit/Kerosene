@@ -230,7 +230,7 @@ Objects (Spawn by Hash, 0.12.0) - ViceHook's spawning notes, with ScriptHook VI'
   Spooner (github.com/Kyuhl, pull request #106). Kerosene's code (src/spawn.cpp, src/game.cpp) is its own.
 
 Make It My Personal Vehicle (0.15.5) - ScriptHook VI's published notes (CC BY 4.0)
-  The two functions of the game's scripts it calls, and the layouts it reads, come from ScriptHook VI's notes
+  The functions of the game's scripts it calls, and the layouts it reads, come from ScriptHook VI's notes
   (https://github.com/modpapi/scripthook-vi). fraustiz wrote it for Kerosene (github.com/fraustiz, pull request #419).
 
 Training Levels: muscle and weight - worldsmith by worldsmithh (core/src/body.rs, GPL-3.0-or-later, used as research)

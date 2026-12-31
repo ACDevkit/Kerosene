@@ -249,6 +249,7 @@ void uiMain() {
         if (!instance::heartbeat(now)) {  // another copy took this game over: stand by until it's ours again
             mtimers::off(true);  // nothing here ends the pause any more, and the other copy can't put its own hooks in
             world::clockOff();
+            weather::settle();
             instance::waitForTurn();
             last = util::now();
             continue;
