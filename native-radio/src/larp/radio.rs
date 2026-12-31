@@ -16,6 +16,7 @@ pub struct Listing {
 pub struct Radio {
     listings: Vec<Listing>,
     volume: f32,
+    gain_pending: bool,
     settled: bool,
     logos: Vec<LogoWatch>,
     names: NamePublication,
@@ -138,11 +139,35 @@ pub const KNOWN: [Signature; 9] = [
 ];
 
 impl Radio {
-    pub fn show(&mut self, listings: Vec<Listing>, volume: f32) {
-        if self.listings == listings && self.volume == volume {
-            return;
+    pub fn set_gain(&mut self, db: f32) -> bool {
+        if !db.is_finite() { return false; }
+        let db = db.clamp(0.0, 6.0206);
+        if self.volume != db {
+            self.volume = db;
+            self.gain_pending = true;
         }
-        (self.listings, self.volume, self.settled) = (listings, volume, false);
+        true
+    }
+
+    // Retry a short game field write without invalidating the wheel or
+    // re-registering a station. Only our listed KERO hash is eligible.
+    fn apply_gain_with(&mut self, hash: u32, apply: impl FnOnce(u32, f32) -> bool) -> bool {
+        if !self.listings.iter().any(|entry| entry.hash == hash) { return false; }
+        if !self.gain_pending { return true; }
+        if !apply(hash, self.volume) { return false; }
+        self.gain_pending = false;
+        true
+    }
+
+    pub fn apply_gain(&mut self, hash: u32) -> bool {
+        self.apply_gain_with(hash, |h, db| registered_station(h).is_some_and(|station| sound::set_volume(station, db)))
+    }
+
+    pub fn show(&mut self, listings: Vec<Listing>) {
+        if self.listings == listings { return; }
+        self.listings = listings;
+        self.settled = false;
+        self.gain_pending = true;
         self.names.replace(Vec::new());
     }
 
@@ -154,6 +179,9 @@ impl Radio {
     }
 
     pub fn settle(&mut self) {
+        // A newly rebuilt deck needs our desired gain even when the slider
+        // itself did not change. Retry if the short write is busy.
+        self.gain_pending = true;
         let Some((manager, list)) = manager().and_then(|manager| Some((manager, stations(manager)?))) else {
             return;
         };
@@ -238,8 +266,7 @@ impl Radio {
     #[cfg(not(test))]
     pub fn tune_station(&self, hash: u32) -> Option<u64> {
         self.listings.iter().find(|listing| listing.hash == hash)?;
-        let station = station_of(hash)?;
-        (stations(manager()?)?.contains(&station) && read::<u32>(station + STATION_DECK_COUNT) == Some(1)).then_some(station)
+        registered_station(hash)
     }
 
     pub fn show_song(&mut self, hash: u32, title: &str, artist: &str) -> bool {
@@ -321,6 +348,11 @@ impl Radio {
 
         placed.then_some(station)
     }
+}
+
+fn registered_station(hash: u32) -> Option<u64> {
+    let station = station_of(hash)?;
+    (stations(manager()?)?.contains(&station) && read::<u32>(station + STATION_DECK_COUNT) == Some(1)).then_some(station)
 }
 
 pub fn station_of(hash: u32) -> Option<u64> {
@@ -540,5 +572,42 @@ mod logo_tests {
         watch.note_load(info::LogoLoad::Loaded);
         assert!(!watch.may_load(), "pool loads must be bounded");
         assert!(watch.due(t + Duration::from_secs(4)), "still repair a loaded key after exhausting load attempts");
+    }
+}
+
+#[cfg(test)]
+mod gain_tests {
+    use super::*;
+    fn entry() -> Listing { Listing { hash: 42, name: "KERO".into(), logo: None } }
+    #[test]
+    fn gain_is_finite_bounded_and_does_not_invalidate_station() {
+        let mut radio=Radio::default();
+        radio.show(vec![entry()]);
+        radio.settled=true;
+        assert!(radio.set_gain(99.0));
+        assert_eq!(radio.volume,6.0206);
+        assert!(radio.settled);
+        assert!(!radio.set_gain(f32::NAN));
+        assert!(!radio.set_gain(f32::INFINITY));
+        assert!(!radio.set_gain(f32::NEG_INFINITY));
+        assert_eq!(radio.volume,6.0206);
+        assert!(radio.set_gain(-5.0));
+        assert_eq!(radio.volume,0.0);
+    }
+    #[test]
+    fn unavailable_gain_is_retried_only_for_own_station_and_survives_stop_start() {
+        let mut radio=Radio::default();
+        radio.show(vec![entry()]);
+        assert!(radio.set_gain(3.0));
+        assert!(!radio.apply_gain_with(42,|id,db| {assert_eq!((id,db),(42,3.0));false}));
+        assert!(!radio.apply_gain_with(77,|_,_|panic!("other station must never be touched")));
+        assert!(radio.apply_gain_with(42,|id,db| {assert_eq!((id,db),(42,3.0));true}));
+        assert!(radio.apply_gain_with(42,|_,_|panic!("no unnecessary repeated write")));
+        radio.show(vec![]);
+        assert!(radio.set_gain(5.0));
+        assert!(!radio.apply_gain_with(42,|_,_|panic!("disabled station must not be changed")));
+        radio.show(vec![entry()]);
+        assert_eq!(radio.volume,5.0);
+        assert!(radio.apply_gain_with(42,|id,db| {assert_eq!((id,db),(42,5.0));true}));
     }
 }

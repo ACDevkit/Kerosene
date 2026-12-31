@@ -75,7 +75,7 @@ impl Station {
         } else {
             Vec::new()
         };
-        self.radio.show(entries, 0.0);
+        self.radio.show(entries);
         self.check = None;
     }
     fn pump(&mut self) -> bool {
@@ -86,7 +86,7 @@ impl Station {
             self.check = Some(Instant::now());
             self.radio.settle();
         }
-        if self.enabled { self.radio.publish_names(); }
+        if self.enabled { self.radio.apply_gain(self.hash); self.radio.publish_names(); }
         let listening = self.enabled && self.radio.tuned() == Some(self.hash);
         if listening != self.tuned {
             self.tuned = listening;
@@ -149,6 +149,16 @@ pub extern "C" fn kr_tune(hash: u32, a: u64, b: u64, turn_on: extern "C" fn(u64,
         return 0;
     };
     i32::from(larp::tune(station, [a, b], || turn_on(a, b)))
+}
+// Accept the desired boost even when registration/clear is still in flight.
+// The only caller is the KERO script, and pump retries without re-registering.
+#[unsafe(no_mangle)]
+pub extern "C" fn kr_set_gain(mixer_db: f32) -> i32 {
+    let Ok(mut guard) = STATION.try_lock() else { return 0; };
+    let Some(s) = guard.as_mut() else { return 0; };
+    if !s.radio.set_gain(mixer_db) { return 0; }
+    if s.enabled { s.radio.apply_gain(s.hash); }
+    1
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn kr_stop() {

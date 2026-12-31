@@ -204,8 +204,8 @@ pub fn give_back(station: u64) {
     }
 }
 
-pub fn set_volume(station: u64, volume: f32) {
-    write(station + block::DECK + DECK_VOLUME, volume - OUTSIDE_AUDIO_GAIN);
+pub fn set_volume(station: u64, volume: f32) -> bool {
+    titles::with_live_deck(station, |deck| write(deck + DECK_VOLUME, volume - OUTSIDE_AUDIO_GAIN))
 }
 
 pub fn is_heard(station: u64) -> bool {

@@ -96,6 +96,13 @@ pub fn apply(deck: u64) -> bool {
     ok
 }
 
+// A short embedded-deck write shares the existing clear guard. No game
+// calls, lock waits or reads through the game-owned title pointer.
+pub(super) fn with_live_deck(station: u64, write_field: impl FnOnce(u64) -> bool) -> bool {
+    let Some(_guard) = try_write(station) else { return false; };
+    if !slot(station).is_some_and(|s| s.usable(station)) { return false; }
+    write_field(station + block::DECK)
+}
 // Only reconstruct an unlisted/fully removed deck; by then the game's clear
 // has freed its array. Do not proactively free a still-live game's title.
 pub fn empty(station: u64) -> bool {
@@ -212,6 +219,31 @@ mod tests {
         let current: Slot = read(deck+SLOT).unwrap();
         assert_eq!(read::<[u32; 2]>(current.data), Some([0, 789]));
         assert_eq!(stock_clear(deck), 0);
+    }
+    #[test]
+    fn mixer_gain_updates_only_live_uncontended_deck() {
+        let station=allocate(0x2000).unwrap();
+        let deck=station+block::DECK;
+        let gain=deck+0x210;
+        write(gain, -17.0f32);
+        super::super::sound::set_volume(station, 3.0);
+        assert_eq!(read::<f32>(gain), Some(-17.0), "no write to uninitialised deck");
+        assert!(install(station,42,alloc,free));
+        super::super::sound::set_volume(station, 6.0206);
+        assert_eq!(read::<f32>(gain), Some(6.0206-10.0));
+        let guard=try_write(station).unwrap();
+        super::super::sound::set_volume(station,0.0);
+        assert_eq!(read::<f32>(gain), Some(6.0206-10.0), "busy clear or title update must defer gain");
+        drop(guard);
+        super::super::sound::set_volume(station,0.0);
+        assert_eq!(read::<f32>(gain), Some(-10.0));
+        assert_eq!(stock_clear(deck),0);
+        super::super::sound::set_volume(station,6.0206);
+        assert_eq!(read::<f32>(gain),Some(-10.0),"cleared deck must not be changed");
+        assert!(install(station,42,alloc,free));
+        super::super::sound::set_volume(station,6.0206);
+        assert_eq!(read::<f32>(gain),Some(6.0206-10.0));
+        assert_eq!(stock_clear(deck),0);
     }
     #[test]
     fn protected_ids_include_game_applied_title_until_callback_advances() {
