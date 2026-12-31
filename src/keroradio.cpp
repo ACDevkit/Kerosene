@@ -12,6 +12,7 @@
 #include "undo.h"
 #include "vhx.h"
 #include "kero_station.h"
+#include "kero_play.h"
 
 namespace keroradio {
 namespace {
@@ -71,9 +72,22 @@ void play() {
     if (const std::string why = vhx::why(vhx::Feature::Radio); !why.empty()) return util::notify("%s", why.c_str());
     if (!g_on) return util::notify("KERO Radio is off");
     if (!isUp()) return util::notify("Put some songs in mods\\Kerosene\\radio first");
-    undo::Value v;
-    v.u = station();
-    if (!vhx::calls().radioStationNow() || !undo::set(undo::kKerosene, undo::radioTune(), v)) return util::notify("Get in a vehicle with a radio first");
+    const uint32_t target = station();
+    const auto attempt = kero_play::request(game::vehicle().valid(), target,
+        [] { return vhx::calls().radioStationNow(); },
+        [](uint32_t hash) {
+            undo::Value v;
+            v.u = hash;
+            return undo::set(undo::kKerosene, undo::radioTune(), v);
+        });
+    if (attempt.result == kero_play::Result::NoVehicle) {
+        util::log("kero radio: tune not attempted without a player vehicle (target 0x%08X)", target);
+        return util::notify("Get in a vehicle with a radio first");
+    }
+    if (attempt.result == kero_play::Result::Refused) {
+        util::log("kero radio: tune refused in a vehicle (current 0x%08X, target 0x%08X)", attempt.previous, target);
+        return util::notify("Could not tune to KERO Radio. Turn the car's radio on and try again.");
+    }
     g_played = util::now();
     util::notify("This car's radio is on KERO Radio");
 }
