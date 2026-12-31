@@ -13,6 +13,7 @@
 #include "vhx.h"
 #include "kero_station.h"
 #include "kero_play.h"
+#include "kero_gain.h"
 
 namespace keroradio {
 namespace {
@@ -105,7 +106,11 @@ void read(const util::Ini& ini) {
     g_on = ini.geti("kero_radio", 1) != 0;
     g_shuffle = ini.geti("kero_radio_shuffle", 0) != 0;
     g_fast = ini.geti("kero_radio_fast_tuning", 1) != 0;
-    g_volume = std::clamp(ini.geti("kero_radio_volume", 100), 0, 100);
+#ifdef KERO_NATIVE_RADIO
+    g_volume = std::clamp(ini.geti("kero_radio_volume", 100), 0, kero_gain::maxPercent(true));
+#else
+    g_volume = std::clamp(ini.geti("kero_radio_volume", 100), 0, kero_gain::maxPercent(false));
+#endif
 }
 void write(util::Ini& ini) {
     ini.seti("kero_radio", g_on);
@@ -157,6 +162,9 @@ void tick(double now) {
 }
 
 int buildMenu() {
+    const bool native = native_station::selected();
+    const int volumeMax = kero_gain::maxPercent(native);
+    g_volume = std::min(g_volume, volumeMax);
     const int id = ui::create("KERO Radio");
     const std::string why = vhx::why(vhx::Feature::Radio);
     ui::get(id)
@@ -170,7 +178,7 @@ int buildMenu() {
         .markNew("0.15.0").offIf(why)
         .info("Songs", "How many songs are on it. New ones in the folder are found within a few seconds. Songs over about 12 minutes are left out.",
               [] { return isUp() ? std::to_string(songs::count(station())) : i18n::tr("None yet"); })
-        .integer("Volume", &g_volume, 0, 100, 5, "%d%%", (native_station::selected() ? "How loud KERO Radio is before the game's own radio mixer." : "How loud KERO Radio is. The game's own volume settings don't change it."), [] { apply(); settingsm::save(); })
+        .integer("Volume", &g_volume, 0, volumeMax, 5, "%d%%", (native ? "100% is the nominal radio level; above the old maximum, the game mixer adds gain." : "How loud KERO Radio is. The game's own volume settings don't change it."), [] { apply(); settingsm::save(); })
         .noSave().markNew("0.15.0").offIf(why)
         .toggle("Shuffle", &g_shuffle, "On: a new order each time. Off: by file name.", [] { apply(); settingsm::save(); })
         .noSave().markNew("0.15.0").offIf(why);

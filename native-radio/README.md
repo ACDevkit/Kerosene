@@ -28,7 +28,12 @@ game combination still needs an in-game compatibility check.
 4. Enable KERO Radio and tune to it in a vehicle. Turn Shuffle off for
    case-insensitive filename order. Changing the option keeps the current
    track. The KERO volume slider controls gain before the game mixes the
-   signal. The standard build's volume help text describes the legacy path.
+   signal. The native slider ranges from 0 to 200%: 100% is calibrated to
+   42.5% of the earlier uncalibrated PCM amplitude, and 200% is twice the
+   earlier unity level. Above unity the game mixer supplies up to +6 dB;
+   PCM itself stays within its signed sample range. Actual output can still
+   depend on the mixer and other game sounds. The standard build retains its
+   0-100% legacy range.
 
 The decoder setup uses inline PowerShell commands, so it does not require
 changing the Windows script execution policy. On the first build,

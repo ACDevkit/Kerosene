@@ -1,6 +1,7 @@
 // Kerosene - the songs of addons' radio stations: see radio_songs.h.
 #include "kerosene.h"
 #include "radio_songs.h"
+#include "kero_gain.h"
 #include "vhx.h"
 #ifdef KERO_NATIVE_RADIO
 #include "kero_station.h"
@@ -66,8 +67,18 @@ void reception(double now, bool picked) {
     const bool changed = opened != g_tuned;
     if (changed || g_gain != g_own.level) {
         g_tuned = opened;
-        g_gain = g_own.level;
-        kair::listen(picked, g_own.level);
+        const auto gain = kero_gain::native(g_own.level);
+        // If the native gain command could not be accepted, mute briefly and
+        // retry next script tick instead of pairing PCM with an old boost.
+        if (native_station::set_gain(gain.mixerDb)) {
+            if (g_gain != g_own.level) util::log("kero radio: volume %.0f%%, PCM scale %.3f, requested mixer boost %.2f dB",
+                g_own.level * 100.0f, gain.pcm, gain.mixerDb);
+            g_gain = g_own.level;
+            kair::listen(picked, gain.pcm);
+        } else {
+            g_gain = -1; // retry even when only the receiver state changed
+            kair::listen(false, 0);
+        }
         if (!opened && changed) {
             auto info = kair::inspect();
             util::log("kero radio: receiver off at %.2fs, programme keeps running, mode=%s opens=%llu decoded=%llu sent=%llu frames",
@@ -137,7 +148,7 @@ double least(const wchar_t* file, uint64_t size) {
     const bool packed = dot && (!_wcsicmp(dot, L".mp3") || !_wcsicmp(dot, L".aac"));
     return std::clamp(double(size) / (packed ? 45e3 : 600e3), 0.5, 10.0);
 }
-float loudOf(uint32_t station) { return station == g_own.station ? g_own.level : g_loud; }
+float loudOf(uint32_t station) { return station == g_own.station ? kero_gain::legacy(g_own.level) : g_loud; }
 template <class F> void eachSong(const std::wstring& folder, F fn) {
     WIN32_FIND_DATAW f;
     const HANDLE h = FindFirstFileW((folder + L"\\*").c_str(), &f);
@@ -234,7 +245,7 @@ void own(uint32_t station, float level, bool shuffle) {
         return;
     }
 #endif
-    if (g_sound && g_hearing == station) vhx::calls().audioVolume(g_sound, level);
+    if (g_sound && g_hearing == station) vhx::calls().audioVolume(g_sound, kero_gain::legacy(level));
     if (!order) return;
     for (Station& s : g_stations)
         if (s.hash == station) arrange(s, g_hearing == station && g_sound && g_at < s.songs.size() ? std::wstring(s.songs[g_at].path) : std::wstring());

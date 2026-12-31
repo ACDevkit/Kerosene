@@ -1,9 +1,11 @@
 #include "kero_air.h"
 #include "kero_codec.h"
+#include "kero_gain.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <iostream>
 #include <thread>
 using namespace std::chrono_literals;
@@ -84,6 +86,18 @@ int main() {
           "muted fast mode still prebuffers without reopening");
     listen(true,1);
     check(kr_fill_pcm(46,pcm.data(),pcm.size(),256)==256,"unmute is primed");
+    // Same live PCM played at the user-facing calibrated slider positions.
+    const int raw = pcm.front();
+    const auto volumeBefore = inspect();
+    listen(true,kero_gain::native(1.0f).pcm);
+    auto gotNominal = wait([&]{return kr_fill_pcm(46,pcm.data(),pcm.size(),256)==256;},80);
+    const int nominal = pcm.front();
+    listen(true,kero_gain::native(2.0f).pcm);
+    auto gotBoost = wait([&]{return kr_fill_pcm(46,pcm.data(),pcm.size(),256)==256;},80);
+    const int boost = pcm.front();
+    check(gotNominal && std::abs(nominal - raw*0.425f)<12, "100% has calibrated PCM amplitude");
+    check(gotBoost && std::abs(boost - raw)<12 && pcm[1]==-pcm[0] && std::abs(boost*std::pow(10.f,kero_gain::native(2.0f).mixerDb/20.f)-2*raw)<24, "200% keeps PCM at unity and supplies a separate +6 dB mixer boost");
+    check(inspect().opens==volumeBefore.opens && inspect().serial==volumeBefore.serial, "volume change does not reopen decoder or restart programme");
     listen(false,1);
     fast(false);
     check(wait([]{return !inspect().decoding;}),"economy closes decoder while untuned");

@@ -9,6 +9,7 @@
 #include "vhx.h"
 extern "C" int kr_probe(uint64_t base);
 extern "C" uint32_t kr_current();
+extern "C" int kr_set_gain(float mixerDb);
 extern "C" int kr_configure_labels(int (*set)(uint32_t, const char*), void (*clear)(uint32_t));
 extern "C" int kr_start(uint64_t base, uint32_t hash, const char* dataPath);
 extern "C" int kr_tune(uint32_t hash, uint64_t a, uint64_t b, void (*turnOn)(uint64_t, uint64_t));
@@ -46,6 +47,7 @@ inline bool selected() {
     }();
     return usable;
 }
+inline bool set_gain(float mixerDb) { return active && kr_set_gain(mixerDb) != 0; }
 inline uint32_t current(uint32_t reported) {
     if (reported || !started) return reported;
     return kero_backend::current(reported, started, songs::radioIsOn(), kr_current);
