@@ -226,6 +226,7 @@ void startAdd() {
         if (index < 0 || index >= int(m.items.size())) return;
         const ui::Item& it = m.items[size_t(index)];
         if (menu == g_menu || menu == g_editMenu) return util::notify("Key Bindings' own rows can't be bound");
+        if (!m.bindable) return util::notify("This page's rows can't be bound: they change with what you opened it for");
         if (!ui::runnable(it) || it.key.empty())
             return util::notify("%s can't be bound: it only shows something", it.label.c_str());
         // 0.15.0 (#411): a key on such a row opened its page and waited for a key each time, instead of doing what it says.

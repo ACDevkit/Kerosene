@@ -5702,7 +5702,10 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel, flo
             arrow(">", right, cy, arrowCol, 2);
             end = right - PX(18);
         } else {
-            drawRowIcon(own, right - own.w, cy, lit, arrowCol);
+            if (const Style& a = S(PArrow); a.visible) {  // arrow_visible and arrow_alpha, as for the >
+                PartAlpha pa(a);
+                drawRowIcon(own, right - own.w, cy, lit, arrowCol);
+            }
             end = right - own.w - PX(8);
         }
         if (it.swatch) end = drawSwatch(it.swatch(), end, cy);

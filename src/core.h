@@ -327,6 +327,7 @@ struct Menu {
     const std::string* search = nullptr;
     std::function<bool(int from, int to)> reorder;
     bool copies = false;
+    bool bindable = true;  // 0.15.6: false where the rows act on whatever the page was opened for: a key would run them on another one later
     bool noSearch = false;  // 0.13.1: Search All doesn't index this page's rows (About: credits and versions, not options)
     int shown = -1;         // 0.15.6: only the first `shown` rows are drawn and moved through (Category Customization: the hidden ones
                             // are last, still there for what finds a row by its name); -1: every row. rebuild() sets it afresh

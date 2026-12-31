@@ -198,6 +198,7 @@ int buildMenu() {
     g_itemMenu = ui::create("Category", "category_item");
     for (const int id : {g_menu, g_orderMenu, g_itemMenu}) ui::get(id).remember = false;  // kept by save()
     for (const int id : {g_orderMenu, g_itemMenu}) ui::get(id).copies = true;  // named after the real categories: never favorited or searched as if they were
+    ui::get(g_itemMenu).bindable = false;  // one page for every category: its rows act on the one opened last
     ui::get(g_menu).rebuild = buildCustomization;
     ui::get(g_orderMenu).rebuild = buildOrder;
     ui::get(g_itemMenu).rebuild = buildItem;
