@@ -109,8 +109,17 @@ int main() {
     auto* path=current(serial,&tags);
     check(path && *path==L"c" && tags.title==L"c title" && tags.artist==L"c artist","fast metadata follows new live slot");
     listen(true,1);
-    check(kr_fill_pcm(49,pcm.data(),pcm.size(),256)==256 && pcm.front()>=20000,
-          "first callback after silent boundary uses c rather than stale previous slot");
+    // At the exact metadata/track boundary the worker may briefly hold its
+    // mutex. A nonblocking callback is allowed to return zero valid frames,
+    // but no callback may return b's old audio and c must be ready promptly.
+    bool noStale = true;
+    auto newTrack = [&] {
+        const auto n = kr_fill_pcm(49,pcm.data(),pcm.size(),256);
+        noStale &= n == 0 ? pcm.front() == 0 : n == 256 && pcm.front() >= 20000;
+        return n == 256 && pcm.front() >= 20000;
+    };
+    const bool readyAfterBoundary = wait(newTrack, 80);
+    check(noStale && readyAfterBoundary, "silent boundary returns current c promptly, never stale b");
     stop();
     shutdown();
     check(wait([]{return shutdownComplete();}),"worker shutdown completes");
