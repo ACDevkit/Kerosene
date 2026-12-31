@@ -11,6 +11,9 @@
 #include "kero_tags.h"
 
 namespace songs {
+#ifdef KERO_NATIVE_RADIO
+bool radioIsOn(); // verified player radio on the script thread
+#endif
 bool can();                                              // can it be done here? Else ViceHook has to play them
 void add(uint32_t station, const std::wstring& folder);  // reads which songs are there. The same station again: anew
 void reread(uint32_t station, const std::wstring& folder);  // the songs there now. The one that plays goes on, if it's still there

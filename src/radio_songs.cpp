@@ -70,7 +70,9 @@ void reception(double now, bool picked) {
         kair::listen(picked, g_own.level);
         if (!opened && changed) {
             auto info = kair::inspect();
-            util::log("kero radio: receiver off at %.2fs, programme keeps running, sent %llu frames",info.position,(unsigned long long)info.served);
+            util::log("kero radio: receiver off at %.2fs, programme keeps running, mode=%s opens=%llu decoded=%llu sent=%llu frames",
+                info.position, info.fast ? "fast" : "economy", (unsigned long long)info.opens,
+                (unsigned long long)info.decoded, (unsigned long long)info.served);
             g_waiting = false;
         }
     }
@@ -80,7 +82,9 @@ void reception(double now, bool picked) {
     if (path && (changed || g_reported != uint64_t(serial))) {
         g_reported = uint64_t(serial);
         auto info = kair::inspect();
-        util::log("radio: station 0x%08X (live #%llu at %.2fs)", g_airHash,(unsigned long long)info.serial,info.position);
+        util::log("radio: station 0x%08X (live #%llu at %.2fs, mode=%s opens=%llu decoded=%llu)",
+            g_airHash, (unsigned long long)info.serial, info.position, info.fast ? "fast" : "economy",
+            (unsigned long long)info.opens, (unsigned long long)info.decoded);
         g_waiting = true;
         g_audioCheck = now + 1.5;
     }
@@ -176,6 +180,10 @@ void stopSong() {
     if (id) vhx::calls().audioStop(id);  // one that's over too: until then it stays in memory
 }
 }  // namespace
+
+#ifdef KERO_NATIVE_RADIO
+bool radioIsOn() { return g_manager && g_players && radioOn(); }
+#endif
 
 bool can() {
     if (!vhx::ready(vhx::Feature::Radio) || !vhx::ready(vhx::Feature::WorldSounds)) return false;
