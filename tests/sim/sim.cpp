@@ -465,7 +465,7 @@ namespace wardrobe { bool dressFromWardrobe(bool keepStory); }
 static float g_timeScale = 1.f; static int g_timeScaleCalls = 0;
 static double g_simClock = -1; static int g_simDay = 0; static bool g_simClockStops = false; static int g_simPace = 5000;  // 0.15.5: the game's clock in seconds since midnight (-1: 9:00, still), the days gone by, PAUSE_CLOCK, ms to a minute
 // Weather (0.9.2): the game's previous / next weather and its freeze flag, as SET_WEATHER_TYPE's handler sets them.
-static uint32_t g_wPrev = 0x12345678, g_wNext = 0x12345678; static bool g_wFrozen = false; static float g_wRain = -0.01f;
+static uint32_t g_wPrev = 0x12345678, g_wNext = 0x12345678; static bool g_wFrozen = false; static uint32_t g_wForced = 0; static float g_wRain = -0.01f;
 static uint32_t g_tcMod = 0; static int g_tcIdx = -1;  // the script timecycle modifier
 // Fix Game Weather (0.13.0, KEROSENE_SIM_WFIX): a stand-in for the game's image with 1.0.2.1's weather state at its
 // addresses (weatherfix.cpp), the seasons' tables and the story condition set. The natives below change it as the game
@@ -1071,9 +1071,11 @@ uint64_t* nativeCall() {
     else if (n == "SET_TIME_SCALE") { g_timeScale = fcell(E(0)); ++g_timeScaleCalls; }
     else if (n == "SET_WEATHER_TYPE") {
         if (uint32_t(c[1]) && uint32_t(c[2])) g_wPrev = g_wNext = uint32_t(c[0]);
+        if (uint32_t(c[1])) g_wForced = uint32_t(c[2]) ? uint32_t(c[0]) : 0;
         if (g_wfImg && uint32_t(c[1])) wfSetI(0x0AB461CC, uint32_t(c[2]) ? 7 : -1);  // now + kept: forced; now: the cycle's way
     }
-    else if (n == "CLEAR_WEATHER_TYPE_PERSIST" && g_wfImg) wfSetI(0x0AB461CC, -1);
+    else if (n == "CLEAR_WEATHER_TYPE_PERSIST") { g_wForced = 0; if (g_wfImg) wfSetI(0x0AB461CC, -1); }
+    else if (n == "_GET_FORCED_WEATHER") memcpy(reinterpret_cast<void*>(c[0]), &g_wForced, 4);
     else if (n == "CLEAR_OVERRIDE_WEATHER" && g_wfImg) wfSetI(0x0AB46418, -1);
     else if (n == "VI_GET_CLOCK_EPOCH_SECONDS") g_ret[0] = uint64_t(int64_t(wfEpoch()));
     else if (n == "_0xA1AFF1EBFAAD1345" && g_wfImg) {  // the season native: by the season's and the part's name hashes
@@ -4753,7 +4755,7 @@ static int drivetrainRun(int phase) {
 // the three bytes go in with the fix and come out with it.
 namespace weatherfix { void testUseImage(void* base); }
 namespace ui { std::vector<std::string> testRowLabels(); }
-namespace weather { void testFallen(void* items); void testSnowImage(void* image); int testGroundState(); float testSnowLevelNow(); }
+namespace weather { void testFallen(void* items); void testSnowImage(void* image); int testGroundState(); float testSnowLevelNow(); void settle(); }
 static uint8_t* wfMakeImage() {
     void* m = mmap(nullptr, 0x0AC00000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
     if (m == MAP_FAILED) return nullptr;
@@ -7187,7 +7189,8 @@ static int clockRun() {
           good += i > 0 && g_wNext != w && !wild() && std::fabs(g_simTime - from - 60) < 3; }
       CHECK(good == 10, "New Weather Every 1 min: ten times in a row another one after a minute (%d)", good); }
     { auto kept = simRemembered(); CHECK(kept["remember.time_weather.Random Weather"] == "1" && kept["remember.time_weather.New Weather Every"] == "1", "both rows kept for the next session"); }
-    { press("Keep This Weather"); const uint32_t w = g_wNext; minutes(5); CHECK(g_wNext == w && g_wFrozen, "Keep This Weather goes first: 5 minutes later still the same");
+    { press("Keep This Weather"); const uint32_t w = g_wNext; minutes(5); for (int i = 0; i < 12 && !g_wFrozen; ++i) frame();  // 0.15.6: the flag may be in a flip just now
+      CHECK(g_wNext == w && g_wFrozen, "Keep This Weather goes first: 5 minutes later still the same");
       press("Keep This Weather"); minutes(0.9); const bool stayed = g_wNext == w; minutes(0.15); CHECK(stayed && g_wNext != w, "off: a minute more, then the next one"); }
     { const uint32_t w = g_wNext; turn("Snow", 2); minutes(3); const bool snow = g_wNext == joaat("am_drizzle") && g_tcMod == joaat("w_mod_misc_hail"); turn("Snow", -2);
       CHECK(snow && g_wNext == w, "Snow goes first too, and Off brings back the weather from before it"); }
@@ -7973,6 +7976,21 @@ int main() {
     CHECK(g_wFrozen, "Keep: the game's weather update stopped");
     g_wNext = joaat("am_rain"); frames(45);
     CHECK(g_wPrev == joaat("am_highpressure_cool") && g_wNext == g_wPrev, "a script's change put back within a second");
+    frames(30); g_wNext = joaat("am_rain"); frames(2);
+    CHECK(g_wNext == joaat("am_highpressure_cool"), "and one that comes later at once (0.15.6)");
+    // 0.15.6 (#644): the frozen flag flips for a moment every 4 s, so a launcher's weather fix doesn't let go of the weather
+    { auto flips = [](bool rest) { int n = 0, off = 0; for (int i = 0; i < 1200; ++i) { const bool was = g_wFrozen; frame(); n += was == rest && g_wFrozen != rest; off += g_wFrozen != rest; }
+          for (int i = 0; i < 12 && g_wFrozen != rest; ++i) frame();
+          return n >= 4 && n <= 5 && off <= n * 9 && g_wFrozen == rest; };
+      frames(1); double t = g_simTime; CHECK(flips(true) && countCalls("SET_WEATHER_TYPE", t) == 0, "Keep: off for a moment 4 or 5 times in 20 s, on again each time, and no weather is set for it");
+      CHECK(selectRow("Keep This Weather"), "found Keep This Weather"); tap(VK_RETURN); frames(3);
+      CHECK(!g_wFrozen && flips(false), "without Keep the other way round");
+      const uint32_t ours = g_wForced; g_wForced = joaat("am_rain"); frames(12); t = g_simTime; frames(600);
+      CHECK(!g_wFrozen && countCalls("_SET_WEATHER_TYPE_FROZEN", t) == 0, "a script's own weather is forced: the flag is left alone"); g_wForced = ours;
+      for (int i = 0; i < 400 && !g_wFrozen; ++i) frame();
+      const bool flipped = g_wFrozen; weather::settle();
+      CHECK(flipped && !g_wFrozen, "a plugin reload or another copy of Kerosene in the middle of it: the flag as it was");
+      tap(VK_RETURN); frames(3); CHECK(g_wFrozen, "Keep This Weather on again"); }
     CHECK(selectRow("Rain"), "found Rain"); tap(VK_RIGHT); tap(VK_RIGHT); frames(2);
     CHECK(g_tcMod == joaat("w_mod_precip_100_drizzle"), "Rain Drizzle: the game's drizzle module as the timecycle modifier");
     g_tcIdx = 7; frames(150);

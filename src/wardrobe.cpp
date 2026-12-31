@@ -19,6 +19,7 @@
 #include "wear_parts.h"
 #include "clothing_options.h"
 #include "look_guard.h"
+#include "search_text.h"
 #include "tattoos.h"
 #include "undo.h"
 #include "look_dress.h"
@@ -4774,13 +4775,13 @@ const ExtraLists& extraLists(bool story, bool male, bool both, int key) {
         if (kThemeItems[i].theme < kThemeCount && themeFits(kThemeItems[i], male, both, key)) l.themes[kThemeItems[i].theme].push_back(i);
     return l;
 }
-// An extra piece's row name (kept: the long pages ask for thousands), and in lower case for the search.
+// An extra piece's row name (kept: the long pages ask for thousands), and folded (search_text.h) for the search.
 const std::string& xname(int i, bool lower = false) {
     static std::vector<std::string> names, lowers;
     if (names.empty()) {
         names.resize(size_t(kExtraCount));
         lowers.resize(size_t(kExtraCount));
-        for (int k = 0; k < kExtraCount; ++k) lowers[size_t(k)] = util::lower(names[size_t(k)] = xlabel(kExtras[k]));
+        for (int k = 0; k < kExtraCount; ++k) lowers[size_t(k)] = searchtext::fold(names[size_t(k)] = xlabel(kExtras[k]));
     }
     return (lower ? lowers : names)[size_t(i)];
 }
@@ -4802,7 +4803,7 @@ void themeRows(ui::Menu& m, int t, bool male, bool both) {
     const int key = g_extraStory ? g_storyKey : liveBody().key;
     const std::vector<int>& rows = extraLists(g_extraStory, male, both, key).themes[size_t(t)];
     extraSearchRows(m, rows.size());
-    const std::string f = util::lower(m.filter);
+    const std::string f = searchtext::fold(m.filter);
     const std::string put = i18n::tr("Select to put it on. Item 0x%08X, pack 0x%08X."), putCat = i18n::tr("Select to put it on. Item 0x%08X.%s");
     const std::string men = i18n::tr(" Men's."), women = i18n::tr(" Women's.");
     m.items.reserve(m.items.size() + rows.size());
@@ -4819,7 +4820,7 @@ void themeRows(ui::Menu& m, int t, bool male, bool both) {
         }
         const CatItem* c = catalog(id);
         const std::string l = label(*c) + genderTag(*c, both);
-        if (!f.empty() && util::lower(l).find(f) == std::string::npos) continue;
+        if (!f.empty() && searchtext::fold(l).find(f) == std::string::npos) continue;
         m.action(l, catTitle(c->cat, male) + ". " + util::fmt(putCat.c_str(), id, c->gender == 1 ? men.c_str() : c->gender == 2 ? women.c_str() : "") + flagNote(*c),
                  [id, l] {
                      if (g_extraStory) return setPiece(id, l, true);
@@ -4890,7 +4891,7 @@ void buildLiveMenus() {
         if (found == lists.rows.end()) return;
         const std::vector<int>& rows = found->second;
         extraSearchRows(m, rows.size());
-        const std::string f = util::lower(m.filter);
+        const std::string f = searchtext::fold(m.filter);
         const std::string put = i18n::tr("Select to put it on. Item 0x%08X, pack 0x%08X.");
         const std::string phoneDesc = i18n::tr("Puts this case on the character's phone (added to their inventory first). Item 0x%08X.");
         m.items.reserve(m.items.size() + rows.size());
@@ -4912,7 +4913,7 @@ void buildLiveMenus() {
         m.title = catTitle(g_liveCatIdx, body.male);
         m.action(util::fmt("Search in %s", i18n::tr(m.title).c_str()), "Filter by name or colour.", [] { search(ui::currentMenu()); });
         if (!m.filter.empty()) m.action("Clear Search", "Show the whole category.", [] { ui::get(ui::currentMenu()).filter.clear(); ui::refresh(); });
-        const std::string f = util::lower(m.filter), catName = kCats[g_liveCatIdx].name;
+        const std::string f = searchtext::fold(m.filter), catName = kCats[g_liveCatIdx].name;
         const int group = kCats[g_liveCatIdx].group;
         const Ped p = liveTarget();
         std::vector<uint32_t> on;  // what the ped wears now, read once for the page
@@ -4928,7 +4929,7 @@ void buildLiveMenus() {
             const CatItem& c = kItems[i];
             if (kCats[c.cat].group != group || catName != kCats[c.cat].name || !fitsBody(i, body) || isBody(c.id)) continue;
             const std::string l = label(c) + genderTag(c, g_liveAllGenders);
-            if (!f.empty() && util::lower(l).find(f) == std::string::npos) continue;
+            if (!f.empty() && searchtext::fold(l).find(f) == std::string::npos) continue;
             const uint32_t idv = c.id;
             const bool wearing = idv == beardNow || std::find(on.begin(), on.end(), idv) != on.end();
             m.action(l, util::fmt(i18n::tr(wearing ? "Wearing it now: select to take it off. Item 0x%08X.%s" : "Select to put it on. Item 0x%08X.%s").c_str(), idv,
@@ -7072,7 +7073,7 @@ int buildMenu() {
             m.link("Add All Here to My Wardrobe", g_addMenu, "Every piece of this kind the character doesn't own. Opens a page with "
                    "Yes and Stop.", [] { g_addCat = g_cat; })
                 .markNew("0.15.5");
-        const std::string f = util::lower(m.filter);
+        const std::string f = searchtext::fold(m.filter);
         const std::string catName = kCats[g_cat].name;
         std::vector<std::pair<uint32_t, uint32_t>> live = storyLivePieces();  // on the live look, not in the wardrobe (0.10.0)
         const uint32_t beardNow = catName == "Facial Hair" ? beardItemOn(storyPed()) : 0;  // 0.14.5: read off them, by its pieces
@@ -7091,7 +7092,7 @@ int buildMenu() {
             if (!fits(c) && !onLive && !(o && o->worn)) continue;
             if (onLive) {
                 const std::string l = label(c) + genderTag(c, g_allGenders || !fits(c));
-                if (!f.empty() && util::lower(l).find(f) == std::string::npos) continue;
+                if (!f.empty() && searchtext::fold(l).find(f) == std::string::npos) continue;
                 const uint32_t idv = c.id;
                 m.action(l, util::fmt(i18n::tr("Put on by Kerosene, not in the wardrobe (the game wouldn't add it). Select to take it off. Item 0x%08X.").c_str(), idv),
                          [idv, liveCat, l] { storyLiveOff(idv, liveCat, l); })
@@ -7100,7 +7101,7 @@ int buildMenu() {
             }
             if (g_ownedOnly && !o) continue;
             std::string l = label(c) + genderTag(c, g_allGenders || !fits(c));
-            if (!f.empty() && util::lower(l).find(f) == std::string::npos) continue;
+            if (!f.empty() && searchtext::fold(l).find(f) == std::string::npos) continue;
             const uint32_t idv = c.id;
             const bool worn = beardNow ? idv == beardNow : tattooPage ? std::find(tattoosNow.begin(), tattoosNow.end(), idv) != tattoosNow.end() : o && o->worn;
             const bool has = o != nullptr;
@@ -8192,21 +8193,20 @@ void takeOffItem(const Ped& p, uint32_t id) {
 // Pieces whose name has every word of `text` (catalog first, then Extra Pieces), at most `most`.
 std::vector<std::pair<uint32_t, std::string>> findItems(const std::string& text, size_t most) {
     std::vector<std::pair<uint32_t, std::string>> out;
-    std::vector<std::string> words;
-    for (const std::string& w : util::split(util::lower(util::trim(text)), ' ')) if (!w.empty()) words.push_back(w);
+    const std::vector<std::string> words = searchtext::terms(searchtext::fold(util::trim(text)));
     if (words.empty()) return out;
     auto matchesLower = [&words](const std::string& l) {
         for (const std::string& w : words) if (l.find(w) == std::string::npos) return false;
         return true;
     };
-    auto matches = [&](const std::string& n) { return matchesLower(util::lower(n)); };
-    // the catalog's names in lower case, kept until the language changes (0.12.0: a search went through 17,690 names)
+    auto matches = [&](const std::string& n) { return matchesLower(searchtext::fold(n)); };
+    // the catalog's names folded, kept until the language changes (0.12.0: a search went through 17,690 names)
     static std::vector<std::string> catLower;
     static std::string catLang;
     if (catLower.empty() || catLang != i18n::language()) {
         catLang = i18n::language();
         catLower.resize(size_t(kItemCount));
-        for (int i = 0; i < kItemCount; ++i) catLower[size_t(i)] = util::lower(label(kItems[i]));
+        for (int i = 0; i < kItemCount; ++i) catLower[size_t(i)] = searchtext::fold(label(kItems[i]));
     }
     std::set<uint32_t> seen;
     for (int i = 0; i < kItemCount && out.size() < most; ++i)

@@ -31,6 +31,7 @@ marked **N/A**, and say what to use instead.
   seconds longer.
 - Make It My Personal Vehicle (0.15.5, EXP, #419): cars, trucks and motorcycles only. It's still yours after a save and a load (works in game,
   2026-12-29). Save first all the same: what the game does with the one before isn't known.
+  The game sometimes registers the vehicle but its story doesn't follow it: Kerosene only waits, up to 30 s, and then says to load your save.
 - Guns a save keeps (0.15.5, #432), build 1.0.2.1 only: guns and melee weapons, for Jason and Lucia as themselves. Throwables, tools and weapons
   lent by an addon are given as before, and so is everything during a mission that uses an inventory of its own. A gun that's only on your body (lent by the
   story, picked up, or given by an older Kerosene) isn't kept by a save, and the menu says so: drop it and give it again. Every gun you give yourself stays in
@@ -250,7 +251,7 @@ marked **N/A**, and say what to use instead.
   the landing's protected second can still hurt you).
 - Heat (0.11.0, build 1.0.2.1 only; Player > Wanted Level > Heat): since 0.15.0 (#394, for #225 and #368) Clear Heat, Clear
   Wanted Level and the clothing, appearance and vehicle icons go through ViceHook's own police fields (ViceHook 0.29 or
-  newer; the zips have 0.38.0), with no memory search. With an older ViceHook, or when a field call fails, Kerosene looks
+  newer; the zips have 0.38.1), with no memory search. With an older ViceHook, or when a field call fails, Kerosene looks
   for the police records in the game's memory, as before: writable memory below 8 GB that the game is using, on a thread of
   its own, so the menu never waits for it (0.14.2, #368). That search can find nothing (seen on Vodka). ViceHook.log's
   `heat: path = ...` line says which way ran and why. After Clear Identification the clothing icon can stay while your
@@ -377,7 +378,7 @@ marked **N/A**, and say what to use instead.
   traffic ignore that siren, so Kerosene waits until the car's own siren is off. That wait isn't checked in game yet.
 - A car's handling from addons (0.15.0, addon API 1.4): at most 32 cars at once for all addons together (16 for one), siren traffic included, as ViceHook can hold
   the weight of no more. Kerosene's own Engine Power, Top Speed Boost, Grip above 100% and Surface Grip come on top. When the Handling Tuner and an addon change the same thing on a car, the last one wins. Changed gears together with
-  Drivetrain & Sound haven't been tried. How the brakes are split front to back needs ViceHook 0.30.0 or later (the zips have 0.38.0).
+  Drivetrain & Sound haven't been tried. How the brakes are split front to back needs ViceHook 0.30.0 or later (the zips have 0.38.1).
 - Map markers from addons (0.15.0, addon API 1.4): the game's own icons only, and it doesn't say when it has none of a name. Once a marker's icon
   is changed, its first one can't come back: the addon has to make a new marker. A size can be set, but it isn't known to change what you see.
   How many markers the game itself has room for isn't known; all addons together stop at 128.
@@ -395,6 +396,10 @@ marked **N/A**, and say what to use instead.
   once the addon adds the station anew. Songs longer than about 12 minutes are left out. Only Addon Sound Volume changes how loud they are, not the game's
   volume settings. Kerosene plays the songs itself, because ViceHook 0.31.0 stops them after a moment. Checked in game, also
   picking it on the radio wheel.
+- Radio stations with VISE (KERO Radio and addons' stations, #614): VISE's own ViceHook.dll puts a station in the place of one of the game's own on the
+  radio wheel, WKTT first, and can't take it off again. So one that's switched off stays on the wheel, silent, until the game is restarted;
+  on again, it gets the same place. Each Insert reload takes one more place, and so does another name for a station. It has no picture of its own there:
+  VISE only takes pictures that were loaded through it. Not checked in game yet.
 - Seeing the whole world (0.15.0): the list of what's loaded is up to a quarter of a second old, and doesn't have the peds the game keeps ready for a mission.
   ViceHook only gives what has a script handle: some traffic and most of the world's own objects don't. So ESP, Aim Assist and the World page still look through the
   game's short lists of the people around you too. Objects and pickups are looked at every few seconds only.
@@ -452,7 +457,7 @@ marked **N/A**, and say what to use instead.
   game may shut the door again.
 - Weight Tier and Update Body Now (0.15.0, #311): game build 1.0.2.1 only. Update Body Now only works for the character you're playing, on foot and outside missions.
 - Handling Tuner (0.15.0): road vehicles only, in the driver's seat. It's in percent of what the car had when you got in: parts you fit afterwards count
-  from the next time it's switched off and on. Gears together with Drivetrain & Sound haven't been tried. Handling needs ViceHook 0.29.2 or later (the zips have 0.38.0).
+  from the next time it's switched off and on. Gears together with Drivetrain & Sound haven't been tried. Handling needs ViceHook 0.29.2 or later (the zips have 0.38.1).
 - My License Plate (0.15.0): only on a vehicle that Kerosene spawns, as the game draws a plate within a second of making the vehicle and never again. Some have no plate, and a saved
   police car gets a police number, the one painted on it (seen on a Buffalo).
   The plate's logo covers characters 4 and 5.
@@ -798,7 +803,7 @@ marked **N/A**, and say what to use instead.
   car's own grip back on all wheels when the addon stops; still to check in game. Removing an addon's radio station while you listen to it can leave the radio silent: pick another one.
   Adding a radio station, or tuning the radio to one, stops the game for 1 to 1.5 seconds each time (measured with ViceHook
   0.29.2). The time goes in ViceHook's search of the game's stations, which asks Windows about the memory before each read.
-  ViceHook 0.31.0 made those reads fast (the zips have 0.38.0): the freeze is gone there (timed in game, Vodka).
+  ViceHook 0.31.0 made those reads fast (the zips have 0.38.1): the freeze is gone there (timed in game, Vodka).
   Removing a station isn't slow. ViceHook.log names any change that takes over 50 ms: "undo: setting a radio station held the
   game up for 1466 ms".
 - World: Clear Area clears with Kerosene's own deletion and works; its **Spare Story Missions** check (by the game's
@@ -824,7 +829,9 @@ marked **N/A**, and say what to use instead.
   a saved lock can still be switched off). The visible body follows a strength or weight change with
   Update Body Now (the character you play, on foot, outside missions) or a save and reload. A level
   set here skips the game's own workout, so Kerosene gives the +10 max health or stamina that workout would; Lucia's
-  special fifth strength level gives none. Locks belong to Jason and Lucia, not to a save: a locked level is put back
+  special fifth strength level gives none. Up to 0.15.5 the health or stamina under that maximum stayed behind: a locked level the
+  game took and the lock put back left it 10 lower each time (#617). Fixed in 0.15.6, but a save that already lost some isn't
+  repaired by itself. Locks belong to Jason and Lucia, not to a save: a locked level is put back
   in any save you load until you switch the lock off (or use Turn Everything Off).
 - Lock Cash keeps your story character's wallet, not an NPC's you play as. Lock BuckMe only tops the balance back up, paying
   in what was spent through the game's transaction (0.12.0), up to the account's limit, and only while you're Jason or Lucia. 6 stars needs Never Wanted off. Clear Wanted Level (0.12.1, #85) holds the stars at

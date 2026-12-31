@@ -11,13 +11,17 @@ namespace nativeWardrobe {
 namespace {
 // The wardrobe. The game gives an interaction 7 s to load (5A872 returns 7000), then drops the session. The loop that makes the list (6B1B9B,
 // and its sister 5E9D90) hands over to the next frame once it has 400 points of work (5 and more a piece), 1 to 2 ms of a 32 ms frame: a full
-// wardrobe took about 7 s, one with every piece 18 s.
+// wardrobe took about 7 s, one with every piece 18 s. Ours follow the frames (here_loading.cpp).
 CodeSet g_wardrobeLoad{"the lists' load limits", {{0x5A877, 7000, uint32_t(kWardrobeLoad * 1000), false}, {0x6B1BE9, 400, 4000, false}, {0x5E9E75, 400, 4000, false}}};
+constexpr loadPace::Limits kListPace{400, 4000, 100.0, 60.0};  // (a point here is far less work than one of the mod shop's)
 double g_limitUntil = 0;
 }  // namespace
 void wardrobeLoadOff() { g_wardrobeLoad.off(); }
-void wardrobeLoadOn(uintptr_t shared, double more) {  // shared 0: only longer
-    if (shared) g_wardrobeLoad.on(shared);
+void wardrobeLoadOn(uintptr_t shared, double more, const char* what) {  // shared 0: only longer
+    if (shared) {
+        paceStart(g_wardrobeLoad, what, kListPace, false);
+        g_wardrobeLoad.on(shared);
+    }
     if (g_wardrobeLoad.code) g_limitUntil = util::now() + more;
 }
 bool wardrobeOn(uintptr_t ctl) {
@@ -50,6 +54,7 @@ void clothesOpened(uintptr_t controller) {
     g_shopSeen = false;
     g_openAt = util::now();
 }
+bool wardrobeThere() { return g_shopCtl && read<uintptr_t>(g_shopCtl + 0x68) != 0; }
 bool wardrobeShown() { return (g_openCtl && util::now() - g_openAt < 10.0) || (g_shopCtl && wardrobeOn(g_shopCtl)); }
 void loadLimitTick(double now) {
     shopTick(now);

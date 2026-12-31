@@ -816,14 +816,14 @@ VH_API int worldGetNear(int kind, const Vector3* pos, float radius, Entity* out,
 // many it holds, from the pool's own count (peds 130 of 600 and vehicles 306 of 700 in one run). FALSE for pickups or
 // when the pool can't be read. Any thread. Since 0.21.0.
 // A pool being full is not the limit a script meets first. What a script makes it owns, and in game on build 1.0.2.1
-// spawnVehicle stopped after 98 cars and spawnPed after 120 peds (the spawn then waits and fails: "not done after 300
-// frames"), the ped pool then with about 370 of 600 slots free. Letting each one go as it is made
+// spawnVehicle stopped after 98 cars and spawnPed after 120 peds, the ped pool then with about 370 of 600 slots free.
+// Letting each one go as it is made
 // (SET_VEHICLE_AS_NO_LONGER_NEEDED, SET_PED_AS_NO_LONGER_NEEDED) moved the stop: 180 cars (the vehicle pool at about
 // 655 of 700, where the game's own traffic keeps it), and 300 peds with no stop yet.
 VH_API BOOL poolCapacity(int kind, int* used, int* max);
 // What a script owns, against the limit the game stops its spawns at. The game doesn't stop a script at the pool's size but at
 // what the script owns as mission entities: on build 1.0.2.1 a script's spawnVehicle stopped after 98 vehicles and spawnPed
-// after 120 peds, however empty the pool (the call then waited and failed: "not done after 300 frames"). Letting one go
+// after 120 peds, however empty the pool. Letting one go
 // (SET_VEHICLE_AS_NO_LONGER_NEEDED) or deleting it takes it off the script's count. spawnVehicle and spawnPed now refuse at
 // that count at once, with a line in ViceHook.log, instead of timing out. scriptSpawnCount: how many of KIND (VH_WORLD_PEDS,
 // _VEHICLES, _OBJECTS) the calling script owns, and its limit (120 peds, 98 vehicles; 0 for objects: no stop was seen at 200).

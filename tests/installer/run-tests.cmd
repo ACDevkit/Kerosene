@@ -1378,6 +1378,10 @@ call :lines "%UPDATER%" "Kerosene-update[^r]" 0 "U16 no copy of itself in the te
 call :has "%UPDATER%" "System32\curl.exe" "U16 downloads use Windows' curl.exe"
 rem The installer neither (0.12.0): -ExecutionPolicy covers script files, never -Command, so it did nothing there.
 call :lines "%INSTALLER%" "ExecutionPolicy" 0 "U16 install.bat: no -ExecutionPolicy Bypass either"
+rem Dr.Web takes a script that sets many variables named in 5 or more capitals for an obfuscated one (see release.bat).
+for %%S in ("%INSTALLER%" "%UPDATER%") do (
+  powershell -NoProfile -Command "if ([regex]::Matches([IO.File]::ReadAllText('%%~S'),'set \x22[A-Z]{5,}=').Count -gt 30) { exit 1 }" && (call :pass "U16 %%~nxS: few variables named in capitals only") || (call :fail "U16 %%~nxS: few variables named in capitals only")
+)
 
 rem ================================ a ^ in a folder's name ================================
 rem A ^ in a path (pasted, dragged in, found by searching, or handed over by update.bat) reaches every step as it
