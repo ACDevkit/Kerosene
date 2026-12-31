@@ -715,6 +715,8 @@ int buildMenu() {
         .real("Position X", &s.x, 0.0f, 0.75f, 0.005f, "%.3f", "Horizontal position (0 = left edge). Saved automatically.", persist)
         .real("Position Y", &s.y, 0.0f, 0.40f, 0.005f, "%.3f", "Vertical position (0 = top edge).", persist)
         .real("Menu Width", &s.width, 0.20f, 0.34f, 0.005f, "%.3f", "Width as a fraction of the screen.", persist)
+        .link("Category Customization", homemenu::buildMenu(), "Show, hide and reorder the main menu's categories, and choose the menu's icons.")
+        .markNew("0.15.6")
         // The picture options together (0.14.2): the menu's card, then the ScooterBros phone app's (Daniel210191's #257).
         // Each switch works on its own.
         .toggle("Picture Previews", &s.pictures, "Shows vehicle pictures beside the Kerosene menu. "

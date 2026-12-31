@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "engine.h"
+#include "home_layout.h"
 #include "version.h"
 
 // Xbox pad keys as ViceHook reports them (winuser.h guards these behind _WIN32_WINNT >= 0x0604).
@@ -304,6 +305,7 @@ struct Item {
     int hotkeyRow = -1;                  // 0.15.0 (#411): the Hotkey this row picks a key for (setsHotkey()), or -1
     std::function<uint32_t()> swatch;    // 0.13.5: a colour drawn as a small chip before its value (the Theme Studio)
     std::string offWhy;                  // 0.15.0: why the row can't be used (offIf()), shown with its N/A badge; "" when it can
+    std::string icon;                    // 0.15.6: a Main Menu category's icon file, without .png (drawn on the Main Menu only)
     bool adjustable() const { return type == Type::Toggle || type == Type::Int || type == Type::Float || type == Type::List; }
 };
 
@@ -326,6 +328,8 @@ struct Menu {
     std::function<bool(int from, int to)> reorder;
     bool copies = false;
     bool noSearch = false;  // 0.13.1: Search All doesn't index this page's rows (About: credits and versions, not options)
+    int shown = -1;         // 0.15.6: only the first `shown` rows are drawn and moved through (Category Customization: the hidden ones
+                            // are last, still there for what finds a row by its name); -1: every row. rebuild() sets it afresh
 
     Menu& action(std::string label, std::string desc, std::function<void()> fn);
     Menu& toggle(std::string label, bool* v, std::string desc, std::function<void()> onChange = {});
@@ -504,6 +508,20 @@ struct Settings {
     int loneTold = 0;              // 0.15.5: one-button hotkeys the player knows the game loses (bits; pad_alone_told)
 };
 extern Settings settings;
+
+// 0.15.6, Category Customization (homemenu.cpp keeps it in settings.ini): the icon before each Main Menu category's name, and
+// what the rows that open a page end with, on every page.
+struct IconLook {
+    enum Type { Default, Theme, Character };  // Default: themes\icons, or > at the end. Theme: its own icons folder, else Default
+    static constexpr int kMinSize = 70, kMaxSize = 150;
+    bool on = false;            // the category icons show
+    int type = Default;
+    std::string text;           // Character's
+    int size = 100;             // the category icons' size, %
+    int endType = Default;
+    std::string endText;
+};
+extern IconLook iconLook;
 
 // Hotkeys, set in Settings > Hotkeys or settings.ini (menu_key, clean_key, ghost_key, noclip_key, first_person_key: a key
 // name such as F6, or auto). Automatic: F7 / F8 / F9 / F11 / F5, but F6 / F10 / F9 / F11 / F5 under darner, which uses F1-F3,

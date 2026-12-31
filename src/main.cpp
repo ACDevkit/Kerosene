@@ -172,6 +172,7 @@ void buildMenus() {
             m.link("Addons", addonsM, "Pages added by other plugins that use Kerosene's addon API.");
         m.link("Settings", settingsM, "Appearance, language, hotkeys, Remember Options, NEW tags, experimental "
                "options, and turning everything off.");
+        homemenu::arrange(m);  // 0.15.6: your order, and what you hid
     };
 }
 

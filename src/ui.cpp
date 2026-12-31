@@ -40,6 +40,7 @@
 namespace ui {
 
 Settings settings;
+IconLook iconLook;
 
 // ---------------------------------------------------------------------------------------------
 //  Theme
@@ -125,6 +126,8 @@ struct ThemeLook {
 };
 ThemeLook g_look;
 std::map<std::string, int> g_texCache;
+struct IconPic { int tex = -1; float aspect = 1.f; };
+std::map<std::string, IconPic> g_iconPics;  // 0.15.6: the menu's icons, found (or not) since the theme was last applied
 struct GifInfo { int frames = 0, ms = 0; double retry = 0; };  // a picture's frames (themeImage, 0.13.5)
 std::map<int, GifInfo> g_gifs;
 std::wstring themesDir() { return util::dataDir() + L"themes\\"; }
@@ -183,6 +186,27 @@ int themeImage(const util::Ini& ini, const char* key, float* aspect = nullptr) {
     if (t < 0) util::log("theme: image %s not found or not a PNG", v.c_str());
     g_texCache[util::toUtf8(path)] = t;
     return t;
+}
+// 0.15.6, the menu's icons (Category Customization): <name>.png in the applied theme's own icons folder, and in themes\icons for
+// everyone. A theme that is a single file in themes\ has no folder of its own, and a built-in one neither.
+std::wstring sharedIconDir() { return themesDir() + L"icons\\"; }
+std::wstring themeIconDir() {
+    return g_appliedFile.empty() || g_imageDir.empty() || g_imageDir == themesDir() ? std::wstring() : g_imageDir + L"icons\\";
+}
+// Looked for once each time the theme is applied (opening the menu does that too, so new files are found then).
+const IconPic& iconPic(const std::string& name, bool shared) {
+    const std::string key = (shared ? "s/" : "t/") + name;
+    const auto it = g_iconPics.find(key);
+    if (it != g_iconPics.end()) return it->second;
+    IconPic& p = g_iconPics[key];
+    const std::wstring dir = shared ? sharedIconDir() : themeIconDir();
+    const std::wstring path = dir + util::toWide(name) + L".png";
+    if (name.empty() || dir.empty() || !util::fileExists(path)) return p;
+    p.tex = createTexture(util::toUtf8(path).c_str());
+    const float a = pngAspect(path);
+    if (a > 0.f) p.aspect = a;
+    if (p.tex < 0) util::log("icons: %s.png isn't a picture ViceHook can load", name.c_str());
+    return p;
 }
 bool fileTime(const std::wstring& p, FILETIME* t) {
     WIN32_FILE_ATTRIBUTE_DATA d;
@@ -1050,6 +1074,7 @@ void applyTheme() {
 #undef X
     th::MaxVisible = 11;
     g_look = ThemeLook{};
+    g_iconPics.clear();
     g_appliedFile.clear();
     g_applied = idx;
     if (idx < kAccentCount) {
@@ -1327,7 +1352,8 @@ std::deque<Menu> g_menus;  // deque: references stay valid while menus are creat
 // chain (0.13.0): the link keys pressed from the Main Menu to reach this page (RowRef::chain); null when it was opened
 // some other way (an action that pushes a page), so where it is isn't known.
 using Chain = std::shared_ptr<const std::vector<std::string>>;
-struct Frame { int menu; int sel; int top; Chain chain; };
+// selKey: the Main Menu's selected row when a page opened over it (0.15.6): its categories can move meanwhile.
+struct Frame { int menu; int sel; int top; Chain chain; std::string selKey; };
 std::vector<Frame> g_nav;
 std::vector<uint32_t> g_builtAt;  // per page: the frame its rows were last built by findRef (one build per page a frame)
 uint32_t g_frameNo = 1;
@@ -1388,6 +1414,8 @@ int create(const char* title, const char* image) {
     return int(g_menus.size() - 1);
 }
 Menu& get(int id) { return g_menus[size_t(id)]; }
+// The rows of a page that are drawn and moved through (0.15.6: Menu::shown).
+static int rowCount(const Menu& m) { return m.shown < 0 ? int(m.items.size()) : std::min(m.shown, int(m.items.size())); }
 int menuCount() { return int(g_menus.size()); }
 static void refreshThemeLists(const std::vector<std::string>& names) {
     for (Menu& m : g_menus)
@@ -1695,6 +1723,7 @@ static void runRebuild(int id) {
     if (m.rebuild) {
         g_building.push_back(id);
         m.items.clear();
+        m.shown = -1;
         auto build = m.rebuild;  // a copy: a page may replace its own rebuild
         build(m);
         g_building.pop_back();
@@ -1747,8 +1776,13 @@ void push(int id) {
     }
     if (thisVersion(g_menus[size_t(id)].newIn)) seeNew(pageId(id));  // a new page, opened: its NEW tag has done its job
     Chain chain = chainFor(id);
+    if (!g_nav.empty() && g_nav.back().menu == menustack::kHome) {  // read before anything rebuilds the Main Menu
+        const Frame& home = g_nav.back();
+        const std::vector<Item>& rows = get(home.menu).items;
+        g_nav.back().selKey = home.sel >= 0 && home.sel < int(rows.size()) ? rows[size_t(home.sel)].key : std::string();
+    }
     runRebuild(id);
-    g_nav.push_back({id, 0, 0, std::move(chain)});
+    g_nav.push_back({id, 0, 0, std::move(chain), std::string()});
     g_snap = true;
 }
 void pop() {
@@ -1756,7 +1790,14 @@ void pop() {
         playSfx(SfxBack);
         g_nav.pop_back();
         runRebuild(g_nav.back().menu);
-        clampScroll(g_nav.back(), int(get(g_nav.back().menu).items.size()));
+        Frame& f = g_nav.back();
+        if (!f.selKey.empty()) {  // back on the Main Menu: the same row, wherever it is now
+            const Menu& home = get(f.menu);
+            for (int i = 0; i < rowCount(home); ++i)
+                if (home.items[size_t(i)].key == f.selKey) f.sel = i;
+            f.selKey.clear();
+        }
+        clampScroll(f, rowCount(get(f.menu)));
         g_snap = true;
     } else {
         close();
@@ -1765,7 +1806,7 @@ void pop() {
 void refresh() {
     if (g_nav.empty()) return;
     runRebuild(g_nav.back().menu);
-    clampScroll(g_nav.back(), int(get(g_nav.back().menu).items.size()));
+    clampScroll(g_nav.back(), rowCount(get(g_nav.back().menu)));
 }
 void open() {
     if (g_nav.empty()) push(0);
@@ -5063,7 +5104,7 @@ void navigate() {
     }
     Frame& f = g_nav.back();
     std::vector<Item>& items = get(f.menu).items;
-    const int n = int(items.size());
+    const int n = rowCount(get(f.menu));
     // Shift+Up / Shift+Down on a page that can be reordered (Favorites): the row moves.
     const bool shift = g_down[VK_SHIFT] || g_down[VK_LSHIFT] || g_down[VK_RSHIFT];
     if (n > 0 && shift && get(f.menu).reorder && (g_btn[B_UP].fired || g_btn[B_DOWN].fired)) {
@@ -5072,7 +5113,7 @@ void navigate() {
         if (to >= 0 && to < n && reorder(f.sel, to)) {
             Frame& now = g_nav.back();
             now.sel = to;
-            clampScroll(now, int(get(now.menu).items.size()));
+            clampScroll(now, rowCount(get(now.menu)));
         }
         return;
     }
@@ -5198,9 +5239,9 @@ bool runRow(int menu, int index) {
     if (!g_open && (textInputActive() || g_capturing || g_pick || opened)) {
         if (!opened && currentMenu() != menu) push(menu);
         if (g_nav.empty()) push(0);
-        if (currentMenu() == menu && index < int(get(menu).items.size())) {
+        if (currentMenu() == menu && index < rowCount(get(menu))) {
             g_nav.back().sel = index;
-            clampScroll(g_nav.back(), int(get(menu).items.size()));
+            clampScroll(g_nav.back(), rowCount(get(menu)));
         }
         g_open = true;
         g_snap = true;
@@ -5261,12 +5302,12 @@ void cardFor(const char* kind, std::function<bool(const std::string& id, Card* o
 int selected() {
     if (g_nav.empty()) return -1;
     const Frame& f = g_nav.back();
-    return f.sel >= 0 && f.sel < int(get(f.menu).items.size()) ? f.sel : -1;
+    return f.sel >= 0 && f.sel < rowCount(get(f.menu)) ? f.sel : -1;
 }
 void select(int index) {
     if (g_nav.empty()) return;
     Frame& f = g_nav.back();
-    const int n = int(get(f.menu).items.size());
+    const int n = rowCount(get(f.menu));
     if (n <= 0) return;
     f.sel = std::max(0, std::min(n - 1, index));
     clampScroll(f, n);
@@ -5361,8 +5402,8 @@ bool goToRef(const RowRef& r, bool run) {
             std::vector<Item>& items = get(f.menu).items;
             const int li = linkByKey(items, k);
             if (li < 0) return lost("no link", k);
-            f.sel = li;
-            clampScroll(f, int(items.size()));
+            if (li < rowCount(get(f.menu))) f.sel = li;  // 0.15.6: a hidden category opens all the same, with no row to select
+            clampScroll(f, rowCount(get(f.menu)));
             Item& link = items[size_t(li)];
             const int target = link.target;
             if (!link.offWhy.empty()) { gateExperimental(link); return true; }  // found, and off: it says why, on that link
@@ -5379,10 +5420,11 @@ bool goToRef(const RowRef& r, bool run) {
     std::vector<Item>& items = get(f.menu).items;
     const int i = rowByKey(items, r.key);
     if (i < 0) return lost("no row", r.key);
-    f.sel = i;
-    clampScroll(f, int(items.size()));
+    const bool off = i >= rowCount(get(f.menu));  // 0.15.6: a hidden category: there's no row to go to, so its page opens
+    if (!off) f.sel = i;
+    clampScroll(f, rowCount(get(f.menu)));
     g_snap = true;
-    if (run) activate(items[size_t(i)]);
+    if (run || off) activate(items[size_t(i)]);
     return true;
 }
 bool runItem(Item& it) {
@@ -5460,6 +5502,43 @@ void arrow(const char* glyph, float x, float cy, uint32_t c, int align) {
     text(glyph, x, cy, a.has(QTextSize) ? a.textSize : th::TextRow, c, align);
 }
 
+// 0.15.6, the menu's icons (Category Customization, iconLook): a picture or characters, and how wide it is. usual: as the menu
+// always was (nothing before a category's name, > after a row that opens a page).
+struct RowIcon { bool usual = true; IconPic pic; std::string text; float size = 0.f, w = 0.f, h = 0.f; };
+RowIcon rowIcon(int type, const std::string& text, const IconPic& pic, float scale) {
+    RowIcon out;
+    if (type == IconLook::Character) {
+        if (text.empty()) return out;
+        out.text = text;
+        out.size = th::TextRow * scale;
+        out.w = estW(text, out.size);
+    } else {
+        if (pic.tex < 0) return out;
+        out.pic = pic;
+        out.h = th::RowH * 0.575f * scale;  // 20.8 pixels at 1080p
+        out.w = out.h * pic.aspect * (g_winH / g_winW);
+        if (const float most = out.h * 2.f * (g_winH / g_winW); out.w > most) out.h *= most / out.w, out.w = most;  // a wide one: twice a square's width
+    }
+    out.usual = false;
+    return out;
+}
+// The one before a category's name (Item::icon): the theme's when that's the type and it has one, else Kerosene's.
+RowIcon categoryIcon(const std::string& name) {
+    if (!iconLook.on || name.empty()) return RowIcon{};
+    IconPic pic;
+    if (iconLook.type == IconLook::Theme) pic = iconPic(name, false);
+    if (iconLook.type != IconLook::Character && pic.tex < 0) pic = iconPic(name, true);
+    return rowIcon(iconLook.type, iconLook.text, pic, float(iconLook.size) / 100.f);
+}
+RowIcon endIcon() {
+    return rowIcon(iconLook.endType, iconLook.endText, iconLook.endType == IconLook::Theme ? iconPic("end", false) : IconPic{}, 1.f);
+}
+// lit: how much of the highlight is on the row (0 to 1): a picture brightens as it arrives.
+void drawRowIcon(const RowIcon& e, float left, float cy, float lit, uint32_t col) {
+    if (e.pic.tex >= 0) drawImage(e.pic.tex, SnapX(left), SnapY(cy - e.h * 0.5f), e.w, e.h, g_alpha * (0.54f + 0.46f * lit));
+    else if (!e.text.empty()) text(e.text, left, cy, e.size, col, 0);
+}
+
 // A colour chip (Item::swatch): see-through colours over a small checkerboard, in a thin frame.
 float drawSwatch(uint32_t c, float right, float cy) {
     if (c == 0) return right;  // no colour at all (None, nothing copied): no chip, the value says so
@@ -5475,7 +5554,7 @@ float drawSwatch(uint32_t c, float right, float cy) {
 }
 
 // Draws the right side of a row; returns where the label must end.
-float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
+float drawValue(const Item& it, float right, float rowY, float cy, bool sel, float lit) {
     const uint32_t acc = accent();
     float end = right;
     if (it.badge == Badge::NA) {
@@ -5617,8 +5696,15 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
     }
     case Type::Link: {
         // selected_arrow: the > of the selected link row (left out: arrow_text, else the accent)
-        arrow(">", right, cy, sel && th::SelectedArrow ? th::SelectedArrow : arrowColour(sel, acc), 2);
-        end = right - PX(18);
+        const uint32_t arrowCol = sel && th::SelectedArrow ? th::SelectedArrow : arrowColour(sel, acc);
+        const RowIcon own = endIcon();  // 0.15.6: End Icon Type
+        if (own.usual) {
+            arrow(">", right, cy, arrowCol, 2);
+            end = right - PX(18);
+        } else {
+            drawRowIcon(own, right - own.w, cy, lit, arrowCol);
+            end = right - own.w - PX(8);
+        }
         if (it.swatch) end = drawSwatch(it.swatch(), end, cy);
         std::string v = it.value ? it.value() : std::string();
         if (!v.empty()) {
@@ -6205,7 +6291,7 @@ void drawMenu() {
     float y = menuY();
     Frame& f = g_nav.back();
     Menu& m = get(f.menu);
-    const int n = int(m.items.size());
+    const int n = rowCount(m);
     const bool builtinXmas = settings.accent == kChristmasAccent;
     const bool snowOn = (builtinXmas || g_look.snow) && settings.snow;
 
@@ -6265,7 +6351,7 @@ void drawMenu() {
             TextScope ts(sDesc);  // measured in the description's font
             std::vector<std::string> texts;  // each different text once
             texts.reserve(m.items.size() + 1);
-            for (const Item& it : m.items) texts.push_back(cased(rowDesc(&it), sDesc.textCase));
+            for (int i = 0; i < n; ++i) texts.push_back(cased(rowDesc(&m.items[size_t(i)]), sDesc.textCase));
             if (texts.empty()) texts.push_back(cased(rowDesc(nullptr), sDesc.textCase));
             std::sort(texts.begin(), texts.end());
             texts.erase(std::unique(texts.begin(), texts.end()), texts.end());
@@ -6579,6 +6665,12 @@ void drawMenu() {
         }
         const float padX = sRow.padX >= 0.f ? sRow.padX : th::PadX;
         const float right = x + w - padX - (scroll ? PX(8) : 0.f);
+        // 0.15.6: the Main Menu's icons before the names, in a column as wide as the widest, so the names stay in line
+        float iconW = 0.f;
+        if (iconLook.on && f.menu == menustack::kHome) {
+            TextScope ts(sRow);
+            for (int i = 0; i < n; ++i) iconW = std::max(iconW, categoryIcon(m.items[size_t(i)].icon).w);
+        }
         for (int i = 0; i < vis; ++i) {
             int idx = f.top + i;
             const Item& it = m.items[size_t(idx)];
@@ -6606,7 +6698,14 @@ void drawMenu() {
                 rect(dx - PX(1), cy - d, PX(4), d * 2.f, acc2);
                 rect(dx, cy + d, PX(2), d, acc2);
             }
-            float end = drawValue(it, right, rowY, cy, sel);
+            const float lit = std::max(0.f, 1.f - std::fabs(float(i) - g_hl));
+            if (iconW > 0.f) {  // 18 pixels (at 1080p) from the highlight's edge, 13.5 to the name, and the selected row stays in line
+                const RowIcon e = categoryIcon(it.icon);
+                lx = x + PX(px1080(sSel.margin[0] + 18.f));
+                drawRowIcon(e, lx + (iconW - e.w) * 0.5f, cy, lit, arrowColour(sel, acc));
+                lx += iconW + PX(px1080(13.5f));
+            }
+            float end = drawValue(it, right, rowY, cy, sel, lit);
             // The label: the selected row's own text style where select_* sets it, every other row's alternate one where
             // row_alt_* does, else row_*.
             // The label: the selected row's own text style where select_* sets it, headings' and disabled rows' where
@@ -7113,7 +7212,7 @@ void tick(double now, float dt) {
         // the page while you type; the menu key (when it types nothing) closes the menu.
         if (live && !g_nav.empty()) {
             Frame& f = g_nav.back();
-            const int n = int(get(f.menu).items.size());
+            const int n = rowCount(get(f.menu));
             int step = 0;
             if (g_btn[B_UP].fired && !g_down[VK_NUMPAD8]) step = -1;
             if (g_btn[B_DOWN].fired && !g_down[VK_NUMPAD2]) step = +1;
@@ -7163,7 +7262,7 @@ void tick(double now, float dt) {
     g_fade = g_fade < target ? std::min(target, g_fade + step) : std::max(target, g_fade - step);
     if (!g_nav.empty()) {
         Frame& f = g_nav.back();
-        clampScroll(f, int(get(f.menu).items.size()));
+        clampScroll(f, rowCount(get(f.menu)));
         float hlT = float(f.sel - f.top);
         if (g_snap) { g_hl = hlT; g_snap = false; }
         else g_hl += (hlT - g_hl) * (1.f - std::exp(-dt * g_wide.selRate));  // selection_speed

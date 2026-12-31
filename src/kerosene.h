@@ -804,6 +804,12 @@ void hotkeyRow(ui::Menu& m, ui::Hotkey h, const char* label);
 bool hotkeyUses(int vk, std::string* who);
 bool hotkeyUsesPad(int combo, std::string* who);
 }  // namespace settingsm
+// Category Customization (homemenu.cpp, 0.15.6): Settings > Appearance > Category Customization. The Main Menu's categories in
+// your order, hidden or shown, the icons before their names, and what every row that opens a page ends with.
+namespace homemenu {
+int buildMenu();             // the page (Appearance links it); reads what settings.ini keeps
+void arrange(ui::Menu& m);   // the Main Menu's rows, just made: in your order, the hidden ones last and left out
+}  // namespace homemenu
 // ============================================================================================
 //  Theme Studio (studio.cpp, 0.13.5): Settings > Appearance > Theme Studio. Your own copy of a theme, changed live from
 //  the menu and kept in its own folder (themes\<name>\theme.ini), every key the themes have, Undo and Redo.
