@@ -18,7 +18,9 @@
 // The cash on the HUD redraws on the next real purchase; the game's own bookkeeping (the four balance getters)
 // is re-read after a write and the HUD's "wallet updated" message is posted, as the game's own handler does.
 #include "kerosene.h"
+#include "family_savings.h"
 #include "item_lookup.h"
+#include "vhx.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -353,26 +355,54 @@ int guardedPay(const Purse& p, int64_t amount) {
     }
 }
 
+// Even an empty tier has a parent GUID. No existing item is required to make a first deposit.
+bool familyPlan(const SlotList& slots, int64_t amount, savings::Plan* plan) {
+    if (!slots.data || !slots.count || slots.count > slots.capacity || slots.count > savings::kCount ||
+        (slots.data == slots.own && slots.count > 4)) return false;
+    for (uint32_t k = 0; k < slots.count; ++k) {
+        const uint8_t* slot = slots.data + k * kSlotSize;
+        if (!plan->offer(*reinterpret_cast<const uint32_t*>(slot + 0x30), *reinterpret_cast<const uint64_t*>(slot),
+                         *reinterpret_cast<const uint64_t*>(slot + 8), *reinterpret_cast<const int64_t*>(slot + 0x20), amount))
+            return false;
+    }
+    return true;
+}
+
 // The same for BuckMe. *fits: how much of `amount` the account has room for (that's what is paid in). 4 = full.
-int guardedBankPay(const Purse& p, int64_t amount, int64_t* fits) {
+enum class BankAction { Checking, FamilyRoom, FamilyDeposit };
+int guardedBankPay(const Purse& p, int64_t amount, int64_t* fits, BankAction action = BankAction::Checking) {
     *fits = 0;
     __try {
         if (!reinterpret_cast<ReadyFn>(g_base + kReadyRva)(p.id, p.storage)) return 1;
-        void* def = reinterpret_cast<CurrencyDefFn>(g_base + kCurrencyDefRva)(kBucketHash[int(Bucket::Bank)]);
+        const bool family = action != BankAction::Checking;
+        const bool preview = action == BankAction::FamilyRoom;
+        void* def = reinterpret_cast<CurrencyDefFn>(g_base + kCurrencyDefRva)(family ? savings::kAccount : kBucketHash[int(Bucket::Bank)]);
         if (!def) return 2;
         const uint32_t none = *reinterpret_cast<const uint32_t*>(g_base + kNoTransactionRva);
         uint32_t transaction = none;
-        uint64_t tx = reinterpret_cast<NewTransactionFn>(g_base + kNewTransactionRva)(p.query, kPayReason, 0, 0);
-        if (!tx) return 2;
+        uint64_t tx = 0;
+        if (!preview) {
+            tx = reinterpret_cast<NewTransactionFn>(g_base + kNewTransactionRva)(p.query, kPayReason, 0, 0);
+            if (!tx) return 2;
+        }
         SlotList slots;
         slots.capacity = 4;
         slots.count = 0;
         slots.data = slots.own;
         const bool found = reinterpret_cast<FindSlotsFn>(g_base + kFindSlotsRva)(p.query, kMoneyItem, amount, &slots, def, nullptr) != 0;
+        savings::Plan plan;
+        const bool valid = !family || (found && familyPlan(slots, amount, &plan));
+        if (family && (!valid || preview || !plan.total)) {
+            if (tx) (*reinterpret_cast<DeleteTransactionFn**>(tx))[3](tx, 1);
+            if (slots.data && slots.data != slots.own) reinterpret_cast<FreeFn>(g_base + kFreeRva)(slots.data);
+            if (!valid) return 2;  // unknown or locked, never assume full
+            *fits = plan.total;
+            return plan.total ? 0 : 4;
+        }
         for (uint32_t k = 0; found && slots.data && k < slots.count && k < 64; ++k) {
             const uint8_t* slot = slots.data + k * kSlotSize;
             const uint32_t slotId = *reinterpret_cast<const uint32_t*>(slot + 0x30);
-            const int64_t part = *reinterpret_cast<const int64_t*>(slot + 0x20);
+            const int64_t part = family ? plan.part[k] : *reinterpret_cast<const int64_t*>(slot + 0x20);
             if (!slotId || !*reinterpret_cast<const uint64_t*>(slot) || !*reinterpret_cast<const uint64_t*>(slot + 8) || part <= 0) continue;
             alignas(16) uint8_t change[0x200] = {};  // the change record the game fills; zeroed first, as #125 does
             alignas(16) uint8_t id[16];
@@ -671,7 +701,66 @@ Result storyPurse(Purse* out) {
         return Result::NotReady;
     return Result::Ok;
 }
+
+// ViceHook can read Family Savings separately, even when it's empty. kBankRva
+// would also count checking. Use vhx to keep older hooks working.
+Result savingsBalance(int64_t* value) {
+    const auto read = vhx::calls().moneyGet;
+    if (!vhx::ready(vhx::Feature::Money) || !read) return Result::Unsupported;
+    __try {
+        *value = read(VH_MONEY_SAVINGS);
+        return *value < 0 ? Result::NotReady : Result::Ok;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return faulted("the Family Savings balance");
+    }
+}
 }  // namespace
+
+// Use the live slot offer on every read and again on payment. No chapter
+// guesses, cached limits or writes to the inventory's capacity fields.
+Result familySavings(int64_t* balance, int64_t* room) {
+    if (failsafe::inventoryGone()) return Result::Emptied;
+    Purse p;
+    Result r = storyPurse(&p);
+    if (r != Result::Ok) return r;
+    r = savingsBalance(balance);
+    if (r != Result::Ok) return r;
+    *room = 0;
+    if (*balance >= kBuckMeCap) return Result::Ok;
+    const int query = guardedBankPay(p, kBuckMeCap - *balance, room, BankAction::FamilyRoom);
+    if (query == 3) return faulted("the Family Savings limit");
+    return query == 0 || query == 4 ? Result::Ok : Result::NotReady;
+}
+
+Result creditFamily(int64_t amount, int64_t* before, int64_t* after) {
+    if (failsafe::inventoryGone()) return Result::Emptied;
+    if (amount < 1) return Result::Invalid;
+    Purse p;
+    Result r = storyPurse(&p);
+    if (r != Result::Ok) return r;
+    r = savingsBalance(before);
+    if (r != Result::Ok) return r;
+    *after = *before;
+    if (*before >= kBuckMeCap) return Result::AccountFull;
+    int64_t fits = 0;
+    const int paid = guardedBankPay(p, std::min(amount, kBuckMeCap - *before), &fits, BankAction::FamilyDeposit);
+    if (paid == 3) return faulted("the Family Savings payment");
+    if (paid == 1) return Result::NotReady;
+    if (paid == 2) return Result::Refused;
+    if (paid == 4) return Result::AccountFull;
+    // One transaction only. A partial or late booking is never a reason to resubmit.
+    for (int i = 0; i < 30; ++i) {
+        WAIT(100);
+        Purse now;
+        if (failsafe::inventoryGone() || storyPurse(&now) != Result::Ok) break;
+        const bool same = p.inventory == now.inventory && p.id == now.id && p.storage == now.storage && p.query == now.query;
+        if (!same || savingsBalance(after) != Result::Ok) break;
+        const auto state = savings::booking(same, *before, fits, *after);
+        if (state == savings::Booking::Confirmed) return Result::Ok;
+        if (state == savings::Booking::Changed) break;
+    }
+    return Result::Unconfirmed;
+}
 
 Result creditBank(int64_t amount, int64_t* beforeOut, int64_t* afterOut) {
     if (failsafe::inventoryGone()) return Result::Emptied;  // 0.15.5 (#454)
@@ -1094,6 +1183,8 @@ bool creditSupported(std::string* why) { return supported(why); }
 Result cashOf(const Ped&, int64_t*) { return Result::Unsupported; }
 Result credit(const Ped&, int64_t, int64_t*, int64_t*) { return Result::Unsupported; }
 bool bankCreditSupported(std::string* why) { return supported(why); }
+Result familySavings(int64_t*, int64_t*) { return Result::Unsupported; }
+Result creditFamily(int64_t, int64_t*, int64_t*) { return Result::Unsupported; }
 Result creditBank(int64_t, int64_t*, int64_t*) { return Result::Unsupported; }
 Result topUpBank(int64_t, int64_t*, int64_t*) { return Result::Unsupported; }
 int simClothes = 200, simClothesMost = 5700;  // owned by both leads together, and the game's room
