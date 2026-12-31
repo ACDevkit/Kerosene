@@ -70,6 +70,7 @@ void effectsOff() {
     firstperson::off();
     player::reset();
     world::reset();
+    mtimers::off();
     sandbox::reset();
     visuals::reset();
     npc::reset();

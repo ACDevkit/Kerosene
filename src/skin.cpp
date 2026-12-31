@@ -308,11 +308,26 @@ int tanLead() {
     return l == 1 ? 1 : (l == 0 ? 0 : 2);
 }
 
-bool eligible(const Ped& p) {
-    return game::exists(p) && (storyLead(p) || metaped::bodyGender(p) >= 0);
+// 0.15.5 (#494): someone whose clothes and body Kerosene never changes, or a lead in the look of one: not their skin either.
+// The answer is kept for a quarter of a second: it's asked every frame.
+bool leftAlone(const Ped& p) {
+    static Ped who;
+    static uint64_t model = 0;
+    static double at = -1;
+    static bool is = false;
+    const double now = util::now();
+    const uint64_t m = game::modelOf(p);
+    if (at < 0 || now < at || now - at > 0.25 || !(p == who) || m != model) who = p, model = m, at = now, is = metaped::handsOff(p);
+    return is;
 }
 
-bool safeNow() { return !wearlook::active() && !jobs::busy(); }
+bool eligible(const Ped& p) {
+    return game::exists(p) && (storyLead(p) || metaped::bodyGender(p) >= 0) && !leftAlone(p);
+}
+const char* onlyOn(const Ped& p) { return leftAlone(p) ? metaped::kHandsOff : "Only on Jason, Lucia or human peds."; }
+
+// Not while a shop menu of the game's is open where you stand either (0.15.5): it takes clothes off and puts them back.
+bool safeNow() { return !wearlook::active() && !jobs::busy() && !nativeWardrobe::hereBusy(); }
 
 // ---- category name helper (for Active Layers) -------------------------------------------------
 
@@ -1044,10 +1059,28 @@ bool roomFor(const Ped& me, uint32_t cat) {
     return n - unusedRecords(me, n, w) < kRecordsNew;
 }
 
+// 0.15.5: the game holds 64 pieces on one ped and Kerosene stops there. A new layer goes on before the one it takes the
+// place of comes off, so on a full ped that one goes first (`off`: it goes back on if the new one doesn't).
+bool makeRoom(const Ped& me, const Piece& p, bool wait, std::vector<Piece>* off) {
+    if (wait ? metaped::waitRoom(me, p.item) : !metaped::full(me, p.item)) return true;
+    std::vector<metaped::Worn> w;
+    metaped::worn(me, &w);
+    for (const metaped::Worn& x : w) {
+        if (!x.item || x.cat != p.cat || x.item == p.item) continue;
+        Piece o;
+        o.cat = x.cat, o.item = x.item;
+        metaped::PieceKey k = x.key;
+        if (x.keyAt >= 0 || (x.style && metaped::pieceKey(me, x.item, &k, nullptr, x.style))) o.lo = k.lo, o.hi = k.hi, o.gender = k.gender;
+        off->push_back(o);
+        metaped::removePiece(me, x.item);
+    }
+    return !off->empty() && metaped::waitRoom(me, p.item);
+}
+
 // Puts pieces on together: all asked for first, all put on, then one look at the body for all of them. It waits only
 // for what the game hasn't loaded or has refused. How many went on.
 int wearPieces(const Ped& me, const std::vector<Piece>& pieces, int* tried) {
-    struct Go { std::vector<metaped::PieceKey> keys; bool on = false, there = false; };
+    struct Go { std::vector<metaped::PieceKey> keys; std::vector<Piece> off; bool on = false, there = false, noRoom = false; };
     std::vector<Go> go(pieces.size());
     *tried = int(pieces.size());
     if (me == game::me())
@@ -1067,11 +1100,13 @@ int wearPieces(const Ped& me, const std::vector<Piece>& pieces, int* tried) {
         if (keys.empty()) { util::log("skin: %08X has no key", p.item); continue; }
         if (pieces.size() > 1 && metaped::pieceLoaded(keys[0]) == 0) metaped::requestPiece(keys[0]);
     }
-    bool again = false;
-    for (Go& g : go) {
+    bool again = false, crowded = false;
+    for (size_t i = 0; i < go.size(); ++i) {
+        Go& g = go[i];
         std::vector<metaped::PieceKey> loaded;
         for (metaped::PieceKey& k : g.keys) {
             if (!waitLoaded(k)) continue;
+            if (loaded.empty() && !makeRoom(me, pieces[i], !crowded, &g.off)) { crowded = g.noRoom = true; break; }
             loaded.push_back(k);
             if (metaped::wearPiece(me, k)) { g.on = true; WAIT(0); break; }
         }
@@ -1089,10 +1124,22 @@ int wearPieces(const Ped& me, const std::vector<Piece>& pieces, int* tried) {
     }
     int refused = 0;
     for (const Go& g : go) {
+        if (g.noRoom) continue;  // the ped is full: that isn't the game's list of records
         refused = g.on ? 0 : refused + 1;
         if (refused >= 3 && storyLead(me)) g_full = true;
     }
-    if (std::none_of(go.begin(), go.end(), [](const Go& g) { return g.on; })) return 0;
+    if (crowded && me == game::me()) {
+        g_noRoom = true;
+        util::log("skin: %d pieces are on already: some layers were left out", metaped::kMostPieces);
+    }
+    auto putBack = [&] {  // what made room for one that didn't go on
+        std::vector<Piece> back;
+        for (const Go& g : go)
+            if (!g.there) back.insert(back.end(), g.off.begin(), g.off.end());
+        int n = 0;
+        if (!back.empty()) wearPieces(me, back, &n);
+    };
+    if (std::none_of(go.begin(), go.end(), [](const Go& g) { return g.on; })) return putBack(), 0;
     std::vector<metaped::Worn> now;
     for (const double t0 = util::now();;) {
         WAIT(50);
@@ -1114,6 +1161,7 @@ int wearPieces(const Ped& me, const std::vector<Piece>& pieces, int* tried) {
             if (x.item && x.cat == pieces[i].cat && x.item != pieces[i].item) metaped::removePiece(me, x.item);
         ++ok;
     }
+    putBack();
     return ok;
 }
 
@@ -1162,7 +1210,8 @@ bool pack(const Ped& me) {
         }
         Piece p;
         p.cat = x.cat, p.item = x.item;
-        if (x.keyAt >= 0) p.lo = x.key.lo, p.hi = x.key.hi, p.gender = x.key.gender;
+        metaped::PieceKey k = x.key;  // Jason's and Lucia's own pieces have none: built for the way it was worn (0.15.5)
+        if (x.keyAt >= 0 || (x.style && metaped::pieceKey(me, x.item, &k, nullptr, x.style))) p.lo = k.lo, p.hi = k.hi, p.gender = k.gender;
         gone.push_back(p);
         names += util::fmt(" %08X", x.item);
     }
@@ -1389,8 +1438,10 @@ bool toneBare(const Ped& me) {
 
 bool skinCan(std::string* why) {
     const Ped me = game::me();
-    if (!game::exists(me) || !eligible(me)) { *why = "only on Jason, Lucia or human peds"; return false; }
+    if (!game::exists(me) || (!eligible(me) && !leftAlone(me))) { *why = "only on Jason, Lucia or human peds"; return false; }
+    if (metaped::handsOff(me, why)) return false;  // asked now, not the answer kept
     if (wearlook::active()) { *why = "take the worn look off first"; return false; }
+    if (nativeWardrobe::hereBusy()) { *why = "Close the shop menu first."; return false; }
     return true;
 }
 
@@ -1402,7 +1453,7 @@ bool skinJob(bool quiet, std::function<void(const Ped&)> fn) {
     g_busy = true;
     const Ped who = game::me();
     if (!jobs::post("Skin", [fn, who, quiet] {
-        if (!g_off && game::me() == who && !wearlook::active()) {
+        if (!g_off && game::me() == who && !wearlook::active() && !metaped::handsOff(who)) {
             g_jobLead = tanLead(), g_jobPed = who;
             rememberOwn(who);
             if (!quiet) failsafe::beforeChange("Skin");
@@ -2230,7 +2281,7 @@ uint64_t wetData(const Ped& p) {
 // fresh: a new choice in the menu, so water on the whole body from an earlier one goes. Otherwise rain stays as it is.
 void wetApply(bool fresh) {
     const Ped me = game::me();
-    if (!game::exists(me)) return;
+    if (!game::exists(me) || leftAlone(me)) return;
     if (g_wetHeight < 0.01f || g_wetAmount < 0.01f) return;
     const bool full = g_wetHeight >= kWetFull - 0.01f;
     const uint64_t d = full ? 0 : wetData(me);
@@ -2249,9 +2300,11 @@ void wetClear() {
     if (game::exists(me)) PED::CLEAR_PED_WETNESS(me);
 }
 
+void sweatRelease();
 void sweatApply() {
     const Ped me = game::me();
     if (!game::exists(me)) return;
+    if (leftAlone(me)) return sweatRelease();  // the ped before gets its own back
     if (g_sweatHeld && g_sweatPed != me && game::exists(g_sweatPed)) PED::SET_PED_SWEAT(g_sweatPed, -1.0f);
     PED::SET_PED_SWEAT(me, g_sweat * 0.01f);
     const bool known = g_sweatHeld && g_sweatPed == me;
@@ -2407,7 +2460,7 @@ void onNowParts(ui::Menu& m, const uint32_t* cats, const char* const* parts, int
 void buildTan(ui::Menu& m) {
     load();
     const Ped me = game::me();
-    if (!eligible(me)) { m.info("Tan", "Only on Jason, Lucia or human peds."); return; }
+    if (!eligible(me)) { m.info("Tan", onlyOn(me)); return; }
     // The lists start at what the body has now.
     uint32_t now[3] = {};
     int str = -1;
@@ -2519,7 +2572,7 @@ int toneGroupOf(uint32_t item) {
 void buildTone(ui::Menu& m) {
     load();
     const Ped me = game::me();
-    if (!eligible(me)) { m.info("Skin Tone", "Only on Jason, Lucia or human peds."); return; }
+    if (!eligible(me)) { m.info("Skin Tone", onlyOn(me)); return; }
     const std::vector<ToneGroup>& gs = toneGroups();
     if (gs.empty()) { m.info("Skin Tone", "No tones in skin_items.txt."); return; }
     g_toneActive = toneWorn(me);
@@ -2567,7 +2620,7 @@ void buildSubCatMenu(ui::Menu& m, int scIdx) {
     load();
     const SubCat& sc = g_subCats[scIdx];
     const Ped me = game::me();
-    if (!eligible(me)) { m.info(sc.name, "Only on Jason, Lucia or human peds."); return; }
+    if (!eligible(me)) { m.info(sc.name, onlyOn(me)); return; }
     // The lists start at what the body has now (its pieces and its look).
     const std::vector<Layer> on = layersOn(me);
     lookTake(me, on, kindCats(scIdx));
@@ -2837,7 +2890,7 @@ void buildActive(ui::Menu& m) {
     load();
     const Ped me = game::me();
     if (!game::exists(me) || !eligible(me)) {
-        m.info("Active Layers", "Only on Jason, Lucia or human peds.");
+        m.info("Active Layers", onlyOn(me));
         return;
     }
     m.info("On Now", "How many skin layers are on the body.", [] { return layerCountNow(); });

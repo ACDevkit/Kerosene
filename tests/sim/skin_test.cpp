@@ -12,6 +12,9 @@
 
 namespace skin { extern std::map<uint32_t, int> simStrengths; void simReload(); }
 namespace metaped { extern bool simOn; extern std::vector<uint32_t> simLook; extern std::vector<uint64_t> simDefs; extern std::set<uint32_t> simNoLoad; extern std::function<bool(const Ped&, std::vector<Component>*)> simLookOf; }
+namespace nativeWardrobe { void testBusy(bool on); }
+void simOnWear(std::function<void(uint32_t)> fn);  // sim.cpp: called after a piece is put on
+uint64_t simModel(const char* name);         // sim.cpp: a model's key
 void simPiece(uint32_t item, uint32_t cat);  // sim.cpp: the category a piece goes on in
 float simSweatOf(uint64_t ped);
 uint64_t simPlayer(uint64_t ped);
@@ -455,6 +458,73 @@ void skinTest(int& pass, int& fail, void (*frames)(int)) {
     drop(toneOn);
     frames(600);
     CHECK(!wears(toneOn), "and nothing is put back on");
+
+    // 0.15.5: 64 pieces are all the game can hold on one ped.
+    auto fill = [&](size_t upTo) { for (uint32_t n = 1; metaped::simLook.size() < upTo; ++n) wear(0x51000000u + n, 0x52000000u + n); };
+    auto empty = [&] { for (uint32_t n = 1; n < 64; ++n) drop(0x51000000u + n); };
+    drop(freckle), drop(freckle2), drop(freckle3);
+    frames(300);
+    ui::push(target(root, "Pigmentation")), ui::push(freckles);
+    fill(64);
+    pick(freckles, "Upper Body", 1);
+    frames(900);
+    CHECK(!wears(freckle) && metaped::simLook.size() == 64, "64 pieces on: a new layer doesn't go on (%zu)", metaped::simLook.size());
+    empty();
+    frames(300);
+    pick(freckles, "Upper Body", 1);
+    frames(400);
+    CHECK(wears(freckle) == 1, "with room again it does");
+    fill(64);
+    pick(freckles, "Upper Body", 2);
+    frames(900);
+    CHECK(wears(freckle2) == 1 && !wears(freckle) && metaped::simLook.size() == 64, "64 pieces on: another style takes the place of the one before (%zu)", metaped::simLook.size());
+    metaped::simNoLoad.insert(freckle3);
+    pick(freckles, "Upper Body", 3);
+    frames(1200);
+    CHECK(wears(freckle2) == 1 && !wears(freckle3) && metaped::simLook.size() == 64, "one the game doesn't load leaves the one before on");
+    metaped::simNoLoad.erase(freckle3);
+    pick(freckles, "Upper Body", 2);
+    frames(900);
+    simOnWear([&](uint32_t item) { if (item == freckle3) drop(freckle3); });
+    pick(freckles, "Upper Body", 3);
+    frames(1200);
+    simOnWear(nullptr);
+    CHECK(wears(freckle2) == 1 && !wears(freckle3) && metaped::simLook.size() == 64, "one the game takes off again: the one before, taken off to make room, is back");
+    empty();
+
+    // The game's own shop menu, open where you stand: it dresses the player itself, so Skin waits.
+    nativeWardrobe::testBusy(true);
+    drop(freckle2);
+    frames(900);
+    CHECK(!wears(freckle2), "a shop menu of the game's open: nothing is put back on");
+    nativeWardrobe::testBusy(false);
+    frames(900);
+    CHECK(wears(freckle2) == 1, "closed: the layer is back");
+    run(freckles, "Restore Own");
+    frames(600);
+    ui::pop(), ui::pop();
+
+    // 0.15.5 (#494): someone Kerosene leaves alone. Neither the skin nor the sweat, and what was held before is let go.
+    ui::push(wet), slide(wet, "Sweat", 50), lock(true), ui::pop();
+    frames(10);
+    CHECK(simSweat() == 0.5f, "the sweat is held (%.2f)", simSweat());
+    const uint64_t grownUp = game::modelOf(game::me());
+    simBody(simModel("cs_tomas_kid"));
+    frames(60);
+    CHECK(metaped::handsOff(game::me()) && simSweat() == -1.0f, "a character left alone: the sweat is let go (%.2f)", simSweat());
+    const std::vector<uint64_t> asMade = metaped::simDefs;
+    ui::push(target(root, "Pigmentation")), ui::push(freckles);
+    pick(freckles, "Upper Body", 1);
+    frames(400);
+    run(freckles, "Remove All");
+    frames(400);
+    ui::pop(), ui::pop();
+    run(root, "Restore Original");
+    frames(400);
+    CHECK(metaped::simDefs == asMade, "no layer goes on or off");
+    simBody(grownUp);
+    frames(300);
+    ui::push(wet), lock(false), ui::pop();
 
     ui::pop(), ui::pop();
     metaped::simOn = simWas, metaped::simLook = lookWas, metaped::simDefs = defsWas;
