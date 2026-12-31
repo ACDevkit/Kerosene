@@ -195,6 +195,12 @@ base_test=$(mktemp)
 trap 'rm -f -- "$base_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../gun_base_test.cpp -o "$base_test" && "$base_test"
 )
+# Auto Suppressor: every suppressor in the catalog, owned parts, barrel requirements and held-copy selection.
+(
+suppressor_test=$(mktemp)
+trap 'rm -f -- "$suppressor_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../gun_suppressor_test.cpp -o "$suppressor_test" && "$suppressor_test"
+)
 # What to do with the guns in a weapon locker, and the game's request for one (0.15.5, #432).
 (
 locker_test=$(mktemp)
