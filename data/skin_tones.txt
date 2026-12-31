@@ -1,0 +1,130 @@
+# Kerosene Skin: the skin tones in groups, lightest first (compared in game under the same light)
+# ITEMHEX|Group|Name (the name is for reading). ITEMHEX|=OTHERHEX hides a duplicate
+BF2EB974|Pale|Alabaster Rose
+C2DBD05C|Pale|Porcelain Gold
+4C937E3F|Pale|Milk
+93D0E322|Pale|Linen
+9F6B4AD7|Pale|Eggshell
+44D55285|Pale|Cream
+E3A7624D|Pale|Pearl Gold
+BB5648C1|Pale|Daisy
+066D3A12|Pale|Opal
+7A8F5689|Pale|Vanilla
+1ADC61C6|Pale|Tofu
+D89C3533|Pale|Lily
+933FD304|Pale|Blossom
+5AE6BCA3|Pale|Snowdrop Gold
+6E06857A|Pale|Moonstone
+D93B39BD|Pale|Ivory
+9FBE2EA3|Pale|Shortbread
+31645305|Pale|Cotton
+559B4BBA|Pale|Magnolia
+26B475A8|Pale|Chiffon Rose
+7758EDC8|Pale|Peach
+D69219C9|Pale|Parchment
+1E7699AB|Pale|Seashell
+267A02F6|Pale|Almond
+4E81771E|Pale|Shell
+3E960845|Pale|Oat
+574BEF4A|Pale|Meringue
+131D4652|Pale|Marzipan
+AB95E6BF|Pale|Pretzel
+A775DAC3|Pale|Honey
+C132B33B|Pale|Toffee
+75213812|Pale|Suede
+7B2FF705|Pale|Champagne
+AEE419B2|Pale|Fawn
+858BBF35|Pale|Honeycomb
+09B9F270|Medium|Ecru
+6A1C3404|Medium|Macadamia
+A38B57B2|Medium|Bisque Rose
+1767E5A2|Medium|Cashew
+0A92EA5F|Medium|Buttermilk
+669A3F29|Medium|Nougat
+664B68FC|Medium|Ginger
+5D09C371|Medium|Dune Rose
+136482E0|Medium|Nude Gold
+602A4E56|Medium|Wheat Rose
+E50FEC1A|Medium|Caramel
+C0F3BDD1|Medium|Praline Rose
+244DC378|Medium|Amber
+32D9771D|Medium|Butterscotch
+1CE4D79A|Medium|Croissant Gold
+E209D9C3|Medium|Camel Rose
+10DB4714|Medium|Chai
+B0041D41|Medium|Ochre
+6924E322|Medium|Apricot
+989C4868|Medium|Tan
+DD1181B1|Medium|Maple
+20410793|Medium|Latte
+23AD16B8|Medium|Sienna
+AB93890A|Medium|Copper
+9E7AB3E8|Medium|Beige
+D7C4B34F|Medium|Brandy Rose
+6177CA19|Medium|Nutmeg
+AE6A496F|Medium|Bronze
+5D7E846D|Medium|Date
+E7A02FAA|Medium|Cider
+14E0819E|Medium|Cantaloupe Gold
+DE17CF3F|Medium|Teak Gold
+55A08B23|Medium|Papaya Gold
+DA9A45CF|Medium|Sahara Rose
+6E32D0BA|Medium|Saffron Rose
+CA16960A|Medium|Cinnamon Gold
+AA2CA605|Medium|Fig
+688A3A96|Medium|Macchiato
+61FC4EE3|Medium|Hazelnut Rose
+7FE10460|Medium|Kraft Gold
+18F8E46E|Medium|Acorn
+D4E7CC0F|Medium|Chestnut Gold
+E0932FA0|Medium|Mahogany Gold
+063B68F5|Medium|Cognac Gold
+65B08E8B|Medium|Toast
+A856FDAD|Medium|Allspice
+4886671D|Medium|Rooibos Gold
+991F0277|Medium|Walnut
+69967828|Medium|Sepia Gold
+9975AAB3|Medium|Umber Gold
+213DB6D1|Medium|Carob Rose
+CAA2CE66|Medium|Clove
+83C31C3E|Medium|Russet Gold
+98605114|Medium|Terracotta
+0365C3F0|Dark|Brownie
+DB09B58A|Dark|Cortado
+D4E75EF0|Dark|Mango Rose
+683598A5|Dark|Cacao
+F9B17643|Dark|Java
+B3356F65|Dark|Argan
+7B11B8C3|Dark|Tamarind
+0F65872E|Dark|Sable
+CD9BF9A9|Dark|Gingerbread
+B9E1EBFB|Dark|Coffee
+A7D6308A|Dark|Demerara Rose
+2E2AE59F|Dark|Truffle
+79D13719|Dark|Turmeric
+0D051DA4|Dark|Pecan
+87FB33A1|Dark|Onyx
+3F39C350|Dark|Cocoa
+E7F6D2CE|Dark|Rosewood Rose
+A5A83897|Dark|Chocolate
+0A38E216|Dark|Mocha
+ECE4D668|Dark|Espresso Rose
+F610C90E|Dark|Ebony
+41100A7B|Dark|Fudge
+31062584|Dark|Kola Rose
+6D5E7A1C|Dark|Prune
+8FFE3BE2|Dark|Cola Gold
+18BEA55F|Dark|Hickory
+F0B341A4|Dark|Obsidian
+1FF16834|Dark|Peppercorn
+F391AE93|Dark|Cassia
+E7178B07|Dark|Bistre Gold
+BEAA1B40|Dark|Muscovado
+0D7B4348|Dark|Molasses Rose
+56AF6BB5|Dark|Ironwood
+FCF0FC14|Dark|Cardamom
+FD01EEE1|Dark|Mulberry
+533E3FB7|Dark|Wenge
+47B5A587|Dark|Raisin
+490DA77A|Dark|Mink
+5F4E53FB|Dark|Merlot

@@ -325,6 +325,7 @@ void uiMain() {
             PERF("fulltest::tick", fulltest::tick(now));  // the 64-piece test: lab builds only
 #endif
             PERF("bodyshape::tick", bodyshape::tick(now));
+            PERF("skin::tick", skin::tick(now));
             PERF("keroradio::tick", keroradio::tick(now));  // KERO Radio (0.15.0)
             PERF("undo::tick", undo::tick(now));  // 0.15.0: before the addons, so they find what's gone already dropped
             PERF("addons::tick", addons::tick(now, dt));
@@ -372,6 +373,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         if (!reserved) drive::detach();  // #211: the gearbox back to its own values, the exhaust hooks off (no natives)
         pads::shutdown();         // the game gets every pad button back; the HID reader ends (no natives)
         bodyshape::shutdown(reserved != nullptr);  // our pose callbacks off, once no game thread is inside them (no natives)
+        skin::shutdown(reserved != nullptr);  // the game's skin layer reader straight to the game again (no natives)
         restricted::shutdown(reserved != nullptr);  // No Restricted Areas: its stubs straight through, the game's bytes back (no natives)
         clothingRoom::shutdown(); // the pool's configured size again, for a game that makes it later (no natives)
         npcClothes::shutdown();   // the game's own clothing lookup again (no natives)

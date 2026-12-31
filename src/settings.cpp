@@ -814,6 +814,7 @@ int buildMenu() {
             surfaceGrip::off();
             wardrobe::alwaysShoelessOff();
             bodyshape::off();
+            skin::off();
             addons::shutdown();
             studio::flush();
             ui::close();
@@ -879,6 +880,7 @@ int buildMenu() {
             aimassist::off();
             surfaceGrip::off();
             wardrobe::alwaysShoelessOff();
+            skin::effectsOff();
             util::notify("All Kerosene effects off");
             addons::effectsOff();  // 0.15.0: what addons changed goes back, then they're told
         })

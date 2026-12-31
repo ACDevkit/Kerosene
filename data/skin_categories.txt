@@ -1,0 +1,186 @@
+# Kerosene Skin: names for skin layer categories the game's files don't name
+# CATEGORYHEX|Name
+511FB659|Other Layer 1 (Head)
+DA277FE7|Other Layer 2 (Upper Body)
+92CCCAB4|Other Layer 3 (Upper Body)
+E41AB2BA|Other Layer 4 (Lower Body)
+DA5436C5|Other Layer 5 (Head)
+F26B0019|Other Layer 6 (Upper Body)
+2F207254|Other Layer 7 (Upper Body)
+3C2198AE|Other Layer 8 (Lower Body)
+6E8D7878|Other Layer 9 (Upper Body)
+9F2D8399|Other Layer 10 (Lower Body)
+089F5A97|Other Layer 11 (Upper Body)
+EA89141B|Other Layer 12 (Head)
+A73DA9BD|Other Layer 13 (Upper Body)
+B6653989|Other Layer 14 (Head)
+F481BEEC|Other Layer 15 (Lower Body)
+565425D0|Other Layer 16 (Head)
+750BDA5D|Other Layer 17 (Upper Body)
+925412C3|Other Layer 18 (Lower Body)
+2C0C94E7|Other Layer 19 (Head)
+C8FE5C94|Other Layer 20 (Lower Body)
+DAD472FD|Other Layer 21 (Upper Body)
+0AE4AB76|Other Layer 22 (Upper Body)
+5755D7C2|Other Layer 23 (Lower Body)
+1110AC76|Other Layer 24 (Head)
+3A77752E|Other Layer 25 (Upper Body)
+EE1F086F|Other Layer 26 (Lower Body)
+91567347|Other Layer 27 (Head)
+E24B2112|Other Layer 28 (Lower Body)
+F664F9FE|Other Layer 29 (Upper Body)
+2A1F903D|Other Layer 30 (Lower Body)
+2BDCDEB0|Other Layer 31 (Upper Body)
+F44A6B6E|Other Layer 32 (Head)
+79C010BE|Other Layer 33 (Lower Body)
+A7CC6884|Other Layer 34 (Head)
+EDF30FA9|Other Layer 35 (Upper Body)
+027774A3|Other Layer 36 (Head)
+4530745E|Other Layer 37 (Lower Body)
+3D9340B1|Other Layer 38 (Upper Body)
+74971D55|Other Layer 39 (Lower Body)
+B847C5FB|Other Layer 40 (Head)
+5C45D934|Other Layer 41 (Head)
+8BFDE08F|Other Layer 42 (Upper Body)
+A76C24FD|Other Layer 43 (Lower Body)
+E88B5181|Other Layer 44 (Upper Body)
+0EFE3892|Other Layer 45 (Head)
+953E5DCB|Other Layer 46 (Lower Body)
+C23FB388|Other Layer 47 (Upper Body)
+18777330|Other Layer 48 (Lower Body)
+408A028B|Other Layer 49 (Upper Body)
+F019A13E|Other Layer 50 (Head)
+17E52C27|Other Layer 51 (Lower Body)
+678A7C8B|Other Layer 52 (Head)
+F2316D99|Other Layer 53 (Upper Body)
+33510B22|Other Layer 54 (Upper Body)
+51583CC3|Other Layer 55 (Lower Body)
+C5F11B95|Other Layer 56 (Lower Body)
+DA04D074|Other Layer 57 (Upper Body)
+17572A56|Other Layer 58 (Upper Body)
+294EDDA0|Other Layer 59 (Head)
+B212883D|Other Layer 60 (Lower Body)
+0525F07A|Other Layer 61 (Head)
+E344E584|Other Layer 62 (Upper Body)
+F015CD45|Other Layer 63 (Lower Body)
+04F04E2F|Other Layer 64 (Head)
+989BF892|Other Layer 65 (Lower Body)
+99B45A50|Other Layer 66 (Upper Body)
+1595A66F|Other Layer 67 (Head)
+6C281B4F|Other Layer 68 (Upper Body)
+E10D4816|Other Layer 69 (Lower Body)
+4F559AF2|Other Layer 70 (Head)
+B7FD28F6|Other Layer 71 (Upper Body)
+D6CA00DE|Other Layer 72 (Lower Body)
+0C73C5A1|Other Layer 73 (Upper Body)
+C9FBD069|Other Layer 74 (Lower Body)
+204F5420|Other Layer 75 (Lower Body)
+9D164EBF|Other Layer 76 (Head)
+C8935EEB|Other Layer 77 (Upper Body)
+39FFCF23|Other Layer 78 (Lower Body)
+8988C7C4|Other Layer 79 (Upper Body)
+794EE2D4|Other Layer 80 (Lower Body)
+9BBDCA85|Other Layer 81 (Upper Body)
+B62B9D02|Other Layer 82 (Head)
+092E2C7A|Other Layer 83 (Head)
+D0D404B0|Other Layer 84 (Upper Body)
+1C6AA108|Other Layer 85 (Head)
+9FF7EF68|Other Layer 86 (Upper Body)
+F621D393|Other Layer 87 (Lower Body)
+9A8CAB1C|Other Layer 88 (Lower Body)
+DC112D78|Other Layer 89 (Upper Body)
+801F8233|Other Layer 90 (Head)
+9110D3F9|Other Layer 91 (Upper Body)
+C35E0D30|Other Layer 92 (Lower Body)
+171BD918|Other Layer 93 (Head)
+A10F6A25|Other Layer 94 (Upper Body)
+7E0BD5B0|Other Layer 95 (Head)
+A475FBCC|Other Layer 96 (Upper Body)
+F6950B6B|Other Layer 97 (Lower Body)
+68A065F4|Other Layer 98 (Lower Body)
+C9AE02F6|Other Layer 99 (Upper Body)
+FF081D28|Other Layer 100 (Head)
+002BCFDB|Other Layer 101
+0458B227|Other Layer 102
+07817E5B|Other Layer 103
+106C0C58|Other Layer 104
+11FA2AB3|Other Layer 105
+1C7CD7F5|Other Layer 106
+220B19F4|Other Layer 107
+2A5D5F99|Other Layer 108
+2D64A83F|Other Layer 109
+2E2D7B61|Other Layer 110
+32AD24B8|Other Layer 111
+3E6D817A|Other Layer 112
+41983AA3|Other Layer 113
+42354C5C|Other Layer 114
+4758F393|Other Layer 115
+47F55CD6|Other Layer 116
+4B4F3E06|Other Layer 117
+4C085EE0|Other Layer 118
+4DB1720B|Other Layer 119
+4E472C4A|Other Layer 120
+4E950833|Other Layer 121
+52CDFDD1|Other Layer 122
+5349DE06|Other Layer 123
+53D0B032|Other Layer 124
+560AA019|Other Layer 125
+59860E0C|Other Layer 126
+5A43596F|Other Layer 127
+5D2AE93C|Other Layer 128
+5D9FF739|Other Layer 129
+60026603|Other Layer 130
+6060506A|Other Layer 131
+62625CE8|Other Layer 132
+6BAA89F8|Other Layer 133
+71888725|Other Layer 134
+73F7CF6B|Other Layer 135
+7900BAE7|Other Layer 136
+790876EC|Other Layer 137
+7B51B7C8|Other Layer 138
+7E27903B|Other Layer 139
+7EEED8FC|Other Layer 140
+834701CB|Other Layer 141
+86397E66|Other Layer 142
+876CD8AA|Other Layer 143
+88F6A116|Other Layer 144
+8930CAC9|Other Layer 145
+899E126A|Other Layer 146
+8A02A032|Other Layer 147
+8DD56788|Other Layer 148
+8F42DC14|Other Layer 149
+8F57CF04|Other Layer 150
+94E6389D|Other Layer 151
+9777E9C2|Other Layer 152
+9EBA89F7|Other Layer 153
+A0512836|Other Layer 154
+A2142B3A|Other Layer 155
+A7D9CAF0|Other Layer 156
+A9772523|Other Layer 157
+AABC803E|Other Layer 158
+B09EC229|Other Layer 159
+B2DB4756|Other Layer 160
+B4C0E4BE|Other Layer 161
+B8018AC5|Other Layer 162
+BC40EBCA|Other Layer 163
+C7506621|Other Layer 164
+C8AF734D|Other Layer 165
+C96EF6C3|Other Layer 166
+CD2FAF0F|Other Layer 167
+CEBCF757|Other Layer 168
+D3604E42|Other Layer 169
+D73C77EC|Other Layer 170
+D7D99404|Other Layer 171
+D8EA03B8|Other Layer 172
+DAC17ECD|Other Layer 173
+DECEEF41|Other Layer 174
+E2161FEE|Other Layer 175
+E4782C19|Other Layer 176
+E5EE4A0D|Other Layer 177
+EC398129|Other Layer 178
+EFDBB318|Other Layer 179
+EFFC976D|Other Layer 180
+F08DB0A0|Other Layer 181
+F39D65A6|Other Layer 182
+FA0E3D9A|Other Layer 183
+FD618739|Other Layer 184
