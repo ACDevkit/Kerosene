@@ -68,6 +68,7 @@ void effectsOff() {
     spooner::off();
     firstperson::off();
     player::reset();
+    triggerbot::off();
     world::reset();
     mtimers::off();
     sandbox::reset();
