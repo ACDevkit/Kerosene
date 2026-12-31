@@ -293,6 +293,7 @@ void eachOff(const std::function<void(ui::Item&, const std::string&)>& fn) {
 }  // namespace
 
 bool& enabled() { return g_enabled; }
+bool settled() { return !g_enabled || g_restored; }
 int count() { return int(g_values.size()); }
 
 void load() {

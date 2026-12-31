@@ -7,6 +7,7 @@
 #include <xinput.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdlib>
 #include <map>
 #include <mutex>
@@ -238,15 +239,20 @@ void addLines(std::vector<std::string>& lines, std::string& cur, const char* buf
     }
 }
 
-std::vector<std::string> readLines(const std::wstring& path) {
-    std::vector<std::string> lines;
+// False when the file can't be opened or read to its end (readLines alone can't tell that from an empty one).
+// missing: there's no such file; any other failure (a folder that can't be entered) says nothing about that.
+bool readLinesOk(const std::wstring& path, std::vector<std::string>& lines, bool* missing = nullptr) {
+    bool ok = true;
     std::string cur;
     std::string pending;
     if (pendingText(path, &pending)) {
         addLines(lines, cur, pending.data(), pending.size(), true);
     } else {
         FILE* f = _wfopen(path.c_str(), L"rb");
-        if (!f) return lines;
+        if (!f) {
+            if (missing) *missing = errno == ENOENT;
+            return false;
+        }
         char buf[4096];
         size_t n;
         bool first = true;
@@ -254,12 +260,19 @@ std::vector<std::string> readLines(const std::wstring& path) {
             addLines(lines, cur, buf, n, first);
             first = false;
         }
+        ok = !ferror(f);
         fclose(f);
     }
     if (!cur.empty()) {
         if (cur.back() == '\r') cur.pop_back();
         lines.push_back(cur);
     }
+    return ok;
+}
+
+std::vector<std::string> readLines(const std::wstring& path) {
+    std::vector<std::string> lines;
+    readLinesOk(path, lines);
     return lines;
 }
 
@@ -416,8 +429,16 @@ const std::string& gameSessionId() {
 // ---- Ini --------------------------------------------------------------------------------------
 bool Ini::load(const std::wstring& path) {
     kv.clear();
-    if (!fileExists(path)) return false;
-    for (const std::string& raw : readLines(path)) {
+    notRead.clear();
+    std::vector<std::string> lines;
+    bool missing = false;
+    if (!readLinesOk(path, lines, &missing)) {
+        if (missing) return false;
+        notRead = path;
+        logLine(("[Kerosene] could not read " + toUtf8(path)).c_str());
+        return false;
+    }
+    for (const std::string& raw : lines) {
         std::string l = trim(raw);
         if (l.empty() || l[0] == '#' || l[0] == ';' || l[0] == '[') continue;
         size_t eq = l.find('=');
@@ -433,6 +454,7 @@ bool Ini::load(const std::wstring& path) {
 }
 
 bool Ini::save(const std::wstring& path, const char* header) const {
+    if (unread() && notRead == path) return false;
     std::string out;
     if (header) out += header;
     for (const auto& p : kv) out += p.first + "=" + p.second + "\n";
@@ -440,6 +462,7 @@ bool Ini::save(const std::wstring& path, const char* header) const {
 }
 
 void Ini::saveSoon(const std::wstring& path, const char* header) const {
+    if (unread() && notRead == path) return;
     std::string out;
     if (header) out += header;
     for (const auto& p : kv) out += p.first + "=" + p.second + "\n";

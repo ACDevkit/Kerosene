@@ -243,6 +243,12 @@ rules_test=$(mktemp)
 trap 'rm -f -- "$rules_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../wardrobe_rules_test.cpp -o "$rules_test" && "$rules_test"
 )
+# Outfits copied off NPCs, after a load.
+(
+outfits_test=$(mktemp)
+trap 'rm -f -- "$outfits_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../npc_outfits_test.cpp -o "$outfits_test" && "$outfits_test"
+)
 # A window message going round between Kerosene's procedure and an overlay's (0.15.0, #385).
 (
 chain_test=$(mktemp)
