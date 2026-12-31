@@ -18,13 +18,15 @@ const BY_SCRIPT: u32 = 8;
 
 fn request(calls: Calls, station: u64, vehicle: [u64; 2], turn_on: impl FnOnce()) -> bool {
     if station == 0 || vehicle == [0; 2] { return false; }
+    // Powering the radio may change the car's audio emitter. Resolve all
+    // handles afterwards, just as the upstream native tune path does.
+    turn_on();
     let body = (calls.body)(&Aligned(vehicle).0);
     if body == 0 { return false; }
     let mut emitter = Aligned([0; 2]);
     let has_emitter = (calls.emitter)(body, &mut emitter.0) != 0;
     let audio = if has_emitter { 0 } else { (calls.car_audio)(body) };
     if !has_emitter && audio == 0 { return false; }
-    turn_on();
     let mut level = 0;
     (calls.priority)(&mut level, BY_SCRIPT, 1);
     let mut asked = Aligned([0; 8]);
@@ -146,13 +148,13 @@ mod tests {
     }
     #[test]
     fn exact_script_priority_request_for_native_station() {
-        assert_eq!(run(1, 66, [11, 22]), (true, vec!["body", "emitter", "turn_on", "priority", "request", "change"]));
+        assert_eq!(run(1, 66, [11, 22]), (true, vec!["turn_on", "body", "emitter", "priority", "request", "change"]));
     }
     #[test]
     fn native_car_audio_fallback_and_no_radio() {
-        assert_eq!(run(2, 66, [11, 22]), (true, vec!["body", "emitter", "car_audio", "turn_on", "priority", "car_request", "request", "car_change"]));
-        assert_eq!(run(3, 66, [11, 22]), (false, vec!["body", "emitter", "car_audio"]));
-        assert_eq!(run(0, 66, [11, 22]), (false, vec!["body"]));
+        assert_eq!(run(2, 66, [11, 22]), (true, vec!["turn_on", "body", "emitter", "car_audio", "priority", "car_request", "request", "car_change"]));
+        assert_eq!(run(3, 66, [11, 22]), (false, vec!["turn_on", "body", "emitter", "car_audio"]));
+        assert_eq!(run(0, 66, [11, 22]), (false, vec!["turn_on", "body"]));
     }
     #[test]
     fn invalid_station_or_vehicle_never_reaches_game() {
