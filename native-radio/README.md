@@ -4,6 +4,10 @@ This optional Windows x64 build uses the game's radio mixer and wheel for
 KERO. It targets game build 1794606036 (1.0.2.1). The regular `build.bat`
 path requires no Rust toolchain or extra decoder. See [source and license
 notes](SOURCES.md) before distributing the optional build.
+The VISE game UI text API (VISE 0.7.1 or later) is required to display
+station names, track titles and artists on the wheel. Playback may start
+without these labels if the API is unavailable. Use a current VISE build
+for the supported game and ViceHook bridge.
 
 ## Build and try it
 
@@ -67,8 +71,18 @@ dependencies and normal SafetyHook archive first.
 
 ## Checks
 
-From an x64 Visual Studio developer PowerShell in the repository root, run
-`native-radio\test.ps1`. The tests use artificial WAV samples, a mock text
+From an x64 Visual Studio developer PowerShell in the repository root, run:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\native-radio\test.ps1
+```
+
+This sets the policy for the new PowerShell process only, so a locally
+checked-out test script can run without changing the user or machine policy.
+If Group Policy enforces a different execution policy, use a test
+environment where local scripts are permitted.
+
+The tests use artificial WAV samples, a mock text
 publisher, Rust unit tests, deterministic blocked-decoder regressions and two
 small DLLs that exercise actual Windows unload while callbacks are active.
 Python 3 is used for the script-loop integration check. They require no game
