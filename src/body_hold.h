@@ -113,8 +113,22 @@ public:
         for (const auto& w : want) m_controls[w.first].left = true;
         m_others = true;
     }
+    // One control the game never leaves alone: left to it, tried again after a load as any other.
+    void leave(uint32_t id) { m_controls[id].left = true; }
+    // Moved a hair for this frame: what the game has isn't the value that's set, and is no change of the game's either.
+    bool moved(uint32_t id) const { return m_nudged.count(id) != 0; }
     // A slider moved: every control from the start.
     void fresh() { m_controls.clear(), m_others = false; }
+    // Is this control left to the game (or the other mod) now? Any at all? The rows say so.
+    bool left(uint32_t id) const {
+        const auto c = m_controls.find(id);
+        return c != m_controls.end() && c->second.left;
+    }
+    bool anyLeft() const {
+        for (const auto& c : m_controls)
+            if (c.second.left) return true;
+        return false;
+    }
     // Another ped or character.
     void clear() { *this = Held{}; }
 

@@ -52,9 +52,11 @@ int main() {
         g.run(1);
         g.held.again(true);
         g.frame();
+        const bool told = g.held.moved(1) && g.held.moved(2) && !g.held.moved(3);
         const bool moved = g.body[1] != 0.60f && std::fabs(g.body[1] - 0.60f) < 0.021f && g.body[2] != 0.20f;
         g.frame();
         check(moved && g.body[1] == 0.60f && g.body[2] == 0.20f, "written once more: each value moves a hair for one frame and is back in the next");
+        check(told && !g.held.moved(1) && !g.held.moved(2), "and only for that frame it's said to be moved");
         check(g.run(5) == 0, "and that's all");
         // a store that shows a write only a frame later doesn't keep the hair
         g.held.again(true);
@@ -90,7 +92,10 @@ int main() {
     {   // one an animation drives
         Game g;
         g.driven = true;
-        check(g.run(10) == kFights && g.held.written.count(1), "a control an animation drives is left to the game");
+        const int first = g.run(0.1);
+        const bool before = g.held.anyLeft() || g.held.left(1);
+        check(first + g.run(10) == kFights && g.held.written.count(1), "a control an animation drives is left to the game");
+        check(!before && g.held.anyLeft() && g.held.left(1) && !g.held.left(2) && !g.held.left(9), "and only that one is said to be");
         g.held.again(false);
         const int clothes = g.run(5);
         check(clothes == 2 && g.body[1] == g.own[1], "other clothes: it isn't touched again (only the other input is nudged)");
@@ -99,6 +104,7 @@ int main() {
         check(trial == kTrial, "after a load: a trial of a few frames, then left again");
         check(g.last.left.empty() && g.last.lost == 0, "a trial that fails isn't counted as another mod's doing");
         g.held.fresh();
+        check(!g.held.anyLeft() && !g.held.left(1), "a slider moved: nothing is said to be left any more");
         g.driven = false;
         g.run(1);
         check(g.body[1] == 0.60f, "a slider moved: it's tried from the start");
@@ -119,6 +125,14 @@ int main() {
             std::snprintf(what, sizeof what, "set back every %d frames at %.0f fps: left to the game within 4 s (%d writes)", every, fps, n);
             check(late == 0 && n <= kFights, what);
         }
+    {   // one the game never leaves alone, found while its body was read
+        Game g;
+        g.driven = true;
+        g.held.leave(1u);
+        check(g.run(5) == 0 && g.held.left(1) && !g.held.left(2), "one control left to the game: never written, the others are held");
+        g.held.again(true);
+        check(g.run(20) - 2 == kTrial && g.held.left(1), "and after a load it gets the same short trial");
+    }
     {   // another mod has the body
         Game g;
         g.run(1);
