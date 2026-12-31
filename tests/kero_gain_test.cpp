@@ -10,9 +10,9 @@ int main() {
     assert(maxPercent(false)==100);
     assert(maxPercent(true)==200);
     assert(near(effective(native(0)),0));
-    assert(near(effective(native(.5f)),.2125f));
-    assert(near(effective(native(1)),.425f));
-    assert(near(effective(native(1.5f)),1.2125f));
+    assert(near(effective(native(.5f)),.2375f));
+    assert(near(effective(native(1)),.475f));
+    assert(near(effective(native(1.5f)),1.2375f));
     assert(near(effective(native(2)),2.0f));
     assert(near(native(2).pcm,1.0f));
     assert(near(native(2).mixerDb,6.0206f));

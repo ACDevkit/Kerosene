@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 namespace kero_gain {
-constexpr float nominal = 0.425f;
+constexpr float nominal = 0.475f;
 constexpr int maxPercent(bool native) { return native ? 200 : 100; }
 struct Gain { float pcm, mixerDb; };
 inline Gain native(float sliderRatio) {

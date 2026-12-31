@@ -95,7 +95,7 @@ int main() {
     listen(true,kero_gain::native(2.0f).pcm);
     auto gotBoost = wait([&]{return kr_fill_pcm(46,pcm.data(),pcm.size(),256)==256;},80);
     const int boost = pcm.front();
-    check(gotNominal && std::abs(nominal - raw*0.425f)<12, "100% has calibrated PCM amplitude");
+    check(gotNominal && std::abs(nominal - raw*0.475f)<12, "100% has calibrated PCM amplitude");
     check(gotBoost && std::abs(boost - raw)<12 && pcm[1]==-pcm[0] && std::abs(boost*std::pow(10.f,kero_gain::native(2.0f).mixerDb/20.f)-2*raw)<24, "200% keeps PCM at unity and supplies a separate +6 dB mixer boost");
     check(inspect().opens==volumeBefore.opens && inspect().serial==volumeBefore.serial, "volume change does not reopen decoder or restart programme");
     listen(false,1);

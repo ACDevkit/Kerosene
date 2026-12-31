@@ -9,8 +9,9 @@ exact game build, game-function signatures, player radio and text APIs are
 supported. On VISE it uses the existing game UI text provider (VISE 0.7.1
 or later); on an original ViceHook or compatible client it uses the SDK's
 `textLabelSet`/`textLabelClear` calls. Use a current loader for this game
-build. The SDK route is covered by mock/interface tests; each loader and
-game combination still needs an in-game compatibility check.
+build. Native playback, wheel, metadata and tuning have been exercised in
+Vodka Continued 1.1.5 with both VISE 1.2.5 and original ViceHook 0.38.1.
+Other loader/game combinations still need their own compatibility check.
 
 ## Build and try it
 
@@ -29,7 +30,7 @@ game combination still needs an in-game compatibility check.
    case-insensitive filename order. Changing the option keeps the current
    track. The KERO volume slider controls gain before the game mixes the
    signal. The native slider ranges from 0 to 200%: 100% is calibrated to
-   42.5% of the earlier uncalibrated PCM amplitude, and 200% is twice the
+   47.5% of the earlier uncalibrated PCM amplitude, and 200% is twice the
    earlier unity level. Above unity the game mixer supplies up to +6 dB;
    PCM itself stays within its signed sample range. Actual output can still
    depend on the mixer and other game sounds. The standard build retains its
