@@ -181,6 +181,9 @@ bool keepsPresses();
 bool pressWanted(int vk);
 void tick();            // script thread, every frame: the reader's log lines, the GameInput filter
 void shutdown();        // DllMain detach
+// True while the W / S in the driver's seat backstop (driveAssist) can act: its key messages must then be tracked
+// even with tap_rescue=0 (ui.cpp, typingGuard attaches the game window's key message guard for it).
+bool driveKeysWanted();
 }  // namespace pads
 
 // ============================================================================================
@@ -418,6 +421,10 @@ void shutdownInput();             // DllMain's detach: the game window's key mes
 // Input as ViceHook reports it to plugins (keeps working while the game's input is blocked).
 void onKeyboard(DWORD key, WORD repeats, BYTE scan, BOOL ext, BOOL alt, BOOL wasDown, BOOL isUp);
 bool keyDown(int vk);
+// A key the game window's own messages (WM_KEYDOWN / WM_KEYUP, or its raw input) say is held now. Unlike
+// GetAsyncKeyState it never stays down when Windows missed a release: focus loss clears it. For keys read outside the
+// menu (pads.cpp's W / S in the driver's seat), where a stale async state would look like a held key forever.
+bool keyMessageDown(int vk);
 bool keyPressed(int vk);  // went down this frame
 // 0.13.5 (addon API 1.3, input.cpp): the pad as pollPad read it this frame (false: none, or the game isn't in front),
 // its buttons as the menu sees them (LT / RT bits too) this frame and last, whether the last press was on a pad, and

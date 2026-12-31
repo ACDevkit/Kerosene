@@ -2948,6 +2948,11 @@ static void captureTick(double now) {
 }
 
 bool keyDown(int vk) { return vk > 0 && vk < 256 && g_down[vk]; }
+bool keyMessageDown(int vk) {
+    if (vk <= 0 || vk >= 256) return false;
+    std::lock_guard<std::mutex> lk(g_tapMx);
+    return g_msgEdges.isDown(vk);
+}
 bool padReading(util::Pad* out) { *out = g_padRaw; return g_padRawAny; }
 int padBitsNow() { return g_padNow; }
 int padBitsPrev() { return g_padPrev; }
@@ -3973,8 +3978,10 @@ void typingGuard(bool typing) {
     // 0.14.2 (#335): on the game's window from the start (not only once a text box was used), so its key messages give
     // the menu the taps ViceHook's once-a-frame read missed; once a second while the game is in front.
     static DWORD s_attachAt = 0;
-    // 0.15.0 (#385): not with tap_rescue=0, which is as before 0.14.2, but where the menu's presses are kept (#574).
-    if (!typing && (tapRescueOn() || pads::keepsPresses()) && GetTickCount() - s_attachAt >= 1000) {
+    // 0.15.0 (#385): not with tap_rescue=0, which is as before 0.14.2; the W / S driving backstop still wants the
+    // window's key messages (pads::driveKeysWanted), so attach the guard for it without queueing any taps, and where
+    // the menu's presses are kept (#574).
+    if (!typing && (tapRescueOn() || pads::keepsPresses() || pads::driveKeysWanted()) && GetTickCount() - s_attachAt >= 1000) {
         s_attachAt = GetTickCount();
         guardAttach(keyWindow());
     }
