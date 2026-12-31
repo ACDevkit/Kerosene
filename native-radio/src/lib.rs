@@ -95,6 +95,16 @@ impl Station {
         self.radio.settled() || listening
     }
 }
+// No hooks, station allocation or publication during capability probing.
+#[unsafe(no_mangle)]
+pub extern "C" fn kr_probe(base: u64) -> i32 { i32::from(larp::probe(base)) }
+#[unsafe(no_mangle)]
+pub extern "C" fn kr_current() -> u32 {
+    STATION.lock().ok().and_then(|guard| {
+        let s = guard.as_ref()?;
+        s.radio.tuned().filter(|hash| *hash == s.hash)
+    }).unwrap_or(0)
+}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kr_start(base: u64, hash: u32, folder: *const c_char) -> i32 {
     if base == 0 || hash == 0 || folder.is_null() {

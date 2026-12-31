@@ -74,7 +74,7 @@ void play() {
     if (!isUp()) return util::notify("Put some songs in mods\\Kerosene\\radio first");
     const uint32_t target = station();
     const auto attempt = kero_play::request(game::vehicle().valid(), target,
-        [] { return vhx::calls().radioStationNow(); },
+        [] { return native_station::current(vhx::calls().radioStationNow()); },
         [](uint32_t hash) {
             undo::Value v;
             v.u = hash;
@@ -129,7 +129,7 @@ void tick(double now) {
     if (!g_on || !vhx::ready(vhx::Feature::Radio) || !game::me().valid()) return;
     // Play KERO Radio was for that car then: another station since is the player's choice.
     if (now > g_played + 5)
-        if (const uint32_t plays = vhx::calls().radioStationNow(); plays && plays != station()) undo::tuneOver(undo::kKerosene);
+        if (const uint32_t plays = native_station::current(vhx::calls().radioStationNow()); plays && plays != station()) undo::tuneOver(undo::kKerosene);
     static bool s_made = false;
     if (!s_made) s_made = true, CreateDirectoryW(folder().c_str(), nullptr);
     if (const uint64_t is = songs::look(folder()); is != g_seen) {
@@ -170,7 +170,7 @@ int buildMenu() {
         .markNew("0.15.0").offIf(why)
         .info("Songs", "How many songs are on it. New ones in the folder are found within a few seconds. Songs over about 12 minutes are left out.",
               [] { return isUp() ? std::to_string(songs::count(station())) : i18n::tr("None yet"); })
-        .integer("Volume", &g_volume, 0, 100, 5, "%d%%", "How loud KERO Radio is. The game's own volume settings don't change it.", [] { apply(); settingsm::save(); })
+        .integer("Volume", &g_volume, 0, 100, 5, "%d%%", (native_station::selected() ? "How loud KERO Radio is before the game's own radio mixer." : "How loud KERO Radio is. The game's own volume settings don't change it."), [] { apply(); settingsm::save(); })
         .noSave().markNew("0.15.0").offIf(why)
         .toggle("Shuffle", &g_shuffle, "On: a new order each time. Off: by file name.", [] { apply(); settingsm::save(); })
         .noSave().markNew("0.15.0").offIf(why);

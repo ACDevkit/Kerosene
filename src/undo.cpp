@@ -558,7 +558,7 @@ void addOurs(uint32_t hash) {
 void notGone(uint32_t hash) { g_radio.gone.erase(std::remove(g_radio.gone.begin(), g_radio.gone.end(), hash), g_radio.gone.end()); }
 // Before each change of ours.
 void seeRadio() {
-    const uint32_t now = vhx::calls().radioStationNow();
+    const uint32_t now = native_station::current(vhx::calls().radioStationNow());
     if (!now || now == g_radio.before || isOurs(now) || stationOf(now) != g_stations.end()) return;
     g_radio.before = now;
     if (!g_radio.ours.empty()) markRadio();
@@ -589,7 +589,7 @@ void tuneOff(const Key&, int) {
 // Some time after an undo, once the player is in a car with a radio: is it still on a station of ours?
 void radioBack() {
     if (!PED::IS_PED_IN_ANY_VEHICLE(game::me(), FALSE, FALSE, FALSE)) return;
-    const uint32_t now = vhx::calls().radioStationNow();
+    const uint32_t now = native_station::current(vhx::calls().radioStationNow());
     if (!now) return;
     if (!isOurs(now)) {  // back by itself, or the player picked another
         g_radio = {};
@@ -1539,7 +1539,7 @@ void tuneOver(Owner o) {
     const int i = entryOf(o, radioTune());
     if (i < 0) return;
     g_list.erase(g_list.begin() + i);
-    if (topOf(radioTune()) >= 0 || isOurs(vhx::calls().radioStationNow())) return;
+    if (topOf(radioTune()) >= 0 || isOurs(native_station::current(vhx::calls().radioStationNow()))) return;
     g_radio = {};
     markRadio();
 }

@@ -1,13 +1,16 @@
-# Native KERO Radio on VISE
+# Native KERO Radio (optional build)
 
 This optional Windows x64 build uses the game's radio mixer and wheel for
 KERO. It targets game build 1794606036 (1.0.2.1). The regular `build.bat`
 path requires no Rust toolchain or extra decoder. See [source and license
 notes](SOURCES.md) before distributing the optional build.
-The VISE game UI text API (VISE 0.7.1 or later) is required to display
-station names, track titles and artists on the wheel. Playback may start
-without these labels if the API is unavailable. Use a current VISE build
-for the supported game and ViceHook bridge.
+VISE is not required. The opt-in binary selects the native path when the
+exact game build, game-function signatures, player radio and text APIs are
+supported. On VISE it uses the existing game UI text provider (VISE 0.7.1
+or later); on an original ViceHook or compatible client it uses the SDK's
+`textLabelSet`/`textLabelClear` calls. Use a current loader for this game
+build. The SDK route is covered by mock/interface tests; each loader and
+game combination still needs an in-game compatibility check.
 
 ## Build and try it
 
@@ -38,7 +41,7 @@ dependencies and normal SafetyHook archive first.
 ## Behaviour and limits
 
 * The station has a monotonic clock while enabled with a playable playlist.
-  Fast tuning is enabled by default on the optional VISE backend: its single
+  Fast tuning is enabled by default on the optional native backend: its single
   decoder keeps a bounded rolling PCM buffer (two seconds total, roughly
   0.75–1 second ahead) while the station is enabled. No audio is sent to the
   game while untuned or muted. Returning to KERO can use already-prepared
@@ -73,13 +76,18 @@ dependencies and normal SafetyHook archive first.
   property handlers (including MP3 and FLAC). Tags are read on the programme
   worker, even when nobody is listening, and accompany the exact track slot.
   Files without tags or a separator have a title only. No overlay is involved.
-* Only the built-in station uses this path on VISE. Other stations still use
-  ViceHook. Native calls depend on the supported game layout. The backend
-  checks the game build and function signatures before registering the
-  station. It declines registration if they do not match. The optional
-  binary on a real ViceHook or another non-VISE client keeps the existing
-  standard KERO implementation. Unsupported native layouts do not fall
-  back to guessing offsets; use the standard build instead.
+* Only the built-in KERO station uses the native transport. Other stations
+  keep their existing ViceHook path. Native selection checks the game build,
+  signatures (including tuning and logo), and the loader capabilities before
+  registration. On a preflight mismatch the optional binary uses the original
+  standard implementation rather than guessing offsets. Once a transport is
+  selected it does not switch behind the player's back or create a second
+  station. The regular build remains unchanged and needs no added toolchain.
+  The native wheel retains overallocated info tables when they have room, so
+  another plugin's wheel buffer does not become stale.
+* The native radio name and track labels use a bounded owned cache. Shared
+  SDK label limits are respected; a failed write is retried and an active
+  title is not retired ahead of the game callback.
 * The **Play KERO Radio** action for the native station requests game
   script-priority tuning using its registered station pointer. The game's
   stock hash-based tuning native requires an original radio record and

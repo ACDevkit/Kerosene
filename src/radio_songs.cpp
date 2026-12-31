@@ -46,7 +46,7 @@ struct Own {
 } g_own;  // KERO Radio's
 
 #ifdef KERO_NATIVE_RADIO
-// Only KERO on VISE has a continuous programme. Other add-ons keep their transport.
+// Only native KERO has a continuous programme. Other add-ons keep their transport.
 uint32_t g_airHash = 0;
 bool g_tuned = false;
 float g_gain = -1;
@@ -287,9 +287,11 @@ void loudness(float level) {
 
 void tick(double now) {
     if (g_stations.empty()) return;
-    uint32_t on = radioOn() ? vhx::calls().radioStationNow() : 0;
+    const bool receiving = radioOn();
+    uint32_t on = receiving ? vhx::calls().radioStationNow() : 0;
 #ifdef KERO_NATIVE_RADIO
     if (g_airHash) {
+        if (receiving) on = native_station::current(on);
         reception(now, on == g_airHash);
         if (on == g_airHash) on = 0; // the native mixer is the only output for KERO
     }

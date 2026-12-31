@@ -63,13 +63,16 @@ mod game_calls {
         (CAR_REQUEST, [0x48, 0x89, 0xc8, 0x8a, 0x4c, 0x24, 0x30, 0x44]),
         (CAR_CHANGE, [0x48, 0x83, 0xec, 0x38, 0x4c, 0x8b, 0x4a, 0x10]),
     ];
-    pub fn tune(station: u64, vehicle: [u64; 2], turn_on: impl FnOnce()) -> bool {
-        // Unlike the stock hash native (which first requires a radio record),
-        // these request helpers accept our already-published station pointer.
+    pub fn compatible() -> bool {
         if let Some((at, _)) = KNOWN.iter().find(|(at, bytes)| !memory::matches(memory::image(*at), bytes)) {
             vicehook::log(&format!("native tuning unavailable: game function {at:#x} does not match"));
             return false;
         }
+        true
+    }
+    pub fn tune(station: u64, vehicle: [u64; 2], turn_on: impl FnOnce()) -> bool {
+        // Check again before dispatching the game's request.
+        if !compatible() { return false; }
         let calls = Calls {
             body: memory::game(BODY), emitter: memory::game(EMITTER),
             priority: memory::game(PRIORITY), request: memory::game(REQUEST),
@@ -82,7 +85,7 @@ mod game_calls {
     }
 }
 #[cfg(not(test))]
-pub use game_calls::tune;
+pub use game_calls::{compatible, tune};
 
 #[cfg(test)]
 mod tests {

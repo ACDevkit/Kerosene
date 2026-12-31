@@ -49,6 +49,32 @@ pub fn set(manager: u64, ours: &[u32], entries: &[(u32, u32, Option<u64>)]) -> b
     if all == known {
         return true;
     }
+    // Real ViceHook and other plugins can keep their own overallocated wheel
+    // table pointer. Replacing it when room already exists would leave their
+    // icon/registration operations editing a stale table. Keep that pointer
+    // and its capacity; publish only the changed suffix using the same
+    // count-before-write protocol as the manager's station list.
+    if let Some(cap) = read::<u16>(manager + COUNT + 2).map(usize::from) {
+        if count <= cap && cap <= 1024 && all.len() <= cap {
+            if self::table(manager) != Some((table, count)) || read::<u16>(manager + COUNT + 2) != Some(cap as u16) {
+                return false;
+            }
+            let same = known.iter().zip(&all).take_while(|(a, b)| a == b).count();
+            let tail = &all[same..];
+            let offset = table + (same * size_of::<[u32; ENTRY_WORDS]>()) as u64;
+            if write(manager + COUNT, same as u16)
+                && (tail.is_empty() || write_all(offset, tail))
+                && write(manager + COUNT, all.len() as u16) {
+                return true;
+            }
+            // Restore the previously visible records if a bounded write fails.
+            let original = &known[same..];
+            if original.is_empty() || write_all(offset, original) {
+                let _ = write(manager + COUNT, count as u16);
+            }
+            return false;
+        }
+    }
     let Some(ours) = allocate((all.len() + 1) * size_of::<[u32; ENTRY_WORDS]>()) else {
         return false;
     };
@@ -63,8 +89,11 @@ pub enum LogoLoad {
     Failed,
 }
 
+pub fn compatible() -> bool {
+    matches(image(TEXTURE_FIND), &TEXTURE_FIND_PROLOGUE) && matches(image(POOL_LOAD), &POOL_LOAD_PROLOGUE)
+}
 pub fn load_logo(key: u64, pool: &Path) -> LogoLoad {
-    if !matches(image(TEXTURE_FIND), &TEXTURE_FIND_PROLOGUE) || !matches(image(POOL_LOAD), &POOL_LOAD_PROLOGUE) {
+    if !compatible() {
         return LogoLoad::Failed;
     }
     if is_loaded(logo::texture(key)) {
@@ -125,6 +154,25 @@ fn table(manager: u64) -> Option<(u64, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_wheel_buffer_is_preserved_when_loader_reserved_capacity() {
+        let mut rows = [[0u32; ENTRY_WORDS]; 5];
+        rows[0] = [1, 2, 3, 4, 5, 6];
+        rows[1] = [2, 3, 4, 5, 6, 7];
+        let ptr = rows.as_mut_ptr() as u64;
+        let mut manager = [0u64, ptr, u64::from(2u32 | (5u32 << 16))];
+        let address = manager.as_mut_ptr() as u64;
+        let hash = 0xBE6B6F99;
+        assert!(set(address, &[hash], &[(hash, 99, None)]));
+        assert_eq!(table(address), Some((ptr, 3)), "must keep the loader-owned buffer");
+        assert_eq!(read::<u16>(address + COUNT + 2), Some(5));
+        assert_eq!(rows[2][0], hash);
+        assert!(set(address, &[hash], &[]));
+        assert_eq!(table(address), Some((ptr, 2)));
+        assert_eq!(rows[0], [1, 2, 3, 4, 5, 6]);
+        assert_eq!(rows[1], [2, 3, 4, 5, 6, 7]);
+    }
 
     #[test]
     fn temporary_texture_lookup_failure_does_not_clear_a_published_logo() {

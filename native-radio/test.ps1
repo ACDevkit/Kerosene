@@ -83,3 +83,11 @@ cl.exe /nologo /std:c++17 /EHsc /O1 /MT /utf-8 /Isrc /Isdk\vicehook\inc /Iinclud
 if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
 & .\build\native_track_test.exe
 if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+
+# Both the optional and regular path must keep station ownership and tuning.
+foreach ($test in @('kero_backend_test','kero_play_test')) {
+    cl.exe /nologo /std:c++17 /EHsc /O2 /MT /utf-8 /Isrc /W4 /WX "tests\$test.cpp" "/Fobuild\$test.obj" "/Febuild\$test.exe"
+    if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+    & ".\build\$test.exe"
+    if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+}

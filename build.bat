@@ -8,7 +8,7 @@ rem "Desktop development with C++" workload. The first build fetches pinned Safe
 rem For offline builds see docs/DEVELOPING.md. To build against a different ViceHook SDK, set VICEHOOK_SDK to the
 rem folder that contains inc\natives.h (and optionally ViceHook.lib).
 rem
-rem   build.bat radio   optional native KERO Radio on VISE. See native-radio\README.md for dependencies and licensing.
+rem   build.bat radio   optional native KERO Radio. See native-radio\README.md for dependencies and licensing.
 rem   build.bat lab   a developer build with the lab in it (src\lab.cpp: lab.run commands, screenshots, key presses).
 rem                   Never ship it: release.bat always builds without the lab and refuses a Kerosene.asi that has it.
 rem                   build_lab.cmd does the same with a double-click. Only this argument turns it on, never a variable.

@@ -19,7 +19,8 @@ type Signature = (u64, [u8; 8]);
 
 static INFLIGHT: AtomicU32 = AtomicU32::new(0);
 
-pub fn install(base: u64, source: Source) -> bool {
+pub fn probe(base: u64) -> bool {
+    if base == 0 { return false; }
     memory::set_base(base);
     let known = radio::KNOWN.iter().chain(&sound::KNOWN).chain(&titles::KNOWN);
     if let Some((at, _)) = known
@@ -31,6 +32,15 @@ pub fn install(base: u64, source: Source) -> bool {
         ));
         return false;
     }
+    #[cfg(not(test))]
+    if !tune::compatible() || !info::compatible() {
+        vicehook::log("native radio: tuning or logo layout is unsupported");
+        return false;
+    }
+    true
+}
+pub fn install(base: u64, source: Source) -> bool {
+    if !probe(base) { return false; }
     sound::set_source(source);
     sound::install_callbacks()
 }
