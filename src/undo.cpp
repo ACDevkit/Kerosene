@@ -633,6 +633,13 @@ bool stationOn(Entry& e) {
     if (at != g_stations.end()) {
         const bool same = at->sure && at->name == v.name && at->path == v.path;
         if (same && at->icon == v.u) return true;
+        if (at->native && at->sure && at->name == v.name) {
+            // The optional native wheel owns its name/icon; only re-read its
+            // playlist when the folder changes, never ask VISE for a second tile.
+            if (at->path != v.path) songs::reread(hash, v.path);
+            at->path = v.path, at->icon = v.u;
+            return true;
+        }
         const auto place = placeOf(hash);
         if (vhx::viseBridge() && (same || (place != g_places.end() && at->name == v.name))) {  // never made anew for its folder or icon
             if (!same) songs::add(hash, v.path);

@@ -5,6 +5,7 @@
 #ifdef KERO_NATIVE_RADIO
 #include "kero_track.h"
 #include "kero_air.h"
+#include "vhx.h"
 extern "C" int kr_start(uint64_t base, uint32_t hash, const char* dataPath);
 extern "C" void kr_stop();
 extern "C" void kr_shutdown();
@@ -14,8 +15,7 @@ inline bool active = false;
 inline bool started = false;
 inline native_track::State state;
 inline bool selected() {
-    static const bool vise = GetModuleHandleW(L"vise_core.dll") != nullptr;
-    return vise;
+    return vhx::viseBridge();
 }
 inline void drain() {
     char msg[512];

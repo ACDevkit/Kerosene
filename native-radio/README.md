@@ -44,6 +44,9 @@ dependencies and normal SafetyHook archive first.
   native callback gates before restoring game methods, retaining the old ASI
   only until the outstanding decoder and admitted callbacks have completed.
   A cached game callback after reload forwards to the original game method.
+  Radio title arrays use the game's own allocator and are released by stock
+  deck cleanup, even when the station remains in use after reload. Restart
+  the game fully when replacing an older optional-radio build.
 * MP3 and FLAC lengths come from file headers. MP3s without an index may
   require scanning compressed frames. Other formats rely on Windows Media
   Foundation for duration information. Missing codecs and malformed files
@@ -72,4 +75,6 @@ In game, verify the station tile and both metadata lines, close the wheel
 and check that the text disappears. Switch away and back within one song,
 then stay away across a track boundary. Repeat with the receiver off and
 with Shuffle changed mid-song. Check that the KERO slider and game mixer
-both affect playback and that a second audio stream never starts.
+both affect playback and that a second audio stream never starts. Hot-reload
+while tuned, then tune away, switch the station off/on, and reload while
+away; check title recovery, a single wheel tile and no late game crash.

@@ -2,7 +2,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use super::memory::{allocate_code, function, game, image, peek, read, read_all, write, write_all};
-use super::{Signature, block, radio};
+use super::{Signature, block, titles};
 use crate::vicehook;
 
 #[derive(Clone, Copy)]
@@ -212,10 +212,12 @@ extern "system" fn update(deck: u64) -> i32 {
 extern "system" fn clear(deck: u64) -> i32 {
     super::called_by_game(|| {
         vicehook::log("the game dropped the track of a station: it gets a new one");
-        DROPPED.store(true, Ordering::SeqCst);
-        write(deck + radio::DECK_TITLES, 0u64);
         let original: DeckCall = function(peek(image(DECK_VTABLE) + DECK_CLEAR as u64 * 8));
-        original(deck)
+        let result = titles::clear_with(deck, |at| original(at));
+        // A rebuild is only due after stock clear has finished releasing its
+        // arrays, not while the game's native clear is still running.
+        DROPPED.store(true, Ordering::SeqCst);
+        result
     })
 }
 

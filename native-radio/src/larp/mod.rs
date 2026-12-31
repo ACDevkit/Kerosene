@@ -6,6 +6,7 @@ mod memory;
 mod radio;
 mod sound;
 mod text;
+mod titles;
 mod vise;
 
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -18,7 +19,7 @@ static INFLIGHT: AtomicU32 = AtomicU32::new(0);
 
 pub fn install(base: u64, source: Source) -> bool {
     memory::set_base(base);
-    let known = radio::KNOWN.iter().chain(&sound::KNOWN);
+    let known = radio::KNOWN.iter().chain(&sound::KNOWN).chain(&titles::KNOWN);
     if let Some((at, _)) = known
         .clone()
         .find(|(at, code)| !memory::matches(memory::image(*at), code))
