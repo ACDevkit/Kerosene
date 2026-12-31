@@ -9,6 +9,7 @@
 // proposed by menger288 (pull request #107).
 #include "kerosene.h"
 #include "ignore_you.h"
+#include "vhx.h"
 #include <cstring>
 #include <cmath>
 #include <memory>
@@ -717,6 +718,40 @@ void buckChange(bool absolute) {
         if (after < wanted) util::notify("That's all BuckMe holds for now: the game's limit for it grows with the story");
     });
     if (!posted) g_buckBusy = false;
+}
+
+// Keep savings separate from BuckMe's combined balance and its lock. These
+// rows share a live reading, taken only while the menu asks for their text.
+int g_familyIdx = 0;
+double g_nextFamilyRead = 0, g_nextFamilyPay = 0;
+std::string familyText(bool limit) {
+    static int64_t balance = -1, room = -1;
+    const double now = util::now();
+    if (now >= g_nextFamilyRead) {
+        g_nextFamilyRead = now + 1.0;
+        balance = room = -1;
+        if (wallet::familySavings(&balance, &room) != wallet::Result::Ok) room = -1;
+    }
+    if (balance < 0 || (limit && room < 0)) return i18n::tr("n/a");
+    return money(limit ? balance + room : balance);
+}
+void addFamily() {
+    if (g_buckBusy || g_buckRefilling) return util::toast("BuckMe is being paid in...");
+    if (util::now() < g_nextFamilyPay) return util::toast("Check Family Savings on your phone before trying again");
+    const int64_t amount = kBuckSteps[std::max(0, std::min(g_familyIdx, int(sizeof kBuckSteps / sizeof *kBuckSteps) - 1))];
+    g_buckBusy = true;
+    if (!jobs::post("Paying into Family Savings", [amount] {
+            struct Done { ~Done() { g_buckBusy = false; g_nextFamilyRead = 0; } } done;
+            int64_t before = 0, after = 0;
+            const auto r = wallet::creditFamily(amount, &before, &after);
+            if (r == wallet::Result::Unconfirmed || r == wallet::Result::Faulted) {
+                g_nextFamilyPay = util::now() + 10.0;
+                return util::notify("Family Savings deposit unconfirmed. Check your phone before trying again");
+            }
+            if (r != wallet::Result::Ok) return util::notify("Family Savings: %s", i18n::tr(wallet::text(r)).c_str());
+            util::notify("Family Savings %s -> %s. Reopen your bank app to check", money(before).c_str(), money(after).c_str());
+        }))
+        g_buckBusy = false;
 }
 // Add Cash (0.10.1): the game pays the character you control (a job: it waits for the game to book it). It works from $0,
 // and for an NPC or model you play as that has a wallet of its own. Where that can't run, the wallet's own change.
@@ -1579,6 +1614,13 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
                                                     "lowers it.") + " " + i18n::tr(buckTail)
                                          : util::fmt("Not available: %s.", i18n::tr(buckWhy).c_str()), [] { buckChange(true); });
         if (buckOk) ui::get(cashM).exp(); else ui::get(cashM).na();
+        ui::get(cashM)
+            .info("Family Savings", "Savings alone, without checking.", [] { return familyText(false); }).exp()
+            .info("Savings Deposit Limit", "Balance plus room the game offers as the story progresses, up to $999,999,999.", [] { return familyText(true); }).exp()
+            .list("Savings Amount", &g_familyIdx, buckLabels(), "How much to add to Family Savings.").exp()
+            .action("Add to Family Savings", buckOk ? i18n::tr("Credits only what fits in Family Savings. Leaves checking and the story limit alone.")
+                                                    : util::fmt("Not available: %s.", i18n::tr(buckWhy).c_str()), addFamily);
+        if (buckOk) ui::get(cashM).exp().offIf(vhx::why(vhx::Feature::Money)); else ui::get(cashM).na();
     }
     return id;
 }
