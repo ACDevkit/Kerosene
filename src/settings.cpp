@@ -969,7 +969,7 @@ int buildMenu() {
                  "restore Speed Boost to L3 (LS) if free, with the shortcut off.", [] {
                 for (int& k : ui::settings.keys) k = 0;
                 for (int& k : ui::settings.pads) k = 0;
-                vehicles::boostHotkeyEnabled = false;
+                remember::resetToggle(vehicles::boostHotkeyEnabled);
                 defaultBoostPad();
                 save();
                 util::notify("Hotkeys reset: %s / %s / %s / %s / %s / %s", ui::keyName(ui::hotkey(ui::Hotkey::Menu)).c_str(),

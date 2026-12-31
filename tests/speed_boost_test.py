@@ -22,13 +22,14 @@ code = r"""
 #include <initializer_list>
 enum Vehicle { None, Car, Bike, Truck, Plane, Helicopter, Boat, JetSki };
 Vehicle boosted = None;
+int boostCalls = 0;
 float speed;
 bool driver = true, flying = false, moving = false;
 namespace game { bool exists(Vehicle v){return v != None;} int me(){return 1;} }
 namespace ENTITY { float GET_ENTITY_SPEED(Vehicle){return 20;} }
 namespace VEHICLE {
 int GET_PED_IN_VEHICLE_SEAT(Vehicle, int seat){assert(seat == -1); return driver ? 1 : 2;}
-void SET_VEHICLE_FORWARD_SPEED(Vehicle v, float s, bool){boosted = v; speed = s;}
+void SET_VEHICLE_FORWARD_SPEED(Vehicle v, float s, bool){++boostCalls; boosted = v; speed = s;}
 }
 namespace noclip { bool active(){return flying;} bool ownsKey(int){return false;} }
 namespace teleport { bool busy(){return moving;} }
@@ -64,7 +65,10 @@ code += r"""
 }
 void check(Vehicle v, bool expect) {
     boosted = None;
+    speed = 0;
+    boostCalls = 0;
     tick(v);
+    assert(boostCalls == (expect ? 1 : 0));
     assert(boosted == (expect ? v : None));
     if (expect) assert(speed == 20 + g_boostStrength);
 }

@@ -25,6 +25,15 @@ int padFamily(){return 1;}
 void log(const char*, ...){}
 }
 namespace vehicles { bool boostHotkeyEnabled = false; }
+// The real reset and delayed persistence are exercised in remember_off_test.cpp.
+namespace remember {
+bool resetCalled = false;
+void resetToggle(bool& value){
+    assert(&value == &vehicles::boostHotkeyEnabled);
+    resetCalled = true;
+    value = false;
+}
+}
 namespace input { bool used; bool padUsed(int, void*){return used;} }
 namespace keybinds { bool used; bool padUsed(int, void*){return used;} }
 namespace ui {
@@ -82,7 +91,7 @@ int main(){
     ini.set("other_pad","LS+X"); ini.set("speed_boost_pad","LS"); load();
     assert(!boost() && ui::padCombo(H::Other) == 0x4040);
     vehicles::boostHotkeyEnabled = true;
-    reset(); load(); assert(boost() == 0x40 && !vehicles::boostHotkeyEnabled);
+    reset(); load(); assert(remember::resetCalled && boost() == 0x40 && !vehicles::boostHotkeyEnabled);
     keybinds::used = true; reset(); load(); assert(!boost());
     keybinds::used = false; input::used = true; reset(); load(); assert(!boost());
 }

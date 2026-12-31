@@ -849,6 +849,7 @@ void snapshotDefaults();  // after the menus are built: every static row's value
 void changed();           // a row changed in the menu (ui.cpp): write soon
 void eachKey(const std::function<void(const std::string&)>& fn);  // every saveable row's key (built pages): for checks
 void pageBuilt(int id);   // a dynamic page built its rows (ui.cpp): the first build gives their defaults
+void resetToggle(bool& value);  // switch off and cancel its saved value, even before the startup restore
 void forget();            // Settings > Forget Remembered Options
 void beforeOff();         // before Turn Everything Off / Reset Kerosene: options still waiting to come back do so now
 int count();              // remembered options in settings.ini
