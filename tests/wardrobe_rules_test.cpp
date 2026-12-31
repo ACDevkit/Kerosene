@@ -3,8 +3,12 @@
 // g++:  g++ -std=c++17 -Wall -Wextra -Werror tests/wardrobe_rules_test.cpp -o build/wardrobe_rules_test
 #include "../src/wardrobe_rules.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <set>
+#include <vector>
 
+struct Piece { uint32_t item = 0, cat = 0; };
 static int g_fail = 0, g_pass = 0;
 #define CHECK(c, what) do { if (c) ++g_pass; else { ++g_fail; std::printf("FAIL: %s\n", what); } } while (0)
 
@@ -46,6 +50,44 @@ int main() {
     CHECK(sortOf(false, false, true, false) == Sort::Body, "eyes, nails and colouring go on by piece");
     CHECK(sortOf(true, false, false, true) == Sort::Clothing && sortOf(false, false, false, true) == Sort::Clothing, "ordinary clothing as before");
     CHECK(sortOf(true, false, false, false) == Sort::Other, "a category with no name is still left to the game");
+
+    const std::vector<uint32_t> body = {0x3817131D, 0x44925BFD, 0x4E347DC1};
+    CHECK(wardroberules::overBody(0x4E347DC1, true, body), "Fishnet Pantyhose over her own legs come off");
+    CHECK(!wardroberules::overBody(0x4E347DC1, false, body), "a basebottoms piece that's no catalog clothing can be the body");
+    CHECK(!wardroberules::overBody(0x4E347DC1, true, {0x3817131D, 0x4E347DC1}), "nothing comes off with no legs under it");
+    CHECK(!wardroberules::overBody(0x44925BFD, true, body) && !wardroberules::overBody(0x378AD10C, true, body), "the legs and the head stay");
+
+    {   // off by item, and what it is read again before each removal
+        struct Fake {
+            std::vector<Piece> on; double t = 0; int backs = 0; std::vector<Piece> back; std::set<uint32_t> notClothing; std::vector<uint32_t> asked; bool holds = false;
+            bool worn(std::vector<Piece>* v) { *v = on; return true; }
+            bool clothing(uint32_t i) { return !notClothing.count(i); }
+            bool remove(uint32_t i) { asked.push_back(i); if (!holds) on.erase(std::remove_if(on.begin(), on.end(), [i](const Piece& x) { return x.item == i; }), on.end()); return true; }
+            double now() { return t; }
+            void wait(int ms) { t += ms / 1000.0; if (ms > 100 && backs-- > 0) on = back; }
+        };
+        const uint32_t up = 0x3817131D, low = 0x44925BFD, base = 0x4E347DC1;
+        const std::vector<Piece> all{{0, up}, {7, low}, {5, base}, {0, base}};  // parts with no item of their own count as the body too
+        Fake a; a.on = all;
+        auto r = wardroberules::takeOver<Piece>(a);
+        CHECK(r.off.size() == 1 && r.stuck.empty() && a.asked == std::vector<uint32_t>{5} && a.on.size() == 3, "the tights come off by item, a part with no item of its own counts as the body");
+        Fake b; b.on = all, b.backs = 1, b.back = all;  // the game puts it back: once more
+        r = wardroberules::takeOver<Piece>(b);
+        CHECK(r.off.size() == 1 && b.asked.size() == 2 && b.on.size() == 3, "the game puts them back: off once more");
+        Fake c; c.on = all, c.backs = 1, c.back = {{0, up}, {7, low}, {9, base}}, c.notClothing = {9};  // a body part comes back in its place
+        r = wardroberules::takeOver<Piece>(c);
+        CHECK(c.asked == std::vector<uint32_t>{5} && c.on.size() == 3, "a body part in their place stays");
+        Fake d; d.on = all, d.backs = 1, d.back = {{0, up}, {5, base}};  // it comes back with no legs under it: left on
+        r = wardroberules::takeOver<Piece>(d);
+        CHECK(d.asked.size() == 1 && r.stuck.size() == 1 && d.on.size() == 2, "back with no legs under them: left on");
+        Fake e; e.on = all, e.holds = true;  // never comes off: it ends
+        r = wardroberules::takeOver<Piece>(e);
+        CHECK(r.stuck.size() == 1 && e.asked.size() == 2 && e.t < 6, "tights that never come off end it");
+        Fake f; f.on = all, f.backs = 1, f.back = all;
+        r = wardroberules::takeOver<Piece>(f, false);
+        CHECK(r.off.size() == 1 && f.asked.size() == 1 && f.t < 0.5, "no second look where the caller has its own");
+        CHECK(wardroberules::baseCat(base) && wardroberules::baseCat(0x34596CE1) && !wardroberules::baseCat(up) && !wardroberules::baseCat(low), "the categories that only come off by item");
+    }
 
     std::printf("wardrobe_rules_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

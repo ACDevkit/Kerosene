@@ -5,7 +5,10 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <iterator>
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace wardroberules {
@@ -63,6 +66,55 @@ enum class Sort { Clothing, Build, Body, Other };  // Build: only a whole build 
 inline Sort sortOf(bool wardrobeClothing, bool buildPart, bool bodyPart, bool listable) {
     if (buildPart || bodyPart) return wardrobeClothing ? Sort::Clothing : buildPart ? Sort::Build : Sort::Body;
     return listable ? Sort::Clothing : Sort::Other;
+}
+
+// Tights and see-through tops: clothing the game files under the body's own categories (Fishnet Pantyhose: basebottoms). It
+// comes off like other clothes when the body's own two layers (bodyuppers, bodylowers) are on under it, so nobody is left
+// without a body. clothing: the catalog has it as clothing. on: the categories of everything on the character.
+inline bool baseCat(uint32_t cat) {
+    constexpr uint32_t kBase[] = {0x34596CE1u, 0x4E347DC1u, 0xB094E700u, 0x6EDE472Eu, 0x05DCC7A8u, 0x121D2B2Bu};  // basetops, basebottoms (alt, proxy)
+    return std::find(std::begin(kBase), std::end(kBase), cat) != std::end(kBase);
+}
+inline bool overBody(uint32_t cat, bool clothing, const std::vector<uint32_t>& on) {
+    const auto has = [&](uint32_t c) { return std::find(on.begin(), on.end(), c) != on.end(); };
+    return clothing && baseCat(cat) && has(0x3817131Du) && has(0x44925BFDu);  // bodyuppers, bodylowers
+}
+// The pieces of a whole component list that are such clothing now.
+template <class P, class Clothing> std::vector<P> overPieces(const std::vector<P>& on, Clothing clothing) {
+    std::vector<uint32_t> cats;
+    for (const P& x : on) cats.push_back(x.cat);
+    std::vector<P> out;
+    for (const P& x : on)
+        if (x.item && overBody(x.cat, clothing(x.item), cats)) out.push_back(x);
+    return out;
+}
+// Takes them off by item, never by category: what they are, and the body under them, is read again before every removal, also
+// when the game put one back. port: worn(&list), clothing(item), remove(item), now(), wait(ms). watch: looked at once more a
+// little later (not where the caller does that itself).
+template <class P> struct Over { std::vector<P> off, stuck; };
+template <class P, class Port> Over<P> takeOver(Port& port, bool watch = true) {
+    std::map<uint32_t, std::pair<P, int>> asked;
+    std::vector<P> on;
+    const auto isOn = [&](uint32_t item) { return std::any_of(on.begin(), on.end(), [&](const P& y) { return y.item == item; }); };
+    bool read = port.worn(&on), settled = false;
+    while (read) {
+        const std::vector<P> now = overPieces(on, [&](uint32_t i) { return port.clothing(i); });
+        const auto next = std::find_if(now.begin(), now.end(), [&](const P& x) { const auto a = asked.find(x.item); return a == asked.end() || a->second.second < 2; });
+        if (next == now.end()) {
+            if (asked.empty() || settled || !watch) break;
+            settled = true;  // the game can put one back a little later
+            port.wait(700);
+            read = port.worn(&on);
+            continue;
+        }
+        const P x = *next;
+        ++asked.emplace(x.item, std::make_pair(x, 0)).first->second.second;
+        if (!port.remove(x.item)) continue;
+        for (const double t0 = port.now(); read && isOn(x.item) && port.now() - t0 < 1.5;) port.wait(50), read = port.worn(&on);
+    }
+    Over<P> r;
+    for (const auto& [item, a] : asked) (read && !isOn(item) ? r.off : r.stuck).push_back(a.first);
+    return r;
 }
 
 }  // namespace wardroberules
