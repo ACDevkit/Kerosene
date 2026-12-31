@@ -132,7 +132,9 @@ const BuiltInPed* builtInPed(uint64_t key) {
             const std::vector<std::string> parts = util::split(l, '|');
             if (parts.size() < 2) continue;
             const std::string name = util::trim(parts[1]);
-            m[util::modelKey(name)] = {name, parts[0].rfind("Animals", 0) == 0};
+            // the key in the line, when it has one: a ped whose name nobody knows is listed by it
+            const uint64_t k = parts.size() > 2 ? strtoull(util::trim(parts[2]).c_str(), nullptr, 16) : 0;
+            m[k ? k : util::modelKey(name)] = {name, parts[0].rfind("Animals", 0) == 0};
         }
         return m;
     }();

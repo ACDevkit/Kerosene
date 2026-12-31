@@ -13,7 +13,8 @@ Sources:
   * the Vice Viewer VI name list (names.txt.gz, the game's public file names): every name and name part in it is
     hashed with joaat32 and matched against the dump's unnamed records. A match is a ped model of 1.0.2.1, so any the
     list lacks is added.
-  * tools/unnamed_peds.txt: the models whose name nobody knows, by key, with a category, a body and a shown name.
+  * tools/unnamed_peds.txt: the models whose name nobody knows, by key, with a category, a body, a shown name and
+    the number of its record.
 Without --write it prints the categories and what would change.
 
 Categories come from the model name (prefix and words) and the dump, never from the category a model had before,
@@ -252,7 +253,7 @@ def unnamed_rows():
     rows = {}
     for l in read_lines(UNNAMED)[0]:
         if l and not l.startswith("#"):
-            cat, key, body, shown = l.split("|")
+            cat, key, body, shown, _ = l.split("|")
             assert cat in ORDER and re.match(r"^0x[0-9A-F]{16}$", key) and body in ("m", "f", "M", "F", "b"), l
             rows.setdefault(cat, []).append(f"{cat}|{key}|{key}|name={shown};body={body}")
     return rows

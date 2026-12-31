@@ -12365,7 +12365,7 @@ int main() {
         {   // the same for a model without a known name: its outfit is kept by its key
             const uint64_t key = 0xC1F0717847F9BD35ull;
             auto wear = [&] { dress({{"heads", 0}, {"basetops", 0}, {"basebottoms", 0}, {"jackets", jacket}, {"jeans", jeans}}); };
-            const auto look0 = metaped::simLook; const auto defs0 = metaped::simDefs;
+            const auto look0 = metaped::simLook; const auto defs0 = metaped::simDefs; const auto asks0 = metaped::simRequests;
             Ped a, b; a.a = newEnt(0, key, 18.f, 20.f, 5.f, 0.f); b.a = newEnt(0, key, 19.f, 20.f, 5.f, 0.f); a.b = b.b = 0xBEEF;
             wear();
             const bool saved = wardrobe::testPedSaveOutfit(a, 2);
@@ -12376,7 +12376,7 @@ int main() {
                   "a model without a known name: its outfit saved, and worn by another ped of it (%s; %s)", g_notes.empty() ? "" : g_notes.back().c_str(),
                   metaped::list(metaped::simLook).c_str());
             W[a.a].deleted = W[b.a].deleted = true;
-            metaped::simLook = look0; metaped::simDefs = defs0;
+            metaped::simLook = look0; metaped::simDefs = defs0; metaped::simRequests = asks0;
         }
         int maxAsks = 0; for (auto& [k, v] : metaped::simRequests) maxAsks = std::max(maxAsks, v);
         CHECK(maxAsks <= 4, "the four pieces loaded together (at most %d requests each, not one piece after another)", maxAsks);
@@ -12474,16 +12474,22 @@ int main() {
             CHECK(!metaped::handsOff(d, nullptr) && !metaped::handsOff(q, nullptr), "an animal and a grown-up aren't refused");
             // every model Kerosene knows: who is left alone, by name
             std::set<std::string> alone;
+            int nameless = 0, dressed = 0;
             for (const std::string& l : util::readLines(util::dataDir() + L"peds.txt")) {
                 const size_t bar = l.find('|');
                 if (l.empty() || l[0] == '#' || bar == std::string::npos) continue;
                 const std::string name = l.substr(bar + 1, l.find('|', bar + 1) - bar - 1);
-                if (!metaped::mayChange(mkey(name.c_str()))) alone.insert(name);
+                const bool byKey = name.rfind("0x", 0) == 0;  // a ped whose name nobody knows
+                const bool may = metaped::mayChange(byKey ? strtoull(name.c_str(), nullptr, 16) : mkey(name.c_str()));
+                nameless += byKey; dressed += byKey && may;
+                if (!may) alone.insert(name);
             }
             std::string all; for (const std::string& a : alone) all += a + " ";
             for (const char* c : {"cs_tomas_baby", "cs_tomas_cousin_00", "cs_tomas_cousin_01", "cs_tomas_cousin_02", "cs_tomas_toddler", "cs_tomas_kid", "cs_kat_baby", "cs_rafanavarro"})
                 CHECK(alone.count(c), "left alone: %s", c);
             CHECK(alone.size() == 27, "in all: eight children, two too small to tell, 17 the game's data says nothing about (%zu: %s)", alone.size(), all.c_str());
+            CHECK(nameless == 183 && dressed == 183, "the 183 without a known name are grown-ups by the game's data: their clothes can be changed (%d of %d)", dressed, nameless);
+            CHECK(!metaped::mayChange(0xB7B4FC806678D5D2ull), "a model that isn't in Kerosene's own list is left alone");
             W[dog].deleted = true;
         }
         // a ped gone while its piece loads: nothing is put on anything
