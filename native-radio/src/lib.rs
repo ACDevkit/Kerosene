@@ -46,20 +46,20 @@ struct Station {
 static STATION: Mutex<Option<Station>> = Mutex::new(None);
 #[cfg(not(test))]
 unsafe extern "C" {
-    fn kr_fill_pcm(stream: u32, dst: *mut i16, count: usize);
+    fn kr_fill_pcm(stream: u32, dst: *mut i16, count: usize, quantum: usize) -> usize;
+    fn kr_pcm_epoch() -> u64;
 }
 #[cfg(not(test))]
-fn live_pcm(_: u32, stream: u32, samples: &mut [i16]) {
-    if !samples.is_empty() {
-        unsafe {
-            kr_fill_pcm(stream, samples.as_mut_ptr(), samples.len());
-        }
-    }
+fn live_pcm(_: u32, stream: u32, samples: &mut [i16]) -> usize {
+    if samples.is_empty() { return 0; }
+    unsafe { kr_fill_pcm(stream, samples.as_mut_ptr(), samples.len(), larp::MIXER_FRAMES) }
 }
+#[cfg(not(test))]
+fn pcm_epoch() -> u64 { unsafe { kr_pcm_epoch() } }
 #[cfg(test)]
-fn live_pcm(_: u32, _: u32, samples: &mut [i16]) {
-    samples.fill(0);
-}
+fn live_pcm(_: u32, _: u32, _: &mut [i16]) -> usize { 0 }
+#[cfg(test)]
+fn pcm_epoch() -> u64 { 1 }
 impl Station {
     fn set(&mut self, on: bool) {
         if self.enabled == on {
@@ -107,7 +107,7 @@ pub unsafe extern "C" fn kr_start(base: u64, hash: u32, folder: *const c_char) -
         let Ok(path) = (unsafe { CStr::from_ptr(folder) }).to_str() else {
             return 0;
         };
-        if !larp::install(base, larp::Source { fill: live_pcm }) {
+        if !larp::install(base, larp::Source { fill: live_pcm, epoch: pcm_epoch }) {
             return 0;
         }
         *guard = Some(Station {

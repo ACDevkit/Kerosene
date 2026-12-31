@@ -2,6 +2,7 @@
 #include "kero_air.h"
 #include "kero_codec.h"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
@@ -58,6 +59,10 @@ int main(int argc, char** argv) {
         reached = changed.wait_for(lock, 3s, [] { return entered; });
     }
     program({L"a", L"b"}, false);
+    std::array<int16_t,512> pcm;
+    pcm.fill(42);
+    const bool noOldPcm = kr_fill_pcm(1, pcm.data(), pcm.size(), 256) == 0 &&
+        std::all_of(pcm.begin(), pcm.end(), [](auto n) { return n == 0; });
     { std::lock_guard<std::mutex> lock(barrier); released = true; }
     changed.notify_all();
     bool ok = false;
@@ -78,7 +83,7 @@ int main(int argc, char** argv) {
     }
     stop(); shutdown();
     for (int i = 0; i < 100 && !shutdownComplete(); ++i) std::this_thread::sleep_for(10ms);
-    if (!reached || !ok || !shutdownComplete()) {
+    if (!reached || !noOldPcm || !ok || !shutdownComplete()) {
         std::cerr << "FAIL playlist edit during " << argv[1] << '\n'; return 1;
     }
     std::cout << "1 playlist edit during " << argv[1] << " passed\n";

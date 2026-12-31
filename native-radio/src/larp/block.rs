@@ -5,6 +5,9 @@ use crate::vicehook;
 
 // Shared by every module generation and its process-owned clear thunks.
 pub const TITLE_ACCESS: u64 = 0x7e8;
+// Process-owned per-station reception state across callbacks.
+pub const PCM_EPOCH: u64 = 0x7d0;
+pub const PCM_FEED: u64 = 0x7d8;
 pub const MARK: u64 = 0x7f0;
 pub const STREAM: u64 = 0x7f8;
 pub const SETTINGS: u64 = 0x800;

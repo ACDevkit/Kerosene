@@ -4,6 +4,7 @@ mod hash;
 mod info;
 mod memory;
 mod radio;
+mod ring;
 mod sound;
 mod text;
 mod titles;
@@ -50,6 +51,8 @@ fn called_by_game<R>(run: impl FnOnce() -> R) -> R {
 
 pub use radio::{Listing, Radio};
 pub use sound::Source;
+#[cfg(not(test))]
+pub use ring::FRAMES as MIXER_FRAMES;
 
 #[cfg(test)]
 mod lifecycle_tests {

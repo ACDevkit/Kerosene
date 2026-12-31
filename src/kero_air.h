@@ -8,6 +8,9 @@
 #include <cstddef>
 namespace kair {
 void program(std::vector<std::wstring> sorted, bool shuffle);
+// Fast (default) maintains a bounded live buffer whenever the station is enabled.
+// Economy only runs its decoder while listening at nonzero volume.
+void fast(bool on);
 void listen(bool hear, float level);
 void stop();
 // Terminal unload notification: no lock, wait or decoder destruction on the script thread.
@@ -20,8 +23,11 @@ struct Status {
     TrackTags tags;
     uint64_t serial = 0, opens = 0, decoded = 0, served = 0, missing = 0;
     double position = 0;
-    bool audible = false, decoding = false;
+    bool audible = false, decoding = false, fast = true;
 };
 Status inspect();
 } // namespace kair
-extern "C" void kr_fill_pcm(unsigned stream, int16_t* output, size_t count) noexcept;
+// count is interleaved stereo samples; returns contiguous valid stereo frames,
+// rounded down to quantum. No unavailable/zero-padded tail is consumed.
+extern "C" size_t kr_fill_pcm(unsigned stream, int16_t* output, size_t count, size_t quantum = 1) noexcept;
+extern "C" uint64_t kr_pcm_epoch() noexcept;

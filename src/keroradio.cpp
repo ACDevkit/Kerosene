@@ -16,7 +16,7 @@
 namespace keroradio {
 namespace {
 constexpr char kId[] = "radio_kerosene";
-bool g_on = true, g_shuffle = false;
+bool g_on = true, g_shuffle = false, g_fast = true;
 int g_volume = 100;
 double g_next = 0, g_played = 0;
 uint64_t g_seen = 0, g_in = 0;  // the songs there: as last seen, and on the station now. 0: none
@@ -56,7 +56,12 @@ std::wstring folder() { return util::dataDir() + L"radio"; }
 undo::Key key() { return undo::station(kId); }
 uint32_t station() { return uint32_t(key().a); }
 bool isUp() { return undo::onTop(undo::kKerosene, key()); }
-void apply() { songs::own(station(), float(g_volume) / 100, g_shuffle); }
+void apply() {
+#ifdef KERO_NATIVE_RADIO
+    if (native_station::selected()) kair::fast(g_fast);
+#endif
+    songs::own(station(), float(g_volume) / 100, g_shuffle);
+}
 void take() {
     undo::unset(undo::kKerosene, undo::radioTune());
     undo::unset(undo::kKerosene, key());
@@ -77,11 +82,13 @@ void play() {
 void read(const util::Ini& ini) {
     g_on = ini.geti("kero_radio", 1) != 0;
     g_shuffle = ini.geti("kero_radio_shuffle", 0) != 0;
+    g_fast = ini.geti("kero_radio_fast_tuning", 1) != 0;
     g_volume = std::clamp(ini.geti("kero_radio_volume", 100), 0, 100);
 }
 void write(util::Ini& ini) {
     ini.seti("kero_radio", g_on);
     ini.seti("kero_radio_shuffle", g_shuffle);
+    ini.seti("kero_radio_fast_tuning", g_fast);
     ini.seti("kero_radio_volume", g_volume);
 }
 
@@ -145,6 +152,12 @@ int buildMenu() {
         .noSave().markNew("0.15.0").offIf(why)
         .toggle("Shuffle", &g_shuffle, "On: a new order each time. Off: by file name.", [] { apply(); settingsm::save(); })
         .noSave().markNew("0.15.0").offIf(why);
+#ifdef KERO_NATIVE_RADIO
+    if (native_station::selected()) ui::get(id)
+        .toggle("Fast tuning", &g_fast, "On: keep about a second of live audio ready while KERO Radio is enabled, so tuning in doesn't open a file from scratch. Off: decode only while listening, for lower background CPU and disk use.", [] {
+            apply(); settingsm::save();
+        }).noSave().offIf(why);
+#endif
     return id;
 }
 }  // namespace keroradio

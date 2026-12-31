@@ -49,7 +49,7 @@ cl.exe /nologo /std:c++17 /EHsc /O2 /MT /utf-8 /Isrc /W4 /WX tests\native_air_te
 if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
 & .\build\native_air_test.exe $testRoot
 if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
-foreach ($test in @('native_air_boundary_test','native_air_stop_test','native_air_edit_test')) {
+foreach ($test in @('native_air_boundary_test','native_air_stop_test','native_air_edit_test','native_air_fast_test','native_air_unavailable_test')) {
     cl.exe /nologo /std:c++17 /EHsc /O2 /MT /utf-8 /Isrc /W4 /WX "tests\$test.cpp" build\kero_air.obj "/Fobuild\$test.obj" "/Febuild\$test.exe"
     if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
     if($test -eq 'native_air_edit_test') {

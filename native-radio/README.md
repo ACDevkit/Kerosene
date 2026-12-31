@@ -38,13 +38,22 @@ dependencies and normal SafetyHook archive first.
 ## Behaviour and limits
 
 * The station has a monotonic clock while enabled with a playable playlist.
-  Leaving the car, turning the receiver off or selecting another station
-  releases the decoder. The worker sleeps until the next boundary or a
-  settings change. It reads track lengths as needed. On return, the decoder
-  seeks to the position of the current slot. Disabling KERO itself ends the
-  programme. It does not persist across game launches.
+  Fast tuning is enabled by default on the optional VISE backend: its single
+  decoder keeps a bounded rolling PCM buffer (two seconds total, roughly
+  0.75–1 second ahead) while the station is enabled. No audio is sent to the
+  game while untuned or muted. Returning to KERO can use already-prepared
+  live PCM instead of reopening/seeking a file. The actual first audible
+  frame still depends on game receiver detection and the mixer.
+  Disable **Fast tuning** to select economy mode: leaving the car, turning
+  the receiver off or selecting another station releases the decoder, and on
+  return it seeks to the current live position. In either mode disabling
+  KERO itself ends the programme and closes the decoder. It does not persist
+  across game launches.
 * Disabling the station signals its worker and immediately mutes the feed;
-  decoder cleanup occurs off the script thread. Plugin reload closes the
+  decoder cleanup occurs off the script thread. The mixer receives only complete
+  contiguous PCM blocks; when input isn't ready, it isn't filled with synthetic
+  startup silence. Receiver, volume and playlist transitions invalidate queued
+  ring PCM at the next native callback, without waiting for decoder I/O. Plugin reload closes the
   native callback gates before restoring game methods, retaining the old ASI
   only until the outstanding decoder and admitted callbacks have completed.
   A cached game callback after reload forwards to the original game method.
@@ -83,7 +92,7 @@ If Group Policy enforces a different execution policy, use a test
 environment where local scripts are permitted.
 
 The tests use artificial WAV samples, a mock text
-publisher, Rust unit tests, deterministic blocked-decoder regressions and two
+publisher, Rust unit tests, deterministic fast/economy tuning, ring wrap, blocked/failed-decoder regressions and two
 small DLLs that exercise actual Windows unload while callbacks are active.
 Python 3 is used for the script-loop integration check. They require no game
 or personal music.
@@ -92,6 +101,8 @@ In game, verify the station tile and both metadata lines, close the wheel
 and check that the text disappears. Switch away and back within one song,
 then stay away across a track boundary. Repeat with the receiver off and
 with Shuffle changed mid-song. Check that the KERO slider and game mixer
-both affect playback and that a second audio stream never starts. Hot-reload
+both affect playback and that a second audio stream never starts. Compare
+rapid and long retunes with Fast tuning on and off, mute/unmute and check
+the receiver returns to the current programme rather than replaying old PCM. Hot-reload
 while tuned, then tune away, switch the station off/on, and reload while
 away; check title recovery, a single wheel tile and no late game crash.

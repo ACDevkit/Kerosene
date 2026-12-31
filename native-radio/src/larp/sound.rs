@@ -2,12 +2,13 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use super::memory::{allocate_code, function, game, image, peek, read, read_all, write, write_all};
-use super::{Signature, block, titles};
+use super::{Signature, block, titles, ring};
 use crate::vicehook;
 
 #[derive(Clone, Copy)]
 pub struct Source {
-    pub fill: fn(u32, u32, &mut [i16]),
+    pub fill: fn(u32, u32, &mut [i16]) -> usize,
+    pub epoch: fn() -> u64,
 }
 
 type DeckCall = extern "system" fn(u64) -> i32;
@@ -100,11 +101,8 @@ const RING_BUILD: u64 = 0x04EE_9AE0;
 const RING_CLEAR: u64 = 0x04EE_9B80;
 const RING_LOCK: u64 = 0x10;
 const RING_WRITE: u64 = 0x44;
-const RING_HELD: u64 = 0x48;
 const RING_OWNERS: u64 = 0x58;
 const RING_SIZE: u32 = 96_000;
-const RING_STEP: u32 = 1024;
-const FRAME: u32 = 4;
 const SAMPLE: usize = 2;
 
 pub const KNOWN: [Signature; 13] = [
@@ -179,6 +177,11 @@ pub fn take_over(station: u64) -> bool {
     methods[DECK_PREPARE] = gates[0].entry();
     methods[DECK_UPDATE] = gates[1].entry();
     methods[DECK_CLEAR] = gates[2].entry();
+    // A previous ASI's retained station may still have queued ring data; its
+    // reception epoch can coincidentally match this ASI's initial epoch.
+    if read::<u64>(station + block::VTABLE + DECK_CLEAR as u64 * 8) != Some(gates[2].entry()) {
+        write(station + block::PCM_EPOCH, 0u64);
+    }
     write_all(station + block::VTABLE, &methods) && write(deck, station + block::VTABLE)
 }
 
@@ -276,6 +279,7 @@ fn start(deck: u64, station: u64, bus: u32) {
     let attach: SoundAttach = game(SOUND_ATTACH);
     let stream = STREAMS.fetch_add(1, Ordering::Relaxed) + 1;
     clear(station + block::RING);
+    write(station + block::PCM_EPOCH, SOURCE.get().map_or(0u64, |s| (s.epoch)()));
     write(station + block::STREAM, stream);
     let sides = set_sides(sound);
     let attached = attach(sound, station + block::RING, CHANNELS, RATE) != 0;
@@ -350,31 +354,48 @@ fn play_whole_blocks(sound: u64, ring: u64) {
     }
 }
 
+// More than one game callback may briefly see this native deck (also during
+// reload). A losing producer returns immediately; it must not consume PCM or
+// move the ring cursor.
+struct FeedGuard(&'static AtomicU32);
+impl Drop for FeedGuard {
+    fn drop(&mut self) { self.0.store(0, Ordering::Release); }
+}
+fn feed_guard(station: u64) -> Option<FeedGuard> {
+    let flag = unsafe { &*((station + block::PCM_FEED) as *const AtomicU32) };
+    flag.compare_exchange(0, 1, Ordering::Acquire, Ordering::Relaxed).ok().map(|_| FeedGuard(flag))
+}
 fn feed(station: u64) {
-    let ring = station + block::RING;
-    let (Some(source), Some(hash), Some([at, held])) = (
-        SOURCE.get(),
-        block::hash_of(station),
-        read::<[u32; 2]>(ring + RING_WRITE),
-    ) else {
-        return;
-    };
-    let room = RING_SIZE.saturating_sub(held) / FRAME * FRAME;
-    if room < RING_STEP || at >= RING_SIZE {
-        return;
+    let Some(_guard) = feed_guard(station) else { return; };
+    let ring_at = station + block::RING;
+    let (Some(source), Some(hash)) = (SOURCE.get(), block::hash_of(station)) else { return; };
+    let clear: Single = game(RING_CLEAR);
+    let epoch = (source.epoch)();
+    // Invalidate queued gain/receiver/playlist PCM with the game's own
+    // locked ring clear. Do not mix it with the next reception.
+    if read::<u64>(station + block::PCM_EPOCH) != Some(epoch) {
+        clear(ring_at);
+        write(station + block::PCM_EPOCH, epoch);
     }
     let stream = peek(station + block::STREAM);
-    let to_end = room.min(RING_SIZE - at);
-    for (from, size) in [(at, to_end), (0, room - to_end)] {
-        let samples = (station + block::SAMPLES + u64::from(from)) as *mut i16;
-        (source.fill)(hash, stream, unsafe {
-            std::slice::from_raw_parts_mut(samples, size as usize / SAMPLE)
-        });
-    }
-    locked(ring + RING_LOCK, || {
-        let held = read::<u32>(ring + RING_HELD).unwrap_or(0) + room;
-        write_all(ring + RING_WRITE, &[(at + room) % RING_SIZE, held])
+    locked(ring_at + RING_LOCK, || {
+        let Some([at, held]) = read::<[u32; 2]>(ring_at + RING_WRITE) else { return; };
+        let samples = unsafe { std::slice::from_raw_parts_mut((station + block::SAMPLES) as *mut i16, RING_SIZE as usize / SAMPLE) };
+        let Some(next) = ring::fill(samples, at, held, |dst| {
+            if (source.epoch)() != epoch { return 0; }
+            let got = (source.fill)(hash, stream, dst);
+            if (source.epoch)() != epoch { 0 } else { got }
+        }) else { return; };
+        if (source.epoch)() == epoch && next[1] != held {
+            write_all(ring_at + RING_WRITE, &next);
+        }
     });
+    if (source.epoch)() != epoch {
+        // A transition raced with the callback. Its C++ receiver cursor was
+        // reset, so any returned-but-uncommitted samples are not carried over.
+        clear(ring_at);
+        write(station + block::PCM_EPOCH, 0u64);
+    }
 }
 
 fn sound_of(deck: u64) -> Option<u64> {

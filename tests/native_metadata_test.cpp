@@ -21,6 +21,7 @@ int wmain(int argc, wchar_t** argv) {
     check(empty.title.empty() && empty.artist.empty(), "filename is not reported as embedded metadata");
     auto partial = readTags((dir / L"Fallback Artist - Partial.flac").wstring());
     check(partial.title == L"Tagged title" && partial.artist.empty(), "missing individual tag stays empty");
+    fast(false); // verify metadata-only operation in economy mode
     program({flac, mp3}, false);
     auto wait = [](auto predicate, int ms) { for (int i=0;i<ms;i+=10) { if (predicate()) return true; std::this_thread::sleep_for(10ms); } return false; };
     check(wait([&]{return inspect().path == flac;}, 1500), "tagged programme starts while inaudible");

@@ -2,6 +2,8 @@
 #include "kero_air.h"
 #include "kero_codec.h"
 #include <atomic>
+#include <array>
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <iostream>
@@ -40,6 +42,10 @@ int main() {
         std::unique_lock<std::mutex> g(lock);
         reached = event.wait_for(g, 3s, [] { return opened; });
     }
+    std::array<int16_t, 512> pcm;
+    pcm.fill(42);
+    const bool noFabricatedPcm = kr_fill_pcm(1, pcm.data(), pcm.size(), 256) == 0 &&
+        std::all_of(pcm.begin(), pcm.end(), [](auto n) { return n == 0; });
     // Release even if stop blocks, so a regression reports failure rather than hanging.
     std::thread releaseIo([] {
         std::this_thread::sleep_for(300ms);
@@ -56,7 +62,7 @@ int main() {
     shutdown();
     for (int i = 0; i < 100 && !shutdownComplete(); ++i) std::this_thread::sleep_for(10ms);
     if (!shutdownComplete()) return 1;
-    if (!reached || elapsed >= 150ms || !silent || !pendingClose || !destroyed) {
+    if (!reached || !noFabricatedPcm || elapsed >= 150ms || !silent || !pendingClose || !destroyed) {
         std::cerr << "FAIL nonblocking stop, reached=" << reached << " ms=" << std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count() << " silent=" << silent << " decoder destroyed=" << destroyed << '\n';
         return 1;
     }

@@ -36,6 +36,7 @@ int wmain(int argc, wchar_t** argv) {
         kr_fill_pcm(stream, out.data(), out.size());
         return out[220];
     };
+    fast(false); // economy mode is the original dormant-decoder contract
     program({a, b, c}, false);
     check(wait([&] { return inspect().path == a; }), "clock starts with KERO enabled");
     auto start = inspect();
