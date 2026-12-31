@@ -9,6 +9,7 @@
 #include "vhx.h"
 extern "C" int kr_probe(uint64_t base);
 extern "C" uint32_t kr_current();
+extern "C" uint32_t kr_selected(uint64_t station);
 extern "C" int kr_set_gain(float mixerDb);
 extern "C" int kr_configure_labels(int (*set)(uint32_t, const char*), void (*clear)(uint32_t));
 extern "C" int kr_start(uint64_t base, uint32_t hash, const char* dataPath);
@@ -51,6 +52,12 @@ inline bool set_gain(float mixerDb) { return active && kr_set_gain(mixerDb) != 0
 inline uint32_t current(uint32_t reported) {
     if (reported || !started) return reported;
     return kero_backend::current(reported, started, songs::radioIsOn(), kr_current);
+}
+// The addon API reports the car's selection, even with its radio off.
+inline uint32_t current_for_car(uint32_t reported) {
+    if (reported || !started || !game::vehicle().valid()) return reported;
+    const uint64_t station = songs::radioSelection();
+    return station ? kr_selected(station) : 0;
 }
 // Only the registered native KERO station takes this path. The game's
 // hash-based script native needs an original radio record, which ours lacks.
@@ -130,6 +137,7 @@ inline bool start(uint32_t) {
 }
 inline bool tune(uint32_t) { return false; }
 inline uint32_t current(uint32_t reported) { return reported; }
+inline uint32_t current_for_car(uint32_t reported) { return reported; }
 inline void stop() {}
 inline void prepareUnload() noexcept {}
 inline void update(double) {}

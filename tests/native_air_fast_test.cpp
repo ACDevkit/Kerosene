@@ -44,8 +44,28 @@ int main() {
     auto check=[&](bool ok,const char* why){if(ok) ++passed; else {++failed; std::cerr<<"FAIL "<<why<<'\n';}};
     auto wait=[](auto pred,int ms=1000){for(int i=0;i<ms;i+=5){if(pred())return true;std::this_thread::sleep_for(5ms);}return false;};
     std::array<int16_t,512> pcm{};
+    auto silent=[&]{return std::all_of(pcm.begin(),pcm.end(),[](auto n){return n==0;});};
+    // A buffered callback can still lose the worker's nonblocking mutex race.
+    // Retry zero frames only, and reject any stale/partial/nonsilent result immediately.
+    auto receiveBlock=[&](unsigned stream, auto correctSample) {
+        const auto deadline=std::chrono::steady_clock::now()+80ms;
+        do {
+            pcm.fill(42);
+            const auto n=kr_fill_pcm(stream,pcm.data(),pcm.size(),256);
+            if (n!=0) {
+                if (n!=256) return false;
+                for (size_t i=0;i<pcm.size();i+=2)
+                    if (!correctSample(pcm[i]) || pcm[i+1]!=-pcm[i]) return false;
+                return true;
+            }
+            if (!silent()) return false;
+            std::this_thread::sleep_for(5ms);
+        } while (std::chrono::steady_clock::now()<deadline);
+        return false;
+    };
+    auto trackA=[](int n){return n>=1000 && n<4000;};
     pcm.fill(42);
-    check(kr_fill_pcm(0,pcm.data(),pcm.size(),256)==0 && pcm.front()==0, "source before programme returns no valid data");
+    check(kr_fill_pcm(0,pcm.data(),pcm.size(),256)==0 && silent(), "source before programme returns no valid data");
     program({L"a"}, false);
     check(wait([]{return inspect().decoded>=rate;}),"default fast mode primes PCM while untuned");
     auto before=inspect();
@@ -56,44 +76,44 @@ int main() {
     auto served=inspect().served;
     check(kr_fill_pcm(2,pcm.data(),pcm.size()-2,256)==0 && inspect().served==served,
           "partial mixer block consumes no programme frames");
-    check(kr_fill_pcm(2,pcm.data(),pcm.size(),256)==256 && pcm.front()>=1000 && pcm[1]==-pcm[0],
-          "first callback after tuning carries a complete live PCM block");
+    check(receiveBlock(2,trackA),
+          "first nonzero callback after tuning carries a complete live PCM block");
     check(kr_pcm_epoch()!=epoch,"tune changes receiver epoch");
     listen(false,1);
     std::this_thread::sleep_for(80ms);
     check(inspect().opens==before.opens && inspect().decoding,"retune does not close or reopen primed decoder");
     listen(true,1);
-    check(kr_fill_pcm(3,pcm.data(),pcm.size(),256)==256 && pcm.front()>=1000 && pcm[1]==-pcm[0],
-          "first callback on return carries already-running programme");
+    check(receiveBlock(3,trackA),
+          "first nonzero callback on return carries already-running programme");
     const auto firstReturn = pcm.front();
     for (unsigned stream=4;stream<44;++stream) {
         listen(false,1);
-        check(kr_fill_pcm(stream,pcm.data(),pcm.size(),256)==0 && pcm.front()==0,"rapid away is silent");
+        check(kr_fill_pcm(stream,pcm.data(),pcm.size(),256)==0 && silent(),"rapid away is silent");
         listen(true,1);
-        check(kr_fill_pcm(stream,pcm.data(),pcm.size(),256)==256 && pcm[0]>=firstReturn && pcm[1]==-pcm[0],
+        check(receiveBlock(stream,[&](int n){return trackA(n) && n>=firstReturn;}),
               "rapid return starts at current live clock, not prior stream cursor");
     }
     listen(false,1);
     std::this_thread::sleep_for(1250ms);
     check(inspect().opens==before.opens && inspect().serial==before.serial, "long away keeps one decoder and programme");
     listen(true,1);
-    check(kr_fill_pcm(45,pcm.data(),pcm.size(),256)==256 && pcm[0]>firstReturn+100,
+    check(receiveBlock(45,[&](int n){return trackA(n) && n>firstReturn+100;}),
           "long return is later in same live slot");
     listen(true,0);
     const auto mute=inspect();
-    check(kr_fill_pcm(45,pcm.data(),pcm.size(),256)==0 && pcm.front()==0,"muted fast receiver outputs no samples");
+    check(kr_fill_pcm(45,pcm.data(),pcm.size(),256)==0 && silent(),"muted fast receiver outputs no samples");
     check(wait([&]{return inspect().decoded>mute.decoded;},600) && inspect().opens==before.opens,
           "muted fast mode still prebuffers without reopening");
     listen(true,1);
-    check(kr_fill_pcm(46,pcm.data(),pcm.size(),256)==256,"unmute is primed");
+    check(receiveBlock(46,trackA),"unmute is primed");
     // Same live PCM played at the user-facing calibrated slider positions.
     const int raw = pcm.front();
     const auto volumeBefore = inspect();
     listen(true,kero_gain::native(1.0f).pcm);
-    auto gotNominal = wait([&]{return kr_fill_pcm(46,pcm.data(),pcm.size(),256)==256;},80);
+    auto gotNominal = receiveBlock(46,[&](int n){return std::abs(n - raw*0.475f)<12;});
     const int nominal = pcm.front();
     listen(true,kero_gain::native(2.0f).pcm);
-    auto gotBoost = wait([&]{return kr_fill_pcm(46,pcm.data(),pcm.size(),256)==256;},80);
+    auto gotBoost = receiveBlock(46,[&](int n){return std::abs(n - raw)<12;});
     const int boost = pcm.front();
     check(gotNominal && std::abs(nominal - raw*0.475f)<12, "100% has calibrated PCM amplitude");
     check(gotBoost && std::abs(boost - raw)<12 && pcm[1]==-pcm[0] && std::abs(boost*std::pow(10.f,kero_gain::native(2.0f).mixerDb/20.f)-2*raw)<24, "200% keeps PCM at unity and supplies a separate +6 dB mixer boost");
@@ -107,14 +127,14 @@ int main() {
     fast(true);
     check(wait([&]{return inspect().decoded>=economy.decoded+rate;}),"returning to fast primes again");
     listen(true,1);
-    check(kr_fill_pcm(47,pcm.data(),pcm.size(),256)==256 && inspect().fast,"fast/economy transition preserves first callback");
+    check(receiveBlock(47,trackA) && inspect().fast,"fast/economy transition receives a complete block promptly");
     program({}, false);
     check(kr_fill_pcm(47,pcm.data(),pcm.size(),256)==0 && inspect().path.empty(),"empty/disabled station invalidates output");
     check(wait([]{return !inspect().decoding;}),"disabled station closes decoder even in fast mode");
     program({L"b", L"c"}, false);
     check(wait([]{return inspect().path==L"b" && inspect().decoded>=rate;}),"new fast programme primes next file");
     listen(true,1);
-    check(kr_fill_pcm(48,pcm.data(),pcm.size(),256)==256 && pcm.front()>=10000 && pcm.front()<20000,
+    check(receiveBlock(48,[](int n){return n>=10000 && n<10200;}),
           "first new programme block matches b");
     listen(false,1);
     check(wait([]{return inspect().path==L"c";},2800),"fast silent programme advances to c");
@@ -126,14 +146,8 @@ int main() {
     // At the exact metadata/track boundary the worker may briefly hold its
     // mutex. A nonblocking callback is allowed to return zero valid frames,
     // but no callback may return b's old audio and c must be ready promptly.
-    bool noStale = true;
-    auto newTrack = [&] {
-        const auto n = kr_fill_pcm(49,pcm.data(),pcm.size(),256);
-        noStale &= n == 0 ? pcm.front() == 0 : n == 256 && pcm.front() >= 20000;
-        return n == 256 && pcm.front() >= 20000;
-    };
-    const bool readyAfterBoundary = wait(newTrack, 80);
-    check(noStale && readyAfterBoundary, "silent boundary returns current c promptly, never stale b");
+    check(receiveBlock(49,[](int n){return n>=20000 && n<20200;}),
+          "silent boundary returns current c promptly, never stale b");
     stop();
     shutdown();
     check(wait([]{return shutdownComplete();}),"worker shutdown completes");

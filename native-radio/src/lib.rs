@@ -105,6 +105,15 @@ pub extern "C" fn kr_current() -> u32 {
         s.radio.tuned().filter(|hash| *hash == s.hash)
     }).unwrap_or(0)
 }
+// A car selection is not the global audible station. Only our known native
+// block may fill an SDK's missing hash, including when its radio is off.
+#[unsafe(no_mangle)]
+pub extern "C" fn kr_selected(station: u64) -> u32 {
+    STATION.lock().ok().and_then(|guard| {
+        let s = guard.as_ref()?;
+        larp::Radio::hash_at(station).filter(|hash| *hash == s.hash)
+    }).unwrap_or(0)
+}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kr_start(base: u64, hash: u32, folder: *const c_char) -> i32 {
     if base == 0 || hash == 0 || folder.is_null() {
@@ -150,15 +159,15 @@ pub extern "C" fn kr_tune(hash: u32, a: u64, b: u64, turn_on: extern "C" fn(u64,
     };
     i32::from(larp::tune(station, [a, b], || turn_on(a, b)))
 }
-// Accept the desired boost even when registration/clear is still in flight.
-// The only caller is the KERO script, and pump retries without re-registering.
+// Store the desired boost while registration/clear is in flight, but only
+// acknowledge it after the active mixer has applied it. The caller mutes PCM
+// until acknowledgement; pump retries without re-registering.
 #[unsafe(no_mangle)]
 pub extern "C" fn kr_set_gain(mixer_db: f32) -> i32 {
     let Ok(mut guard) = STATION.try_lock() else { return 0; };
     let Some(s) = guard.as_mut() else { return 0; };
     if !s.radio.set_gain(mixer_db) { return 0; }
-    if s.enabled { s.radio.apply_gain(s.hash); }
-    1
+    i32::from(s.enabled && s.radio.apply_gain(s.hash))
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn kr_stop() {
@@ -224,4 +233,28 @@ pub extern "C" fn kr_shutdown() {
         }
     }
     larp::uninstall();
+}
+
+#[cfg(test)]
+mod gain_command_tests {
+    use super::*;
+
+    #[test]
+    fn mixer_gain_command_rejects_pending_writes_until_a_deck_is_available() {
+        // Model the real registration/clear gap: the plugin has a requested
+        // station and a valid gain, but the game has no registered deck yet.
+        let mut station = Station { hash: 0xFEED_CAFE, ..Station::default() };
+        station.set(true);
+        *STATION.lock().unwrap() = Some(station);
+        let first = kr_set_gain(6.0206);
+        let retry = kr_set_gain(6.0206);
+        STATION.lock().unwrap().as_mut().unwrap().set(false);
+        let disabled = kr_set_gain(0.0);
+        *STATION.lock().unwrap() = None;
+
+        // C++ may only switch the PCM scale after this acknowledgement.
+        assert_eq!(first, 0, "storing a pending boost is not an applied mixer write");
+        assert_eq!(retry, 0, "the same pending request must not be acknowledged early");
+        assert_eq!(disabled, 0, "a disabled station has no live mixer to acknowledge");
+    }
 }

@@ -194,6 +194,19 @@ void stopSong() {
 
 #ifdef KERO_NATIVE_RADIO
 bool radioIsOn() { return g_manager && g_players && radioOn(); }
+uint64_t radioSelection() {
+    // The verified player-radio helper is also used by ViceHook's
+    // radioStationNow: +0x1c0 holds the selection even with power off.
+    // Do not infer this from the manager's currently audible station.
+    if (!g_manager || !g_players) return 0;
+    __try {
+        uint8_t* const manager = *g_manager;
+        const uint8_t* const radio = manager ? g_players(manager) : nullptr;
+        return radio ? *reinterpret_cast<const uint64_t*>(radio + 0x1c0) : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
 #endif
 
 bool can() {

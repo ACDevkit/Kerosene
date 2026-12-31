@@ -13,6 +13,7 @@
 namespace songs {
 #ifdef KERO_NATIVE_RADIO
 bool radioIsOn(); // verified player radio on the script thread
+uint64_t radioSelection(); // selected player station pointer, including with power off
 #endif
 bool can();                                              // can it be done here? Else ViceHook has to play them
 void add(uint32_t station, const std::wstring& folder);  // reads which songs are there. The same station again: anew

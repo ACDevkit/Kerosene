@@ -259,8 +259,12 @@ impl Radio {
 
     pub fn tuned(&self) -> Option<u32> {
         let current = read::<u64>(manager()? + CURRENT).filter(|station| *station != 0)?;
-        block::number(current)?;
-        block::hash_of(current)
+        Self::hash_at(current)
+    }
+
+    pub fn hash_at(station: u64) -> Option<u32> {
+        block::number(station)?;
+        block::hash_of(station)
     }
 
     #[cfg(not(test))]
@@ -524,6 +528,23 @@ fn settings_of(station: u64) -> Option<Settings> {
 
 fn manager() -> Option<u64> {
     read(image(MANAGER)).filter(|manager| *manager != 0)
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+
+    #[test]
+    fn player_selection_accepts_only_owned_native_blocks() {
+        let hash = 0xBE6B_6F99u32;
+        let station = block::create(0x1000).expect("native station block");
+        assert!(write(station + block::SETTINGS + block::SETTINGS_NAME, hash));
+        let foreign = super::super::memory::allocate(0x1000).expect("foreign station block");
+        assert!(write(foreign + block::SETTINGS + block::SETTINGS_NAME, hash));
+        assert_eq!(Radio::hash_at(station), Some(hash));
+        assert_eq!(Radio::hash_at(foreign), None, "same hash alone cannot establish ownership");
+        assert_eq!(Radio::hash_at(0), None);
+    }
 }
 
 #[cfg(test)]

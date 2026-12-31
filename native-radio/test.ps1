@@ -91,3 +91,9 @@ foreach ($test in @('kero_backend_test','kero_play_test','kero_gain_test')) {
     & ".\build\$test.exe"
     if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
 }
+
+# The real addon API and undo code, against a bridge that cannot identify native KERO.
+cl.exe /nologo /std:c++17 /EHsc /MT /utf-8 /W4 /WX /wd4324 /D_CRT_SECURE_NO_WARNINGS /Isrc /Iinclude /Isdk\vicehook\inc tests\native_addon_current_test.cpp /Fobuild\native_addon_current_test.obj /Febuild\native_addon_current_test.exe /link user32.lib
+if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+& .\build\native_addon_current_test.exe
+if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
