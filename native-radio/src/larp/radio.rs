@@ -235,6 +235,13 @@ impl Radio {
         block::hash_of(current)
     }
 
+    #[cfg(not(test))]
+    pub fn tune_station(&self, hash: u32) -> Option<u64> {
+        self.listings.iter().find(|listing| listing.hash == hash)?;
+        let station = station_of(hash)?;
+        (stations(manager()?)?.contains(&station) && read::<u32>(station + STATION_DECK_COUNT) == Some(1)).then_some(station)
+    }
+
     pub fn show_song(&mut self, hash: u32, title: &str, artist: &str) -> bool {
         let Some(station) = station_of(hash) else {
             return false;

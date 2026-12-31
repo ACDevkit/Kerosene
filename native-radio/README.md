@@ -76,7 +76,19 @@ dependencies and normal SafetyHook archive first.
 * Only the built-in station uses this path on VISE. Other stations still use
   ViceHook. Native calls depend on the supported game layout. The backend
   checks the game build and function signatures before registering the
-  station. It declines registration if they do not match.
+  station. It declines registration if they do not match. The optional
+  binary on a real ViceHook or another non-VISE client keeps the existing
+  standard KERO implementation. Unsupported native layouts do not fall
+  back to guessing offsets; use the standard build instead.
+* The **Play KERO Radio** action for the native station requests game
+  script-priority tuning using its registered station pointer. The game's
+  stock hash-based tuning native requires an original radio record and
+  cannot select our dynamically constructed station. The direct path checks
+  all eight function signatures, an enabled station still on the manager
+  list, and a valid vehicle with audio. A refused request does not retry the
+  hash native or affect non-native stations. If KERO already plays, the
+  button is a no-op; an accepted request does not itself prove audible
+  playback. The standard path and undo restoration retain ViceHook calls.
 
 ## Checks
 

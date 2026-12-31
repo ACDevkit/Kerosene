@@ -8,6 +8,7 @@ mod ring;
 mod sound;
 mod text;
 mod titles;
+mod tune;
 mod vise;
 
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -51,6 +52,8 @@ fn called_by_game<R>(run: impl FnOnce() -> R) -> R {
 
 pub use radio::{Listing, Radio};
 pub use sound::Source;
+#[cfg(not(test))]
+pub use tune::tune;
 #[cfg(not(test))]
 pub use ring::FRAMES as MIXER_FRAMES;
 

@@ -126,6 +126,20 @@ pub unsafe extern "C" fn kr_start(base: u64, hash: u32, folder: *const c_char) -
     let _ = s.pump();
     1
 }
+#[cfg(not(test))]
+#[unsafe(no_mangle)]
+pub extern "C" fn kr_tune(hash: u32, a: u64, b: u64, turn_on: extern "C" fn(u64, u64)) -> i32 {
+    // Get the current registered station on the script thread; do not hold
+    // STATION while a game function may call back into the backend.
+    let station = STATION.lock().ok().and_then(|guard| {
+        guard.as_ref().filter(|s| s.enabled && s.hash == hash)?.radio.tune_station(hash)
+    });
+    let Some(station) = station else {
+        vicehook::log("native tuning refused: station not ready");
+        return 0;
+    };
+    i32::from(larp::tune(station, [a, b], || turn_on(a, b)))
+}
 #[unsafe(no_mangle)]
 pub extern "C" fn kr_stop() {
     if let Ok(mut guard) = STATION.lock() {

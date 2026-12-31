@@ -14,6 +14,7 @@
 #include "look_dress.h"
 #include "vhx.h"
 #include "kero_station.h"
+#include "kero_play.h"
 
 #include <atomic>
 #include <initializer_list>
@@ -569,7 +570,11 @@ bool tuneOn(Entry& e) {
     seeRadio();
     const bool was = isOurs(hash);
     addOurs(hash);
-    if (!vhx::calls().radioStationTune(hash)) {
+    const auto station = stationOf(hash);
+    const bool native = station != g_stations.end() && station->native;
+    if (!kero_play::tune(native, hash,
+            [](uint32_t h) { return vhx::calls().radioStationTune(h) != FALSE; },
+            native_station::tune)) {
         if (!was) g_radio.ours.pop_back(), markRadio();  // the radio never was on it
         return false;
     }

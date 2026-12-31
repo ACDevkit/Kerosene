@@ -25,6 +25,21 @@ int main() {
     current=0x5678; accepted=true;
     a=request(true,target,read,tune);
     check(a.result==Result::Tuned && a.previous==current && tunes==4,"regular radio selection unchanged");
+    int stockCalls=0, nativeCalls=0;
+    auto stock=[&](uint32_t hash){++stockCalls; return hash==0x1234;};
+    auto native=[&](uint32_t hash){++nativeCalls; return hash==target;};
+    check(kero_play::tune(true,target,stock,native) && nativeCalls==1 && stockCalls==0,"native station bypasses stock hash API");
+    check(!kero_play::tune(true,0x1234,stock,native) && nativeCalls==2 && stockCalls==0,"native refusal never falls back to stock hash API");
+    check(kero_play::tune(false,0x1234,stock,native) && nativeCalls==2 && stockCalls==1,"stock and addon station keeps stock API");
+    current=target; accepted=true;
+    int onReads=0;
+    a=request(true,target,read,tune,[&]{++onReads;return true;});
+    check(a.result==Result::AlreadyTuned && tunes==4 && onReads==1,"already receiving native station requires no override");
+    a=request(true,target,read,tune,[&]{++onReads;return false;});
+    check(a.result==Result::Tuned && tunes==5 && onReads==2,"same hash but radio off still requests tune");
+    current=0x4567;
+    a=request(true,target,read,tune,[&]{++onReads;return true;});
+    check(a.result==Result::Tuned && tunes==6 && onReads==2,"different station does not need radio state query");
     std::cout<<passed<<" tune button checks passed, "<<failed<<" failed\n";
     return failed?1:0;
 }

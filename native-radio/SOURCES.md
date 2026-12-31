@@ -10,7 +10,9 @@ under the same license. Modified 2026-12-29.
   `src/larp` code and the encoder in `logo-builder/src/logo.rs`.
   This version provides a C ABI, a separate station namespace, one local
   stereo source, queued diagnostics and lazy title/artist IDs. It omits
-  ViceRadio's standalone player, controls, sharing and menus. The build tool
+  ViceRadio's standalone player, sharing and menus. The optional KERO
+  Play action also adapts the script-priority request helpers from
+  `src/larp/tune.rs`, limited to its one registered station. The build tool
   uses the existing Kerosene art and writes the texture pool to the build directory.
 * [Kerosene](../LICENSE) and [the station image](../art/kero-radio-icon.png)
   come from ACDevkit and contributors. The default Kerosene build does not

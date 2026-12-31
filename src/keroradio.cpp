@@ -79,6 +79,12 @@ void play() {
             undo::Value v;
             v.u = hash;
             return undo::set(undo::kKerosene, undo::radioTune(), v);
+        }, [] {
+#ifdef KERO_NATIVE_RADIO
+            return native_station::selected() && songs::radioIsOn();
+#else
+            return false;
+#endif
         });
     if (attempt.result == kero_play::Result::NoVehicle) {
         util::log("kero radio: tune not attempted without a player vehicle (target 0x%08X)", target);
@@ -86,10 +92,12 @@ void play() {
     }
     if (attempt.result == kero_play::Result::Refused) {
         util::log("kero radio: tune refused in a vehicle (current 0x%08X, target 0x%08X)", attempt.previous, target);
-        return util::notify("Could not tune to KERO Radio. Turn the car's radio on and try again.");
+        return util::notify("Could not tune to KERO Radio. See the Kerosene log.");
     }
+    if (attempt.result == kero_play::Result::AlreadyTuned) return util::notify("This car's radio is on KERO Radio");
     g_played = util::now();
-    util::notify("This car's radio is on KERO Radio");
+    if (native_station::selected()) util::notify("KERO Radio requested");
+    else util::notify("This car's radio is on KERO Radio");
 }
 }  // namespace
 
