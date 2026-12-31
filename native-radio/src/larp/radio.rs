@@ -246,11 +246,11 @@ impl Radio {
         let Some(station) = station_of(hash) else {
             return false;
         };
-        let (Some(number), Some(shown)) = (block::number(station), read(station + block::TITLES + titles::ID)) else {
+        let (Some(number), Some(protected)) = (block::number(station), titles::protected_ids(station)) else {
             return false;
         };
-        let id = self.songs.id(number, shown, title, artist);
-        text::show_song(id, title, artist) && titles::queue(station, id)
+        let id = self.songs.id_protected(number, protected, title, artist);
+        text::show_song(id, title, artist, protected) && titles::queue(station, id)
     }
 
     pub fn show_next_logo(&mut self, folder: &Path) -> bool {

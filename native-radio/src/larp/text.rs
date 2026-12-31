@@ -3,8 +3,13 @@ use super::vise;
 
 const FIRST_ID: u32 = 1_896_746_000;
 
-pub fn show_song(id: u32, title: &str, artist: &str) -> bool {
-    vise::set_text(name_hash(&format!("{id}S")), title) && vise::set_text(name_hash(&format!("{id}A")), artist)
+pub fn show_song(id: u32, title: &str, artist: &str, protected: [u32; 2]) -> bool {
+    vise::set_song(
+        id,
+        [name_hash(&format!("{id}S")), name_hash(&format!("{id}A"))],
+        [title, artist],
+        protected,
+    )
 }
 
 // Empty and playing must never share IDs. A title followed by OFF then ON
@@ -13,7 +18,7 @@ pub fn show_song(id: u32, title: &str, artist: &str) -> bool {
 const MAX_SONGS: usize = 1024;
 #[derive(Default)]
 pub struct SongIds {
-    entries: Vec<(String, String)>,
+    entries: Vec<(usize, String, String)>,
     replace: usize,
 }
 
@@ -22,28 +27,43 @@ pub fn empty_id(station: u32) -> u32 {
 }
 
 impl SongIds {
-    pub fn id(&mut self, station: u32, shown: u32, title: &str, artist: &str) -> u32 {
+    pub fn id_protected(
+        &mut self,
+        station: u32,
+        protected: [u32; 2],
+        title: &str,
+        artist: &str,
+    ) -> u32 {
         let blank = empty_id(station);
         if title.trim().is_empty() && artist.trim().is_empty() {
             return blank;
         }
         let base = blank + 1;
-        if let Some(at) = self.entries.iter().position(|(t, a)| t == title && a == artist) {
-            return base + at as u32;
+        if let Some((at, _, _)) = self
+            .entries
+            .iter()
+            .find(|(_, t, a)| t == title && a == artist)
+        {
+            return base + *at as u32;
         }
-        let pair = (title.to_owned(), artist.to_owned());
-        if self.entries.len() < MAX_SONGS {
-            self.entries.push(pair);
-            return blank + self.entries.len() as u32;
-        }
-        // Never change a pair under the currently displayed entry.
-        if base + self.replace as u32 == shown {
+        // ID space and ownership quota are independent. In a fresh module
+        // skip inherited IDs too, not only after wrapping the 1024-ID cycle.
+        while protected.contains(&(base + self.replace as u32)) {
             self.replace = (self.replace + 1) % MAX_SONGS;
         }
         let at = self.replace;
-        self.entries[at] = pair;
+        let entry = (at, title.to_owned(), artist.to_owned());
+        if let Some(old) = self.entries.iter_mut().find(|(slot, _, _)| *slot == at) {
+            *old = entry;
+        } else {
+            self.entries.push(entry);
+        }
         self.replace = (at + 1) % MAX_SONGS;
         base + at as u32
+    }
+    #[cfg(test)]
+    pub fn id(&mut self, station: u32, shown: u32, title: &str, artist: &str) -> u32 {
+        self.id_protected(station, [shown, shown], title, artist)
     }
 }
 
@@ -68,14 +88,30 @@ mod tests {
             shown = ids.id(0, shown, "", ""); // off
             assert_eq!(shown, empty_id(0));
             shown = ids.id(0, shown, "Same title", artist); // next song
-            let rendered = artist_cache.entry(name_hash(&format!("{shown}A"))).or_insert(artist);
-            assert_eq!(*rendered, artist, "stale artist label on the next audible song");
+            let rendered = artist_cache
+                .entry(name_hash(&format!("{shown}A")))
+                .or_insert(artist);
+            assert_eq!(
+                *rendered, artist,
+                "stale artist label on the next audible song"
+            );
         }
         assert_eq!(ids.id(0, shown, "Same title", "A"), empty_id(0) + 1);
         assert_eq!(ids.id(0, shown, " ", " "), empty_id(0));
         assert_eq!(ids.entries.len(), 6);
     }
 
+    #[test]
+    fn fresh_generation_and_wrap_never_reuse_protected_id_for_other_text() {
+        let mut ids = SongIds::default();
+        let first = empty_id(0) + 1;
+        let protected = [first + 1, first];
+        for n in 0..MAX_SONGS * 3 {
+            let id = ids.id_protected(0, protected, &n.to_string(), "artist");
+            assert!(!protected.contains(&id));
+        }
+        assert!(ids.entries.len() <= MAX_SONGS);
+    }
     #[test]
     fn bounded_and_unique_native_labels() {
         let mut ids = SongIds::default();

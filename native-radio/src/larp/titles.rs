@@ -73,13 +73,27 @@ pub fn queue(station: u64, id: u32) -> bool {
     desired(station).store(id, Ordering::Release);
     true
 }
+fn applied(station: u64) -> &'static AtomicU32 {
+    unsafe { &*((station + block::TITLE_APPLIED) as *const AtomicU32) }
+}
+// Do not read the game's title pointer from the script. Snapshot the two
+// permanent words only when no apply is in flight. Once released, the only
+// ID a callback can apply before the next script queue is this same desired
+// ID. Old-generation blocks with no acknowledgement wait for their first
+// apply; never guess which title the game still shows.
+pub fn protected_ids(station: u64) -> Option<[u32;2]> {
+    let _guard = try_write(station)?;
+    let shown = applied(station).load(Ordering::Acquire);
+    (shown != 0).then(|| [desired(station).load(Ordering::Acquire), shown])
+}
 pub fn apply(deck: u64) -> bool {
     let station = deck - block::DECK;
     let Some(_guard) = try_write(station) else { return false; };
     let Some(current) = slot(station).filter(|s| s.usable(station)) else { return false; };
     let id = desired(station).load(Ordering::Acquire);
-    if read::<u32>(current.data + ID) == Some(id) { return true; }
-    write(current.data + ID, id)
+    let ok = read::<u32>(current.data + ID) == Some(id) || write(current.data + ID, id);
+    if ok { applied(station).store(id, Ordering::Release); }
+    ok
 }
 
 // Only reconstruct an unlisted/fully removed deck; by then the game's clear
@@ -107,6 +121,7 @@ pub(super) fn install(station: u64, id: u32, alloc: impl FnOnce(u32, u64)->u64, 
         && write(station + block::DECK + SLOT, replacement)
         && queue(station, id)
     {
+        applied(station).store(id, Ordering::Release);
         return true;
     }
     if !reuse && slot(station).is_some_and(|s| s.data != data) {
@@ -197,6 +212,24 @@ mod tests {
         let current: Slot = read(deck+SLOT).unwrap();
         assert_eq!(read::<[u32; 2]>(current.data), Some([0, 789]));
         assert_eq!(stock_clear(deck), 0);
+    }
+    #[test]
+    fn protected_ids_include_game_applied_title_until_callback_advances() {
+        let station=allocate(0x2000).unwrap();
+        let deck=station+block::DECK;
+        assert!(queue(station,17));
+        assert_eq!(protected_ids(station),None,"old generation without acknowledgement waits");
+        assert!(install(station,42,alloc,free));
+        assert!(queue(station,123));
+        assert_eq!(protected_ids(station),Some([123,42]));
+        assert!(queue(station,456));
+        assert_eq!(protected_ids(station),Some([456,42]));
+        assert!(apply(deck));
+        assert_eq!(protected_ids(station),Some([456,456]));
+        let guard=try_write(station).unwrap();
+        assert_eq!(protected_ids(station),None,"busy callback must not wait");
+        drop(guard);
+        assert_eq!(stock_clear(deck),0);
     }
     #[test]
     fn allocation_failure_does_not_publish_foreign_memory_and_stock_array_is_reused() {
