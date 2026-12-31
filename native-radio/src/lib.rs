@@ -147,7 +147,7 @@ pub unsafe extern "C" fn kr_start(base: u64, hash: u32, folder: *const c_char) -
 }
 #[cfg(not(test))]
 #[unsafe(no_mangle)]
-pub extern "C" fn kr_tune(hash: u32, a: u64, b: u64, turn_on: extern "C" fn(u64, u64)) -> i32 {
+pub extern "C" fn kr_tune(hash: u32, a: u64, b: u64, turn_on: Option<extern "C" fn(u64, u64)>) -> i32 {
     // Get the current registered station on the script thread; do not hold
     // STATION while a game function may call back into the backend.
     let station = STATION.lock().ok().and_then(|guard| {
@@ -157,7 +157,9 @@ pub extern "C" fn kr_tune(hash: u32, a: u64, b: u64, turn_on: extern "C" fn(u64,
         vicehook::log("native tuning refused: station not ready");
         return 0;
     };
-    i32::from(larp::tune(station, [a, b], || turn_on(a, b)))
+    i32::from(larp::tune(station, [a, b], || {
+        if let Some(power) = turn_on { power(a, b); }
+    }))
 }
 // Store the desired boost while registration/clear is in flight, but only
 // acknowledge it after the active mixer has applied it. The caller mutes PCM

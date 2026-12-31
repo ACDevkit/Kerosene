@@ -566,6 +566,10 @@ void seeRadio() {
 void lookAtRadio() { g_radio.look = true, g_radio.from = util::now() + kTuneShows, g_radio.tries = kTuneTries; }
 bool tuneOn(Entry& e) {
     const uint32_t hash = uint32_t(e.value.u);
+    // Only the explicit Play action may power the radio. Consume the intent
+    // before any game call, so undo, deferred retunes and addons preserve power.
+    const bool powerOn = e.owner == kKerosene && e.value.f[0] != 0;
+    e.value.f[0] = 0;
     if (placeOf(hash) != g_places.end() && stationOf(hash) == g_stations.end()) return false;  // VISE would tune to it, but nobody has it on
     seeRadio();
     const bool was = isOurs(hash);
@@ -574,7 +578,7 @@ bool tuneOn(Entry& e) {
     const bool native = station != g_stations.end() && station->native;
     if (!kero_play::tune(native, hash,
             [](uint32_t h) { return vhx::calls().radioStationTune(h) != FALSE; },
-            native_station::tune)) {
+            [powerOn](uint32_t h) { return native_station::tune(h, powerOn); })) {
         if (!was) g_radio.ours.pop_back(), markRadio();  // the radio never was on it
         return false;
     }

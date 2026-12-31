@@ -11,18 +11,30 @@ constexpr uint64_t kNativeBlock = 0x12345678;
 alignas(uint64_t) uint8_t testRadio[0x400]{};
 uint8_t* playerRadio = testRadio;
 uint8_t* manager = testRadio;
+int nativeTunes = 0, powerCallbacks = 0;
 uint8_t* fakePlayerRadio(uint8_t*) { return playerRadio; }
 void setSelection(uint64_t station) { memcpy(testRadio + 0x1c0, &station, sizeof station); }
 }
 
-BOOL nativeExists(uint64_t) { return FALSE; }
-extern "C" int kr_probe(uint64_t) { return 0; }
+BOOL nativeExists(uint64_t id) { return id == 0x31B01D2DA84EFE7Bull; }
+extern "C" int kr_probe(uint64_t) { return 1; }
 extern "C" uint32_t kr_current() { return kNativeKero; } // potentially different global listener
 extern "C" uint32_t kr_selected(uint64_t station) { return station == kNativeBlock ? kNativeKero : 0; }
 extern "C" int kr_set_gain(float) { return 1; }
 extern "C" int kr_configure_labels(int (*)(uint32_t, const char*), void (*)(uint32_t)) { return 1; }
 extern "C" int kr_start(uint64_t, uint32_t, const char*) { return 0; }
-extern "C" int kr_tune(uint32_t, uint64_t, uint64_t, void (*)(uint64_t,uint64_t)) { return 0; }
+extern "C" int kr_tune(uint32_t hash, uint64_t a, uint64_t b, void (*turnOn)(uint64_t,uint64_t)) {
+    if (hash != kNativeKero) return 0;
+    ++nativeTunes;
+    if (turnOn) {
+        ++powerCallbacks;
+        turnOn(a, b);
+        testRadio[0x3d7] = 1;
+    }
+    g.wish = 0;
+    setSelection(kNativeBlock);
+    return 1;
+}
 extern "C" void kr_stop() {}
 extern "C" void kr_shutdown() {}
 extern "C" int kr_report(char*, size_t) { return 0; }
@@ -80,6 +92,31 @@ int main() {
     g.inCar = true;
     native_station::started = false;
     check(api->radio_station_now(ctx) == 0, "never inspect native selection before backend start");
+    // A native KERO station is installed; the API must tune it without
+    // powering the car radio, regardless of the previous station.
+    g_gameVersion = KEROSENE_GAME_BUILD;
+    songs::g_looked = true;
+    native_station::started = native_station::active = true;
+    undo::g_stations.push_back({kNativeKero,true,"KERO Radio",L"",0,true});
+    g.wish = kOwnStation;
+    setSelection(0x87654321);
+    testRadio[0x3d7] = 0;
+    check(api->radio_station_tune(ctx,kNativeKero) == KEROSENE_OK && nativeTunes == 1,
+          "addon can select native KERO from a stock station with power off");
+    check(powerCallbacks == 0 && testRadio[0x3d7] == 0,"addon native tune preserves radio power");
+    // Another addon selects the already-selected native station.
+    testRadio[0x3d7] = 0;
+    check(P::A->radio_station_tune(P::C,kNativeKero) == KEROSENE_OK && nativeTunes == 2,
+          "another addon can select native KERO already selected with power off");
+    check(powerCallbacks == 0 && testRadio[0x3d7] == 0,"same-station addon native tune preserves radio power");
+    undo::Value play;
+    play.u = kNativeKero; play.f[0] = 1;
+    check(undo::set(undo::kKerosene,undo::radioTune(),play) && nativeTunes == 3 &&
+          powerCallbacks == 1 && testRadio[0x3d7] == 1,"explicit Play powers on radio");
+    testRadio[0x3d7] = 0;
+    check(api->radio_station_tune(ctx,kOwnStation) == KEROSENE_OK,"addon covers Play with stock station");
+    check(api->radio_station_tune(ctx,0) == KEROSENE_OK && nativeTunes == 4 &&
+          powerCallbacks == 1 && testRadio[0x3d7] == 0,"undo restoring former Play selection does not power radio on again");
     addons::g_addons.clear();
     std::error_code ec;
     std::filesystem::remove_all(std::filesystem::path(g_dir).parent_path().parent_path(), ec);

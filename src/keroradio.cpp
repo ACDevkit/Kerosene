@@ -79,6 +79,7 @@ void play() {
         [](uint32_t hash) {
             undo::Value v;
             v.u = hash;
+            v.f[0] = 1; // explicit Play, not merely selecting a station
             return undo::set(undo::kKerosene, undo::radioTune(), v);
         }, [] {
 #ifdef KERO_NATIVE_RADIO

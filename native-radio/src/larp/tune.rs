@@ -18,8 +18,8 @@ const BY_SCRIPT: u32 = 8;
 
 fn request(calls: Calls, station: u64, vehicle: [u64; 2], turn_on: impl FnOnce()) -> bool {
     if station == 0 || vehicle == [0; 2] { return false; }
-    // Powering the radio may change the car's audio emitter. Resolve all
-    // handles afterwards, just as the upstream native tune path does.
+    // Play may power the radio, changing the car's audio emitter. Addon
+    // selections supply a no-op instead. Resolve handles after that step.
     turn_on();
     let body = (calls.body)(&Aligned(vehicle).0);
     if body == 0 { return false; }

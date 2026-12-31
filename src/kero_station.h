@@ -61,13 +61,13 @@ inline uint32_t current_for_car(uint32_t reported) {
 }
 // Only the registered native KERO station takes this path. The game's
 // hash-based script native needs an original radio record, which ours lacks.
-inline bool tune(uint32_t hash) {
+inline bool tune(uint32_t hash, bool powerOn) {
     if (!selected() || !active || getGameVersion() != KEROSENE_GAME_BUILD) return false;
     const Vehicle vehicle = game::vehicle();
-    if (!vehicle.valid() || !nativeExists(0x31B01D2DA84EFE7Bull)) return false;
-    const bool ok = kr_tune(hash, vehicle.a, vehicle.b, [](uint64_t a, uint64_t b) {
+    if (!vehicle.valid() || (powerOn && !nativeExists(0x31B01D2DA84EFE7Bull))) return false;
+    const bool ok = kr_tune(hash, vehicle.a, vehicle.b, powerOn ? +[](uint64_t a, uint64_t b) {
         _UNNAMED::VI_TURN_ON_ENTITY_RADIO(Vehicle{a, b}, TRUE);
-    }) != 0;
+    } : nullptr) != 0;
     drain();
     return ok;
 }
@@ -135,7 +135,7 @@ inline bool selected() {
 inline bool start(uint32_t) {
     return false;
 }
-inline bool tune(uint32_t) { return false; }
+inline bool tune(uint32_t, bool) { return false; }
 inline uint32_t current(uint32_t reported) { return reported; }
 inline uint32_t current_for_car(uint32_t reported) { return reported; }
 inline void stop() {}
