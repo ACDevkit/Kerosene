@@ -21,6 +21,7 @@
 //   weapons.cpp    Weapons: loadouts (presets, your own, a builder), give one, ammo, gun modes
 //   carry.cpp      Weapon carry classes and limits (build 1.0.2.1)
 //   bookmarks.cpp  Coordinate bookmarks, waypoint, undo last teleport
+//   trunkguns.cpp  Weapons > Unlock All Weapons in Trunk, Pull Trunk Weapons to Hand (0.15.6)
 //   locations.cpp  1,400+ named places to teleport to (locations.txt)
 //   bodyguards.cpp Bodyguards (on the engine: core.h + engine.h, no hook code)
 //   speedometer.cpp Speedometer (on the engine)
@@ -266,6 +267,9 @@ int addItemTo(const Ped& who, uint32_t item, const uint64_t parent[2], uint32_t 
 int addItemAt(const Ped& who, uint32_t item, const uint64_t parent[2], uint32_t slot, int quantity = 1);
 // One record of theirs, by its GUID, out of the inventory the way the game itself drops a replaced tattoo. 0: queued.
 int removeItemAt(const Ped& who, uint32_t item, const uint64_t guid[2]);
+// 0.15.6: one item into any inventory by the id the natives know it by (a car's trunk), through addItems' transaction and under
+// the inventory lock. 0 committed; 5 no slot with room for it; the rest as addItems (-3 the simulator).
+int addItemIn(int inventory, uint32_t item);
 // 0.13.0: the owners the game's slot search offers for `item` in slots of type `slot` (0: any), as the inventory records
 // write their GUIDs, and how many more each takes. How many were written (up to max); -1 not usable here.
 struct SlotOwner { uint64_t guid[2]; uint32_t slot; int64_t fits; };
@@ -881,6 +885,8 @@ uint32_t byName(const std::string& text);           // 0: none, or a part of a n
 bool longGun(uint32_t weapon);                     // carried as a long gun (rifle, shotgun, SMG...), not a handgun
 bool equip(const Ped& p, uint32_t weapon);         // worker fiber: into p's hands, waiting until it's there (false: it isn't)
 bool clearGuns(const Ped& p);                      // worker fiber: every gun on p's body taken off (no drops); false: some stayed
+std::vector<uint32_t> catalog(bool everyday);      // 0.15.6: this build's weapons; everyday: only Pistols to Bats, Clubs & Tools
+int giveFree(const Ped& p, uint32_t weapon);       // 0.15.6, worker fiber: into a free place. 1 it's on, 0 no place or p's already, -1 the game didn't
 void tick(double now);
 std::string inventory(const Ped& p);
 void testImpact(int mode);
@@ -989,6 +995,12 @@ int weaponClass(uint32_t weapon);            // the game's carry class: 3 long g
 bool raise(const Ped& p, int to = kMost);    // only ever raises; true when all three are at least `to`
 bool restore(const Ped& p);                  // back to 2 / 2 / 1 with plain writes (nothing carried is taken away)
 }  // developer command file (lab.cpp)
+// Your car's trunk (trunkguns.cpp, 0.15.6): every weapon into it, its weapons onto your body.
+namespace trunkguns {
+void rows(ui::Menu& m);  // on Weapons
+void off();              // a run stops after the weapon it's working on
+extern std::function<int(int inventory, uint32_t weapon)> simAdd;  // the simulator's transaction (wallet::addItemIn's answers)
+}
 // Clothing, hair and cosmetics of the story characters, through their inventory (wardrobe.cpp).
 namespace npcClothes {  // the clothes only passers-by wear, as items the leads can own
 struct Piece {
