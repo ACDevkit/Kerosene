@@ -19,13 +19,28 @@
 #include <map>
 #include <random>
 
-#include "weapon_mods_catalog.inc"
+#include "gun_suppressor.h"
 #include "weapon_info_catalog.inc"
 
 namespace wmods {
 using namespace inv;
 std::function<bool(uint32_t, const uint64_t*, uint32_t)> simFit;
 namespace {
+bool g_autoSuppressor = false, g_noHeldGuid = false;
+Ped g_drawBy;
+suppressor::Trigger g_draw;
+double g_nextDraw = 0;
+std::string g_suppressorStatus;
+uint32_t held(const Ped& p);
+void tickSuppressor(double now);
+
+bool stillHeld(const Ped& p, const suppressor::Draw& d, int inv) {
+    uint64_t id[2];
+    return g_autoSuppressor && g_draw.last == d && game::me() == p && held(p) == d.weapon && weapons::heldGuid(p, id) &&
+           id[0] == d.guid[0] && id[1] == d.guid[1] && INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED(p) == inv &&
+           !failsafe::inventoryGone();
+}
+
 constexpr uint32_t kLockerSlots[] = {0x7A78C04Du, 0xB0D77466u, 0x1D2757A5u};  // where the weapon locker keeps guns
 constexpr uint32_t kWeaponLocker = 0x7A2BBA25u, kWardrobe = 0x350BCC77u;
 bool lockerSlot(uint32_t s) { return s == kLockerSlots[0] || s == kLockerSlots[1] || s == kLockerSlots[2]; }
@@ -68,7 +83,7 @@ int gunCopies(int inv, const uint64_t from[2], uint32_t item, Copy* out, int max
 }
 }  // namespace
 
-bool readGun(const Ped& p, uint32_t weapon, Gun* g, std::string* why) {
+static bool readGun(const Ped& p, uint32_t weapon, Gun* g, std::string* why, const suppressor::Draw* draw) {
     *g = Gun{};
     g->weapon = weapon;
     g->inv = INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED(p);
@@ -77,7 +92,8 @@ bool readGun(const Ped& p, uint32_t weapon, Gun* g, std::string* why) {
         return false;
     }
     uint64_t ch[2];
-    if (!characterNode(p, g->inv, ch)) {
+    bool certain = false;
+    if (!characterNode(p, g->inv, ch, &certain) || (draw && !certain)) {
         if (why) *why = "inventory";
         return false;
     }
@@ -92,7 +108,12 @@ bool readGun(const Ped& p, uint32_t weapon, Gun* g, std::string* why) {
     // 0.15.5 (#432): the game says which one is in the hands; both of two can be marked equipped.
     int pick = -1;
     uint64_t held[2];
-    if (n > 1 && weapons::heldGuid(p, held))
+    if (draw) {  // Auto Suppressor: only a unique match for the weapon in hand, no locker fallback.
+        if (n > 64 || (pick = suppressor::heldCopy(*draw, copies, n)) < 0) {
+            if (why) *why = "copy";
+            return false;
+        }
+    } else if (n > 1 && weapons::heldGuid(p, held))
         for (int i = 0; i < n && i < 64 && pick < 0; ++i)
             if (copies[i].g[0] == held[0] && copies[i].g[1] == held[1]) pick = i;
     for (int i = 0; i < n && i < 64 && pick < 0; ++i)
@@ -100,7 +121,7 @@ bool readGun(const Ped& p, uint32_t weapon, Gun* g, std::string* why) {
     for (int i = 0; i < n && i < 64 && pick < 0; ++i)
         if (lockerSlot(copies[i].slot)) pick = i;
     if (pick < 0) pick = 0;
-    if (g_forceCopy >= 0 && g_forceCopy < n && g_forceCopy < 64) pick = g_forceCopy;
+    if (!draw && g_forceCopy >= 0 && g_forceCopy < n && g_forceCopy < 64) pick = g_forceCopy;
     memcpy(g->guid, copies[pick].g, 16);
     g->slot = copies[pick].slot;
     g->copies = n;
@@ -137,6 +158,9 @@ bool readGun(const Ped& p, uint32_t weapon, Gun* g, std::string* why) {
         }
     }
     return true;
+}
+bool readGun(const Ped& p, uint32_t weapon, Gun* g, std::string* why) {
+    return readGun(p, weapon, g, why, nullptr);
 }
 // The carried copies of a gun (in the weapon locker's gun slots), as gunCopies numbers them: the one in your hands is
 // one of these. Empty when it can't be read.
@@ -255,14 +279,18 @@ bool childIn(int inv, const uint64_t owner[2], uint32_t item, uint32_t slot, Fou
     return found;
 }
 
-// Worker fiber. "" when the part is on the gun, fitted; else what stopped it ("inventory", "gun", "slot", "noslot", "equip").
-std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std::string* how) {
-    Gun g;
-    std::string why;
-    if (!readGun(p, weapon, &g, &why)) {
-        util::log("wmods: fit %08X on %08X: %s", part, weapon, why == "gun" ? "the gun isn't in your inventory" : "not a story character");
-        return why;
-    }
+// Don't take an attachment off in the background if other parts hang from it or its record can't be checked.
+static bool replaceable(const Gun& g, const Part& part) {
+    PartRec record;
+    return recOf(g.inv, part.guid, &record) && !record.kids();
+}
+
+// Shared worker. A background fit is tied to one draw and its standard base. Never redraw by weapon hash
+// (that could select a different copy), remove a variant or finish a queued equip after the player switches guns.
+static std::string fitPart(const Ped& p, const Gun& g, uint32_t part, uint32_t slot, std::string* how,
+                           const suppressor::Draw* draw = nullptr, const Part* body = nullptr) {
+    const uint32_t weapon = g.weapon;
+    if (draw && !stillHeld(p, *draw, g.inv)) return "changed";
     const Part* had = slot ? partIn(g, slot) : nullptr;
     const uint32_t before = had ? had->item : 0;
     // Parts and finishes hang under the gun's base part (its one child in the gun's own slot), and only there are they
@@ -273,7 +301,7 @@ std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std
     if (!gunSlot && slot)  // a weapon without parts of its own in the catalog: the slot asked for is its base slot if it holds one
         for (const Part& q : g.parts)
             if (q.depth == 0 && q.slot == slot) gunSlot = slot;
-    const Part* base = basePartIn(g, gunSlot);
+    const Part* base = body ? body : basePartIn(g, gunSlot);
     const bool onGun = !base || (slot && slot == gunSlot);
     {  // what the gun's own slot holds, and what the game says is on (the log, for a report)
         std::string held;
@@ -287,7 +315,7 @@ std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std
     // Which part of the gun holds this slot: the one the game's slot search offers that is on this gun, the one that
     // can take it first (in game, 16 Dec: a fresh KZ-59's own slot held three parts, and the magazine slot was on
     // another of them than Kerosene's guess). The guess above stays only where the game offers nothing on this gun.
-    if (!onGun && slot) {
+    if (!draw && !onGun && slot) {
         wallet::SlotOwner offers[16];
         const int n = wallet::slotOwners(p, part, slot, offers, 16);
         const Part* pick = nullptr;
@@ -341,7 +369,7 @@ std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std
         // A unique variant's base part is on, which takes no parts: the standard one goes back on (the variant comes
         // off, kept), and the part goes on that.
         const Part* stdBase = standardBase(g);
-        if (r == 5 && !onGun && stdBase && base != stdBase) {
+        if (!draw && r == 5 && !onGun && stdBase && base != stdBase) {
             wardrobe::equip(g.inv, stdBase->guid, true, gunSlot);
             wardrobe::equip(g.inv, base->guid, false, 0);
             WAIT(100);
@@ -352,6 +380,7 @@ std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std
         }
         for (int i = 0; r == 0 && i < 20 && !have; ++i) {
             WAIT(i ? 100 : 0);
+            if (draw && !stillHeld(p, *draw, g.inv)) return "changed";
             have = childIn(g.inv, owner, part, slot, &f);
         }
         booking = r;
@@ -371,6 +400,7 @@ std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std
         r1 = wardrobe::equip(g.inv, f.guid, true, f.slot);
         for (int i = 0; i < 10 && !on; ++i) {
             WAIT(i ? 50 : 0);
+            if (draw && !stillHeld(p, *draw, g.inv)) return "changed";
             PartRec rec;
             on = recOf(g.inv, f.guid, &rec) && rec.b[0x28] != 0;
         }
@@ -379,9 +409,11 @@ std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std
     int offs = 0;
     if (on) {
         Gun now;
-        if (readGun(p, weapon, &now))
+        if (readGun(p, weapon, &now, nullptr, draw))
             for (const Part& o : now.parts)
                 if (o.slot == f.slot && o.fitted && (o.guid[0] != f.guid[0] || o.guid[1] != f.guid[1])) {
+                    if (draw && (o.parent[0] != owner[0] || o.parent[1] != owner[1])) continue;
+                    if (draw && (o.item == part || !replaceable(now, o))) return "conflict";
                     wardrobe::equip(g.inv, o.guid, false, 0);
                     ++offs;
                 }
@@ -389,8 +421,20 @@ std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std
     util::log("wmods: fit %08X on %08X: in slot %08X (held %08X before, %d taken off), %s, equip %d, %s", part, weapon, f.slot, before,
               offs, steps.c_str(), r1, on ? "fitted" : "not fitted");
     if (how) *how = steps;
-    if (on && WEAPON::HAS_PED_GOT_WEAPON(p, weapon, 0, FALSE)) WEAPON::SET_CURRENT_PED_WEAPON(p, weapon, TRUE, 0, FALSE, FALSE, 0);
+    if (!draw && on && WEAPON::HAS_PED_GOT_WEAPON(p, weapon, 0, FALSE))
+        WEAPON::SET_CURRENT_PED_WEAPON(p, weapon, TRUE, 0, FALSE, FALSE, 0);
     return on ? "" : "equip";
+}
+
+// Worker fiber. "" when the part is on the gun, fitted; else what stopped it ("inventory", "gun", "slot", "noslot", "equip").
+std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std::string* how) {
+    Gun g;
+    std::string why;
+    if (!readGun(p, weapon, &g, &why)) {
+        util::log("wmods: fit %08X on %08X: %s", part, weapon, why == "gun" ? "the gun isn't in your inventory" : "not a story character");
+        return why;
+    }
+    return fitPart(p, g, part, slot, how);
 }
 
 // Worker fiber: the gun in your hands put away and drawn again at once, so the game builds what you see from its parts
@@ -626,6 +670,7 @@ bool* noSpread() { return &g_noSpread; }
 bool* noRecoil() { return &g_noRecoil; }
 int* tunePct(int which) { return which == 0 ? &g_spreadPct : which == 1 ? &g_bloomPct : which == 2 ? &g_bloomShotPct : &g_recoveryPct; }
 void tick(double now) {
+    if (g_autoSuppressor && now >= g_nextDraw) tickSuppressor(now);
     if (tuned()) undo::playerTunes(true);  // addons' own go first, so what's kept here is the game's
     else spreadBack(), undo::playerTunes(false);
     if (!g_noRecoil && !g_recoilKept.empty()) recoilBack();
@@ -639,6 +684,8 @@ void tick(double now) {
     if (g_noRecoil) recoilOff(p);
 }
 void shutdown() {
+    g_autoSuppressor = false;
+    g_draw = {};
     spreadBack();
     recoilBack();
 }
@@ -834,6 +881,103 @@ std::string stopText(const std::string& r) {
     if (r == "finishset") return i18n::tr("this finish slot is set already and can't be changed here");
     return i18n::tr("the game took the part but didn't fit it (the log says why)");
 }
+// Worker fiber: only the standard body currently in use on this copy. A look without attachment slots stays on.
+std::string fitSuppressor(const Ped& p, const suppressor::Draw& draw, const WmWeapon& w) {
+    Gun gun;
+    std::string why;
+    if (game::me() != p || game::leadOf(p) < 0) return stopText("inventory");
+    if (!readGun(p, w.weapon, &gun, &why, &draw))
+        return why == "copy" ? i18n::tr("Can't identify held copy") : stopText(why);
+    if (gunlocker::missionInventory(gun.inv) || failsafe::inventoryGone()) return i18n::tr("Inventory unavailable");
+    if (!stillHeld(p, draw, gun.inv)) return i18n::tr("Weapon changed");
+    const Part* body = nullptr;
+    for (const Part& q : gun.parts) {
+        if (q.depth || q.slot != w.baseSlot || q.item != w.basePart) continue;
+        if (body && body->fitted && q.fitted) return i18n::tr("Ambiguous weapon body");
+        if (!body || q.fitted) body = &q;
+    }
+    if (!body || wornVariant(gun)) return i18n::tr("Needs standard weapon body");
+    auto under = [body](const Part& q) { return q.parent[0] == body->guid[0] && q.parent[1] == body->guid[1]; };
+    if (!body->fitted) {
+        bool active = false;
+        for (const Part& q : gun.parts) {
+            if (&q != body && !q.depth && q.slot == w.baseSlot) return i18n::tr("Ambiguous weapon body");
+            if (under(q) && q.fitted) active = true;
+        }
+        if (!active) return i18n::tr("Needs standard weapon body");
+    }
+    const auto choice = suppressor::choose(w, [&](uint32_t slot, uint32_t item) {
+        auto state = suppressor::Missing;
+        for (const Part& q : gun.parts)
+            if (under(q) && q.slot == slot && q.item == item) {
+                if (q.fitted) return suppressor::Fitted;
+                state = suppressor::Owned;
+            }
+        return state;
+    });
+    if (!choice.part) return i18n::tr("No compatible suppressor");
+    if (choice.needed) return util::fmt(i18n::tr("Needs %s barrel").c_str(), partName(*choice.needed, 1).c_str());
+
+    const uint32_t part = choice.part->hash;
+    int fitted = 0;
+    for (const Part& q : gun.parts)
+        if (under(q) && q.slot == choice.slot && q.fitted) {
+            if (++fitted > 1 || (q.item != part && !replaceable(gun, q))) return i18n::tr("Check conflicting parts");
+        }
+    if (choice.state != suppressor::Fitted) {
+        const std::string r = fitPart(p, gun, part, choice.slot, nullptr, &draw, body);
+        if (r == "changed") return i18n::tr("Weapon changed");
+        if (r == "conflict") return i18n::tr("Check conflicting parts");
+        if (!r.empty()) return stopText(r);
+        // Verify the exact slot after the equip and the old part's removal, without forcing a weapon switch.
+        WAIT(0);
+        Gun now;
+        if (!stillHeld(p, draw, gun.inv) || !readGun(p, w.weapon, &now, nullptr, &draw)) return i18n::tr("Fit unconfirmed");
+        fitted = 0;
+        for (const Part& q : now.parts)
+            if (under(q) && q.slot == choice.slot && q.fitted) {
+                if (q.item != part) return i18n::tr("Check conflicting parts");
+                ++fitted;
+            }
+        if (fitted != 1) return i18n::tr("Fit unconfirmed");
+    }
+    return partName(*choice.part, 1);
+}
+
+void tickSuppressor(double now) {
+    g_nextDraw = now + 0.2;
+    const Ped p = game::me();
+    suppressor::Draw d;
+    if (g_drawBy != p) {
+        g_drawBy = p;
+        g_draw = {};
+    }
+    g_noHeldGuid = false;
+    const WmWeapon* w = p.valid() ? findGun(held(p)) : nullptr;
+    if (!w) {
+        g_draw = {};
+        g_suppressorStatus = i18n::tr("Hold a firearm");
+        return;
+    }
+    d.weapon = w->weapon;
+    if (!weapons::heldGuid(p, d.guid)) {
+        g_noHeldGuid = true;  // a brief loss of the GUID must not re-arm the same draw
+        return;
+    }
+    if (!(g_draw.last == d)) g_suppressorStatus = i18n::tr("Checking");
+    if (!g_draw.ready(d, jobs::busy())) return;
+    jobs::post("Auto Suppressor", [d, p, w] {
+        if (!g_autoSuppressor || !(g_draw.last == d)) return;
+        // Don't traverse the inventory for a weapon with no suppressor.
+        if (!suppressor::choose(*w, [](uint32_t, uint32_t) { return suppressor::Missing; }).part) {
+            g_suppressorStatus = i18n::tr("No compatible suppressor");
+            return;
+        }
+        const std::string result = fitSuppressor(p, d, *w);
+        if (g_autoSuppressor && g_draw.last == d) g_suppressorStatus = result;
+    });
+}
+
 void applyJob(uint32_t weapon, int slotIndex, uint32_t hash, std::string shown) {
     jobs::post(util::fmt("Fitting %s", shown.c_str()).c_str(), [weapon, slotIndex, hash, shown] {
         std::string note;
@@ -1446,6 +1590,18 @@ int buildMenu() {
         } else {
             m.info("Weapon in Hand", "Hold a firearm (or a knife, a bat...) to customize it here.", [] { return i18n::tr("None"); });
         }
+        m.toggle("Auto Suppressor", &g_autoSuppressor,
+                 "Fit a compatible suppressor once per draw, only on the copy in hand. May replace the muzzle or barrel. Off keeps fitted parts.", [] {
+            g_draw = {};
+            g_noHeldGuid = false;
+            g_suppressorStatus.clear();
+            g_nextDraw = 0;
+        });
+        m.info("Suppressor Status", "The fitted part or what stopped it. Draw the weapon again to retry.", [] {
+            if (!g_autoSuppressor) return i18n::tr("Off");
+            if (g_noHeldGuid) return i18n::tr("Can't identify held copy");
+            return g_suppressorStatus.empty() ? i18n::tr("Checking") : g_suppressorStatus;
+        });
         for (uint32_t w : weapons::carriedList(me))
             if (customizable(w) && w != h) gunRow(m, w, i18n::tr("Carried"));
         m.link("Every Weapon", g_allMenu, "Every weapon with parts or finishes (85). Ones you don't have can be "
