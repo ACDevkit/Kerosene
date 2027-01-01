@@ -383,6 +383,11 @@ rm -rf run_wmods
 rm -rf run_locker && mkdir -p run_locker/mods/Kerosene && cp -r ../../data/* run_locker/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_locker/" KEROSENE_SIM_LOCKER=1 ./sim
 rm -rf run_locker
+# Hold to Keep Firing, Fast Reloads (0.15.6).
+rm -rf run_rapid && mkdir -p run_rapid/mods/Kerosene && cp -r ../../data/* run_rapid/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_rapid/" KEROSENE_SIM_RAPID=1 ./sim
+KEROSENE_SIM_ROOT="$PWD/run_rapid/" KEROSENE_SIM_RAPID=2 ./sim
+rm -rf run_rapid
 # NEW tags (0.10.3): two sessions.
 rm -rf run_new && mkdir -p run_new/mods/Kerosene && cp -r ../../data/* run_new/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_new/" KEROSENE_SIM_NEW=1 ./sim
