@@ -542,6 +542,14 @@ int buildWorld(int timeM) {
                 "Clears the fog from the whole pause map. Press twice: it's saved with your game and can't be "
                 "undone.",
                 [] { revealMap(); })
+        .action("Reveal Places",
+                "Shows all known gang hideouts, robbery locations, shops and other places of interest on the map "
+                "that the game normally reveals only when you visit them. Saved with your game; Undo Revealed "
+                "Places marks them undiscovered again.",
+                [] { reveal_places::show(); })
+        .action("Undo Revealed Places",
+                "Marks the places revealed by Reveal Places as undiscovered again.",
+                [] { reveal_places::undo(); })
         .action("Open Nearest Vault",
                 "Opens the nearest bank vault door within 10 m of you, through the game's own door code: it swings "
                 "open as if unlocked. Stand by the vault door first. Game build 1.0.2.1 only.",

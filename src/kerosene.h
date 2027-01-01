@@ -658,6 +658,8 @@ namespace weatherfix { void addItems(int timeMenu); void tick(double now); bool 
 namespace restricted { void addItems(int worldMenu); void tick(double now); void off(); void shutdown(bool processExit); }
 // Open Nearest Vault (vault.cpp, World): the nearest bank vault door within 10 m swings open (1.0.2.1 only).
 namespace vault     { void openNearest(); }
+// Reveal Places (reveal_places.cpp, World): mark gang hideouts, robbery locations and other known places as discovered.
+namespace reveal_places { void show(); void undo(); }
 namespace world     { int buildWorld(int timeM); int buildTime(); int buildMission(); void tick(double now); void reset(); void labArea(float r, uint32_t flags); bool pedsFlee();
                        void clockOff(); }  // 0.15.5: Match PC Clock and Faster Clock, the game's own pace back
 // Pause Mission Timers (mtimers.cpp, 0.15.5): the clock the game's scripts are told stands still. Build 1.0.2.1 only.
