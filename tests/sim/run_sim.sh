@@ -199,7 +199,10 @@ g++ -std=c++17 -O2 -Wall -Wextra -Werror ../gun_base_test.cpp -o "$base_test" &&
 (
 locker_test=$(mktemp)
 trap 'rm -f -- "$locker_test"' 0
-g++ -std=c++17 -O2 -Wall -Wextra -Werror ../gun_locker_test.cpp -o "$locker_test" && "$locker_test"
+for test in gun_locker wheel_input wheel_catalog; do
+    g++ -std=c++17 -O2 -Wall -Wextra -Werror "../${test}_test.cpp" -o "$locker_test"
+    "$locker_test"
+done
 )
 # Another mod's hook over a game function: the money's own lookup, and Body Shape's setter (0.15.5, #579).
 (
