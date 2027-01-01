@@ -910,6 +910,7 @@ bool pelvisFrame(const Skel& s, float fwd[3], float down[3], float left[3]) {
         return true;
     };
     auto dot = [](const float* a, const float* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+    const float worldUp[3] = {0.f, 0.f, 1.f};
     float upHint[3] = {sp[0] - p[0], sp[1] - p[1], sp[2] - p[2]};
     float sideHint[3] = {lt[0] - rt[0], lt[1] - rt[1], lt[2] - rt[2]};
     if (!norm(upHint) || !norm(sideHint)) return false;
@@ -928,7 +929,7 @@ bool pelvisFrame(const Skel& s, float fwd[3], float down[3], float left[3]) {
             int ui = 0, si = -1;
             float ub = -1.f, sb = -1.f;
             for (int a = 0; a < 3; ++a) {
-                const float d = std::fabs(dot(ax[a], upHint));
+                const float d = std::fabs(dot(ax[a], worldUp));
                 if (d > ub) ub = d, ui = a;
             }
             for (int a = 0; a < 3; ++a) {
@@ -937,7 +938,7 @@ bool pelvisFrame(const Skel& s, float fwd[3], float down[3], float left[3]) {
                 if (d > sb) sb = d, si = a;
             }
             if (ub > 0.7f && sb > 0.7f && si >= 0) {
-                const float us = dot(ax[ui], upHint) < 0 ? -1.f : 1.f;
+                const float us = dot(ax[ui], worldUp) < 0 ? -1.f : 1.f;
                 const float ss = dot(ax[si], sideHint) < 0 ? -1.f : 1.f;
                 for (int i = 0; i < 3; ++i) up[i] = ax[ui][i] * us, side[i] = ax[si][i] * ss;
                 haveFrame = true;
@@ -1204,10 +1205,12 @@ bool bulgeValues(const Shape& sh, BulgeValues& v) {
 // parent rotation, or a non-finite offset), so holdsBone claims only bones this exact test accepts. rq receives a
 // parent-local rotation delta (identity when the bone does not pitch).
 bool bulgeOffset(const Skel& s, const BulgeBone& bb, const BulgeValues& v, const float fwd[3], const float down[3], const float left[3],
-                 int& pslot, float lv[3], float rq[4]) {
+                 int& pslot, float lv[3], float rq[4], bool* supported = nullptr) {
+    if (supported) *supported = false;
     rq[0] = rq[1] = rq[2] = 0.f, rq[3] = 1.f;
     const int bi = boneIndex(s.obj, bb.name);
     if (slotOf(s, bi) < 0) return false;
+    if (supported) *supported = true;
     float q[4];
     if (!worldRot(s.obj, parentOf(s, bi), q)) return false;
     pslot = slotOf(s, parentOf(s, bi));
@@ -1298,6 +1301,7 @@ void fitPose(uintptr_t skel) {
     }
     if (wrote) reinterpret_cast<UpdateFn>(g_base + kSkelUpdate)(skel);
 }
+bool takeIntimateBaseline(uintptr_t skel, int slot, FitEnt& e);
 bool fitBind(uintptr_t ped, const Shape& sh) {
     if (!anyFit(sh) && !anyBounce(sh)) { g_fit.live.store(nullptr, std::memory_order_release); return true; }
     Skel s;
@@ -1325,9 +1329,11 @@ bool fitBind(uintptr_t ped, const Shape& sh) {
         if (follow >= 0 && (pslot = slotOf(s, parentOf(s, bi))) < 0) follow = -1;
         if (S->off[b.grp] == 0 && follow < 0) continue;
         FitEnt& e = S->e[S->n++];
+        bool fromFit = false;
         if (live && live->skel == S->skel)
             for (int i = 0; i < live->n; ++i)
-                if (live->e[i].slot == slot) e = live->e[i];
+                if (live->e[i].slot == slot) e = live->e[i], fromFit = true;
+        if (!fromFit) takeIntimateBaseline(S->skel, slot, e);
         e.slot = slot, e.grp = b.grp, e.pslot = pslot, e.follow = follow, e.fw = fw;
     }
     g_fit.live.store(S, std::memory_order_release);
@@ -1362,6 +1368,23 @@ constexpr float kBulgeJiggleMax = 0.022f;    // metres the clothed bulge swing m
 Ring<IntimateSet> g_intimate;
 IntimateSet g_intRetired;       // baselines of a live set whose rebind failed: reused only on the same skeleton
 bool g_intRetiredOk = false;
+// When Clothes Fit resumes a bone that Intimate was releasing, carry Intimate's saved game baseline and last output
+// into the new fit entry so fitPose does not adopt the retained bulge output as its baseline on the first pass.
+bool takeIntimateBaseline(uintptr_t skel, int slot, FitEnt& e) {
+    auto take = [&](const IntimateSet* is) {
+        if (!is || is->skel != skel) return false;
+        for (int i = 0; i < is->n; ++i)
+            if (is->e[i].slot == slot && is->e[i].tseen) {
+                memcpy(e.bt, is->e[i].bt, 12);
+                memcpy(e.lt, is->e[i].lt, 12);
+                e.seen = true;
+                return true;
+            }
+        return false;
+    };
+    if (take(g_intimate.live.load(std::memory_order_acquire))) return true;
+    return g_intRetiredOk && take(&g_intRetired);
+}
 void intimatePose(uintptr_t skel) {
     IntimateSet* S = g_intimate.live.load(std::memory_order_acquire);
     if (!S || S->skel != skel) return;
@@ -1376,7 +1399,7 @@ void intimatePose(uintptr_t skel) {
         if (A.slot >= 0 && A.slot < n) {
             upd(skel);
             float* dA = reinterpret_cast<float*>(buf + size_t(A.slot) * 48);
-            if (!A.seen || dA[4] != A.lt[0] || dA[5] != A.lt[1] || dA[6] != A.lt[2]) A.bt[0] = dA[4], A.bt[1] = dA[5], A.bt[2] = dA[6];
+            if (!A.tseen || dA[4] != A.lt[0] || dA[5] != A.lt[1] || dA[6] != A.lt[2]) A.bt[0] = dA[4], A.bt[1] = dA[5], A.bt[2] = dA[6];
             const float* P = reinterpret_cast<const float*>(buf + size_t(n + 1 + S->jpslot) * 48);
             const float sv[3] = {A.bt[0] * P[8], A.bt[1] * P[9], A.bt[2] * P[10]};
             float r[3];
@@ -1558,22 +1581,29 @@ bool intimateBind(uintptr_t ped, const Shape& sh) {
             }
         }
     }
+    bool bindFailed = false;
     if (bulge) {
         const float cm = effectiveBulge(sh);
         BulgeValues bv{};
         float fwd[3], down[3], left[3];
         const bool pelOk = cm > 0 && bulgeValues(sh, bv) && pelvisFrame(s, fwd, down, left);
+        if (!pelOk) bindFailed = true;
         if (pelOk) {
             // Larger bulges hang: some of the push goes downward, growing faster than the reach, so the pouch
             // rounds and droops instead of poking straight out. Side-front bones also spread a little for roundness.
             const BulgeProfile prof = bulgeProfile();
             const bool gm = bulgeUsesGm(s);
+            bool transformFail = false;
             auto addBulge = [&](const BulgeBone* list, int count) {
                 for (int k = 0; k < count; ++k) {
                     const BulgeBone& bb = list[k];
                     int pslot = -1;
                     float lv[3], rq[4];
-                    if (!bulgeOffset(s, bb, bv, fwd, down, left, pslot, lv, rq)) continue;
+                    bool supported = false;
+                    if (!bulgeOffset(s, bb, bv, fwd, down, left, pslot, lv, rq, &supported)) {
+                        if (supported) transformFail = true;  // present bone, but its transform isn't readable yet
+                        continue;                              // unsupported bone: not part of this rig
+                    }
                     IntimateEnt* e = add(bb.name);
                     if (!e) continue;
                     e->pslot = pslot;
@@ -1593,9 +1623,20 @@ bool intimateBind(uintptr_t ped, const Shape& sh) {
             };
             if (gm) addBulge(kBulgeGm, int(sizeof kBulgeGm / sizeof kBulgeGm[0]));
             else addBulge(kBulgeBody, int(sizeof kBulgeBody / sizeof kBulgeBody[0]));
+            if (transformFail) bindFailed = true;
             const float raw = std::min(kBounce[4].hi, std::max(0.f, sh.bounce[4])) / 100.f;
             bulgeJampl = std::min(1.f, cm / 4.f) * std::min(1.5f, 0.7f * raw) * prof.jiggle;
         }
+    }
+    if (bindFailed) {
+        // A present bulge bone's transform wasn't readable yet: fail the bind so applyPose retries, and never leave
+        // the previous set applying after the retry failed.
+        if (live && live->skel) {
+            g_intRetired = *live;
+            g_intRetiredOk = true;
+        }
+        g_intimate.live.store(nullptr, std::memory_order_release);
+        return false;
     }
     if (jig && active) {
         S->jiggle = true;
