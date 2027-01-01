@@ -1251,6 +1251,8 @@ static bool open(const std::string& label) { if (!selectRow(label)) return false
 // keeps the d-pad, A and B from the game (blockGameInput).
 static WORD g_simPadButtons = 0;
 static SHORT g_simPadLX = 0, g_simPadLY = 0, g_simPadRX = 0, g_simPadRY = 0;  // 0.12.0: the sticks
+// A test can change layer capture from inside a pad read to exercise epoch-sampling order.
+static std::function<void()> g_simPadReadHook;
 struct SimPad { WORD buttons; BYTE leftTrigger, rightTrigger; SHORT lx, ly, rx, ry; };  // util::Pad's layout
 static BOOL simGetPadStateFn(SimPad* out) {
     *out = SimPad{};
@@ -1258,6 +1260,10 @@ static BOOL simGetPadStateFn(SimPad* out) {
     out->rightTrigger = g_simPadRT;
     out->leftTrigger = g_simPadLT;
     out->lx = g_simPadLX, out->ly = g_simPadLY, out->rx = g_simPadRX, out->ry = g_simPadRY;
+    if (g_simPadReadHook) {
+        auto hook = std::move(g_simPadReadHook);
+        hook();
+    }
     return TRUE;
 }
 static void padTap(WORD bits, WORD held = 0) {
@@ -6362,7 +6368,7 @@ static int keybindsRun(int phase) {
     return g_fail ? 1 : 0;
 }
 
-namespace pads { extern uint32_t g_simGuardHide, g_simGuardPass, g_simLayerButtons; extern bool g_simLayerPad; }
+namespace pads { extern uint32_t g_simGuardHide, g_simGuardPass, g_simLayerButtons, g_simCaptureEpoch; extern bool g_simLayerPad, g_simCaptureAvailable; }
 static int padKeysRun(int phase) {
     simGameInView() = reinterpret_cast<FARPROC>(&simGameInViewFn);
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
@@ -6537,6 +6543,92 @@ static int padKeysRun(int phase) {
     // 0.13.1 (#258): the layer's stand-in pad (larp's keyboard): a guarded button only the layer has is handed on.
     combo(kLB, kDown); frames(20);
     CHECK(!noclip::active(), "Noclip off again");
+    pads::g_simLayerPad = true;
+    pads::g_simCaptureAvailable = true;
+    pads::g_simCaptureEpoch = 0;
+    frames(1);
+    g_simPadButtons = kRB;
+    g_simPadReadHook = [] { pads::g_simCaptureEpoch = 2; };
+    frames(3);
+    g_simPadButtons = 0; frames(1);
+    CHECK(!(pads::g_simGuardPass & kRB), "a button held across a capture read is not replayed on release");
+    g_simPadButtons = kLB | kRB;
+    g_simPadReadHook = [] { pads::g_simCaptureEpoch = 4; };
+    frames(3);
+    CHECK(!ui::isOpen(), "a combo held across a capture read does not trigger a hotkey");
+    g_simPadButtons = 0; frames(1);
+    CHECK(!(pads::g_simGuardPass & (kLB | kRB)), "the swallowed combo is not replayed on release");
+    g_simPadButtons = kRB; frames(1);
+    pads::g_simCaptureEpoch = 5; frames(1);
+    g_simPadButtons = 0; pads::g_simCaptureEpoch = 6; frames(1);
+    CHECK(!(pads::g_simGuardPass & kRB), "a pad press interrupted by layer capture is not replayed");
+    g_simPadButtons = kRB; frames(1);
+    g_simPadButtons = 0; pads::g_simCaptureEpoch = 8; frames(1);
+    CHECK(!(pads::g_simGuardPass & kRB), "capture opening and closing between frames also clears pending presses");
+    pads::g_simLayerButtons = kRB; frames(1);
+    pads::g_simCaptureEpoch = 9; frames(1);
+    pads::g_simCaptureEpoch = 10; frames(8);
+    CHECK(!(pads::g_simGuardPass & kRB), "a layer-only press held across capture is not replayed");
+    pads::g_simLayerButtons = 0; frames(1);
+    g_simPadButtons = kRB; frames(20);
+    CHECK(pads::g_simGuardPass & kRB, "a held physical button passes before capture");
+    g_simPadReadHook = [] { pads::g_simCaptureEpoch = 12; };
+    frames(1);
+    CHECK(pads::g_simGuardPass & kRB, "a passed button stays passed when capture changes during the pad read");
+    frames(1);
+    CHECK(pads::g_simGuardPass & kRB, "the held button is not treated as a fresh press on the next frame");
+    g_simPadReadHook = [] { g_simPadButtons = 0; pads::g_simCaptureEpoch = 14; };
+    frames(1);
+    CHECK(!(pads::g_simGuardPass & kRB), "a button released during a capture read is not replayed");
+    g_simPadButtons = kRB; frames(1);
+    CHECK(!(pads::g_simGuardPass & kRB), "a new press after that release is not already passed");
+    frames(20);
+    pads::g_simCaptureEpoch = 15; frames(1);
+    pads::g_simCaptureEpoch = 16; frames(1);
+    CHECK(pads::g_simGuardPass & kRB, "a passed physical button stays passed after capture");
+    pads::g_simCaptureEpoch = 17; frames(1);
+    g_simPadButtons = 0; frames(1);
+    g_simPadButtons = kRB; frames(1);
+    pads::g_simCaptureEpoch = 18; frames(1);
+    CHECK(!(pads::g_simGuardPass & kRB), "releasing a passed button during capture clears its pass state");
+    g_simPadButtons = 0; frames(20);
+    g_simPadButtons = kLB | kRB;
+    g_simPadReadHook = [] { g_simPadButtons = 0; pads::g_simCaptureEpoch = 20; };
+    frames(1);
+    g_simPadButtons = kLB | kRB; frames(3);
+    CHECK(ui::isOpen(), "a new combo after a confirmed capture-read release is not swallowed");
+    g_simPadButtons = 0; frames(2);
+    combo(kLB, kRB); frames(3);
+    CHECK(!ui::isOpen(), "the menu closes after the new combo");
+    g_simPadButtons = kRB;
+    g_simPadReadHook = [] { pads::g_simCaptureEpoch = 22; };
+    frames(1);
+    g_simPadButtons = 0; pads::g_simLayerButtons = kRB; frames(1);
+    pads::g_simLayerButtons = 0; frames(1);
+    CHECK(!(pads::g_simGuardPass & kRB), "a delayed layer reading does not replay a swallowed physical press");
+    g_simPadButtons = kRB;
+    g_simPadReadHook = [] { pads::g_simCaptureEpoch = 24; };
+    frames(1);
+    g_simPadButtons = kLB | kRB; frames(20);
+    CHECK(pads::g_simGuardPass & kLB, "a fresh button is not a combo with a swallowed button");
+    g_simPadButtons = 0; frames(20);
+    pads::g_simLayerPad = false;
+    g_simPadButtons = kRB;
+    g_simPadReadHook = [] { pads::g_simCaptureEpoch = 26; };
+    frames(1);
+    g_simPadButtons = 0; pads::g_simLayerPad = true; pads::g_simLayerButtons = kRB; frames(1);
+    pads::g_simLayerButtons = 0; frames(1);
+    CHECK(!(pads::g_simGuardPass & kRB), "a delayed layer reading is suppressed even when initially unavailable");
+    pads::g_simLayerPad = false;
+    g_simPadButtons = kRB;
+    g_simPadReadHook = [] { pads::g_simCaptureEpoch = 27; };
+    frames(1);
+    g_simPadButtons = 0; frames(1);
+    pads::g_simLayerPad = true; pads::g_simCaptureEpoch = 28; frames(1);
+    pads::g_simLayerButtons = kRB; frames(1);
+    pads::g_simLayerButtons = 0; frames(1);
+    CHECK(!(pads::g_simGuardPass & kRB), "capture starting during a read suppresses a delayed layer press");
+    pads::g_simCaptureAvailable = false; frames(20);
     pads::g_simLayerPad = true;
     pads::g_simLayerButtons = kRB; frames(1);
     CHECK(!(pads::g_simGuardPass & kRB), "the keyboard's RB (the layer's, not the pad's): kept for a moment");

@@ -159,8 +159,11 @@ bool cameraPadKept();   // keepCameraPad reaches the game's pad reading (its stu
 // the GameInput filter isn't in (then the game reads the buttons as before). 0.13.1 (#258): it lapses by itself 250 ms
 // after the last call, so the game's pause menu (which stops Kerosene's frames) gets every button.
 // `used`: the buttons down as a combo right now. Where the game's pad objects are filtered (native layers), those presses
-// are never handed on, on the pad that has them, until they're let go.
-bool guardPad(uint32_t hide, uint32_t pass, uint32_t passMs, uint32_t used = 0);
+// are never handed on, on the pad that has them, until they're let go. `captureEpoch`: the layer's input-capture epoch
+// sampled before reading the pad, when available.
+bool guardPad(uint32_t hide, uint32_t pass, uint32_t passMs, uint32_t used = 0, const uint32_t* captureEpoch = nullptr);
+// An optional layer-owned input-capture epoch, if the layer exposes one.
+bool inputCaptureEpoch(uint32_t* epoch);
 // 0.13.1 (#258): the buttons the layer hands the game right now, before Kerosene's filter (XInput bits): a pad's, and
 // the stand-in pad larp and its forks build from the keyboard. False: the layer has no pad reading to ask.
 bool layerButtons(uint32_t* xinput);

@@ -50,6 +50,7 @@ static bool g_otherOwns = false;  // another copy of Kerosene runs the game
 namespace instance { bool otherCopyOwns() { return g_otherOwns; } }
 static bool g_inDriverSeat = false;
 namespace game { bool driverSeat() { return g_inDriverSeat; } }
+extern "C" __declspec(dllexport) volatile LONG vodka_input_capture_epoch = 0;
 
 // ---- a layer's GameInput: IGameInput (slot 2 Release, 4 GetCurrentReading) and a reading (slot 2, 22) ------------
 static int g_releases = 0, g_creates = 0;
@@ -179,7 +180,7 @@ static int nativePads() {
     // Another copy of Kerosene (a hot reload, or one that takes over), or a fresh start.
     const auto another = [] {
         pads::g_native = pads::g_nativeLooked = pads::g_nativeWait = pads::g_giUnreachable = false;
-        pads::g_natData = nullptr, pads::g_giNext = 0, pads::g_camKeepAt = 0, pads::g_nativeNext = 0, pads::g_lastKeep = 0;
+        pads::g_natData = nullptr, pads::g_natCapture = nullptr, pads::g_giNext = 0, pads::g_camKeepAt = 0, pads::g_nativeNext = 0, pads::g_lastKeep = 0;
         pads::g_hid = nullptr, pads::g_hidDone = false, pads::g_hidNext = 0, pads::g_hidTries = 0;
         pads::g_giInput = nullptr, pads::g_giPadDone = pads::g_giKeysDone = false, pads::g_giKeyTables = 0;
         pads::g_stubs.clear(), pads::g_addStubs.clear();
@@ -272,6 +273,43 @@ static int nativePads() {
     printf("-- what the combo guard hands on is a press that was kept back, on the pad it was on\n");
     const auto guard = [](bool pass) { pads::guardPad(0x8200, pass ? 0x0200 : 0, 150); };  // RB of RB + Y
     const auto rest = [&] { guard(false), natFrame(0), natFrame(0, 1); Sleep(350); guard(false), natFrame(0), natFrame(0, 1); };
+    rest();
+    natFrame(RB), natFrame(0), guard(true);
+    CHECK(natFrame(0) == RB, "native capture probe: replay active before capture");
+    InterlockedExchange(&vodka_input_capture_epoch, 1);
+    CHECK(natFrame(0) == 0, "native capture probe: capture suppresses an active native replay");
+    InterlockedExchange(&vodka_input_capture_epoch, 2);
+    CHECK(natFrame(0) == 0, "native capture probe: old replay stays suppressed after release");
+    InterlockedExchange(&vodka_input_capture_epoch, 0);
+    rest();
+    natFrame(RB), natFrame(0), natFrame(RB, 1), natFrame(0, 1);
+    InterlockedExchange(&vodka_input_capture_epoch, 3);
+    InterlockedExchange(&vodka_input_capture_epoch, 4);
+    guard(true);
+    CHECK(natFrame(0) == 0 && natFrame(0, 1) == 0,
+          "capture entirely between pad updates invalidates each pad's pending replay");
+    rest();
+    natFrame(RB), natFrame(0);
+    const uint32_t staleEpoch = 2;
+    pads::guardPad(0x8200, 0x0200, 150, 0, &staleEpoch);
+    CHECK(natFrame(0) == 0, "native stale guard publication cannot replay");
+    guard(true);
+    CHECK(natFrame(0) == RB, "a fresh native replay in the new epoch works");
+    rest();
+    natFrame(RB), guard(true);
+    CHECK(natFrame(RB) == RB, "native held press was handed to the game");
+    InterlockedExchange(&vodka_input_capture_epoch, 5);
+    CHECK(natFrame(RB) == RB, "capture keeps an already-passed physical press held");
+    InterlockedExchange(&vodka_input_capture_epoch, 6);
+    CHECK(natFrame(RB) == RB, "the physical press stays held after capture ends");
+    natFrame(0);
+    rest();
+    volatile LONG* nativeCapture = pads::g_natCapture->capture;
+    pads::g_natCapture->capture = nullptr;
+    natFrame(RB), natFrame(0), guard(true);
+    CHECK(natFrame(0) == RB, "native stub without a capture export preserves replay");
+    pads::g_natCapture->capture = nativeCapture;
+    InterlockedExchange(&vodka_input_capture_epoch, 0);
     rest();
     natFrame(RB), natFrame(0);  // RB was once pressed on the first
     Sleep(350);
@@ -371,15 +409,50 @@ static int nativePads() {
     another();
     pads::tick();
     CHECK(pads::g_native && pads::g_natData == data && natSlot() == first, "the next copy carries on the filter that is there: no second one in front of it");
+    guard(false), natFrame(0), natFrame(RB), natFrame(0), guard(true);
+    CHECK(natFrame(0) == RB, "native replay is active before shutdown");
+    pads::shutdown();
+    another();
+    pads::tick();
+    guard(true);
+    CHECK(natFrame(0) == 0, "adoption invalidates an earlier owner's replay before its next pad update");
+    pads::guardPad(0, 0, 0);
     pads::keepFromGame();
     CHECK(natFrame(All) == (All & ~Nav), "and the menu's buttons are kept from the game through it");
     g_otherOwns = true;  // the old copy goes only now
+    const LONG generation = pads::g_natCapture->generation;
     pads::keepCameraPad(true);
     pads::shutdown();
     CHECK(natFrame(All) == 0, "an old copy unloaded after another took over: the other's filter goes on as it was");
+    CHECK(pads::g_natCapture->capture && pads::g_natCapture->generation == generation,
+          "an old shutdown leaves native capture ownership untouched");
     g_otherOwns = false;
     pads::shutdown();
-    CHECK(natFrame(All) == All, "and let go again");
+    CHECK(!pads::g_natCapture->capture && natFrame(All) == All, "and let go again");
+
+    // A native stub from main is replaced, not stacked, and its old pending taps are not inherited.
+    another();
+    b = natImage();
+    auto* previous = static_cast<pads::NatData*>(VirtualAlloc(nullptr, sizeof(pads::NatData), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    previous->d.orig = b + pads::kNatPadUpdate;
+    previous->d.now = pads::tickCount64();
+    previous->d.magic = pads::kMagic;
+    previous->d.keep = ~0u;
+    previous->d.gkeep = ~0x800u;
+    previous->d.gUntil = previous->d.orUntil = GetTickCount64() + 1000;
+    previous->d.orBits = 0x800;
+    memcpy(previous->bits, pads::kNatBits, sizeof pads::kNatBits);
+    previous->pads[0].pad = natPad(0);
+    previous->pads[0].at = previous->pads[0].letGo[3] = GetTickCount64();
+    previous->pads[0].owed = 0x800;
+    void* legacyNative = pads::makeCode(pads::kNatCode, sizeof(pads::kNatCode), &pads::kNatImm, 1, previous);
+    CHECK(pads::writeSlot(&(*(void***)natPad(0))[pads::kNatSlot], legacyNative), "install main's native stub");
+    CHECK(natFrame(0) == RB, "main's native stub has a pending replay before upgrade");
+    CHECK(pads::nativeInstall() && pads::g_native && natSlot() != legacyNative &&
+              pads::g_natData->d.orig == previous->d.orig,
+          "upgrade main's native stub directly to the capture-aware version");
+    CHECK(natFrame(0) == 0 && natFrame(RB) == 0, "upgrade discards old replay and retains the guard mask");
+    pads::shutdown();
 
     another();
     b = natImage();
@@ -790,6 +863,86 @@ int main(int argc, char** argv) {
     CHECK(g_releases == 2, "both readings released (the input object is kept: the emulation asks it what the game gets)");
     CHECK(g_readingVtbl[22] != (void*)&fGamepadState, "slot 22 now points at the stub");
     CHECK(padNow() == 0xFFFF, "menu closed: the game still reads every button");
+    {
+        pads::StubData old{};
+        old.orig = (void*)&fGamepadState;
+        old.now = pads::tickCount64();
+        old.magic = pads::kMagic;
+        old.keep = old.gkeep = ~0u;
+        void* previous = g_readingVtbl[22];
+        g_readingVtbl[22] = pads::makeCode(pads::kStubMain, sizeof(pads::kStubMain), pads::kStubMainImm, 3, &old);
+        InterlockedExchange(&vodka_input_capture_epoch, 1);
+        CHECK(padNow() == 0xFFFF, "base regression: the old stub ignores capture");
+        CHECK(pads::hookReadingTable((void**)g_readingVtbl) && padNow() == 0,
+              "upgrade replaces the main stub and honors capture");
+        g_readingVtbl[22] = previous;
+        pads::g_stubs.pop_back();
+        InterlockedExchange(&vodka_input_capture_epoch, 0);
+    }
+    {
+        alignas(8) unsigned char storage[112]{};
+        auto* old = reinterpret_cast<pads::StubData*>(storage);
+        old->orig = (void*)&fGamepadState;
+        old->now = pads::tickCount64();
+        old->magic = pads::kMagic;
+        void* previous = g_readingVtbl[22];
+        for (int version = 0; version < 2; ++version) {
+            const unsigned char* code = version ? pads::kStubCaptureOld2 : pads::kStubCaptureOld1;
+            size_t size = version ? sizeof(pads::kStubCaptureOld2) : sizeof(pads::kStubCaptureOld1);
+            const size_t* imm = version ? pads::kStubImm : pads::kStubCaptureOld1Imm;
+            g_readingVtbl[22] = pads::makeCode(code, size, imm, 4, old);
+            CHECK(pads::layerFn(g_readingVtbl[22]) == old->orig, "legacy capture stub exposes its original function");
+            CHECK(pads::hookReadingTable((void**)g_readingVtbl) &&
+                      pads::g_stubs.back()->orig == old->orig,
+                  "legacy capture stub is replaced without stacking");
+            pads::g_stubs.pop_back();
+        }
+        g_readingVtbl[22] = previous;
+    }
+    {
+        auto* data = pads::giData(pads::g_stubs[0]);
+        g_layerButtons = 0;
+        pads::guardPad(0x0200, 0x0200, 1000, 0);
+        pads::inject(GetTickCount64() + 1000, 0, 1);
+        CHECK(padNow() == 0x800 && padFloat(2) == 1, "replay and throttle reach gameplay");
+        InterlockedExchange(&vodka_input_capture_epoch, 1);
+        CHECK(padNow() == 0 && padFloat(2) == 0, "capture suppresses replay and throttle");
+        InterlockedExchange(&vodka_input_capture_epoch, 2);
+        CHECK(padNow() == 0 && padFloat(2) == 0, "old synthetic input remains stale after capture");
+        const uint32_t stale = 0;
+        pads::guardPad(0x0200, 0x0200, 1000, 0, &stale);
+        pads::inject(GetTickCount64() + 1000, 0, 1, &stale);
+        CHECK(padNow() == 0 && padFloat(2) == 0, "late publication retains the sampled epoch");
+        pads::guardPad(0x0200, 0x0200, 1000, 0);
+        pads::inject(GetTickCount64() + 1000, 0, 1);
+        CHECK(padNow() == 0x800 && padFloat(2) == 1, "fresh synthetic input works");
+        g_otherOwns = true;
+        pads::shutdown();
+        CHECK(data->capture && padNow() == 0x800 && padFloat(2) == 1,
+              "delayed shutdown leaves the successor's shared stub intact");
+        g_otherOwns = false;
+        pads::shutdown();
+        InterlockedExchange(&vodka_input_capture_epoch, 3);
+        CHECK(padNow() == 0 && padFloat(2) == 0, "orderly shutdown releases capture and injection");
+        CHECK(pads::hookReadingTable((void**)g_readingVtbl) && data->capture, "adoption restores capture");
+        InterlockedExchange(&vodka_input_capture_epoch, 4);
+        g_layerButtons = 0xFFFF;
+        pads::g_padInput = false;
+        CHECK(pads::hookReadingTable((void**)g_readingVtbl), "adopt with pad_input disabled");
+        pads::inject(GetTickCount64() + 1000, 0, 1);
+        InterlockedExchange(&vodka_input_capture_epoch, 5);
+        CHECK(padNow() == 0xFFFF && padFloat(2) == 0, "pad_input=0 passes raw input but blocks injection");
+        InterlockedExchange(&vodka_input_capture_epoch, 6);
+        CHECK(padNow() == 0xFFFF && padFloat(2) == 0, "pad_input=0 rejects stale injection");
+        pads::g_padInput = true;
+        pads::g_filterEnabled = false;
+        CHECK(pads::hookReadingTable((void**)g_readingVtbl), "adopt with pad_game_filter disabled");
+        InterlockedExchange(&vodka_input_capture_epoch, 7);
+        CHECK(padNow() == 0xFFFF && padFloat(2) == 0, "pad_game_filter=0 passes raw input during capture");
+        pads::g_filterEnabled = true;
+        InterlockedExchange(&vodka_input_capture_epoch, 0);
+        CHECK(pads::hookReadingTable((void**)g_readingVtbl), "restore filter");
+    }
     pads::keepFromGame();
     CHECK(padNow() == (0xFFFFu & ~0x3CCu), "menu open: d-pad, A and B left out, the rest kept");
     Sleep(450);

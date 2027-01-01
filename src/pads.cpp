@@ -535,7 +535,7 @@ void ensureThread() {
 //   done: mov eax,ebx / add rsp,28h / pop rbx / pop rsi / ret
 // The three zeroed imm64 fields take d's address (kStubImm). (A stub of 0.10.2's first builds, without the triggers,
 // is left in place after a hot reload and called by the new one.)
-const unsigned char kStub[] = {
+const unsigned char kStubMain[] = {
     0x56, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x89, 0xD6, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x41,
     0xFF, 0x12, 0x89, 0xC3, 0x84, 0xDB, 0x74, 0x03, 0x48, 0x85, 0xF6, 0x0F, 0x84, 0x90, 0x00, 0x00, 0x00, 0x49, 0xBA, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x41, 0xFF, 0x52, 0x10, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -585,7 +585,54 @@ const unsigned char kStubV1[] = {
     0x08, 0x73, 0x07, 0x45, 0x8B, 0x5A, 0x18, 0x44, 0x21, 0x1E, 0x49, 0x3B, 0x42, 0x20, 0x73, 0x20, 0xF3, 0x0F, 0x10, 0x46,
     0x04, 0xF3, 0x41, 0x0F, 0x5F, 0x42, 0x28, 0xF3, 0x0F, 0x11, 0x46, 0x04, 0xF3, 0x0F, 0x10, 0x46, 0x08, 0xF3, 0x41, 0x0F,
     0x5F, 0x42, 0x2C, 0xF3, 0x0F, 0x11, 0x46, 0x08, 0x89, 0xD8, 0x48, 0x83, 0xC4, 0x28, 0x5B, 0x5E, 0xC3};
-const size_t kStubImm[3] = {11, 39, 53};     // kStub's (0.13.1)
+// The two capture stubs from the original 0.14.5 port, retained for hot-reload upgrades.
+const unsigned char kStubCaptureOld1[] = {
+    0x56,0x53,0x48,0x83,0xEC,0x28,0x48,0x8B,0xF2,0x49,0xBA,0,0,0,0,0,0,0,0,0x41,0xFF,0x12,0x8B,0xD8,0x84,0xDB,0x0F,0x84,0xE3,0,0,0,
+    0x48,0x85,0xF6,0x0F,0x84,0xDA,0,0,0,0x49,0xBA,0,0,0,0,0,0,0,0,0x4D,0x8B,0x5A,0x58,0x4D,0x85,0xDB,0x74,0x20,0x45,0x8B,0x1B,0x41,
+    0xF6,0xC3,1,0x74,0x17,0x45,0x33,0xDB,0x4C,0x89,0x1E,0x4C,0x89,0x5E,8,0x4C,0x89,0x5E,0x10,0x44,0x89,0x5E,0x18,0xE9,0xA7,0,0,0,0x49,0xBA,0,0,
+    0,0,0,0,0,0,0x41,0xFF,0x52,0x10,0x49,0xBA,0,0,0,0,0,0,0,0,0x49,0x3B,0x42,8,0x73,7,0x45,0x8B,0x5A,0x18,0x44,0x21,
+    0x1E,0x49,0x3B,0x42,0x50,0x73,0x26,0x45,0x8B,0x5A,0x40,0x44,0x21,0x1E,0x49,0x3B,0x42,0x48,0x73,0x19,0x4D,0x8B,0x5A,0x58,0x4D,0x85,0xDB,0x74,9,0x45,0x8B,0x1B,
+    0x45,0x3B,0x5A,0x60,0x75,7,0x45,0x8B,0x5A,0x44,0x44,9,0x1E,0x49,0x3B,0x42,0x20,0x73,0x32,0x4D,0x8B,0x5A,0x58,0x4D,0x85,0xDB,0x74,9,0x45,0x8B,0x1B,0x45,
+    0x3B,0x5A,0x64,0x75,0x20,0xF3,0x0F,0x10,0x46,4,0xF3,0x41,0x0F,0x5F,0x42,0x28,0xF3,0x0F,0x11,0x46,4,0xF3,0x0F,0x10,0x46,8,0xF3,0x41,0x0F,0x5F,0x42,0x2C,
+    0xF3,0x0F,0x11,0x46,8,0x49,0x3B,0x42,0x30,0x73,0x0B,0x45,0x33,0xDB,0x4C,0x89,0x5E,4,0x4C,0x89,0x5E,0x0C,0x49,0x3B,0x42,0x38,0x73,7,0x45,0x33,0xDB,0x4C,
+    0x89,0x5E,0x14,0x8B,0xC3,0x48,0x83,0xC4,0x28,0x5B,0x5E,0xC3,
+};
+const unsigned char kStubCaptureOld2[] = {
+    0x56,0x53,0x48,0x83,0xEC,0x28,0x48,0x8B,0xF2,0x49,0xBA,0,0,0,0,0,0,0,0,0x41,0xFF,0x12,0x8B,0xD8,0x84,0xDB,0x0F,0x84,0xF0,0,0,0,
+    0x48,0x85,0xF6,0x0F,0x84,0xE7,0,0,0,0x49,0xBA,0,0,0,0,0,0,0,0,0x4D,0x8B,0x5A,0x58,0x4D,0x85,0xDB,0x74,0x27,0x45,0x8B,0x1B,0x41,
+    0xF6,0xC3,1,0x74,0x1E,0x41,0x83,0x7A,0x68,0,0x74,0x17,0x45,0x33,0xDB,0x4C,0x89,0x1E,0x4C,0x89,0x5E,8,0x4C,0x89,0x5E,0x10,0x44,0x89,0x5E,0x18,0xE9,0xAD,
+    0,0,0,0x49,0xBA,0,0,0,0,0,0,0,0,0x41,0xFF,0x52,0x10,0x49,0xBA,0,0,0,0,0,0,0,0,0x49,0x3B,0x42,8,0x73,
+    7,0x45,0x8B,0x5A,0x18,0x44,0x21,0x1E,0x49,0x3B,0x42,0x50,0x73,0x26,0x45,0x8B,0x5A,0x40,0x44,0x21,0x1E,0x49,0x3B,0x42,0x48,0x73,0x19,0x4D,0x8B,0x5A,0x58,0x4D,
+    0x85,0xDB,0x74,9,0x45,0x8B,0x1B,0x45,0x3B,0x5A,0x60,0x75,7,0x45,0x8B,0x5A,0x44,0x44,9,0x1E,0x49,0x3B,0x42,0x20,0x73,0x38,0x4D,0x8B,0x5A,0x58,0x4D,0x85,
+    0xDB,0x74,0x0F,0x45,0x8B,0x1B,0x41,0xF6,0xC3,1,0x75,0x26,0x45,0x3B,0x5A,0x64,0x75,0x20,0xF3,0x0F,0x10,0x46,4,0xF3,0x41,0x0F,0x5F,0x42,0x28,0xF3,0x0F,0x11,
+    0x46,4,0xF3,0x0F,0x10,0x46,8,0xF3,0x41,0x0F,0x5F,0x42,0x2C,0xF3,0x0F,0x11,0x46,8,0x49,0x3B,0x42,0x30,0x73,0x0B,0x45,0x33,0xDB,0x4C,0x89,0x5E,4,0x4C,
+    0x89,0x5E,0x0C,0x49,0x3B,0x42,0x38,0x73,7,0x45,0x33,0xDB,0x4C,0x89,0x5E,0x14,0x8B,0xC3,0x48,0x83,0xC4,0x28,0x5B,0x5E,0xC3,
+};
+// Capture-aware GameInput stub, assembled from tests\pads\capture_stub.asm.
+const unsigned char kStub[] = {
+    0x56, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0xF2, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x41, 0xFF, 0x12, 0x8B, 0xD8, 0x84, 0xDB, 0x0F, 0x84, 0x03, 0x01, 0x00, 0x00,
+    0x48, 0x85, 0xF6, 0x0F, 0x84, 0xFA, 0x00, 0x00, 0x00, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x4D, 0x8B, 0x5A, 0x60, 0x4D, 0x85, 0xDB, 0x74, 0x27, 0x45, 0x8B, 0x1B, 0x41,
+    0xF6, 0xC3, 0x01, 0x74, 0x1E, 0x41, 0x83, 0x7A, 0x70, 0x00, 0x74, 0x17, 0x45, 0x33, 0xDB, 0x4C,
+    0x89, 0x1E, 0x4C, 0x89, 0x5E, 0x08, 0x4C, 0x89, 0x5E, 0x10, 0x44, 0x89, 0x5E, 0x18, 0xE9, 0xC0,
+    0x00, 0x00, 0x00, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x41, 0xFF, 0x52,
+    0x10, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x49, 0x3B, 0x42, 0x08, 0x73,
+    0x07, 0x45, 0x8B, 0x5A, 0x18, 0x44, 0x21, 0x1E, 0x49, 0x3B, 0x42, 0x50, 0x73, 0x2C, 0x45, 0x8B,
+    0x5A, 0x40, 0x44, 0x21, 0x1E, 0x49, 0x3B, 0x42, 0x48, 0x73, 0x1F, 0x4D, 0x8B, 0x5A, 0x60, 0x4D,
+    0x85, 0xDB, 0x74, 0x0F, 0x45, 0x8B, 0x1B, 0x41, 0xF6, 0xC3, 0x01, 0x75, 0x0D, 0x45, 0x3B, 0x5A,
+    0x68, 0x75, 0x07, 0x45, 0x8B, 0x5A, 0x44, 0x44, 0x09, 0x1E, 0x49, 0x3B, 0x42, 0x20, 0x73, 0x38,
+    0x4D, 0x8B, 0x5A, 0x60, 0x4D, 0x85, 0xDB, 0x74, 0x0F, 0x45, 0x8B, 0x1B, 0x41, 0xF6, 0xC3, 0x01,
+    0x75, 0x26, 0x45, 0x3B, 0x5A, 0x6C, 0x75, 0x20, 0xF3, 0x0F, 0x10, 0x46, 0x04, 0xF3, 0x41, 0x0F,
+    0x5F, 0x42, 0x28, 0xF3, 0x0F, 0x11, 0x46, 0x04, 0xF3, 0x0F, 0x10, 0x46, 0x08, 0xF3, 0x41, 0x0F,
+    0x5F, 0x42, 0x2C, 0xF3, 0x0F, 0x11, 0x46, 0x08, 0x49, 0x3B, 0x42, 0x30, 0x73, 0x0B, 0x45, 0x33,
+    0xDB, 0x4C, 0x89, 0x5E, 0x04, 0x4C, 0x89, 0x5E, 0x0C, 0x49, 0x3B, 0x42, 0x38, 0x73, 0x07, 0x45,
+    0x33, 0xDB, 0x4C, 0x89, 0x5E, 0x14, 0x49, 0x3B, 0x42, 0x58, 0x73, 0x07, 0x45, 0x33, 0xDB, 0x4C,
+    0x89, 0x5E, 0x04, 0x8B, 0xC3, 0x48, 0x83, 0xC4, 0x28, 0x5B, 0x5E, 0xC3,
+};
+const size_t kStubImm[4] = {11, 43, 101, 115};
+const size_t kStubCaptureOld1Imm[4] = {11, 43, 94, 108};
+const size_t kStubMainImm[3] = {11, 39, 53};
 const size_t kStubOldImm[3] = {11, 35, 49};  // kStubV1, kStubV2, kStubV3's
 struct StubData {
     void* orig;                 // +0  the reading's own GetGamepadState
@@ -604,6 +651,15 @@ struct StubData {
     volatile ULONGLONG gUntil;      // +80 0.13.1: gkeep and orBits apply only while GetTickCount64() is below this (#258)
     volatile ULONGLONG zeroTUntil;  // +88 the triggers alone read 0 while below this (a shop menu opened here: keepTriggers)
 };
+// Kept separate: StubData is embedded in the native pad stub's fixed layout.
+struct GiStubData {
+    StubData d;
+    volatile LONG* capture;
+    volatile uint32_t guardEpoch, injectEpoch, capturePad;
+};
+static_assert(offsetof(GiStubData, capture) == 96 && offsetof(GiStubData, guardEpoch) == 104 &&
+                  offsetof(GiStubData, injectEpoch) == 108 && offsetof(GiStubData, capturePad) == 112,
+              "the GameInput stub reads these offsets");
 static_assert(offsetof(StubData, until) == 8 && offsetof(StubData, now) == 16 && offsetof(StubData, keep) == 24 &&
                   offsetof(StubData, injUntil) == 32 && offsetof(StubData, injLT) == 40 && offsetof(StubData, injRT) == 44 &&
                   offsetof(StubData, zeroUntil) == 48 && offsetof(StubData, zeroRUntil) == 56 && offsetof(StubData, gkeep) == 64 &&
@@ -674,8 +730,8 @@ void* stubDataOf(const void* code, const unsigned char* tmpl, size_t size, const
 
 // A stub already in the slot (put there by an earlier copy of Kerosene, before a hot reload): its data, else null.
 StubData* stubAt(void* code) {
-    auto* d = static_cast<StubData*>(stubDataOf(code, kStub, sizeof(kStub), kStubImm, 3));
-    return d && readable(d, sizeof(StubData)) && d->magic == kMagic ? d : nullptr;
+    auto* d = static_cast<StubData*>(stubDataOf(code, kStub, sizeof(kStub), kStubImm, 4));
+    return d && readable(d, sizeof(GiStubData)) && d->magic == kMagic ? d : nullptr;
 }
 // An older copy's stub (0.11.1 and earlier, before a hot reload into this one): what it calls, else null. Only the
 // fields it has are read (its data block is shorter).
@@ -692,8 +748,21 @@ void* stubV3Orig(void* code) {  // 0.13.0's stub (a combo guard with no end, #25
     return d && readable(d, kStubV3DataSize) && d->magic == kMagic ? d->orig : nullptr;
 }
 void* stubV4Orig(void* code) {  // 0.13.1's stub (the triggers only with the left stick)
-    auto* d = static_cast<StubData*>(stubDataOf(code, kStubV4, sizeof(kStubV4), kStubImm, 3));
+    auto* d = static_cast<StubData*>(stubDataOf(code, kStubV4, sizeof(kStubV4), kStubMainImm, 3));
     return d && readable(d, kStubV4DataSize) && d->magic == kMagic ? d->orig : nullptr;
+}
+void* stubMainOrig(void* code) {
+    auto* d = static_cast<StubData*>(stubDataOf(code, kStubMain, sizeof(kStubMain), kStubMainImm, 3));
+    return d && readable(d, sizeof(StubData)) && d->magic == kMagic ? d->orig : nullptr;
+}
+StubData* oldCaptureData(void* code) {
+    auto* d = static_cast<StubData*>(stubDataOf(code, kStubCaptureOld1, sizeof(kStubCaptureOld1), kStubCaptureOld1Imm, 4));
+    size_t size = 104;
+    if (!d) {
+        d = static_cast<StubData*>(stubDataOf(code, kStubCaptureOld2, sizeof(kStubCaptureOld2), kStubImm, 4));
+        size = 112;
+    }
+    return d && readable(d, size) && d->magic == kMagic ? d : nullptr;
 }
 // The layer's own function under any stub of Kerosene's.
 void* layerFn(void* fn) {
@@ -702,6 +771,8 @@ void* layerFn(void* fn) {
     if (void* o = stubV2Orig(fn)) return o;
     if (void* o = stubV3Orig(fn)) return o;
     if (void* o = stubV4Orig(fn)) return o;
+    if (void* o = stubMainOrig(fn)) return o;
+    if (StubData* d = oldCaptureData(fn)) return d->orig;
     return fn;
 }
 
@@ -721,10 +792,22 @@ void* makeCode(const unsigned char* tmpl, size_t size, const size_t* imm, int ni
     return code;
 }
 void* tickCount64() { return reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetTickCount64")); }
+volatile LONG* captureEpochAddress() {
+    return reinterpret_cast<volatile LONG*>(GetProcAddress(GetModuleHandleW(nullptr), "vodka_input_capture_epoch"));
+}
+GiStubData* giData(StubData* d) { return reinterpret_cast<GiStubData*>(d); }
+uint32_t captureValue(volatile LONG* p) { return p ? uint32_t(InterlockedCompareExchange(p, 0, 0)) : 0; }
+bool readCaptureEpoch(uint32_t* epoch) {
+    volatile LONG* p = captureEpochAddress();
+    if (!p || !epoch) return false;
+    *epoch = captureValue(p);
+    return true;
+}
 
 // A new GetGamepadState stub calling orig: its data (code: where its code is). Null if memory can't be had.
 StubData* makeStub(void* orig, void** codeOut) {
-    auto* d = static_cast<StubData*>(VirtualAlloc(nullptr, sizeof(StubData), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    auto* data = static_cast<GiStubData*>(VirtualAlloc(nullptr, sizeof(GiStubData), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    auto* d = data ? &data->d : nullptr;
     if (!d) return nullptr;
     d->orig = orig;
     d->until = 0;
@@ -739,7 +822,10 @@ StubData* makeStub(void* orig, void** codeOut) {
     d->orUntil = 0;
     d->gUntil = 0;
     d->zeroTUntil = 0;
-    void* code = d->now ? makeCode(kStub, sizeof(kStub), kStubImm, 3, d) : nullptr;
+    data->capture = captureEpochAddress();
+    data->guardEpoch = data->injectEpoch = 0;
+    data->capturePad = g_padInput && g_filterEnabled && !g_native;
+    void* code = d->now ? makeCode(kStub, sizeof(kStub), kStubImm, 4, d) : nullptr;
     if (!code) {
         VirtualFree(d, 0, MEM_RELEASE);
         return nullptr;
@@ -1039,10 +1125,15 @@ bool hookReadingTable(void** vtbl) {
     if (!vtbl || !readable(vtbl + kSlotGamepadState, sizeof(void*))) return false;
     void* cur = vtbl[kSlotGamepadState];
     if (StubData* d = stubAt(cur)) {
+        GiStubData* data = giData(d);
+        data->capturePad = 0;
+        d->injUntil = 0;
         d->gUntil = 0;   // an earlier copy's guard (a hot reload): nothing kept until this one guards
         d->gkeep = ~0u;
         d->orUntil = 0;
-        if (g_native) d->until = d->zeroUntil = d->zeroRUntil = 0;  // nor its menu's and camera's: the native filter keeps them
+        if (g_native || !g_padInput || !g_filterEnabled) d->until = d->zeroUntil = d->zeroRUntil = d->zeroTUntil = 0;
+        data->capture = captureEpochAddress();
+        data->capturePad = g_padInput && g_filterEnabled && !g_native;
         useGiStub(d);
         return true;
     }
@@ -1051,6 +1142,8 @@ bool hookReadingTable(void** vtbl) {
     if (void* o = stubV1Orig(cur)) cur = o;
     else if (void* o2 = stubV2Orig(cur)) cur = o2;  // 0.13.0: 0.12.x's can't guard a combo: replaced the same way
     else if (void* o4 = stubV4Orig(cur)) cur = o4;
+    else if (void* om = stubMainOrig(cur)) cur = om;
+    else if (StubData* previous = oldCaptureData(cur)) cur = previous->orig;
     else if (void* o3 = stubV3Orig(cur)) {           // 0.13.1: 0.13.0's guard never lapses (#258): replaced too,
         static_cast<StubData*>(stubDataOf(cur, kStubV3, sizeof(kStubV3), kStubOldImm, 3))->gkeep = ~0u;  // let go first
         cur = o3;
@@ -1182,8 +1275,17 @@ int giLetGo() {
     void* reading = nullptr;
     if (FAILED(reinterpret_cast<GiCurrentFn>(ivt[4])(g_giInput, kKindGamepad, nullptr, &reading)) || !reading) return 0;
     void** vtbl = *static_cast<void***>(reading);
-    if (readable(vtbl + kSlotGamepadState, sizeof(void*)))
-        if (StubData* d = stubAt(vtbl[kSlotGamepadState])) d->until = d->zeroUntil = d->zeroRUntil = d->zeroTUntil = d->gUntil = d->orUntil = 0;
+    if (readable(vtbl + kSlotGamepadState, sizeof(void*))) {
+        void* code = vtbl[kSlotGamepadState];
+        StubData* d = stubAt(code);
+        if (d) giData(d)->capturePad = 0;
+        else if (stubMainOrig(code)) d = static_cast<StubData*>(stubDataOf(code, kStubMain, sizeof(kStubMain), kStubMainImm, 3));
+        if (d) d->until = d->zeroUntil = d->zeroRUntil = d->zeroTUntil = d->gUntil = d->orUntil = 0;
+        else if (StubData* old = oldCaptureData(code)) {
+            old->until = old->zeroUntil = old->zeroRUntil = old->gUntil = old->orUntil = 0;
+            *reinterpret_cast<volatile LONG**>(reinterpret_cast<BYTE*>(old) + 88) = nullptr;
+        }
+    }
     reinterpret_cast<GiReleaseFn>(vtbl[2])(reading);
     return 1;
 }
@@ -1270,7 +1372,8 @@ void readSettings() {
 // on every pad object; what the combo guard hands on is only ever a press the stub itself kept back, on the pad object that
 // had it: none is made up, whatever Kerosene's own reading of the pads says.
 // Like theirs it's in memory of its own, never freed, with no pointer into Kerosene.asi: it stays when Kerosene is unloaded,
-// passing through, and the next copy (a hot reload, or one that takes over) carries it on. Source: tests\pads\native_stub.c.
+// passing through, and the next copy (a hot reload, or one that takes over) carries it on. The original source is
+// tests\pads\native_stub.c; the capture-aware version is in tests\pads\stub_exec_test.c.
 constexpr uint32_t kNatPadUpdate = 0x7A4150, kNatPad = 0x9AB1CE0;  // the update; the first player's pad object
 constexpr size_t kNatPatched = 19;           // the bytes of the pad update the layer's jump and its int3s take
 constexpr size_t kNatSlot = 2;               // the update's place in the pad objects' table
@@ -1337,6 +1440,45 @@ const unsigned char kNatCode[] = {
     0xC7, 0x46, 0x48, 0x00, 0x00, 0x00, 0x00, 0x48, 0x83, 0xC4, 0x48, 0x5B, 0x5D, 0x5F, 0x5E, 0x41, 0x5C, 0x41, 0x5D, 0x41,
     0x5E, 0x41, 0x5F, 0xC3};
 const size_t kNatImm = 21;  // where its data block's address goes
+// MSVC /O1 output of KEROSENE_NATIVE_CAPTURE in tests\pads\stub_exec_test.c.
+// The original kNatCode remains above for exact recognition of older installations.
+const char kNatCaptureBase64[] =
+    "SIlMJAhTVVZXQVRBVUFWQVdIg+xYRTPkx4QksAAAAAEAAABIuIh3ZlVEMyIRRIlkJCBIiYQkqAAAAEiL8UiLvCSoAAAAg8j/iUQk"
+    "KEGL7IlEJCRFi/RIiXwkSEiLB0iNn7gAAABEiaQkqAAAAP/QRYv8SDkzdBVMOSN0EEiBw6gBAABB/8dBg/8DcuaKhlwEAAA8AXQS"
+    "SDkzD4VrBAAATIljCOliBAAA/1cQTIvISDkzdRBIi8hIK0sISIH5LAEAAHYURTPSSIkzTIlTIEyJUxhMiVMQ6wNFM9JMiUsISI1X"
+    "fESLZjC5AgAAAESJZCQsQYvE0+ioAXQCCyr/wUiDwgSD+RBy6oXtdQlIi0doSIXAdQRIiXdoSItHaEg7xnUHiW9wTIlPYESLh3QH"
+    "AABIi4dYBwAARIlEJDRIiUQkQEiFwHRAixCLyolUJCCD4QF1F4uHcAcAADvQdQ3HhCSwAAAAAQAAAOsMRImUJLAAAACFyXUiQYvH"
+    "i4yHYAcAADvKdRTrA0GL1kGLx4uMh3gHAABBO8h0ECFrFCFrGCFrJEyJcxyJaxBBi8eJlIdgBwAARImEh3gHAABIi0cITDvIcweL"
+    "RxiJRCQoSItHUEw7yHMvi0dARIu3tAAAAIlEJCSLxQtDEEQj8EQ5lCSwAAAAdBRIi0dITDvIcwtEi19E6w1Fi97rCESLnCSoAAAA"
+    "TI2HyAAAAEUz/0GNRv9BhcZ1REmNQPBIO8N0K0mLwUkrQPhIPSwBAAB3HIuXtAAAAIuPtAAAAEEjCEGLAP/JI8iFykUPRfdB/8JJ"
+    "gcCoAQAAQYP6BHKzRIusJLAAAABMjUM4RIlcJDBBi8YLQyRB99ZEIXMYTI13fESLZCQwiUMk99BEI9hIx0QkOA4AAABEiZwkqAAA"
+    "AESL3Yu0JKgAAABB99NEiZwkuAAAAEGLFovKi0MQ99H30CPChcV0DE2JCCFLFCFLGCFLHESL0YVTIHQXTTuIAAEAAHMFQYXUdQkh"
+    "SyBEi9FEC/pBi8MjQxCFwnRHTYmIgAAAAEWF7XQPi0MUC0MkhcJ1BQlTHOskhdZ0IEmLALk8AAAASAPBTDvIcxAJUyBJiwBIA8FJ"
+    "iYAAAQAARCFTFEQhUxhEi1McRIXSdGVJi4iAAAAASYvBTIvZSCvBTSsYSD0sAQAAdgv30kQj0kSJUxzrN4tLIIvBQQvH99AjwoXG"
+    "dCe4PAAAAEw72EwPQtiLwvfQRCPQC8pEiVMcS40EC4lLIEmJgAABAABEi5wkuAAAAEmDxgRJg8AISINsJDgBD4Xw/v//RItDGESL"
+    "dCQkRYvWRItcJChFI9OLSyAhayRBC89Ii3wkSEUz/0SLZCQs99EjzolrEEiLtCSgAAAAi9Ej1UWNbwJBC9CLwolTGEEL1kELwkEj"
+    "0yPFCUMUC9FIi0QkQCPVC1MgSIXAdAiLADtEJCB1DIuHdAcAADtEJDR0J0GLyEyJexxBC8pEiUMYI82LxffQQYvQI0MUQQvWC8hB"
+    "I9OJSxQj1UyNX3xBi9xFiwNBi81BugEAAABB0+JFhcB0K0SF00GLz0GLxw+UwUQjwg+UwDvBdBVFM+JBi8VB99gbyYHhAACAP4lM"
+    "hkhB/8VJg8MEQYP9EHK0RDvjdAtEiWYwRImmqAQAAEiLRzBMO8hzEESJfjxEiX44RIl+TESJfkhIi0c4TDvIcwhEiX5ERIl+QEiL"
+    "R1hMO8hzCESJfkxEiX5ISIPEWEFfQV5BXUFcX15dW8M=";
+const size_t kNatCaptureImm = 37;
+const std::vector<unsigned char>& natCaptureCode() {
+    static const std::vector<unsigned char> code = [] {
+        std::vector<unsigned char> result;
+        uint32_t bits = 0;
+        int count = 0;
+        for (const char* p = kNatCaptureBase64; *p && *p != '='; ++p) {
+            const char c = *p;
+            const unsigned v = c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26
+                               : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' ? 62 : 63;
+            bits = (bits << 6) | v;
+            count += 6;
+            if (count >= 8) result.push_back(static_cast<unsigned char>(bits >> (count -= 8)));
+        }
+        return result;
+    }();
+    return code;
+}
 struct NatData {
     StubData d;                      // what keeps buttons, triggers and sticks from the game, as for the GameInput stub
     volatile ULONGLONG seenAt;       // +96  when a pad object with a pad was last updated
@@ -1351,11 +1493,23 @@ struct NatData {
         ULONGLONG from[16], letGo[16], over[16];
     } pads[4];                       // +184 the stub's own notes of each pad object's presses (native_stub.c)
 };
+struct NatCaptureData {
+    NatData native;
+    volatile LONG* capture;
+    volatile uint32_t padEpoch[4];
+    volatile uint32_t guardEpoch;
+    volatile LONG generation;
+    volatile uint32_t padGeneration[4];
+};
+static_assert(offsetof(NatCaptureData, capture) == 1880 && offsetof(NatCaptureData, padEpoch) == 1888 &&
+                  offsetof(NatCaptureData, guardEpoch) == 1904 && offsetof(NatCaptureData, generation) == 1908 &&
+                  offsetof(NatCaptureData, padGeneration) == 1912, "the native capture stub reads these offsets");
 static_assert(sizeof(StubData) == 96 && offsetof(NatData, seenAt) == 96 && offsetof(NatData, active) == 104 &&
                   offsetof(NatData, seen) == 112 && offsetof(NatData, bits) == 116 &&
                   offsetof(NatData, combo) == 180 && offsetof(NatData, pads) == 184 && sizeof(NatData) == 1880,
               "the stub reads these offsets");
 NatData* g_natData = nullptr;                // the stub's, never freed
+NatCaptureData* g_natCapture = nullptr;
 bool g_nativeLooked = false;                 // settled: such a layer's pads are filtered, or can't be, or it isn't one
 ULONGLONG g_nativeNext = 0;                  // when to look again until then
 bool g_nativeWait = false;                   // such a layer, but the game hasn't made its pad objects yet: no other pad filter goes in
@@ -1377,6 +1531,11 @@ bool nativeLayer(const BYTE* base) {
 
 // The data of a stub like this one (an earlier copy's), or null.
 NatData* nativeStubAt(void* code) {
+    const auto& bytes = natCaptureCode();
+    auto* n = static_cast<NatCaptureData*>(stubDataOf(code, bytes.data(), bytes.size(), &kNatCaptureImm, 1));
+    return n && readable(n, sizeof(NatCaptureData)) && n->native.d.magic == kMagic ? &n->native : nullptr;
+}
+NatData* oldNativeStubAt(void* code) {
     auto* n = static_cast<NatData*>(stubDataOf(code, kNatCode, sizeof(kNatCode), &kNatImm, 1));
     return n && readable(n, sizeof(NatData)) && n->d.magic == kMagic ? n : nullptr;
 }
@@ -1406,28 +1565,52 @@ bool nativeInstall() {
     NatData* n = nativeStubAt(cur);
     if (n) {
         letGoEarlier();
+        g_natCapture = reinterpret_cast<NatCaptureData*>(n);
+        n->d.orUntil = 0;
+        g_natCapture->capture = captureEpochAddress();
+        g_natCapture->guardEpoch = captureValue(g_natCapture->capture);
+        InterlockedIncrement(&g_natCapture->generation);
         util::log("pads: this layer hands the game its pads itself: the filter an earlier copy of Kerosene put there goes on");
     } else {
-        if (cur != base + kNatPadUpdate) {
+        NatData* previous = oldNativeStubAt(cur);
+        if (!previous && cur != base + kNatPadUpdate) {
             util::log("pads: this layer hands the game its pads itself, and the game's pad update isn't in its table where "
                       "1.0.2.1 has it (another mod's?): pad combos reach the game too");
             return true;
         }
-        n = static_cast<NatData*>(VirtualAlloc(nullptr, sizeof(NatData), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
-        if (!n) return true;
-        n->d.orig = cur;
+        auto* captureData = static_cast<NatCaptureData*>(VirtualAlloc(nullptr, sizeof(NatCaptureData), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+        if (!captureData) return true;
+        n = &captureData->native;
+        n->d.orig = previous ? previous->d.orig : cur;
         n->d.now = tickCount64();
-        n->d.keep = ~kGiNav;
-        n->d.until = g_lastKeep + 400;  // the menu closed just now: keepFromGame's, as if this had been there
+        n->d.keep = previous ? previous->d.keep : ~kGiNav;
+        n->d.until = previous ? previous->d.until : g_lastKeep + 400;
+        if (previous) {
+            n->d.zeroUntil = previous->d.zeroUntil;
+            n->d.zeroRUntil = previous->d.zeroRUntil;
+            n->d.zeroTUntil = previous->d.zeroTUntil;
+            n->d.gkeep = previous->d.gkeep;
+            n->d.gUntil = previous->d.gUntil;
+            n->combo = previous->combo;
+        } else {
+            n->d.gkeep = ~0u;
+        }
         if (g_camKeepAt) {  // and keepCameraPad's
             n->d.keep = 0;
             n->d.until = n->d.zeroUntil = g_camKeepAt + 400;
             if (g_camEmuRight.load()) n->d.zeroRUntil = g_camKeepAt + 400;
         }
-        n->d.gkeep = ~0u;
         n->d.magic = kMagic;
         std::memcpy(n->bits, kNatBits, sizeof(kNatBits));
-        void* code = n->d.now ? makeCode(kNatCode, sizeof(kNatCode), &kNatImm, 1, n) : nullptr;
+        captureData->capture = captureEpochAddress();
+        captureData->guardEpoch = captureValue(captureData->capture);
+        captureData->generation = 1;
+        for (int i = 0; i < 4; ++i) {
+            captureData->padEpoch[i] = captureData->guardEpoch;
+            captureData->padGeneration[i] = 1;
+        }
+        const auto& bytes = natCaptureCode();
+        void* code = n->d.now ? makeCode(bytes.data(), bytes.size(), &kNatCaptureImm, 1, n) : nullptr;
         if (code) letGoEarlier();
         if (!code || !writeSlot(slot, code, cur)) {
             if (code && *slot != cur) return g_nativeWait = true, nativeInstall();  // another copy was first: its filter goes on
@@ -1435,6 +1618,7 @@ bool nativeInstall() {
                       "reach the game too");
             return true;
         }
+        g_natCapture = captureData;
         util::log("pads: this layer hands the game its pads itself: the d-pad, A and B are kept from the game while the menu "
                   "is open, and pad combos too, after the pad update (+0x%X, in the table at +0x%llX)", unsigned(kNatPadUpdate),
                   static_cast<unsigned long long>(reinterpret_cast<BYTE*>(slot) - base));
@@ -2583,10 +2767,12 @@ bool g_injOn = false;
 bool g_driveFault = false;
 int g_driveSaid = 0;             // 1: said the layer leaves them out; 2: said it has them
 
-void inject(ULONGLONG until, float lt, float rt) {
+void inject(ULONGLONG until, float lt, float rt, const uint32_t* captureEpoch = nullptr) {
     for (StubData* d : g_native ? g_addStubs : g_stubs) {
-        if (!until) d->injUntil = 0;  // first: the stub stops adding before the values change
+        GiStubData* data = giData(d);
+        d->injUntil = 0;
         d->injLT = lt, d->injRT = rt;
+        data->injectEpoch = captureEpoch ? *captureEpoch : captureValue(data->capture);
         if (until) d->injUntil = until;
     }
     g_injOn = until != 0;
@@ -2597,7 +2783,7 @@ void driveStop() {
 }
 
 // One frame: w and s held (and the game in front, nothing asking for every key), at `now`.
-void driveStep(bool w, bool s, ULONGLONG now) {
+void driveStep(bool w, bool s, ULONGLONG now, const uint32_t* captureEpoch = nullptr) {
     if (!w && !s) return driveStop();
     if (!g_driveSeatAt || now - g_driveSeatAt >= 250) {
         g_driveSeatAt = now;
@@ -2630,16 +2816,19 @@ void driveStep(bool w, bool s, ULONGLONG now) {
         }
     }
     const bool lt = s && g_driveNeedLT, rt = w && g_driveNeedRT;
-    if (lt || rt) inject(now + 250, lt ? 1.0f : 0.0f, rt ? 1.0f : 0.0f);
+    if (lt || rt) inject(now + 250, lt ? 1.0f : 0.0f, rt ? 1.0f : 0.0f, captureEpoch);
     else if (g_injOn) inject(0, 0.0f, 0.0f);
 }
 
 // Script thread, every frame (natives are safe here).
 void driveAssist() {
     if (!g_driveEnabled || g_driveFault || (g_native ? g_addStubs : g_stubs).empty() || !g_giInput) return;
+    uint32_t captureEpoch = 0;
+    const bool captured = readCaptureEpoch(&captureEpoch);
+    if (captured && (captureEpoch & 1)) return driveStop();
     const bool keys = !g_allKeysLast && gameInFront();
     const bool w = keys && GetAsyncKeyState('W') < 0, s = keys && GetAsyncKeyState('S') < 0;
-    driveStep(w, s, GetTickCount64());
+    driveStep(w, s, GetTickCount64(), captured ? &captureEpoch : nullptr);
 }
 
 // ---- a check of the keyboard with the menu open: a few lines in Kerosene's log per run -----------------------------
@@ -2719,6 +2908,8 @@ void keyCheck(bool menuOpen) {
 }
 
 }  // namespace
+
+bool inputCaptureEpoch(uint32_t* epoch) { return readCaptureEpoch(epoch); }
 
 // ==============================================================================================================
 
@@ -2853,17 +3044,26 @@ uint32_t xinputBits(uint32_t gi) {
 }
 // 0.13.1 (#258): the guard holds only kGuardLapseMs past the last call, so it lets go by itself when Kerosene's frames
 // stop (the game's pause menu, its map and settings, a load) or Kerosene goes away; and with nothing to keep, it's off.
-bool guardPad(uint32_t hide, uint32_t pass, uint32_t passMs, uint32_t used) {
+bool guardPad(uint32_t hide, uint32_t pass, uint32_t passMs, uint32_t used, const uint32_t* captureEpoch) {
     if (!g_padInput || !g_filterEnabled || g_stubs.empty()) return false;
     const ULONGLONG now = GetTickCount64();
     if (g_camKeepAt) pass = 0;  // a camera mode or an addon has the whole pad: nothing is handed on
     const uint32_t keep = ~giBits(hide), bits = giBits(pass);
     const ULONGLONG until = pass && passMs ? now + passMs : 0;
     const ULONGLONG guardUntil = hide || pass ? now + kGuardLapseMs : 0;
-    if (g_native) g_natData->combo = giBits(used);
+    if (g_native) {
+        g_natData->combo = giBits(used);
+        g_natData->d.orUntil = 0;
+        g_natCapture->guardEpoch = captureEpoch ? *captureEpoch : captureValue(g_natCapture->capture);
+    }
     for (StubData* d : g_stubs) {
+        d->orUntil = 0;
         if (!guardUntil) d->gUntil = 0;  // first: the stub stops applying the guard before its values change
         d->orBits = bits;
+        if (!g_native) {
+            GiStubData* data = giData(d);
+            data->guardEpoch = captureEpoch ? *captureEpoch : captureValue(data->capture);
+        }
         d->orUntil = until;
         d->gkeep = keep;
         if (guardUntil) d->gUntil = guardUntil;
@@ -2998,9 +3198,18 @@ void shutdown() {
     g_stop.store(true);  // the reader ends at its next wake-up (it holds its own reference to Kerosene.asi)
     g_pressUntil = 0;
     if (instance::otherCopyOwns()) return;  // another copy took the game over: the stubs and what they keep are its now
-    for (StubData* d : g_stubs) d->until = 0, d->injUntil = 0, d->zeroUntil = 0, d->zeroRUntil = 0, d->zeroTUntil = 0, d->gUntil = 0, d->gkeep = ~0u, d->orUntil = 0;  // the game's own buttons and triggers again at once; the
-                                                                   // stubs stay, passing through
-    for (StubData* d : g_addStubs) d->injUntil = 0;
+    if (g_native && g_natCapture) InterlockedIncrement(&g_natCapture->generation);
+    for (StubData* d : g_stubs) {
+        d->until = d->injUntil = d->zeroUntil = d->zeroRUntil = d->zeroTUntil = d->gUntil = d->orUntil = 0;
+        d->gkeep = ~0u;
+        if (!g_native) giData(d)->capturePad = 0, giData(d)->capture = nullptr;
+    }
+    for (StubData* d : g_addStubs) {
+        d->injUntil = 0;
+        giData(d)->capturePad = 0;
+        giData(d)->capture = nullptr;
+    }
+    if (g_native && g_natCapture) g_natCapture->capture = nullptr;
     if (g_hid) g_hid->until = 0;
     if (g_emu) g_emu->block = 0;
     g_camEmuUntil.store(0);
@@ -3023,7 +3232,14 @@ int g_simCamKeep = 0;           // frames a camera mode kept the pad from the ga
 bool g_simCamRight = false;     // ... with the right stick too, last time
 void keepCameraPad(bool rightStick) { ++g_simCamKeep; g_simCamRight = rightStick; }
 uint32_t g_simGuardHide = 0, g_simGuardPass = 0;  // the combo guard's last call (sim.cpp)
-bool guardPad(uint32_t hide, uint32_t pass, uint32_t passMs, uint32_t) { g_simGuardHide = hide; g_simGuardPass = passMs ? pass : 0; return true; }
+bool guardPad(uint32_t hide, uint32_t pass, uint32_t passMs, uint32_t, const uint32_t*) { g_simGuardHide = hide; g_simGuardPass = passMs ? pass : 0; return true; }
+uint32_t g_simCaptureEpoch = 0;
+bool g_simCaptureAvailable = false;
+bool inputCaptureEpoch(uint32_t* epoch) {
+    if (!g_simCaptureAvailable || !epoch) return false;
+    *epoch = g_simCaptureEpoch;
+    return true;
+}
 uint32_t g_simLayerButtons = 0;  // 0.13.1: what the simulated layer hands the game beyond the pad (its stand-in pad)
 bool g_simLayerPad = false;      // ... and whether it has a gamepad reading at all
 bool layerButtons(uint32_t* xinput) { *xinput = g_simLayerPad ? g_simLayerButtons : 0; return g_simLayerPad; }
