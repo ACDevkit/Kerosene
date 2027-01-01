@@ -499,6 +499,7 @@ void hotkeyRow(ui::Menu& m, ui::Hotkey h, const char* label) {
         .val([h] { return hotkeyValue(h); })
         .right([h] { clearHotkey(h); }, "Clear Hotkey")
         .setsHotkey(h)
+        .usesHotkey(h)
         .noSave();
 }
 
@@ -944,6 +945,7 @@ int buildMenu() {
                     .val([h] { return hotkeyValue(h); })
                     .right([h] { clearHotkey(h); }, "Back to Insert")
                     .setsHotkey(h)
+                    .usesHotkey(h)
                     .markNew("0.11.0");
                 continue;
             }
@@ -952,7 +954,8 @@ int buildMenu() {
                      [h] { rebindHotkey(h); })
                 .val([h] { return hotkeyValue(h); })
                 .right([h] { clearHotkey(h); }, "Clear Hotkey")
-                .setsHotkey(h);
+                .setsHotkey(h)
+                .usesHotkey(h);
             if (h == ui::Hotkey::Waypoint || h == ui::Hotkey::UndoTeleport || h == ui::Hotkey::AutoDrive ||
                 h == ui::Hotkey::VehicleJump || h == ui::Hotkey::RestoreCharacter)
                 m.markNew("0.11.0");

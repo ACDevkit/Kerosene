@@ -152,6 +152,8 @@ void keepFromGame();    // this frame: the game's GameInput reading leaves out t
 // triggers and no left stick, and with rightStick no right stick either, so a frozen character doesn't walk on the spot;
 // Kerosene still reads them all (util::padState). Lapses 0.4 s after the last frame it's asked for.
 void keepCameraPad(bool rightStick);
+bool gamePadFiltered();  // the menu can keep its own buttons out of gameplay
+bool rowActionPadKept(); // the menu's gamepad filter lease is currently active
 void keepTriggers();  // the triggers alone kept from the game, 0.2 s past the last call
 bool cameraPadKept();   // keepCameraPad reaches the game's pad reading (its stub is in): else the game still turns its camera
 // 0.13.0, the pad combo guard (ui.cpp, every frame): the game's pad reading leaves out `hide` (XInput bits) until the
@@ -275,7 +277,12 @@ struct Thing {
     std::string id;    // the module's own id for it (a model key, a hash, a location's id)
 };
 
+enum class Hotkey : uint8_t { Menu, CleanMode, Ghost, Noclip, FirstPerson, Waypoint, UndoTeleport, AutoDrive, VehicleJump,
+                              RestoreCharacter, Spooner, ReloadPlugins, Search, Favorites, FavoriteRow,
+                              NoclipFaster, NoclipSlower, Screenshot, Count };
+
 struct Item {
+    Hotkey shortcut = Hotkey::Count;
     Type type = Type::Action;
     std::string label, desc;
     std::function<void()> fn;  // Action: on select. Toggle/Int/Float/List: after a change. Link: before entering.
@@ -302,6 +309,8 @@ struct Item {
     // 0.13.0: a copy of a row that lives on another page (Favorites, Search All): where the original is. Favoriting it,
     // binding it to a key or opening it (a link) goes by the original.
     std::shared_ptr<const RowRef> ref;
+    std::string shortcutIdentity;  // saved equipment contents, for shortcuts to reusable slots
+    bool shortcutUsesThingRight = false;  // the selected operation is the canonical thing row's Right action
     std::shared_ptr<const Thing> thing;  // 0.13.0: the thing this row stands for (Menu::thing), if any
     int hotkeyRow = -1;                  // 0.15.0 (#411): the Hotkey this row picks a key for (setsHotkey()), or -1
     std::function<uint32_t()> swatch;    // 0.13.5: a colour drawn as a small chip before its value (the Theme Studio)
@@ -347,6 +356,7 @@ struct Menu {
     Menu& right(std::function<void()> fn, std::string hint = "Action");  // a second action for the last item, on Right
     Menu& noWrap();                              // the last item (a list) stops at its first and last option
     Menu& onEnter(std::function<void()> fn);     // the last item (a list): run fn on select, not on each change
+    Menu& usesHotkey(Hotkey hotkey) { items.back().shortcut = hotkey; return *this; }
     Menu& noSave();                              // the last item isn't remembered between sessions (Remember Options)
     Menu& quietRestore();                        // the last item comes back without its change code running (Remember Options)
     Menu& keyNames();                            // the last List's options are key names: shown as on the key ("None" translated)
@@ -523,9 +533,6 @@ extern Settings settings;
 // beside ViceHook.dll, which a ViceHook from 0.11.0 on lets Kerosene change: OptiScaler's overlay is on Insert too), its
 // pad combo Kerosene's (settings.ini reload_plugins_pad).
 // Search and Favorites (0.13.0): open the menu on Search All (typing) and on Favorites; no automatic key.
-enum class Hotkey : uint8_t { Menu, CleanMode, Ghost, Noclip, FirstPerson, Waypoint, UndoTeleport, AutoDrive, VehicleJump,
-                              RestoreCharacter, Spooner, ReloadPlugins, Search, Favorites, FavoriteRow,
-                              NoclipFaster, NoclipSlower, Screenshot, Count };
 // NoclipFaster / NoclipSlower (0.15.0): . and , unless changed, only while flying (noclip::ownsKey): the rest of the time the
 // keys are the game's, a key binding's or an addon's. When another hotkey has the key they have none (Num + / - still work).
 inline bool noclipSpeedKey(Hotkey h) { return h == Hotkey::NoclipFaster || h == Hotkey::NoclipSlower; }
@@ -573,6 +580,7 @@ bool pickingRow();
 void cancelPick();
 bool runnable(const Item& it);
 bool runRow(int menu, int index);
+bool runShortcutLink(const Item& item);
 std::string pageName(int id);                 // a page's name for settings.ini: its image name, else its title
 // Pad combos (0.11.0): a hotkey on a pad is two buttons held together (one held, the other pressed), as the menu's
 // RB + d-pad left: every single button already does something in the game. Buttons are XInput's bits, from every pad
@@ -643,6 +651,7 @@ int thingTotal();                      // things of every kind
 // A kind of thing rows can stand for (ui::Thing): its page title, its description, and the module's own code that makes
 // the row for an id again (false: not found). Modules register theirs when they build their menus.
 void addKind(const char* kind, const char* title, const char* desc, std::function<bool(ui::Menu&, const std::string&)> row);
+bool makeThingRow(ui::Menu& menu, const ui::Thing& thing);
 bool has(const ui::RowRef& r);
 bool marked(int menu, const ui::Item& it);  // the menu marks a row that's a favorite
 void toggleSelected();                 // = on a row: adds it (a link: its page), or takes it off

@@ -2167,6 +2167,10 @@ WORD g_padNow = 0, g_padPrev = 0, g_padSwallow = 0;
 WORD g_capFirst = 0;        // capturing: the first pad button held (a combo is it and the next one pressed)
 bool g_capLone = false;     // capturing: a single button was pressed and let go (the row says to hold it)
 constexpr WORD kMenuPadAuto = 0x0200 | 0x0004;  // RB + d-pad left
+// Keep the standalone press if it is released before the next menu frame.
+bool g_rowActionsPadPending = false, g_rowActionsPadPressed = false;
+constexpr int kRowActionsPadIndex = 15;
+constexpr WORD kRowActionsPad = 1u << kRowActionsPadIndex;  // Xbox Y / PlayStation Triangle / Nintendo X
 constexpr WORD kPadNav = 0x0001 | 0x0002 | 0x0004 | 0x0008 | 0x1000 | 0x2000;  // what the open menu moves with
 }  // namespace
 
@@ -2895,6 +2899,8 @@ static void noteTyped(int vk, BOOL alt) {
     std::lock_guard<std::mutex> lock(g_typedMx);
     if (g_typedBuf.size() + size_t(n) <= 1024) g_typedBuf.append(buf, size_t(n));  // nobody took it: a cap, not a backlog
 }
+static WORD heldPadKeys();
+
 void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL alt, BOOL wasDown, BOOL isUp) {
     if (key >= 256) return;
     if (isPadKey(int(key)) && !pads::enabled()) return;  // settings.ini pad_input=0: the pad buttons ViceHook passes here too
@@ -2934,9 +2940,13 @@ void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL alt, BOOL wasDown, BOOL isUp) 
     if (isUp) g_keyStale[key] = false;  // let go: the menu's again
     if (!isUp) {
         if (isPadKey(int(key))) {
+            if (key != VK_GAMEPAD_Y && g_down[VK_GAMEPAD_Y]) g_rowActionsPadPending = false;
             const DWORD t = GetTickCount();
             if (t - g_pollPressAt[key] < 300) return;  // the poll already counted this press
             g_handlerPressAt[key] = t;
+            if (key == VK_GAMEPAD_Y && heldPadKeys() == kRowActionsPad &&
+                !(g_padSwallow & kRowActionsPad) && pads::rowActionPadKept())
+                g_rowActionsPadPending = true;
         }
         ++g_presses[key];
         g_pressMods[key] = modsFrom(alt);
@@ -3047,6 +3057,18 @@ static bool padReachesMenu() {
     return inView && inView() != FALSE;
 }
 
+static WORD heldPadKeys() {
+    WORD b = 0;
+    static const struct { int vk; WORD bit; } kKeys[] = {
+        {VK_GAMEPAD_A, 0x1000}, {VK_GAMEPAD_B, 0x2000}, {VK_GAMEPAD_X, 0x4000}, {VK_GAMEPAD_Y, 0x8000},
+        {VK_GAMEPAD_LEFT_SHOULDER, 0x0100}, {VK_GAMEPAD_RIGHT_SHOULDER, 0x0200}, {VK_GAMEPAD_LEFT_TRIGGER, kPadLT},
+        {VK_GAMEPAD_RIGHT_TRIGGER, kPadRT}, {VK_GAMEPAD_DPAD_UP, 0x0001}, {VK_GAMEPAD_DPAD_DOWN, 0x0002},
+        {VK_GAMEPAD_DPAD_LEFT, 0x0004}, {VK_GAMEPAD_DPAD_RIGHT, 0x0008}, {VK_GAMEPAD_MENU, 0x0010},
+        {VK_GAMEPAD_VIEW, 0x0020}, {VK_GAMEPAD_LEFT_THUMBSTICK_BUTTON, 0x0040}, {VK_GAMEPAD_RIGHT_THUMBSTICK_BUTTON, 0x0080}};
+    for (const auto& k : kKeys) if (g_down[k.vk]) b |= k.bit;
+    return b;
+}
+
 // Every button of every pad (0.11.0, for pad combos): util::padState (XInput, the layer's SDL through ViceHook, HID
 // pads), the triggers as LT / RT (on past half way, off under a quarter, so a resting finger doesn't flicker), and,
 // when padState has no pad at all, the pad buttons ViceHook passed to the keyboard handler.
@@ -3057,15 +3079,7 @@ static WORD padBits(const util::Pad& pad, bool any) {
     WORD b = WORD((any ? pad.buttons : 0) & ~(kPadLT | kPadRT));
     if (lt) b |= kPadLT;
     if (rt) b |= kPadRT;
-    if (!any) {
-        static const struct { int vk; WORD bit; } kKeys[] = {
-            {VK_GAMEPAD_A, 0x1000}, {VK_GAMEPAD_B, 0x2000}, {VK_GAMEPAD_X, 0x4000}, {VK_GAMEPAD_Y, 0x8000},
-            {VK_GAMEPAD_LEFT_SHOULDER, 0x0100}, {VK_GAMEPAD_RIGHT_SHOULDER, 0x0200}, {VK_GAMEPAD_LEFT_TRIGGER, kPadLT},
-            {VK_GAMEPAD_RIGHT_TRIGGER, kPadRT}, {VK_GAMEPAD_DPAD_UP, 0x0001}, {VK_GAMEPAD_DPAD_DOWN, 0x0002},
-            {VK_GAMEPAD_DPAD_LEFT, 0x0004}, {VK_GAMEPAD_DPAD_RIGHT, 0x0008}, {VK_GAMEPAD_MENU, 0x0010},
-            {VK_GAMEPAD_VIEW, 0x0020}, {VK_GAMEPAD_LEFT_THUMBSTICK_BUTTON, 0x0040}, {VK_GAMEPAD_RIGHT_THUMBSTICK_BUTTON, 0x0080}};
-        for (const auto& k : kKeys) if (g_down[k.vk]) b |= k.bit;
-    }
+    if (!any) b |= heldPadKeys();
     return b;
 }
 
@@ -3136,7 +3150,8 @@ void layerOnlyReset() {
 void padGuard(bool reading, double now) {
     g_comboFresh = 0;
     const double win = settings.padWindow / 1000.0;
-    int combos[int(Hotkey::Count) + 128];
+    constexpr int possiblePadCombos = 16 * 15 / 2;
+    int combos[int(Hotkey::Count) + possiblePadCombos + 64];
     int n = 0;
     WORD all = 0;
     g_loneNow = 0;
@@ -3147,7 +3162,7 @@ void padGuard(bool reading, double now) {
         if (bitCount(c) == 1 && !noclipSpeedKey(Hotkey(h))) g_loneNow |= c;
     }
     const int own = n;
-    n += keybinds::padCombos(combos + n, 64);  // Key Bindings' pad combos too
+    n += keybinds::padCombos(combos + n, possiblePadCombos);  // Key Bindings' pad combos too
     n += input::padCombos(combos + n, 64);     // and addons' hotkeys' (0.13.5)
     for (int i = own; i < n; ++i)
         if (bitCount(combos[i]) == 1) g_loneNow |= combos[i];
@@ -3233,7 +3248,7 @@ void padGuard(bool reading, double now) {
         else if (gb.replayUntil > now) pass |= WORD(1u << x), passFor = std::max(passFor, gb.replayUntil - now);
         else if (lb.replayUntil > now) pass |= WORD(1u << x), passFor = std::max(passFor, lb.replayUntil - now);
     }
-    if (isOpen()) pass &= WORD(~kPadNav);  // the open menu's own buttons stay the menu's
+    if (isOpen()) pass &= WORD(~(kPadNav | kRowActionsPad));  // the open menu's own buttons stay the menu's
     pass &= WORD(~g_menuTook);             // and the one that closed it, until it's let go
     const WORD hide = WORD(all & ~(kPadLT | kPadRT));  // the triggers are analog to the game: never kept
     g_guardOn = pads::guardPad(hide, pass, uint32_t(passFor * 1000.0 + 0.5), used) || g_guardOn;
@@ -3244,7 +3259,7 @@ static void pollPad() {
     static const struct { WORD bit; int vk; } kMap[] = {
         {0x0001, VK_GAMEPAD_DPAD_UP}, {0x0002, VK_GAMEPAD_DPAD_DOWN}, {0x0004, VK_GAMEPAD_DPAD_LEFT},
         {0x0008, VK_GAMEPAD_DPAD_RIGHT}, {0x0200, VK_GAMEPAD_RIGHT_SHOULDER}, {0x1000, VK_GAMEPAD_A},
-        {0x2000, VK_GAMEPAD_B},
+        {0x2000, VK_GAMEPAD_B}, {0x8000, VK_GAMEPAD_Y},
     };
     static WORD s_last = 0;
     util::Pad pad{};
@@ -3254,6 +3269,7 @@ static void pollPad() {
     g_padRawAny = any;
     g_padPrev = g_padNow;
     g_padNow = front ? padBits(pad, any) : 0;
+    if ((g_padNow & kRowActionsPad) && g_padNow != kRowActionsPad) g_rowActionsPadPending = false;
     g_padSwallow &= g_padNow;  // a swallowed button counts again once it's been let go
     padGuard(front && any, util::now());
     // #386: each new press ViceHook shows (swallowed or not) marks the pad thread's press of it as seen.
@@ -3271,6 +3287,8 @@ static void pollPad() {
             g_rescue.seen(m.vk, uint32_t(t));  // 0.14.2 (#335): a press the menu got (a tap the poll saw is no tap to add)
             if (t - g_handlerPressAt[m.vk] >= 300) {  // not already counted by the handler: one press, one step
                 ++g_presses[m.vk];
+                if (m.vk == VK_GAMEPAD_Y && g_padNow == kRowActionsPad && pads::rowActionPadKept())
+                    g_rowActionsPadPending = true;
                 g_usingPad = true;
                 g_pollPressAt[m.vk] = t;
             }
@@ -3399,6 +3417,15 @@ static void updateInput(double now) {
     overlayWatch(now, isOpen());
     pollPad();
     rescueTaps();
+    const uint8_t yGuard = g_guard[kRowActionsPadIndex].state;
+    if (!isOpen() || g_capturing || !pads::rowActionPadKept() || (g_comboFresh & kRowActionsPad) || yGuard == kGChord)
+        g_rowActionsPadPending = false;
+    // If Y starts a combo, wait for the combo guard. With no window, the second button can arrive
+    // at any point while Y stays held, so only its release confirms a solo press.
+    const bool waiting = settings.padWindow > 0 ? yGuard == kGPending
+                                                : (g_padNow & kRowActionsPad) && yGuard != kGIdle;
+    g_rowActionsPadPressed = g_rowActionsPadPending && !waiting;
+    if (g_rowActionsPadPressed) g_rowActionsPadPending = false;
     for (int k = 0; k < 256; ++k) {
         g_pressedNow[k] = g_presses[k] > 0;
         g_presses[k] = 0;
@@ -5096,6 +5123,17 @@ bool menuKey(int vk1, int vk2) {
     return (g_pressedNow[vk1] && !hotkeyUsesKey(vk1)) || (g_pressedNow[vk2] && !hotkeyUsesKey(vk2));
 }
 
+bool rowActionsPressed() {
+    return (menuKey(VK_TAB, VK_TAB) && !g_keyStale[VK_TAB]) ||
+           (g_rowActionsPadPressed && !g_keyStale[VK_GAMEPAD_Y] &&
+            !(g_padSwallow & kRowActionsPad));
+}
+
+void openSelectedRowActions() {
+    const Frame& f = g_nav.back();
+    if (f.sel >= 0 && f.sel < int(get(f.menu).items.size())) keybinds::openRowActions(f.menu, f.sel);
+}
+
 void navigate() {
     if (g_nav.empty()) return;
     if (!g_pick && !g_capturing && menuKey(VK_OEM_2, VK_DIVIDE)) {  // / : Search All, typing
@@ -5106,6 +5144,10 @@ void navigate() {
     if (!g_pick && !g_capturing && (hotkeyPressed(Hotkey::FavoriteRow) || menuKey(VK_ADD, VK_ADD))) {
         if (g_down[VK_SHIFT] || g_down[VK_LSHIFT] || g_down[VK_RSHIFT]) favorites::toggleCurrentPage();  // Shift+= : this page
         else favorites::toggleSelected();
+        return;
+    }
+    if (!g_pick && !g_capturing && rowActionsPressed()) {
+        openSelectedRowActions();
         return;
     }
     Frame& f = g_nav.back();
@@ -5180,6 +5222,20 @@ std::string valueText(const Item& it);  // Rendering, below
 // highest), a link opens the menu on its page. Info rows can't be run. Something the row starts that needs the menu (a
 // name to type, a key to press, a page it opens) opens the menu.
 bool runnable(const Item& it) { return it.type != Type::Info; }
+bool runShortcutLink(const Item& item) {
+    const int target = item.target;
+    if (target < 0 || target >= menuCount()) return false;
+    if (item.badge == Badge::NA) {
+        gateExperimental(item);
+        return true;
+    }
+    if (auto before = item.fn) before();
+    if (!g_open) open();
+    else if (currentMenu() == target) refresh();
+    if (currentMenu() != target) push(target);
+    return true;
+}
+
 bool runRow(int menu, int index) {
     if (menu < 0 || menu >= menuCount()) return false;
     std::vector<Item>& items = get(menu).items;
@@ -5229,15 +5285,7 @@ bool runRow(int menu, int index) {
         say();
         break;
     }
-    case Type::Link: {
-        if (it.badge == Badge::NA) { gateExperimental(it); break; }
-        const int target = it.target;
-        if (target < 0 || target >= menuCount()) return false;
-        if (it.fn) { auto before = it.fn; before(); }
-        if (!g_open) open();
-        if (currentMenu() != target) push(target);
-        break;
-    }
+    case Type::Link: return runShortcutLink(it);
     default: return false;
     }
     // A row that asks for a name or a key (the menu opens on the row), or opens a page of its own (on that page).
@@ -6264,7 +6312,7 @@ void drawMenu() {
     const int vis = std::min(n, th::MaxVisible);
     const float listH = float(std::max(vis, 1)) * th::RowH;
     const bool scroll = n > th::MaxVisible;
-    const bool hints = settings.showHints && sFooter.visible;
+    const bool hints = g_capturing || (settings.showHints && sFooter.visible);
     float yDesc = menuTop;
     if (showBanner) yDesc += th::BannerH;
     if (showTitle) yDesc += th::TitleH;
@@ -6292,7 +6340,7 @@ void drawMenu() {
     desc = cased(desc, sDesc.textCase);
     const float descPadX = sDesc.padX >= 0.f ? sDesc.padX : th::PadX, descPadY = sDesc.padY >= 0.f ? sDesc.padY : PY(6);
     const float descW = w - descPadX * 2.f - PX(6);
-    const float footerH = settings.showHints && sFooter.visible ? th::FooterRowH * 2.f + PY(4) : 0.f;
+    const float footerH = hints ? th::FooterRowH * 2.f + PY(4) : 0.f;
     const float room = 1.f - PY(6) - footerH - yDesc;
     // The page: its text size and the most lines any of its rows' descriptions take. Its rows are hashed every frame (a
     // page can rebuild with new text), and only a change wraps them again.
@@ -6727,6 +6775,11 @@ void drawMenu() {
         PartAlpha pa(sFooter);
         TextScope ts(sFooter);
         bool adj = cur && cur->adjustable();
+        const bool rowActions = !g_pick && cur && runnable(*cur) && cur->badge != Badge::NA &&
+                                (!m.copies || cur->ref || cur->thing) && m.title != "Row Actions" && m.title != "Key Binding" && m.title != "Key Bindings";
+        const int padFamily = util::padFamily();
+        const char* rowActionsHint = g_usingPad && pads::gamePadFiltered() ? (padFamily == 1 ? "Triangle: Row Actions" : padFamily == 2 ?
+                                                   "X: Row Actions" : "Y: Row Actions") : "Tab: Row Actions";
         const bool pickLink = g_pick && cur && cur->type == Type::Link;  // Key Bindings: Right binds the page
         const bool alternate = cur && (bool(cur->onRight) || pickLink);
         const std::string rightHint = pickLink ? std::string("Bind This Page") : cur ? cur->rightHint : std::string();
@@ -6736,21 +6789,24 @@ void drawMenu() {
         drawPicture(sFooter, x, y, w, fh * 2.f + PY(4));
         hgrad(x, y + fh * 2.f + PY(2), w, PY(2), acc, acc2);
         float r1 = y + PY(2) + fh * 0.5f, r2 = r1 + fh;
-        if (g_text.active && g_text.live) {  // 0.13.0: typing in Search All
+        if (g_capturing) {
+            footerCell(i18n::tr("Press a key or hold one pad button and press another").c_str(), x, w, r1, true);
+            footerCell(i18n::tr("Backspace or Back button: Cancel").c_str(), x, w, r2, true);
+        } else if (g_text.active && g_text.live) {  // 0.13.0: typing in Search All
             footerCell(i18n::tr("Type: Search").c_str(), x, w * 0.5f, r1, true);
             footerCell(i18n::tr("Up/Down: Results").c_str(), x + w * 0.5f, w * 0.5f, r1, true);
             footerCell(i18n::tr("Enter: Use").c_str(), x, w / 3.f, r2, true);
             footerCell(i18n::tr("Esc: Stop Typing").c_str(), x + w / 3.f, w / 3.f, r2, true);
-            footerCell(i18n::tr("Ctrl+Backspace: Word").c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
+            footerCell(i18n::tr(rowActions ? rowActionsHint : "Ctrl+Backspace: Word").c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
         } else if (!g_usingPad) {
-            footerCell(i18n::tr("Up/Down: Navigate").c_str(), x, w * 0.5f, r1, true);
+            footerCell(i18n::tr(rowActions ? rowActionsHint : "Up/Down: Navigate").c_str(), x, w * 0.5f, r1, true);
             footerCell((alternate ? i18n::tr("Right") + ": " + i18n::tr(rightHint) : i18n::tr(page ? "Left/Right: Page" : "Left/Right: Adjust")).c_str(),
                        x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
             footerCell(i18n::tr(g_pick ? "Enter: Bind This Row" : "Enter: Select").c_str(), x, w / 3.f, r2, true);
             footerCell(i18n::tr("Backspace / -: Back").c_str(), x + w / 3.f, w / 3.f, r2, true);
             footerCell((keyName(hotkey(Hotkey::Menu)) + ": " + i18n::tr("Close")).c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
         } else {
-            footerCell(i18n::tr("D-Pad: Navigate").c_str(), x, w * 0.5f, r1, true);
+            footerCell(i18n::tr(rowActions ? rowActionsHint : "D-Pad: Navigate").c_str(), x, w * 0.5f, r1, true);
             footerCell((alternate ? i18n::tr("D-Pad Right") + ": " + i18n::tr(rightHint) : i18n::tr(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust")).c_str(),
                        x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
             // The labels of the pad in use: Xbox A / B / RB, PlayStation cross / circle / R1, Nintendo B / A / R (by
@@ -7170,6 +7226,7 @@ void tick(double now, float dt) {
                 f.sel = std::max(0, std::min(n - 1, f.sel + step));
                 clampScroll(f, n);
             }
+            if (!g_pick && n > 0 && rowActionsPressed()) openSelectedRowActions();
             const int mk = hotkey(Hotkey::Menu);
             if ((mk > 0 && mk < 256 && g_pressedNow[mk] && !charFor(mk, false) && !(mk >= 'A' && mk <= 'Z')) ||
                 g_btn[B_TOGGLE].pressed) {

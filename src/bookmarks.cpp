@@ -140,9 +140,11 @@ int buildMenu() {
 
     ui::get(teleportM)
         .action("Teleport to Waypoint", "Puts you on the ground at the waypoint (or on the water) once it has loaded.", [] { waypoint(); })
+        .usesHotkey(ui::Hotkey::Waypoint)
         .action("Undo Last Teleport", "Go back to where you were before your last teleport. Press again to keep "
                 "going back, up to 10 jumps.",
                 [] { undoTeleport(); })
+        .usesHotkey(ui::Hotkey::UndoTeleport)
         .val([] {
             if (g_undo.empty()) return i18n::tr("none");
             const float d = game::dist(game::coords(game::mover()), g_undo.back().pos);
