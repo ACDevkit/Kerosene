@@ -256,7 +256,7 @@ int g_root = -1, g_groupMenu[G_COUNT] = {}, g_faceMenu = -1, g_faceSect[S_COUNT]
 bool g_faceDirty = true, g_fitDirty = true, g_bounceDirty = true, g_bodyDirty = true, g_intimateDirty = true;
 bool g_crotchCovered = false;  // Jason's clothes over the crotch now: the bulge is on, the genitals are hidden
 bool g_forceBind = false;      // clothes just changed: rebind at once instead of waiting out the slider-drag throttle
-enum BulgeWear { BW_NONE = 0, BW_TIGHT, BW_DRAPE, BW_LOOSE };
+enum BulgeWear { BW_NONE = 0, BW_TIGHT, BW_DRAPE, BW_LOOSE, BW_BASE };
 int g_bulgeWear = BW_NONE;     // what covers the crotch now: selects the drape profile
 bool g_bulgeToggle = false;    // mirror for the Intimate page's Bulge Jiggle toggle (bounce.bulge is the source)
 
@@ -1166,22 +1166,26 @@ Ring<FitSet> g_fit;
 // more than the sides, so the pouch rounds and sags instead of moving straight out as one block), out is the sideways
 // spread of the side-front bones, and pitch is how much of the bulge's counter-pitch rotation the bone takes.
 // The clothes bulge lives in the intimate pose set below, which also carries its jiggle.
-struct BulgeBone { const char* name; float w; float hang; float out; float pitch; };
-const BulgeBone kBulgeGm[] = {{"gm_l01_c_pelvis_cf", 1.f, 1.f, 0.f, 0.f}, {"gm_l01_c_pelvis_lf", 0.35f, 0.60f, 1.f, 0.f},
-                              {"gm_l01_c_pelvis_rf", 0.35f, 0.60f, -1.f, 0.f}};
+struct BulgeBone { const char* name; float w; float hang; float out; float pitch; float grow; };
+const BulgeBone kBulgeGm[] = {{"gm_l01_c_pelvis_cf", 1.f, 1.f, 0.f, 0.f, 0.f}, {"gm_l01_c_pelvis_lf", 0.35f, 0.60f, 1.f, 0.f, 0.f},
+                              {"gm_l01_c_pelvis_rf", 0.35f, 0.60f, -1.f, 0.f, 0.f}};
 // Body-helper garments (briefs, swimwear): the two hip-front helpers pivot about 15 cm forward and 7 cm above the
 // pelvis, on the lower belly/hip shelf, so pushing them forward balloons the stomach. Only the centre front bone is
 // used; it sits near the pelvis root. A small bounded pitch tucks the lower belly above the pivot back while the
 // downward offset does the drooping: too much pitch curls the forward volume upward like a horn.
-const BulgeBone kBulgeBody[] = {{"bm_pelvisfront", 0.42f, 0.95f, 0.f, 1.f}};
+// grow: stretch of the bone's forward axis for compression base layers (basebottoms): their mesh is mostly weighted
+// to the thigh helpers (only ~19% on bm_pelvisfront), so translation alone barely moves them; stretching the front
+// helper lifts the centre pouch without shifting the thighs or stomach.
+const BulgeBone kBulgeBody[] = {{"bm_pelvisfront", 0.42f, 0.95f, 0.f, 1.f, 1.f}};
 bool bulgeUsesGm(const Skel& s) { return slotOf(s, boneIndex(s.obj, kBulgeGm[0].name)) >= 0; }
-struct BulgeProfile { float reach, droop, jiggle, spread; };
+struct BulgeProfile { float reach, droop, jiggle, spread, grow; };
 BulgeProfile bulgeProfile() {
     switch (g_bulgeWear) {
-        case BW_TIGHT: return {1.05f, 0.90f, 0.95f, 1.05f};  // briefs, swimwear, lingerie and cycling shorts stretch
-        case BW_DRAPE: return {0.92f, 1.10f, 1.10f, 0.90f};  // pants and shorts hang a little more
-        case BW_LOOSE: return {0.82f, 1.25f, 1.20f, 0.75f};  // skirts, dresses and costumes drape down
-        default: return {1.f, 1.f, 1.f, 1.f};
+        case BW_TIGHT: return {1.05f, 0.90f, 0.95f, 1.05f, 0.f};  // briefs, swimwear, lingerie and cycling shorts stretch
+        case BW_DRAPE: return {0.92f, 1.10f, 1.10f, 0.90f, 0.f};  // pants and shorts hang a little more
+        case BW_LOOSE: return {0.82f, 1.25f, 1.20f, 0.75f, 0.f};  // skirts, dresses and costumes drape down
+        case BW_BASE: return {0.90f, 0.95f, 0.95f, 0.80f, 0.35f};  // base layer leggings: stretch the pelvis-front helper
+        default: return {1.f, 1.f, 1.f, 1.f, 0.f};
     }
 }
 // The bulge's world-space amounts, from the effective centimetres and the garment's drape class. Shared by the bind and
@@ -1608,6 +1612,7 @@ bool intimateBind(uintptr_t ped, const Shape& sh) {
                     if (!e) continue;
                     e->pslot = pslot;
                     e->s[0] = e->s[1] = e->s[2] = 1.f;
+                    if (prof.grow > 0 && bb.grow > 0) e->s[1] = 1.f + std::min(1.6f, prof.grow * cm * bb.grow);
                     e->bl[0] = lv[0], e->bl[1] = lv[1], e->bl[2] = lv[2];
                     if (rq[0] != 0.f || rq[1] != 0.f || rq[2] != 0.f || rq[3] != 1.f) {
                         memcpy(e->rot, rq, 16);
@@ -2089,25 +2094,35 @@ int crotchWearOf(uint32_t c) {
         case 0xA0E3AB7Fu: case 0xDAB87ACEu: case 0xFC364CF7u:  // skirts, altskirts, proxyskirts
         case 0xE067789Fu: case 0xF6DA9DB6u: case 0x98647411u:  // dress, altdress, proxydress
         case 0x596DBAB8u: return BW_LOOSE;                     // costume
+        // base layer leggings/tights use the body-layer basebottoms slot (basetops is the torso layer, no crotch)
+        case 0x4E347DC1u: case 0x6EDE472Eu: case 0x121D2B2Bu: return BW_BASE;  // basebottoms, alt, proxy
         default: return BW_NONE;
     }
 }
 bool crotchWearNow(const Ped& ped, int& wear) {
     int w = BW_NONE;
-    bool ok = false;
+    bool base = false, ok = false;
+    auto take = [&](uint32_t c) {
+        const int k = crotchWearOf(c);
+        if (k == BW_BASE) base = true;
+        else w = std::max(w, k);
+    };
     std::vector<uint32_t> cats;
     if (metaped::read(ped, &cats)) {
         ok = true;
-        for (uint32_t c : cats) w = std::max(w, crotchWearOf(c));
+        for (uint32_t c : cats) take(c);
     }
     if (!ok) {
         std::vector<metaped::Worn> worn;
         if (metaped::worn(ped, &worn)) {
             ok = true;
-            for (const metaped::Worn& it : worn) w = std::max(w, crotchWearOf(it.cat));
+            for (const metaped::Worn& it : worn) take(it.cat);
         }
     }
     if (!ok) return false;  // a failed read keeps the last known state
+    // Base layer leggings win over the default underwear they are worn over, but a real outer garment (pants,
+    // shorts, dress...) wins over them.
+    if (base && w < BW_DRAPE) w = BW_BASE;
     wear = w;
     return true;
 }
