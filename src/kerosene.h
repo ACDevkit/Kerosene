@@ -941,6 +941,9 @@ void init();        // registers the picture cards: vehicles, and (0.14.2, #151)
 bool* enabled();    // Vehicle Spawner > Vehicle Pictures
 void shutdown();    // DllMain detach: its thread stops (no natives)
 std::wstring gameFolderNow();  // the game folder at once (looks for it itself, no closing backslash), "" when nothing leads to it; not on a game thread
+// UI fiber, once per frame while choosing on the wheel. The base weapon's inventory icon, or text alone.
+void wheelCard(uint32_t weapon, bool special, const std::string& heading, const std::string& name,
+               const std::string& action, const std::string& help);
 void drawPhone(double now);  // 0.14.2 (#257): the ScooterBros card, every frame on the UI fiber (game build 1.0.2.1)
 std::wstring gameFolder();   // (0.15.0, #381) the game's root folder (with closing backslash), or "" when not found yet; never waits
 bool lookForPictures();      // (0.15.0) the game's picture file is open (ttpf.h); else it's looked for on its own thread; never waits

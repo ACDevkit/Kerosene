@@ -39,7 +39,8 @@
 #include "search_text.h"
 #include "undo.h"
 
-#include "weapons_catalog.inc"
+#include "wheel_catalog.h"
+#include "wheel_input.h"
 
 namespace weapons {
 namespace {
@@ -638,6 +639,9 @@ std::vector<uint32_t> carriedAll(const Ped& p) {
         if (onBody(p, w.hash)) out.push_back(w.hash);
     return out;
 }
+
+#include "wheel_locker.inl"
+
 bool waitOnBody(const Ped& p, uint32_t w, int frames) {
     for (int i = 0; i < frames && !onBody(p, w); ++i) WAIT(0);
     return onBody(p, w);
@@ -1474,6 +1478,9 @@ int buildMenu() {
         .link("Loadouts", g_loadoutsMenu,
               "What you carry: 2 long guns, 2 handguns, melee and a throwable. Presets, your own loadouts and a "
               "builder. Nothing gets dropped.")
+        .toggle("Wheel Locker", &lockerwheel::g_enabled,
+                "Hold LB / L1, point with the right stick and browse with Left / Right. Release to equip. "
+                "Missing guns may be added to your locker. B / Circle cancels.")
         .link("Give Weapons", giveM, "Every weapon in the game, hidden ones too, by category or maker, plus unique "
               "variants. Given with full ammo; if that slot is full one is replaced, never dropped.")
         .link("Customize Weapons", customize, "Every part, finish, color and camo for your weapons, fitted the "
@@ -1621,6 +1628,7 @@ int buildMenu() {
 
 void tick(double now) {
     Ped p = game::me();
+    lockerwheel::tick(p, now);
     if (!p.valid()) return;
     if (!g_validated && models::validationDone()) validate();  // once, after the model checks
     if (g_noReload) WEAPON::SET_PED_INFINITE_AMMO_CLIP(p, TRUE);

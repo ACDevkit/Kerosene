@@ -538,6 +538,36 @@ scooter::Arena storyArena(double now) {
 #endif
 }  // namespace
 
+// Below the weapon wheel. Ask the Give Weapons cache for just this model each frame. No old icon while
+// scrolling, and the controls still show with pictures off or when the store has no art for this weapon.
+void wheelCard(uint32_t weapon, bool special, const std::string& heading, const std::string& name,
+               const std::string& action, const std::string& help) {
+    if (ui::hidden() || ui::isOpen()) return;
+    const float aspect = ui::winAspect();
+    if (!(aspect > .25f && aspect < 12.f)) return;
+    ui::Card card;
+    if (weapon) fillTexture(picture_keys::lookup(picture_keys::weapons, weapon), &card, true);
+    const float w = std::min(.90f, .70f / aspect), x = .5f - w * .5f, pad = .016f / aspect;
+    constexpr float y = .868f;
+    constexpr uint32_t gold = 0xFFD362FF;
+    ui::rect(x, y, w, .112f, 0x090915F0);
+    ui::rect(x, y, w, .002f, special ? gold : ui::accent());
+    ui::rect(x, y + .083f, w, .029f, 0xFFFFFF10);
+
+    const float icon = std::min(.16f / aspect, .24f * w);
+    const bool ready = card.tex >= 0 && card.iconAspect > 0.f;
+    if (ready) {
+        const float ih = std::min(.067f, icon * aspect / card.iconAspect), iw = ih * card.iconAspect / aspect;
+        drawImage(card.tex, x + pad + (icon - iw) * .5f, y + .043f - ih * .5f, iw, ih, 1.f);
+    }
+    const float left = x + pad + (ready || card.loading ? icon + pad : 0.f);
+    const float room = x + w - pad - left;
+    ui::text(ui::fitText(heading, room, .015f), left, y + .017f, .015f, 0xC3CBDFFF, 0);
+    ui::text(ui::fitText(name, room, .022f), left, y + .043f, .022f, special ? gold : 0xFFFFFFFF, 0);
+    ui::text(ui::fitText(action, room, .016f), left, y + .068f, .016f, 0xE4E9FAFF, 0);
+    ui::text(ui::fitText(help, w - 2 * pad, .015f), .5f, y + .097f, .015f, 0xDAE0F3FF, 1);
+}
+
 // The ScooterBros card for this model (the game's picture), drawn this frame. A new card every frame: scrolling never
 // shows the last vehicle's picture while the next one decodes.
 void drawPhoneVehicle(uint64_t key) {
