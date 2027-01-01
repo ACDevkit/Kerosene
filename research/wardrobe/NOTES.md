@@ -514,6 +514,27 @@ Asked for: one row that puts every catalog piece a story character doesn't own i
 What ships (0.14.2, ReSerendipity's #223; `wallet::addItems` already since 0.13.0): `addAllToWardrobe` (wardrobe.cpp),
 menu Wardrobe > Add All to Wardrobe (EXP). The simulator has no transaction code, so the row reports it unavailable there.
 
+## 2026-12-26: what an outfit in a kit lists
+
+An outfit's list (`fb5bb20d`) holds pieces, `(item, pack)`, and in most kits names of other outfits of the same kit as well, with
+pack 0: 2,697 numbers no kit defines as an item, about three to an outfit. They are the outfit's groups (its head, body and
+clothes), each an outfit with a list of its own, so nothing worn is missing when they're left out. Every number with a pack is
+defined as an item in some kit.
+
+## 2026-12-26: what makes two items look the same
+
+Compared in game in pairs (one, the other, the first again), as Jason and Lucia, for items with the same drawable:
+
+- **Different:** another palette or design (`e13ebaf8`), another base material (`ead733fc`: black and red headphones), or another tag of
+  group `d9f1087b`, the picture or text on it (STF, POLICE or SHERIFF on one vest). That tag can be all that differs.
+- **The same:** other tags (`e60617ae`, `4e31124a`, `c38b05c5` and the rest) with palette, design and picture alike; field `a41d353b`.
+- An item with no palette, design or colour tag shows those of the item it's made from (`080eec39`), and so on up. One with a
+  record of its own doesn't: it's the plain piece. One with a colour tag only doesn't either.
+- `9a289423` holds amounts, 0-255. Hats and glasses have two (groups `d0cb1e53`, `fc1147bd`), nearly every outfit its own: how faded a hat is, how
+  the lens of some glasses is tinted.
+- Shoes, boots, gloves, socks and earrings: packs `6fa34840` and `b8ccc339` put on only the left or the right one, with the
+  drawable of the pair. A watch goes on the other wrist by them.
+
 ## 2026-12-28: requests are kept, and the game stops when it has no room for one (Infiexe's #551, read again in 1.0.2.1)
 
 Infiexe, in game twice, after about 850 and 1,150 different pieces in one session: the int3 at 0x00B46F7C in the request

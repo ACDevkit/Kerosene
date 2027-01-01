@@ -271,9 +271,23 @@ BASE_LOOK = {'heads', 'eyes', 'hair', 'beard', 'teeth', 'fingernails', 'toenails
              'lashes', 'body', 'feet', 'hands', 'tags'}
 NOT_PIECE = re.compile(r'^(cr[a-z]_|legacyped|invisible_|gore)|hiddenpoly|_nude')  # animals, stand-ins, hidden meshes
 NOT_PIECE_FAMILY = re.compile(  # the family's own part (piece_names.own_family): base-look parts
-    r'^(head|eyes|eyecaps|teeth|tongue|hair(?!accessor)|beard|stubble|chops|mustache|goatee|brows|lashes|body|feet|'
-    r'hand|fingernails|toenails|chesthair|armpithair|genitalhair|leghair|legacy|scmouth|specialcase|piercinginv|gore)')
+    r'^(head(?!phones)|eyes|eyecaps|teeth(?!accs)|tongue|hair(?!acc)|beard|stubble|chops|mustache|goatee|brows|lashes|'
+    r'body(?!chains|piercings|suit)|feet|'
+    r'hand|fingernails|toenails|chesthair|armpithair|genitalhair|leghair|legacy|scmouth|specialcase|gore)')
+ACCESSORY = re.compile(r'^(teeth|hair)acc')  # worn in the slot of a base-look part
 DRAWABLE = re.compile(r'^(?P<family>[a-z0-9_]+?)_(?P<body>[mf][rbok]1)_(?P<index>\d{3})(?:_(?P<rest>.*))?$')
+
+
+def is_clothing(name, metaped):
+    """Whether a drawable (its name, its MetaPed category) is a piece to wear, not a part of the ped itself."""
+    m = DRAWABLE.match(name)
+    if NOT_PIECE.search(name) or not m:
+        return False
+    family = PN.own_family(m.group('family'))
+    return not NOT_PIECE_FAMILY.match(family) and \
+        (bool(ACCESSORY.match(family)) or re.sub(r'^(alt|proxy|base)', '', metaped) not in BASE_LOOK)
+
+
 BODY_NOTE = {'mb1': 'big body', 'fb1': 'big body', 'mo1': 'old body', 'fo1': 'old body'}
 
 TACTICAL_MODELS = re.compile(r'swat|tactical|military|army|soldier|nationalguard')
@@ -428,8 +442,7 @@ def main():
             continue
         m = DRAWABLE.match(dn)
         cat = mcat.get(category_of(own_item), '')
-        if NOT_PIECE.search(dn) or not m or NOT_PIECE_FAMILY.match(PN.own_family(m.group('family'))) or \
-                re.sub(r'^(alt|proxy|base)', '', cat) in BASE_LOOK:
+        if not is_clothing(dn, cat):
             skipped['not clothing'] += 1
             continue
         if m.group('body') in ('mk1', 'mi1'):

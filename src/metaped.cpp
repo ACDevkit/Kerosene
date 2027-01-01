@@ -645,6 +645,7 @@ int guardedWorn(uint64_t meta, Worn* out, uint32_t max) {
             // {item, style} starts every record, one with no key too: the game's own copy of a look (0x01AD8E10) reads them there
             if (*reinterpret_cast<const uint32_t*>(rec) == w.item) w.style = *reinterpret_cast<const uint32_t*>(rec + 4);
             if (!readableIn(seen, rec, kRecordScan + 12)) continue;
+            if (*reinterpret_cast<const uint32_t*>(rec) == w.item) w.pack = *reinterpret_cast<const uint32_t*>(rec + 8);  // the one it shows in
             for (uint32_t o = 0; o <= kRecordScan; o += 4) {  // the key, checked: its item, and the 0xFF that ends every key
                 const uint8_t* k = reinterpret_cast<const uint8_t*>(rec + o);
                 uint32_t item = 0;
@@ -985,6 +986,9 @@ bool canWear(std::string* why) {
 }
 
 bool pieceKey(const Ped& p, uint32_t item, PieceKey* out, std::string* why, uint32_t pack) {
+    // The Motocross Jerseys (Lucia's, Jason's) have no version in the default pack. Without one the game shows Lucia's cut
+    // for under the chest guard, open at the front and back, and neither stays on with the pants and boots: the whole one.
+    if ((item == 0x3C0B95D5u || item == 0x76151F48u) && (!pack || pack == 0x44E21C90u)) pack = 0x7374B376u;
     *out = PieceKey{};
     if (!canWear(why)) return false;
     uint64_t ped = 0, meta = 0;
@@ -1218,6 +1222,7 @@ bool worn(const Ped& p, std::vector<Worn>* out, std::string* why) {
         const uint64_t pack = simPack.count(w.item) ? simPack[w.item] : kUsualStyle;
         if (w.item) w.style = uint32_t(pack);  // in the record with or without a key
         if (w.item && !simKeyless.count(w.item)) { w.key.lo = w.item | (pack << 32); w.key.hi = 0xFF0F0011u; w.key.gender = 1; w.keyAt = 0; }
+        if (simPack.count(w.item)) w.pack = simPack[w.item];
         out->push_back(w);
     }
     undo::ownClothes(p, out);  // 0.15.0
@@ -1346,8 +1351,10 @@ bool dress(const Ped& p, const std::vector<uint32_t>& items, std::string* why) {
 // before that read such a piece as they always have, by its first two.
 std::string wornToken(const Worn& x) {
     std::string s = util::fmt("%08X:%08X", x.item, x.cat);
-    if (x.keyAt >= 0) return s + util::fmt(":%016llX:%08X:%d", (unsigned long long)x.key.lo, x.key.hi, x.key.gender);
-    return x.style ? s + util::fmt(":%08X", x.style) : s;
+    // the pack it shows in last, where that isn't the one it was asked for in
+    const std::string shown = x.pack && x.pack != styleOf(x) ? util::fmt(":%08X", x.pack) : std::string();
+    if (x.keyAt >= 0) return s + util::fmt(":%016llX:%08X:%d", (unsigned long long)x.key.lo, x.key.hi, x.key.gender) + shown;
+    return x.style || x.pack ? s + util::fmt(":%08X", x.style) + shown : s;
 }
 bool wornFrom(const std::string& token, Worn* out) {
     *out = Worn{};
@@ -1361,9 +1368,10 @@ bool wornFrom(const std::string& token, Worn* out) {
         out->key.gender = atoi(f[4].c_str());
         out->keyAt = out->key.lo ? 0 : -1;
         out->style = uint32_t(out->key.lo >> 32);
-    } else if (f.size() == 3) {
+    } else if (f.size() >= 3) {
         out->style = uint32_t(strtoul(f[2].c_str(), nullptr, 16));
     }
+    if (f.size() == 4 || f.size() == 6) out->pack = uint32_t(strtoul(f.back().c_str(), nullptr, 16));
     return out->item != 0;
 }
 bool fullForNow(const Ped& p, uint32_t item) {

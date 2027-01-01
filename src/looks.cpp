@@ -51,6 +51,9 @@
 #include <cstring>
 #include <map>
 
+#if !(defined(_WIN32) && defined(_MSC_VER))
+namespace metaped { extern int simRoom; }
+#endif
 namespace looks {
 
 const char* text(Result r) {
@@ -355,6 +358,7 @@ int gamePed(const Ped& p, const Target& t, uint64_t* ped) {
 int gamePin(uint64_t model, std::string* why) {
     if (!simOn) { if (why) *why = "needs game build 1.0.2.1"; return -1; }
     if (!model) { if (why) *why = "that model isn't in the game's model list"; return 0; }
+    if (metaped::simRoom >= 0 && metaped::simRoom < 128) { metaped::PieceKey k; metaped::requestPiece(k, why); return 0; }
     simPinned.insert(model);
     if (simPin) simPin(model);
     return 1;

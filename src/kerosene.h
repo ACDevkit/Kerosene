@@ -1052,6 +1052,16 @@ void readSettings(const util::Ini& ini);  // 0.15.0 (#407): settings.ini hair_co
 bool wardrobeClothing(uint32_t item);      // 0.15.0: a piece of the Wardrobe's clothing, whatever category the game files it under
 bool colourNeedsBuild(uint32_t item);      // 0.15.0 (#407): a hair or brow colour: it shows once the look is built again whole
 std::vector<uint32_t> wornItems(bool* ok = nullptr);  // what the wardrobe of the lead you are says they wear (items); *ok: it could be read
+// 0.15.1: the group of Extra Pieces a row kept by its name is on now (the tights were in Pants before): *group changed to it
+void movedGroup(const std::string& row, std::string* group);
+// A key bound to a row of a clothing category or of an Extra Pieces group: `title`'s is the one `page` lists now, so the row
+// is there whichever was open last. Returns the one it listed, for groupBack once the row has run (kNoGroup: no change).
+constexpr int kNoGroup = -1000;
+int showGroup(const std::string& page, const std::string& title);
+void groupBack(const std::string& page, int group);
+// A clothing category's names on Jason's and Lucia's pages, when `title` is one of them (else none): a favorite saved on one
+// is found on the other's.
+std::vector<std::string> categoryTitles(const std::string& title);
 uint32_t heldOutfit();              // the outfit the game holds for the lead you are now (0 none)
 void clearHeldOutfit();             // the outfit the game holds for the lead you are cleared (kept for Restore Story Outfit)
 // 0.13.1: what p shows now kept as the outfits the game holds for story character `character` (Jason 0x072B3FF4, Lucia
@@ -1175,10 +1185,11 @@ bool pieceKey(const Ped& p, uint32_t item, PieceKey* out, std::string* why = nul
 // Every piece on the ped: its item and category, and its key when the game's record of it holds a valid one (keyAt >= 0).
 // style (0.15.5, #546): how it's worn (tucked, rolled, a hood up...), as the game's record of it says, also where that holds no key:
 // none of Jason's and Lucia's own pieces has one. 0: not read.
-struct Worn { uint32_t item = 0, cat = 0; uint64_t def = 0; PieceKey key; int keyAt = -1; uint32_t style = 0; };
+// pack (#551): the one it shows in, which can be another than the style asked for (a hood down under a hat). 0: not read.
+struct Worn { uint32_t item = 0, cat = 0; uint64_t def = 0; PieceKey key; int keyAt = -1; uint32_t style = 0; uint32_t pack = 0; };
 constexpr uint32_t kUsualStyle = 0x44E21C90u;  // "base"
 inline uint32_t styleOf(const Worn& x) { return x.style ? x.style : x.keyAt >= 0 ? uint32_t(x.key.lo >> 32) : 0; }
-std::string wornToken(const Worn& x);                       // item:category[:key lo:key hi:gender], or item:category:style without a key
+std::string wornToken(const Worn& x);                       // item:category[:key lo:key hi:gender], or item:category:style without a key; [:pack] last when it shows in another
 bool wornFrom(const std::string& token, Worn* out);         // and read back; false: not one
 bool worn(const Ped& p, std::vector<Worn>* out, std::string* why = nullptr);
 // The raw bytes behind every piece (lab `mped raw`, 0.12.1): the component's entry (0x28 bytes), the record the entry points to
