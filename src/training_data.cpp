@@ -262,16 +262,15 @@ struct WorkEntry {
     int32_t points;
 };
 static_assert(sizeof(WorkArrayHeader) == 0x28 && sizeof(WorkEntry) == 8 && offsetof(WorkListHeader, count) == 0x10);
-// Syncs ScriptCharacterPhysique's effort work-list (f_58 strength, f_60 cardio, f_68 focus).
-// The game's maintenance handler recomputes points from this list on every tick, overwriting raw writes to Record.
+// Syncs ScriptCharacterPhysique's focus effort work-list (f_68).
+// The game's focus maintenance handler recomputes focusPoints from this list on every tick, overwriting raw writes to Record.
 // training::write() runs on ViceHook's script fiber, serialized with story VM ticks, so replaceBytes has no concurrent writer.
-bool syncWorkList(int who, uintptr_t physiqueObj, Skill skill, int desiredPoints, uint32_t ownerDate, uint32_t updateStamp) {
-    const char *skillName = skill == Strength ? "strength" : skill == Cardio ? "cardio" : "focus";
-    const size_t listOffset = skill == Strength ? 0x58 : skill == Cardio ? 0x60 : 0x68;
+bool syncFocusWorkList(int who, uintptr_t physiqueObj, int desiredPoints, uint32_t ownerDate, uint32_t updateStamp) {
+    constexpr size_t kFocusListOffset = 0x68;
     uintptr_t listPtr = 0;
-    if (!loadAt(physiqueObj + listOffset, listPtr))
+    if (!loadAt(physiqueObj + kFocusListOffset, listPtr))
         return false;
-    // A null List<WorkEntry> pointer means the story VM has not allocated an effort list for this skill;
+    // A null List<WorkEntry> pointer means the story VM has not allocated a focus effort list;
     // the maintenance handler skips null lists rather than overwriting Record, so there is nothing to sync.
     if (!listPtr)
         return true;
@@ -284,8 +283,8 @@ bool syncWorkList(int who, uintptr_t physiqueObj, Skill skill, int desiredPoints
     if (arr.length > 4096 || arr.capacity < arr.length || arr.capacity > 4096 ||
         arr.elemSize != sizeof(WorkEntry) || (arr.flags & 1u) != 0 || (arr.elemGcDesc & 7ull) != 1ull ||
         list.count > arr.length || !arena.contains(list.array, sizeof(WorkArrayHeader) + size_t(arr.length) * sizeof(WorkEntry))) {
-        util::log("training: %s %s work list skipped (len=%u cap=%u elem=%u flags=0x%X gc=0x%llX count=%u)",
-                  who ? "Lucia" : "Jason", skillName, arr.length, arr.capacity, arr.elemSize, arr.flags,
+        util::log("training: %s focus work list skipped (len=%u cap=%u elem=%u flags=0x%X gc=0x%llX count=%u)",
+                  who ? "Lucia" : "Jason", arr.length, arr.capacity, arr.elemSize, arr.flags,
                   static_cast<unsigned long long>(arr.elemGcDesc), list.count);
         return false;
     }
@@ -297,13 +296,13 @@ bool syncWorkList(int who, uintptr_t physiqueObj, Skill skill, int desiredPoints
             if (!replaceBytes(listPtr + offsetof(WorkListHeader, count), &prevCount, &zero, sizeof(zero)))
                 return false;
         }
-        util::log("training: %s %s work list synced (base=+0x28, len=%u, count %u -> 0, points 0)",
-                  who ? "Lucia" : "Jason", skillName, arr.length, prevCount);
+        util::log("training: %s focus work list synced (base=+0x28, len=%u, count %u -> 0, points 0)",
+                  who ? "Lucia" : "Jason", arr.length, prevCount);
         return true;
     }
     if (arr.length == 0) {
-        util::log("training: %s %s work list skipped (empty backing array, cap=%u)",
-                  who ? "Lucia" : "Jason", skillName, arr.capacity);
+        util::log("training: %s focus work list skipped (empty backing array, cap=%u)",
+                  who ? "Lucia" : "Jason", arr.capacity);
         return false;
     }
     WorkEntry existing{};
@@ -327,12 +326,12 @@ bool syncWorkList(int who, uintptr_t physiqueObj, Skill skill, int desiredPoints
         const uint32_t one = 1;
         if (!replaceBytes(listPtr + offsetof(WorkListHeader, count), &prevCount, &one, sizeof(one))) {
             if (entryWritten && !replaceBytes(list.array + elemBase, &next, &existing, sizeof(existing)))
-                util::log("training: %s %s work list rollback failed (partial state)", who ? "Lucia" : "Jason", skillName);
+                util::log("training: %s focus work list rollback failed (partial state)", who ? "Lucia" : "Jason");
             return false;
         }
     }
-    util::log("training: %s %s work list synced (base=+0x28, len=%u, count %u -> 1, points %d, date=0x%X)",
-              who ? "Lucia" : "Jason", skillName, arr.length, prevCount, desiredPoints, stamp);
+    util::log("training: %s focus work list synced (base=+0x28, len=%u, count %u -> 1, points %d, date=0x%X)",
+              who ? "Lucia" : "Jason", arr.length, prevCount, desiredPoints, stamp);
     return true;
 }
 } // namespace
@@ -589,31 +588,23 @@ bool write(int who, Skill skill, Value desired) {
     const bool recordChanged = !(old == desired);
     if (recordChanged && !replaceBytes(field, &old, &desired, bytes))
         return false;
-    bool bodyChanged = false;
-    int shape = r.body;
     if (skill == Strength) {
         // Types 0..15 cover four strength and four weight grades. Lucia's
         // fifth strength grade has just one presentation, type 16, at any weight.
-        shape = std::min(16, 4 * desired.level + r.weight);
-        if (shape != r.body) {
-            if (!replaceBytes(base + offsetof(Record, body), &r.body, &shape, sizeof(shape))) {
-                if (recordChanged && !replaceBytes(field, &desired, &old, bytes))
-                    util::log("training: %s strength record rollback failed (partial state)", who ? "Lucia" : "Jason");
-                return false;
-            }
-            bodyChanged = true;
+        const int shape = std::min(16, 4 * desired.level + r.weight);
+        if (shape != r.body && !replaceBytes(base + offsetof(Record, body), &r.body, &shape, sizeof(shape))) {
+            if (recordChanged && !replaceBytes(field, &desired, &old, bytes))
+                util::log("training: %s strength record rollback failed (partial state)", who ? "Lucia" : "Jason");
+            return false;
         }
     }
-    if (old.points != desired.points || old.level != desired.level) {
+    if (skill == Focus && (old.points != desired.points || old.level != desired.level)) {
         uint32_t ownerDate = 0;
         if (!loadAt(owner + 0x60, ownerDate))
             ownerDate = 0;
-        if (!syncWorkList(who, base - sizeof(uintptr_t), skill, desired.points, ownerDate, uint32_t(r.updateStamp))) {
-            const char *skillName = skill == Strength ? "strength" : skill == Cardio ? "cardio" : "focus";
-            if (bodyChanged && !replaceBytes(base + offsetof(Record, body), &shape, &r.body, sizeof(r.body)))
-                util::log("training: %s strength body rollback failed (partial state)", who ? "Lucia" : "Jason");
+        if (!syncFocusWorkList(who, base - sizeof(uintptr_t), desired.points, ownerDate, uint32_t(r.updateStamp))) {
             if (recordChanged && !replaceBytes(field, &desired, &old, bytes))
-                util::log("training: %s %s record rollback failed (partial state)", who ? "Lucia" : "Jason", skillName);
+                util::log("training: %s focus record rollback failed (partial state)", who ? "Lucia" : "Jason");
             return false;
         }
     }

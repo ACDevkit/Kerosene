@@ -35,8 +35,9 @@ Each work-list is a `List<WorkEntry>` (`array` at `+0x08`, `count` at `+0x10`) b
 40-byte (`0x28`) header (`length` `+0x08`, `capacity` `+0x0C`, `elemSize` `+0x10`, `flags` `+0x14`, `elemGcDesc`
 `+0x18`, `elemType` `+0x20`, elements starting at `+0x28`), where each `WorkEntry` is `{ uint32_t date; int32_t points; }`.
 The focus maintenance handlers (`gamemodes` `0x1F8F58` Lucia / `0x22413B` Jason) recompute `focusPoints` from `f_68` on
-every tick, so Kerosene syncs the work-list entry whenever points or levels change (choosing the entry date from
-`owner + 0x60` first, falling back to the newest existing entry date and then `updateStamp`).
+every tick, so Kerosene syncs the focus work-list entry (`+0x68`) whenever focus points or levels change (choosing the
+entry date from `owner + 0x60` first, falling back to the newest existing entry date and then `updateStamp`). Strength
+and cardio edits continue writing `Record` directly.
 
 Levels count from 0 (the app shows 1). Strength and cardio go to 3 (4 in the app); Lucia's strength has a fifth,
 special level, index 4, with one body (muscle 100, weight 40 in the profile). Workouts are 0..3: three completed
