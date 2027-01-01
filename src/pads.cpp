@@ -1360,6 +1360,7 @@ bool g_nativeLooked = false;                 // settled: such a layer's pads are
 ULONGLONG g_nativeNext = 0;                  // when to look again until then
 bool g_nativeWait = false;                   // such a layer, but the game hasn't made its pad objects yet: no other pad filter goes in
 bool g_native = false;                       // the filter is in
+bool g_foreignPadUpdate = false;             // native layer, but another update owns the slot
 
 // Has the layer put its own function in the place of the game's pad update? Only then is anything here changed.
 bool nativeLayer(const BYTE* base) {
@@ -1409,8 +1410,9 @@ bool nativeInstall() {
         util::log("pads: this layer hands the game its pads itself: the filter an earlier copy of Kerosene put there goes on");
     } else {
         if (cur != base + kNatPadUpdate) {
+            g_foreignPadUpdate = true;
             util::log("pads: this layer hands the game its pads itself, and the game's pad update isn't in its table where "
-                      "1.0.2.1 has it (another mod's?): pad combos reach the game too");
+                      "1.0.2.1 has it (another mod's?): pad combos reach the game too; the menu will block INPUT_PHONE");
             return true;
         }
         n = static_cast<NatData*>(VirtualAlloc(nullptr, sizeof(NatData), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
@@ -2982,6 +2984,14 @@ void block(uint32_t what) {
     if (what & VH_BLOCK_PAD_NAV) keepFromGame();
 }
 
+void blockMenu(uint32_t keys) {
+    block(keys | VH_BLOCK_PAD_NAV);
+    // Vodka Continued native can still pass a DualSense's d-pad Up to the game. Leave the other
+    // update alone and suppress just INPUT_PHONE for this frame. The menu reads the pad separately.
+    if (g_foreignPadUpdate && g_padInput && g_filterEnabled)
+        PAD::DISABLE_CONTROL_ACTION(0, 0x4CF871D0, TRUE);
+}
+
 // Key Bindings' Keep From Game (0.11.0): one key, this frame, through the same per-key filter as the open menu's keys.
 bool blockKey(int vk) {
     if (vk <= 0 || vk >= 256 || !keyFilterOn()) return false;
@@ -3037,6 +3047,7 @@ void block(uint32_t what) {  // the simulator: ViceHook's flags (no keyboard fil
     if (what & kBlockMenuKeys) vh |= VH_BLOCK_KEYBOARD;
     if (vh) blockGameInput(vh);
 }
+void blockMenu(uint32_t keys) { block(keys | VH_BLOCK_PAD_NAV); }
 bool g_simKeyFilter = false;  // a test turns the keyboard filter on (sim.cpp)
 std::vector<int> g_simBlocked;  // the keys blockKey kept this frame
 bool blockKey(int vk) {

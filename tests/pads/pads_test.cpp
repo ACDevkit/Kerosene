@@ -33,6 +33,21 @@ static void* g_gameBase = nullptr;  // null: this program
 extern "C" void* getGameBase() { return g_gameBase ? g_gameBase : GetModuleHandleW(nullptr); }
 static uint32_t g_vhBlock = 0;  // what was asked of ViceHook
 extern "C" void blockGameInput(uint32_t what) { g_vhBlock |= what; }
+// Record the per-frame game action requested by blockMenu on an unfiltered native pad.
+static uint64_t g_nativeId, g_args[3];
+static int g_argCount, g_phoneBlocks, g_otherCalls;
+extern "C" void nativeInit(uint64_t id) { g_nativeId = id; g_argCount = 0; }
+extern "C" void nativePush64(uint64_t arg) {
+    if (g_argCount < 3) g_args[g_argCount] = arg;
+    ++g_argCount;
+}
+extern "C" uint64_t* nativeCall() {
+    if (g_nativeId == 0xF863094301664992ull && g_argCount == 3 && !g_args[0] && g_args[1] == 0x4CF871D0 && g_args[2] == 1)
+        ++g_phoneBlocks;
+    else
+        ++g_otherCalls;
+    return nullptr;
+}
 static bool g_darner = false;  // the test runs "under darner"
 namespace ui {
 bool underDarner() { return g_darner; }
@@ -178,6 +193,7 @@ static int nativePads() {
                       Down = 1u << 14, Left = 1u << 15, All = 0xFFFC, Nav = Up | Down | Left | Right | A | B };
     // Another copy of Kerosene (a hot reload, or one that takes over), or a fresh start.
     const auto another = [] {
+        pads::g_foreignPadUpdate = false;
         pads::g_native = pads::g_nativeLooked = pads::g_nativeWait = pads::g_giUnreachable = false;
         pads::g_natData = nullptr, pads::g_giNext = 0, pads::g_camKeepAt = 0, pads::g_nativeNext = 0, pads::g_lastKeep = 0;
         pads::g_hid = nullptr, pads::g_hidDone = false, pads::g_hidNext = 0, pads::g_hidTries = 0;
@@ -218,7 +234,8 @@ static int nativePads() {
     CHECK(pads::cameraPadKept(), "a camera mode or an addon can have the whole pad");
     CHECK(!pads::g_hid && pads::g_hidTries == 0, "darner's own reader is left alone");
     CHECK(natFrame(All) == All && natTriggers(0.75f, 0.5f) && natSticks(0.5f, -0.5f, 0.25f, -0.25f), "menu closed: the game gets all of it");
-    pads::keepFromGame();
+    pads::blockMenu(pads::kBlockMenuKeys);
+    CHECK(!g_phoneBlocks && !g_otherCalls, "working native pad filter: no action fallback");
     CHECK(natFrame(All) == (All & ~Nav) && natTriggers(0.75f, 0.5f) && natSticks(0.5f, -0.5f, 0.25f, -0.25f), "menu open: d-pad, A and B kept from the game, the rest not");
     uint32_t got = 0;
     CHECK(pads::layerButtons(&got) && got == 0xF3FF, "the layer's own buttons are still known, before the filter");
@@ -391,6 +408,19 @@ static int nativePads() {
     pads::tick();
     CHECK(!pads::g_native && pads::g_stubs.empty() && natSlot() == theirs, "something else in the table (some mod's): left alone");
     CHECK(pads::g_nativeLooked, "for good");
+    pads::blockMenu(pads::kBlockMenuKeys);
+    pads::blockMenu(VH_BLOCK_KEYBOARD);
+    CHECK(g_phoneBlocks == 2 && !g_otherCalls && natSlot() == theirs, "navigation and typing: only INPUT_PHONE, once each frame");
+    pads::tick();
+    pads::block(VH_BLOCK_PAD_NAV);
+    CHECK(g_phoneBlocks == 2, "menu closed: neither a tick nor an addon's pad capture blocks the phone");
+    pads::g_filterEnabled = false;
+    pads::blockMenu(pads::kBlockMenuKeys);
+    pads::g_filterEnabled = true;
+    pads::g_padInput = false;
+    pads::blockMenu(pads::kBlockMenuKeys);
+    pads::g_padInput = true;
+    CHECK(g_phoneBlocks == 2 && !g_otherCalls, "pad_game_filter=0 or pad_input=0: leave the phone alone");
     CHECK(pads::g_hidTries == 1 || pads::g_hid, "and darner's own reader is looked for instead");
     for (const bool gameInput : {false, true}) {
         printf("-- the pad objects made late, %s GameInput\n", gameInput ? "with" : "without");
