@@ -1533,6 +1533,45 @@ void buildArmour(ui::Menu& m) {
     }).exp();
 }
 
+// #675: each name hashes to a part in just that model's presets (vehicle_model_parts.txt).
+// Only the Comet's has a name in vehicle_parts.txt. Don't infer a kit from a fender, a style or a full build.
+uint32_t widebodyPart(uint64_t model) {
+    static const struct { uint64_t model; uint32_t item; } kits[] = {
+        {util::modelKey("allander"), util::joaat("allander_widebody_01")},
+        {util::modelKey("caracara4x4"), util::joaat("caracara4x4_widebody")},
+        {util::modelKey("cometretro"), util::joaat("cometretro_body_kit_widearch_01")},
+        {util::modelKey("elegy"), util::joaat("elegy_bodykit_widearch_01")},
+    };
+    for (const auto& k : kits) if (k.model == model) return k.item;
+    return 0;
+}
+
+// vehicleModFits can answer -1 while ViceHook makes its catalog. Wait for a definite yes.
+uint32_t widebodySlot(const Vehicle& v, uint32_t item) {
+    if (widebodyPart(game::modelOf(v)) != item || api().fits(v, item) != 1 || vpresets::unmoddable(v)) return 0;
+    freshCatalog();
+    const uint32_t slot = slotOf(item);
+    const vmods::CatalogItem* part = itemInfo(item);
+    if (!slot || slot == item || !part || part->setup || part->slot != slot || readSlot(v, slot) < 0) return 0;
+    return slot;
+}
+
+void widebodyRow(ui::Menu& m, const Car& c) {
+    const uint32_t item = widebodyPart(c.model);
+    if (!item || !c.readable || !apiParts() || !api().fits || api().fits(c.v, item) == 0) return;
+    m.action("Widebody Kit", "Fit this model's widebody part without applying a full build. Back to Stock undoes all "
+             "Mod Shop changes on this vehicle.", [car = c.v, item] {
+        const Vehicle v = needCar();
+        if (!v.valid()) return;
+        if (stillChanging(v)) return util::notify("Still putting the last parts on: a moment");
+        const uint32_t slot = v == car ? widebodySlot(v, item) : 0;
+        if (!slot) return util::notify("Can't verify the widebody kit for this vehicle. Reopen Mod Shop and try again.");
+        if (!onCar(v, item)) fit(v, slot, item, false);
+    }).val([car = c.v, item] {
+        return game::vehicle() == car && onCar(car, item) ? i18n::tr("Fitted") : std::string();
+    }).exp();
+}
+
 void buildRoot(ui::Menu& m) {
     load();
     const Car& c = car(true);
@@ -1555,6 +1594,7 @@ void buildRoot(ui::Menu& m) {
         .link("Vehicle Armour", g_armour, "The game's own bulletproof parts: glass, tyres and body armour (it also covers the "
               "engine), on any vehicle.")
         .markNew("0.14.5");  // D-E-N-U's #262 (#240): beside Random Look and Back to Stock, which also act on the whole car
+    widebodyRow(m, c);
     for (int g = 0; g < kGroupCount; ++g) {
         size_t n = 0;
         bool any = false;
