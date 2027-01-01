@@ -412,6 +412,10 @@ KEROSENE_SIM_ROOT="$PWD/run_grip/" KEROSENE_SIM_GRIP=1 ./sim
 rm -rf run_startup && mkdir -p run_startup/mods/Kerosene && cp -r ../../data/* run_startup/mods/Kerosene/
 for n in 1 2 3; do KEROSENE_SIM_ROOT="$PWD/run_startup/" KEROSENE_SIM_STARTUP=$n ./sim; done
 rm -rf run_startup
+# Heavy Vehicle (0.15.6), with stand-ins for ViceHook's handling calls: two sessions.
+rm -rf run_heavy && mkdir -p run_heavy/mods/Kerosene && cp -r ../../data/* run_heavy/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_heavy/" KEROSENE_SIM_HEAVY=1 ./sim
+KEROSENE_SIM_ROOT="$PWD/run_heavy/" KEROSENE_SIM_HEAVY=2 ./sim
 # Vehicle Jump (0.10.3).
 rm -rf run_vjump && mkdir -p run_vjump/mods/Kerosene && cp -r ../../data/* run_vjump/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_vjump/" KEROSENE_SIM_VJUMP=1 ./sim
