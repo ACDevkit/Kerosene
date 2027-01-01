@@ -1,6 +1,7 @@
 // Kerosene - vehicle and ped model lists.
 //
-// Lists come from Kerosene\vehicles.txt and Kerosene\peds.txt ("category|name" or "category|name|0xKEY"),
+// Lists come from Kerosene\vehicles.txt and Kerosene\peds.txt ("category|name" or "category|name|0xKEY";
+// a ped whose name nobody knows has its key as the name, and "name=<shown>;body=<f, m...>" after it),
 // with a built-in copy as fallback. Each name becomes the game's 64-bit model key (util::modelKey).
 // In game, every model is checked once (IS_MODEL_A_VEHICLE / IS_MODEL_A_PED with the full key, a few per
 // frame); the menu hides models the game rejects, so the list on screen only holds models that exist in
@@ -131,7 +132,9 @@ const BuiltInPed* builtInPed(uint64_t key) {
             const std::vector<std::string> parts = util::split(l, '|');
             if (parts.size() < 2) continue;
             const std::string name = util::trim(parts[1]);
-            m[util::modelKey(name)] = {name, parts[0].rfind("Animals", 0) == 0};
+            // the key in the line, when it has one: a ped whose name nobody knows is listed by it
+            const uint64_t k = parts.size() > 2 ? strtoull(util::trim(parts[2]).c_str(), nullptr, 16) : 0;
+            m[k ? k : util::modelKey(name)] = {name, parts[0].rfind("Animals", 0) == 0};
         }
         return m;
     }();

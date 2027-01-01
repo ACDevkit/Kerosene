@@ -154,7 +154,7 @@ namespace wardrobe { void shopNoteExtras(const std::vector<uint32_t>& items); bo
 namespace clothingRoom { bool moreRoom(); bool passersBy(); }  // clothing_room.cpp (0.15.5)
 namespace clothingRoom { bool moreRoom(); bool passersBy(); void setMoreRoom(bool on); int ownedMost(); }  // clothing_room.cpp (0.15.5)
 namespace game { int lead(); int swappedFrom(); bool transformed(); int leadOfModel(uint64_t key); }
-namespace peds { void testBecome(uint64_t key, const std::string& label, int look); bool testIsAnimal(uint64_t key); void testRestore(); }
+namespace peds { std::string nameOf(uint64_t key); void testBecome(uint64_t key, const std::string& label, int look); bool testIsAnimal(uint64_t key); void testRestore(); }
 namespace player { void testSwap(); void reset(); }  // Swap Character, as the row does (0.12.0)
 namespace wearlook { void tattooOff(const Ped& p, uint32_t item, bool wasOn); int* mode(); bool* keep(); bool* match(); char bodyOf(uint64_t model); int start(uint64_t model, int index, std::string* why); std::string status(); void revert(); void again(); void testReset(); uint64_t model(); bool active(); int onMask(); bool anyOn(); bool customized(); }
 namespace bodyshape { void simSet(bool on, int who); std::string simStatus(); }
@@ -6868,7 +6868,8 @@ static int dumpRun() {
                 if (a == std::string::npos) continue;
                 std::string m = s.substr(a + 1, s.find('|', a + 1) == std::string::npos ? std::string::npos : s.find('|', a + 1) - a - 1);
                 while (!m.empty() && (m.back() == '\n' || m.back() == '\r' || m.back() == ' ')) m.pop_back();
-                const uint64_t k = mkey(m);
+                // a ped whose name nobody knows is listed by its key
+                const uint64_t k = m.rfind("0x", 0) == 0 ? strtoull(m.c_str(), nullptr, 16) : mkey(m);
                 if (std::string(list) == "vehicles.txt") g_vehKeys.insert(k);
                 else if (std::string(list) == "peds.txt") g_pedOk.insert(k);
                 else g_objKeys.insert(k);
@@ -10052,6 +10053,44 @@ int main() {
                 m = g_notes.size();
                 pick(realCal, "Cal", 0);
                 CHECK(g_playerPed == 0x8888 && wearlook::model() == realCal, "and back to Jason for Cal");
+                // Models whose name nobody knows are listed by their key, with a shown name and a body (tools/unnamed_peds.txt).
+                {
+                    int n = 0, bad = 0, twice = 0, women = 0, men = 0;
+                    uint64_t her = 0;
+                    std::string first, herName;
+                    std::set<uint64_t> keys;
+                    std::set<std::string> shownNames;
+                    for (const models::Model& md : models::list(models::PEDS)) {
+                        const bool byKey = md.name.rfind("0x", 0) == 0;
+                        twice += byKey && !keys.insert(md.key).second;
+                        if (!byKey) { twice += keys.count(md.key) != 0; continue; }
+                        ++n;
+                        const std::string nm = peds::nameOf(md.key);
+                        const char body = wearlook::bodyOf(md.key);
+                        const bool woman = nm.find("(Female)") != std::string::npos, man = nm.find("(Male)") != std::string::npos;
+                        women += woman; men += man;
+                        twice += !shownNames.insert(nm).second;
+                        const bool ok = md.name.size() == 18 && md.key == strtoull(md.name.c_str(), nullptr, 16) && woman != man &&
+                                        nm.find_first_of(";=") == std::string::npos && (woman ? body == 'f' : body == 'm' || body == 'b');
+                        if (!ok) { ++bad; if (first.empty()) first = md.name + " " + nm + " " + body; }
+                        if (!her && nm == "Dancer (Female)") { her = md.key; herName = nm; }
+                    }
+                    CHECK(n == 183 && women == 83 && men == 100 && !bad && !twice,
+                          "183 models without a known name: the key is the one in the line, the shown name says who, and the body fits (%d listed, %d women, %d men, %d wrong %s, %d twice)",
+                          n, women, men, bad, first.c_str(), twice);
+                    const uint64_t club = mkey("s_f_x_nm_dancerjackofhearts_00"), dj = mkey("s_m_x_nm_jackofheartsdj_00");
+                    CHECK(club == 0x4280DAAFAEE27BD2ull && peds::nameOf(club) == "S F X Nm Dancerjackofhearts 00" && wearlook::bodyOf(club) == 'f' && wearlook::bodyOf(dj) == 'm',
+                          "Jack of Hearts: the dancer and the DJ by their own names, with their bodies (%s)", peds::nameOf(club).c_str());
+                    g_pedOk.insert(her);
+                    looks::simLooks[her] = 3;
+                    m = g_notes.size();
+                    pick(her, herName.c_str(), 1);
+                    CHECK(her && g_playerPed == 0x8899 && looks::simLastDonor == her && notedSince("Switched to Lucia", m) && notedSince("Dancer (Female)", m),
+                          "a woman without a known name: Match Body switches Jason to Lucia, who wears her look (%s)", wearlook::status().c_str());
+                    m = g_notes.size();
+                    pick(realCal, "Cal", 0);
+                    CHECK(g_playerPed == 0x8888 && wearlook::model() == realCal, "and back to Jason for Cal again");
+                }
                 {   // 0.15.5 (#494): a child's look on Jason stays as the game makes it: no piece comes off it or goes on over it,
                     // a change kept in wear_look.ini isn't done again, and Revert still gives him his own look back
                     const uint64_t kid = mkey("cs_tomas_kid"), kidHead = 0x4EAD0C1Du;
@@ -12354,6 +12393,22 @@ int main() {
         wardrobe::testPedWearOutfit(q2, 1); frames(800);
         CHECK(onPed(jacket) == 1 && onPed(jeans) == 1 && onPed(npcShoes) == 1 && !has("shorts") && calls("_0x33E80177B03DA5B6", twin, t) == 4 && notedSince("is wearing outfit 1", n),
               "outfit 1 on the other beach ped: its shorts off, the four pieces on (%s)", metaped::list(metaped::simLook).c_str());
+        {   // the same for a model without a known name: its outfit is kept by its key
+            const uint64_t key = 0xC1F0717847F9BD35ull;
+            auto wear = [&] { dress({{"heads", 0}, {"basetops", 0}, {"basebottoms", 0}, {"jackets", jacket}, {"jeans", jeans}}); };
+            const auto look0 = metaped::simLook; const auto defs0 = metaped::simDefs; const auto asks0 = metaped::simRequests;
+            Ped a, b; a.a = newEnt(0, key, 18.f, 20.f, 5.f, 0.f); b.a = newEnt(0, key, 19.f, 20.f, 5.f, 0.f); a.b = b.b = 0xBEEF;
+            wear();
+            const bool saved = wardrobe::testPedSaveOutfit(a, 2);
+            dress({{"heads", 0}, {"basetops", 0}, {"basebottoms", 0}});
+            const size_t n2 = g_notes.size();
+            wardrobe::testPedWearOutfit(b, 2); frames(800);
+            CHECK(saved && onPed(jacket) == 1 && onPed(jeans) == 1 && notedSince("Nightlife (Female) is wearing outfit 2", n2),
+                  "a model without a known name: its outfit saved, and worn by another ped of it (%s; %s)", g_notes.empty() ? "" : g_notes.back().c_str(),
+                  metaped::list(metaped::simLook).c_str());
+            W[a.a].deleted = W[b.a].deleted = true;
+            metaped::simLook = look0; metaped::simDefs = defs0; metaped::simRequests = asks0;
+        }
         int maxAsks = 0; for (auto& [k, v] : metaped::simRequests) maxAsks = std::max(maxAsks, v);
         CHECK(maxAsks <= 4, "the four pieces loaded together (at most %d requests each, not one piece after another)", maxAsks);
         {   // 0.15.5 (#546): an NPC's saved outfit and Put Clothes Back have how it's worn too
@@ -12450,16 +12505,22 @@ int main() {
             CHECK(!metaped::handsOff(d, nullptr) && !metaped::handsOff(q, nullptr), "an animal and a grown-up aren't refused");
             // every model Kerosene knows: who is left alone, by name
             std::set<std::string> alone;
+            int nameless = 0, dressed = 0;
             for (const std::string& l : util::readLines(util::dataDir() + L"peds.txt")) {
                 const size_t bar = l.find('|');
                 if (l.empty() || l[0] == '#' || bar == std::string::npos) continue;
                 const std::string name = l.substr(bar + 1, l.find('|', bar + 1) - bar - 1);
-                if (!metaped::mayChange(mkey(name.c_str()))) alone.insert(name);
+                const bool byKey = name.rfind("0x", 0) == 0;  // a ped whose name nobody knows
+                const bool may = metaped::mayChange(byKey ? strtoull(name.c_str(), nullptr, 16) : mkey(name.c_str()));
+                nameless += byKey; dressed += byKey && may;
+                if (!may) alone.insert(name);
             }
             std::string all; for (const std::string& a : alone) all += a + " ";
             for (const char* c : {"cs_tomas_baby", "cs_tomas_cousin_00", "cs_tomas_cousin_01", "cs_tomas_cousin_02", "cs_tomas_toddler", "cs_tomas_kid", "cs_kat_baby", "cs_rafanavarro"})
                 CHECK(alone.count(c), "left alone: %s", c);
             CHECK(alone.size() == 27, "in all: eight children, two too small to tell, 17 the game's data says nothing about (%zu: %s)", alone.size(), all.c_str());
+            CHECK(nameless == 183 && dressed == 183, "the 183 without a known name are grown-ups by the game's data: their clothes can be changed (%d of %d)", dressed, nameless);
+            CHECK(!metaped::mayChange(0xB7B4FC806678D5D2ull), "a model that isn't in Kerosene's own list is left alone");
             W[dog].deleted = true;
         }
         // a ped gone while its piece loads: nothing is put on anything
@@ -13044,7 +13105,7 @@ int main() {
         models::load();
         animals = 0;
         for (const models::Model& m : models::list(models::PEDS)) animals += m.category.rfind("Animals/", 0) == 0;
-        CHECK(animals == 304 && models::list(models::PEDS).size() == 2540, "the shipped peds.txt is read as it is");
+        CHECK(animals == 304 && models::list(models::PEDS).size() == 2757, "the shipped peds.txt is read as it is");
         frames(30);
     }
 

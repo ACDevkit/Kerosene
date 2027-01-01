@@ -292,6 +292,9 @@ char bodyOf(uint64_t model) {
     const BodyRow* end = kBodies + sizeof(kBodies) / sizeof(kBodies[0]);
     const BodyRow* r = std::lower_bound(kBodies, end, h, [](const BodyRow& a, uint32_t v) { return a.hash < v; });
     if (r != end && r->hash == h) return r->body;
+    // A model whose name nobody knows is listed by its key: its body is in its peds.txt line (body=f).
+    const size_t at = m->setup.find("body=");
+    if (at != std::string::npos && at + 5 < m->setup.size()) return m->setup[at + 5];
     // Not in the game's data of this build: the name's sex part (a_f_y_..., ig_..._m_00), when it has one.
     const std::string n = util::lower(m->name);
     if (n.find("_f_") != std::string::npos) return 'f';
