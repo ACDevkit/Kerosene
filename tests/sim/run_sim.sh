@@ -15,6 +15,13 @@ trap 'rm -f -- "$toast_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../toast_layout_test.cpp -o "$toast_test"
 "$toast_test"
 )
+# Reveal Places (World > Reveal Places): place ids, stored-list parsing and pruning.
+(
+reveal_test=$(mktemp)
+trap 'rm -f -- "$reveal_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../place_reveal_test.cpp -o "$reveal_test"
+"$reveal_test"
+)
 # Vehicle Pictures: the game's own store, not a pack's patch layer (#308).
 (
 store_test=$(mktemp)
