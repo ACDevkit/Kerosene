@@ -7131,7 +7131,7 @@ void tick(double now, float dt) {
             }
         }
         if (g_text.active) textInputFrame(now);
-        pads::block(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);  // typing: every key
+        pads::blockMenu(VH_BLOCK_KEYBOARD);  // typing: every key
     } else {
         if (g_btn[B_TOGGLE].pressed) { if (g_open) close(); else open(); }
         else if (g_open) navigate();
@@ -7150,7 +7150,7 @@ void tick(double now, float dt) {
         if (g_open || keepAll || (g_blockLinger && anyMenuKeyHeld())) {
             // Only the menu's own keys (WASD still walks and drives), every key while a hotkey is being set; the pad's
             // d-pad, A and B whichever way the layer reads the pad (pads.cpp).
-            pads::block((keepAll ? VH_BLOCK_KEYBOARD : 0) | pads::kBlockMenuKeys | VH_BLOCK_PAD_NAV);
+            pads::blockMenu((keepAll ? VH_BLOCK_KEYBOARD : 0) | pads::kBlockMenuKeys);
         } else {
             g_blockLinger = false;
         }

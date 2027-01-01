@@ -170,6 +170,8 @@ bool layerButtons(uint32_t* xinput);
 // With VH_BLOCK_KEYBOARD too (a hotkey being set): every key, also where only presses are kept (keepsPresses).
 constexpr uint32_t kBlockMenuKeys = 0x100;
 void block(uint32_t what);
+// On the UI fiber only: keep the menu's keyboard and pad navigation from the game this frame.
+void blockMenu(uint32_t keys);
 // This frame: the game doesn't get this one key (Key Bindings' Keep From Game, 0.11.0; lapses 0.4 s after the last
 // call). Only where the layer has a keyboard filter (the one kBlockMenuKeys uses): false where it hasn't, and nothing
 // is kept.
