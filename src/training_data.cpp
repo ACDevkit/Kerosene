@@ -152,8 +152,8 @@ void syncStat(int who, Skill skill, int level) {
 // unnamed natives sit beside GET_ATTRIBUTE_RANK / SET_ATTRIBUTE_BASE_RANK in the 1.0.2.1 executable and take the same
 // attribute numbers, for a character rather than a ped, so they work for the lead you aren't playing too.
 constexpr uint64_t kCharId = 0x0cde8acb5d22736dull, kAttrGet = 0x5bea2e0b99571f5aull, kAttrSet = 0xc9441974e6fa0bd7ull;
-constexpr int kAttrHealth = 0, kAttrStamina = 1;  // the ranks under the two maximums
-constexpr int kAttrWeight = 14, kAttrMuscle = 29, kAttrMaxHealth = 30, kAttrMaxStamina = 31;
+constexpr int kAttrHealth = 0, kAttrStamina = 1, kAttrFocus = 3;  // the ranks under the three maximums
+constexpr int kAttrWeight = 14, kAttrMuscle = 29, kAttrMaxHealth = 30, kAttrMaxStamina = 31, kAttrMaxFocus = 33;
 constexpr int kAttrMax = 1000;  // a rank above this is not a rank: nothing is written from it
 int characterId(int who) {
     if (who < 0 || who > 1 || !game::nativeOk(kCharId) || !game::nativeOk(kAttrGet) || !game::nativeOk(kAttrSet))
@@ -189,21 +189,23 @@ void syncAppearance(int who, int level) {
     setAttribute(who, id, kAttrMuscle, target);
 }
 // A level set here skips the game's settlement, and with it the reward item it would hand out (or take back): +10 to
-// max health per regular strength level, +10 to max stamina per cardio level. Lucia's special strength index adds nothing.
-// The game's own reward (3DCECF) moves the health or stamina rank under the maximum too, so what was missing stays
-// missing. The same here: with the maximum alone, each level a lock put back left that rank 10 lower for good (#617).
+// max health per regular strength level, +10 to max stamina per cardio level, +10 to max focus per focus level.
+// Lucia's special strength index adds nothing. The game's own reward (3DCECF) moves the health, stamina or focus rank
+// under the maximum too, so what was missing stays missing. The same here: with the maximum alone, each level a lock
+// put back left that rank 10 lower for good (#617).
 void syncRewards(int who, Skill skill, int from, int to) {
-    if (skill == Focus)
-        return;
     const int steps = std::min(to, kTopRegular) - std::min(from, kTopRegular);
-    const int id = steps ? characterId(who) : -1;
-    if (id < 0)
+    if (!steps)
         return;
-    const int which = skill == Strength ? kAttrMaxHealth : kAttrMaxStamina;
-    const int under = skill == Strength ? kAttrHealth : kAttrStamina;
-    const int old = attribute(id, which);
-    if (old < 1 || !sane(old))
+    const int which = skill == Strength ? kAttrMaxHealth : skill == Cardio ? kAttrMaxStamina : kAttrMaxFocus;
+    const int under = skill == Strength ? kAttrHealth : skill == Cardio ? kAttrStamina : kAttrFocus;
+    const char *label = skill == Strength ? "max health" : skill == Cardio ? "max stamina" : "max focus";
+    const int id = characterId(who);
+    const int old = id >= 0 ? attribute(id, which) : -1;
+    if (id < 0 || old < 1 || !sane(old)) {
+        util::log("training: %s %s reward skipped (id=%d old=%d)", who ? "Lucia" : "Jason", label, id, old);
         return;
+    }
     const int target = std::min(kAttrMax, std::max(1, old + steps * kRewardPerLevel));
     // Everything is read before anything is written. The ped you play has numbers of its own: its rank under the maximum
     // can be how it is right now, so it moves by its own and is never copied from the character.
@@ -225,7 +227,7 @@ void syncRewards(int who, Skill skill, int from, int to) {
             ATTRIBUTE::SET_ATTRIBUTE_BASE_RANK(ped, under, own);
     }
     util::log("training: %s %s reward %d -> %d (%+d levels), base %d -> %d", who ? "Lucia" : "Jason",
-              skill == Strength ? "max health" : "max stamina", old, target, steps, oldBase, base >= 0 ? base : oldBase);
+              label, old, target, steps, oldBase, base >= 0 ? base : oldBase);
 }
 bool replaceBytes(uintptr_t field, const void *before, const void *after, size_t size) {
 #if defined(_WIN32)
@@ -240,6 +242,97 @@ bool replaceBytes(uintptr_t field, const void *before, const void *after, size_t
     std::memcpy(reinterpret_cast<void *>(field), after, size);
     return true;
 #endif
+}
+struct WorkListHeader {
+    uintptr_t type;
+    uintptr_t array;
+    uint32_t count;
+};
+struct WorkArrayHeader {
+    uintptr_t type;
+    uint32_t length;
+    uint32_t capacity;
+    uint32_t elemSize;
+    uint32_t flags;
+    uint64_t elemGcDesc;
+    uintptr_t elemType;
+};
+struct WorkEntry {
+    uint32_t date;
+    int32_t points;
+};
+static_assert(sizeof(WorkArrayHeader) == 0x28 && sizeof(WorkEntry) == 8 && offsetof(WorkListHeader, count) == 0x10);
+// Syncs ScriptCharacterPhysique's focus effort work-list (f_68).
+// The game's focus maintenance handler recomputes focusPoints from this list on every tick, overwriting raw writes to Record.
+// training::write() runs on ViceHook's script fiber, serialized with story VM ticks, so replaceBytes has no concurrent writer.
+bool syncFocusWorkList(int who, uintptr_t physiqueObj, int desiredPoints, uint32_t ownerDate, uint32_t updateStamp) {
+    constexpr size_t kFocusListOffset = 0x68;
+    uintptr_t listPtr = 0;
+    if (!loadAt(physiqueObj + kFocusListOffset, listPtr))
+        return false;
+    // A null List<WorkEntry> pointer means the story VM has not allocated a focus effort list;
+    // the maintenance handler skips null lists rather than overwriting Record, so there is nothing to sync.
+    if (!listPtr)
+        return true;
+    WorkListHeader list{};
+    if (!loadAt(listPtr, list) || !list.array)
+        return false;
+    WorkArrayHeader arr{};
+    if (!loadAt(list.array, arr))
+        return false;
+    if (arr.length > 4096 || arr.capacity < arr.length || arr.capacity > 4096 ||
+        arr.elemSize != sizeof(WorkEntry) || (arr.flags & 1u) != 0 || (arr.elemGcDesc & 7ull) != 1ull ||
+        list.count > arr.length || !arena.contains(list.array, sizeof(WorkArrayHeader) + size_t(arr.length) * sizeof(WorkEntry))) {
+        util::log("training: %s focus work list skipped (len=%u cap=%u elem=%u flags=0x%X gc=0x%llX count=%u)",
+                  who ? "Lucia" : "Jason", arr.length, arr.capacity, arr.elemSize, arr.flags,
+                  static_cast<unsigned long long>(arr.elemGcDesc), list.count);
+        return false;
+    }
+    constexpr size_t elemBase = sizeof(WorkArrayHeader);
+    const uint32_t prevCount = list.count;
+    if (desiredPoints == 0) {
+        if (prevCount != 0) {
+            const uint32_t zero = 0;
+            if (!replaceBytes(listPtr + offsetof(WorkListHeader, count), &prevCount, &zero, sizeof(zero)))
+                return false;
+        }
+        util::log("training: %s focus work list synced (base=+0x28, len=%u, count %u -> 0, points 0)",
+                  who ? "Lucia" : "Jason", arr.length, prevCount);
+        return true;
+    }
+    if (arr.length == 0) {
+        util::log("training: %s focus work list skipped (empty backing array, cap=%u)",
+                  who ? "Lucia" : "Jason", arr.capacity);
+        return false;
+    }
+    WorkEntry existing{};
+    if (!loadAt(list.array + elemBase, existing))
+        return false;
+    uint32_t stamp = ownerDate;
+    if (!stamp && prevCount > 0) {
+        WorkEntry latest{};
+        if (loadAt(list.array + elemBase + size_t(prevCount - 1) * sizeof(WorkEntry), latest) && latest.date)
+            stamp = latest.date;
+        else if (existing.date)
+            stamp = existing.date;
+    }
+    if (!stamp)
+        stamp = updateStamp;
+    const WorkEntry next{stamp, desiredPoints};
+    const bool entryWritten = std::memcmp(&existing, &next, sizeof(next)) != 0;
+    if (entryWritten && !replaceBytes(list.array + elemBase, &existing, &next, sizeof(next)))
+        return false;
+    if (prevCount != 1) {
+        const uint32_t one = 1;
+        if (!replaceBytes(listPtr + offsetof(WorkListHeader, count), &prevCount, &one, sizeof(one))) {
+            if (entryWritten && !replaceBytes(list.array + elemBase, &next, &existing, sizeof(existing)))
+                util::log("training: %s focus work list rollback failed (partial state)", who ? "Lucia" : "Jason");
+            return false;
+        }
+    }
+    util::log("training: %s focus work list synced (base=+0x28, len=%u, count %u -> 1, points %d, date=0x%X)",
+              who ? "Lucia" : "Jason", arr.length, prevCount, desiredPoints, stamp);
+    return true;
 }
 } // namespace
 
@@ -482,24 +575,36 @@ bool read(int who, Skill skill, Value &result) {
 bool write(int who, Skill skill, Value desired) {
     Record r;
     uintptr_t base;
+    uintptr_t owner = 0;
     const auto live = currentArena();
     if (!arena.base || live.base != arena.base || live.size != arena.size || live.mapType != arena.mapType || who < 0 || who > 1 ||
-        !allowed(who, skill, desired) || !resolve(bound[who], who, r, base))
+        !allowed(who, skill, desired) || !resolve(bound[who], who, r, base, &owner))
         return false;
     const auto old = skillValue(r, skill);
     const size_t bytes = skill == Focus ? 2 * sizeof(int) : sizeof(Value);
     const uintptr_t field = base + (skill == Strength ? offsetof(Record, strength)
                                     : skill == Cardio ? offsetof(Record, cardio)
                                                       : offsetof(Record, focusLevel));
-    if (!(old == desired) && !replaceBytes(field, &old, &desired, bytes))
+    const bool recordChanged = !(old == desired);
+    if (recordChanged && !replaceBytes(field, &old, &desired, bytes))
         return false;
     if (skill == Strength) {
         // Types 0..15 cover four strength and four weight grades. Lucia's
         // fifth strength grade has just one presentation, type 16, at any weight.
         const int shape = std::min(16, 4 * desired.level + r.weight);
         if (shape != r.body && !replaceBytes(base + offsetof(Record, body), &r.body, &shape, sizeof(shape))) {
-            if (!(old == desired))
-                replaceBytes(field, &desired, &old, bytes);
+            if (recordChanged && !replaceBytes(field, &desired, &old, bytes))
+                util::log("training: %s strength record rollback failed (partial state)", who ? "Lucia" : "Jason");
+            return false;
+        }
+    }
+    if (skill == Focus && (old.points != desired.points || old.level != desired.level)) {
+        uint32_t ownerDate = 0;
+        if (!loadAt(owner + 0x60, ownerDate))
+            ownerDate = 0;
+        if (!syncFocusWorkList(who, base - sizeof(uintptr_t), desired.points, ownerDate, uint32_t(r.updateStamp))) {
+            if (recordChanged && !replaceBytes(field, &desired, &old, bytes))
+                util::log("training: %s focus record rollback failed (partial state)", who ? "Lucia" : "Jason");
             return false;
         }
     }
@@ -629,8 +734,8 @@ bool fitness(int who, Fitness &out) {
         const int v = attribute(id, which);
         return sane(v) ? v : -1;
     };
-    out = {get(kAttrMaxHealth), get(kAttrMaxStamina), get(kAttrMuscle), get(kAttrWeight)};
-    return out.maxHealth >= 0 || out.maxStamina >= 0 || out.muscle >= 0 || out.weight >= 0;
+    out = {get(kAttrMaxHealth), get(kAttrMaxStamina), get(kAttrMaxFocus), get(kAttrMuscle), get(kAttrWeight)};
+    return out.maxHealth >= 0 || out.maxStamina >= 0 || out.maxFocus >= 0 || out.muscle >= 0 || out.weight >= 0;
 }
 #ifndef _WIN32
 size_t testScannedBytes() { return testScanned; }

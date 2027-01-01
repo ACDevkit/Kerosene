@@ -228,6 +228,8 @@ void healthRows(ui::Menu &m, int who) {
            [who] { return number(readout(who).fitness.maxHealth); })
         .info("Max Stamina", "The character's maximum stamina. Each cardio level adds 10, as the game's own workouts do.",
               [who] { return number(readout(who).fitness.maxStamina); })
+        .info("Max Focus", "The character's maximum focus. Each focus level adds 10.",
+              [who] { return number(readout(who).fitness.maxFocus); })
         .info("Muscle / Weight", "The body the game shows for this character's strength and weight (0 to 100).", [who] {
             const auto &f = readout(who).fitness;
             return number(f.muscle) + " / " + number(f.weight);
