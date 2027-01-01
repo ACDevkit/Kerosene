@@ -178,7 +178,8 @@ void menuExportJson(const char* path) {
     fprintf(f, "{\"version\":%s,\"pages\":{\n", jstr(KEROSENE_VERSION_STRING).c_str());
     for (size_t i = 0; i < order.size(); ++i) fprintf(f, "%s%s\n", pages[order[i]].c_str(), i + 1 < order.size() ? "," : "");
     fprintf(f, "}}\n");
-    fclose(f);
+    const bool bad = ferror(f) != 0;
+    if (fclose(f) != 0 || bad) { remove(path); printf("menu json: can't write %s\n", path); return; }  // a full disk: no half file
     size_t rows = 0;
     for (auto& [k, v] : pages) rows += std::count(v.begin(), v.end(), '\n');
     printf("menu json: %zu pages, about %zu rows -> %s\n", order.size(), rows, path);
