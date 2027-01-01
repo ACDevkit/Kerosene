@@ -465,10 +465,13 @@ void skipsOff() {
 }  // namespace
 
 bool pedsFlee() { return g_flee; }  // Peds Flee From You
+bool clockFrozen() { return g_clockFrozen; }  // Freeze Clock
+bool frozen(const Entity& e) { return std::find(g_frozen.begin(), g_frozen.end(), e) != g_frozen.end(); }  // Freeze Traffic & Peds
 
 void clockOff() { clockBack(); }  // another copy of Kerosene has the game now (main.cpp)
 
 void reset() {
+    stoptime::off();
     skipsOff();
     unfreezeAll();
     stopRiot();
@@ -580,6 +583,7 @@ int buildTime() {
     int id = ui::create("Time & Weather", "time_weather");
     static const bool s_unloadHandler = util::onPluginUnload(&unloadNow);
     (void)s_unloadHandler;
+    stoptime::rows(ui::get(id));
     const std::string clockWhy = clockReady() ? std::string() : i18n::tr("This game build doesn't let its clock's speed be changed");
     ui::get(id)
         .list("Slow Motion Preset", &g_speedPreset, names(kSpeedNames), "Game speed presets.", [] { g_speed = kSpeeds[g_speedPreset]; })

@@ -2974,6 +2974,10 @@ void tick(double now, float dt) {
 
 bool browserShown() { return g_on && g_br.open && !ui::isOpen(); }
 bool hudHidden() { return g_on && g_hudOff; }
+bool frozen(const Entity& e) {
+    const Rec* const r = find(e);
+    return r && r->frozen;
+}
 // Spooner Mode's Delete deletes, and no hotkey on the same key runs with it (0.15.5; the idea: molotovah's #625).
 bool ownsKey(int vk) { return vk && g_on && !ui::isOpen() && (vk == vkOf(aDelete) || (g_br.open && vk == VK_DELETE)); }
 bool mouseTurn(bool on, bool sticksKept, float gameTurned, float fov, float* yaw, float* pitch) {

@@ -250,6 +250,7 @@ void uiMain() {
             mtimers::off(true);  // nothing here ends the pause any more, and the other copy can't put its own hooks in
             world::clockOff();
             weather::settle();
+            stoptime::handOver();
             instance::waitForTurn();
             last = util::now();
             continue;
@@ -311,6 +312,7 @@ void uiMain() {
             PERF("bodyguards::tick", bodyguards::tick(now));
             PERF("mtimers::tick", mtimers::tick(now));  // Pause Mission Timers (0.15.5, #387)
             PERF("world::tick", world::tick(now));
+            PERF("stoptime::tick", stoptime::tick(now));  // Stop Time Except You
             PERF("restricted::tick", restricted::tick(now));  // No Restricted Areas
             PERF("sandbox::tick", sandbox::tick(now));  // Sandbox (0.12.0, Gamen0ut's #174)
             PERF("noclip::tick", noclip::tick(now, dt));

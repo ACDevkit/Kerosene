@@ -2740,4 +2740,5 @@ int buildMenu() {
     return id;
 }
 
+bool frozen(const Entity& e) { return std::find(g_frozen.begin(), g_frozen.end(), e) != g_frozen.end(); }  // the Freeze Gun's
 }  // namespace sandbox

@@ -190,8 +190,8 @@ first), and PowerShell is called with `-NoProfile -NonInteractive -Command` only
 ## Vehicle audio dependency (Drivetrain & Sound, #211)
 
 The Windows build links [SafetyHook 0.7.0](https://github.com/cursey/safetyhook/releases/tag/v0.7.0)
-and its bundled Zydis and Zycore into the ASI. Only the audio translation unit and SafetyHook use the latest
-MSVC language mode. The rest of the trainer still builds as C++17.
+and its bundled Zydis and Zycore into the ASI. Only the audio translation unit, Stop Time Except You's hook
+(`src/timestop/hook.cpp`) and SafetyHook use the latest MSVC language mode. The rest of the trainer still builds as C++17.
 
 For an offline build, put [the pinned source zip](https://github.com/cursey/safetyhook/releases/download/v0.7.0/safetyhook-amalgamated-zydis.zip)
 in `build\safetyhook-amalgamated-zydis.zip` before running `build.bat`. Otherwise the build

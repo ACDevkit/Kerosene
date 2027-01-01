@@ -219,6 +219,7 @@ int hasRider(const Ped& p);  // No Vehicle Ejection
 // then the character swap. Worker fiber. 1 swapped (or brought back into them), 0 you're them already, -1 couldn't (why).
 int swapTo(int want, std::string* why = nullptr);
 void swapNotify(int want, int result, const std::string& why);  // what that swap says: done, already, or why not
+void unnoticed(bool on);  // Stop Time Except You: nobody new notices you while it runs
 }  // namespace player
 // Story-mode cash through the game's own inventory code (wallet.cpp). Build 1.0.2.1 only: every call is
 // signature-checked and guarded, and a fault switches it off for the session.
@@ -636,7 +637,7 @@ void takeOff();                   // birds: take off, or land when in the air
 void becameAnimal(const Ped& me); // worker fiber, after a model change: its animal weapon, a word about water
 void rows(ui::Menu& m);           // the Animal Controls rows
 }  // namespace animals
-namespace npc       { int buildMenu(); void tick(double now); void drawHud(); void reset(); void select(const Ped& p); Ped selected(); void reloadScenarios(); }  // select / selected: the inspector's ped; reloadScenarios: addons came or went
+namespace npc       { int buildMenu(); void tick(double now); void drawHud(); void reset(); void select(const Ped& p); Ped selected(); void reloadScenarios(); bool frozen(const Entity& e); }  // select / selected: the inspector's ped; reloadScenarios: addons came or went; frozen: by Freeze
 // Weather (weather.cpp, 0.9.2): forced now and persistent; Keep also stops the game's weather update.
 namespace weather   { void addItems(int menu); void apply(int i); bool applyName(const std::string& name); void logState(const char* tag); void snowLab(float v); void snowLevelLab(float v); void dumpTypes();
                       void backToNormal(); void reset(); void tick(double now);
@@ -658,7 +659,7 @@ namespace weatherfix { void addItems(int timeMenu); void tick(double now); bool 
 namespace restricted { void addItems(int worldMenu); void tick(double now); void off(); void shutdown(bool processExit); }
 // Open Nearest Vault (vault.cpp, World): the nearest bank vault door within 10 m swings open (1.0.2.1 only).
 namespace vault     { void openNearest(); }
-namespace world     { int buildWorld(int timeM); int buildTime(); int buildMission(); void tick(double now); void reset(); void labArea(float r, uint32_t flags); bool pedsFlee();
+namespace world     { int buildWorld(int timeM); int buildTime(); int buildMission(); void tick(double now); void reset(); void labArea(float r, uint32_t flags); bool pedsFlee(); bool clockFrozen(); bool frozen(const Entity& e);  // frozen: by Freeze Traffic & Peds
                        void clockOff(); }  // 0.15.5: Match PC Clock and Faster Clock, the game's own pace back
 // Pause Mission Timers (mtimers.cpp, 0.15.5): the clock the game's scripts are told stands still. Build 1.0.2.1 only.
 namespace mtimers {
@@ -666,6 +667,9 @@ void addItems(int missionMenu);
 void tick(double now);
 void off(bool atOnce = false);  // the scripts' clock goes on and catches up later; at once: it jumps on now (Unload Kerosene)
 }  // namespace mtimers
+// Stop Time Except You (stoptime.cpp): everything around you stands still, you don't.
+namespace stoptime  { void rows(ui::Menu& m); void tick(double now); void off(); bool on();
+                      void handOver(); }  // another copy of Kerosene has the game now (main.cpp)
 namespace freecam {
 int buildMenu();
 void tick(double now, float dt);
@@ -699,6 +703,7 @@ void recoverAfterReload();
 void shutdown();                  // DllMain detach: the game window's messages stop coming to us (no natives)
 bool browserShown();              // 0.12.0: the object browser is open (Spooner Mode on, the menu closed)
 bool hudHidden();                 // 0.14.1: Hide HUD is on (nothing Spooner Mode draws)
+bool frozen(const Entity& e);      // one of its own, with Frozen on
 bool ownsKey(int vk);             // 0.15.5: Spooner Mode is on and deletes with this key, so no hotkey runs on it
 // 0.15.0: the mouse for Kerosene's cameras, in radians: take both from yaw and pitch. Each frame, with ON false when it ends.
 // STICKSKEPT: the game doesn't get the pad's sticks. GAMETURNED: how far the game's camera turned since the last frame, in
@@ -858,7 +863,7 @@ void tick(double now);
 // Inverter, Vehicle Gun, Car / Ped Rain, Meteor Shower, Ejector Seat, Tornado, Black Hole, Telekinesis, Fire Trail, Freeze /
 // Gravity Gun, Chain Explosions, Zombie Mode, Super Punch, Dash, Ignition Touch, Ragdoll Gun, Money Gun, Earthquake,
 // Low-Gravity Cars, Ground Slam. UI fiber.
-namespace sandbox { int buildMenu(); void tick(double now); void reset(); void recoverAfterReload(); }
+namespace sandbox { int buildMenu(); void tick(double now); void reset(); void recoverAfterReload(); bool frozen(const Entity& e); }  // frozen: by the Freeze Gun
 namespace selftest  { void tick(double now); }
 namespace lab       { void tick(double now); }
 namespace anims     { int buildMenu(); }  // scenario animations (animations.cpp)
