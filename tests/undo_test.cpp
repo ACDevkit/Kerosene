@@ -3273,7 +3273,12 @@ struct Model {
     int slot = 0;  // the preset in the game: 0 none, 1 ours, 2 a mission's
     float strength = 1;
     bool weak = false;  // the strength is an addon's
+    // Bone keys: what the game actually shows, and refused replays parked until their retry tick. The shown value can
+    // be a layer that was just removed while the next one below waits to be accepted.
+    std::map<int, Value> boneShown;
+    std::map<int, double> boneRetry;
 };
+static bool isBoneKey(int k) { return k >= kTurnKeys && k < kVarKeys; }
 static Model m;
 static char g_ownerCells[200000];
 static int g_nextOwner = 0;
@@ -3378,7 +3383,27 @@ static void presetIn() {  // the preset's top goes in the game
 }
 // WHAT was in the game for this key, and it isn't the top any more.
 static void changed(int k, const Value& was) {
-    if (!thereFor(k)) return m.at[k].clear();
+    if (!thereFor(k)) {
+        m.at[k].clear();
+        if (isBoneKey(k)) m.boneShown.erase(k), m.boneRetry.erase(k);
+        return;
+    }
+    if (isBoneKey(k)) {
+        if (m.at[k].empty()) {
+            m.boneShown.erase(k), m.boneRetry.erase(k);
+            return;
+        }
+        const Value& top = m.at[k].back().v;
+        if (takes(k, top)) {
+            m.boneShown[k] = top;
+            m.boneRetry.erase(k);
+        } else {
+            // Refused replay: undo keeps the entry parked for a retry instead of dropping it, and the game keeps
+            // showing whatever it had (possibly the layer that was just removed).
+            m.boneRetry[k] = g_time + 0.5;
+        }
+        return;
+    }
     if (k == kPresetKey) {
         if (!m.at[k].empty()) return presetIn();
         if (m.slot != 2 && m.weak) m.strength = 1, m.weak = false;
@@ -3476,7 +3501,32 @@ static void modelTick(double dt) {
     const bool pass = undo::g_busy && g_time + dt >= undo::g_next;
     frame(dt);
     if (!pass) return;
-    for (int k = 0; k < kAllKeys; ++k) if (!thereFor(k)) m.at[k].clear();
+    for (int k = 0; k < kAllKeys; ++k)
+        if (!thereFor(k)) {
+            m.at[k].clear();
+            if (isBoneKey(k)) m.boneShown.erase(k), m.boneRetry.erase(k);
+        }
+    // bonesAgain() tried every parked replay whose retry time had come on this periodic pass.
+    for (auto it = m.boneRetry.begin(); it != m.boneRetry.end();) {
+        const int k = it->first;
+        if (!thereFor(k) || m.at[k].empty()) {
+            m.boneShown.erase(k);
+            it = m.boneRetry.erase(it);
+            continue;
+        }
+        if (g_time < it->second) {
+            ++it;
+            continue;
+        }
+        const Value& top = m.at[k].back().v;
+        if (takes(k, top)) {
+            m.boneShown[k] = top;
+            it = m.boneRetry.erase(it);
+        } else {
+            it->second = g_time + 0.5;
+            ++it;
+        }
+    }
     dropMarkers();
     for (auto it = m.sounds.begin(); it != m.sounds.end();) it = g.sounds.count(it->first) ? std::next(it) : m.sounds.erase(it);
     auto& p = m.at[kPresetKey];
@@ -3508,6 +3558,7 @@ static bool modelSet(int who, int k, const Value& v) {  // what set() should ans
     const int i = layerOf(k, who);
     if (i >= 0) m.at[k].erase(m.at[k].begin() + i);
     m.at[k].push_back({who, v});
+    if (isBoneKey(k)) m.boneShown[k] = v, m.boneRetry.erase(k);
     if (k == kPresetKey) presetIn();
     if (k >= kStationKeys && k < kPresetKey && have && !(was.name == v.name && was.path == v.path && (v.u || !was.u))) retuneModel(k);
     return true;
@@ -3534,15 +3585,29 @@ static std::string differs() {
         if (g.car[c].there && g.car[c].real && !g.car[c].siren && !g.car[c].listed) return snprintf(b, sizeof b, "traffic doesn't hear car %d's own siren", c), b;
         else if (g.car[c].there && g.car[c].siren == m.at[kSirenKeys + c].empty() && !(g.car[c].siren && g.car[c].real)) return snprintf(b, sizeof b, "car %d's siren traffic is %d", c, g.car[c].siren), b;
     int turns = 0, moves = 0, wantTurns = 0, wantMoves = 0;
-    for (const Bone& x : g.bone) {
-        if (!x.on || !g.ped[x.ped - 1]) continue;
-        const int at = int(x.ped - 1) * kTags + x.tag - 1;
-        const auto &t = m.at[kTurnKeys + at], &v = m.at[kMoveKeys + at];
-        turns += x.turn, moves += x.move;
-        if (x.turn && (t.empty() || memcmp(x.t, t.back().v.f, sizeof x.t))) return snprintf(b, sizeof b, "ped %d bone %d is turned wrong", int(x.ped), x.tag), b;
-        if (x.move && (v.empty() || memcmp(x.m, v.back().v.f, sizeof x.m))) return snprintf(b, sizeof b, "ped %d bone %d is moved wrong", int(x.ped), x.tag), b;
+    for (int p = 0; p < kPeds; ++p) {
+        if (!g.ped[p]) continue;
+        for (int tag = 1; tag <= kTags; ++tag) {
+            const Bone* x = nullptr;
+            for (const Bone& cand : g.bone)
+                if (cand.on && cand.ped == uint64_t(p + 1) && cand.tag == tag) { x = &cand; break; }
+            const bool hasT = x && x->turn, hasM = x && x->move;
+            turns += hasT, moves += hasM;
+            const int kt = kTurnKeys + p * kTags + tag - 1;
+            const int km = kMoveKeys + p * kTags + tag - 1;
+            const auto ts = m.boneShown.find(kt), ms = m.boneShown.find(km);
+            const bool wantT = ts != m.boneShown.end(), wantM = ms != m.boneShown.end();
+            wantTurns += wantT, wantMoves += wantM;
+            if (hasT && (!wantT || memcmp(x->t, ts->second.f, sizeof x->t)))
+                return snprintf(b, sizeof b, "ped %d bone %d is turned wrong", p + 1, tag), b;
+            if (wantT && !hasT)
+                return snprintf(b, sizeof b, "ped %d bone %d is not turned", p + 1, tag), b;
+            if (hasM && (!wantM || memcmp(x->m, ms->second.f, sizeof x->m)))
+                return snprintf(b, sizeof b, "ped %d bone %d is moved wrong", p + 1, tag), b;
+            if (wantM && !hasM)
+                return snprintf(b, sizeof b, "ped %d bone %d is not moved", p + 1, tag), b;
+        }
     }
-    for (int k = kTurnKeys; k < kVarKeys; ++k) if (thereFor(k) && !m.at[k].empty()) ++(k < kMoveKeys ? wantTurns : wantMoves);
     if (turns != wantTurns || moves != wantMoves) return snprintf(b, sizeof b, "%d bones turned, not %d; %d moved, not %d", turns, wantTurns, moves, wantMoves), b;
     size_t vars = 0;
     for (int k = kVarKeys; k < kStationKeys; ++k) {

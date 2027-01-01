@@ -43,6 +43,7 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
     bool all = true;
     for (const char* r : rows) all = all && row(root, r) >= 0;
     CHECK(all, "Body Shape has the whole-body rows, the six body pages, face, fit, bounce and the resets");
+    CHECK(row(root, "Intimate") < 0, "Lucia has no Intimate page (it is Jason's only)");
     { auto& size = ui::get(root).items[row(root, "Body Size")];
       CHECK(size.fmin == 100.f && size.fmax == 125.f && *size.f == 100.f, "Body Size starts at the character's own size and never goes below it (%.0f..%.0f)", size.fmin, size.fmax); }
     { auto& fat = ui::get(root).items[row(root, "Body Fat")];
@@ -71,7 +72,15 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
     ui::pop();
     const int bounce = ui::get(root).items[row(root, "Bounce")].target;
     ui::push(bounce);
-    CHECK(*ui::get(bounce).items[row(bounce, "Breast Bounce")].f == 0.f && *ui::get(bounce).items[row(bounce, "Bounce Softness")].f == 50.f, "bounce starts off");
+    CHECK(row(bounce, "Bulge Jiggle") >= 0 && row(bounce, "Bulge Jiggle Softness") >= 0 && row(bounce, "Bulge Jiggle Settling") >= 0,
+          "Bounce lists dedicated bulge jiggle amount, softness and settling");
+    CHECK(*ui::get(bounce).items[row(bounce, "Breast Bounce")].f == 0.f && *ui::get(bounce).items[row(bounce, "Bounce Softness")].f == 50.f &&
+          *ui::get(bounce).items[row(bounce, "Bulge Jiggle")].f == 0.f && *ui::get(bounce).items[row(bounce, "Bulge Jiggle Softness")].f == 50.f &&
+          *ui::get(bounce).items[row(bounce, "Bulge Jiggle Settling")].f == 50.f, "bounce and bulge jiggle start off");
+    if (row(bounce, "Bulge Jiggle Softness") >= 0 && row(bounce, "Bulge Jiggle Settling") >= 0) {
+        auto& bs = ui::get(bounce).items[row(bounce, "Bulge Jiggle Softness")]; *bs.f = 60.f; bs.fn();
+        auto& bt = ui::get(bounce).items[row(bounce, "Bulge Jiggle Settling")]; *bt.f = 40.f; bt.fn();
+    }
     ui::pop();
     frames(150);  // the file is written a moment after the last change
 
@@ -82,11 +91,46 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
     ui::push(chest);
     CHECK(*ui::get(chest).items[row(chest, "Chest Fat")].f == 0.f && *ui::get(chest).items[row(chest, "Breast Size")].f == 0.f, "Jason has his own sliders (nothing of Lucia's)");
     ui::pop();
+    CHECK(row(root, "Intimate") >= 0 && ui::get(root).items[row(root, "Intimate")].type == ui::Type::Link, "Jason has an Intimate page");
+    const int intimate = row(root, "Intimate") >= 0 ? ui::get(root).items[row(root, "Intimate")].target : -1;
+    if (intimate >= 0) {
+        ui::push(intimate);
+        CHECK(row(intimate, "Penis Length") >= 0 && row(intimate, "Penis Girth") >= 0 && row(intimate, "Penis Head Size") >= 0 &&
+              row(intimate, "Balls Size") >= 0 && row(intimate, "Clothing Bulge") >= 0 && row(intimate, "Bulge Droop") >= 0 &&
+              row(intimate, "Bulge Jiggle") >= 0 && row(intimate, "Reset Intimate") >= 0 && row(intimate, "Link Bulge to Naked Size") < 0,
+              "Intimate lists penis length, girth, head, balls, clothing bulge, droop, jiggle and reset (no naked link)");
+        if (row(intimate, "Penis Length") >= 0 && row(intimate, "Clothing Bulge") >= 0) {
+            auto& len = ui::get(intimate).items[row(intimate, "Penis Length")];
+            auto& girth = ui::get(intimate).items[row(intimate, "Penis Girth")];
+            auto& head = ui::get(intimate).items[row(intimate, "Penis Head Size")];
+            auto& balls = ui::get(intimate).items[row(intimate, "Balls Size")];
+            auto& bulge = ui::get(intimate).items[row(intimate, "Clothing Bulge")];
+            CHECK(len.fmin == -40.f && len.fmax == 150.f && girth.fmin == -40.f && girth.fmax == 120.f && head.fmin == -40.f && head.fmax == 100.f &&
+                  balls.fmin == -40.f && balls.fmax == 120.f && bulge.fmin == 0.f && bulge.fmax == 6.f,
+                  "Intimate ranges: genitals -40%% up to +150/120/100/120%%, bulge 0..6 cm");
+            *len.f = 50.f; len.fn();
+            *girth.f = 25.f; girth.fn();
+            *head.f = 10.f; head.fn();
+            *balls.f = 30.f; balls.fn();
+            *bulge.f = 2.5f; bulge.fn();
+            if (row(intimate, "Bulge Droop") >= 0 && row(intimate, "Bulge Jiggle") >= 0) {
+                auto& droop = ui::get(intimate).items[row(intimate, "Bulge Droop")];
+                auto& jiggle = ui::get(intimate).items[row(intimate, "Bulge Jiggle")];
+                CHECK(droop.fmin == 0.f && droop.fmax == 200.f && *droop.f == 100.f, "Bulge Droop starts at the default 100%%");
+                CHECK(jiggle.type == ui::Type::Toggle && jiggle.b && !*jiggle.b, "Bulge Jiggle starts off");
+                *droop.f = 150.f; droop.fn();
+                *jiggle.b = true; jiggle.fn();
+            }
+        }
+        ui::pop();
+    }
     bodyshape::simSet(true, 1);
     ui::refresh();
     ui::push(chest);
     CHECK(*ui::get(chest).items[row(chest, "Breast Size")].f == 35.f, "and Lucia's are kept");
     ui::pop();
+    CHECK(row(root, "Intimate") < 0, "Lucia has no Intimate page after switching (Jason's settings kept for him)");
+    frames(150);  // the intimate settings are saved too
 
     // bodyshape.ini
     std::string file;
@@ -96,9 +140,44 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
     CHECK(file.find("lucia.body.chest_fat=50") != std::string::npos && file.find("lucia.body.breast_size=35") != std::string::npos &&
           file.find("lucia.size=110") != std::string::npos && file.find("lucia.face.eye_s=40") != std::string::npos && file.find("jason.body") == std::string::npos,
           "Lucia's settings are written to bodyshape.ini, under her name only");
+    CHECK(file.find("jason.intimate.penis_length=50") != std::string::npos && file.find("jason.intimate.penis_girth=25") != std::string::npos &&
+          file.find("jason.intimate.penis_head=10") != std::string::npos && file.find("jason.intimate.balls_size=30") != std::string::npos &&
+          file.find("jason.intimate.bulge=2.5") != std::string::npos && file.find("jason.intimate.bulge_droop=150") != std::string::npos &&
+          file.find("jason.intimate.bulge_linked") == std::string::npos && file.find("jason.bounce.bulge=100") != std::string::npos &&
+          file.find("jason.intimate.bulge_jiggle") == std::string::npos && file.find("lucia.intimate") == std::string::npos,
+          "Jason's intimate settings, droop and bounce bulge jiggle are written to bodyshape.ini, under his name only");
+    CHECK(file.find("lucia.bounce.bulge_soft=60") != std::string::npos && file.find("lucia.bounce.bulge_settle=40") != std::string::npos,
+          "dedicated bulge jiggle softness and settling are written under the character's name");
 
     // Reset Everything
     ui::get(root).items[row(root, "Reset Everything")].fn();
+    bodyshape::simSet(true, 0);
+    ui::refresh();
+    ui::get(root).items[row(root, "Reset Everything")].fn();
+    if (intimate >= 0) {
+        ui::push(intimate);
+        CHECK(*ui::get(intimate).items[row(intimate, "Penis Length")].f == 0.f && *ui::get(intimate).items[row(intimate, "Penis Girth")].f == 0.f &&
+              *ui::get(intimate).items[row(intimate, "Penis Head Size")].f == 0.f && *ui::get(intimate).items[row(intimate, "Balls Size")].f == 0.f &&
+              *ui::get(intimate).items[row(intimate, "Clothing Bulge")].f == 0.f && *ui::get(intimate).items[row(intimate, "Bulge Droop")].f == 100.f &&
+              ui::get(intimate).items[row(intimate, "Bulge Jiggle")].b && !*ui::get(intimate).items[row(intimate, "Bulge Jiggle")].b,
+              "Reset Everything puts Jason's intimate sliders, droop and jiggle back");
+        { auto& it = ui::get(intimate).items[row(intimate, "Penis Length")]; *it.f = 20.f; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Penis Girth")]; *it.f = 15.f; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Penis Head Size")]; *it.f = 10.f; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Balls Size")]; *it.f = 25.f; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Clothing Bulge")]; *it.f = 1.5f; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Bulge Droop")]; *it.f = 50.f; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Bulge Jiggle")]; *it.b = true; it.fn(); }
+        ui::get(intimate).items[row(intimate, "Reset Intimate")].fn();
+        CHECK(*ui::get(intimate).items[row(intimate, "Penis Length")].f == 0.f && *ui::get(intimate).items[row(intimate, "Penis Girth")].f == 0.f &&
+              *ui::get(intimate).items[row(intimate, "Penis Head Size")].f == 0.f && *ui::get(intimate).items[row(intimate, "Balls Size")].f == 0.f &&
+              *ui::get(intimate).items[row(intimate, "Clothing Bulge")].f == 0.f && *ui::get(intimate).items[row(intimate, "Bulge Droop")].f == 100.f &&
+              !*ui::get(intimate).items[row(intimate, "Bulge Jiggle")].b,
+              "Reset Intimate puts every intimate slider, droop and jiggle back");
+        ui::pop();
+    }
+    bodyshape::simSet(true, 1);
+    ui::refresh();
     ui::push(chest);
     CHECK(*ui::get(chest).items[row(chest, "Chest Fat")].f == 0.f && *ui::get(chest).items[row(chest, "Breast Size")].f == 0.f, "Reset Everything puts every slider back");
     ui::pop();
@@ -156,6 +235,13 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
     bodyshape::simSet(true, 0);
     ui::refresh();
     CHECK(activeNow().empty(), "switching to Jason: his page marks nothing");
+    if (intimate >= 0) {
+        ui::push(intimate); { auto& len = ui::get(intimate).items[row(intimate, "Penis Length")]; *len.f = 15.f; len.fn(); } ui::pop();
+        ui::push(presets); ui::get(presets).items[row(presets, "Athletic")].fn(); ui::pop();
+        ui::push(intimate);
+        CHECK(*ui::get(intimate).items[row(intimate, "Penis Length")].f == 15.f, "presets leave the intimate sliders alone");
+        ui::pop();
+    }
     ui::push(presets); ui::get(presets).items[row(presets, "Slim")].fn(); ui::pop();
     CHECK(activeNow() == "Slim", "Slim on Jason is marked for him");
     bodyshape::simSet(true, 1);
@@ -163,8 +249,32 @@ void bodyshapeTest(int& pass, int& fail, void (*frames)(int)) {
     CHECK(activeNow() == "Strongman", "and Lucia still has hers (%s)", activeNow().c_str());
     ui::push(chest); { auto& cf = ui::get(chest).items[row(chest, "Chest Fat")]; *cf.f += 5.f; cf.fn(); } ui::pop();
     CHECK(activeNow().empty(), "moving a slider by hand clears the mark");
+
+    // Reset Kerosene clears Jason's intimate fields and the bulge jiggle too.
+    bodyshape::simSet(true, 0);
+    ui::refresh();
+    if (intimate >= 0) {
+        ui::push(intimate);
+        { auto& it = ui::get(intimate).items[row(intimate, "Penis Length")]; *it.f = 20.f; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Penis Girth")]; *it.f = 15.f; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Penis Head Size")]; *it.f = 10.f; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Balls Size")]; *it.f = 25.f; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Clothing Bulge")]; *it.f = 1.5f; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Bulge Droop")]; *it.f = 50.f; it.fn(); }
+        { auto& it = ui::get(intimate).items[row(intimate, "Bulge Jiggle")]; *it.b = true; it.fn(); }
+        ui::pop();
+    }
     bodyshape::resetAll();
     ui::refresh();
+    if (intimate >= 0) {
+        ui::push(intimate);
+        CHECK(*ui::get(intimate).items[row(intimate, "Penis Length")].f == 0.f && *ui::get(intimate).items[row(intimate, "Penis Girth")].f == 0.f &&
+              *ui::get(intimate).items[row(intimate, "Penis Head Size")].f == 0.f && *ui::get(intimate).items[row(intimate, "Balls Size")].f == 0.f &&
+              *ui::get(intimate).items[row(intimate, "Clothing Bulge")].f == 0.f && *ui::get(intimate).items[row(intimate, "Bulge Droop")].f == 100.f &&
+              !*ui::get(intimate).items[row(intimate, "Bulge Jiggle")].b,
+              "Reset Kerosene clears Jason's intimate sliders, droop and jiggle");
+        ui::pop();
+    }
     frames(150);
     bodyshape::simSet(false, 1);
     ui::pop(); ui::pop();

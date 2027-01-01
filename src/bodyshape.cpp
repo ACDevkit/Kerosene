@@ -1,5 +1,5 @@
 // Kerosene - Body Shape (0.10.0, Wardrobe > Body Shape): Jason's and Lucia's body sliders, body size, face shape,
-// clothes fit and bounce.
+// clothes fit and bounce; Jason's intimate shape (genitals when naked, clothing bulge when covered).
 //
 // Credits. How all of this is done comes from the Modmee Character Editor by Modmee
 // (github.com/Modmee/modmee-character-editor, GPL-3.0-or-later), used with its author's permission; Kerosene's code here
@@ -35,7 +35,9 @@
 //                  0x05129280 to steer by the head's own directions);
 //     bounce       breast and butt bones on a damped spring that follows the body;
 //     clothes fit  a garment's own bones (gm_*) moved outward or inward from the body bone they hang on; build: upper
-//                  arms and forearms lengthened along their own line;
+//                  arms and forearms lengthened along their own line; the bulge pushes the front of the clothes out
+//                  and hangs lower as it grows, with an optional jiggle spring; intimate: Jason's genital bones scaled
+//                  while the crotch is bare (base, head, scrotum or testicles);
 //     standing     a body taller than the character's own would stand on bent knees (the game holds the hips at the
 //                  rig's height): the root is lifted and the legs straightened so the feet stay where they were. The
 //                  frame the skeleton was posed from is read from the pose job's registers (rsi, rdi at the call at
@@ -198,8 +200,31 @@ const BounceCtl kBounce[] = {
     {"butt", "Butt Bounce", "The butt bounces as the body moves (0: the game's own motion). Clothing moves with it.", 200.f, 0.f},
     {"soft", "Bounce Softness", "How slowly it swings: higher is softer and slower.", 100.f, 50.f},
     {"settle", "Bounce Settling", "How long it keeps swinging after a move: higher swings on for longer.", 100.f, 50.f},
+    {"bulge", "Bulge Jiggle", "The clothing bulge and naked genitals sway and settle as the body moves (0: still). "
+                              "Needs a Clothing Bulge above 0 while dressed.", 200.f, 0.f},
+    {"bulge_soft", "Bulge Jiggle Softness", "How slowly the bulge and naked genitals swing: higher is softer and slower.", 100.f, 50.f},
+    {"bulge_settle", "Bulge Jiggle Settling", "How long the bulge and naked genitals keep swinging after a move: higher swings on for longer.", 100.f, 50.f},
 };
+constexpr int NBOUNCE = int(sizeof kBounce / sizeof kBounce[0]);
 const char* const kBounceBone[2][2] = {{"sec_l_full_breast", "sec_r_full_breast"}, {"bm_l_butt", "bm_r_butt"}};
+
+// Intimate (Jason only): the genitals' bones scaled while nothing covers the crotch, and the front of clothes over the
+// crotch pushed out while they're worn. The first four are percent of the character's own (0 is their own, negative is
+// smaller); the bulge is centimetres the clothes move forward (0 is off). Ranges follow the usual clamps of these bones
+// so the skeleton can't be stretched to a broken size.
+enum Intimate { I_LENGTH, I_GIRTH, I_HEAD, I_BALLS, I_BULGE, I_COUNT };
+struct IntimateCtl { const char* key; const char* label; const char* desc; float lo, hi, step; };
+const IntimateCtl kIntimate[I_COUNT] = {
+    {"penis_length", "Penis Length", "When naked: longer or shorter (0% is the character's own). Clothes hide it.", -40.f, 150.f, 5.f},
+    {"penis_girth", "Penis Girth", "When naked: thicker or thinner (0% is the character's own).", -40.f, 120.f, 5.f},
+    {"penis_head", "Penis Head Size", "When naked: the size of the head (0% is the character's own).", -40.f, 100.f, 5.f},
+    {"balls_size", "Balls Size", "When naked: the size of the balls (0% is the character's own).", -40.f, 120.f, 5.f},
+    {"bulge", "Clothing Bulge", "How far the front of underwear, pants, shorts and swimwear is pushed out (centimetres).", 0.f, 6.f, 0.5f},
+};
+
+// Intimate page's quick switch for the dedicated Bulge Jiggle setting on the Bounce page.
+const char* const kBulgeJiggleDesc = "The clothing bulge and naked genitals sway as the body moves (same setting as Bounce > Bulge Jiggle).";
+const char* const kBulgeDroopDesc = "How much a bigger bulge hangs down instead of poking straight out (100% is the default curve, 0% is straight out).";
 
 // ============================================================================================
 //  Each character's choices (Kerosene\bodyshape.ini)
@@ -211,7 +236,9 @@ struct Shape {
     float size = 100.f;        // percent of the character's own size (never below 100)
     float face[NF] = {};       // percent of the control's range, -100 .. 100
     float fit[NFIT] = {};      // centimetres
-    float bounce[4] = {0.f, 0.f, 50.f, 50.f};
+    float bounce[NBOUNCE] = {0.f, 0.f, 50.f, 50.f, 0.f, 50.f, 50.f};
+    float intimate[I_COUNT] = {};  // Jason only: percent for the genitals, centimetres for the clothes bulge
+    float bulgeDroop = 100.f;  // percent of the default droop curve (0 is straight out)
     bool stand = true;         // a taller body stands on straight legs
     std::map<uint32_t, float> base;  // the character's own control values, read before anything was written
     float own = 0.f;           // the character's own size factor (0: not read yet)
@@ -225,8 +252,13 @@ bool g_loaded = false, g_dirtySave = false;
 double g_saveAt = 0;
 float g_macro[2] = {};         // the Body Fat and Body Muscle rows (an average, set from the controls when a page opens)
 int g_presetMenu = -1;
-int g_root = -1, g_groupMenu[G_COUNT] = {}, g_faceMenu = -1, g_faceSect[S_COUNT] = {}, g_fitMenu = -1, g_bounceMenu = -1;
-bool g_faceDirty = true, g_fitDirty = true, g_bounceDirty = true, g_bodyDirty = true;
+int g_root = -1, g_groupMenu[G_COUNT] = {}, g_faceMenu = -1, g_faceSect[S_COUNT] = {}, g_fitMenu = -1, g_bounceMenu = -1, g_intimateMenu = -1;
+bool g_faceDirty = true, g_fitDirty = true, g_bounceDirty = true, g_bodyDirty = true, g_intimateDirty = true;
+bool g_crotchCovered = false;  // Jason's clothes over the crotch now: the bulge is on, the genitals are hidden
+bool g_forceBind = false;      // clothes just changed: rebind at once instead of waiting out the slider-drag throttle
+enum BulgeWear { BW_NONE = 0, BW_TIGHT, BW_DRAPE, BW_LOOSE, BW_BASE };
+int g_bulgeWear = BW_NONE;     // what covers the crotch now: selects the drape profile
+bool g_bulgeToggle = false;    // mirror for the Intimate page's Bulge Jiggle toggle (bounce.bulge is the source)
 
 std::wstring iniPath() { return util::dataDir() + L"bodyshape.ini"; }
 
@@ -255,7 +287,15 @@ void load() {
         s.size = std::min(200.f, std::max(100.f, ini.getf(p + "size", 100.f)));
         for (int i = 0; i < NF; ++i) s.face[i] = std::min(100.f, std::max(-100.f, ini.getf(p + "face." + kFace[i].key, 0.f)));
         for (int i = 0; i < NFIT; ++i) s.fit[i] = std::min(kFitHi, std::max(kFit[i].lo, ini.getf(p + "fit." + kFit[i].key, 0.f)));
-        for (int i = 0; i < 4; ++i) s.bounce[i] = std::min(kBounce[i].hi, std::max(0.f, ini.getf(p + "bounce." + kBounce[i].key, kBounce[i].def)));
+        for (int i = 0; i < NBOUNCE; ++i) s.bounce[i] = std::min(kBounce[i].hi, std::max(0.f, ini.getf(p + "bounce." + kBounce[i].key, kBounce[i].def)));
+        for (int i = 0; i < I_COUNT; ++i) s.intimate[i] = std::min(kIntimate[i].hi, std::max(kIntimate[i].lo, ini.getf(p + "intimate." + kIntimate[i].key, 0.f)));
+        s.bulgeDroop = std::min(200.f, std::max(0.f, ini.getf(p + "intimate.bulge_droop", 100.f)));
+        // Older builds stored the intimate jiggle as a switch; carry it over only when the new setting is absent, so
+        // an explicit bounce.bulge=0 (jiggle switched off) is not turned back on by the old key.
+        bool hasBounceBulge = false;
+        for (const auto& kv : ini.kv)
+            if (kv.first == p + "bounce.bulge") { hasBounceBulge = true; break; }
+        if (!hasBounceBulge && ini.geti(p + "intimate.bulge_jiggle", 0) != 0) s.bounce[4] = 100.f;
         s.stand = ini.geti(p + "stand", 1) != 0;
         const float own = ini.getf(p + "own_size", 0.f);
         s.own = std::isfinite(own) && own > 0.8f && own < 1.25f ? own : 0.f;
@@ -279,7 +319,9 @@ void save() {
         if (s.size != 100.f) ini.set(p + "size", num(s.size));
         for (int i = 0; i < NF; ++i) if (s.face[i] != 0) ini.set(p + "face." + kFace[i].key, num(s.face[i]));
         for (int i = 0; i < NFIT; ++i) if (s.fit[i] != 0) ini.set(p + "fit." + kFit[i].key, num(s.fit[i]));
-        for (int i = 0; i < 4; ++i) if (s.bounce[i] != kBounce[i].def) ini.set(p + "bounce." + kBounce[i].key, num(s.bounce[i]));
+        for (int i = 0; i < NBOUNCE; ++i) if (s.bounce[i] != kBounce[i].def) ini.set(p + "bounce." + kBounce[i].key, num(s.bounce[i]));
+        for (int i = 0; i < I_COUNT; ++i) if (s.intimate[i] != 0) ini.set(p + "intimate." + kIntimate[i].key, num(s.intimate[i]));
+        if (s.bulgeDroop != 100.f) ini.set(p + "intimate.bulge_droop", num(s.bulgeDroop));
         if (!s.stand) ini.seti(p + "stand", 0);
         if (s.own > 0) ini.set(p + "own_size", num(s.own));
         for (const auto& b : s.base) { char k[16]; snprintf(k, sizeof k, "%08X", b.first); ini.set(p + "base." + k, num(b.second)); }
@@ -298,7 +340,14 @@ bool anyBody(const Shape& s) { for (float v : s.body) if (v != 0) return true; r
 bool anyFace(const Shape& s) { for (float v : s.face) if (v != 0) return true; return false; }
 bool anyFit(const Shape& s) { for (float v : s.fit) if (v != 0) return true; return false; }
 bool anyBounce(const Shape& s) { return s.bounce[0] > 0 || s.bounce[1] > 0; }
-bool anyActive(const Shape& s) { return anyBody(s) || s.size > 100.f || anyFace(s) || anyFit(s) || anyBounce(s); }
+bool anyJiggle(const Shape& s) { return s.bounce[4] > 0; }
+bool anyGenital(const Shape& s) { return s.intimate[I_LENGTH] != 0 || s.intimate[I_GIRTH] != 0 || s.intimate[I_HEAD] != 0 || s.intimate[I_BALLS] != 0; }
+float effectiveBulge(const Shape& s) {
+    return std::min(kIntimate[I_BULGE].hi, std::max(0.f, s.intimate[I_BULGE]));
+}
+bool anyBulge(const Shape& s) { return effectiveBulge(s) > 0; }
+bool anyIntimate(const Shape& s) { return anyGenital(s) || anyBulge(s) || anyJiggle(s); }
+bool anyActive(const Shape& s) { return anyBody(s) || s.size > 100.f || anyFace(s) || anyFit(s) || anyBounce(s) || anyIntimate(s); }
 float faceValue(int i, float pct) { return pct >= 0 ? pct / 100.f * kFace[i].hi : -pct / 100.f * kFace[i].lo; }
 
 // ============================================================================================
@@ -815,6 +864,100 @@ template <class T> struct Ring {
     T* fresh() { T* s = &sets[next]; next = (next + 1) % 3; *s = T{}; return s; }
 };
 
+// The face's own directions in the world right now: side (to the left), up, forward. Steers the face offsets, which
+// work in the head's frame rather than the world's.
+bool bodyAxes(const Skel& s, float side[3], float up[3], float fwd[3]) {
+    auto idx = [&](const char* nm) { return boneIndex(s.obj, nm); };
+    float el[3], er[3], hd[3], nk[3];
+    if (!worldPos(s.obj, idx("fb_l_eyeball"), el) || !worldPos(s.obj, idx("fb_r_eyeball"), er) || !worldPos(s.obj, idx("skel_head"), hd) ||
+        !worldPos(s.obj, idx("skel_neck1"), nk))
+        return false;
+    auto norm = [](float* v) {
+        const float l = vlen(v);
+        if (!(l > 1e-6f)) return false;
+        v[0] /= l, v[1] /= l, v[2] /= l;
+        return true;
+    };
+    const float sd[3] = {el[0] - er[0], el[1] - er[1], el[2] - er[2]};
+    const float u0[3] = {hd[0] - nk[0], hd[1] - nk[1], hd[2] - nk[2]};
+    for (int i = 0; i < 3; ++i) side[i] = sd[i], up[i] = u0[i];
+    if (!norm(side)) return false;
+    const float du = up[0] * side[0] + up[1] * side[1] + up[2] * side[2];
+    for (int i = 0; i < 3; ++i) up[i] -= side[i] * du;
+    if (!norm(up)) return false;
+    fwd[0] = side[1] * up[2] - side[2] * up[1], fwd[1] = side[2] * up[0] - side[0] * up[2], fwd[2] = side[0] * up[1] - side[1] * up[0];
+    const float em[3] = {(el[0] + er[0]) / 2 - hd[0], (el[1] + er[1]) / 2 - hd[1], (el[2] + er[2]) / 2 - hd[2]};
+    if (fwd[0] * em[0] + fwd[1] * em[1] + fwd[2] * em[2] < 0) fwd[0] = -fwd[0], fwd[1] = -fwd[1], fwd[2] = -fwd[2];
+    return true;
+}
+
+// The pelvis's forward and downward directions right now, for the clothes bulge. The frame comes from the pelvis
+// bone's own orthonormal axes, with the joint positions only choosing which axis is up/left and their signs, so a
+// torso lean at bind time cannot skew it (the bulge is then held in a parent's local space across poses). If the
+// pelvis rotation isn't readable it falls back to the pelvis -> spine and hip positions.
+bool pelvisFrame(const Skel& s, float fwd[3], float down[3], float left[3]) {
+    auto idx = [&](const char* nm) { return boneIndex(s.obj, nm); };
+    float p[3], sp[3], lt[3], rt[3];
+    if (!worldPos(s.obj, idx("skel_pelvis"), p) || !worldPos(s.obj, idx("skel_l_thigh"), lt) || !worldPos(s.obj, idx("skel_r_thigh"), rt))
+        return false;
+    if (!worldPos(s.obj, idx("skel_spine3"), sp) && !worldPos(s.obj, idx("skel_spine2"), sp) &&
+        !worldPos(s.obj, idx("skel_spine1"), sp) && !worldPos(s.obj, idx("skel_spine0"), sp))
+        return false;
+    auto norm = [](float* v) {
+        const float l = vlen(v);
+        if (!(l > 1e-6f)) return false;
+        v[0] /= l, v[1] /= l, v[2] /= l;
+        return true;
+    };
+    auto dot = [](const float* a, const float* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+    const float worldUp[3] = {0.f, 0.f, 1.f};
+    float upHint[3] = {sp[0] - p[0], sp[1] - p[1], sp[2] - p[2]};
+    float sideHint[3] = {lt[0] - rt[0], lt[1] - rt[1], lt[2] - rt[2]};
+    if (!norm(upHint) || !norm(sideHint)) return false;
+    float up[3], side[3];
+    bool haveFrame = false;
+    float q[4];
+    if (worldRot(s.obj, idx("skel_pelvis"), q)) {
+        float ax[3][3];
+        bool ok = true;
+        for (int a = 0; a < 3; ++a) {
+            const float e[3] = {a == 0 ? 1.f : 0.f, a == 1 ? 1.f : 0.f, a == 2 ? 1.f : 0.f};
+            qrot(q, e, ax[a]);
+            if (!norm(ax[a])) { ok = false; break; }
+        }
+        if (ok) {
+            int ui = 0, si = -1;
+            float ub = -1.f, sb = -1.f;
+            for (int a = 0; a < 3; ++a) {
+                const float d = std::fabs(dot(ax[a], worldUp));
+                if (d > ub) ub = d, ui = a;
+            }
+            for (int a = 0; a < 3; ++a) {
+                if (a == ui) continue;
+                const float d = std::fabs(dot(ax[a], sideHint));
+                if (d > sb) sb = d, si = a;
+            }
+            if (ub > 0.7f && sb > 0.7f && si >= 0) {
+                const float us = dot(ax[ui], worldUp) < 0 ? -1.f : 1.f;
+                const float ss = dot(ax[si], sideHint) < 0 ? -1.f : 1.f;
+                for (int i = 0; i < 3; ++i) up[i] = ax[ui][i] * us, side[i] = ax[si][i] * ss;
+                haveFrame = true;
+            }
+        }
+    }
+    if (!haveFrame) {
+        for (int i = 0; i < 3; ++i) up[i] = upHint[i], side[i] = sideHint[i];
+        const float du = dot(side, up);
+        for (int i = 0; i < 3; ++i) side[i] -= up[i] * du;
+        if (!norm(side)) return false;
+    }
+    fwd[0] = side[1] * up[2] - side[2] * up[1], fwd[1] = side[2] * up[0] - side[0] * up[2], fwd[2] = side[0] * up[1] - side[1] * up[0];
+    if (!norm(fwd)) return false;
+    down[0] = -up[0], down[1] = -up[1], down[2] = -up[2];
+    left[0] = side[0], left[1] = side[1], left[2] = side[2];
+    return true;
+}
+
 // ---- face shape -----------------------------------------------------------------------------
 struct FaceEnt { int slot = -1, bone = -1; float t[3] = {0, 0, 0}, s[3] = {1, 1, 1}, lt[3] = {}, bt[3] = {}, ls[3] = {}, bs[3] = {1, 1, 1}; bool seen = false; };
 struct FaceSet { uintptr_t skel = 0; int n = 0, slots = 0; FaceEnt e[40]; };
@@ -847,25 +990,8 @@ bool faceBind(uintptr_t ped, const Shape& sh) {
     Skel s;
     if (!openSkel(ped, s)) return false;
     auto idx = [&](const char* nm) { return boneIndex(s.obj, nm); };
-    float el[3], er[3], hd[3], nk[3];
-    if (!worldPos(s.obj, idx("fb_l_eyeball"), el) || !worldPos(s.obj, idx("fb_r_eyeball"), er) || !worldPos(s.obj, idx("skel_head"), hd) ||
-        !worldPos(s.obj, idx("skel_neck1"), nk))
-        return false;
-    auto norm = [](float* v) {
-        const float l = vlen(v);
-        if (!(l > 1e-6f)) return false;
-        v[0] /= l, v[1] /= l, v[2] /= l;
-        return true;
-    };
-    // the head's own directions in the world right now: side (to the left), up, forward
-    float side[3] = {el[0] - er[0], el[1] - er[1], el[2] - er[2]}, up[3] = {hd[0] - nk[0], hd[1] - nk[1], hd[2] - nk[2]};
-    if (!norm(side)) return false;
-    const float du = up[0] * side[0] + up[1] * side[1] + up[2] * side[2];
-    for (int i = 0; i < 3; ++i) up[i] -= side[i] * du;
-    if (!norm(up)) return false;
-    float fwd[3] = {side[1] * up[2] - side[2] * up[1], side[2] * up[0] - side[0] * up[2], side[0] * up[1] - side[1] * up[0]};
-    const float em[3] = {(el[0] + er[0]) / 2 - hd[0], (el[1] + er[1]) / 2 - hd[1], (el[2] + er[2]) / 2 - hd[2]};
-    if (fwd[0] * em[0] + fwd[1] * em[1] + fwd[2] * em[2] < 0) fwd[0] = -fwd[0], fwd[1] = -fwd[1], fwd[2] = -fwd[2];
+    float side[3], up[3], fwd[3];
+    if (!bodyAxes(s, side, up, fwd)) return false;
     const float* dir[3] = {side, up, fwd};
     FaceSet* live = g_face.live.load();
     FaceSet* S = g_face.fresh();
@@ -1032,8 +1158,92 @@ bool bounceBind(uintptr_t ped, const Shape& sh) {
 
 // ---- clothes fit ------------------------------------------------------------------------------
 struct FitEnt { int slot = -1, grp = 0, pslot = -1, follow = -1; float fw = 0, bt[3] = {}, lt[3] = {}; bool seen = false; };
-struct FitSet { uintptr_t skel = 0; int n = 0, slots = 0; float off[NFIT] = {}; FitEnt e[NFB]; };
+struct FitSet { uintptr_t skel = 0; int n = 0, slots = 0; float off[NFIT] = {}; FitEnt e[NFB + 8]; };
 Ring<FitSet> g_fit;
+// Garments with the GM_L01 rig have their own front pelvis bones; garments skinned only to the body (briefs, swimwear)
+// follow the body's front pelvis helper bones instead. These body bones are only used while covered clothes are worn, so
+// they never push bare skin out. w is the forward share, hang the downward share of the droop (the centre front hangs
+// more than the sides, so the pouch rounds and sags instead of moving straight out as one block), out is the sideways
+// spread of the side-front bones, and pitch is how much of the bulge's counter-pitch rotation the bone takes.
+// The clothes bulge lives in the intimate pose set below, which also carries its jiggle.
+struct BulgeBone { const char* name; float w; float hang; float out; float pitch; float grow; };
+const BulgeBone kBulgeGm[] = {{"gm_l01_c_pelvis_cf", 1.f, 1.f, 0.f, 0.f, 0.f}, {"gm_l01_c_pelvis_lf", 0.35f, 0.60f, 1.f, 0.f, 0.f},
+                              {"gm_l01_c_pelvis_rf", 0.35f, 0.60f, -1.f, 0.f, 0.f}};
+// Body-helper garments (briefs, swimwear): the two hip-front helpers pivot about 15 cm forward and 7 cm above the
+// pelvis, on the lower belly/hip shelf, so pushing them forward balloons the stomach. Only the centre front bone is
+// used; it sits near the pelvis root. A small bounded pitch tucks the lower belly above the pivot back while the
+// downward offset does the drooping: too much pitch curls the forward volume upward like a horn.
+// grow: stretch of the bone's forward axis for compression base layers (basebottoms): their mesh is mostly weighted
+// to the thigh helpers (only ~19% on bm_pelvisfront), so translation alone barely moves them; stretching the front
+// helper lifts the centre pouch without shifting the thighs or stomach.
+const BulgeBone kBulgeBody[] = {{"bm_pelvisfront", 0.42f, 0.95f, 0.f, 1.f, 1.f}};
+bool bulgeUsesGm(const Skel& s) { return slotOf(s, boneIndex(s.obj, kBulgeGm[0].name)) >= 0; }
+struct BulgeProfile { float reach, droop, jiggle, spread, grow; };
+BulgeProfile bulgeProfile() {
+    switch (g_bulgeWear) {
+        case BW_TIGHT: return {1.05f, 0.90f, 0.95f, 1.05f, 0.f};  // briefs, swimwear, lingerie and cycling shorts stretch
+        case BW_DRAPE: return {0.92f, 1.10f, 1.10f, 0.90f, 0.f};  // pants and shorts hang a little more
+        case BW_LOOSE: return {0.82f, 1.25f, 1.20f, 0.75f, 0.f};  // skirts, dresses and costumes drape down
+        case BW_BASE: return {0.90f, 0.95f, 0.95f, 0.80f, 0.35f};  // base layer leggings: stretch the pelvis-front helper
+        default: return {1.f, 1.f, 1.f, 1.f, 0.f};
+    }
+}
+// The bulge's world-space amounts, from the effective centimetres and the garment's drape class. Shared by the bind and
+// the bone hold query so both agree on which bones are actually written.
+struct BulgeValues { float cm, reach, droop, spread, pitchDeg; };
+bool bulgeValues(const Shape& sh, BulgeValues& v) {
+    v.cm = effectiveBulge(sh);
+    if (!(v.cm > 0)) return false;
+    const float metres = v.cm * 0.01f;
+    const BulgeProfile prof = bulgeProfile();
+    const float droopFactor = std::min(200.f, std::max(0.f, sh.bulgeDroop)) / 100.f;
+    v.reach = metres * (0.62f - 0.02f * v.cm) * prof.reach * (0.85f + 0.15f * std::min(2.f, droopFactor));
+    v.droop = std::min(0.07f, metres * (0.30f + 0.08f * v.cm) * prof.droop * droopFactor);
+    v.spread = metres * (0.05f + 0.008f * v.cm) * prof.spread;
+    // Negative pitch (about the character's left axis) tucks the lower belly above the pivot back. It is capped and
+    // stops growing past 100% droop; higher droop adds downward offset instead of curling the forward volume up.
+    v.pitchDeg = -std::min(14.f, 2.2f * v.cm) * std::min(1.f, droopFactor);
+    return std::isfinite(v.reach + v.droop + v.spread + v.pitchDeg);
+}
+// Where one bulge bone moves in its parent's space. False when the bind would skip the bone (missing slot, unreadable
+// parent rotation, or a non-finite offset), so holdsBone claims only bones this exact test accepts. rq receives a
+// parent-local rotation delta (identity when the bone does not pitch).
+bool bulgeOffset(const Skel& s, const BulgeBone& bb, const BulgeValues& v, const float fwd[3], const float down[3], const float left[3],
+                 int& pslot, float lv[3], float rq[4], bool* supported = nullptr) {
+    if (supported) *supported = false;
+    rq[0] = rq[1] = rq[2] = 0.f, rq[3] = 1.f;
+    const int bi = boneIndex(s.obj, bb.name);
+    if (slotOf(s, bi) < 0) return false;
+    if (supported) *supported = true;
+    float q[4];
+    if (!worldRot(s.obj, parentOf(s, bi), q)) return false;
+    pslot = slotOf(s, parentOf(s, bi));
+    const float wv[3] = {
+        fwd[0] * v.reach * bb.w + down[0] * v.droop * bb.hang + left[0] * v.spread * bb.out,
+        fwd[1] * v.reach * bb.w + down[1] * v.droop * bb.hang + left[1] * v.spread * bb.out,
+        fwd[2] * v.reach * bb.w + down[2] * v.droop * bb.hang + left[2] * v.spread * bb.out,
+    };
+    const float qc[4] = {-q[0], -q[1], -q[2], q[3]};
+    float out[3];
+    qrot(qc, wv, out);
+    if (!std::isfinite(out[0] + out[1] + out[2])) return false;
+    lv[0] = out[0], lv[1] = out[1], lv[2] = out[2];
+    if (bb.pitch != 0.f && v.pitchDeg != 0.f) {
+        float axis[3];
+        qrot(qc, left, axis);
+        const float al = vlen(axis);
+        if (!(al > 1e-6f) || !std::isfinite(al)) return false;
+        for (float& a : axis) a /= al;
+        const float half = v.pitchDeg * bb.pitch * 3.14159265f / 360.f;
+        const float sn = std::sin(half);
+        rq[0] = axis[0] * sn, rq[1] = axis[1] * sn, rq[2] = axis[2] * sn, rq[3] = std::cos(half);
+        if (!std::isfinite(rq[0] + rq[1] + rq[2] + rq[3])) {
+            rq[0] = rq[1] = rq[2] = 0.f, rq[3] = 1.f;
+            return false;
+        }
+    }
+    return true;
+}
 // Which bounce spring a garment bone lies over (0/1 breasts, 2/3 butt; -1 none), and how much of its swing it takes.
 int followOf(const char* name, float& w) {
     const std::string s = name;
@@ -1071,7 +1281,7 @@ void fitPose(uintptr_t skel) {
         }
         float* d = reinterpret_cast<float*>(buf + size_t(e.slot) * 48);
         if (!e.seen || d[4] != e.lt[0] || d[5] != e.lt[1] || d[6] != e.lt[2]) e.bt[0] = d[4], e.bt[1] = d[5], e.bt[2] = d[6];
-        if (e.grp >= kFitAxial) {  // longer along its own line; the arm length is shared by upper arm and forearm
+        if (e.grp >= kFitAxial && e.grp < NFIT) {  // longer along its own line; the arm length is shared by upper arm and forearm
             const float al = vlen(e.bt);
             const float ao = std::max(0.f, S->off[e.grp]) * (e.grp == 7 ? 0.5f : 1.f);
             if (!std::isfinite(al) || al < 0.01f) continue;
@@ -1085,7 +1295,7 @@ void fitPose(uintptr_t skel) {
         // outward: away from the body bone's own line (its x axis runs along the bone)
         const float len = std::sqrt(e.bt[1] * e.bt[1] + e.bt[2] * e.bt[2]);
         if (!std::isfinite(len)) continue;
-        float o = len < 0.01f ? 0.f : S->off[e.grp];
+        float o = len < 0.01f || e.grp >= NFIT ? 0.f : S->off[e.grp];
         if (o < -len * 0.8f) o = -len * 0.8f;  // never through the bone
         const float ul = len < 0.01f ? 1.f : len;
         const float nt[3] = {e.bt[0] + jl[0], e.bt[1] + e.bt[1] / ul * o + jl[1], e.bt[2] + e.bt[2] / ul * o + jl[2]};
@@ -1095,15 +1305,24 @@ void fitPose(uintptr_t skel) {
     }
     if (wrote) reinterpret_cast<UpdateFn>(g_base + kSkelUpdate)(skel);
 }
+bool takeIntimateBaseline(uintptr_t skel, int slot, FitEnt& e);
 bool fitBind(uintptr_t ped, const Shape& sh) {
     if (!anyFit(sh) && !anyBounce(sh)) { g_fit.live.store(nullptr, std::memory_order_release); return true; }
     Skel s;
     if (!openSkel(ped, s)) return false;
+    // When the clothing bulge is active it owns the front pelvis helper bones; the fit must not also write them.
+    const bool bulgeOn = g_crotchCovered && g_who == JASON && anyBulge(sh);
+    const BulgeBone* owned = bulgeOn ? (bulgeUsesGm(s) ? kBulgeGm : kBulgeBody) : nullptr;
+    const int ownedCount = !owned ? 0 : int(owned == kBulgeGm ? sizeof kBulgeGm / sizeof kBulgeGm[0] : sizeof kBulgeBody / sizeof kBulgeBody[0]);
     FitSet* live = g_fit.live.load();
     FitSet* S = g_fit.fresh();
     S->skel = s.obj, S->slots = s.n;
     for (int c = 0; c < NFIT; ++c) S->off[c] = std::min(kFitHi, std::max(kFit[c].lo, sh.fit[c])) * 0.01f;
     for (const FitBone& b : kFitBones) {
+        bool skip = false;
+        for (int k = 0; k < ownedCount; ++k)
+            if (std::strcmp(owned[k].name, b.name) == 0) { skip = true; break; }
+        if (skip) continue;
         float fw = 0;
         int follow = followOf(b.name, fw);
         if (follow >= 0 && sh.bounce[follow / 2] <= 0) follow = -1;
@@ -1114,12 +1333,361 @@ bool fitBind(uintptr_t ped, const Shape& sh) {
         if (follow >= 0 && (pslot = slotOf(s, parentOf(s, bi))) < 0) follow = -1;
         if (S->off[b.grp] == 0 && follow < 0) continue;
         FitEnt& e = S->e[S->n++];
+        bool fromFit = false;
         if (live && live->skel == S->skel)
             for (int i = 0; i < live->n; ++i)
-                if (live->e[i].slot == slot) e = live->e[i];
+                if (live->e[i].slot == slot) e = live->e[i], fromFit = true;
+        if (!fromFit) takeIntimateBaseline(S->skel, slot, e);
         e.slot = slot, e.grp = b.grp, e.pslot = pslot, e.follow = follow, e.fw = fw;
     }
     g_fit.live.store(S, std::memory_order_release);
+    return true;
+}
+
+// ---- intimate: Jason's genitals while bare, and the clothes bulge while covered -----------------
+// Scaling the parent bone scales the whole chain under it (the skeleton rebuild multiplies parent scales down), so
+// only the base, the glans and the scrotum (or the testicles when there is no scrotum) carry factors; the shaft
+// sections in between stay at 1 and never compound. Clothed bulge entries use bl (a translation offset in the parent
+// bone's space) instead of scale, plus the same optional jiggle spring. One pose callback handles both so the two
+// modes can never fight over the same skeleton, and their bones stay out of the fit set.
+struct IntimateEnt {
+    int slot = -1, pslot = -1;
+    float s[3] = {1, 1, 1}, ls[3] = {1, 1, 1}, bs[3] = {1, 1, 1};
+    float bl[3] = {}, bt[3] = {}, lt[3] = {}, jw = 0;
+    // Clothed bulge counter-pitch: parent-local rotation delta on top of the game's local rotation.
+    float rot[4] = {0, 0, 0, 1}, br[4] = {0, 0, 0, 1}, lr[4] = {0, 0, 0, 1};
+    bool rotOn = false, xlate = false, release = false, seen = false, tseen = false, rseen = false;
+};
+struct IntimateSet {
+    uintptr_t skel = 0; int n = 0, slots = 0;
+    IntimateEnt e[12];  // active entries plus one-pass restorations of entries dropped from the live set
+    // Jiggle: a damped spring in object space trailing the anchor bone (penis base when bare, centre front when covered).
+    bool jiggle = false;
+    int janchor = -1, jpslot = -1;
+    int64_t jlast = 0;
+    float jx[3] = {}, jv[3] = {}, jampl = 0, jk = 0, jc = 0, jmax = 0;
+};
+constexpr float kIntimateJiggleMax = 0.008f;  // metres the naked swing may leave rest (subtle; even at high settings)
+constexpr float kBulgeJiggleMax = 0.022f;    // metres the clothed bulge swing may leave rest
+Ring<IntimateSet> g_intimate;
+IntimateSet g_intRetired;       // baselines of a live set whose rebind failed: reused only on the same skeleton
+bool g_intRetiredOk = false;
+// When Clothes Fit resumes a bone that Intimate was releasing, carry Intimate's saved game baseline and last output
+// into the new fit entry so fitPose does not adopt the retained bulge output as its baseline on the first pass.
+bool takeIntimateBaseline(uintptr_t skel, int slot, FitEnt& e) {
+    auto take = [&](const IntimateSet* is) {
+        if (!is || is->skel != skel) return false;
+        for (int i = 0; i < is->n; ++i)
+            if (is->e[i].slot == slot && is->e[i].tseen) {
+                memcpy(e.bt, is->e[i].bt, 12);
+                memcpy(e.lt, is->e[i].lt, 12);
+                e.seen = true;
+                return true;
+            }
+        return false;
+    };
+    if (take(g_intimate.live.load(std::memory_order_acquire))) return true;
+    return g_intRetiredOk && take(&g_intRetired);
+}
+void intimatePose(uintptr_t skel) {
+    IntimateSet* S = g_intimate.live.load(std::memory_order_acquire);
+    if (!S || S->skel != skel) return;
+    const uintptr_t buf = *reinterpret_cast<uintptr_t*>(skel);
+    const int n = *reinterpret_cast<int32_t*>(skel + 0x1D8);
+    if (!buf || n != S->slots) return;
+    const auto upd = reinterpret_cast<UpdateFn>(g_base + kSkelUpdate);
+    const bool jig = S->jiggle && S->jk > 0 && S->jmax > 0 && S->janchor >= 0 && S->janchor < S->n && S->jpslot >= 0 && S->jpslot < n;
+    float jigOff[3] = {0, 0, 0};
+    if (jig) {
+        IntimateEnt& A = S->e[S->janchor];
+        if (A.slot >= 0 && A.slot < n) {
+            upd(skel);
+            float* dA = reinterpret_cast<float*>(buf + size_t(A.slot) * 48);
+            if (!A.tseen || dA[4] != A.lt[0] || dA[5] != A.lt[1] || dA[6] != A.lt[2]) A.bt[0] = dA[4], A.bt[1] = dA[5], A.bt[2] = dA[6];
+            const float* P = reinterpret_cast<const float*>(buf + size_t(n + 1 + S->jpslot) * 48);
+            const float sv[3] = {A.bt[0] * P[8], A.bt[1] * P[9], A.bt[2] * P[10]};
+            float r[3];
+            qrot(P, sv, r);
+            const float pt[3] = {P[4] + r[0], P[5] + r[1], P[6] + r[2]};
+            if (std::isfinite(pt[0] + pt[1] + pt[2])) {
+                static double qpf = 0;
+                LARGE_INTEGER now;
+                QueryPerformanceCounter(&now);
+                if (qpf == 0) {
+                    LARGE_INTEGER f;
+                    QueryPerformanceFrequency(&f);
+                    qpf = double(f.QuadPart);
+                }
+                double dt = S->jlast ? double(now.QuadPart - S->jlast) / qpf : 0;
+                const bool fresh = dt <= 0 || dt > 0.25;
+                const bool again = !fresh && dt < 0.002;
+                if (!again) S->jlast = now.QuadPart;
+                dt = again ? 0 : std::min(dt, 1.0 / 30);
+                const float dx = S->jx[0] - pt[0], dy = S->jx[1] - pt[1], dz = S->jx[2] - pt[2];
+                if (fresh || dx * dx + dy * dy + dz * dz > 0.09f) {
+                    memcpy(S->jx, pt, 12);
+                    S->jv[0] = S->jv[1] = S->jv[2] = 0;
+                }
+                const int steps = again ? 0 : std::max(1, int(std::ceil(dt * 240.0)));
+                const float h = steps ? float(dt / steps) : 0.f;
+                for (int st = 0; st < steps; ++st)
+                    for (int a = 0; a < 3; ++a) {
+                        S->jv[a] += (-S->jk * (S->jx[a] - pt[a]) - S->jc * S->jv[a]) * h;
+                        S->jx[a] += S->jv[a] * h;
+                    }
+                for (int a = 0; a < 3; ++a) jigOff[a] = (S->jx[a] - pt[a]) * S->jampl;
+                const float len = vlen(jigOff);
+                if (!std::isfinite(len)) jigOff[0] = jigOff[1] = jigOff[2] = 0;
+                else if (len > S->jmax) for (float& o : jigOff) o *= S->jmax / len;
+            }
+        }
+    }
+    bool wrote = false;
+    for (int i = 0; i < S->n; ++i) {
+        IntimateEnt& e = S->e[i];
+        if (e.slot < 0 || e.slot >= n) continue;
+        float* d = reinterpret_cast<float*>(buf + size_t(e.slot) * 48);
+        if (!e.seen || d[8] != e.ls[0] || d[9] != e.ls[1] || d[10] != e.ls[2]) e.bs[0] = d[8], e.bs[1] = d[9], e.bs[2] = d[10];
+        if (e.xlate && (!e.tseen || d[4] != e.lt[0] || d[5] != e.lt[1] || d[6] != e.lt[2])) e.bt[0] = d[4], e.bt[1] = d[5], e.bt[2] = d[6];
+        if (e.rotOn && (!e.rseen || memcmp(d, e.lr, 16) != 0)) memcpy(e.br, d, 16);
+        if (e.release) {
+            // No longer driven (reset, covered/uncovered switch, or a control back to zero): put the game's own values
+            // back through the pose pass, in case the engine keeps our last output between passes.
+            const float rb[3] = {e.bs[0], e.bs[1], e.bs[2]};
+            bool any = false;
+            if (std::isfinite(rb[0] + rb[1] + rb[2])) {
+                if (e.rotOn && e.rseen) memcpy(d, e.br, 16), any = true;
+                if (e.xlate && e.tseen) d[4] = e.bt[0], d[5] = e.bt[1], d[6] = e.bt[2], any = true;
+                if (e.seen) d[8] = rb[0], d[9] = rb[1], d[10] = rb[2], any = true;
+            }
+            if (any) wrote = true;
+            e.slot = -1;
+            e.seen = e.tseen = e.rseen = false;
+            e.release = false;
+            continue;
+        }
+        const float ns[3] = {e.bs[0] * e.s[0], e.bs[1] * e.s[1], e.bs[2] * e.s[2]};
+        if (!std::isfinite(ns[0] + ns[1] + ns[2])) continue;
+        if (e.rotOn) {
+            float q[4];
+            qmul(e.rot, e.br, q);
+            if (std::isfinite(q[0] + q[1] + q[2] + q[3])) {
+                memcpy(d, q, 16);
+                memcpy(e.lr, q, 16);
+                e.rseen = true;
+            }
+        }
+        if (e.xlate) {
+            float jl[3] = {0, 0, 0};
+            if (jig && e.jw > 0 && e.pslot >= 0 && e.pslot < n) {
+                const float* P = reinterpret_cast<const float*>(buf + size_t(n + 1 + e.pslot) * 48);
+                const float qc[4] = {-P[0], -P[1], -P[2], P[3]};
+                const float jo[3] = {jigOff[0] * e.jw, jigOff[1] * e.jw, jigOff[2] * e.jw};
+                qrot(qc, jo, jl);
+                for (int a = 0; a < 3; ++a) jl[a] = std::fabs(P[8 + a]) > 1e-3f ? jl[a] / P[8 + a] : 0.f;
+                if (!std::isfinite(jl[0] + jl[1] + jl[2])) jl[0] = jl[1] = jl[2] = 0;
+            }
+            const float nt[3] = {e.bt[0] + jl[0] + e.bl[0], e.bt[1] + jl[1] + e.bl[1], e.bt[2] + jl[2] + e.bl[2]};
+            if (std::isfinite(nt[0] + nt[1] + nt[2])) {
+                d[4] = nt[0], d[5] = nt[1], d[6] = nt[2];
+                memcpy(e.lt, nt, 12);
+                e.tseen = true;
+            }
+        }
+        d[8] = ns[0], d[9] = ns[1], d[10] = ns[2];
+        memcpy(e.ls, ns, 12);
+        e.seen = true;
+        wrote = true;
+    }
+    if (wrote) upd(skel);
+}
+bool intimateBind(uintptr_t ped, const Shape& sh) {
+    const bool covered = g_crotchCovered;
+    const bool jig = sh.bounce[4] > 0;
+    const bool gen = !covered && g_who == JASON && (anyGenital(sh) || jig);
+    const bool bulge = covered && g_who == JASON && anyBulge(sh);
+    const bool active = gen || bulge;
+    IntimateSet* live = g_intimate.live.load();
+    if (!active && !live && !g_intRetiredOk) return true;
+    Skel s;
+    if (!openSkel(ped, s)) {
+        // Never leave an outgoing set applying after a failed rebind; keep its baselines so the retry on the same
+        // skeleton does not adopt our last output as the game's own baseline.
+        if (live && live->skel) {
+            g_intRetired = *live;
+            g_intRetiredOk = true;
+        }
+        g_intimate.live.store(nullptr, std::memory_order_release);
+        return !active;
+    }
+    IntimateSet* S = g_intimate.fresh();
+    S->skel = s.obj, S->slots = s.n;
+    IntimateSet* base = live;
+    if ((!base || base->skel != S->skel) && g_intRetiredOk && g_intRetired.skel == S->skel && g_intRetired.slots == S->slots)
+        base = &g_intRetired;
+    auto add = [&](const char* name) -> IntimateEnt* {
+        const int bi = boneIndex(s.obj, name), slot = slotOf(s, bi);
+        if (slot < 0 || S->n >= int(sizeof S->e / sizeof S->e[0])) return nullptr;
+        IntimateEnt& e = S->e[S->n++];
+        bool fromBase = false;
+        if (base && base->skel == S->skel)
+            for (int i = 0; i < base->n; ++i)
+                if (base->e[i].slot == slot) { e = base->e[i]; fromBase = true; break; }
+        if (!fromBase) {
+            // A garment bone that Clothes Fit was just asked to release: carry its game baseline over instead of
+            // adopting the fit offset still in the pose buffer as the new baseline.
+            if (const FitSet* fit = g_fit.live.load(); fit && fit->skel == S->skel)
+                for (int i = 0; i < fit->n; ++i)
+                    if (fit->e[i].slot == slot && fit->e[i].seen) {
+                        memcpy(e.bt, fit->e[i].bt, 12);
+                        memcpy(e.lt, fit->e[i].lt, 12);
+                        e.tseen = true;
+                        break;
+                    }
+        }
+        const bool hadXlate = e.xlate, hadRotOn = e.rotOn;
+        e.slot = slot;
+        e.pslot = slotOf(s, parentOf(s, bi));
+        e.s[0] = e.s[1] = e.s[2] = 1.f;
+        e.bl[0] = e.bl[1] = e.bl[2] = 0.f;
+        e.jw = 0.f;
+        e.rot[0] = e.rot[1] = e.rot[2] = 0.f, e.rot[3] = 1.f;
+        e.rotOn = hadRotOn;   // if this binding no longer pitches, the identity delta still restores the baseline
+        e.xlate = hadXlate;   // if this binding no longer translates, a zero offset still restores the baseline
+        e.release = false;
+        return &e;
+    };
+    float bulgeJampl = 0.f;
+    if (gen) {
+        auto addGen = [&](const char* name, float x, float y, float z, float jw) -> bool {
+            IntimateEnt* e = add(name);
+            if (!e) return false;
+            e->s[0] = x, e->s[1] = y, e->s[2] = z;
+            e->jw = jw;
+            e->xlate = jw > 0 || e->xlate;
+            if (S->janchor < 0 && jw > 0 && e->pslot >= 0) {
+                S->janchor = int(e - S->e);
+                S->jpslot = e->pslot;
+            }
+            return true;
+        };
+        const float len = 1.f + std::min(kIntimate[I_LENGTH].hi, std::max(kIntimate[I_LENGTH].lo, sh.intimate[I_LENGTH])) / 100.f;
+        const float girth = 1.f + std::min(kIntimate[I_GIRTH].hi, std::max(kIntimate[I_GIRTH].lo, sh.intimate[I_GIRTH])) / 100.f;
+        const float head = 1.f + std::min(kIntimate[I_HEAD].hi, std::max(kIntimate[I_HEAD].lo, sh.intimate[I_HEAD])) / 100.f;
+        const float balls = 1.f + std::min(kIntimate[I_BALLS].hi, std::max(kIntimate[I_BALLS].lo, sh.intimate[I_BALLS])) / 100.f;
+        const float baseJw = jig ? 1.f : 0.f, scrotJw = jig ? 0.8f : 0.f;
+        if (len != 1.f || girth != 1.f || jig) addGen("mh_c_penisbase", len, girth, girth, baseJw);
+        if (head != 1.f) addGen("mh_c_penishead", head, head, head, 0.f);
+        if (balls != 1.f || jig) {
+            if (!addGen("mh_c_scrotum", balls, balls, balls, scrotJw)) {
+                addGen("mh_l_testicle", balls, balls, balls, scrotJw);
+                addGen("mh_r_testicle", balls, balls, balls, scrotJw);
+            }
+        }
+    }
+    bool bindFailed = false;
+    if (bulge) {
+        const float cm = effectiveBulge(sh);
+        BulgeValues bv{};
+        float fwd[3], down[3], left[3];
+        const bool pelOk = cm > 0 && bulgeValues(sh, bv) && pelvisFrame(s, fwd, down, left);
+        if (!pelOk) bindFailed = true;
+        if (pelOk) {
+            // Larger bulges hang: some of the push goes downward, growing faster than the reach, so the pouch
+            // rounds and droops instead of poking straight out. Side-front bones also spread a little for roundness.
+            const BulgeProfile prof = bulgeProfile();
+            const bool gm = bulgeUsesGm(s);
+            bool transformFail = false;
+            auto addBulge = [&](const BulgeBone* list, int count) {
+                for (int k = 0; k < count; ++k) {
+                    const BulgeBone& bb = list[k];
+                    int pslot = -1;
+                    float lv[3], rq[4];
+                    bool supported = false;
+                    if (!bulgeOffset(s, bb, bv, fwd, down, left, pslot, lv, rq, &supported)) {
+                        if (supported) transformFail = true;  // present bone, but its transform isn't readable yet
+                        continue;                              // unsupported bone: not part of this rig
+                    }
+                    IntimateEnt* e = add(bb.name);
+                    if (!e) continue;
+                    e->pslot = pslot;
+                    e->s[0] = e->s[1] = e->s[2] = 1.f;
+                    if (prof.grow > 0 && bb.grow > 0) e->s[1] = 1.f + std::min(1.6f, prof.grow * cm * bb.grow);
+                    e->bl[0] = lv[0], e->bl[1] = lv[1], e->bl[2] = lv[2];
+                    if (rq[0] != 0.f || rq[1] != 0.f || rq[2] != 0.f || rq[3] != 1.f) {
+                        memcpy(e->rot, rq, 16);
+                        e->rotOn = true;
+                    }
+                    e->jw = bb.hang;
+                    e->xlate = true;
+                    if (S->janchor < 0 && pslot >= 0) {
+                        S->janchor = int(e - S->e);
+                        S->jpslot = pslot;
+                    }
+                }
+            };
+            if (gm) addBulge(kBulgeGm, int(sizeof kBulgeGm / sizeof kBulgeGm[0]));
+            else addBulge(kBulgeBody, int(sizeof kBulgeBody / sizeof kBulgeBody[0]));
+            if (transformFail) bindFailed = true;
+            const float raw = std::min(kBounce[4].hi, std::max(0.f, sh.bounce[4])) / 100.f;
+            bulgeJampl = std::min(1.f, cm / 4.f) * std::min(1.5f, 0.7f * raw) * prof.jiggle;
+        }
+    }
+    if (bindFailed) {
+        // A present bulge bone's transform wasn't readable yet: fail the bind so applyPose retries, and never leave
+        // the previous set applying after the retry failed.
+        if (live && live->skel) {
+            g_intRetired = *live;
+            g_intRetiredOk = true;
+        }
+        g_intimate.live.store(nullptr, std::memory_order_release);
+        return false;
+    }
+    if (jig && active) {
+        S->jiggle = true;
+        const float raw = std::min(kBounce[4].hi, std::max(0.f, sh.bounce[4])) / 100.f;
+        S->jampl = bulge ? bulgeJampl : std::min(1.f, 0.55f * raw);  // keep the naked sway subtle even at high settings
+        S->jmax = bulge ? kBulgeJiggleMax : kIntimateJiggleMax;
+        const float soft = std::min(1.f, std::max(0.f, sh.bounce[5] / 100.f));
+        const float settle = std::min(1.f, std::max(0.f, sh.bounce[6] / 100.f));
+        const float hz = 6.0f - 3.5f * soft;
+        const float zeta = 0.45f - 0.37f * settle;
+        const float w = 6.2831853f * hz;
+        S->jk = w * w, S->jc = 2.f * zeta * w;
+    }
+    // Entries that were written before and are not driven by the new binding get one release pass, so the game's
+    // own scale, translation and rotation are put back through the pose writer rather than left as our last output.
+    if (base && base->skel == S->skel) {
+        for (int i = 0; i < base->n; ++i) {
+            const IntimateEnt& old = base->e[i];
+            if (old.slot < 0 || (!old.seen && !old.tseen && !old.rseen)) continue;
+            bool present = false;
+            for (int j = 0; j < S->n; ++j)
+                if (S->e[j].slot == old.slot) { present = true; break; }
+            if (present) continue;
+            if (S->n >= int(sizeof S->e / sizeof S->e[0])) break;
+            IntimateEnt& r = S->e[S->n++];
+            r = old;
+            r.s[0] = r.s[1] = r.s[2] = 1.f;
+            r.bl[0] = r.bl[1] = r.bl[2] = 0.f;
+            r.jw = 0.f;
+            r.release = true;
+        }
+    }
+    if (S->n == 0) {
+        g_intimate.live.store(nullptr, std::memory_order_release);
+        g_intRetiredOk = false;
+        return true;
+    }
+    // An unrelated slider edit rebinds; keep the swing going if the same bone is still the spring's anchor.
+    if (S->jiggle && base && base->skel == S->skel && base->jiggle && S->janchor >= 0 && base->janchor >= 0 && base->janchor < base->n &&
+        S->e[S->janchor].slot == base->e[base->janchor].slot) {
+        S->jlast = base->jlast;
+        memcpy(S->jx, base->jx, sizeof S->jx);
+        memcpy(S->jv, base->jv, sizeof S->jv);
+    }
+    g_intimate.live.store(S, std::memory_order_release);
+    g_intRetiredOk = false;
     return true;
 }
 
@@ -1398,16 +1966,23 @@ std::string hipBind(uintptr_t ped, float off) {
 
 // ---- the callbacks the stubs call --------------------------------------------------------------
 std::atomic<int> g_poseFault{0};  // 1: a fault inside the pose callback switched the pose features off
+void clearPoseLive() {
+    g_face.live.store(nullptr, std::memory_order_release);
+    g_bounce.live.store(nullptr, std::memory_order_release);
+    g_fit.live.store(nullptr, std::memory_order_release);
+    g_intimate.live.store(nullptr, std::memory_order_release);
+    g_intRetiredOk = false;
+}
 void poseCallback(uintptr_t skel) {
     __try {
+        if (g_poseFault.load()) return;
         hipPose(skel);
         facePose(skel);
         bouncePose(skel);
         fitPose(skel);
+        intimatePose(skel);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        g_face.live.store(nullptr);
-        g_bounce.live.store(nullptr);
-        g_fit.live.store(nullptr);
+        clearPoseLive();
         g_hlOff.store(0);
         g_poseFault.store(1);
     }
@@ -1416,6 +1991,7 @@ void copyJobCallback(uintptr_t job) {
     __try {
         hlCopyJob(job);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        clearPoseLive();
         g_hlOff.store(0);
         g_poseFault.store(1);
     }
@@ -1424,6 +2000,7 @@ void poseJobCallback(uintptr_t job) {
     __try {
         hlPoseJob(job);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        clearPoseLive();
         g_hlOff.store(0);
         g_poseFault.store(1);
     }
@@ -1443,7 +2020,7 @@ bool g_poseOk = false;          // the pose hook is in place and the callbacks a
 int g_poseTries = 0;
 double g_poseRetryAt = 0;
 bool g_hipJobs = false;         // the two job hooks for standing height
-double g_nextBind = 0;
+double g_nextBind = 0, g_nextCover = 0;
 uintptr_t g_boundSkel = 0;
 int g_bindTries = 0;            // binds that failed on this skeleton (not all there yet)
 constexpr int kBindTries = 20;
@@ -1502,6 +2079,52 @@ int playedWho() {
         util::log("bodyshape: the ped played is %s", who == JASON ? "Jason" : who == LUCIA ? "Lucia" : "not Jason or Lucia");
     g_whoPed = me, g_whoCached = who, g_whoAt = t;
     return who;
+}
+// Clothes over the crotch: underwear, swimwear, lingerie, pants, shorts, skirts, dresses, cycling shorts and costumes.
+// The bulge moves these and the genitals' scale is held back while one is worn, so a larger body never pokes through.
+// The class picks how the fabric drapes: stretchy body rigs, pants/shorts, or the looser skirts/dresses/costumes.
+int crotchWearOf(uint32_t c) {
+    switch (c) {
+        case 0x768BC00Au: case 0x3E3E663Eu: case 0xC78A7E1Bu:  // undies, altundies, proxyundies
+        case 0xB26E035Du: case 0x156C4292u: case 0x8BE5B104u:  // lingerie, altlingerie, proxylingerie
+        case 0x1FA32872u: case 0x12E116B2u: case 0xDBF778A1u:  // swimsuit, altswimsuit, proxyswimsuit
+        case 0xF6D4976Du: return BW_TIGHT;                     // cycling
+        case 0x1D4C528Au: case 0xC9A23663u: case 0xAED56539u:  // pants, altpants, proxypants
+        case 0x917311A8u: case 0x49C12CE0u: case 0xF5D208E9u: return BW_DRAPE;  // shorts, altshorts, proxyshorts
+        case 0xA0E3AB7Fu: case 0xDAB87ACEu: case 0xFC364CF7u:  // skirts, altskirts, proxyskirts
+        case 0xE067789Fu: case 0xF6DA9DB6u: case 0x98647411u:  // dress, altdress, proxydress
+        case 0x596DBAB8u: return BW_LOOSE;                     // costume
+        // base layer leggings/tights use the body-layer basebottoms slot (basetops is the torso layer, no crotch)
+        case 0x4E347DC1u: case 0x6EDE472Eu: case 0x121D2B2Bu: return BW_BASE;  // basebottoms, alt, proxy
+        default: return BW_NONE;
+    }
+}
+bool crotchWearNow(const Ped& ped, int& wear) {
+    int w = BW_NONE;
+    bool base = false, ok = false;
+    auto take = [&](uint32_t c) {
+        const int k = crotchWearOf(c);
+        if (k == BW_BASE) base = true;
+        else w = std::max(w, k);
+    };
+    std::vector<uint32_t> cats;
+    if (metaped::read(ped, &cats)) {
+        ok = true;
+        for (uint32_t c : cats) take(c);
+    }
+    if (!ok) {
+        std::vector<metaped::Worn> worn;
+        if (metaped::worn(ped, &worn)) {
+            ok = true;
+            for (const metaped::Worn& it : worn) take(it.cat);
+        }
+    }
+    if (!ok) return false;  // a failed read keeps the last known state
+    // Base layer leggings win over the default underwear they are worn over, but a real outer garment (pants,
+    // shorts, dress...) wins over them.
+    if (base && w < BW_DRAPE) w = BW_BASE;
+    wear = w;
+    return true;
 }
 
 bool ours(uint32_t id) {
@@ -1697,14 +2320,18 @@ void applyPose(uintptr_t ped, const Shape& sh, double now, bool changed) {
     const float own = sh.own > 0 ? sh.own : 1.f;
     const float onPed = sizeNow(ped);
     const float hipShare = sh.stand && onPed > 0 ? std::max(0.f, onPed / own - 1.f) : 0.f;
-    const bool need = anyFace(sh) || anyBounce(sh) || anyFit(sh) || hipShare >= 0.01f;
+    const bool intimateNeed = g_who == JASON && (g_crotchCovered ? anyBulge(sh) : (anyGenital(sh) || anyJiggle(sh)));
+    const bool need = anyFace(sh) || anyBounce(sh) || anyFit(sh) || intimateNeed || hipShare >= 0.01f;
     if (!need) {
+        // Let a live (or failed-rebind-saved) intimate set retire its written entries through the pose pass.
+        if (g_intimate.live.load() || g_intRetiredOk) intimateBind(ped, sh);
         if (g_face.live.load() || g_bounce.live.load() || g_fit.live.load() || g_hlOff.load() != 0) {
             g_face.live.store(nullptr);
             g_bounce.live.store(nullptr);
             g_fit.live.store(nullptr);
             g_hlOff.store(0);
         }
+        g_forceBind = false;
         return;
     }
     if (!g_poseWhy.empty() || g_poseFault.load()) return;
@@ -1719,8 +2346,8 @@ void applyPose(uintptr_t ped, const Shape& sh, double now, bool changed) {
                 return;
             }
             g_poseWhy = why;
-            util::log("bodyshape: face, fit, bounce and standing can't run: %s", why.c_str());
-            util::toast("Body Shape: face, fit and bounce aren't available: %s", i18n::tr(why).c_str());
+            util::log("bodyshape: face, fit, bounce, intimate and standing can't run: %s", why.c_str());
+            util::toast("Body Shape: face, fit, bounce and intimate aren't available: %s", i18n::tr(why).c_str());
             return;
         }
         attach(H_POSE, &poseCallback);
@@ -1752,10 +2379,13 @@ void applyPose(uintptr_t ped, const Shape& sh, double now, bool changed) {
     if (!again) return;
     // a drag moves a slider every frame: bind at most every 100 ms (the ring's set a pose thread still reads is safe)
     static double lastBind = -1;
-    if (now - lastBind < 0.1) { g_faceDirty = true; return; }  // not g_bodyDirty: no body slider moved
+    if (now - lastBind < 0.1 && !g_forceBind) { g_faceDirty = true; return; }  // not g_bodyDirty: no body slider moved
+    g_forceBind = false;
     lastBind = now;
-    const bool face = faceBind(ped, sh), bounce = bounceBind(ped, sh), fit = fitBind(ped, sh);  // all three, whatever one says
-    const bool ok = face && bounce && fit;
+    const bool face = faceBind(ped, sh), bounce = bounceBind(ped, sh);
+    // Intimate before fit: the bulge can take over a garment bone from Clothes Fit and needs the fit's saved baseline.
+    const bool intimate = intimateBind(ped, sh), fit = fitBind(ped, sh);
+    const bool ok = face && bounce && fit && intimate;  // all of them, whatever one says
     const bool hip = hipBind(ped, hipShare >= 0.01f ? hipShare : 0.f).empty();
     g_bindTries = ok && hip ? 0 : g_bindTries + 1;
     if (!ok && !g_said) {
@@ -1826,13 +2456,69 @@ bool holdsBone(Ped ped, int tag) {
     for (int i = 0; i < 2; ++i)
         for (const char* bone : kBounceBone[i])
             if (sh.bounce[i] > 0 && boneTag(bone) == tag) return true;
-    if (anyFit(sh) || anyBounce(sh))
+    const bool jason = g_who == JASON && who == JASON;
+    const bool bulgeOn = jason && g_crotchCovered && anyBulge(sh);
+    Skel sk;
+    bool haveSkel = false;
+    auto skeleton = [&]() -> bool {
+        if (haveSkel) return true;
+        const uintptr_t pedObj = uintptr_t(pedObject());
+        if (pedObj && openSkel(pedObj, sk)) haveSkel = true;
+        return haveSkel;
+    };
+    if (anyFit(sh) || anyBounce(sh)) {
+        const BulgeBone* owned = nullptr;
+        int ownedCount = 0;
+        if (bulgeOn && skeleton()) {
+            const bool gm = bulgeUsesGm(sk);
+            owned = gm ? kBulgeGm : kBulgeBody;
+            ownedCount = int(gm ? sizeof kBulgeGm / sizeof kBulgeGm[0] : sizeof kBulgeBody / sizeof kBulgeBody[0]);
+        }
         for (const FitBone& b : kFitBones) {
             if (boneTag(b.name) != tag) continue;
+            bool skipped = false;  // fitBind leaves the active bulge-branch bones to the intimate writer
+            for (int k = 0; k < ownedCount; ++k)
+                if (std::strcmp(owned[k].name, b.name) == 0) { skipped = true; break; }
+            if (skipped) continue;
             float share = 0;
             const int follow = followOf(b.name, share);
             if (sh.fit[b.grp] != 0 || (follow >= 0 && sh.bounce[follow / 2] > 0)) return true;
         }
+    }
+    const bool nakedJiggle = sh.bounce[4] > 0;
+    if (jason && !g_crotchCovered && (anyGenital(sh) || nakedJiggle)) {
+        if (skeleton()) {
+            auto present = [&](const char* bone) { return slotOf(sk, boneIndex(sk.obj, bone)) >= 0; };
+            if ((sh.intimate[I_LENGTH] != 0 || sh.intimate[I_GIRTH] != 0 || nakedJiggle) && present("mh_c_penisbase") &&
+                boneTag("mh_c_penisbase") == tag)
+                return true;
+            if (sh.intimate[I_HEAD] != 0 && present("mh_c_penishead") && boneTag("mh_c_penishead") == tag) return true;
+            if (sh.intimate[I_BALLS] != 0 || nakedJiggle) {
+                if (present("mh_c_scrotum")) {
+                    if (boneTag("mh_c_scrotum") == tag) return true;
+                } else {
+                    for (const char* bone : {"mh_l_testicle", "mh_r_testicle"})
+                        if (present(bone) && boneTag(bone) == tag) return true;
+                }
+            }
+        }
+    }
+    if (bulgeOn && skeleton()) {
+        float fwd[3], down[3], left[3];
+        BulgeValues bv{};
+        if (bulgeValues(sh, bv) && pelvisFrame(sk, fwd, down, left)) {
+            const bool gm = bulgeUsesGm(sk);
+            const BulgeBone* list = gm ? kBulgeGm : kBulgeBody;
+            const int count = int(gm ? sizeof kBulgeGm / sizeof kBulgeGm[0] : sizeof kBulgeBody / sizeof kBulgeBody[0]);
+            for (int i = 0; i < count; ++i) {
+                const BulgeBone& bb = list[i];
+                if (boneTag(bb.name) != tag) continue;
+                int pslot = -1;
+                float lv[3], rq[4];
+                if (bulgeOffset(sk, bb, bv, fwd, down, left, pslot, lv, rq)) return true;
+            }
+        }
+    }
     if (g_hlOff.load() != 0)
         for (const char* bone : {"skel_root", "skel_l_thigh", "skel_l_calf", "skel_l_foot", "skel_r_thigh", "skel_r_calf", "skel_r_foot"})
             if (boneTag(bone) == tag) return true;
@@ -1865,15 +2551,15 @@ void tick(double now) {
     }
     if (g_poseFault.load() == 1) {
         g_poseFault.store(2);
-        util::log("bodyshape: a fault inside the game's pose: face, fit, bounce and standing are off until you restart");
-        util::toast("Body Shape: face, fit and bounce switched off after a fault (ViceHook.log)");
+        util::log("bodyshape: a fault inside the game's pose: face, fit, bounce, intimate and standing are off until you restart");
+        util::toast("Body Shape: face, fit, bounce and intimate switched off after a fault (ViceHook.log)");
     }
     // One of our pages is open: who is played is followed even with nothing set, so a page opened before the character
     // was there doesn't stay on "Not Available".
     bool ours = false;
     if (g_root >= 0 && ui::isOpen()) {
         const int m = ui::currentMenu();
-        ours = m == g_root || m == g_presetMenu || m == g_faceMenu || m == g_fitMenu || m == g_bounceMenu;
+        ours = m == g_root || m == g_presetMenu || m == g_faceMenu || m == g_fitMenu || m == g_bounceMenu || m == g_intimateMenu;
         for (int g : g_groupMenu) ours = ours || m == g;
         for (int g : g_faceSect) ours = ours || m == g;
     }
@@ -1883,7 +2569,7 @@ void tick(double now) {
     if (!ours) shown = -2;
     // Nothing set for either character and nothing of ours on the game: nothing to do (not even asking who is played).
     if (!ours && !anyActive(g_s[0]) && !anyActive(g_s[1]) && g_held.written.empty() && !g_sizeWritten && !g_face.live.load() && !g_bounce.live.load() &&
-        !g_fit.live.load() && g_hlOff.load() == 0)
+        !g_fit.live.load() && !g_intimate.live.load() && !g_intRetiredOk && g_hlOff.load() == 0)
         return;
     const int who = playedWho();
     const bool alone = who >= 0 && leftAlone();
@@ -1893,12 +2579,15 @@ void tick(double now) {
         ui::refresh();
     }
     if (who < 0) {  // another model: its skeleton isn't shaped
-        if (g_face.live.load() || g_bounce.live.load() || g_fit.live.load()) {
+        if (g_face.live.load() || g_bounce.live.load() || g_fit.live.load() || g_intimate.live.load()) {
             g_face.live.store(nullptr);
             g_bounce.live.store(nullptr);
             g_fit.live.store(nullptr);
+            g_intimate.live.store(nullptr);
         }
+        g_intRetiredOk = false;
         g_hlOff.store(0);
+        g_forceBind = false;
         return;
     }
     // 0.15.5 (#494): left alone: as if nothing were set, which gives the character's own body and size back
@@ -1926,10 +2615,34 @@ void tick(double now) {
         g_sizeWritten = false;
         g_ped = ped, g_pedWho = who, g_pedRef = me;
         g_boundSkel = 0;
+        g_nextCover = 0;
         g_bindTries = 0;
         if (!same) g_hlSkel.store(0);  // a skeleton where the last one was: standing height starts afresh on it (0.15.5, #452)
         g_bodyDirty = true;
         g_baseRead = false;
+    }
+    if (who != JASON) g_crotchCovered = false, g_bulgeWear = BW_NONE;
+    if (who == JASON && anyIntimate(sh) && now >= g_nextCover) {
+        g_nextCover = now + 0.25;  // clothes change without a skeleton change too: look again a few times a second
+        int wear = g_bulgeWear;
+        bool readOk = crotchWearNow(game::me(), wear);
+        if (wear == BW_NONE) {
+            // A garment with the GM_L01 pelvis rig is over the crotch even if its category was not recognised above.
+            Skel sk;
+            if (openSkel(ped, sk) && bulgeUsesGm(sk)) {
+                wear = BW_DRAPE;
+                readOk = true;
+            }
+        }
+        if (readOk) {
+            const bool covered = wear != BW_NONE;
+            if (covered != g_crotchCovered || wear != g_bulgeWear) {
+                g_crotchCovered = covered;
+                g_bulgeWear = wear;
+                g_fitDirty = g_intimateDirty = true;
+                g_forceBind = true;
+            }
+        }
     }
     // the character's own size and body, read the first time something is set, before anything of ours is on them
     // (kept in bodyshape.ini, so later starts and an Insert reload use the same)
@@ -1961,8 +2674,8 @@ void tick(double now) {
         sizeSet(ped, own - 1.f);
         g_sizeWritten = false;
     }
-    const bool changed = again || g_bodyDirty || g_faceDirty || g_fitDirty || g_bounceDirty;
-    g_bodyDirty = g_faceDirty = g_fitDirty = g_bounceDirty = false;
+    const bool changed = again || g_bodyDirty || g_faceDirty || g_fitDirty || g_bounceDirty || g_intimateDirty;
+    g_bodyDirty = g_faceDirty = g_fitDirty = g_bounceDirty = g_intimateDirty = false;
     applyPose(ped, sh, now, changed);
 #ifdef KEROSENE_LAB
     hairLog(ped, sh, now);
@@ -1989,7 +2702,29 @@ void off() {
     g_face.live.store(nullptr);
     g_bounce.live.store(nullptr);
     g_fit.live.store(nullptr);
+    // Leave one release-only intimate pass for the pose hook to put the game's own scales, translations and
+    // rotations back, instead of dropping the live set with our last output still in the pose buffer.
+    const IntimateSet* live = g_intimate.live.load();
+    if (!live && g_intRetiredOk) live = &g_intRetired;
+    if (live && live->n > 0) {
+        IntimateSet* S = g_intimate.fresh();
+        S->skel = live->skel, S->slots = live->slots;
+        for (int i = 0; i < live->n && S->n < int(sizeof S->e / sizeof S->e[0]); ++i) {
+            const IntimateEnt& old = live->e[i];
+            if (old.slot < 0 || (!old.seen && !old.tseen && !old.rseen)) continue;
+            IntimateEnt& r = S->e[S->n++];
+            r = old;
+            r.s[0] = r.s[1] = r.s[2] = 1.f;
+            r.bl[0] = r.bl[1] = r.bl[2] = 0.f;
+            r.jw = 0.f;
+            r.release = true;
+        }
+        g_intimate.live.store(S->n ? S : nullptr, std::memory_order_release);
+    } else
+        g_intimate.live.store(nullptr, std::memory_order_release);
+    g_intRetiredOk = false;
     g_hlOff.store(0);
+    g_forceBind = false;
     g_ped = 0;
     g_pedWho = -1;
     g_pedRef = Ped{};
@@ -2007,7 +2742,10 @@ void shutdown(bool processExit) {
     g_face.live.store(nullptr);
     g_bounce.live.store(nullptr);
     g_fit.live.store(nullptr);
+    g_intimate.live.store(nullptr);
+    g_intRetiredOk = false;
     g_hlOff.store(0);
+    g_forceBind = false;
     if (g_state > 0) detachAll(!processExit);
 #else
     (void)processExit;
@@ -2184,6 +2922,40 @@ void facePage(ui::Menu& m, int sect) {
                [] { g_faceDirty = true; touch(); }).exp();
     }
 }
+void intimatePage(ui::Menu& m) {
+    if (!header(m)) return;
+    if (g_who != JASON) {
+        const char* why = "Intimate shape is for Jason only.";
+        m.info("Not Available", why, [why] { return i18n::tr(why); });
+        return;
+    }
+    Shape& s = cur();
+    auto changed = [] {
+        g_intimateDirty = true;
+        touch();
+    };
+    for (int i = 0; i < I_COUNT; ++i) {
+        const IntimateCtl& c = kIntimate[i];
+        m.real(c.label, &s.intimate[i], c.lo, c.hi, c.step, i == I_BULGE ? "%.1f cm" : "%+.0f%%", c.desc, changed).exp();
+    }
+    m.real("Bulge Droop", &s.bulgeDroop, 0.f, 200.f, 5.f, "%.0f%%", kBulgeDroopDesc, changed).exp();
+    g_bulgeToggle = s.bounce[4] > 0;
+    m.toggle("Bulge Jiggle", &g_bulgeToggle, kBulgeJiggleDesc, [] {
+        Shape& sh = cur();
+        sh.bounce[4] = g_bulgeToggle ? (sh.bounce[4] > 0 ? sh.bounce[4] : 100.f) : 0.f;
+        g_bounceDirty = g_intimateDirty = true;
+        touch();
+    }).exp();
+    m.action("Reset Intimate", "Every intimate slider back to the character's own.", [] {
+        Shape& s = cur();
+        for (float& v : s.intimate) v = 0;
+        s.bulgeDroop = 100.f;
+        s.bounce[4] = 0.f;
+        g_intimateDirty = g_bounceDirty = true;
+        touch();
+        ui::refresh();
+    });
+}
 }  // namespace
 
 int buildMenu() {
@@ -2226,15 +2998,20 @@ int buildMenu() {
             ui::refresh();
         });
     };
+    g_intimateMenu = ui::create("Intimate");
+    ui::get(g_intimateMenu).rebuild = [](ui::Menu& m) { intimatePage(m); };
     g_bounceMenu = ui::create("Bounce");
     ui::get(g_bounceMenu).rebuild = [](ui::Menu& m) {
         if (!header(m)) return;
         Shape& s = cur();
-        for (int i = 0; i < 4; ++i)
-            m.real(kBounce[i].label, &s.bounce[i], 0.f, kBounce[i].hi, i < 2 ? 10.f : 5.f, "%.0f%%", kBounce[i].desc, [] { g_bounceDirty = true; touch(); }).exp();
+        for (int i = 0; i < NBOUNCE; ++i) {
+            const bool amount = i < 2 || i == 4;
+            m.real(kBounce[i].label, &s.bounce[i], 0.f, kBounce[i].hi, amount ? 10.f : 5.f, "%.0f%%", kBounce[i].desc,
+                   [] { g_bounceDirty = true; touch(); }).exp();
+        }
         m.action("Bounce Off", "Back to the game's own motion.", [] {
             Shape& s = cur();
-            for (int i = 0; i < 4; ++i) s.bounce[i] = kBounce[i].def;
+            for (int i = 0; i < NBOUNCE; ++i) s.bounce[i] = kBounce[i].def;
             g_bounceDirty = true;
             touch();
             ui::refresh();
@@ -2293,14 +3070,16 @@ int buildMenu() {
         for (int g = 0; g < G_COUNT; ++g) m.link(kGroupName[g], g_groupMenu[g], kGroupDesc[g]);
         m.link("Face Shape", g_faceMenu, "Head, jaw, chin, cheeks, eyes, ears, teeth and neck.");
         m.link("Clothes Fit", g_fitMenu, "Clothes further from the body or closer, in centimetres; shoulder width and arm length.");
-        m.link("Bounce", g_bounceMenu, "Breast and butt bounce, softness and settling.");
+        m.link("Bounce", g_bounceMenu, "Breast and butt bounce, bulge jiggle, softness and settling.");
+        if (g_who == JASON)
+            m.link("Intimate", g_intimateMenu, "Penis length and girth, head size, balls, and the bulge of underwear, pants, shorts and swimwear.");
         m.action("Random Body", "A random body: fat, muscle and shape (again for another one).", [] {
             randomBody(cur());
             g_bodyDirty = true;
             touch();
             ui::refresh();
         }).exp();
-        m.action("Reset Body", "Every body slider and the size back to the character's own (face, fit and bounce stay).", [] {
+        m.action("Reset Body", "Every body slider and the size back to the character's own (face, fit, bounce and intimate stay).", [] {
             Shape& s = cur();
             for (float& v : s.body) v = 0;
             s.size = 100.f;
@@ -2308,13 +3087,13 @@ int buildMenu() {
             touch();
             ui::refresh();
         });
-        m.action("Reset Everything", "Body, size, face, clothes fit and bounce all back to the character's own.", [] {
+        m.action("Reset Everything", "Body, size, face, clothes fit, bounce and intimate all back to the character's own.", [] {
             Shape& s = cur();
             const auto base = s.base;
             const float own = s.own;
             s = Shape{};
             s.base = base, s.own = own;
-            g_bodyDirty = g_faceDirty = g_fitDirty = g_bounceDirty = true;
+            g_bodyDirty = g_faceDirty = g_fitDirty = g_bounceDirty = g_intimateDirty = true;
             touch();
             ui::refresh();
             util::notify("Body Shape: %s's own body is back", i18n::tr(whoName(g_who)).c_str());
@@ -2324,7 +3103,7 @@ int buildMenu() {
     return g_root;
 }
 
-// Reset Kerosene (0.12.0, #101): both characters' body, size, face, fit and bounce back to their own, saved at once.
+// Reset Kerosene (0.12.0, #101): both characters' body, size, face, fit, bounce and intimate back to their own, saved at once.
 void resetAll() {
     for (Shape& s : g_s) {
         const auto base = s.base;
@@ -2332,7 +3111,7 @@ void resetAll() {
         s = Shape{};
         s.base = base, s.own = own;
     }
-    g_bodyDirty = g_faceDirty = g_fitDirty = g_bounceDirty = true;
+    g_bodyDirty = g_faceDirty = g_fitDirty = g_bounceDirty = g_intimateDirty = true;
     g_dirtySave = true;
     g_saveAt = util::now();
 }

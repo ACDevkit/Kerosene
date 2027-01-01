@@ -202,7 +202,23 @@ void partsAgain(double now) {
 }
 
 bool boneWaits(const Key& k) { return std::any_of(g_boneWaits.begin(), g_boneWaits.end(), [&k](const Key& w) { return w == k; }); }
+struct BoneRetry { Key k; double at; };
+std::vector<BoneRetry> g_boneRetry;  // a refused replay is kept parked and tried again after a moment
+double boneRetryAt(const Key& k) {
+    for (const BoneRetry& r : g_boneRetry)
+        if (r.k == k) return r.at;
+    return 0;
+}
+void boneRetrySet(const Key& k, double at) {
+    for (BoneRetry& r : g_boneRetry)
+        if (r.k == k) { r.at = at; return; }
+    g_boneRetry.push_back({k, at});
+}
+void boneRetryClear(const Key& k) {
+    g_boneRetry.erase(std::remove_if(g_boneRetry.begin(), g_boneRetry.end(), [&k](const BoneRetry& r) { return r.k == k; }), g_boneRetry.end());
+}
 void boneWait(const Key& k, bool on) {
+    if (!on) boneRetryClear(k);
     if (on == boneWaits(k)) return;
     if (on) g_boneWaits.push_back(k);
     else g_boneWaits.erase(std::remove_if(g_boneWaits.begin(), g_boneWaits.end(), [&k](const Key& w) { return w == k; }), g_boneWaits.end());
@@ -214,16 +230,19 @@ bool boneHeld(const Key& k, void (*off)(const Key&, int)) {
     boneWait(k, held);
     return held;
 }
-void bonesAgain() {
-    for (const Entry& e : g_list)
-        if ((e.key.kind == Kind::BoneTurn || e.key.kind == Kind::BoneMove) &&
-            boneTaken(e.key) != boneWaits(e.key)) later(e.key);
+void bonesAgain(double now) {
+    for (const Entry& e : g_list) {
+        if (e.key.kind != Kind::BoneTurn && e.key.kind != Kind::BoneMove) continue;
+        const bool held = boneTaken(e.key);
+        const bool waits = boneWaits(e.key);
+        if ((held && !waits) || (!held && waits && now >= boneRetryAt(e.key))) later(e.key);
+    }
 }
 void run();
 void bodiesAgain(double now) {
     const bool bones = std::any_of(g_list.begin(), g_list.end(), [](const Entry& e) { return e.key.kind == Kind::BoneTurn || e.key.kind == Kind::BoneMove; });
     if ((g_parts.empty() && !bones) || !playerThere()) return;
     if (!g_parts.empty()) partsLeft(now), look("body", [now] { partsAgain(now); });
-    if (bones) look("bone", bonesAgain);
+    if (bones) look("bone", [now] { bonesAgain(now); });
     run();
 }
