@@ -62,7 +62,10 @@ g++ -std=c++17 -O2 -Wall -Wextra -Werror ../tap_rescue_test.cpp -o "$tap_test" &
 (
 press_test=$(mktemp)
 trap 'rm -f -- "$press_test"' 0
-g++ -std=c++17 -O2 -Wall -Wextra -Werror ../menu_press_test.cpp -o "$press_test" && "$press_test"
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../menu_press_test.cpp -o "$press_test"
+"$press_test"
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../kept_keys_test.cpp -o "$press_test"
+"$press_test"
 )
 # Body Shape's held controls (0.15.5, #415, #452): written once more after a load, given back whole by Reset Body.
 (

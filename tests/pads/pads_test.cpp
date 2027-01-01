@@ -920,6 +920,7 @@ int main(int argc, char** argv) {
     g_vhBlock = 0;
     // 0.15.5 (#574): this program is its own game, as a native build: the menu's presses are kept from its window too.
     CHECK(pads::keepsPresses(), "a native build: the menu's presses are kept from the window");
+    CHECK(!pads::handsPresses(), "no VISE here: ViceHook's key handler gives them to the menu");
     CHECK(pads::pressWanted(VK_UP) && pads::pressWanted(VK_RETURN) && !pads::pressWanted('W') && !pads::pressWanted(0) && !pads::pressWanted(256),
           "the arrows and Enter are, W isn't");
     pads::block(pads::kBlockMenuKeys | VH_BLOCK_KEYBOARD);

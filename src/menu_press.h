@@ -19,6 +19,7 @@ public:
         return kept_[vk];
     }
     bool keyUp(int vk) { return vk >= 0 && vk <= 255 && kept_[vk].exchange(false); }
+    bool kept(int vk) const { return vk >= 0 && vk <= 255 && kept_[vk].load(); }
     void clear() {  // the window lost the keyboard: the releases go elsewhere
         for (auto& k : kept_) k = false;
     }

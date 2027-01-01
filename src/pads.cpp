@@ -2936,20 +2936,28 @@ void tick() {
     driveAssist();
 }
 
-// A native build: the game is the process's own program, not an image a layer mapped. Not with VISE, whose plugins hear
-// their keys from the same window messages: the menu would lose them (found by DarthPotato on Anachronic, #558). ViceHook
-// asks Windows.
+// VISE's own ViceHook.dll runs Kerosene: its plugins hear their keys from the same window messages, so without this the menu
+// would lose the kept ones (found by DarthPotato on Anachronic, #558). ViceHook asks Windows for the keys and keeps the ones typed
+// into its console, with VISE beside it too: nothing to hand over there.
+bool handsPresses() {
+    static const bool vise = [] {
+        HMODULE host = nullptr;  // the ViceHook.dll this copy of Kerosene is linked to: both can be there
+        return GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                  reinterpret_cast<LPCWSTR>(&getGameBase), &host) &&
+               GetProcAddress(host, "vise_compat_vicehook_init") != nullptr;
+    }();
+    return vise;
+}
+// A native build: the game is the process's own program, not an image a layer mapped.
 bool keepsPresses() {
     if (!g_pressesEnabled || !getGameBase() || getGameBase() != static_cast<void*>(GetModuleHandleW(nullptr))) return false;
-    static const bool vise = GetModuleHandleW(L"vise_core.dll") != nullptr;
     static bool said = false;
     if (!said) {
         said = true;
-        util::log(vise ? "keyboard: a native build with VISE: the menu's key presses can also reach the game"
-                       : "keyboard: a native build, which also hears of keys from its window: the open menu's presses are kept from that "
-                         "too (settings.ini menu_key_messages=0: not)");
+        util::log("keyboard: a native build, which also hears of keys from its window: the open menu's presses are kept from that "
+                  "too%s (settings.ini menu_key_messages=0: not)", handsPresses() ? ", and with VISE given to the menu by Kerosene" : "");
     }
-    return !vise;
+    return true;
 }
 bool pressWanted(int vk) {
     return vk > 0 && vk < 256 && GetTickCount64() < g_pressUntil.load() && (g_pressBits[vk >> 3].load() >> (vk & 7) & 1) != 0;
@@ -3031,6 +3039,7 @@ void keepTriggers() {}
 bool cameraPadKept() { return true; }  // the simulated game reads no pad of its own: nothing turns twice
 void tick() {}
 bool keepsPresses() { return false; }  // the simulator has no window
+bool handsPresses() { return false; }
 bool pressWanted(int) { return false; }
 void block(uint32_t what) {  // the simulator: ViceHook's flags (no keyboard filter here, so the menu's keys are every key)
     uint32_t vh = what & (VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);

@@ -125,6 +125,14 @@ int main() {
     {
         menupress::Keeper k;
         check(!k.keyDown(-1, false, false, true) && !k.keyDown(256, false, false, true) && !k.keyUp(256), "no key: the window's");
+        check(!k.kept(-1) && !k.kept(256) && !k.kept(kUp), "and none is kept");
+        k.keyDown(kUp, false, false, true);
+        check(k.kept(kUp) && !k.kept(kEnter), "kept from its press...");
+        k.keyUp(kUp);
+        check(!k.kept(kUp), "...to its release");
+        k.keyDown(kUp, false, false, true);
+        k.clear();
+        check(!k.kept(kUp), "or until the window loses the keyboard");
     }
     std::printf("menu_press_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

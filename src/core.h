@@ -180,6 +180,8 @@ bool blockKey(int vk);
 // the window as well (ui.cpp's guardProc, menu_press.h). keepsPresses: in this layer (script thread). pressWanted: this
 // key's, now (any thread; lapses 0.4 s after the last frame that asked).
 bool keepsPresses();
+// Any thread: where VISE runs Kerosene the menu gets the kept presses from Kerosene itself (ui.cpp's keptKeysTick, kept_keys.h).
+bool handsPresses();
 bool pressWanted(int vk);
 void tick();            // script thread, every frame: the reader's log lines, the GameInput filter
 void shutdown();        // DllMain detach

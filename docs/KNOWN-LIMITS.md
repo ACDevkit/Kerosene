@@ -624,9 +624,9 @@ marked **N/A**, and say what to use instead.
   arrows and Enter while you work the menu; if none of its keyboard imports is found at all, the menu keeps the whole
   keyboard from the game, as before (Kerosene's log says which: `keyboard:` lines). `menu_keys_only=0` keeps it whole anyway.
 - Native builds (0.15.5, #574): where the game is the launcher's own program (Tequila's native version, Anachronic), it is also shown every key press
-  its window hears of, so the open menu's are kept from the window too (`menu_key_messages=0`: not). Not with VISE, which hears its keys from the same
-  messages; there, the arrows can still reach the game. Nor with Alt held, nor in Noclip, Freecam and Spooner Mode with the menu closed: a tap of a
-  key there can still reach the game.
+  its window hears of, so the open menu's are kept from the window too (`menu_key_messages=0`: not). VISE hears its keys from the same
+  messages, so where it runs Kerosene, Kerosene gives the menu those presses itself, and VISE's own mods don't hear them. Not with Alt
+  held, nor in Noclip, Freecam and Spooner Mode with the menu closed: a tap of a key there can still reach the game.
 - A key Windows reads as held (0.13.1, #260, #252): when Windows loses a key's release (Shift with a numpad key and
   NumLock on), every program reads it as held. The menu leaves such a key alone and says which one, but can't release
   it: the game still reads it as held (Shift stuck) until you press that key and let go.
