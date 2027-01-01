@@ -850,6 +850,7 @@ void pageBuilt(int id);   // a dynamic page built its rows (ui.cpp): the first b
 void forget();            // Settings > Forget Remembered Options
 void beforeOff();         // before Turn Everything Off / Reset Kerosene: options still waiting to come back do so now
 int count();              // remembered options in settings.ini
+void buildList(ui::Menu& m);  // Settings > Remembered Options
 void tick(double now);
 }  // namespace remember
 // Sandbox (sandbox.cpp, 0.12.0, by Gamen0ut, pull request #174; asked for in issue #126): Shockwave, Force Field, Gravity

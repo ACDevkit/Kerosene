@@ -697,6 +697,10 @@ int buildMenu() {
     const int vhxM = ui::create("ViceHook Features", "vicehook_features");
     ui::get(vhxM).rebuild = buildVhxPage;
     ui::get(vhxM).noSearch = true;  // "Radio stations: ready" is nothing to use: Search All finds the page itself
+    const int rememberedM = ui::create("Remembered Options");
+    ui::get(rememberedM).remember = false;
+    ui::get(rememberedM).noSearch = true;
+    ui::get(rememberedM).rebuild = remember::buildList;
     int about = ui::create("About", "about");
     ui::get(about).noSearch = true;  // 0.13.1: Search All's results were landing people on About's rows
     int keysM = ui::create("Hotkeys", "hotkeys");
@@ -863,12 +867,13 @@ int buildMenu() {
                                                      : "Remember Options off: your options start as usual next time");
                 })
         .markNew("0.11.0")
+        .link("Remembered Options", rememberedM, "View saved options and their values. Some may not have been restored at startup.")
+        .val([] { return util::fmt("%d", remember::count()); })
         .action("Forget Remembered Options", "Clears every remembered option. What's on now stays on until you close "
                 "the game.", [] {
             remember::forget();
             util::notify("Remembered options forgotten");
         })
-        .val([] { return util::fmt("%d", remember::count()); })
         .toggle("Experimental Options", &s.experimental,
                 "EXP options use natives whose GTA VI arguments aren't confirmed in game yet. Off: they're locked.", persist)
         .action("Turn Everything Off", "Turns off every Kerosene effect: player, world, visuals, NPCs, freecam, "

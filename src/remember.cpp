@@ -295,6 +295,38 @@ void eachOff(const std::function<void(ui::Item&, const std::string&)>& fn) {
 bool& enabled() { return g_enabled; }
 int count() { return int(g_values.size()); }
 
+void buildList(ui::Menu& m) {
+    if (g_values.empty()) {
+        m.info("No remembered options", "");
+        return;
+    }
+
+    // Built pages give us translated labels and types. Don't open a page or read a live value to fill this list.
+    struct Row { int page; const ui::Item* item; };
+    std::map<std::string, Row> rows;
+    for (int id = 0; id < ui::menuCount(); ++id)
+        forRows(id, [&](const ui::Item& it, const std::string& k) {
+            if (g_values.count(k)) rows.emplace(k, Row{id, &it});
+        });
+
+    // One row per saved key, even for options on unopened pages or skipped at startup.
+    for (const auto& [key, saved] : g_values) {
+        const auto row = rows.find(key);
+        const ui::Item* it = row == rows.end() ? nullptr : row->second.item;
+        std::string value = saved;
+        if (it && it->type == ui::Type::Toggle && (saved == "0" || saved == "1"))
+            value = i18n::tr(saved == "1" ? "On" : "Off");
+        else if (const size_t bar = saved.find('|'); bar != std::string::npos && bar + 1 < saved.size()) {
+            value = saved.substr(bar + 1);
+            if (!it || !it->rawOpts || value == "None") value = i18n::tr(value);
+        }
+        const std::string label = it ? it->label : key;
+        std::string detail = label + " = " + value;
+        if (it) detail = i18n::tr(ui::get(row->second.page).title) + " > " + detail + "  (" + key + ")";
+        m.info(label, detail, [value] { return value; });
+    }
+}
+
 void load() {
     util::Ini ini;
     ini.load(path());

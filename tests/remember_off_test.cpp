@@ -21,6 +21,11 @@ namespace ui {
 Settings settings;
 Menu& get(int id) { return g_menus[size_t(id)]; }
 int menuCount() { return int(g_menus.size()); }
+Menu& Menu::info(std::string label, std::string desc, std::function<std::string()> value) {
+    Item& it = items.emplace_back();
+    it.type = Type::Info, it.label = std::move(label), it.desc = std::move(desc), it.value = std::move(value);
+    return *this;
+}
 void rebuildMenu(int id) {
     get(id).items.clear();
     auto build = get(id).rebuild;
@@ -28,6 +33,7 @@ void rebuildMenu(int id) {
     remember::pageBuilt(id);
 }
 }  // namespace ui
+namespace i18n { std::string tr(std::string_view s) { return std::string(s); } }
 namespace util {
 std::string fmt(const char* f, ...) { char b[2048]; va_list a; va_start(a, f); vsnprintf(b, sizeof b, f, a); va_end(a); return b; }
 void log(const char*, ...) {}
@@ -167,6 +173,34 @@ int main() {
 
     a = false, g_disk.clear(), start(), ui::settings.experimental = true, store("P.Row", "1"), page("P"), exp(0, &a), go();
     check(a && stored("P.Row") == "1", "Experimental on from the start: restored as before");
+
+    // Open the list before the restore. Use stored values even if a row is off, hidden or not built yet.
+    start(), g_disk.clear(), a = false, b = true, ran = 0;
+    store("P.Row", "1"), store("P.Row#2", "0"), store("Q.Choice", "2|Blue"), store("R.Number", "1");
+    page("Moved"), page("Q"), page("R");
+    g_menus[0].rememberAs = "P";
+    row(0, &a, kOld, [&] { ++ran; }).label = "Translated";
+    exp(0, &b, [&] { ++ran; });
+    g_menus[1].rebuild = [&](ui::Menu&) { ++ran; };
+    g_menus[2].items.push_back(number);
+    const int list = page("Remembered Options");
+    g_menus[list].remember = false;
+    g_menus[list].rebuild = remember::buildList;
+    const auto before = g_disk[kIni].kv;
+    remember::load(), remember::snapshotDefaults(), ui::rebuildMenu(list);
+    const auto& items = g_menus[list].items;
+    check(items.size() == 4 && int(items.size()) == remember::count(), "one entry per saved key");
+    if (items.size() == 4) {
+        check(items[0].label == "Translated" && items[0].value() == "On" && items[0].desc.find("Moved") != std::string::npos,
+              "the current page and translated label, with the saved switch value");
+        check(items[1].desc.find("P.Row#2") != std::string::npos && items[1].value() == "Off", "second switch kept distinct");
+        check(items[2].label == "Q.Choice" && items[2].value() == "Blue", "unopened page: key and saved list text");
+        check(items[3].value() == "1", "a saved number isn't a switch");
+        for (const auto& it : items) check(it.type == ui::Type::Info && !it.fn, "read-only row");
+    }
+    check(!ran && !a && b && g_disk[kIni].kv == before, "no restore, dynamic page build or save on opening");
+    remember::forget(), ui::rebuildMenu(list);
+    check(!remember::count() && items.size() == 1 && items[0].label == "No remembered options", "empty on reopening after Forget");
 
     printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail != 0;
