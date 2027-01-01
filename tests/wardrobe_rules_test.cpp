@@ -47,6 +47,14 @@ int main() {
     CHECK(sortOf(true, false, false, true) == Sort::Clothing && sortOf(false, false, false, true) == Sort::Clothing, "ordinary clothing as before");
     CHECK(sortOf(true, false, false, false) == Sort::Other, "a category with no name is still left to the game");
 
+    using wardroberules::Layer;
+    using wardroberules::overBody;
+    CHECK(overBody(Layer::Bottoms, true, false, true) && !overBody(Layer::Bottoms, true, true, false), "tights come off when the legs are there under them");
+    CHECK(overBody(Layer::Tops, true, true, false) && !overBody(Layer::Tops, true, false, true), "a base layer top: with the torso under it");
+    CHECK(overBody(Layer::Full, true, true, true) && !overBody(Layer::Full, true, true, false) && !overBody(Layer::Full, true, false, true), "overalls: with both");
+    CHECK(!overBody(Layer::Bottoms, false, true, true) && !overBody(Layer::Full, false, true, true), "a piece Kerosene doesn't know may be the body itself");
+    CHECK(!overBody(Layer::Uppers, true, true, true) && !overBody(Layer::Lowers, true, true, true) && !overBody(Layer::None, true, true, true), "the body never comes off");
+
     std::printf("wardrobe_rules_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

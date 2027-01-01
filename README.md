@@ -66,7 +66,7 @@ Older versions: the [changelog](CHANGELOG.md), or [kerosene.gg/changelog](https:
 
 - **Player:** God Mode, Never Hungry, wanted level, Super Jump, Run Speed, Noclip, First Person, cash
 - **Model Changer:** become any of 2,540 peds and animals
-- **Wardrobe:** all 6,311 pieces plus 10,001 NPC pieces, saved outfits, and the game's own shops anywhere (EXP)
+- **Wardrobe:** all 6,311 pieces plus 9,239 NPC pieces, saved outfits, and the game's own shops anywhere (EXP)
 - **Weapons:** all 130 weapons and their variants, every part and finish, saved loadouts, infinite ammo, Aim Assist
 - **Vehicles:** all 327 models with pictures, a full Mod Shop, saved vehicles, Handling Tuner, Drivetrain & Sound, Auto Drive, KERO Radio
 - **Spawner:** vehicles, peds, bodyguards and 1,627 items

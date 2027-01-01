@@ -206,6 +206,17 @@ const Named kAccessories[] = {
 // hashing candidates).
 constexpr uint32_t kBaseTops = 0x34596CE1u, kBaseBottoms = 0x4E347DC1u;        // joaat("basetops"), joaat("basebottoms")
 constexpr uint32_t kBodyUppers = 0x3817131Du, kBodyLowers = 0x44925BFDu;       // joaat("bodyuppers"), joaat("bodylowers")
+// Things to wear in categories the game's table has no name for (669 of them). In the game's own files every model in these
+// 26 is one: no skin, hair or body part is filed there.
+const Named kGear[] = {
+    {0xAA762282u, "glasses"}, {0x192E2C0Bu, "bracelets"}, {0xCB9390D3u, "belt gear"}, {0xF964BFB7u, "name tags"},
+    {0xB1B19590u, "grills"}, {0xC612EE21u, "anklets"}, {0x62835DE4u, "armor loadouts"}, {0x96B79275u, "bodices"},
+    {0x800930D2u, "body piercings"}, {0x93D8D754u, "towels"}, {0x30A19102u, "body chains"}, {0xB4489362u, "pasties"},
+    {0xCC2298F7u, "piercings"}, {0x0F327CC6u, "piercings"}, {0xDF1E409Bu, "piercings"}, {0x93D0787Eu, "piercings"},
+    {0x3F69BB8Eu, "piercings"}, {0xC003799Bu, "piercings"}, {0x5C2426FAu, "piercings"}, {0xB0BE5649u, "caps"},
+    {0xA618C5C9u, "dressings"}, {0x5438003Cu, "headbands"}, {0x0BEFAAF4u, "holsters"}, {0xE6D5B700u, "gun straps"},
+    {0x25584DB6u, "helmet cameras"}, {0xD26C92CCu, "capes"},
+};
 // The person: never listed in Wearing Now, never taken off, never counted as clothes. Taking one off a ped leaves a hole
 // where that part of the body was (in game, 2026-12-08: Mandy's skin parts were listed and came off).
 const Named kBody[] = {
@@ -271,6 +282,7 @@ std::string name(uint32_t h) {
     if (const Named* n = find(std::begin(kBody), std::end(kBody), h)) return n->name;
     if (const Named* n = find(std::begin(kMakeup), std::end(kMakeup), h)) return n->name;
     if (const Named* n = find(std::begin(kHair), std::end(kHair), h)) return n->name;
+    if (const Named* n = find(std::begin(kGear), std::end(kGear), h)) return n->name;
     return util::fmt("%08X", h);
 }
 
@@ -645,6 +657,7 @@ int guardedWorn(uint64_t meta, Worn* out, uint32_t max) {
             // {item, style} starts every record, one with no key too: the game's own copy of a look (0x01AD8E10) reads them there
             if (*reinterpret_cast<const uint32_t*>(rec) == w.item) w.style = *reinterpret_cast<const uint32_t*>(rec + 4);
             if (!readableIn(seen, rec, kRecordScan + 12)) continue;
+            if (*reinterpret_cast<const uint32_t*>(rec) == w.item) w.pack = *reinterpret_cast<const uint32_t*>(rec + 8);  // the one it shows in
             for (uint32_t o = 0; o <= kRecordScan; o += 4) {  // the key, checked: its item, and the 0xFF that ends every key
                 const uint8_t* k = reinterpret_cast<const uint8_t*>(rec + o);
                 uint32_t item = 0;
@@ -985,6 +998,9 @@ bool canWear(std::string* why) {
 }
 
 bool pieceKey(const Ped& p, uint32_t item, PieceKey* out, std::string* why, uint32_t pack) {
+    // The Motocross Jerseys (Lucia's, Jason's) have no version in the default pack. Without one the game shows Lucia's cut
+    // for under the chest guard, open at the front and back, and neither stays on with the pants and boots: the whole one.
+    if ((item == 0x3C0B95D5u || item == 0x76151F48u) && (!pack || pack == 0x44E21C90u)) pack = 0x7374B376u;
     *out = PieceKey{};
     if (!canWear(why)) return false;
     uint64_t ped = 0, meta = 0;
@@ -1218,6 +1234,7 @@ bool worn(const Ped& p, std::vector<Worn>* out, std::string* why) {
         const uint64_t pack = simPack.count(w.item) ? simPack[w.item] : kUsualStyle;
         if (w.item) w.style = uint32_t(pack);  // in the record with or without a key
         if (w.item && !simKeyless.count(w.item)) { w.key.lo = w.item | (pack << 32); w.key.hi = 0xFF0F0011u; w.key.gender = 1; w.keyAt = 0; }
+        if (simPack.count(w.item)) w.pack = simPack[w.item];
         out->push_back(w);
     }
     undo::ownClothes(p, out);  // 0.15.0
@@ -1346,8 +1363,10 @@ bool dress(const Ped& p, const std::vector<uint32_t>& items, std::string* why) {
 // before that read such a piece as they always have, by its first two.
 std::string wornToken(const Worn& x) {
     std::string s = util::fmt("%08X:%08X", x.item, x.cat);
-    if (x.keyAt >= 0) return s + util::fmt(":%016llX:%08X:%d", (unsigned long long)x.key.lo, x.key.hi, x.key.gender);
-    return x.style ? s + util::fmt(":%08X", x.style) : s;
+    // the pack it shows in last, where that isn't the one it was asked for in
+    const std::string shown = x.pack && x.pack != styleOf(x) ? util::fmt(":%08X", x.pack) : std::string();
+    if (x.keyAt >= 0) return s + util::fmt(":%016llX:%08X:%d", (unsigned long long)x.key.lo, x.key.hi, x.key.gender) + shown;
+    return x.style || x.pack ? s + util::fmt(":%08X", x.style) + shown : s;
 }
 bool wornFrom(const std::string& token, Worn* out) {
     *out = Worn{};
@@ -1361,9 +1380,10 @@ bool wornFrom(const std::string& token, Worn* out) {
         out->key.gender = atoi(f[4].c_str());
         out->keyAt = out->key.lo ? 0 : -1;
         out->style = uint32_t(out->key.lo >> 32);
-    } else if (f.size() == 3) {
+    } else if (f.size() >= 3) {
         out->style = uint32_t(strtoul(f[2].c_str(), nullptr, 16));
     }
+    if (f.size() == 4 || f.size() == 6) out->pack = uint32_t(strtoul(f.back().c_str(), nullptr, 16));
     return out->item != 0;
 }
 bool fullForNow(const Ped& p, uint32_t item) {
@@ -1420,6 +1440,7 @@ bool buildPart(uint32_t c) {
     return std::find(std::begin(built), std::end(built), c) != std::end(built);
 }
 bool hair(uint32_t c) { return find(std::begin(kHair), std::end(kHair), c) != nullptr; }
+bool gear(uint32_t c) { return find(std::begin(kGear), std::end(kGear), c) != nullptr; }
 bool listable(uint32_t c) { return covering(c) || accessory(c) || find(std::begin(kHair), std::end(kHair), c) != nullptr; }
 bool hasBody(const std::vector<uint32_t>& categories) {
     return (has(categories, kBaseTops) && has(categories, kBaseBottoms)) || (has(categories, kBodyUppers) && has(categories, kBodyLowers));
