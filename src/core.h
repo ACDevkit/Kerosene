@@ -105,7 +105,9 @@ int padFamily();  // the face-button style of the pad pressed last: 0 Xbox (A/B)
 // key=value file with [no sections]; keeps unknown keys when saving.
 struct Ini {
     std::vector<std::pair<std::string, std::string>> kv;
-    bool load(const std::wstring& path);
+    std::wstring notRead;  // the file load() found but couldn't read: save() and saveSoon() don't write over it
+    bool unread() const { return !notRead.empty(); }
+    bool load(const std::wstring& path);  // false: no such file, or it couldn't be read (unread())
     bool save(const std::wstring& path, const char* header) const;
     void saveSoon(const std::wstring& path, const char* header) const;  // by writeFileSoon
     std::string get(const std::string& k, const std::string& def = "") const;

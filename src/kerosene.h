@@ -842,6 +842,7 @@ bool valid(const std::string& tag);
 }  // namespace updates
 namespace remember {
 bool& enabled();          // Settings > Remember Options
+bool settled();           // what was remembered is back (or the option is off): the toggles are as the player left them
 void setEnabled(bool on);
 void load();              // settings.ini, before the menus are built
 bool hadGrip();           // once: Grip was on before 0.15.0, when it had a row of its own
