@@ -9,9 +9,11 @@
 // proposed by menger288 (pull request #107).
 #include "kerosene.h"
 #include "ignore_you.h"
+#include <charconv>
 #include <cstring>
 #include <cmath>
 #include <memory>
+#include <system_error>
 
 namespace player {
 namespace {
@@ -77,12 +79,459 @@ void cleanUp(const Ped& p) {
     PED::CLEAR_PED_WETNESS(p);
 }
 
+bool refillHealth();          // custom health section below
+bool jumpProtectionActive();  // super jump section below
+
 void heal() {
     Ped p = game::me();
-    ENTITY::SET_ENTITY_HEALTH(p, ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE), Entity{}, FALSE, FALSE);
+    if (!refillHealth())
+        ENTITY::SET_ENTITY_HEALTH(p, ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE), Entity{}, FALSE, FALSE);
     fillVitals(p);
     cleanUp(p);
 }
+
+// ---- Custom Health and Damage Reduction ---------------------------------------------------------
+// Custom Health: set the player's maximum health from presets or a free number (50 to 10000), then
+// keep the max there because game scripts may reset it. The game's own max before ours is remembered
+// so Default (or Reset Kerosene) puts it back.
+//
+// The game keeps the player ped's native max health at 200 at most: asking for 210 or 5000 reads
+// back 200 (ViceHook.log, 2027-01-01), which is why a native-only write showed 200 / 200. Values
+// above 200 are therefore a Kerosene-side pool: the native bar stays at its 200 cap while the pool
+// is above it, and damage seen in the native health is taken out of the pool. 200 or less uses the
+// game's own max health directly.
+//
+// Damage Reduction: the game's per-damage-type modifier for the player ped, set for every damage
+// type so bullets, melee, explosions, fire, vehicles, drowning and the rest are reduced by the
+// chosen percentage. Only the ped you play is touched. High falls kill the player outside the
+// damage-type modifier (a 99% reduction still died on landing, 2027-01-01), so while a reduction
+// is on or a pool above 200 is active, Kerosene shields the player in the air and charges a
+// reduced fall cost itself on touchdown.
+constexpr int kMinHealth = 50, kMaxHealth = 10000, kDefaultHealthValue = 200;
+constexpr int kHealthPresets[] = {0, 150, 200, 300, 500, 1000, 5000};  // 0: Default (Game)
+constexpr int kHealthPresetCount = int(sizeof(kHealthPresets) / sizeof(kHealthPresets[0]));
+constexpr int kCustomHealthPreset = kHealthPresetCount;  // Custom (uses the free value)
+constexpr int kDamageTypeCount = 32;
+constexpr int kNativeHealthCap = 200;  // highest native max health the player ped keeps
+constexpr float kFallMinHeight = 3.5f, kFallPerMeter = 6.5f, kFallMaxDamage = 200.f;
+
+int clampHealth(int v) { return std::max(kMinHealth, std::min(kMaxHealth, v)); }
+bool hasPlayer() {
+    const Ped p = game::me();
+    return p.valid() && game::exists(p);
+}
+
+constexpr uint64_t kGetPedMaxHealth = 0x17CDB10CB8FF5BE9ull, kSetPedMaxHealth = 0xB0CBE62C0A09C873ull;
+bool pedHealthNatives() {
+    static const bool ok = game::nativeOk(kGetPedMaxHealth) && game::nativeOk(kSetPedMaxHealth);
+    return ok;
+}
+int pedMaxHealth(const Ped& p) { return pedHealthNatives() ? PED::GET_PED_MAX_HEALTH(p) : 0; }
+void setMaxHealthNatives(const Ped& p, int v) {
+    // The player's ped has its own maximum beside the entity's: set both so the game keeps the value
+    // whichever one it reads for the player's health bar and damage.
+    if (pedHealthNatives()) PED::SET_PED_MAX_HEALTH(p, v);
+    ENTITY::SET_ENTITY_MAX_HEALTH(p, v);
+}
+
+// Value here is the damage the player keeps: 1.0 is the game's normal damage, 0.0 is none.
+constexpr uint64_t kSetDamageTypeTakenModifier = 0x3E81CFC1C0233E07ull;  // VI_SET_PED_DAMAGE_TYPE_TAKEN_MODIFIER
+bool damageReductionSupported() {
+    static const bool ok = game::nativeOk(kSetDamageTypeTakenModifier);
+    return ok;
+}
+bool damageReductionActive() {
+    const int percent = std::max(0, std::min(100, S.damageReduction));
+    return S.damageReductionOn && percent > 0 && damageReductionSupported();
+}
+Ped g_drPed;
+bool g_drApplied = false;
+int g_drPercent = -1;
+double g_drLogAt = 0;
+void writeDamageReduction(const Ped& p, float factor) {
+    if (!p.valid() || !game::exists(p) || !damageReductionSupported()) return;
+    for (int type = 0; type < kDamageTypeCount; ++type)
+        PED::VI_SET_PED_DAMAGE_TYPE_TAKEN_MODIFIER(p, type, factor);
+}
+void releaseDamageReduction() {
+    if (g_drApplied) writeDamageReduction(g_drPed, 1.0f);
+    g_drApplied = false;
+    g_drPercent = -1;
+    g_drPed = Ped{};
+}
+void damageReductionTick(const Ped& p) {
+    if (!p.valid() || !game::exists(p)) return;
+    if (!damageReductionActive()) {
+        if (g_drApplied) releaseDamageReduction();
+        return;
+    }
+    const int percent = std::max(0, std::min(100, S.damageReduction));
+    if (g_drApplied && g_drPed == p && g_drPercent == percent) return;
+    if (g_drApplied) releaseDamageReduction();
+    g_drPed = p;
+    g_drPercent = percent;
+    g_drApplied = true;
+    writeDamageReduction(p, float(100 - percent) / 100.f);
+    const double now = util::now();
+    if (now >= g_drLogAt) {
+        g_drLogAt = now + 1.0;
+        util::log("player: damage reduction %d%% applied to the player (damage types 0..%d)", percent, kDamageTypeCount - 1);
+    }
+}
+void damageReductionChanged(bool announce = true) {
+    S.damageReduction = std::max(0, std::min(100, S.damageReduction));
+    if (!damageReductionSupported()) {
+        if (announce && S.damageReductionOn && hasPlayer()) util::notify("Damage reduction is not available on this game build");
+        return;
+    }
+    if (!S.damageReductionOn || S.damageReduction <= 0) {
+        releaseDamageReduction();
+        if (announce && hasPlayer())
+            util::notify(S.damageReductionOn ? "Damage reduction: 0%%" : "Damage reduction off");
+        return;
+    }
+    damageReductionTick(game::me());
+    if (announce && hasPlayer()) util::notify("Damage reduction: %d%%", S.damageReduction);
+}
+
+// Kerosene's own health state: covers custom max health above 200 and watches the native health
+// so damage taken lands in the custom pool (or in the default health while only a reduction is on).
+Ped g_hpPed;
+bool g_hpManaged = false, g_hpDead = false, g_hpForceRefill = false;
+int g_hpBaseMax = 0, g_hpBasePedMax = 0, g_hpMax = 0;
+double g_hpCurrent = 0;
+int g_hpNative = -1;
+double g_hpLogAt = 0, g_hpDamageLogAt = 0;
+
+int nativeMaxFor(int max) { return std::max(1, std::min(max, kNativeHealthCap)); }
+int desiredNativeHealth() {
+    if (g_hpMax <= 0 || g_hpCurrent <= 0) return 0;
+    int want = int(std::ceil(g_hpCurrent - 1e-9));
+    const int cap = nativeMaxFor(g_hpMax);
+    return std::max(1, std::min(cap, want));
+}
+void captureHealthBase(const Ped& p) {
+    const int mx = ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE);
+    const int pm = pedMaxHealth(p);
+    g_hpBaseMax = mx > 0 ? mx : 100;
+    g_hpBasePedMax = pm > 0 ? pm : g_hpBaseMax;
+}
+void restoreNativeBase(const Ped& p) {
+    if (!p.valid() || !game::exists(p)) return;
+    if (g_hpBasePedMax > 0 && pedHealthNatives()) PED::SET_PED_MAX_HEALTH(p, g_hpBasePedMax);
+    if (g_hpBaseMax > 0) ENTITY::SET_ENTITY_MAX_HEALTH(p, g_hpBaseMax);
+    const int hp = ENTITY::GET_ENTITY_HEALTH(p);
+    if (g_hpBaseMax > 0 && hp > g_hpBaseMax)
+        ENTITY::SET_ENTITY_HEALTH(p, g_hpBaseMax, Entity{}, FALSE, FALSE);
+}
+void logHealth(const char* when, bool force = false) {
+    const double now = util::now();
+    if (!force && now < g_hpLogAt) return;
+    g_hpLogAt = now + 1.0;
+    const Ped p = g_hpPed;
+    if (!p.valid() || !game::exists(p)) return;
+    util::log("player: health %s: current %.1f / %d, native %d, native max %d/%d, base %d/%d",
+              when, g_hpCurrent, g_hpMax, ENTITY::GET_ENTITY_HEALTH(p),
+              ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE), pedMaxHealth(p), g_hpBaseMax, g_hpBasePedMax);
+}
+void syncHealthNative(const Ped& p) {
+    if (!g_hpManaged || g_hpPed != p || !p.valid() || !game::exists(p)) return;
+    const int wantMax = nativeMaxFor(g_hpMax);
+    if (ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE) != wantMax ||
+        (pedHealthNatives() && PED::GET_PED_MAX_HEALTH(p) != wantMax))
+        setMaxHealthNatives(p, wantMax);
+    const int want = desiredNativeHealth();
+    const int now = ENTITY::GET_ENTITY_HEALTH(p);
+    if (now != want) ENTITY::SET_ENTITY_HEALTH(p, want, Entity{}, FALSE, FALSE);
+    g_hpNative = ENTITY::GET_ENTITY_HEALTH(p);
+}
+
+// Shield in the air. The game's fall death bypasses the damage-type modifier, so while the player
+// is in the air (and for a short landing grace) they are invincible; the landing is then charged
+// by applyFallDamage with the chosen reduction. God Mode, noclip, teleports and super jumps keep
+// their own protection and are left alone.
+Ped g_fallSafePed;
+bool g_fallSafeHeld = false, g_fallWasAir = false, g_fallPending = false;
+float g_fallPeakZ = 0.f, g_fallHeight = 0.f, g_fallRaw = 0.f;
+double g_fallGraceUntil = 0, g_fallLogAt = 0;
+
+void protectInAir(const Ped& p) {
+    if (!p.valid() || !game::exists(p) || S.god || jumpProtectionActive() || noclip::active()) return;
+    ENTITY::SET_ENTITY_INVINCIBLE(p, TRUE);
+    ENTITY::SET_ENTITY_CAN_BE_DAMAGED(p, FALSE);
+    g_fallSafeHeld = true;
+    g_fallSafePed = p;
+}
+void releaseFallSafety() {
+    if (g_fallSafeHeld && g_fallSafePed.valid() && game::exists(g_fallSafePed) && !S.god &&
+        !jumpProtectionActive() && !noclip::active()) {
+        ENTITY::SET_ENTITY_INVINCIBLE(g_fallSafePed, FALSE);
+        ENTITY::SET_ENTITY_CAN_BE_DAMAGED(g_fallSafePed, TRUE);
+    }
+    g_fallSafeHeld = false;
+    g_fallSafePed = Ped{};
+    g_fallWasAir = false;
+    g_fallPending = false;
+    g_fallGraceUntil = 0;
+    g_fallPeakZ = g_fallHeight = g_fallRaw = 0.f;
+}
+void killManagedHealth(const Ped& p) {
+    g_hpCurrent = 0;
+    g_hpDead = true;
+    g_hpNative = 0;
+    ENTITY::SET_ENTITY_HEALTH(p, 0, Entity{}, FALSE, FALSE);
+    util::log("player: health reached 0 / %d, player killed", g_hpMax);
+}
+void applyFallDamage(const Ped& p, float raw, float height) {
+    if (!g_hpManaged || g_hpPed != p) return;
+    const int pct = damageReductionActive() ? std::max(0, std::min(100, S.damageReduction)) : 0;
+    const double net = double(raw) * double(100 - pct) / 100.0;
+    g_hpCurrent = std::max(0.0, g_hpCurrent - net);
+    const double now = util::now();
+    if (now >= g_fallLogAt) {
+        g_fallLogAt = now + 1.0;
+        util::log("player: fall %.1f m, raw %.0f, reduced %.1f at %d%%, health %.1f / %d",
+                  height, raw, net, pct, g_hpCurrent, g_hpMax);
+    }
+    if (g_hpCurrent <= 0.0) killManagedHealth(p);
+    else syncHealthNative(p);
+}
+bool fallShieldWanted() {
+    return damageReductionActive() || (S.customHealth && clampHealth(S.healthValue) > kNativeHealthCap);
+}
+void fallSafetyTick(const Ped& p, double now) {
+    const bool wanted = fallShieldWanted() && !S.god && !noclip::active() && !teleport::busy() && !S.freeze &&
+                        PED::IS_PED_ON_FOOT(p) && !PED::IS_PED_SWIMMING(p) && !PED::IS_PED_DIVING(p) &&
+                        !PED::IS_PED_CLIMBING(p) && !PED::IS_PED_VAULTING(p) &&
+                        !PED::IS_PED_IN_PARACHUTE_FREE_FALL(p) && !jumpProtectionActive() &&
+                        !PED::IS_PED_DEAD_OR_DYING(p, TRUE);
+    if (!wanted) {
+        if (g_fallSafeHeld || g_fallWasAir || g_fallPending || g_fallGraceUntil > 0) releaseFallSafety();
+        return;
+    }
+    const bool air = ENTITY::IS_ENTITY_IN_AIR(p) || PED::IS_PED_FALLING(p);
+    const float z = game::coords(p).z;
+    if (air) {
+        if (!g_fallWasAir) {
+            g_fallWasAir = true;
+            g_fallPeakZ = z;
+            g_fallPending = false;
+        } else if (z > g_fallPeakZ) {
+            g_fallPeakZ = z;
+        }
+        g_fallGraceUntil = now + 0.45;
+        protectInAir(p);
+        return;
+    }
+    if (g_fallWasAir) {
+        g_fallWasAir = false;
+        const float height = g_fallPeakZ - z;
+        if (height >= kFallMinHeight) {
+            g_fallHeight = height;
+            g_fallRaw = std::min(kFallMaxDamage, std::max(0.f, (height - kFallMinHeight + 1.f) * kFallPerMeter));
+            g_fallPending = true;
+        } else {
+            g_fallPending = false;
+        }
+    }
+    if (g_fallGraceUntil > 0.0) {
+        if (now < g_fallGraceUntil) {
+            protectInAir(p);  // keep the shield through the landing frame
+            return;
+        }
+        const bool pending = g_fallPending;
+        const float height = g_fallHeight, raw = g_fallRaw;
+        releaseFallSafety();  // lowers the shield and clears the fall track
+        if (pending && raw > 0.f) applyFallDamage(p, raw, height);
+        return;
+    }
+    if (g_fallSafeHeld) releaseFallSafety();
+}
+void releaseHealthAll() {
+    releaseFallSafety();
+    releaseDamageReduction();
+    if (g_hpManaged) restoreNativeBase(g_hpPed);
+    g_hpManaged = false;
+    g_hpDead = false;
+    g_hpForceRefill = false;
+    g_hpPed = Ped{};
+    g_hpBaseMax = g_hpBasePedMax = g_hpMax = 0;
+    g_hpCurrent = 0;
+    g_hpNative = -1;
+}
+void initHealthForPed(const Ped& p) {
+    if (g_hpManaged && g_hpPed.valid() && g_hpPed != p) {
+        releaseFallSafety();
+        releaseDamageReduction();
+    }
+    g_hpManaged = true;
+    g_hpPed = p;
+    captureHealthBase(p);
+    g_hpMax = S.customHealth ? clampHealth(S.healthValue) : g_hpBaseMax;
+    g_hpDead = false;
+    const int native = ENTITY::GET_ENTITY_HEALTH(p);
+    g_hpCurrent = S.customHealth ? double(g_hpMax) : double(std::max(0, native));
+    g_hpNative = native;
+    syncHealthNative(p);
+    g_hpForceRefill = false;
+    logHealth("active", true);
+}
+bool refillHealth() {
+    if (!g_hpManaged) return false;
+    const Ped p = game::me();
+    if (!p.valid() || p != g_hpPed || !game::exists(p)) return false;
+    g_hpCurrent = g_hpMax;
+    g_hpDead = false;
+    syncHealthNative(p);
+    logHealth("refilled", true);
+    return true;
+}
+void healthTick(const Ped& p) {
+    const bool dr = damageReductionActive();
+    const bool custom = S.customHealth;
+    if (!custom && !dr) {
+        if (g_hpManaged) releaseHealthAll();
+        return;
+    }
+    if (!p.valid() || !game::exists(p)) return;
+
+    const double now = util::now();
+    if (!g_hpManaged || g_hpPed != p) {
+        initHealthForPed(p);
+    } else {
+        const int desiredMax = custom ? clampHealth(S.healthValue) : g_hpBaseMax;
+        if (desiredMax != g_hpMax || g_hpForceRefill) {
+            g_hpMax = desiredMax;
+            g_hpCurrent = g_hpMax;
+            g_hpForceRefill = false;
+            syncHealthNative(p);
+            logHealth("set", false);
+        }
+    }
+
+    const int nativeAtStart = ENTITY::GET_ENTITY_HEALTH(p);
+    const bool deadNow = PED::IS_PED_DEAD_OR_DYING(p, TRUE) || ENTITY::IS_ENTITY_DEAD(p) || nativeAtStart <= 0;
+    if (g_hpDead) {
+        if (!deadNow) {  // respawned or revived
+            g_hpDead = false;
+            g_hpMax = custom ? clampHealth(S.healthValue) : g_hpBaseMax;
+            g_hpCurrent = g_hpMax;
+            syncHealthNative(p);
+            logHealth("respawned", true);
+        }
+        return;
+    }
+    if (deadNow) {
+        g_hpDead = true;
+        g_hpCurrent = 0;
+        g_hpNative = nativeAtStart;
+        logHealth("player died", true);
+        return;
+    }
+
+    // The game may clamp or reset the native max; put ours back and do not count that as damage.
+    const int wantMax = nativeMaxFor(g_hpMax);
+    if (ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE) != wantMax ||
+        (pedHealthNatives() && PED::GET_PED_MAX_HEALTH(p) != wantMax)) {
+        setMaxHealthNatives(p, wantMax);
+        g_hpNative = ENTITY::GET_ENTITY_HEALTH(p);
+    }
+
+    fallSafetyTick(p, now);
+    if (g_hpDead) return;
+
+    const int nativeNow = ENTITY::GET_ENTITY_HEALTH(p);
+    if (nativeNow < g_hpNative) {
+        const int drop = g_hpNative - nativeNow;
+        g_hpCurrent = std::max(0.0, g_hpCurrent - double(drop));
+        if (now >= g_hpDamageLogAt) {
+            g_hpDamageLogAt = now + 1.0;
+            util::log("player: damage: native health -%d, health %.1f / %d%s", drop, g_hpCurrent, g_hpMax,
+                      dr ? " (damage reduction on)" : "");
+        }
+        if (g_hpCurrent <= 0.0) {
+            killManagedHealth(p);
+            return;
+        }
+        syncHealthNative(p);
+    } else if (nativeNow > g_hpNative) {
+        const int gain = nativeNow - g_hpNative;
+        g_hpCurrent = std::min<double>(double(g_hpMax), g_hpCurrent + double(gain));
+        syncHealthNative(p);
+    } else {
+        const int want = desiredNativeHealth();
+        if (nativeNow != want) syncHealthNative(p);
+        else g_hpNative = nativeNow;
+    }
+}
+
+std::vector<std::string> healthPresetOptions() {
+    return {"Default (Game)", "150", "200", "300", "500", "1000", "5000", "Custom"};
+}
+void healthPresetChanged() {
+    S.healthPreset = std::max(0, std::min(kCustomHealthPreset, S.healthPreset));
+    if (S.healthPreset == 0) {
+        S.customHealth = false;
+        S.healthValue = kDefaultHealthValue;
+        if (S.damageReductionOn && damageReductionSupported() && hasPlayer()) {
+            g_hpForceRefill = true;
+            healthTick(game::me());
+        } else if (g_hpManaged) {
+            releaseHealthAll();
+        }
+        if (hasPlayer()) util::notify("Health restored to game default");
+        return;
+    }
+    S.customHealth = true;
+    if (S.healthPreset < kCustomHealthPreset) S.healthValue = kHealthPresets[S.healthPreset];
+    g_hpForceRefill = true;
+    if (hasPlayer()) healthTick(game::me());
+    if (hasPlayer()) util::notify("Custom health set to %d", clampHealth(S.healthValue));
+}
+void healthValueChanged(bool announce = true) {
+    S.healthValue = clampHealth(S.healthValue);
+    S.healthPreset = kCustomHealthPreset;
+    S.customHealth = true;
+    g_hpForceRefill = true;
+    if (hasPlayer()) healthTick(game::me());
+    if (announce && hasPlayer()) util::notify("Custom health set to %d", S.healthValue);
+}
+std::string healthText() {
+    const Ped p = game::me();
+    if (!p.valid() || !game::exists(p)) return "-";
+    if (g_hpManaged && g_hpPed == p) {
+        const int shown = g_hpCurrent > 0 ? int(std::ceil(g_hpCurrent - 1e-9)) : 0;
+        return util::fmt("%d / %d", shown, g_hpMax);
+    }
+    return util::fmt("%d / %d", ENTITY::GET_ENTITY_HEALTH(p), ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE));
+}
+void askHealthValue() {
+    ui::textInput(util::fmt("%s (%d - %d)", i18n::tr("Custom Health").c_str(), kMinHealth, kMaxHealth),
+                  std::to_string(S.healthValue), [](const std::string& text) {
+        int v = 0;
+        auto [end, err] = std::from_chars(text.data(), text.data() + text.size(), v);
+        if (err != std::errc{} || end != text.data() + text.size() || v < kMinHealth || v > kMaxHealth) {
+            util::notify("Expected %d to %d", kMinHealth, kMaxHealth);
+            return;
+        }
+        S.healthValue = v;
+        healthValueChanged();
+    });
+}
+void askDamageReduction() {
+    ui::textInput(util::fmt("%s (%d - %d)", i18n::tr("Damage Reduction %").c_str(), 0, 100),
+                  std::to_string(S.damageReduction), [](const std::string& text) {
+        int v = 0;
+        auto [end, err] = std::from_chars(text.data(), text.data() + text.size(), v);
+        if (err != std::errc{} || end != text.data() + text.size() || v < 0 || v > 100) {
+            util::notify("Expected %d to %d", 0, 100);
+            return;
+        }
+        S.damageReduction = v;
+        damageReductionChanged();
+    });
+}
+
 
 // ---- Fast Health Regeneration and Armour Vest (0.11.0, from SixEyedVixen's pull request #68) ------------------------
 // Regeneration: Kerosene tops the health up itself, 1.5 s after the last hit (as the game's own regeneration waits),
@@ -93,18 +542,26 @@ void heal() {
 constexpr double kRegenDelay = 1.5, kRegenStep = 0.5;
 constexpr int kRegenParts = 25;  // 1/25 of max health a step
 Ped g_regenPed;                  // whose health was read last (a switch of character starts over)
-int g_regenHp = 0;
+double g_regenHp = 0;
 double g_regenAt = 0, g_nextRegen = 0;
 
 void regenTick(const Ped& p, double now) {
     if (now < g_nextRegen) return;
     g_nextRegen = now + kRegenStep;
-    const int hp = ENTITY::GET_ENTITY_HEALTH(p), max = ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE);
+    const bool managed = g_hpManaged && g_hpPed == p && !g_hpDead;
+    const double hp = managed ? g_hpCurrent : double(ENTITY::GET_ENTITY_HEALTH(p));
+    const double max = managed ? double(g_hpMax) : double(ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE));
     if (p != g_regenPed) { g_regenPed = p; g_regenHp = hp; }
-    if (hp < g_regenHp) g_regenAt = now + kRegenDelay;  // hit since the last step: wait first
+    if (hp < g_regenHp - 1e-6) g_regenAt = now + kRegenDelay;  // hit since the last step: wait first
     g_regenHp = hp;
-    if (hp <= 0 || max <= 0 || hp >= max || now < g_regenAt || PED::IS_PED_DEAD_OR_DYING(p, TRUE)) return;
-    const int next = std::min(max, hp + std::max(1, max / kRegenParts));
+    if (hp <= 0 || max <= 0 || hp >= max - 1e-6 || now < g_regenAt || PED::IS_PED_DEAD_OR_DYING(p, TRUE)) return;
+    if (managed) {
+        g_hpCurrent = std::min<double>(double(g_hpMax), g_hpCurrent + double(std::max(1, g_hpMax / kRegenParts)));
+        syncHealthNative(p);
+        g_regenHp = g_hpCurrent;
+        return;
+    }
+    const int next = std::min(int(max), int(hp) + std::max(1, int(max) / kRegenParts));
     ENTITY::SET_ENTITY_HEALTH(p, next, Entity{}, FALSE, FALSE);  // as Heal does
     g_regenHp = next;
 }
@@ -1007,6 +1464,8 @@ struct Jump {
 };
 Jump g_jump;
 
+bool jumpProtectionActive() { return g_jump.active; }
+
 void jumpProtect(const Ped& p, bool on) {
     if (on) {
         ENTITY::SET_ENTITY_INVINCIBLE(p, TRUE);
@@ -1180,6 +1639,12 @@ int hasRider(const Ped& p) { return p.valid() && p == g_protectedRider ? 2 : S.n
 void applyOffs(const State& b) {
     if (b.indoorSprint && !S.indoorSprint) indoorSprint::release();
     if (b.noVehicleEjection && !S.noVehicleEjection) protectRider(Ped{});  // whoever was held: the game's default again
+    if (!S.customHealth && !S.damageReductionOn) {
+        if (g_hpManaged || g_drApplied || g_fallSafeHeld) releaseHealthAll();
+    } else if (!S.customHealth && g_hpManaged) {
+        g_hpForceRefill = true;  // custom health just went off: back to the game's own max
+        if (hasPlayer()) healthTick(game::me());
+    }
     Ped p = game::me();
     if (!p.valid()) return;
     if (b.god && !S.god) { ENTITY::SET_ENTITY_INVINCIBLE(p, FALSE); ENTITY::SET_ENTITY_CAN_BE_DAMAGED(p, TRUE); }
@@ -1356,8 +1821,8 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
         .link("Wanted Level", wantedM, "Clear it, set it from 0 to 6 stars, lock it, Never Wanted, the police ignoring you, or "
               "clear the heat.")
         .val(wantedText)
-        .link("Health & Abilities", abilitiesM, "Fast health regeneration, armour, No Ragdoll, unlimited stamina and "
-              "Focus, invisibility, and being ignored.")
+        .link("Health & Abilities", abilitiesM, "Custom health presets, damage reduction, fast health "
+              "regeneration, armour, No Ragdoll, unlimited stamina and Focus, invisibility, and being ignored.")
         .link("Movement", movementM, "Noclip, Run Speed up to 5x, Super Jump up to 50 m, and Freeze Player.")
         .link("Wardrobe", wardrobeM, "Your clothes, hair, tattoos and accessories from the game's whole catalog, "
               "plus Jason's and Lucia's Body Shape.")
@@ -1372,6 +1837,20 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
               "character to you.");
     // ---- Health & Abilities ----
     ui::get(abilitiesM)
+        .list("Health Preset", &S.healthPreset, healthPresetOptions(),
+              "Set your maximum health from a preset, or choose Custom to use the value below.", [] { healthPresetChanged(); })
+        .integer("Custom Health", &S.healthValue, kMinHealth, kMaxHealth, 10, "%d",
+                 "Your own maximum health (50 to 10000). Left/right adjusts. Select to type a number.",
+                 [] { healthValueChanged(false); })
+        .onEnter(askHealthValue)
+        .info("Current Health", "Your current health and maximum health.", healthText)
+        .toggle("Damage Reduction", &S.damageReductionOn,
+                "Reduce all damage you take by the percentage below. Only you are affected.",
+                [] { damageReductionChanged(); })
+        .integer("Damage Reduction %", &S.damageReduction, 0, 100, 1, "%d%%",
+                 "Percentage of all incoming damage ignored (0 to 100). Left/right adjusts. Select to type a number.",
+                 [] { damageReductionChanged(false); })
+        .onEnter(askDamageReduction)
         .toggle("Fast Health Regeneration", &S.regen, "Your health refills fast on its own: from empty to full in "
                 "about 13 s, starting 1.5 s after the last hit.")
         .markNew("0.11.0")
@@ -1589,6 +2068,8 @@ void tick(double now) {
     if (S.noVehicleEjection && ejectionSupported()) protectRider(p.valid() && ridingBike(p) ? p : Ped{});
     if (S.indoorSprint || indoorSprint::held.valid() || indoorSprint::speed::owner.valid()) indoorSprint::tick(p, now);
     if (!p.valid()) return;
+    healthTick(p);
+    damageReductionTick(p);
     wantedLockTick(p, now);
     moneyLockTick(now);
     S.runSpeed = std::max(1.0f, std::min(5.0f, S.runSpeed));
