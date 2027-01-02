@@ -69,6 +69,9 @@ bool g_spare = true;    // Spare Story Characters
 bool g_cars = true;     // Steal Cars
 int g_state = 0;        // 0 not tried, 1 hooks in place, -1 not available (g_why)
 std::string g_why;
+// Scoped to the synchronous native on the script thread, never a global permission change.
+thread_local bool g_rapidIntentionalRelease = false;
+thread_local unsigned g_rapidReleasePassed = 0;
 int g_inPlace = 0, g_total = 0;
 
 }  // namespace
@@ -447,6 +450,8 @@ bool keepInput(uint64_t map, uint64_t idp) {  // true: the game's disable is dro
     if (!id || mi < 0 || g_maps[mi].ready != 1) return false;
     for (int n = 0; n < kKeepCount; ++n) {
         if (g_maps[mi].id[n] != id) continue;
+        // Do not cancel the Rapid Fire input release.
+        if (g_rapidIntentionalRelease && n == 0) { ++g_rapidReleasePassed; return false; }
         if (!g_gunLive && strncmp(kKeep[n], "INPUT_MELEE_", 12) != 0) return false;  // Attack Anyone alone: melee only
         lifted();
         return true;
@@ -1327,6 +1332,13 @@ void shutdown(bool) {}
 std::string status() { return g_state < 0 ? i18n::tr("Not available") : i18n::tr(g_on ? "On" : "Off"); }
 
 #endif
+
+unsigned rapidReleaseControl(Hash attack) {
+    struct Scope { Scope() { g_rapidIntentionalRelease = true; g_rapidReleasePassed = 0; }
+                   ~Scope() { g_rapidIntentionalRelease = false; } } scope;
+    PAD::DISABLE_CONTROL_ACTION(0, attack, TRUE);
+    return g_rapidReleasePassed;
+}
 
 void addItems(int worldMenu) {
     const int id = ui::create("Restricted Areas", "restricted_areas");
