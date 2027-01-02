@@ -73,6 +73,10 @@ Vehicle Mods: paint catalog and nitrous (MIT) - letilav0/VISE (docs/re-deep/vehi
   and _OVERRIDE_NITROUS_CAPACITY 0x20040CD6E8318D64. Kerosene's code (src/vehmods.cpp, src/vehcustom.cpp) is its own.
   https://github.com/letilav0/VISE
 
+Unflinchable, No Melee Knockout, Never Lose Hat, Force Stealth Stance (MIT) - menyoo-dx12 4.3.1, Copyright (c) 2026
+  joeplenty (src/hook.rs, NO_HIT_REACTIONS_FLAGS; src/menu/player.rs, its ped flag rows)
+  Which of the game's ped flags each row holds (0.15.1), and the idea. Kerosene's code (src/pedflags.cpp) is its own.
+
 Vehicle Pictures: the picture reader (MIT OR Apache-2.0) - bcpack-rs by Ahmet Dedeler
   src/ttpf.cpp (0.13.0) is a C++ port of bcpack-rs's BCPack BC7 / rANS decoding, Gfx10 mip layout and detiling and
   BC7 / BC1 block decoding, which Kerosene uses to read the game's own vehicle pictures from its texture store at run

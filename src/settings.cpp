@@ -810,6 +810,7 @@ int buildMenu() {
             if (nativeWardrobe::menuOpen()) return util::notify("%s", "A menu is already open");
             freecam::ghost(false);
             freecam::setActive(false);
+            pedflags::reset();
             noclip::off();
             spooner::off();
             firstperson::off();
@@ -877,6 +878,7 @@ int buildMenu() {
             freecam::ghost(false);
             freecam::setActive(false);
             noclip::off();
+            pedflags::reset();
             spooner::off();
             firstperson::off();
             player::reset();

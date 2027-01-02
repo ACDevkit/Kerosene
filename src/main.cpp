@@ -292,6 +292,7 @@ void uiMain() {
             PERF("criminal::tick", criminal::tick(now));
             PERF("relation::tick", relation::tick(now));
             PERF("heat::tick", heat::tick(now));
+            PERF("pedflags::tick", pedflags::tick(now));
             PERF("remember::tick", remember::tick(now));
             PERF("updates::tick", updates::tick(now));
             PERF("blocklist::tick", blocklist::tick(now));  // 0.15.7: known bad files (its work is on threads of its own)
