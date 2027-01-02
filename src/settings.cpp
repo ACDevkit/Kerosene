@@ -827,6 +827,7 @@ int buildMenu() {
             aimassist::off();
             surfaceGrip::off();
             wardrobe::alwaysShoelessOff();
+            items::off();  // 0.15.1: a running Collect stops
             bodyshape::off();
             addons::shutdown();
             studio::flush();
@@ -891,6 +892,7 @@ int buildMenu() {
             vtuner::save();     // 0.15.0: the Handling Tuner stays off at the next start too
             keroradio::switchOff();
             save();
+            items::off();  // 0.15.1: a running Collect stops
             aimassist::off();
             surfaceGrip::off();
             wardrobe::alwaysShoelessOff();
