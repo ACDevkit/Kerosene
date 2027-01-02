@@ -45,7 +45,8 @@ marked **N/A**, and say what to use instead.
   While you're a model (Become Them) in a mission, the game's checkpoints still wait: go back to Jason or Lucia first.
 - The inventory reads empty (0.15.5, #454): after starting a new game in the same session, Kerosene can say your things are gone. It stops once you pick something up.
 - Children's clothes (0.15.5, #494): a few grown-ups can't be changed either, because the game's data doesn't tell their age: cs_zach, cs_rolo_cristobal,
-  cs_raina_koleva and a few others, the shop mannequins, and ped models added by mods.
+  cs_raina_koleva and a few others, the shop mannequins, and ped models added by mods. Since 0.15.6 the models the data doesn't have at all go by the
+  game's own record of their body: 166 crowd models of 1.0.2.1 can be changed like anyone (most people in Dre'quan's club), 65 others still can't.
 - Add All to Wardrobe (0.15.5, #495): everything for both Jason and Lucia is about 5,900 pieces, more than the game's 5,700. Add All stops 100 pieces before
   the limit. Kerosene can't take pieces out of the wardrobe again.
 - How clothes are worn (0.15.5, #546): putting on another top, trousers or shoes sets the other clothes back to their usual way of wearing (a hood, a cap and
@@ -71,6 +72,12 @@ marked **N/A**, and say what to use instead.
   the look from before Kerosene's first change in this session; a piece whose key the game's record doesn't hold, and
   that isn't in the catalog, can't be put back. Outfits are per model name. Hair and brow colours only show on the
   catalog's hairstyles (most peds' own hair isn't one): put a hairstyle on first.
+- Everyone's Clothes (0.15.6, NPC Inspector): only for grown-ups, by the game's ped data or its own record of their body. Never a child, a real
+  person who plays themselves (Celebrities & Cameos and every cs_tal_ model), the dead, an animal, a model neither
+  tells about, Jason or Lucia in someone else's look, or the two story characters with a small body (cs_zach, cs_rolo_cristobal).
+  40 people at a time, six new ones every 1.5 s; who's 50 m past Reach isn't kept undressed any more. A piece the game puts
+  back six times in a row (the straps of a bag) stays on. Dress Everyone Again takes a few seconds for each person still
+  around, with the limits of Put Clothes Back above.
 - Reset Kerosene (0.12.0, Settings): Reset Settings to Defaults reloads Kerosene through ViceHook's plugin reload (the
   same as Reload Plugins); with an older ViceHook.dll that can't, the defaults come at the next game start, and nothing is
   saved to settings.ini until then. Your old settings are in `Kerosene\backup\reset-<date>-<time>\`: copy them back with
@@ -180,9 +187,10 @@ marked **N/A**, and say what to use instead.
   closed; RB + d-pad right can't be picked (ViceMenu's key); - can't be a hotkey (it's Back). Checked in the simulator,
   not yet in game.
 - Remember Options (0.11.0): never brings back what shouldn't switch on by itself at a start (Noclip, Freecam, Ghost
-  Observer, Freeze Player, Freeze Traffic & Peds, Riot Mode, Keep Area Clear, Stay Undressed, the clock and game speed,
-  Clean Recording Mode), nor your game's own progress (Criminal Profile, Relationship) or the Heat switches. Options come
-  back once you've been in control for 5 s. The 0.11.0 menu reorganization keeps every remembered option's key.
+  Observer, Freeze Player, Freeze Traffic & Peds, Riot Mode, Keep Area Clear, Stay Undressed, Keep Everyone Undressed, the
+  clock and game speed, Clean Recording Mode), nor your game's own progress (Criminal Profile, Relationship) or the Heat
+  switches. Options come back once you've been in control for 5 s. The 0.11.0 menu reorganization keeps every remembered
+  option's key.
 - Update check (0.11.0): it needs the internet once a start; offline, behind a firewall that blocks Kerosene, or with
   both servers down, the version just keeps its usual colour (ViceHook.log's `updates:` line says what happened). It
   reads the latest *release*, so a release that's only a draft or a pre-release on the servers isn't offered.

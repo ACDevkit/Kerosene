@@ -244,6 +244,7 @@ const Model* find(Kind k, uint64_t key);
 // 0.15.5: a ped model in Kerosene's own copy of the list, whatever peds.txt or an addon says. Null: not in it.
 struct BuiltInPed { std::string name; bool animal = false; };
 const BuiltInPed* builtInPed(uint64_t key);
+const std::map<uint64_t, BuiltInPed>& builtInPeds();  // 0.15.6: all of them, by model key
 std::string prettyName(const std::string& name);  // "sandking_4dr" -> "Sandking 4dr"
 // A vehicle's name on screen (0.11.1): the language's name for it, else the game's English name (title=), else prettyName.
 std::string vehicleName(const Model& m);

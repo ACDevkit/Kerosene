@@ -124,7 +124,7 @@ const Model* find(Kind k, uint64_t key) {
 }
 
 // 0.15.5 (#494): from the copy of the list in Kerosene itself, whatever a player has in their peds.txt.
-const BuiltInPed* builtInPed(uint64_t key) {
+const std::map<uint64_t, BuiltInPed>& builtInPeds() {
     static const std::map<uint64_t, BuiltInPed> all = [] {
         std::map<uint64_t, BuiltInPed> m;
         for (const char* l : kDefaultPeds) {
@@ -135,8 +135,11 @@ const BuiltInPed* builtInPed(uint64_t key) {
         }
         return m;
     }();
-    const auto it = all.find(key);
-    return it == all.end() ? nullptr : &it->second;
+    return all;
+}
+const BuiltInPed* builtInPed(uint64_t key) {
+    const auto it = builtInPeds().find(key);
+    return it == builtInPeds().end() ? nullptr : &it->second;
 }
 
 void validateSome(int budget) {

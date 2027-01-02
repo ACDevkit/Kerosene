@@ -310,6 +310,7 @@ void uiMain() {
             PERF("failsafe::tick", failsafe::tick(now));  // Restore Character (Failsafe): each lead's restore point, once a session (0.12.0)
             PERF("game::transformTick", game::transformTick(now));
             PERF("npc::tick", npc::tick(now));
+            PERF("undress::tick", undress::tick(now));  // Everyone's Clothes (0.15.6)
             PERF("bodyguards::tick", bodyguards::tick(now));
             PERF("mtimers::tick", mtimers::tick(now));  // Pause Mission Timers (0.15.5, #387)
             PERF("world::tick", world::tick(now));

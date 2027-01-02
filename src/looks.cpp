@@ -291,6 +291,28 @@ int gamePin(uint64_t model, std::string* why) {
     if (metaped::requestPiece(k, why)) return 1;
     return metaped::canWear(nullptr) ? 0 : -1;
 }
+// 0.15.6: a ped model's own record about its body, as 1.0.2.1 has it: +0x204 the hash of its body (wearlook.cpp has the seven
+// there are), +0x1CC its size, +0x288 a hash all child and baby models share and nobody else has, +0x170 the group the model
+// belongs to. Read in the running game for all 2219 models the data lists: each says what the data says.
+bool guardedBody(uint64_t record, RecordBody* out) {
+    if (!readable(record + 0x170, 0x120)) return false;
+    bool ok = false;
+    __try {
+        out->body = *reinterpret_cast<const uint32_t*>(record + 0x204);
+        out->size = *reinterpret_cast<const float*>(record + 0x1CC);
+        out->shape = *reinterpret_cast<const uint32_t*>(record + 0x288);
+        out->group = *reinterpret_cast<const uint32_t*>(record + 0x170);
+        ok = true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_faulted = true;
+    }
+    return ok;
+}
+bool gameBody(uint64_t model, RecordBody* out) {
+    uint32_t number = 0;
+    uint64_t record = 0;
+    return check() && guardedModel(model, &number, &record) == 1 && guardedBody(record, out);
+}
 }  // namespace
 
 #else  // the simulator, and builds that aren't MSVC: a stand-in for the game (tests only: tests/sim/sim.cpp sets these)
@@ -304,6 +326,7 @@ uint64_t simLastDonor = 0;  // the model whose look the last dressing put on (0:
 std::function<void(const Ped&, int)> simDress;  // what putting look N on does to the ped's look
 std::set<uint64_t> simPinned;                   // kit pins (0.12.0): the models asked for
 std::function<void(uint64_t)> simPin;           // what asking for a model's look does (the test registers its kit's items)
+std::function<bool(uint64_t, RecordBody*)> simBody;  // 0.15.6: the game's records of its ped models (recordBody)
 namespace {
 bool gameCheck(std::string* why) {
     if (simOn) return true;
@@ -368,8 +391,11 @@ int gameDress(uint64_t, const Held& h) {
     if (simDress) simDress(h.ped, h.index);
     return 1;
 }
+bool gameBody(uint64_t model, RecordBody* out) { return simBody && simBody(model, out); }
 }  // namespace
 #endif
+
+bool recordBody(uint64_t model, RecordBody* out) { return model && gameBody(model, out); }
 
 // ---- what the menu uses: the same on the game and in the simulator ---------------------------------------------------
 namespace {
