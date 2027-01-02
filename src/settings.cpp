@@ -809,6 +809,7 @@ int buildMenu() {
             // 0.15.5: a shop menu opened where you are is closed by Kerosene's own ticks (its camera, prices, your clothes)
             if (nativeWardrobe::menuOpen()) return util::notify("%s", "A menu is already open");
             freecam::ghost(false);
+            moves::reset();
             freecam::setActive(false);
             noclip::off();
             spooner::off();
@@ -876,6 +877,7 @@ int buildMenu() {
             remember::beforeOff();
             freecam::ghost(false);
             freecam::setActive(false);
+            moves::reset();
             noclip::off();
             spooner::off();
             firstperson::off();
