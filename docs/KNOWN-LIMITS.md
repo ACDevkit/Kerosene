@@ -561,8 +561,12 @@ marked **N/A**, and say what to use instead.
   "remove data" clears the settings: run install.bat again. Menu F7. Works in game (1.6.1).
 - Suspect (0.15.5, read in 3.2.0's source, both engines played on 2026-12-29): both its engines load the `mods` folder of its data folder themselves, so there is no loader.
   `install.bat` finds that folder as Suspect does (`SUSPECT_HOME`, `home.txt`, `%LOCALAPPDATA%\Suspect`, or `VIctorySuspect` from before
-  3.0.0). A `home.txt` naming a folder that is gone, or with letters the console can't pass on, stops it with a message. Suspect Native keeps F1 to F4,
-  F7 and F9 to F12, Suspect Classic F3, F5 to F11, End (keyboard and mouse off), Ctrl+F12, [ and ].
+  3.0.0). A `home.txt` naming a folder that is gone, or with letters the console can't pass on, stops it with a message. Suspect Classic keeps
+  F3, F5 to F11, End (keyboard and mouse off), Ctrl+F12, [ and ]. Suspect Native keeps F1 to F4, F7 and F9 to F12 by default.
+  To use F1 to F4 in Kerosene, turn off **F1 to F4 for Suspect** in Suspect Native first. With the game closed, set
+  `suspect_native_allow_f1_f4=1` in `Kerosene\settings.ini`. Assign the keys there or in Settings > Hotkeys on the next start.
+  Kerosene can't check Suspect's switch. Set the line back to `0` before turning the switch back on. Saved hotkeys on F1 to F4
+  then go back to automatic.
 - Leila (0.15.5, read in 2.4.1's source, played on 2026-12-29): it loads mods from `engines\mods` in its folder, the running engine's own `mods` and
   `%LOCALAPPDATA%\Leila\mods`, in that order, and a file name only once. Kerosene goes in the last one; a copy in an earlier one is updated
   where it is. With every mod switched off in Leila's launcher none loads. It keeps F1, F4 to F9, [ and ].

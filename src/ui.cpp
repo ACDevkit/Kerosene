@@ -2345,7 +2345,7 @@ static bool underMandy() {
     static const bool detected = programIs(L"leonida");
     return detected;
 }
-static bool underSuspectNative() {
+bool underSuspectNative() {
     static const bool detected = programIs(L"suspect-native") || programIs(L"victory-suspect-native");
     return detected;
 }
@@ -2505,8 +2505,11 @@ bool reservedKey(int vk, std::string* who) {
             {VK_F6, "Leila's mouse release"}, {VK_F7, "Leila's first-person view"}, {VK_F8, "Leila's camera auto-center"},
             {VK_F9, "Leila's FPS counter"}, {VK_OEM_4, "Leila's mouse sensitivity"},
             {VK_OEM_6, "Leila's mouse sensitivity"}, {0, nullptr}};
-        for (const Taken* t = layer() == Layer::Leila ? kLeila : underSuspectNative() ? kNative : kClassic; t->vk; ++t)
+        const Taken* keys = layer() == Layer::Leila ? kLeila : underSuspectNative() ? kNative : kClassic;
+        for (const Taken* t = keys; t->vk; ++t)
             if (t->vk == vk) {
+                // Suspect can leave these to mods (#687). Still check ViceHook's keys below.
+                if (keys == kNative && settings.suspectNativeAllowF1F4 && vk >= VK_F1 && vk <= VK_F4) break;
                 if (who) *who = t->who;
                 return true;
             }

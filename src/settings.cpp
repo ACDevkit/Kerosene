@@ -563,6 +563,8 @@ void load() {
     vehicles::setPlate(ini.get("vehicle_plate"));
     keroradio::read(ini);
     ui::setSeenNewList(ini.get("new_seen"));
+    // Only an explicit 1 releases Suspect Native's keys, even on a reload after the setting was removed.
+    s.suspectNativeAllowF1F4 = ui::underSuspectNative() && ini.get("suspect_native_allow_f1_f4") == "1";
     for (int i = 0; i < int(ui::Hotkey::Count); ++i) {
         const ui::Hotkey h = ui::Hotkey(i);
         if (h == ui::Hotkey::ReloadPlugins) continue;  // ViceHook's key, kept in ViceHook.ini
@@ -572,6 +574,13 @@ void load() {
             continue;
         }
         s.keys[i] = (v.empty() || v == "auto") ? 0 : ui::keyFromName(v);
+        // A hand-edited file can give a released key to two hotkeys. Keep the first, as for pad combos below.
+        if (s.suspectNativeAllowF1F4 && s.keys[i] >= VK_F1 && s.keys[i] <= VK_F4 &&
+            std::find(s.keys, s.keys + i, s.keys[i]) != s.keys + i) {
+            util::log("settings: %s = %s is already taken; using auto", ui::hotkeyIniKey(h), v.c_str());
+            s.keys[i] = 0;
+            continue;
+        }
         if (!s.keys[i] && !v.empty() && v != "auto")
             util::log("settings: %s = %s is not a key Kerosene can use; using %s", ui::hotkeyIniKey(h), v.c_str(),
                       ui::keyName(ui::autoHotkey(h)).c_str());
@@ -641,6 +650,7 @@ void save() {
     ini.seti("new_tags", s.newTags);
     ini.seti("update_check", updates::enabled());
     ini.set("new_seen", ui::seenNewList());
+    if (ui::underSuspectNative()) ini.seti("suspect_native_allow_f1_f4", s.suspectNativeAllowF1F4);
     for (int i = 0; i < int(ui::Hotkey::Count); ++i) {
         if (i != int(ui::Hotkey::ReloadPlugins))  // ViceHook keeps that key (ViceHook.ini [keys] reload_key)
             ini.set(ui::hotkeyIniKey(ui::Hotkey(i)), s.keys[i] > 0 ? ui::keyName(s.keys[i]) : std::string(s.keys[i] < 0 ? "none" : "auto"));
@@ -675,6 +685,8 @@ void save() {
                          "# Tequila F1/F3/F5-F12, SHADDER F5-F11/Insert (Native: F1/F3/F12/Page Up/Page Down too), Coroq F9-F12/Insert, DarlingLucia F1/F3-F8/F10/F12/Insert,\n"
                          "# Suspect Native F1-F4/F7/F9-F12, Suspect Classic F3/F5-F11/End, Leila F1/F4-F9, Mandy F1/F3-F8,\n"
                          "# EngineHook F6-F12, CNF 2.0 F10/F11.\n"
+                         "# Suspect Native only: turn off \"F1 to F4 for Suspect\" in Suspect before setting\n"
+                         "# suspect_native_allow_f1_f4=1 here. Set it back to 0 to reserve F1-F4 again.\n"
                          "# Pad combos (menu_pad, clean_pad, ...: two buttons held together): two of A B X Y LB RB LT RT LS RS\n"
                          "# View Menu Up Down Left Right, as RB+Left, or one alone (not A, B, Menu, LT or RT), as X; none (menu_pad: auto, RB+Left). Not RB+Right (ViceMenu's).\n"
                          "# Reload Plugins: its key is ViceHook's own (ViceHook.ini beside ViceHook.dll: [keys] reload_key=Insert, or\n"
@@ -763,6 +775,7 @@ int buildMenu() {
             ui::Settings keep = ui::settings;
             ui::settings = ui::Settings{};
             ui::settings.experimental = keep.experimental;
+            ui::settings.suspectNativeAllowF1F4 = keep.suspectNativeAllowF1F4;
             for (int i = 0; i < int(ui::Hotkey::Count); ++i) {  // Hotkeys has its own reset: keys and pad combos stay
                 ui::settings.keys[i] = keep.keys[i];
                 ui::settings.pads[i] = keep.pads[i];

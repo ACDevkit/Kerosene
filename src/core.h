@@ -500,6 +500,7 @@ struct Settings {
     bool menuSounds = true;     // 0.13.5: a theme's sounds (sound_nav...); Kerosene's own themes have none
     int menuSoundVolume = 80;   // ... their volume, %
     int versionState = 0;       // the update check's answer (updates.cpp, not saved): 0 unknown, 1 up to date, 2 outdated
+    bool suspectNativeAllowF1F4 = false;  // settings.ini only, after turning off "F1 to F4 for Suspect" (#687)
     int keys[24] = {};             // hotkeys by ui::Hotkey; 0: automatic (see hotkey()). Room to spare: Hotkey::Count is checked against it
     int pads[24] = {};             // their pad combos (two buttons, padCombo()); 0: none (the menu's: automatic)
     int padWindow = 150;           // 0.13.0, ms: a combo's two buttons go down within this of each other; until then (or a
@@ -548,6 +549,7 @@ bool vhReloadable();                        // this ViceHook.dll can reload plug
 enum class Layer : uint8_t { Victory, Darner, Larp, Vodka, Shadder, Coroq, DarlingLucia, Suspect, Leila, EngineHook, Cnf };  // Shadder: 0.13.1; Suspect, Leila: 0.15.0; EngineHook, Cnf (CNF 2.0): 0.15.7
 Layer layer();                              // the layer the game runs in, by its program's name
 bool underShadderNative();                  // SHADDER Native: its game runs in engine\native\tequila.exe (0.15.5)
+bool underSuspectNative();
 bool onDarnersEngine();                     // darner, or a launcher whose native engine is built on it (0.15.5)
 bool underDarner();                         // the game runs in darner (not VIctory)
 bool underMiniXS();                         // the game runs in MiniXS (layer() is Larp then)
