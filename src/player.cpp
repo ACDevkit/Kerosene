@@ -186,12 +186,47 @@ void damageReductionChanged(bool announce = true) {
     }
     if (!S.damageReductionOn || S.damageReduction <= 0) {
         releaseDamageReduction();
-        if (announce && hasPlayer())
-            util::notify(S.damageReductionOn ? "Damage reduction: 0%%" : "Damage reduction off");
+        if (announce && hasPlayer()) {
+            if (S.damageReductionOn) util::notify("Damage reduction: %d%%", S.damageReduction);
+            else util::notify("Damage reduction off");
+        }
         return;
     }
     damageReductionTick(game::me());
     if (announce && hasPlayer()) util::notify("Damage reduction: %d%%", S.damageReduction);
+}
+
+// While the custom pool is above the native cap, keep the game from killing the ped outright:
+// a single hit (or several between ticks) that empties the 200 native health would otherwise
+// kill the player before healthTick sees the drop and charges the pool.
+constexpr uint64_t kSetDamageTypeTakenNeverLethal = 0xBB571B3FB0D89FC1ull;  // VI_SET_PED_DAMAGE_TYPE_TAKEN_NEVER_LETHAL
+bool neverLethalSupported() {
+    static const bool ok = game::nativeOk(kSetDamageTypeTakenNeverLethal);
+    return ok;
+}
+Ped g_neverLethalPed;
+bool g_neverLethal = false;
+void writeNeverLethal(const Ped& p, bool on) {
+    if (!p.valid() || !game::exists(p) || !neverLethalSupported()) return;
+    for (int type = 0; type < kDamageTypeCount; ++type)
+        PED::VI_SET_PED_DAMAGE_TYPE_TAKEN_NEVER_LETHAL(p, type, on ? TRUE : FALSE);
+}
+void clearNeverLethal() {
+    if (g_neverLethal && g_neverLethalPed.valid() && game::exists(g_neverLethalPed))
+        writeNeverLethal(g_neverLethalPed, false);
+    g_neverLethal = false;
+    g_neverLethalPed = Ped{};
+}
+void setNeverLethal(const Ped& p, bool on) {
+    if (!neverLethalSupported()) return;
+    if (g_neverLethal && (!on || g_neverLethalPed != p)) clearNeverLethal();
+    if (on && p.valid() && game::exists(p) && (!g_neverLethal || g_neverLethalPed != p)) {
+        writeNeverLethal(p, true);
+        g_neverLethal = true;
+        g_neverLethalPed = p;
+        util::log("player: health pool active: native damage cannot kill on its own (damage types 0..%d)",
+                  kDamageTypeCount - 1);
+    }
 }
 
 // Kerosene's own health state: covers custom max health above 200 and watches the native health
@@ -202,6 +237,12 @@ int g_hpBaseMax = 0, g_hpBasePedMax = 0, g_hpMax = 0;
 double g_hpCurrent = 0;
 int g_hpNative = -1;
 double g_hpLogAt = 0, g_hpDamageLogAt = 0;
+
+bool wantsNeverLethal() {
+    return g_hpManaged && S.customHealth && g_hpMax > kNativeHealthCap &&
+           g_hpCurrent > double(kNativeHealthCap) && !g_hpDead;
+}
+void updateNeverLethal(const Ped& p) { setNeverLethal(p, wantsNeverLethal()); }
 
 int nativeMaxFor(int max) { return std::max(1, std::min(max, kNativeHealthCap)); }
 int desiredNativeHealth() {
@@ -251,9 +292,9 @@ void syncHealthNative(const Ped& p) {
 // by applyFallDamage with the chosen reduction. God Mode, noclip, teleports and super jumps keep
 // their own protection and are left alone.
 Ped g_fallSafePed;
-bool g_fallSafeHeld = false, g_fallWasAir = false, g_fallPending = false;
-float g_fallPeakZ = 0.f, g_fallHeight = 0.f, g_fallRaw = 0.f;
-double g_fallGraceUntil = 0, g_fallLogAt = 0;
+bool g_fallSafeHeld = false, g_fallWasAir = false;
+float g_fallPeakZ = 0.f, g_fallOwedHeight = 0.f;
+double g_fallGraceUntil = 0, g_fallOwedRaw = 0, g_fallLogAt = 0;
 
 void protectInAir(const Ped& p) {
     if (!p.valid() || !game::exists(p) || S.god || jumpProtectionActive() || noclip::active()) return;
@@ -262,30 +303,36 @@ void protectInAir(const Ped& p) {
     g_fallSafeHeld = true;
     g_fallSafePed = p;
 }
-void releaseFallSafety() {
-    if (g_fallSafeHeld && g_fallSafePed.valid() && game::exists(g_fallSafePed) && !S.god &&
-        !jumpProtectionActive() && !noclip::active()) {
-        ENTITY::SET_ENTITY_INVINCIBLE(g_fallSafePed, FALSE);
+void releaseFallShield() {
+    if (g_fallSafeHeld && g_fallSafePed.valid() && game::exists(g_fallSafePed) && !S.god && !jumpProtectionActive()) {
+        // Our own flag always goes back; invincibility stays if Noclip still owns it (noclip clears
+        // invincibility itself on landing, and only that one).
         ENTITY::SET_ENTITY_CAN_BE_DAMAGED(g_fallSafePed, TRUE);
+        if (!noclip::active()) ENTITY::SET_ENTITY_INVINCIBLE(g_fallSafePed, FALSE);
     }
     g_fallSafeHeld = false;
     g_fallSafePed = Ped{};
+}
+void releaseFallSafety() {
+    releaseFallShield();
     g_fallWasAir = false;
-    g_fallPending = false;
     g_fallGraceUntil = 0;
-    g_fallPeakZ = g_fallHeight = g_fallRaw = 0.f;
+    g_fallPeakZ = 0.f;
+    g_fallOwedRaw = 0;
+    g_fallOwedHeight = 0.f;
 }
 void killManagedHealth(const Ped& p) {
+    setNeverLethal(p, false);
     g_hpCurrent = 0;
     g_hpDead = true;
     g_hpNative = 0;
     ENTITY::SET_ENTITY_HEALTH(p, 0, Entity{}, FALSE, FALSE);
     util::log("player: health reached 0 / %d, player killed", g_hpMax);
 }
-void applyFallDamage(const Ped& p, float raw, float height) {
+void applyFallDamage(const Ped& p, double raw, float height) {
     if (!g_hpManaged || g_hpPed != p) return;
     const int pct = damageReductionActive() ? std::max(0, std::min(100, S.damageReduction)) : 0;
-    const double net = double(raw) * double(100 - pct) / 100.0;
+    const double net = raw * double(100 - pct) / 100.0;
     g_hpCurrent = std::max(0.0, g_hpCurrent - net);
     const double now = util::now();
     if (now >= g_fallLogAt) {
@@ -294,7 +341,10 @@ void applyFallDamage(const Ped& p, float raw, float height) {
                   height, raw, net, pct, g_hpCurrent, g_hpMax);
     }
     if (g_hpCurrent <= 0.0) killManagedHealth(p);
-    else syncHealthNative(p);
+    else {
+        syncHealthNative(p);
+        updateNeverLethal(p);
+    }
 }
 bool fallShieldWanted() {
     return damageReductionActive() || (S.customHealth && clampHealth(S.healthValue) > kNativeHealthCap);
@@ -306,7 +356,7 @@ void fallSafetyTick(const Ped& p, double now) {
                         !PED::IS_PED_IN_PARACHUTE_FREE_FALL(p) && !jumpProtectionActive() &&
                         !PED::IS_PED_DEAD_OR_DYING(p, TRUE);
     if (!wanted) {
-        if (g_fallSafeHeld || g_fallWasAir || g_fallPending || g_fallGraceUntil > 0) releaseFallSafety();
+        if (g_fallSafeHeld || g_fallWasAir || g_fallOwedRaw > 0 || g_fallGraceUntil > 0) releaseFallSafety();
         return;
     }
     const bool air = ENTITY::IS_ENTITY_IN_AIR(p) || PED::IS_PED_FALLING(p);
@@ -315,7 +365,6 @@ void fallSafetyTick(const Ped& p, double now) {
         if (!g_fallWasAir) {
             g_fallWasAir = true;
             g_fallPeakZ = z;
-            g_fallPending = false;
         } else if (z > g_fallPeakZ) {
             g_fallPeakZ = z;
         }
@@ -327,27 +376,27 @@ void fallSafetyTick(const Ped& p, double now) {
         g_fallWasAir = false;
         const float height = g_fallPeakZ - z;
         if (height >= kFallMinHeight) {
-            g_fallHeight = height;
-            g_fallRaw = std::min(kFallMaxDamage, std::max(0.f, (height - kFallMinHeight + 1.f) * kFallPerMeter));
-            g_fallPending = true;
-        } else {
-            g_fallPending = false;
+            const double raw = std::min(kFallMaxDamage, std::max(0.f, (height - kFallMinHeight + 1.f) * kFallPerMeter));
+            g_fallOwedRaw += raw;
+            if (height > g_fallOwedHeight) g_fallOwedHeight = height;
         }
+        // A short landing keeps whatever an earlier completed fall still owes.
     }
     if (g_fallGraceUntil > 0.0) {
         if (now < g_fallGraceUntil) {
             protectInAir(p);  // keep the shield through the landing frame
             return;
         }
-        const bool pending = g_fallPending;
-        const float height = g_fallHeight, raw = g_fallRaw;
+        const double owed = g_fallOwedRaw;
+        const float height = g_fallOwedHeight;
         releaseFallSafety();  // lowers the shield and clears the fall track
-        if (pending && raw > 0.f) applyFallDamage(p, raw, height);
+        if (owed > 0.0) applyFallDamage(p, owed, height);
         return;
     }
-    if (g_fallSafeHeld) releaseFallSafety();
+    if (g_fallSafeHeld) releaseFallShield();
 }
 void releaseHealthAll() {
+    clearNeverLethal();
     releaseFallSafety();
     releaseDamageReduction();
     if (g_hpManaged) restoreNativeBase(g_hpPed);
@@ -361,8 +410,10 @@ void releaseHealthAll() {
 }
 void initHealthForPed(const Ped& p) {
     if (g_hpManaged && g_hpPed.valid() && g_hpPed != p) {
+        clearNeverLethal();
         releaseFallSafety();
         releaseDamageReduction();
+        restoreNativeBase(g_hpPed);
     }
     g_hpManaged = true;
     g_hpPed = p;
@@ -374,6 +425,7 @@ void initHealthForPed(const Ped& p) {
     g_hpNative = native;
     syncHealthNative(p);
     g_hpForceRefill = false;
+    updateNeverLethal(p);
     logHealth("active", true);
 }
 bool refillHealth() {
@@ -383,6 +435,7 @@ bool refillHealth() {
     g_hpCurrent = g_hpMax;
     g_hpDead = false;
     syncHealthNative(p);
+    updateNeverLethal(p);
     logHealth("refilled", true);
     return true;
 }
@@ -408,6 +461,7 @@ void healthTick(const Ped& p) {
             logHealth("set", false);
         }
     }
+    updateNeverLethal(p);
 
     const int nativeAtStart = ENTITY::GET_ENTITY_HEALTH(p);
     const bool deadNow = PED::IS_PED_DEAD_OR_DYING(p, TRUE) || ENTITY::IS_ENTITY_DEAD(p) || nativeAtStart <= 0;
@@ -417,11 +471,13 @@ void healthTick(const Ped& p) {
             g_hpMax = custom ? clampHealth(S.healthValue) : g_hpBaseMax;
             g_hpCurrent = g_hpMax;
             syncHealthNative(p);
+            updateNeverLethal(p);
             logHealth("respawned", true);
         }
         return;
     }
     if (deadNow) {
+        clearNeverLethal();
         g_hpDead = true;
         g_hpCurrent = 0;
         g_hpNative = nativeAtStart;
@@ -463,6 +519,7 @@ void healthTick(const Ped& p) {
         if (nativeNow != want) syncHealthNative(p);
         else g_hpNative = nativeNow;
     }
+    updateNeverLethal(p);
 }
 
 std::vector<std::string> healthPresetOptions() {
@@ -1641,7 +1698,7 @@ void applyOffs(const State& b) {
     if (b.noVehicleEjection && !S.noVehicleEjection) protectRider(Ped{});  // whoever was held: the game's default again
     if (!S.customHealth && !S.damageReductionOn) {
         if (g_hpManaged || g_drApplied || g_fallSafeHeld) releaseHealthAll();
-    } else if (!S.customHealth && g_hpManaged) {
+    } else if (b.customHealth && !S.customHealth && g_hpManaged) {
         g_hpForceRefill = true;  // custom health just went off: back to the game's own max
         if (hasPlayer()) healthTick(game::me());
     }
