@@ -676,6 +676,7 @@ static bool g_simJumping = false;  // IS_PED_JUMPING for the player (Super Jump)
 static bool g_simSeat = false, g_simWaypoint = true, g_simInCar = false;
 static bool g_simOnBike = false;   // IS_PED_ON_ANY_BIKE for the player (No Vehicle Ejection, 0.12.1)
 static int g_simRiderSeat = -1;    // the seat the player is in (-1 the driver's)
+static int g_simDriverSeat = -1, g_simSeats = 0;  // the seat those of g_simDrivers are in; how many passengers a vehicle takes (0.15.6)
 static float g_simCarSpeed = 0.f, g_simWpX = 500.f, g_simWpY = 600.f;
 static BYTE g_simPadRT = 0, g_simPadLT = 0;
 // Mod Shop, Saved Vehicles, Brake Power (KEROSENE_SIM_SHOP, 0.11.1): each car's part in each slot, the game's slot of each
@@ -1067,7 +1068,8 @@ uint64_t* nativeCall() {
     else if (n == "_GET_WAYPOINT_COORDS") retVec(g_simWpX, g_simWpY, 0);
     else if (n == "GET_PED_IN_VEHICLE_SEAT" && (g_simSeat || g_simDrivers.count(E(0))))
         retEnt(g_simSeat && E(0) == g_playerVeh && alive(g_playerVeh) && int(c[2]) == g_simRiderSeat ? g_playerPed
-               : int(c[2]) == -1 && g_simDrivers.count(E(0)) && alive(g_simDrivers[E(0)]) ? g_simDrivers[E(0)] : 0);
+               : int(c[2]) == g_simDriverSeat && g_simDrivers.count(E(0)) && alive(g_simDrivers[E(0)]) ? g_simDrivers[E(0)] : 0);
+    else if (n == "GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS" && g_simSeats) g_ret[0] = uint64_t(g_simSeats);
     else if (n == "SET_TIME_SCALE") { g_timeScale = fcell(E(0)); ++g_timeScaleCalls; }
     else if (n == "SET_WEATHER_TYPE") {
         if (uint32_t(c[1]) && uint32_t(c[2])) g_wPrev = g_wNext = uint32_t(c[0]);
@@ -4202,6 +4204,68 @@ static int deleteRun() {
     frames(5);
     n0 = g_notes.size();
     CHECK(press("Delete Current Vehicle") && !notedSince("Deleted", n0), "on foot: nothing deleted");
+
+    printf("== 0.15.6 Bring Last Vehicle, Go to Last Vehicle\n");
+    W[stuck].deleted = true;
+    n0 = g_notes.size();
+    CHECK(press("Bring Last Vehicle") && press("Go to Last Vehicle") && notedSince("No last vehicle", n0) && !g_playerVeh,
+          "you haven't driven one yet: both say so");
+    auto car = [](float x, float y) { return newEnt(1, mkey("banshee"), x, y, 30.f, 1.f); };
+    auto sit = [](uint64_t v, int seat) { g_playerVeh = v; g_simSeat = g_simInCar = v != 0; g_simRiderSeat = seat; frames(5); };
+    auto near = [](uint64_t v, float x, float y) { return std::hypot(W[v].x - x, W[v].y - y) < 15.f; };
+    const uint64_t first = car(400.f, 900.f), second = car(-300.f, 200.f), taxi = car(300.f, 300.f), npc = newEnt(2, PLAYER_KEY, 0.f, 0.f, 30.f, 0.f);
+    sit(first, -1);
+    W[first].rx = 3.f;  // left on its roof
+    sit(0, -1);
+    n0 = g_notes.size();
+    CHECK(press("Bring Last Vehicle") && near(first, 100.f, 200.f) && notedSince("Brought", n0), "on foot: the last one you drove comes to you");
+    CHECK(W[first].rx == 0.f && W[first].h == W[PLAYER].h, "it stands on its wheels and faces your way");
+    sit(second, -1);
+    W[first].x = 900.f;
+    CHECK(press("Bring Last Vehicle") && near(first, -300.f, 200.f) && W[second].x == -300.f, "while you drive another one: the one before it comes");
+    auto ahead = [&] { return (W[first].y - W[second].y) * std::cos(W[second].h) - (W[first].x - W[second].x) * std::sin(W[second].h); };
+    const float standing = ahead(), speed = g_simCarSpeed;
+    g_simCarSpeed = 20.f;
+    CHECK(press("Bring Last Vehicle") && standing > 4.f && std::fabs(ahead()) < 1.f, "ahead of you when you stand, beside you when you're moving");
+    g_simCarSpeed = speed;
+    sit(taxi, 0);
+    sit(0, -1);
+    CHECK(press("Bring Last Vehicle") && near(second, 100.f, 200.f) && W[taxi].x == 300.f, "one you only rode in doesn't count");
+    W[second].x = 2000.f;
+    g_simDrivers[second] = npc;
+    n0 = g_notes.size();
+    CHECK(press("Bring Last Vehicle") && W[second].x == 2000.f && notedSince("Someone is in it", n0), "someone is in it: it stays where it is");
+    CHECK(press("Go to Last Vehicle") && !g_playerVeh && notedSince("Someone else is driving it", n0), "and you aren't put on that seat");
+    g_simDriverSeat = 12; g_simSeats = 14; n0 = g_notes.size();
+    CHECK(press("Bring Last Vehicle") && W[second].x == 2000.f && notedSince("Someone is in it", n0), "nor does a bus come with somebody on one of its last seats");
+    g_simDriverSeat = -1; g_simSeats = 0;
+    g_simDrivers.clear();
+    // Far away: held where it stands until the ground there has loaded, as every other teleport
+    const float secondY = W[second].y;
+    CHECK(press("Go to Last Vehicle") && g_playerVeh == second && W[second].frozen, "nobody in it: you sit in it, and it's held at first");
+    sit(second, -1);
+    frames(200);
+    CHECK(W[second].x == 2000.f && W[second].y == secondY && !W[second].frozen && notedSince("Teleported to Banshee", n0),
+          "then it's let go, where you left it");
+    tap(VK_BACK); frames(3);
+    CHECK(open("Teleport") && press("Undo Last Teleport"), "Undo Last Teleport");
+    frames(200);
+    CHECK(near(second, 100.f, 200.f), "it takes you back to where you stood");
+    tap(VK_BACK); frames(3);
+    CHECK(open("Vehicle") && press("Go to Last Vehicle") && g_playerVeh == first, "from the last one: into the one before it");
+    sit(first, -1);
+    frames(200);
+    // Your own car, then two spawned ones with Despawn Previous on
+    const uint64_t spawned = car(0.f, 0.f), next = car(0.f, 50.f);
+    sit(spawned, -1);
+    sit(next, -1);
+    W[spawned].deleted = W[next].deleted = true;
+    sit(0, -1);
+    W[first].x = 900.f;
+    CHECK(press("Bring Last Vehicle") && near(first, 100.f, 200.f), "the spawned ones are gone: your car from before them comes");
+    W[first].x = 900.f;
+    g_simAim = true; g_hp[first] = 0; g_hp[second] = 1000;
+    CHECK(press("Bring Last Vehicle") && W[first].x == 900.f && near(second, 100.f, 200.f), "a wreck stays: the one before it comes");
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
