@@ -77,6 +77,19 @@ int parseXYZ(const std::string& s, Vector3* out) {
     *out = game::vec(x, y, n == 3 ? z : 0.f);
     return n;
 }
+
+// The mission's objective (0.15.1): the game knows its height, indoors too, so it's that exact spot; a vehicle goes on
+// the road by it. One without a height: the ground there.
+void toObjective() {
+    engine::Vec3 at;
+    if (!objective::find(&at)) return util::notify("No mission objective on the map");
+    teleport::Request r;
+    r.to = toVector3(at);
+    r.mode = at.z == 0.f ? teleport::Mode::Ground : teleport::Mode::Exact;
+    r.onSurface = true;
+    r.label = i18n::tr("the objective");
+    teleport::go(r);
+}
 }  // namespace
 
 void rememberSpot() {
@@ -148,6 +161,10 @@ int buildMenu() {
             const float d = game::dist(game::coords(game::mover()), g_undo.back().pos);
             return d < 1000.f ? util::fmt("%.0f m back", d) : util::fmt("%.1f km back", d / 1000.f);
         })
+        .action("Teleport to Objective", "Puts you where the mission wants you: its objective on the map. In a vehicle, on the "
+                "road by it.", [] { toObjective(); }).markNew("0.15.1").exp();
+    if (!objective::supported()) ui::get(teleportM).na();
+    ui::get(teleportM)
         .link("Locations", locations::menuId(), "1,400+ named places in Leonida: search, nearest, by region or category, interiors.")
         .link("Saved Locations", g_listMenu, "Your own saved spots, by name: save where you stand or where the "
               "freecam is, then go back to them.")
