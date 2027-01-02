@@ -285,6 +285,7 @@ void uiMain() {
             PERF("search::tick", search::tick(now));        // Search All and Favorites' hotkeys (0.13.0)
             PERF("favorites::tick", favorites::tick(now));
             PERF("bookmarks::tickHotkeys", bookmarks::tickHotkeys());
+            PERF("bookmarks::tickObjective", bookmarks::tickObjective(now));  // after the hotkeys: Undo Last Teleport goes first
             PERF("models::validateSome", models::validateSome(40));
             PERF("game::trackAim", game::trackAim(now));
             PERF("player::tick", player::tick(now));

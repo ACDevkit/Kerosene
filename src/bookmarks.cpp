@@ -1,4 +1,5 @@
 // Kerosene - coordinate bookmarks: named X, Y, Z spots saved to Kerosene\bookmarks.txt.
+#include "goal_watch.h"
 #include "kerosene.h"
 
 namespace bookmarks {
@@ -77,6 +78,86 @@ int parseXYZ(const std::string& s, Vector3* out) {
     *out = game::vec(x, y, n == 3 ? z : 0.f);
     return n;
 }
+
+// The game files some aircraft elsewhere, or there as well (the names are roadVehicle's in vehicles.cpp).
+bool aircraft(const Vehicle& v) {
+    const models::Model* m = models::find(models::VEHICLES, game::modelOf(v));
+    if (!m) return false;
+    for (const char* name : {"buzzard", "cargobob", "crake", "lazer", "maverick", "polmav", "valkyrie"})
+        if (m->name == name) return true;
+    return m->category == "Planes" || m->category == "Helicopters";
+}
+
+// The mission's objective (0.15.1): the game knows its height, indoors too, so it's that exact spot; a vehicle goes on
+// the road by it. One without a height: the ground there. An aircraft in the air stays up: a little before and above it.
+// What you're in is looked at when the teleport starts, and one that comes by itself doesn't start once that's switched off.
+bool g_autoGoal = false;  // Auto Teleport to Objective
+bool goToObjective(const engine::Vec3& at, bool byItself) {
+    teleport::Request request;
+    request.label = i18n::tr("the objective");
+    request.atStart = [at, byItself](teleport::Request& r) {
+        if (byItself && !g_autoGoal) return false;
+        r.to = toVector3(at);
+        r.mode = at.z == 0.f ? teleport::Mode::Ground : teleport::Mode::Exact;
+        r.onSurface = true;
+        const Vehicle v = game::vehicle();
+        if (game::exists(v) && ENTITY::IS_ENTITY_IN_AIR(v) && aircraft(v)) {
+            const float h = game::heading(v);
+            r.to = game::vec(at.x + std::sin(h) * 80.f, at.y - std::cos(h) * 80.f, at.z == 0.f ? game::coords(v).z : at.z + 50.f);
+            r.mode = teleport::Mode::Exact;
+            r.onSurface = false;
+            r.fly = true;
+        }
+        return true;
+    };
+    return teleport::go(request);
+}
+
+void toObjective() {
+    engine::Vec3 at;
+    if (!objective::find(&at)) return util::notify("No mission objective on the map");
+    goToObjective(at, false);
+}
+
+// Auto Teleport to Objective (0.15.1): goal_watch.h says when to go, and to which one. Twice a second it's told how you are and
+// which main objectives are on the map.
+int g_beyond = 1;
+constexpr int kBeyond[] = {25, 50, 100, 250, 500, 1000};  // m
+goals::Watch g_goals;
+double g_nextGoals = 0;
+
+// Alive, with your own camera, on foot or at the wheel, and nothing of Kerosene's moves you.
+bool inControl(const Ped& me) {
+    if (!game::exists(me) || PED::IS_PED_DEAD_OR_DYING(me, TRUE) || CAM::IS_SCREEN_FADED_OUT() || !CAM::IS_GAMEPLAY_CAM_RENDERING() ||
+        STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || teleport::busy() || freecam::active() || noclip::active()) return false;
+    if (game::driverSeat()) return !AITRANSPORT::IS_PED_EXITING_TRANSPORT(me, game::vehicle());
+    return PED::IS_PED_ON_FOOT(me) && !PED::IS_PED_GETTING_INTO_A_VEHICLE(me);
+}
+
+void autoObjective(double now) {
+    if (now < g_nextGoals) return;
+    g_nextGoals = now + 0.5;
+    const Vector3 here = game::coords(game::mover());
+    goals::You you;
+    you.now = now;
+    you.free = inControl(game::me());
+    you.driving = you.free && game::driverSeat();
+    you.x = here.x;
+    you.y = here.y;
+    you.from = float(kBeyond[g_beyond]);
+    if (you.driving && aircraft(game::vehicle())) you.keep = 600.f;
+    const std::vector<objective::Main>& mains = objective::mains();
+    std::vector<goals::Goal> list;
+    for (const objective::Main& m : mains) {
+        const Vector3 at = game::vec(m.at.x, m.at.y, m.at.z == 0.f ? here.z : m.at.z);
+        list.push_back({m.blip, at.x, at.y, std::max(0.f, game::dist(at, here) - m.radius), m.moves});
+    }
+    size_t n = 0;
+    const goals::Do what = g_goals.look(you, list, &n);
+    if (what == goals::Do::Go) g_goals.went(goToObjective(mains[n].at, true), list[n], now);
+    if (what == goals::Do::Leave)
+        util::notify("The same objective again: this one is left to you. Teleport to Objective takes you there");
+}
 }  // namespace
 
 void rememberSpot() {
@@ -87,6 +168,8 @@ void rememberSpot() {
 }
 
 void undo() { undoTeleport(); }
+void tickObjective(double now) { if (g_autoGoal) autoObjective(now); }
+void objectiveOff() { g_autoGoal = false; }
 
 // Teleport to Waypoint and Undo Last Teleport on their hotkeys (0.11.0, akarakalp's #92; no key until you pick one).
 void tickHotkeys() {
@@ -148,6 +231,21 @@ int buildMenu() {
             const float d = game::dist(game::coords(game::mover()), g_undo.back().pos);
             return d < 1000.f ? util::fmt("%.0f m back", d) : util::fmt("%.1f km back", d / 1000.f);
         })
+        .action("Teleport to Objective", "Puts you where the mission wants you: its objective on the map. In a vehicle, on the "
+                "road by it.", [] { toObjective(); }).markNew("0.15.1").exp();
+    if (!objective::supported()) ui::get(teleportM).na();
+    ui::get(teleportM)
+        .toggle("Auto Teleport to Objective", &g_autoGoal,
+                "Takes you to each new objective of a mission as it comes up. Some missions fail when you skip a drive or leave "
+                "someone behind; Undo Last Teleport brings you back.",
+                [] { g_goals.byHand(); g_nextGoals = 0; })
+        .quietRestore().markNew("0.15.1").exp();
+    if (!objective::supported()) ui::get(teleportM).na();
+    ui::get(teleportM)
+        .list("Auto Teleport Beyond", &g_beyond, {"25 m", "50 m", "100 m", "250 m", "500 m", "1 km"},
+              "Objectives nearer than this are left to you.").markNew("0.15.1");
+    if (!objective::supported()) ui::get(teleportM).na();
+    ui::get(teleportM)
         .link("Locations", locations::menuId(), "1,400+ named places in Leonida: search, nearest, by region or category, interiors.")
         .link("Saved Locations", g_listMenu, "Your own saved spots, by name: save where you stand or where the "
               "freecam is, then go back to them.")

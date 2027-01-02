@@ -68,6 +68,8 @@ struct Settings {
     bool vehName = true, vehDistance = true, vehHealth = false, vehTracer = false;
     // Waypoint
     bool wp = false, wpDistance = true, wpArrow = true;
+    // Mission objective (0.15.1)
+    bool obj = false, objDistance = true, objArrow = true;
     // Crosshair
     bool ch = false, chOutline = true, chAiming = false;
     int chStyle = 2, chSize = 7, chThick = 2, chGap = 3;
@@ -97,7 +99,7 @@ struct Settings {
     int textSize = 1, thick = 1, opacity = 100, tracerFrom = 0;
     bool outline = true, fade = true;
     int colPed[PEDCAT_COUNT] = {7, 2, 1, 5, 4, 10, 6};  // Blue, Red, White, Green, Yellow, Grey, Cyan
-    int colHostile = 3, colVeh = 6, colWaypoint = 0, colCrosshair = 5, colRadar = 0;
+    int colHostile = 3, colVeh = 6, colWaypoint = 0, colObjective = 9, colCrosshair = 5, colRadar = 0;
     // Recording
     bool hideCapture = false, showInClean = false;
 };
@@ -176,6 +178,7 @@ std::vector<BoolKey> boolKeys() {
         {"vis_veh", &S.veh}, {"vis_veh_name", &S.vehName}, {"vis_veh_distance", &S.vehDistance},
         {"vis_veh_health", &S.vehHealth}, {"vis_veh_tracer", &S.vehTracer},
         {"vis_wp", &S.wp}, {"vis_wp_distance", &S.wpDistance}, {"vis_wp_arrow", &S.wpArrow},
+        {"vis_obj", &S.obj}, {"vis_obj_distance", &S.objDistance}, {"vis_obj_arrow", &S.objArrow},
         {"vis_ch", &S.ch}, {"vis_ch_outline", &S.chOutline}, {"vis_ch_aiming", &S.chAiming},
         {"vis_radar", &S.radar}, {"vis_radar_rotate", &S.radarRotate}, {"vis_radar_peds", &S.radarPeds},
         {"vis_radar_vehicles", &S.radarVehicles}, {"vis_radar_waypoint", &S.radarWaypoint},
@@ -214,7 +217,7 @@ std::vector<IntKey> intKeys() {
         {"vis_tracer_from", &S.tracerFrom, 0, 2},
         {"vis_col_hostile", &S.colHostile, 0, kColourCount - 1}, {"vis_col_vehicles", &S.colVeh, 0, kColourCount - 1},
         {"vis_col_waypoint", &S.colWaypoint, 0, kColourCount - 1}, {"vis_col_crosshair", &S.colCrosshair, 0, kColourCount - 1},
-        {"vis_col_radar", &S.colRadar, 0, kColourCount - 1},
+        {"vis_col_radar", &S.colRadar, 0, kColourCount - 1}, {"vis_col_objective", &S.colObjective, 0, kColourCount - 1},
     };
     static const char* const pc[PEDCAT_COUNT] = {"vis_col_police", "vis_col_gangs", "vis_col_civilians", "vis_col_animals",
                                                   "vis_col_story", "vis_col_other", "vis_col_bodyguards"};
@@ -611,12 +614,10 @@ void drawVehicles(Vec3 me) {
     }
 }
 
-void drawWaypoint(Vec3 me) {
-    Vec3 w;
-    if (!engine::world::waypoint(&w)) return;
+// The waypoint, or the mission's objective.
+void drawPlace(Vec3 w, Vec3 me, const std::string& name, uint32_t c, bool distance, bool arrow) {
     if (w.z == 0.f) w.z = me.z;  // not streamed in yet: use your height
     const float d = engine::dist2d(w, me);
-    const uint32_t c = colour(S.colWaypoint);
     const float a = baseAlpha();
     float sx, sy;
     if (engine::screen::project({w.x, w.y, w.z + 2.f}, &sx, &sy)) {
@@ -625,11 +626,10 @@ void drawWaypoint(Vec3 me) {
             const float half = ui::PX(float(8 - std::abs(r)));
             ui::rect(sx - half, sy + ui::PY(float(r)), half * 2.f, ui::PY(1), alpha(r == -7 || r == 7 ? 0x000000FF : c, a));
         }
-        const std::string waypoint = i18n::tr("Waypoint");
-        label(waypoint, sx, sy - ui::PY(16), c, a);
-        if (S.wpDistance) label(metres(d), sx, sy + ui::PY(18), c, a);
-    } else if (S.wpArrow) {
-        edgeArrow(w, c, a, S.wpDistance ? i18n::tr("Waypoint") + " " + metres(d) : i18n::tr("Waypoint"));
+        label(name, sx, sy - ui::PY(16), c, a);
+        if (distance) label(metres(d), sx, sy + ui::PY(18), c, a);
+    } else if (arrow) {
+        edgeArrow(w, c, a, distance ? name + " " + metres(d) : name);
     }
 }
 
@@ -1069,7 +1069,7 @@ void drawInfo(Vec3 me, const Handle& player) {
         ui::text(lines[i], x + ui::PX(10), y + pad * 0.5f + line * (float(i) + 0.5f), size, alpha(0xFFFFFFFF, a), 0);
 }
 
-bool anyOn() { return S.ped || S.veh || S.wp || S.ch || S.radar || S.info || S.mm; }
+bool anyOn() { return S.ped || S.veh || S.wp || S.obj || S.ch || S.radar || S.info || S.mm; }
 std::vector<std::string> names(const char* const* a, int n) { return std::vector<std::string>(a, a + n); }
 }  // namespace
 
@@ -1116,7 +1116,7 @@ void dumpMinimap() {
 
 void reset() {
     const bool had = anyOn() || S.hideCapture;
-    S.ped = S.veh = S.wp = S.ch = S.radar = S.info = S.mm = false;
+    S.ped = S.veh = S.wp = S.obj = S.ch = S.radar = S.info = S.mm = false;
     mmClear();
     if (S.hideCapture) { S.hideCapture = false; ui::hideFromCapture(false); }
     g_peds.clear();
@@ -1174,7 +1174,9 @@ void draw() {
     const Vec3 at = ent::position(me);
     if (S.veh) drawVehicles(at);
     if (S.ped) drawPeds(at);
-    if (S.wp) drawWaypoint(at);
+    Vec3 place;
+    if (S.wp && engine::world::waypoint(&place)) drawPlace(place, at, i18n::tr("Waypoint"), colour(S.colWaypoint), S.wpDistance, S.wpArrow);
+    if (S.obj && objective::find(&place)) drawPlace(place, at, i18n::tr("Objective"), colour(S.colObjective), S.objDistance, S.objArrow);
     if (S.radar) drawRadar(at);
     if (S.info) drawInfo(at, me);
     if (S.ch) drawCrosshair();
@@ -1232,6 +1234,15 @@ int buildMenu() {
         .toggle("Show Waypoint", &S.wp, "A marker in the world where your map waypoint is.", sv)
         .toggle("Distance", &S.wpDistance, "How far away it is.", sv)
         .toggle("Off-Screen Arrow", &S.wpArrow, "When it's behind you or off screen, a marker at the screen edge points to it.", sv);
+
+    const int objM = ui::create("Objective Marker");
+    ui::get(objM)
+        .toggle("Show Objective", &S.obj, "A marker in the world where the mission wants you. Of several, the one the map's line "
+                                          "leads to, else the nearest.", sv).markNew("0.15.1").exp();
+    if (!objective::supported()) ui::get(objM).na();
+    ui::get(objM)
+        .toggle("Distance", &S.objDistance, "How far away it is.", sv)
+        .toggle("Off-Screen Arrow", &S.objArrow, "When it's behind you or off screen, a marker at the screen edge points to it.", sv);
 
     const int chM = ui::create("Crosshair");
     ui::get(chM)
@@ -1349,6 +1360,7 @@ int buildMenu() {
         .list("Hostile", &S.colHostile, colours, "Any ped fighting you, whatever its type.", sv)
         .list("Vehicles", &S.colVeh, colours, "Colour for vehicles.", sv)
         .list("Waypoint", &S.colWaypoint, colours, "Colour for the waypoint marker.", sv)
+        .list("Objective", &S.colObjective, colours, "Colour for the objective marker.", sv).markNew("0.15.1")
         .list("Crosshair", &S.colCrosshair, colours, "Colour for the crosshair.", sv)
         .list("Radar Frame", &S.colRadar, colours, "Colour for the radar's edge and your marker.", sv);
 
@@ -1376,6 +1388,7 @@ int buildMenu() {
         .link("Ped ESP", pedM, "Boxes, type, name, distance, health and tracers over the peds you choose.")
         .link("Vehicle ESP", vehM, "Boxes, names and distance over the vehicles you choose.")
         .link("Waypoint Marker", wpM, "Your map waypoint in the world, with distance.")
+        .link("Objective Marker", objM, "The mission's objective in the world, with distance.").markNew("0.15.1")
         .link("Crosshair", chM, "Your own crosshair: style, size, gap, colour.")
         .link("Radar", radarM, "Peds and vehicles on the game's own minimap as blips, and Kerosene's overlay radar.")
         .link("Info Panel", infoM, "Coordinates, heading, speed, game time, FPS.")
@@ -1404,5 +1417,8 @@ void forPeds(std::function<void(const PedFlags&)> cb) {
 }
 bool pedEspOn() { return S.ped; }
 int pedEspRange() { return S.pedDist; }
+bool ownBlip(int blip) {
+    return std::any_of(g_mm.begin(), g_mm.end(), [&](const MapBlip& m) { return m.blip == blip; });
+}
 
 }  // namespace visuals
