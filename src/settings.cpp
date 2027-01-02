@@ -818,6 +818,7 @@ int buildMenu() {
             mtimers::off(true);  // 0.15.5: at once, nothing ticks after this
             sandbox::reset();
             visuals::reset();
+            carriedguns::reset();
             npc::reset();
             drive::off();
             vautodrive::reset();
@@ -884,6 +885,7 @@ int buildMenu() {
             mtimers::off();
             sandbox::reset();
             visuals::reset();
+            carriedguns::reset();
             npc::reset();
             drive::off();
             vautodrive::reset();
