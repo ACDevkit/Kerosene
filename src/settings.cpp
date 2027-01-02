@@ -814,6 +814,7 @@ int buildMenu() {
             spooner::off();
             firstperson::off();
             player::reset();
+            crime::reset();
             world::reset();
             mtimers::off(true);  // 0.15.5: at once, nothing ticks after this
             sandbox::reset();
@@ -880,6 +881,7 @@ int buildMenu() {
             spooner::off();
             firstperson::off();
             player::reset();
+            crime::reset();
             world::reset();
             mtimers::off();
             sandbox::reset();

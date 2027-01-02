@@ -293,6 +293,7 @@ void uiMain() {
             PERF("relation::tick", relation::tick(now));
             PERF("heat::tick", heat::tick(now));
             PERF("remember::tick", remember::tick(now));
+            PERF("crime::tick", crime::tick(now));
             PERF("updates::tick", updates::tick(now));
             PERF("blocklist::tick", blocklist::tick(now));  // 0.15.7: known bad files (its work is on threads of its own)
             PERF("workshop::tick", workshop::tick(now));  // the Workshop (0.13.5): its downloads' results, its start check

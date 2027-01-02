@@ -53,6 +53,12 @@ Paying a character (GPL-3.0-or-later, used as research) - worldsmith by worldsmi
   (core/src/outfit.rs), which names their rows. No worldsmith code is included: Kerosene's code (src/wardrobe.cpp) is
   built on its own MetaPed reads.
 
+Crime (MIT) - menyoo-dx12 4.3.1, Copyright (c) 2026 joeplenty (src/hook.rs: step_no_witnesses,
+  apply_police_response_delay_ms, step_disable_hunger_tiredness)
+  No Civilian Panic, No Witnesses, Police Delay and No Tiredness are its options. From its source: the ped flag (113,
+  CantWitnessCrimes), where the game keeps its crime report settings and which three times to raise by how much, and the
+  number of the tiredness attribute (10). Kerosene's code (src/crime.cpp, src/player.cpp) is its own.
+
 Vehicle unlock without the Key Cloner (MIT) - oakboat/gta6master (src/vehicle_spawn.cpp); letilav0/VISE does the same
   (unlock_and_clear_hotwire). No Key Needed and Unlock (No Key) (0.10.1, from Gamen0ut's pull request #54) make the
   calls gta6master's unlocked spawn makes: lock state 1 through 0xF8A2AA2669087595, then 0xE0EF4FFB6A7C23C7 and
