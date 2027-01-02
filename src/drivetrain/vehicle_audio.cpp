@@ -591,4 +591,5 @@ void shutdownSound() {
 
 // This is the Windows build's C++23 translation unit for SafetyHook callbacks.
 #include "surface_grip.inl"
+#include "water_question.inl"
 #endif

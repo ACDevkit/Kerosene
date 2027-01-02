@@ -163,6 +163,7 @@ namespace wearlook { bool blocked(std::string* why = nullptr); void nextLook(int
 namespace animals { bool controlling(); void becameAnimal(const Ped& me); }
 namespace vmods {  // the simulator's mod component (vehmods.cpp)
 void simReset(bool on, uint32_t kit); void simSlot(uint32_t slot, const std::vector<uint32_t>& parts); bool simListed(uint32_t item);
+struct PaintItem { uint32_t item, slot; uint8_t r, g, b; }; void simPaint(const PaintItem& p);
 void simCatalogItem(uint32_t hash, uint32_t slot); void simHooks(void (*add)(uint64_t, uint32_t), std::vector<uint32_t> (*fitted)(uint64_t));
 using Related = std::vector<std::pair<uint32_t, uint32_t>>;
 void simItemData(uint32_t hash, bool setup, const std::vector<uint32_t>& parts, const Related& related);
@@ -768,6 +769,7 @@ static void simPartUpdate() {
 }
 // Grip (KEROSENE_SIM_GRIP): the car's own state, and a game timer that stands while paused.
 static bool g_simCarAir = false, g_simCarWater = false, g_simPaused = false;
+static float g_simSeaZ = -1000.f, g_simCarNose = 0.f;  // 0.15.1 (Drive on Water's run): water at this height everywhere (-1000: none), and the sine of how far the nose of the player's vehicle points up
 static float g_simUpright = 1.f;
 static std::set<uint64_t> g_simBare;  // vehicles without a mod component (0.15.5): the fit, remove and preset natives fault on them
 static int g_simFrozen = 0;           // how often that would have happened
@@ -942,6 +944,7 @@ uint64_t* nativeCall() {
     else if (n == "IS_PED_FACING_PED") g_ret[0] = g_facing.count({E(0), E(2)});
     else if (n == "IS_ENTITY_IN_AIR") g_ret[0] = (E(0) == g_playerPed && g_simInAir) || (E(0) == g_playerVeh && g_simCarAir);
     else if (n == "IS_ENTITY_IN_WATER") g_ret[0] = E(0) == g_playerVeh && g_simCarWater;
+    else if (n == "GET_WATER_HEIGHT_NO_WAVES" && g_simSeaZ > -900.f) { memcpy((void*)c[2], &g_simSeaZ, 4); g_ret[0] = 1; }
     else if (n == "GET_ENTITY_UPRIGHT_VALUE") { float u = E(0) == g_playerVeh ? g_simUpright : 1.f; memcpy(&g_ret[0], &u, 4); }
     else if (n == "GET_GAME_TIMER") g_ret[0] = uint64_t(uint32_t(int(g_simGameMs)));
     else if (n == "IS_PED_JUMPING") g_ret[0] = E(0) == g_playerPed && g_simJumping;
@@ -982,7 +985,7 @@ uint64_t* nativeCall() {
     else if ((g_simShop || !g_simItemSlot.empty()) && n == "_0xAC7E989CA0303B7A") g_ret[0] = g_simItemSlot.count(uint32_t(E(0))) ? g_simItemSlot[uint32_t(E(0))] : 0;
     else if (n == "APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS" && g_simCarPhys && E(0) == g_playerVeh && c.size() >= 9 && c[2] == 1 && c[6] == 0 && c[7] != 0)
         g_simCarPend += fcell(c[4]) * g_simKickTake;  // world directions, relative to the mass
-    else if (n == "GET_ENTITY_FORWARD_VECTOR") { Ent* e = ent(0); if (e) retVec(-std::sin(e->h), std::cos(e->h), 0.f); }
+    else if (n == "GET_ENTITY_FORWARD_VECTOR") { Ent* e = ent(0); if (e) { const float nz = E(0) == g_playerVeh ? g_simCarNose : 0.f, k = std::sqrt(1.f - nz * nz); retVec(-std::sin(e->h) * k, std::cos(e->h) * k, nz); } }
     else if (n == "SET_ENTITY_VELOCITY" && E(0) == g_playerPed) { g_simVx = fcell(c[2]); g_simVy = fcell(c[2], 1); g_simVz = fcell(c[3]);
         if (g_simCarry && g_simVz > 2.f && !g_simPhysAir) { g_simPhysAir = g_simInAir = true; g_simLandAt = g_simTime + 2.0 * g_simVz / 9.8; } }
     else if (n == "APPLY_FORCE_TO_ENTITY" && E(0) == g_playerPed && c.size() > 4 && c[2] == 1) {  // cells: ped (2), type, force xy, z, ...
@@ -6362,6 +6365,177 @@ static int keybindsRun(int phase) {
     return g_fail ? 1 : 0;
 }
 
+// ------------------------------------------------------------------ 0.15.1: Vehicle > Lights & Tricks (KEROSENE_SIM_TRICKS=1; =2: a game without its natives)
+static int tricksRun(int phase) {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    for (const char* m : {"banshee", "buffalo", "dinghy"}) g_vehKeys.insert(mkey(m));
+    g_boats.insert(mkey("dinghy"));
+    simVhExports()["unloadHandlerRegister"] = reinterpret_cast<FARPROC>(&simUnloadRegister);
+    // The primary paint slot: the car's own paint, and six colours round the wheel.
+    const uint32_t kPaint = 0xFDB508CB, own = 0xA0000001;
+    g_simShop = true;
+    vmods::simReset(true, 0x1234);
+    std::vector<uint32_t> paints{own};
+    for (int i = 0; i < 6; ++i) {
+        const uint32_t item = 0xC0000001u + uint32_t(i);
+        const uint8_t rgb[6][3] = {{255, 0, 0}, {255, 255, 0}, {0, 255, 0}, {0, 255, 255}, {0, 0, 255}, {255, 0, 255}};
+        vmods::simPaint({item, kPaint, rgb[i][0], rgb[i][1], rgb[i][2]});
+        paints.push_back(item);
+    }
+    vmods::simSlot(kPaint, paints);
+    for (uint32_t p : paints) g_simItemSlot[p] = kPaint;
+    if (phase == 2)
+        for (uint64_t n : {0x1561A233A564614Aull, 0x0A0EB658A09199B2ull, 0xA8F21F3C1960BF50ull, 0x59D3075D3CDA5945ull, 0xEA0D220E8BA0EA5Dull, 0xF8D9720AB9633C40ull})
+            g_ndb.erase(n);
+    printf("== 0.15.1 Lights & Tricks%s\n", phase == 2 ? ", without its natives" : "");
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    const char *hazards = "SET_VEHICLE_INDICATOR_LIGHTS", *inside = "SET_VEHICLE_INTERIORLIGHT", *siren = "SET_VEHICLE_HAS_MUTED_SIRENS",
+               *burnout = "SET_VEHICLE_BURNOUT", *window = "REMOVE_VEHICLE_WINDOW", *dirt = "SET_VEHICLE_DIRT_LEVEL";
+    auto last = [](const char* native, uint64_t v) {  // the last value a native gave a vehicle, -1: never called
+        for (auto it = g_calls.rbegin(); it != g_calls.rend(); ++it) if (it->name == native && it->cells[0] == v) return int(it->cells.back());
+        return -1; };
+    auto side = [](uint64_t v, uint64_t s) {
+        for (auto it = g_calls.rbegin(); it != g_calls.rend(); ++it)
+            if (it->name == "SET_VEHICLE_INDICATOR_LIGHTS" && it->cells[0] == v && it->cells[2] == s) return int(it->cells[3]);
+        return -1; };
+    auto in = [](uint64_t v) { g_playerVeh = v; g_simSeat = g_simInCar = v != 0; frames(40); };
+    auto press = [](const char* label) { const bool ok = selectRow(label, 40); tap(VK_RETURN); frames(40); return ok; };
+    auto isOn = [](const char* label) { return ui::testRowToggle(ui::testPageByTitle("Lights & Tricks"), label) == 1; };
+    const uint64_t car = newEnt(1, mkey("banshee"), 100.f, 200.f, 30.f, 0.f), other = newEnt(1, mkey("buffalo"), 110.f, 200.f, 30.f, 0.f),
+                   boat = newEnt(1, mkey("dinghy"), 300.f, 200.f, 0.f, 0.f);
+    g_simFitted[car][kPaint] = g_simFitted[other][kPaint] = own;
+    tap(VK_F7); frames(10);
+    CHECK(open("Vehicle") && open("Lights & Tricks"), "Vehicle > Lights & Tricks");
+    if (phase == 2) {
+        in(car);
+        for (const char* row : {"Hazard Lights", "Interior Light", "Silent Siren", "Burnout", "Rainbow Paint", "Smash Windows"}) {
+            const size_t n0 = g_notes.size();
+            CHECK(press(row) && notedSince(std::string(row) + ": not available in this game build", n0) && !isOn(row), "%s says that this game build can't, and is off", row);
+        }
+        bool called = g_simFitted[car][kPaint] != own;
+        for (const char* n : {hazards, inside, siren, burnout, window}) called = called || last(n, car) != -1;
+        CHECK(!called, "nothing is called");
+        printf("\n%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+    size_t n0 = g_notes.size();
+    CHECK(press("Smash Windows") && notedSince("Get in a vehicle first", n0), "on foot: Smash Windows says to get in a vehicle first");
+    in(car);
+    CHECK(press("Hazard Lights") && side(car, 0) == 1 && side(car, 1) == 1, "Hazard Lights: both indicators");
+    CHECK(press("Hazard Lights") && side(car, 0) == 0 && side(car, 1) == 0, "off: both off");
+    CHECK(press("Interior Light") && last(inside, car) == 1 && press("Silent Siren") && last(siren, car) == 1, "Interior Light and Silent Siren are on");
+    in(0);
+    CHECK(last(inside, car) == 0 && last(siren, car) == 0, "you got out: the car has its own light and siren again");
+    in(other);
+    CHECK(last(inside, other) == 1 && last(siren, other) == 1 && last(inside, car) == 0, "the next car you get in has them");
+    in(car);
+    CHECK(last(siren, other) == 0 && last(siren, car) == 1, "straight into another: the one you left has its own back");
+    CHECK(press("Burnout") && last(burnout, car) == 1, "Burnout while you drive");
+    g_simRiderSeat = 0; frames(40);
+    CHECK(last(burnout, car) == 0 && last(siren, car) == 1, "in the passenger's seat: no burnout, the siren stays silent");
+    g_simRiderSeat = -1; frames(40);
+    CHECK(last(burnout, car) == 1, "driving again: burnout");
+    in(boat);
+    CHECK(last(burnout, car) == 0 && last(burnout, boat) == -1 && last(siren, boat) == 1, "never a burnout on a boat");
+    in(car);
+    CHECK(press("Burnout") && last(burnout, car) == 0, "off: the car drives again");
+
+    // Drive on Water: g_simSeaZ puts water at that height everywhere, g_simCarWater says the vehicle is in it.
+    {
+        const char *vel = "SET_ENTITY_VELOCITY", *spin = "SET_ENTITY_ANGULAR_VELOCITY";
+        auto since = [](const char* n, size_t from) { int k = 0; for (size_t i = from; i < g_calls.size(); ++i) k += g_calls[i].name == n; return k; };
+        auto part = [&](const char* n, int which) {  // 0 x, 1 y, 2 z of the last one sent to the car
+            for (auto it = g_calls.rbegin(); it != g_calls.rend(); ++it)
+                if (it->name == n && it->cells[0] == car) return which == 2 ? fcell(it->cells[3]) : fcell(it->cells[2], which);
+            return -99.f; };
+        size_t c0 = g_calls.size();
+        CHECK(press("Drive on Water") && isOn("Drive on Water") && since(vel, c0) == 0 && since(spin, c0) == 0, "Drive on Water on land: the car is left alone");
+        g_simSeaZ = 0.f; g_simCarWater = true; W[car].z = -0.5f; c0 = g_calls.size(); frames(10);
+        CHECK(since(vel, c0) >= 9 && since(spin, c0) >= 9 && std::fabs(part(vel, 2) - 4.f) < 0.01f, "in the water, under the ride height: carried every frame and lifted (%.2f)", part(vel, 2));
+        W[car].z = 0.7f; frames(2);
+        CHECK(std::fabs(part(vel, 2)) < 0.01f && std::fabs(part(vel, 1)) < 0.01f && std::fabs(part(spin, 2)) < 0.01f, "at the ride height: held there, standing still");
+        hold('W', 1.0);
+        CHECK(part(vel, 1) > 7.5f && part(vel, 1) < 9.5f && std::fabs(part(vel, 0)) < 0.01f, "a second of throttle: along its nose, 9 m/s a second (%.1f)", part(vel, 1));
+        hold('W', 3.0);
+        CHECK(std::fabs(part(vel, 1) - 60.f / 3.6f) < 0.3f, "and no faster than Water Speed, 60 km/h (%.1f m/s)", part(vel, 1));
+        g_pending.push_back({'D', true}); frames(5);
+        CHECK(part(spin, 2) < -0.5f, "steering right turns it clockwise (%.2f)", part(spin, 2));
+        g_pending.push_back({'D', false}); frames(2);
+        g_simCarNose = -0.3f; frames(2);
+        CHECK(part(spin, 0) > 1.f && std::fabs(part(spin, 1)) < 0.01f, "a nose that hangs is turned up, about the car's right side (%.2f)", part(spin, 0));
+        g_simCarNose = 0.f;
+        g_simRiderSeat = 0; frames(1); c0 = g_calls.size(); frames(10);
+        CHECK(since(vel, c0) == 0 && since(spin, c0) == 0, "in the passenger's seat: left alone");
+        g_simRiderSeat = -1;
+        W[boat].z = -0.5f; in(boat); c0 = g_calls.size(); frames(10);
+        CHECK(since(vel, c0) == 0 && since(spin, c0) == 0, "a boat is left alone");
+        in(car); c0 = g_calls.size(); frames(5);
+        CHECK(since(vel, c0) >= 4, "back in the car: carried again");
+        g_simSeaZ = -1000.f; g_simCarWater = false; W[car].z = 30.f; frames(1); c0 = g_calls.size(); frames(10);
+        CHECK(since(vel, c0) == 0 && since(spin, c0) == 0 && isOn("Drive on Water"), "back on land: the game's own physics, and the row stays on");
+        g_simSeaZ = 0.f; g_simCarWater = true; W[car].z = 0.2f; frames(3);
+        const bool off = press("Drive on Water") && !isOn("Drive on Water");
+        c0 = g_calls.size(); frames(10);
+        CHECK(off && since(vel, c0) == 0 && since(spin, c0) == 0, "off, in the water: nothing is sent");
+        g_simSeaZ = -1000.f; g_simCarWater = false; W[car].z = 30.f; W[boat].z = 0.f;
+        CHECK(press("Drive on Water") && isOn("Drive on Water"), "on again, for Turn Everything Off");
+        // Drive Underwater needs the game's own water code, and the simulator has none: the row says so and stays off.
+        const size_t n0 = g_notes.size();
+        const bool pressed = press("Drive Underwater");
+        frames(30);
+        CHECK(pressed && !isOn("Drive Underwater") && notedSince("Drive Underwater: needs game build 1.0.2.1", n0), "Drive Underwater without the game's water code: says so and stays off");
+        CHECK(isOn("Drive on Water"), "and Drive on Water is still on");
+    }
+
+    CHECK(press("Smash Windows"), "Smash Windows");
+    std::set<uint64_t> windows;
+    for (const auto& c : g_calls) if (c.name == window && c.cells[0] == car) windows.insert(c.cells[2]);
+    CHECK(windows.size() == 12 && *windows.begin() == 0 && *windows.rbegin() == 11, "all 12 windows of the game's list, none past it (%d)", int(windows.size()));
+    CHECK(selectRow("Dirt", 40), "Dirt");
+    tap(VK_RIGHT); frames(3);
+    auto dirty = [&] { for (auto it = g_calls.rbegin(); it != g_calls.rend(); ++it) if (it->name == dirt) return fcell(it->cells[2]); return -1.f; };
+    CHECK(std::fabs(dirty() - 0.1f) < 0.001f, "10%%: 0.1 (%.2f)", dirty());
+    for (int i = 0; i < 12; ++i) { tap(VK_RIGHT); frames(2); }
+    float most = 0.f;
+    for (const auto& c : g_calls) if (c.name == dirt) most = std::max(most, fcell(c.cells[2]));
+    CHECK(most == 1.f, "100%%: 1, the most the game takes (%.2f)", most);
+
+    auto paint = [&] { return g_simFitted[car][kPaint]; };
+    CHECK(press("Rainbow Paint") && paint() != own, "Rainbow Paint: another color");
+    std::set<uint32_t> seen;
+    for (int i = 0; i < 60; ++i) { frames(10); seen.insert(paint()); }
+    CHECK(seen.size() == 6 && !seen.count(own), "ten seconds: every color of the wheel (%d)", int(seen.size()));
+    CHECK(press("Rainbow Paint") && paint() == own, "off: its own paint");
+    press("Rainbow Paint");
+    CHECK(paint() != own, "on again");
+    in(0);
+    CHECK(paint() == own && isOn("Rainbow Paint"), "you got out: its own paint, and the row stays on");
+    n0 = g_notes.size();
+    in(boat);  // no paint in its slot
+    CHECK(!isOn("Rainbow Paint") && notedSince("Rainbow Paint: the paint of this vehicle can't be changed", n0) && !g_simFitted[boat][kPaint],
+          "a vehicle without a paint to read isn't painted, and it says so");
+    in(car);
+    press("Rainbow Paint"); press("Hazard Lights");
+    CHECK(paint() != own && side(car, 0) == 1 && last(siren, car) == 1, "three rows on");
+    for (auto h : g_simUnloadHandlers) h();
+    CHECK(paint() == own && side(car, 0) == 0 && last(siren, car) == 0, "a plugin reload: the car has its own back");
+    frames(60);
+    tap(VK_BACK); tap(VK_BACK); frames(5);
+    CHECK(open("Settings") && selectRow("Turn Everything Off", 80), "Settings > Turn Everything Off");
+    tap(VK_RETURN); frames(40);
+    CHECK(!isOn("Rainbow Paint") && !isOn("Hazard Lights") && !isOn("Silent Siren") && !isOn("Interior Light") && !isOn("Drive on Water"), "every row is off");
+    CHECK(paint() == own && side(car, 0) == 0 && side(car, 1) == 0 && last(siren, car) == 0 && last(inside, car) == 0, "and the car has its own back");
+    const size_t calls = g_calls.size();
+    frames(120);
+    bool later = false;
+    for (size_t i = calls; i < g_calls.size(); ++i) for (const char* n : {hazards, inside, siren, burnout}) later = later || g_calls[i].name == n;
+    CHECK(!later, "nothing is sent while all rows are off");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 namespace pads { extern uint32_t g_simGuardHide, g_simGuardPass, g_simLayerButtons; extern bool g_simLayerPad; }
 static int padKeysRun(int phase) {
     simGameInView() = reinterpret_cast<FARPROC>(&simGameInViewFn);
@@ -7579,6 +7753,7 @@ int main() {
     if (getenv("KEROSENE_SIM_VJUMP")) return vjumpRun();
     if (const char* u = getenv("KEROSENE_SIM_UPDATE")) return updateRun(u);
     if (const char* phase = getenv("KEROSENE_SIM_DRIVETRAIN")) return drivetrainRun(atoi(phase));
+    if (const char* e = getenv("KEROSENE_SIM_TRICKS")) return tricksRun(atoi(e));
     if (getenv("KEROSENE_SIM_GRIP")) return gripRun();
     if (const char* l = getenv("KEROSENE_SIM_LAYER")) return larpRun(l);
     if (getenv("KEROSENE_SIM_TP")) return tpRun();
