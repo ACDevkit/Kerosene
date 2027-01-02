@@ -149,11 +149,8 @@ std::vector<Vehicle> nearbyVehicles(float radius, int max);
 std::vector<Ped> pedsNear(const Ped& who, int max);           // that ped's own nearby list (not you, no players)
 std::vector<Vehicle> vehiclesNear(const Ped& who, int max);   // the vehicles in that ped's nearby list (not yours)
 
-// Camera maths. Rotation units of the camera natives are found out in game (see game.cpp).
+// Camera maths. The camera natives' rotations are radians.
 bool worldToScreen(Vector3 w, float* sx, float* sy);
-bool rotIsDegrees();                           // best current knowledge
-bool rotUnitsKnown();                          // learnRotationUnits has decided (until then rotIsDegrees guesses degrees)
-void learnRotationUnits();                     // call each frame while the gameplay camera renders
 Vector3 rotToDir(Vector3 rot);                 // forward vector of a camera rotation (order 2)
 
 bool nativeOk(uint64_t id);                    // nativeExists, cached
@@ -347,6 +344,7 @@ int64_t readSlot(const Vehicle& v, uint32_t slot);         // the item in a slot
 // routine first (no kit check), as a part the car's kit doesn't list needs. Fits between beginBatch and endBatch are
 // counted together ("Full Upgrade: 9 of 9 parts on").
 void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart);
+bool ownGrips(const Vehicle& v, std::vector<uint32_t>* out);  // the tire grips the game lists for V (the vehicle you're in); false: can't tell
 bool upgradePlan(const Vehicle& v, int goal, std::map<uint32_t, uint32_t>* out);  // a full upgrade's parts by slot, for a vperf::Goal
 std::map<uint32_t, uint32_t> stockParts(const Vehicle& v, bool upgrades);  // what the slots Kerosene changed held before; upgrades: only a full upgrade's slots
 size_t partsSignature(const Vehicle& v);  // changes whenever a part goes on or off
@@ -643,6 +641,7 @@ namespace npc       { int buildMenu(); void tick(double now); void drawHud(); vo
 namespace weather   { void addItems(int menu); void apply(int i); bool applyName(const std::string& name); void logState(const char* tag); void snowLab(float v); void snowLevelLab(float v); void dumpTypes();
                       void backToNormal(); void reset(); void tick(double now);
                       void unloadNow();  // before a plugin reload: Random Weather's back to the game's own (0.15.5)
+                      void settle();     // 0.15.6: no more ticks for now: the game's frozen flag as Keep This Weather has it
                       bool owned();  // 0.13.0: Kerosene's own weather (a pick, Keep or Snow) is in force
                       int hasFrozen();  // 0.15.0, as player::hasSpeed: any weather of Kerosene's
                       void fallenLab(); void fallenSetLab(const std::string& which, const std::string& field, float v);
@@ -653,6 +652,7 @@ namespace weather   { void addItems(int menu); void apply(int i); bool applyName
 namespace weatherfix { void addItems(int timeMenu); void tick(double now); bool on(); void logState(); void letGoNow(); void shutdown();
                        void testUseImage(void* base); void holdSeason(int rank);
                        int missionNow();    // 0.13.1: 1 a mission or activity runs, 0 none, -1 can't tell (not 1.0.2.1)
+                       int activityNow();   // 0.15.6: the activity flag alone, the one launchers' weather fixes look at; -1 can't tell
                        bool missionOn(); }  // 0.15.5: a mission alone: a shop menu may count as an activity itself
 // No Restricted Areas (World > Restricted Areas, EXP): the neighbourhood's limits on you lifted (src/restricted.cpp)
 namespace restricted { void addItems(int worldMenu); void tick(double now); void off(); void shutdown(bool processExit); }
@@ -1002,6 +1002,8 @@ void start();     // DLL attach (its thread; the pieces themselves only with Pas
 void shutdown();  // DLL detach
 void stop();      // its thread ends (before a reload, so the next copy has the game to itself)
 bool alone();     // no copy from before a reload is left
+void aside();     // 0.15.6: another copy of Kerosene has the game: this one gives it the turn (#637)
+void back();      // and this one has the game after all
 bool ready();     // they're in the game's item tables
 bool failed();    // they couldn't be read or put in: owned ones are missing until the next start
 const std::vector<Piece>& pieces();  // empty until ready
@@ -1340,6 +1342,7 @@ struct Loaded {
 };
 std::vector<Loaded> loaded();
 void switchOff(const std::string& id, const std::string& why);  // a version taken off the Workshop: off, and saved as off
+bool switchOffModule(uint64_t base, const std::string& why);    // (0.15.7) the same, by its module: false, it's no addon
 void forgetSwitch(const std::string& id);                       // a fresh Workshop install starts switched on
 void stopForRemoval(const std::string& id);                     // its shutdown runs and it stops (not saved as off)
 void updateReady(const std::string& id, const std::string& version);  // KEROSENE_EVENT_ADDON_UPDATE_READY

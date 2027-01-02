@@ -15,6 +15,7 @@
 //   native_wardrobe.cpp  Wardrobe Anywhere, which Clothes Anywhere opens too
 #pragma once
 #include "kerosene.h"
+#include "load_pace.h"
 
 #include <initializer_list>
 #include <string>
@@ -53,10 +54,14 @@ struct CodeSet {
     std::vector<CodeValue> values;
     uintptr_t code = 0;  // the program's code while they are ours
     bool on(uintptr_t shared);
+    bool change(size_t i, uint32_t now);  // while they are ours: another number
     void off();
 private:
     bool put(const CodeValue& v, uint32_t was, uint32_t now) const;
 };
+// ---- here_loading.cpp. Loading as fast as the frames allow (load_pace.h)
+void paceStart(CodeSet& set, const char* what, const loadPace::Limits& limits, bool slots);  // before its on()
+void paceTick(double now, bool shown, bool quiet);  // every frame; quiet: no menu is open or opens
 // ---- here_shop.cpp
 constexpr uint32_t kBarberIndex = 0x2B93;  // the barber's controller, which runs all three shops here
 constexpr uint64_t kBarberHash = 0x621F871517D46182ull;
@@ -97,7 +102,7 @@ void hereNobody(double now);
 struct CamAt { Vector3 p; float pitch, yaw, fov; bool ok; };
 struct CamView { float yaw, pitch, dist, fov; };  // where the camera of a menu stands; yaw as you turned it
 inline CamView g_view{0.f, -4.f, 1.3f, 40.f};
-bool camRad();                          // the game's angles are radians here
+constexpr float kToDeg = 57.2957795f, kToRad = 0.01745329252f;  // the game's angles are radians, the menus' cameras count in degrees
 CamAt seenCam();                        // what is on the screen
 float roomFov(float fov, float want, float dist);
 Vector3 calmly(Vector3 from, Vector3 to, float near_, float dt);  // a step on the way: slow within near_ (metres), quick from afar
@@ -159,14 +164,16 @@ void looksTick(bool session);  // replacing a tattoo: the copies of your look th
 // ---- here_modshop.cpp
 void modShopTick(double now);
 bool modShopOpen();
+bool modShopShown();   // it has loaded, too
 // ---- here_clothes.cpp
 constexpr double kWardrobeLoad = 60;  // seconds
 void clothesOpened(uintptr_t controller);
 bool wardrobeOn(uintptr_t controller);  // a session is on
 void wardSpot(Ped me);                  // before it opens: you turn to where its camera has room
-void wardrobeLoadOn(uintptr_t shared, double more);  // the lists load in one go, for so long
+void wardrobeLoadOn(uintptr_t shared, double more, const char* what = "Clothes Anywhere");  // the lists load quickly, for so long
 void wardrobeLoadOff();
 bool wardrobeShown();
+bool wardrobeThere();  // its lists are on the screen
 void loadLimitTick(double now);
 void wardCam(double now);
 // ---- native_wardrobe.cpp

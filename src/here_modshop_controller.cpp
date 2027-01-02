@@ -1,10 +1,12 @@
 // Kerosene - Mod Shop Anywhere: the mod shop menu's controller. The game only has one near a mod shop.
 #include "here_modshop.h"
+#include "script_heap.h"
 
 #if defined(_WIN32) && defined(_MSC_VER)
 #include <algorithm>
 #include <cstring>
 #include <iterator>
+#include <unordered_map>
 
 namespace nativeWardrobe {
 namespace {
@@ -103,8 +105,7 @@ uintptr_t vccInList(uintptr_t image, ScriptContext script, bool* old) {
     for (uint32_t i = n; rec && i-- > 0;) {
         const auto o = read<uintptr_t>(arr + 0x28 + 8 * i);
         if (!o || (read<uint64_t>(o) & kObjectTypeMask) != rec) continue;
-        const auto young = allocation(read<uintptr_t>(image + 0xABCE178)), home = allocation(read<uintptr_t>(image + 0xABCE1E8));
-        *old = young == home ? o > 0x283A00000ull : allocation(o) == home;
+        *old = scriptheap::settled(o, read<uintptr_t>(image + scriptheap::kYoungAt));
         return o;
     }
     return 0;
@@ -114,6 +115,7 @@ namespace {
 uintptr_t flowManager(uintptr_t image, uintptr_t barber) {
     const auto old = allocation(read<uintptr_t>(image + 0xABCE1E8));
     std::vector<uint64_t> b(32768);
+    std::unordered_map<uintptr_t, bool> isManager;  // a few hundred types, asked about for every object there is
     MEMORY_BASIC_INFORMATION r{};
     for (auto cur = old; VirtualQuery(reinterpret_cast<const void*>(cur), &r, sizeof r) && reinterpret_cast<uintptr_t>(r.AllocationBase) == old;) {
         const auto end = reinterpret_cast<uintptr_t>(r.BaseAddress) + r.RegionSize;
@@ -123,7 +125,10 @@ uintptr_t flowManager(uintptr_t image, uintptr_t barber) {
                 ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(cur), b.data(), (std::min)(size_t(end - cur), b.size() * 8), &got);
                 for (size_t i = 0; i < got / 8; ++i) {
                     const auto t = uintptr_t(b[i] & kObjectTypeMask);
-                    if ((b[i] >> 32) == 0 || t < 0x10000 || (b[i] & 7) || !typeOk(t) || read<uint64_t>(t + 0x10) != 0x9EEFDE7EF99DC8C8ull) continue;
+                    if ((b[i] >> 32) == 0 || t < 0x10000 || (b[i] & 7)) continue;
+                    auto is = isManager.find(t);
+                    if (is == isManager.end()) is = isManager.emplace(t, read<uint64_t>(t + 0x10) == 0x9EEFDE7EF99DC8C8ull && typeOk(t)).first;
+                    if (!is->second) continue;
                     const auto arr = read<uintptr_t>(cur + i * 8 + 0x80);
                     const auto cnt = arr ? read<uint32_t>(arr + 8) : 0;
                     for (uint32_t k = 0; k < cnt && k < 4096; ++k) if (read<uintptr_t>(arr + 0x28 + 8ull * k) == barber) return cur + i * 8;
@@ -137,9 +142,23 @@ uintptr_t flowManager(uintptr_t image, uintptr_t barber) {
 bool vccEnlist(uintptr_t image, ScriptContext script, uintptr_t ctl) {
     unsigned n = 0;
     if (g_vccPlace.slot && read<uintptr_t>(g_vccPlace.slot) == ctl) return true;
-    const auto barber = findOfType(image, script, kBarberIndex, kBarberHash, &n);
-    if (!barber) return false;
-    const auto manager = flowManager(image, barber);
+    // Looking for them reads the whole script heap (some 40 ms, one long frame): once for each story session, then they are only checked
+    static struct { uintptr_t thread, list, barber, manager; } s_known{};
+    const auto holds = [](uintptr_t manager, uintptr_t barber) {
+        const auto arr = read<uintptr_t>(manager + 0x80);
+        const auto cnt = arr ? (std::min)(read<uint32_t>(arr + 8), 4096u) : 0u;
+        for (uint32_t k = 0; k < cnt; ++k) if (read<uintptr_t>(arr + 0x28 + 8ull * k) == barber) return true;
+        return false;
+    };
+    const bool known = s_known.manager && s_known.thread == script.thread && s_known.list == g_vccPlace.list &&
+                       isOfType(s_known.barber, typeRecord(script.shared, kBarberIndex, kBarberHash)) &&
+                       read<uint64_t>(uintptr_t(read<uint64_t>(s_known.manager) & kObjectTypeMask) + 0x10) == 0x9EEFDE7EF99DC8C8ull && holds(s_known.manager, s_known.barber);
+    if (!known) {
+        s_known = {script.thread, g_vccPlace.list, findOfType(image, script, kBarberIndex, kBarberHash, &n), 0};
+        if (!s_known.barber) return false;
+        s_known.manager = flowManager(image, s_known.barber);
+    }
+    const auto barber = s_known.barber, manager = s_known.manager;
     if (!manager) return util::log("vcc: no manager"), false;
     const auto arr = read<uintptr_t>(manager + 0x80);
     const auto cnt = read<uint32_t>(arr + 8);

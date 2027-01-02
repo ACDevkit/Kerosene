@@ -11,6 +11,7 @@
 #include "surface_grip.h"
 #include "hit_watch.h"
 #include "plane_boost.h"
+#include "search_text.h"
 #include "handling_tune.h"
 #include "vhx.h"
 
@@ -850,14 +851,14 @@ void captureCurrent() {
 
 void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::string& filter) {
     auto& all = models::list(models::VEHICLES);
-    std::string f = util::lower(filter);
+    std::string f = searchtext::fold(filter);
     std::vector<std::string> seen;
     for (int i : idx) {
         const models::Model& m = all[size_t(i)];
         if (!shown(m)) continue;
-        if (!f.empty() && util::lower(m.name).find(f) == std::string::npos &&
-            util::lower(models::prettyName(m.name)).find(f) == std::string::npos &&
-            util::lower(models::vehicleName(m)).find(f) == std::string::npos)
+        if (!f.empty() && searchtext::fold(m.name).find(f) == std::string::npos &&
+            searchtext::fold(models::prettyName(m.name)).find(f) == std::string::npos &&
+            searchtext::fold(models::vehicleName(m)).find(f) == std::string::npos)
             continue;
         const std::string id = util::fmt("%016llX|", (unsigned long long)m.key) + m.setup;
         if (std::find(seen.begin(), seen.end(), id) != seen.end()) continue;

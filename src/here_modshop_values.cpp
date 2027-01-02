@@ -1,5 +1,6 @@
 // Kerosene - Mod Shop Anywhere: the figures on the right and the preview follow each part.
 #include "here_modshop.h"
+#include "script_heap.h"
 
 #if defined(_WIN32) && defined(_MSC_VER)
 namespace nativeWardrobe {
@@ -18,7 +19,7 @@ int g_vccTold = 0;
 uintptr_t vccFind(uintptr_t from, uintptr_t type, int depth, std::string* path) {
     for (uint32_t at = 8; at < 0x190; at += 8) {
         const auto o = read<uintptr_t>(from + at);
-        if (o < 0x200000000ull || o > 0x300000000ull || (o & 7) != 0) continue;
+        if (!scriptheap::plausible(o)) continue;
         if ((read<uint64_t>(o) & kObjectTypeMask) == type) { *path = util::fmt("+%X", at) + *path; return o; }
         if (depth > 1)
             if (const auto r = vccFind(o, type, depth - 1, path)) { *path = util::fmt("+%X", at) + *path; return r; }

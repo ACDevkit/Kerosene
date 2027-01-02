@@ -35,6 +35,7 @@ rem
 rem  Options (double-clicking needs none; any of them skips that first question):
 rem    install.bat victory, darner or both     which emulator (foxhound and Ocean Drive use VIctory's folder)
 rem    install.bat "D:\Games\larp"              which larp folder (larp zip)
+rem    install.bat "D:\Games\cnf"               CNF 2.0: its folder, with launch.cmd and bin\cnf.exe (larp zip)
 rem    install.bat "D:\Games\Nerr-Windows-x64"  Nerr's folder works too: Kerosene goes into its runtime folder (Nerr 7:
 rem                                             runtime\kerosene, switched on in its options.ini)
 rem    install.bat "D:\Games\vodka"             Vodka's folder works too (the one with vodka.exe; larp zip),
@@ -52,6 +53,7 @@ rem    install.bat suspect                      Suspect: the mods folder of its 
 rem    install.bat leila                        Leila: %LOCALAPPDATA%\Leila\mods (either zip)
 rem    install.bat clancy                       clancy-larp; also mandy, vcrr, kestrel and revive: %LOCALAPPDATA%\<theirs>\mods
 rem                                             (either zip, :own_row)
+rem    install.bat "D:\EngineHook"              EngineHook: the mods folder beside enginehook.exe (either zip)
 rem    install.bat "C:\Games\GTA6"              VIctory / darner zip: the folder you start the game from (with
 rem                                             darner.exe, victory.exe, foxhound.exe or OceanDrive.exe), darner's
 rem                                             source / script folder, or a mods folder
@@ -76,29 +78,20 @@ title Kerosene %VER% installer
 set "SRC=%~dp0"
 set "SRC=%SRC:~0,-1%"
 set "YES="
-set "NOPAUSE="
+set "NO_PAUSE="
 set "WANT="
 set "RC=0"
 set "NOTE_SRC="
-set "VODKA="
+set "VODKA_DIR="
 set "LARP="
-set "LISTMODE="
+set "LIST_MODE="
 set "REC="
 set "FIRST_T="
 set "ANYC="
 set "MORE="
 set /a NDONE=0, NMOVED=0, NC=0, NSH=0
-rem Coroq's own folders (0.15.0): one pair for every copy of it, unless COROQ_PROFILE_DIR moves them.
-set "CQL=%LOCALAPPDATA%\Coroq"
-set "CQR=%APPDATA%\Coroq"
-if defined COROQ_PROFILE_DIR set "CQL=%COROQ_PROFILE_DIR:"=%\Local\Coroq"
-if defined COROQ_PROFILE_DIR set "CQR=%COROQ_PROFILE_DIR:"=%\Roaming\Coroq"
-if defined COROQ_PROFILE_DIR for %%I in ("%CQL%") do set "CQL=%%~fI"
-if defined COROQ_PROFILE_DIR for %%I in ("%CQR%") do set "CQR=%%~fI"
-rem Kerosene's folder there: ours, or the one of a ViceHook.dll that Coroq starts already (only one ViceHook can run).
-set "CQK=%CQL%\kerosene"
-set "KS_CSET=%CQR%\settings"
-if exist "%KS_CSET%" findstr /i /l "ViceHook.dll" "%KS_CSET%" >nul 2>&1 && call :coroq_place
+rem Coroq's own folders (0.15.0).
+call :coroq_home
 rem Suspect's and Leila's mods folders (0.15.5).
 call :suspect_home
 set "LEM=%LOCALAPPDATA%\Leila\mods"
@@ -107,15 +100,15 @@ set "LEM=%LOCALAPPDATA%\Leila\mods"
 if "%~1"=="" goto args_done
 if /i "%~1"=="/y" set "YES=1" & shift & goto args
 if /i "%~1"=="-y" set "YES=1" & shift & goto args
-if /i "%~1"=="/nopause" set "NOPAUSE=1" & shift & goto args
-if /i "%~1"=="-nopause" set "NOPAUSE=1" & shift & goto args
-if /i "%~1"=="/list" set "LISTMODE=list" & shift & goto args
-if /i "%~1"=="/which" set "LISTMODE=which" & shift & goto args
+if /i "%~1"=="/nopause" set "NO_PAUSE=1" & shift & goto args
+if /i "%~1"=="-nopause" set "NO_PAUSE=1" & shift & goto args
+if /i "%~1"=="/list" set "LIST_MODE=list" & shift & goto args
+if /i "%~1"=="/which" set "LIST_MODE=which" & shift & goto args
 set "WANT=%~1"
 shift
 goto args
 :args_done
-if defined LISTMODE goto list
+if defined LIST_MODE goto list
 
 echo.
 echo  Kerosene %VER% installer
@@ -130,9 +123,9 @@ if not exist "%SRC%\mods\ViceHook.dll" goto no_files
 if not exist "%SRC%\mods\Kerosene\" goto no_files
 
 rem A name for this install's backup folder. Sortable, so only the newest 3 are kept.
-set "STAMP="
-for /f "delims=" %%T in ('powershell -NoProfile -NonInteractive -Command "Get-Date -Format yyyy-MM-dd_HHmmss" 2^>nul') do set "STAMP=%%T"
-if not defined STAMP set "STAMP=install-%RANDOM%%RANDOM%"
+set "RUN_STAMP="
+for /f "delims=" %%T in ('powershell -NoProfile -NonInteractive -Command "Get-Date -Format yyyy-MM-dd_HHmmss" 2^>nul') do set "RUN_STAMP=%%T"
+if not defined RUN_STAMP set "RUN_STAMP=install-%RANDOM%%RANDOM%"
 
 rem MiniXS asked for by name (or by its mods folder, or the folder with MiniXS.exe): the same mods\ from either zip.
 if defined WANT call :is_minixs "%%WANT%%" && goto minixs_given
@@ -141,12 +134,14 @@ if defined WANT call :is_coroq "%%WANT%%" && goto any_given
 rem Suspect and Leila (0.15.5): the same.
 if defined WANT call :is_suspect "%%WANT%%" && goto any_given
 if defined WANT call :is_leila "%%WANT%%" && goto any_given
-if defined WANT if not defined NAMED call :is_own "%%WANT%%" && goto any_given
+if defined WANT if not defined IS_NAMED call :is_own "%%WANT%%" && goto any_given
 rem (A name is a name, whatever folder this runs from.)
-set "NAMED="
-for %%X in (victory foxhound oceandrive darner both) do if /i "%WANT%"=="%%X" set "NAMED=1"
-if defined WANT if not defined NAMED call :is_lucia "%%WANT%%" && goto any_given
-if defined WANT if not defined NAMED call :is_bogdy "%%WANT%%" && goto any_given
+set "IS_NAMED="
+for %%X in (victory foxhound oceandrive darner both) do if /i "%WANT%"=="%%X" set "IS_NAMED=1"
+if defined WANT if not defined IS_NAMED call :is_lucia "%%WANT%%" && goto any_given
+if defined WANT if not defined IS_NAMED call :is_bogdy "%%WANT%%" && goto any_given
+rem EngineHook (0.15.7): from either zip too.
+if defined WANT if not defined IS_NAMED call :is_enginehook "%%WANT%%" && goto any_given
 
 rem 0.15.0 (#408): the larp zip without its loader (moved, or taken by an antivirus) said it was for VIctory and darner. Only
 rem the larp zip has sdl3\.
@@ -166,14 +161,14 @@ rem ============================================================================
 rem  VIctory, foxhound, Ocean Drive and darner: %LOCALAPPDATA%\victory\mods and %LOCALAPPDATA%\darner\mods
 rem =================================================================================================
 :vd
-if not defined SAID_FOR echo  This zip is for VIctory, foxhound, Ocean Drive, darner, Coroq, DarlingLucia, Suspect, Leila, clancy-larp, Mandy, vcrr, Kestrel Next and ReVIve.
+if not defined SAID_FOR echo  This zip is for VIctory, foxhound, Ocean Drive, darner, Coroq, DarlingLucia, Suspect, Leila, EngineHook, clancy-larp, Mandy, vcrr, Kestrel Next and ReVIve.
 if not defined SAID_FOR echo.
 call :homes
 set "DSRC="
 set "DEXE="
 set "DO_V="
 set "DO_D="
-set "OWNMODS="
+set "OWN_MODS="
 if "%MODE%"=="paste" goto vd_paste
 if not defined WANT goto vd_find
 if /i "%WANT%"=="victory" set "DO_V=1"
@@ -206,7 +201,9 @@ call :suspect_found
 call :leila_found
 call :own_found
 call :lucia_found
+call :enginehook_found
 call :lucia_scan
+call :vcrr_last
 if %NC%==0 goto vd_find_two
 rem /y keeps to VIctory's and darner's folders when they are there, as before.
 if defined YES if defined HAVE_V goto vd_find_two
@@ -261,10 +258,11 @@ goto vd_go
 :vd_none
 echo  Couldn't find VIctory's or darner's folder in "%LOCALAPPDATA%" yet (an emulator makes it the
 echo  first time it runs).
-echo  Playing under larp (CNF), GIMZZY's larp build, larp-amd, larp-more-better, Nerr, Vodka, vodka-rdna, bandaid or SHADDER?
+echo  Playing under larp (CNF), CNF 2.0, GIMZZY's larp build, larp-amd, larp-more-better, Nerr, Vodka, vodka-rdna, bandaid or SHADDER?
 echo  Download the larp zip instead.
 echo  Playing under MiniXS? Run:  install.bat minixs
 echo  Playing under Coroq, DarlingLucia, Suspect or Leila? Start it once, close it, then run this again (or press P and show its folder).
+echo  Playing under EngineHook? Press P and show the folder with enginehook.exe.
 if defined YES set "RC=1" & goto end
 echo    [1] make VIctory's mods folder now (VIctory, foxhound, Ocean Drive)
 echo    [2] make darner's mods folder now
@@ -280,12 +278,13 @@ rem ---- [2] Paste the folder --------------------------------------------------
 :vd_paste
 echo.
 echo  Drag the file you start the game with onto this window, then press Enter: darner.exe,
-echo  OceanDrive.exe, victory.exe, foxhound.exe, Coroq.exe, DarlingLucia Launcher.exe, Suspect-Launcher.exe or
-echo  leila.exe. Or paste the folder it is in:
+echo  OceanDrive.exe, victory.exe, foxhound.exe, Coroq.exe, DarlingLucia Launcher.exe, Suspect-Launcher.exe,
+echo  leila.exe or enginehook.exe. Or paste the folder it is in:
 echo.
 echo    darner                          the folder with darner.exe in it
 echo                                    for example: C:\Games\GTA6
 echo    VIctory, foxhound, Ocean Drive  the folder with victory.exe, foxhound.exe or OceanDrive.exe in it
+echo    EngineHook                      the folder with enginehook.exe in it
 echo    a mods folder                   if you know which one your emulator loads, for example:
 echo                                    %DAR%\mods
 echo.
@@ -320,8 +319,8 @@ if defined DO_V call :install_mods "%%VIC%%\mods" "VIctory / foxhound / Ocean Dr
 if "%RC%"=="1" goto finish
 if defined DO_D call :install_darner
 if "%RC%"=="1" goto finish
-set "REC=mods folder|vd|%OWNMODS%"
-if defined OWNMODS call :install_mods "%%OWNMODS%%" "The mods folder you named" "%%OWNMODS%%\.." "F7 (F6 under darner)"
+set "REC=mods folder|vd|%OWN_MODS%"
+if defined OWN_MODS call :install_mods "%%OWN_MODS%%" "The mods folder you named" "%%OWN_MODS%%\.." "F7 (F6 under darner)"
 goto finish
 
 :minixs_given
@@ -338,10 +337,11 @@ rem  larp (CNF), GIMZZY's larp build, larp-amd: the folder with bin\larp.exe
 rem  Nerr: the same layout one folder down, in Nerr-Windows-x64\runtime (bin\larp.exe, mods\ beside it)
 rem  Vodka (skuza's fork of larp): the folder with vodka.exe. It has no bin folder: the zip's
 rem  bin\xinput1_4.dll goes beside vodka.exe, mods\ next to it (:install_vodka)
+rem  CNF 2.0: the folder with launch.cmd and bin\cnf.exe (:install_cnf)
 rem  LARP is the folder found, whichever of these it is; :kind says which.
 rem =================================================================================================
 :larp
-if not defined SAID_FOR echo  This zip is for larp (CNF), GIMZZY's larp build, larp-amd, larp-more-better, Nerr, Vodka, Vodka Continued, Tequila, vodka-rdna, MiniXS, bandaid, SHADDER, Coroq, DarlingLucia, Suspect, Leila, clancy-larp, Mandy, vcrr, Kestrel Next and ReVIve.
+if not defined SAID_FOR echo  This zip is for larp (CNF), CNF 2.0, GIMZZY's larp build, larp-amd, larp-more-better, Nerr, Vodka, Vodka Continued, Tequila, vodka-rdna, MiniXS, bandaid, SHADDER, Coroq, DarlingLucia, Suspect, Leila, EngineHook, clancy-larp, Mandy, vcrr, Kestrel Next and ReVIve.
 if not defined SAID_FOR echo.
 if "%MODE%"=="paste" goto larp_ask
 if defined WANT goto larp_given
@@ -352,13 +352,17 @@ call :is_vodka "%%SRC%%" && goto larp_here_vodka
 call :is_vodka "%%SRC%%\.." && goto larp_here_vodka
 call :is_shadder "%%SRC%%" && goto larp_here_shadder
 call :is_shadder "%%SRC%%\.." && goto larp_here_shadder
-echo  Looking for larp, larp-more-better, Nerr, Vodka, vodka-rdna, MiniXS, bandaid, SHADDER, Coroq, DarlingLucia, Suspect, Leila, clancy-larp and more...
+call :is_cnf "%%SRC%%" && goto larp_here_cnf
+call :is_cnf "%%SRC%%\.." && goto larp_here_cnf
+echo  Looking for larp, CNF 2.0, larp-more-better, Nerr, Vodka, vodka-rdna, MiniXS, bandaid, SHADDER, Coroq, DarlingLucia, Suspect, Leila, EngineHook, clancy-larp and more...
 call :minixs_found
 call :coroq_found
 call :suspect_found
 call :leila_found
 call :own_found
 call :lucia_found
+call :enginehook_found
+call :cnf_found
 call :larp_running
 call :vodka_running
 call :gimzzy_found
@@ -366,31 +370,36 @@ call :larp_remembered
 call :vodka_remembered
 call :vodka_launcher_config
 call :larp_scan
+call :vcrr_last
 echo.
 if %NC%==0 goto larp_none
 if %NC%==1 goto larp_found_one
 goto larp_choose
 
 :larp_given
+call :is_cnf "%%WANT%%" && goto larp_given_cnf
 call :file_dir WANT
 call :is_larp "%%WANT%%" && goto larp_go
 call :is_vodka "%%WANT%%" && goto larp_given_vodka
 call :is_bandaid "%%WANT%%" && goto larp_given_bandaid
 call :is_shadder "%%WANT%%" && goto larp_given_shadder
 call :is_other "%%WANT%%" && goto larp_given_other
-echo  "%WANT%" isn't larp's, Vodka's, bandaid's or SHADDER's folder: there's no bin\larp.exe (runtime\bin\larp.exe
-echo  for Nerr), vodka.exe, target\release\bandaid.exe or Shadder.exe in it. For MiniXS, run:  install.bat minixs
+echo  "%WANT%" isn't larp's, CNF's, Vodka's, bandaid's or SHADDER's folder: there's no bin\larp.exe (runtime\bin\larp.exe
+echo  for Nerr), bin\cnf.exe, vodka.exe, target\release\bandaid.exe or Shadder.exe in it. For MiniXS, run:  install.bat minixs
 echo  larp-more-better: its folder is the one with larp-launcher.exe.
 set "RC=1"
 goto end
 :larp_given_vodka
-set "LARP=%VODKA%"
+set "LARP=%VODKA_DIR%"
 goto larp_go
 :larp_given_bandaid
-set "LARP=%BANDAID%"
+set "LARP=%BANDAID_DIR%"
 goto larp_go
 :larp_given_shadder
-set "LARP=%SHADDER%"
+set "LARP=%SHADDER_DIR%"
+goto larp_go
+:larp_given_cnf
+set "LARP=%CNF_DIR%"
 goto larp_go
 :larp_given_other
 set "LARP=%OTH%"
@@ -399,10 +408,13 @@ echo  xinput1_4.dll, so Kerosene should start in it. Nobody has tried it as far 
 goto larp_go
 
 :larp_here_vodka
-set "LARP=%VODKA%"
+set "LARP=%VODKA_DIR%"
+goto larp_here
+:larp_here_cnf
+set "LARP=%CNF_DIR%"
 goto larp_here
 :larp_here_shadder
-set "LARP=%SHADDER%"
+set "LARP=%SHADDER_DIR%"
 :larp_here
 call :kind "%%LARP%%"
 echo  This zip was extracted into %KIND%'s folder:
@@ -423,7 +435,7 @@ if errorlevel 2 goto larp_ask
 goto larp_go
 
 :larp_none
-echo  Couldn't find a folder of larp, Nerr, Vodka, MiniXS, bandaid, SHADDER, Coroq, DarlingLucia, Suspect or Leila by itself.
+echo  Couldn't find a folder of larp, CNF 2.0, Nerr, Vodka, MiniXS, bandaid, SHADDER, Coroq, DarlingLucia, Suspect, Leila or EngineHook by itself.
 if defined YES set "RC=1" & goto end
 echo  Easiest: open your emulator's launcher or start the game, then run install.bat again and press 1
 echo  (a running emulator is found by itself). Or show it where your game is:
@@ -467,12 +479,13 @@ goto end
 :larp_ask
 echo.
 echo  Drag the file you start the game with onto this window, then press Enter: its launcher
-echo  (vodka-launcher.exe, larp-launcher.exe, Nerr.exe, Shadder.exe, Coroq.exe), larp.exe or vodka.exe, or
-echo  series-x.cmd / play.cmd. Or paste the folder it is in:
+echo  (vodka-launcher.exe, larp-launcher.exe, Nerr.exe, Shadder.exe, Coroq.exe), larp.exe, cnf.exe or vodka.exe, or
+echo  series-x.cmd / play.cmd / launch.cmd. Or paste the folder it is in:
 echo.
 echo    larp, GIMZZY's build, larp-amd,  the folder with a "bin" folder and series-x.cmd
 echo    larp-more-better                 (larp-launcher.exe in larp-more-better)
 echo                                     (play.cmd in GIMZZY's build)
+echo    CNF 2.0                          its folder (with launch.cmd, and cnf.exe in its "bin" folder)
 echo    Nerr                             its folder (with Nerr.exe or Nerr Launcher.exe)
 echo    Vodka                            the folder with vodka.exe and vodka-launcher.exe
 echo    MiniXS                           the folder with MiniXS.exe, or just type: minixs
@@ -481,6 +494,7 @@ echo    SHADDER                          the folder with Shadder.exe (and its en
 echo    Coroq                            the folder with Coroq.exe, or just type: coroq
 echo    DarlingLucia                     the folder with DarlingLucia Launcher.exe
 echo    Suspect, Leila                   just type: suspect   or: leila
+echo    EngineHook                       the folder with enginehook.exe
 echo    clancy-larp, Mandy, vcrr,        just type: clancy   mandy   vcrr   kestrel   revive
 echo    Kestrel Next, ReVIve
 echo.
@@ -502,6 +516,8 @@ call :is_leila "%%P%%" && goto any_given
 call :is_own "%%P%%" && goto any_given
 call :is_lucia "%%P%%" && goto any_given
 call :is_bogdy "%%P%%" && goto any_given
+call :is_enginehook "%%P%%" && goto any_given
+call :is_cnf "%%P%%" && goto larp_given_cnf
 rem A file dragged in (a launcher, larp.exe, vodka.exe, series-x.cmd, play.cmd): the folder it is in.
 call :file_dir P
 call :is_larp "%%P%%" && goto larp_go
@@ -509,14 +525,14 @@ call :is_vodka "%%P%%" && goto larp_given_vodka
 call :is_bandaid "%%P%%" && goto larp_given_bandaid
 call :is_shadder "%%P%%" && goto larp_given_shadder
 rem A darner or VIctory folder: the other zip.
-set "OTHERZIP="
-if exist "%P%\darner*.exe" set "OTHERZIP=1"
-for %%X in (victory foxhound oceandrive) do if exist "%P%\%%X*.exe" set "OTHERZIP=1"
-if defined OTHERZIP echo  That's darner's, VIctory's, foxhound's or Ocean Drive's folder. Those need the other download,
-if defined OTHERZIP echo  Kerosene-%VER%-victory-darner.zip: extract it and run its install.bat.
-if defined OTHERZIP set "RC=1" & goto end
+set "OTHER_ZIP="
+if exist "%P%\darner*.exe" set "OTHER_ZIP=1"
+for %%X in (victory foxhound oceandrive) do if exist "%P%\%%X*.exe" set "OTHER_ZIP=1"
+if defined OTHER_ZIP echo  That's darner's, VIctory's, foxhound's or Ocean Drive's folder. Those need the other download,
+if defined OTHER_ZIP echo  Kerosene-%VER%-victory-darner.zip: extract it and run its install.bat.
+if defined OTHER_ZIP set "RC=1" & goto end
 call :is_other "%%P%%" && goto larp_given_other
-echo  There's no bin\larp.exe (runtime\bin\larp.exe for Nerr), vodka.exe, MiniXS.exe,
+echo  There's no bin\larp.exe (runtime\bin\larp.exe for Nerr), bin\cnf.exe, vodka.exe, MiniXS.exe,
 echo  target\release\bandaid.exe or Shadder.exe in "%P%",
 echo  and it isn't larp-more-better's folder (the one with larp-launcher.exe).
 echo  Paste the folder you start the game from.
@@ -546,7 +562,7 @@ set "DF=%~f1"
 if /i not "%DF:~-20%"=="\target\release\deps" exit /b 0
 for %%I in ("%DF%\..") do set "DF=%%~fI"
 call :is_vodka "%%DF%%" || exit /b 0
-set "LARP=%VODKA%"
+set "LARP=%VODKA_DIR%"
 echo  That folder is the compiler's own; the game is played from the one above it:
 echo    "%LARP%"
 exit /b 0
@@ -601,7 +617,7 @@ set "RC=1"
 goto end
 
 :no_loader
-echo  This zip is for larp (CNF), Vodka and the other larp builds, but a file is missing from it:
+echo  This zip is for larp (CNF), CNF 2.0, Vodka and the other larp builds, but a file is missing from it:
 echo    bin\xinput1_4.dll   (it starts Kerosene with the game)
 echo.
 echo  Nothing was installed. The file may have been moved, or removed by your antivirus (in Windows Security, look under
@@ -624,8 +640,8 @@ set "RC=1"
 goto end
 
 :end
-if not defined NOPAUSE echo.
-if not defined NOPAUSE pause
+if not defined NO_PAUSE echo.
+if not defined NO_PAUSE pause
 endlocal & exit /b %RC%
 
 
@@ -636,13 +652,15 @@ rem ============================================================================
 :list
 call :homes
 set /a NL=0
-if /i "%LISTMODE%"=="which" goto which
+if /i "%LIST_MODE%"=="which" goto which
 call :minixs_found
 call :coroq_found
 call :suspect_found
 call :leila_found
 call :own_found
 call :lucia_found
+call :enginehook_found
+call :cnf_found
 call :larp_running
 call :vodka_running
 call :gimzzy_found
@@ -650,6 +668,7 @@ call :larp_remembered
 call :vodka_remembered
 call :vodka_launcher_config
 call :larp_scan
+call :vcrr_last
 call :list_add "VIctory / foxhound / Ocean Drive" vd victory "%%VIC%%\mods"
 call :list_add darner vd darner "%%DAR%%\mods"
 set /a I=0
@@ -661,14 +680,18 @@ call :kind "%%P%%"
 if "%KIND%"=="MiniXS" call :list_add MiniXS any minixs "%%P%%" & goto list_cands
 if "%KIND%"=="SHADDER" call :list_add SHADDER larp "%%P%%" "%%P%%\engine\mods" & goto list_cands
 if "%KIND%"=="Nerr 7" call :list_add "Nerr 7" larp "%%P%%" "%%P%%\kerosene" & goto list_cands
+if "%KIND%"=="EngineHook" call :list_add EngineHook any "%%P%%" "%%P%%\mods" & goto list_cands
+if "%KIND%"=="CNF" call :cnf_paths "%%P%%"
+if "%KIND%"=="CNF" call :list_add CNF larp "%%P%%" "%%CNF_MODS%%" & goto list_cands
 if "%KIND%"=="VIctory Bogdy" call :list_add "VIctory Bogdy" any "%%P%%" "%%P%%\mods" & goto list_cands
-if "%KIND%"=="Coroq" call :list_add Coroq any coroq "%%CQK%%" & goto list_cands
+if "%KIND%"=="Coroq" call :list_add Coroq any "%%CQA%%" "%%CQK%%" & goto list_cands
 if "%KIND%"=="Suspect" call :list_add Suspect any suspect "%%SUH%%\mods" & goto list_cands
 if "%KIND%"=="Leila" call :list_add Leila any leila "%%LEM%%" & goto list_cands
-if defined OW call :list_add "%%ON%%" any "%%OW%%" "%%ANYC%%" & goto list_cands
+if defined OW call :own_mods
+if defined OW call :list_add "%%ON%%" any "%%OA%%" "%%OM%%" & goto list_cands
 if "%KIND%"=="DarlingLucia" call :lucia_paths "%%P%%"
 if "%KIND%"=="DarlingLucia" if defined LBAD goto list_cands
-if "%KIND%"=="DarlingLucia" call :list_add DarlingLucia any "%%P%%" "%%LMODS%%" & goto list_cands
+if "%KIND%"=="DarlingLucia" call :list_add DarlingLucia any "%%P%%" "%%L_MODS%%" & goto list_cands
 call :list_add "%%KIND%%" larp "%%P%%" "%%P%%\mods"
 goto list_cands
 
@@ -681,12 +704,14 @@ rem The names install.bat takes work here too.
 for %%X in (victory foxhound oceandrive) do if /i "%W%"=="%%X" call :list_add "VIctory / foxhound / Ocean Drive" vd victory "%%VIC%%\mods" & goto list_print
 if /i "%W%"=="darner" call :list_add darner vd darner "%%DAR%%\mods" & goto list_print
 call :is_minixs "%%W%%" && call :list_add MiniXS any minixs "%%LOCALAPPDATA%%\larp\mods" && goto list_print
-call :is_coroq "%%W%%" && call :list_add Coroq any coroq "%%CQK%%" && goto list_print
-call :is_suspect "%%W%%" && if defined SUBAD (set "RC=1" & goto list_end) else call :list_add Suspect any suspect "%%SUH%%\mods" && goto list_print
+call :is_coroq "%%W%%" && call :list_add Coroq any "%%CQA%%" "%%CQK%%" && goto list_print
+call :is_suspect "%%W%%" && if defined SU_BAD (set "RC=1" & goto list_end) else call :list_add Suspect any suspect "%%SUH%%\mods" && goto list_print
 call :is_leila "%%W%%" && call :list_add Leila any leila "%%LEM%%" && goto list_print
-call :is_own "%%W%%" && call :list_add "%%ON%%" any "%%OW%%" "%%ANYC%%" && goto list_print
-call :is_lucia "%%W%%" && call :lucia_paths "%%ANYC%%" && if defined LBAD (set "RC=1" & goto list_end) else call :list_add DarlingLucia any "%%ANYC%%" "%%LMODS%%" && goto list_print
+call :is_own "%%W%%" && call :own_mods && call :list_add "%%ON%%" any "%%OA%%" "%%OM%%" && goto list_print
+call :is_lucia "%%W%%" && call :lucia_paths "%%ANYC%%" && if defined LBAD (set "RC=1" & goto list_end) else call :list_add DarlingLucia any "%%ANYC%%" "%%L_MODS%%" && goto list_print
 call :is_bogdy "%%W%%" && call :list_add "VIctory Bogdy" any "%%ANYC%%" "%%ANYC%%\mods" && goto list_print
+call :is_enginehook "%%W%%" && call :list_add EngineHook any "%%ANYC%%" "%%ANYC%%\mods" && goto list_print
+call :is_cnf "%%W%%" && call :cnf_paths "%%CNF_DIR%%" && call :list_add CNF larp "%%CNF_DIR%%" "%%CNF_MODS%%" && goto list_print
 rem A layer's mods folder named: the layer's folder (larp, Nerr's runtime, Vodka, bandaid).
 set "WP="
 for %%I in ("%W%") do if /i "%%~nxI"=="mods" set "WP=%%~dpI"
@@ -697,12 +722,12 @@ if defined WP call :is_shadder "%%WP%%\.." && call :which_shadder && goto list_p
 call :which_layer "%%W%%" && goto list_print
 set "DO_V="
 set "DO_D="
-set "OWNMODS="
+set "OWN_MODS="
 call :vd_folder "%%W%%" >nul
 if not "%VDF%"=="ok" set "RC=1" & goto list_end
 if defined DO_V call :list_add "VIctory / foxhound / Ocean Drive" vd victory "%%VIC%%\mods"
 if defined DO_D call :list_add darner vd darner "%%DAR%%\mods"
-if defined OWNMODS call :list_add "mods folder" vd "%%OWNMODS%%" "%%OWNMODS%%"
+if defined OWN_MODS call :list_add "mods folder" vd "%%OWN_MODS%%" "%%OWN_MODS%%"
 goto list_print
 
 :which_layer
@@ -718,15 +743,15 @@ if "%KIND%"=="Nerr 7" call :list_add "Nerr 7" larp "%%LARP%%" "%%LARP%%\kerosene
 call :list_add "%%KIND%%" larp "%%LARP%%" "%%LARP%%\mods"
 exit /b 0
 :which_vodka
-call :kind "%%VODKA%%"
-call :list_add "%%KIND%%" larp "%%VODKA%%" "%%VODKA%%\mods"
+call :kind "%%VODKA_DIR%%"
+call :list_add "%%KIND%%" larp "%%VODKA_DIR%%" "%%VODKA_DIR%%\mods"
 exit /b 0
 :which_bandaid
-call :kind "%%BANDAID%%"
-call :list_add "%%KIND%%" larp "%%BANDAID%%" "%%BANDAID%%\mods"
+call :kind "%%BANDAID_DIR%%"
+call :list_add "%%KIND%%" larp "%%BANDAID_DIR%%" "%%BANDAID_DIR%%\mods"
 exit /b 0
 :which_shadder
-call :list_add SHADDER larp "%%SHADDER%%" "%%SHADDER%%\engine\mods"
+call :list_add SHADDER larp "%%SHADDER_DIR%%" "%%SHADDER_DIR%%\engine\mods"
 exit /b 0
 
 :list_add
@@ -745,34 +770,34 @@ rem  Subroutines
 rem =================================================================================================
 
 rem ---- The emulators' homes. VIC: VIctory's (foxhound and Ocean Drive use it too). DAR: darner's mods folder is in
-rem      %LOCALAPPDATA%\darner, wherever darner.exe is and whatever home is picked (read in v2026.12.24.04). DHOME: its
+rem      %LOCALAPPDATA%\darner, wherever darner.exe is and whatever home is picked (read in v2026.12.24.04). D_HOME: its
 rem      home, with darner-settings.txt: that folder, or the DARNER FOLDER picked in darner's F1 menu (DARNER_HOME= in
 rem      %LOCALAPPDATA%\darner\folders.txt), or DARNER_HOME set in Windows, which wins. Until 0.15.0 Kerosene went into
-rem      DHOME's mods, which darner no longer reads: :darner_old takes that copy out. ----------------------------------
+rem      D_HOME's mods, which darner no longer reads: :darner_old takes that copy out. ----------------------------------
 :homes
 set "VIC=%LOCALAPPDATA%\victory"
 set "DAR=%LOCALAPPDATA%\darner"
-set "DPICK="
-if exist "%LOCALAPPDATA%\darner\folders.txt" for /f "usebackq tokens=1,* delims==" %%A in ("%LOCALAPPDATA%\darner\folders.txt") do if /i "%%A"=="DARNER_HOME" set "DPICK=%%B"
-set "DHOME=%DAR%"
-if defined DPICK set "DHOME=%DPICK:"=%"
-if defined DARNER_HOME set "DHOME=%DARNER_HOME:"=%"
-if "%DHOME:~-1%"=="\" set "DHOME=%DHOME:~0,-1%"
+set "D_PICK="
+if exist "%LOCALAPPDATA%\darner\folders.txt" for /f "usebackq tokens=1,* delims==" %%A in ("%LOCALAPPDATA%\darner\folders.txt") do if /i "%%A"=="DARNER_HOME" set "D_PICK=%%B"
+set "D_HOME=%DAR%"
+if defined D_PICK set "D_HOME=%D_PICK:"=%"
+if defined DARNER_HOME set "D_HOME=%DARNER_HOME:"=%"
+if "%D_HOME:~-1%"=="\" set "D_HOME=%D_HOME:~0,-1%"
 exit /b 0
 
 rem ---- darner, into %LOCALAPPDATA%\darner\mods. It reads three mods folders, and a file name it has already loaded is
 rem      skipped: the folder above darner.exe's, darner.exe's own (DEXE, when it was given), then this one. So a Kerosene in
 rem      one of the first two is the one that runs: it is updated where it is, with its settings and addons. The same for one
-rem      in a picked home (DHOME), which only v2026.12.08.01 and older read. Nothing is moved: the update.bat that
+rem      in a picked home (D_HOME), which only v2026.12.08.01 and older read. Nothing is moved: the update.bat that
 rem      runs this may be in one of them. -------------------------------------------------------------------------------
 :install_darner
-if /i "%DHOME%"=="%DAR%" goto id_main
+if /i "%D_HOME%"=="%DAR%" goto id_main
 if exist "%DAR%\mods\Kerosene\" goto id_main
-if not exist "%DHOME%\mods\Kerosene\" goto id_main
-xcopy /e /i /q /y "%DHOME%\mods\Kerosene" "%DAR%\mods\Kerosene" >nul 2>&1 || goto id_half
-if exist "%DHOME%\mods\ViceHook.ini" if not exist "%DAR%\mods\ViceHook.ini" copy /y "%DHOME%\mods\ViceHook.ini" "%DAR%\mods\ViceHook.ini" >nul 2>&1
+if not exist "%D_HOME%\mods\Kerosene\" goto id_main
+xcopy /e /i /q /y "%D_HOME%\mods\Kerosene" "%DAR%\mods\Kerosene" >nul 2>&1 || goto id_half
+if exist "%D_HOME%\mods\ViceHook.ini" if not exist "%DAR%\mods\ViceHook.ini" copy /y "%D_HOME%\mods\ViceHook.ini" "%DAR%\mods\ViceHook.ini" >nul 2>&1
 echo.
-echo  Your settings from "%DHOME%\mods" are copied: darner reads mods from "%DAR%\mods" now.
+echo  Your settings from "%D_HOME%\mods" are copied: darner reads mods from "%DAR%\mods" now.
 goto id_main
 :id_half
 rd /s /q "%DAR%\mods\Kerosene" 2>nul
@@ -781,11 +806,11 @@ goto im_copy_failed
 set "REC=darner|vd|darner"
 call :install_mods "%%DAR%%\mods" "darner" "%%DAR%%" "F6 (darner keeps F7 for itself)"
 if "%RC%"=="1" exit /b 1
-call :darner_mods "%%DHOME%%" "%%DAR%%\Kerosene-backup\%%STAMP%%"
-if defined DSRC call :darner_mods "%%DSRC%%" "%%DAR%%\Kerosene-backup\%%STAMP%%\script-folder"
+call :darner_mods "%%D_HOME%%" "%%DAR%%\Kerosene-backup\%%RUN_STAMP%%"
+if defined DSRC call :darner_mods "%%DSRC%%" "%%DAR%%\Kerosene-backup\%%RUN_STAMP%%\script-folder"
 if defined DEXE for %%I in ("%DEXE%\..") do set "KS_F=%%~fI\mods" & call :darner_other "%%KS_F%%" "%%DEXE%%" "darner loads this one first"
 if defined DEXE set "KS_F=%DEXE%\mods" & call :darner_other "%%KS_F%%" "%%DEXE%%" "darner loads this one first"
-if /i not "%DHOME%"=="%DAR%" set "KS_F=%DHOME%\mods" & call :darner_other "%%KS_F%%" "%%DHOME%%" "only older versions of darner read it"
+if /i not "%D_HOME%"=="%DAR%" set "KS_F=%D_HOME%\mods" & call :darner_other "%%KS_F%%" "%%D_HOME%%" "only older versions of darner read it"
 if "%RC%"=="1" exit /b 1
 exit /b 0
 :darner_other
@@ -811,8 +836,8 @@ rem ---- Install into one mods folder ------------------------------------------
 rem %1 the mods folder   %2 what it's for   %3 the folder Kerosene-backup goes in   %4 the menu key, or ""
 :install_mods
 set "T=%~f1"
-set "BKROOT=%~f3\Kerosene-backup"
-set "BK=%BKROOT%\%STAMP%"
+set "BK_ROOT=%~f3\Kerosene-backup"
+set "BK=%BK_ROOT%\%RUN_STAMP%"
 echo.
 echo  %~2:
 echo    "%T%"
@@ -884,10 +909,10 @@ set "LD=%R%\bin\xinput1_4.dll"
 set "LD_SAME="
 rem Nerr up to 6: R is Nerr-Windows-x64\runtime; Nerr Launcher.exe (Nerr.exe in 6) is one folder up. Nerr 7: :install_nerr7.
 set "NERR="
-for %%I in ("%R%\..") do set "NROOT=%%~fI"
-if "%NROOT:~-1%"=="\" set "NROOT=%NROOT:~0,-1%"
-if exist "%NROOT%\Nerr Launcher.exe" set "NERR=1"
-if exist "%NROOT%\Nerr.exe" set "NERR=1"
+for %%I in ("%R%\..") do set "N_ROOT=%%~fI"
+if "%N_ROOT:~-1%"=="\" set "N_ROOT=%N_ROOT:~0,-1%"
+if exist "%N_ROOT%\Nerr Launcher.exe" set "NERR=1"
+if exist "%N_ROOT%\Nerr.exe" set "NERR=1"
 set "REC=larp|larp|%R%"
 if defined NERR set "REC=Nerr|larp|%R%"
 if exist "%R%\bandaid*.exe" set "REC=bandaid|larp|%R%"
@@ -947,10 +972,10 @@ exit /b 0
 
 rem ---- Double-clicked: how to install. MODE: auto ([1] find it), paste ([2] paste the folder) or quit --------
 :start_menu
-set "ZIPFOR=VIctory, foxhound, Ocean Drive, darner, Coroq, DarlingLucia, Suspect, Leila, clancy-larp, Mandy, vcrr, Kestrel Next and ReVIve"
-if exist "%SRC%\bin\xinput1_4.dll" set "ZIPFOR=larp (CNF), GIMZZY's larp build, larp-amd, larp-more-better, Nerr, Vodka, vodka-rdna, MiniXS, bandaid, SHADDER, Coroq, DarlingLucia, Suspect, Leila, clancy-larp, Mandy, vcrr, Kestrel Next and ReVIve"
+set "ZIP_FOR=VIctory, foxhound, Ocean Drive, darner, Coroq, DarlingLucia, Suspect, Leila, EngineHook, clancy-larp, Mandy, vcrr, Kestrel Next and ReVIve"
+if exist "%SRC%\bin\xinput1_4.dll" set "ZIP_FOR=larp (CNF), CNF 2.0, GIMZZY's larp build, larp-amd, larp-more-better, Nerr, Vodka, vodka-rdna, MiniXS, bandaid, SHADDER, Coroq, DarlingLucia, Suspect, Leila, EngineHook, clancy-larp, Mandy, vcrr, Kestrel Next and ReVIve"
 set "SAID_FOR=1"
-echo  This zip is for %ZIPFOR%.
+echo  This zip is for %ZIP_FOR%.
 echo  Close the game first. Nothing is changed until you say yes.
 echo.
 echo  How do you want to install?
@@ -966,7 +991,7 @@ if exist "%SRC%\bin\xinput1_4.dll" echo        press 1: an emulator that is runn
 echo.
 echo    [2] I'll show you where my game is
 echo        Drag the file you start the game with onto this window and press Enter: its launcher,
-echo        its .exe, or series-x.cmd / play.cmd. Or paste the folder it is in. Kerosene then goes
+echo        its .exe, or series-x.cmd / play.cmd / launch.cmd. Or paste the folder it is in. Kerosene then goes
 echo        where that emulator loads mods from. Use this if [1] can't find your game or finds the
 echo        wrong one.
 echo.
@@ -982,7 +1007,7 @@ echo.
 exit /b 0
 
 rem ---- A folder for the VIctory / darner zip (pasted, dragged in, or install.bat "<folder>"): where Kerosene goes.
-rem      VDF: ok (DO_V, DO_D or OWNMODS set; DSRC for darner's script folder; DHOME for a darner home named), minixs,
+rem      VDF: ok (DO_V, DO_D or OWN_MODS set; DSRC for darner's script folder; D_HOME for a darner home named), minixs,
 rem      stop (a larp-style folder: the other zip) or again (not one of ours: said why) ---------------------------
 :vd_folder
 set "VDF=again"
@@ -1016,6 +1041,7 @@ if exist "%F%\darner*.exe" set "DO_D=1" & set "DEXE=%F%"
 if defined DO_D echo  darner: Kerosene goes into darner's mods folder, "%DAR%\mods" (darner.exe loads mods from there).
 if defined DO_D set "VDF=ok" & exit /b 0
 if not defined OX call :is_bogdy "%%F%%" && set "VDF=any"
+if not defined OX call :is_enginehook "%%F%%" && set "VDF=any"
 if "%VDF%"=="any" exit /b 0
 rem VIctory, foxhound, Ocean Drive: they all load mods from %LOCALAPPDATA%\victory\mods.
 for %%X in (victory foxhound oceandrive) do if exist "%F%\%%X*.exe" set "DO_V=1"
@@ -1024,8 +1050,8 @@ if defined DO_V set "VDF=ok" & exit /b 0
 rem The emulators' own folders, or their mods folders.
 if /i "%F%"=="%DAR%" set "DO_D=1"
 if /i "%F%"=="%DAR%\mods" set "DO_D=1"
-if /i "%F%"=="%DHOME%" set "DO_D=1"
-if /i "%F%"=="%DHOME%\mods" set "DO_D=1"
+if /i "%F%"=="%D_HOME%" set "DO_D=1"
+if /i "%F%"=="%D_HOME%\mods" set "DO_D=1"
 if /i "%F%"=="%VIC%" set "DO_V=1"
 if /i "%F%"=="%VIC%\mods" set "DO_V=1"
 if defined DO_V set "VDF=ok" & exit /b 0
@@ -1033,13 +1059,14 @@ if defined DO_D set "VDF=ok" & exit /b 0
 rem A darner home somewhere else (a DARNER FOLDER picked in darner's F1 menu): its darner-settings.txt is in it.
 for %%I in ("%F%") do set "FN=%%~nxI"
 for %%I in ("%F%\..") do set "FP=%%~fI"
-if exist "%F%\darner-settings.txt" set "DHOME=%F%" & set "DO_D=1" & set "VDF=ok" & exit /b 0
-if /i "%FN%"=="mods" if exist "%FP%\darner-settings.txt" set "DHOME=%FP%" & set "DO_D=1" & set "VDF=ok" & exit /b 0
+if exist "%F%\darner-settings.txt" set "D_HOME=%F%" & set "DO_D=1" & set "VDF=ok" & exit /b 0
+if /i "%FN%"=="mods" if exist "%FP%\darner-settings.txt" set "D_HOME=%FP%" & set "DO_D=1" & set "VDF=ok" & exit /b 0
 rem Any other mods folder: installed there as it is.
-if /i "%FN%"=="mods" set "OWNMODS=%F%" & set "VDF=ok" & exit /b 0
+if /i "%FN%"=="mods" set "OWN_MODS=%F%" & set "VDF=ok" & exit /b 0
 call :is_larp "%%F%%" && goto vd_folder_larp
 call :is_vodka "%%F%%" && goto vd_folder_larp
 call :is_bandaid "%%F%%" && goto vd_folder_larp
+call :is_cnf "%%F%%" && goto vd_folder_larp
 call :is_other "%%F%%" && goto vd_folder_other
 echo  "%F%" isn't a folder this zip installs into: there's no darner.exe, victory.exe, foxhound.exe
 echo  or OceanDrive.exe in it, and it isn't a mods folder. Paste the folder you start the game from.
@@ -1050,7 +1077,7 @@ echo  other download, Kerosene-%VER%-larp.zip: extract it and run its install.ba
 set "VDF=stop"
 exit /b 0
 :vd_folder_larp
-echo  "%F%" is larp's, Nerr's, Vodka's or bandaid's folder. Those need the other download,
+echo  "%F%" is larp's, CNF's, Nerr's, Vodka's or bandaid's folder. Those need the other download,
 echo  Kerosene-%VER%-larp.zip: extract it and run its install.bat.
 set "VDF=stop"
 exit /b 0
@@ -1149,16 +1176,16 @@ exit /b %errorlevel%
 
 rem ---- Nerr only: notes, and Kerosene copied by hand into Nerr's own folder (nothing loads it there) ---
 :nerr_extras
-if /i "%SRC%"=="%NROOT%" goto nerr_notes
-for %%F in ("%NROOT%\mods\Kerosene.asi" "%NROOT%\mods\ViceHook.dll" "%NROOT%\mods\Kerosene") do if exist "%%~F" set "KS_F=%%~F" & call :to_backup "%%KS_F%%" "a copy in Nerr's own folder, where nothing loads it,"
+if /i "%SRC%"=="%N_ROOT%" goto nerr_notes
+for %%F in ("%N_ROOT%\mods\Kerosene.asi" "%N_ROOT%\mods\ViceHook.dll" "%N_ROOT%\mods\Kerosene") do if exist "%%~F" set "KS_F=%%~F" & call :to_backup "%%KS_F%%" "a copy in Nerr's own folder, where nothing loads it,"
 if "%RC%"=="1" exit /b 1
-if exist "%NROOT%\bin\xinput1_4.dll" fc /b "%SRC%\bin\xinput1_4.dll" "%NROOT%\bin\xinput1_4.dll" >nul 2>&1 && call :to_backup "%%NROOT%%\bin\xinput1_4.dll" "a loader in Nerr's own folder, where nothing loads it,"
+if exist "%N_ROOT%\bin\xinput1_4.dll" fc /b "%SRC%\bin\xinput1_4.dll" "%N_ROOT%\bin\xinput1_4.dll" >nul 2>&1 && call :to_backup "%%N_ROOT%%\bin\xinput1_4.dll" "a loader in Nerr's own folder, where nothing loads it,"
 if "%RC%"=="1" exit /b 1
 :nerr_notes
 echo    Nerr: Kerosene is in its runtime folder. Start the game from Nerr Launcher as usual.
 echo    In game, open the menu with F5 (Nerr keeps F1 to F4 for its panels, F7 for Menyoo, F9 for the mouse).
 echo    Ghost Observer is on Home there; change keys in Kerosene's Settings, Hotkeys.
-if /i "%SRC%"=="%NROOT%" echo    You extracted the zip into Nerr's own folder: the bin and mods folders it made there aren't used.
+if /i "%SRC%"=="%N_ROOT%" echo    You extracted the zip into Nerr's own folder: the bin and mods folders it made there aren't used.
 set "NM="
 findstr /r /i /c:"^ *load_mods *= *on" /c:"^ *load_mods *= *1" /c:"^ *load_mods *= *true" "%R%\options.ini" >nul 2>&1 && set "NM=1"
 for /d %%T in ("%R%\data\*") do findstr /r /i /c:"^ *load_mods *= *on" /c:"^ *load_mods *= *1" /c:"^ *load_mods *= *true" "%%~fT\settings.ini" >nul 2>&1 && set "NM=1"
@@ -1204,7 +1231,7 @@ exit /b 1
 rem ---- Is %1 bandaid's folder? bandaid (dasidk/bandaid) is a fork of larp run from its source folder: its program
 rem      is target\release\bandaid.exe (series-x.cmd starts it), beside the source's .larp-root. larp itself built
 rem      from source runs the same way (target\release\larp.exe). Takes the source folder, target, target\release or
-rem      the .exe itself. Sets BANDAID to the folder with the program (target\release). ---------------------------
+rem      the .exe itself. Sets BANDAID_DIR to the folder with the program (target\release). ---------------------------
 :is_bandaid
 if "%~1"=="" exit /b 1
 set "BP=%~f1"
@@ -1222,7 +1249,7 @@ if exist "%BP%\.larp-root" if exist "%BP%\target\release\larp*.exe" set "BP=%BP%
 if exist "%BP%\larp*.exe" if exist "%BP%\..\..\.larp-root" goto is_bandaid_yes
 exit /b 1
 :is_bandaid_yes
-set "BANDAID=%BP%"
+set "BANDAID_DIR=%BP%"
 exit /b 0
 
 rem ---- Install into bandaid (or larp built from source) -----------------------------------------------
@@ -1291,16 +1318,17 @@ if "%R:~-1%"=="\" set "R=%R:~0,-1%"
 set "LD=%R%\xinput1_4.dll"
 set "LD_SAME="
 call :kind "%%R%%"
-set "VNAME=Vodka"
-if "%KIND%"=="vodka-rdna" set "VNAME=vodka-rdna"
-if "%KIND%"=="Vodka Continued" set "VNAME=Vodka Continued"
-if "%KIND%"=="Tequila" set "VNAME=Tequila"
+set "V_NAME=Vodka"
+if "%KIND%"=="vodka-rdna" set "V_NAME=vodka-rdna"
+if "%KIND%"=="Vodka Continued" set "V_NAME=Vodka Continued"
+if "%KIND%"=="Tequila" set "V_NAME=Tequila"
 set "VEXE=vodka.exe"
-set "VKEYS=F5 to F10"
-if "%KIND%"=="Tequila" set "VKEYS=F1, F3 and F5 to F12"
+set "V_KEYS=F5 to F10"
+if "%KIND%"=="Tequila" set "V_KEYS=F1, F3 and F5 to F12"
 if "%KIND%"=="Vodka Continued" set "VEXE=vodka-continued.exe"
+if "%KIND%"=="Vodka Continued" set "V_KEYS=F5 to F11"
 if "%KIND%"=="Tequila" set "VEXE=tequila.exe"
-set "REC=%VNAME%|larp|%R%"
+set "REC=%V_NAME%|larp|%R%"
 call :wait_closed %VEXE%
 if "%RC%"=="1" exit /b 1
 rem Vodka releases before the rename ran as larp.exe (beside vodka-launcher.exe).
@@ -1327,12 +1355,15 @@ choice /c YN /n /m "    Replace it? (Y/N) "
 if errorlevel 2 goto iv_skipped
 :iv_mods
 set "TQN="
-if "%VNAME%"=="Tequila" if exist "%R%\native\mods\Kerosene.asi" set "TQN=1"
+if "%V_NAME%"=="Tequila" if exist "%R%\native\mods\Kerosene.asi" set "TQN=1"
 if defined TQN call :tequila_settings
 if "%RC%"=="1" exit /b 1
-call :install_mods "%%R%%\mods" "%%VNAME%%" "%%R%%" ""
+call :install_mods "%%R%%\mods" "%%V_NAME%%" "%%R%%" ""
 if "%RC%"=="1" exit /b 1
 if defined TQN call :tequila_native
+if "%RC%"=="1" exit /b 1
+rem Their launchers switch a mod off by naming it <name>.disabled. Vodka Continued calls one beside the new file a conflict.
+call :switched_off "%%R%%\mods"
 if "%RC%"=="1" exit /b 1
 if defined LD_SAME goto iv_loader_ok
 call :save_file "%%LD%%" "%%SRC%%\bin\xinput1_4.dll"
@@ -1340,7 +1371,7 @@ if "%RC%"=="1" exit /b 1
 copy /y "%SRC%\bin\xinput1_4.dll" "%LD%" >nul 2>&1 || goto im_copy_failed
 :iv_loader_ok
 fc /b "%SRC%\bin\xinput1_4.dll" "%LD%" >nul 2>&1 || goto im_copy_failed
-echo    Installed: xinput1_4.dll beside %VEXE% (the zip's bin\xinput1_4.dll: %VNAME% has no bin folder,
+echo    Installed: xinput1_4.dll beside %VEXE% (the zip's bin\xinput1_4.dll: %V_NAME% has no bin folder,
 echo    it loads the copy beside %VEXE%).
 call :sdl3_into "%%R%%" ""
 if /i "%SRC%"=="%R%" echo    You extracted the zip into Vodka's folder: the bin folder it made there isn't used.
@@ -1353,13 +1384,13 @@ rem would start instead of this one.
 for %%I in ("%R%\..") do set "UP=%%~fI"
 if "%UP:~-1%"=="\" set "UP=%UP:~0,-1%"
 if /i not "%UP%"=="%R%" if exist "%UP%\mods\ViceHook.dll" call :vodka_up_warning
-echo    In game, open the menu with F4 (%VNAME% keeps %VKEYS% for its own keys).
+echo    In game, open the menu with F4 (%V_NAME% keeps %V_KEYS% for its own keys).
 if not exist "%LOCALAPPDATA%\Kerosene\" mkdir "%LOCALAPPDATA%\Kerosene" 2>nul
-set "VMEMO=installer-vodka-folder.txt"
-if "%VNAME%"=="vodka-rdna" set "VMEMO=installer-vodka-rdna-folder.txt"
-if "%VNAME%"=="Vodka Continued" set "VMEMO=installer-vodka-continued-folder.txt"
-if "%VNAME%"=="Tequila" set "VMEMO=installer-tequila-folder.txt"
-> "%LOCALAPPDATA%\Kerosene\%VMEMO%" echo "%R%"
+set "V_MEMO=installer-vodka-folder.txt"
+if "%V_NAME%"=="vodka-rdna" set "V_MEMO=installer-vodka-rdna-folder.txt"
+if "%V_NAME%"=="Vodka Continued" set "V_MEMO=installer-vodka-continued-folder.txt"
+if "%V_NAME%"=="Tequila" set "V_MEMO=installer-tequila-folder.txt"
+> "%LOCALAPPDATA%\Kerosene\%V_MEMO%" echo "%R%"
 exit /b 0
 
 rem Kerosene that 0.15.0's install.bat put into Tequila's native folder (0.15.5): its settings come along, unless there
@@ -1413,13 +1444,13 @@ rem A layer without that reader (plain larp) gets the zip's copy when it has non
 if not exist "%SRC%\sdl3\SDL3.dll" exit /b 0
 if /i "%~f1"=="%SRC%\sdl3" exit /b 0
 if exist "%~1\SDL3.keep" exit /b 0
-set "OWNPS="
-findstr /m /l /c:"PlayStation pad connected" "%~1\*.exe" >nul 2>&1 && set "OWNPS=1"
-if not defined OWNPS goto sdl3_plain
+set "OWN_PS="
+findstr /m /l /c:"PlayStation pad connected" "%~1\*.exe" >nul 2>&1 && set "OWN_PS=1"
+if not defined OWN_PS goto sdl3_plain
 call :other_pads
 if exist "%~1\SDL3.dll" goto sdl3_own_have
-if "%OTHERPADS%"=="0" goto sdl3_own_skip
-if "%OTHERPADS%"=="?" goto sdl3_own_skip
+if "%OTHER_PADS%"=="0" goto sdl3_own_skip
+if "%OTHER_PADS%"=="?" goto sdl3_own_skip
 copy /y "%SRC%\sdl3\SDL3.dll" "%~1\SDL3.dll" >nul 2>&1 || goto sdl3_failed
 fc /b "%SRC%\sdl3\SDL3.dll" "%~1\SDL3.dll" >nul 2>&1 || goto sdl3_failed
 echo    Installed: %~2SDL3.dll (SDL 3), for the pad connected that the layer can't read itself. With it the
@@ -1432,8 +1463,8 @@ echo    sdl3\SDL3.dll yourself into "%~1", with an empty SDL3.keep file beside i
 exit /b 0
 :sdl3_own_have
 fc /b "%SRC%\sdl3\SDL3.dll" "%~1\SDL3.dll" >nul 2>&1 || goto sdl3_own_layers
-if not "%OTHERPADS%"=="0" if not "%OTHERPADS%"=="?" echo    Kept: %~2SDL3.dll, for the pad connected that the layer can't read itself (a DualSense's adaptive triggers stay off with it).
-if not "%OTHERPADS%"=="0" if not "%OTHERPADS%"=="?" exit /b 0
+if not "%OTHER_PADS%"=="0" if not "%OTHER_PADS%"=="?" echo    Kept: %~2SDL3.dll, for the pad connected that the layer can't read itself (a DualSense's adaptive triggers stay off with it).
+if not "%OTHER_PADS%"=="0" if not "%OTHER_PADS%"=="?" exit /b 0
 set "RC_SDL=%RC%"
 call :make_backup
 if not exist "%BK%\" set "RC=%RC_SDL%" & goto sdl3_out_failed
@@ -1466,17 +1497,17 @@ echo    PlayStation and Switch Pro pads anyway). The rest is installed.
 exit /b 0
 
 rem ---- A pad connected that neither the layer nor Kerosene reads (once per run) ---------------------------------
-rem OTHERPADS: how many game controllers Windows has working now (HID gamepads and joysticks, by their usage, so in
+rem OTHER_PADS: how many game controllers Windows has working now (HID gamepads and joysticks, by their usage, so in
 rem any language, with a vendor id: USB, Bluetooth and Bluetooth LE) that aren't Xbox (045E), Sony (054C) or a Switch
 rem Pro pad (057E 2009); "?" if it couldn't tell (then nothing is added, and Kerosene's old copy is taken out).
 :other_pads
-if defined OTHERPADS exit /b 0
+if defined OTHER_PADS exit /b 0
 rem tests\installer stands in for the pads Windows has (S9, S10); never set outside the tests.
-if defined KEROSENE_TEST_OTHER_PADS set "OTHERPADS=%KEROSENE_TEST_OTHER_PADS%" & exit /b 0
-set "OTHERPADS=?"
-for /f "delims=" %%N in ('powershell -NoProfile -NonInteractive -Command "try { $n=0; foreach ($d in @(Get-CimInstance -ClassName Win32_PnPEntity -Filter 'PNPClass=''HIDClass'' AND ConfigManagerErrorCode=0' -ErrorAction Stop)) { if ((@($d.CompatibleID) -join ' ') -notmatch 'HID_DEVICE_UP:0001_U:000[45]') { continue }; $m=[regex]::Match([string]$d.DeviceID, 'VID[_&]([0-9A-F]+).*?PID[_&]([0-9A-F]+)', 'IgnoreCase'); if (-not $m.Success) { continue }; $v=$m.Groups[1].Value.ToUpper(); $v=$v.Substring([Math]::Max(0, $v.Length - 4)); $p=$m.Groups[2].Value.ToUpper(); if ($p.Length -gt 4) { $p=$p.Substring(0, 4) }; if ($v -eq '045E' -or $v -eq '054C' -or ($v -eq '057E' -and $p -eq '2009')) { continue }; $n++ }; 'n=' + $n } catch { 'n=?' }" 2^>nul') do set "OTHERPADS=%%N"
-if "%OTHERPADS:~0,2%"=="n=" (set "OTHERPADS=%OTHERPADS:~2%") else set "OTHERPADS=?"
-if "%OTHERPADS%"=="" set "OTHERPADS=?"
+if defined KEROSENE_TEST_OTHER_PADS set "OTHER_PADS=%KEROSENE_TEST_OTHER_PADS%" & exit /b 0
+set "OTHER_PADS=?"
+for /f "delims=" %%N in ('powershell -NoProfile -NonInteractive -Command "try { $n=0; foreach ($d in @(Get-CimInstance -ClassName Win32_PnPEntity -Filter 'PNPClass=''HIDClass'' AND ConfigManagerErrorCode=0' -ErrorAction Stop)) { if ((@($d.CompatibleID) -join ' ') -notmatch 'HID_DEVICE_UP:0001_U:000[45]') { continue }; $m=[regex]::Match([string]$d.DeviceID, 'VID[_&]([0-9A-F]+).*?PID[_&]([0-9A-F]+)', 'IgnoreCase'); if (-not $m.Success) { continue }; $v=$m.Groups[1].Value.ToUpper(); $v=$v.Substring([Math]::Max(0, $v.Length - 4)); $p=$m.Groups[2].Value.ToUpper(); if ($p.Length -gt 4) { $p=$p.Substring(0, 4) }; if ($v -eq '045E' -or $v -eq '054C' -or ($v -eq '057E' -and $p -eq '2009')) { continue }; $n++ }; 'n=' + $n } catch { 'n=?' }" 2^>nul') do set "OTHER_PADS=%%N"
+if "%OTHER_PADS:~0,2%"=="n=" (set "OTHER_PADS=%OTHER_PADS:~2%") else set "OTHER_PADS=?"
+if "%OTHER_PADS%"=="" set "OTHER_PADS=?"
 exit /b 0
 
 rem ---- Install into one folder :is_larp or :is_vodka found ------------------------------------------
@@ -1502,6 +1533,8 @@ if "%KIND%"=="Leila" goto install_any_leila
 if defined OW goto install_any_own
 if "%KIND%"=="other" goto install_any_other
 if "%KIND%"=="VIctory Bogdy" goto install_any_bogdy
+if "%KIND%"=="EngineHook" goto install_any_enginehook
+if "%KIND%"=="CNF" goto install_any_cnf
 if "%KIND%"=="VIctory / foxhound / Ocean Drive" goto install_any_v
 if "%KIND%"=="darner" goto install_any_d
 :install_any_larp
@@ -1543,6 +1576,12 @@ exit /b
 :install_any_bogdy
 call :install_bogdy "%%KS_AY%%"
 exit /b
+:install_any_enginehook
+call :install_enginehook "%%KS_AY%%"
+exit /b
+:install_any_cnf
+call :install_cnf "%%KS_AY%%"
+exit /b
 :install_any_lucia
 call :install_lucia "%%KS_AY%%"
 exit /b
@@ -1565,7 +1604,14 @@ rem      larp-more-better, Nerr, Vodka, bandaid, larp (built from source), SHADD
 set "KIND=larp"
 set "OW="
 if defined OTH if /i "%~f1"=="%OTH%" set "KIND=other" & exit /b 0
+if defined EH_DIR if /i "%~f1"=="%EH_DIR%" set "KIND=EngineHook" & exit /b 0
+if exist "%~1\enginehook.exe" set "KS_K=%~1" & call :eh_alone "%%KS_K%%" && goto kind_enginehook
+if defined CNF_DIR if /i "%~f1"=="%CNF_DIR%" set "KIND=CNF" & exit /b 0
+set "KS_K=%~1"
+call :cnf_here "%%KS_K%%" && goto kind_cnf
 if /i "%~f1"=="%LOCALAPPDATA%\larp\mods" set "KIND=MiniXS" & exit /b 0
+call :coroq_portable "%%KS_K%%" && set "KIND=Coroq" && exit /b 0
+call :coroq_home
 if /i "%~f1"=="%CQK%" set "KIND=Coroq" & exit /b 0
 if /i "%~f1"=="%SUH%\mods" set "KIND=Suspect" & exit /b 0
 if /i "%~f1"=="%LEM%" set "KIND=Leila" & exit /b 0
@@ -1596,6 +1642,12 @@ rem vodka.exe: Vodka, or vodka-rdna (VGLALALA's AMD fork of Vodka: the same vodk
 rem its README starts "# vodka-rdna")
 :kind_lmb
 set "KIND=larp-more-better"
+exit /b 0
+:kind_enginehook
+set "KIND=EngineHook"
+exit /b 0
+:kind_cnf
+set "KIND=CNF"
 exit /b 0
 :kind_vodka
 set "KIND=Vodka"
@@ -1728,22 +1780,22 @@ for %%I in ("%SP%\..") do set "SP=%%~fI"
 if "%SP:~-1%"=="\" set "SP=%SP:~0,-1%"
 if not exist "%SP%\engine\shadder*.exe" exit /b 1
 :is_shadder_yes
-set "SHADDER=%SP%"
+set "SHADDER_DIR=%SP%"
 exit /b 0
 :add_shadder
-call :add_cand "%%SHADDER%%"
+call :add_cand "%%SHADDER_DIR%%"
 exit /b 0
 
 rem ---- Coroq ----------------------------------------------------------------------------------------
 rem Coroq (coroq.app, a fork of Kelvaroq, 0.15.5) maps the game itself and starts another DLL with it only as a "script
 rem hook": a DLL with Coroq's own export, listed by its full path under "scriptHooks" in its settings file. ViceHook.dll has
 rem that export since 0.33.2, and starts the .asi files beside it. Everything goes in %LOCALAPPDATA%\Coroq\kerosene: the
-rem settings file is one for every copy of Coroq (%APPDATA%\Coroq\settings, installed or portable), and Coroq's updates and
+rem settings file is one for every copy of Coroq (%APPDATA%\Coroq\settings; :coroq_portable has its own), and Coroq's updates and
 rem cleanups leave that folder alone. Not in its mods folder, whose .dll files its Mods tab offers one by one. With a
 rem ViceHook.dll of the player's own in the list, Kerosene goes beside that one (coroq_place).
 rem Kerosene's keys there: F7 (Coroq keeps F9 to F12 and Insert).
 :install_coroq
-set "REC=Coroq|any|coroq"
+set "REC=Coroq|any|%CQA%"
 call :wait_closed Coroq.exe coroq-desktop.exe coroq-cli.exe coroq-engine.exe coroq-engine-znver4.exe coroq-engine-znver5.exe coroq-watch.exe coroq-nvprofile.exe
 if "%RC%"=="1" exit /b 1
 call :in_use "%%CQK%%\ViceHook.dll" && goto im_in_use
@@ -1780,6 +1832,42 @@ echo    Couldn't switch Kerosene on in "%KS_CSET%". The file wasn't changed.
 echo    ONE MORE STEP: in Coroq, open the game's page, Mods tab, Add a mod..., and pick
 echo      "%KS_HOOK%"
 exit /b 0
+rem ---- Coroq's folders (CQL, CQR), Kerosene's place there (CQK: ours, or the one of a ViceHook.dll that Coroq starts already;
+rem      only one ViceHook can run) and the word for install.bat (CQA). One pair for every copy of Coroq, unless
+rem      COROQ_PROFILE_DIR moves them. ------------------------------------------------------------------------------------
+:coroq_home
+set "CQA=coroq"
+set "CQL=%LOCALAPPDATA%\Coroq"
+set "CQR=%APPDATA%\Coroq"
+if defined COROQ_PROFILE_DIR set "CQL=%COROQ_PROFILE_DIR:"=%\Local\Coroq"
+if defined COROQ_PROFILE_DIR set "CQR=%COROQ_PROFILE_DIR:"=%\Roaming\Coroq"
+if defined COROQ_PROFILE_DIR for %%I in ("%CQL%") do set "CQL=%%~fI"
+if defined COROQ_PROFILE_DIR for %%I in ("%CQR%") do set "CQR=%%~fI"
+:coroq_kero
+set "CQK=%CQL%\kerosene"
+set "KS_CSET=%CQR%\settings"
+if exist "%KS_CSET%" findstr /i /l "ViceHook.dll" "%KS_CSET%" >nul 2>&1 && call :coroq_place
+exit /b 0
+rem ---- Is Coroq in folder %1 portable (1.6.0 and newer)? It is with a folder "portable" beside Coroq.exe that has Roaming or
+rem      Local in it, or nothing: everything of it is in there then, before COROQ_PROFILE_DIR. Not under Windows or Program
+rem      Files, and not with COROQ_PORTABLE=0. Read in 1.6.3's source, 2027-01-01. Sets the folders, CQA to %1. ---------
+:coroq_portable
+if "%COROQ_PORTABLE%"=="0" exit /b 1
+if not exist "%~1\Coroq.exe" exit /b 1
+if not exist "%~1\portable\" exit /b 1
+set "KS_QF=%~f1"
+if "%KS_QF:~-1%"=="\" set "KS_QF=%KS_QF:~0,-1%"
+if /i "%KS_QF:~1,15%"==":\Program Files" exit /b 1
+set "KS_Q="
+for /f "delims=" %%A in ('dir /b /a "%KS_QF%\portable" 2^>nul') do set "KS_Q=1"
+if exist "%KS_QF%\portable\Roaming\" set "KS_Q="
+if exist "%KS_QF%\portable\Local\" set "KS_Q="
+if defined KS_Q exit /b 1
+set "CQA=%KS_QF%"
+set "CQL=%KS_QF%\portable\Local\Coroq"
+set "CQR=%KS_QF%\portable\Roaming\Coroq"
+call :coroq_kero
+exit /b 0
 rem A ViceHook.dll that Coroq starts already, not in our folder: Kerosene goes beside it. ? is a path this console can't pass on.
 :coroq_place
 set "KS_COWN=%CQK%"
@@ -1793,8 +1881,14 @@ exit /b 0
 rem ---- Is %1 Coroq? (the word coroq, Coroq.exe or its folder, or %LOCALAPPDATA%\Coroq or its kerosene folder) --------
 :is_coroq
 if "%~1"=="" exit /b 1
+call :coroq_home
 set "ANYC=%CQK%"
 if /i "%~1"=="coroq" exit /b 0
+rem A portable one: its own folder is what it's noted under.
+set "KS_QD=%~f1"
+if not exist "%~1\" set "KS_QD=%~dp1."
+for %%D in ("%KS_QD%" "%KS_QD%\..") do if "%CQA%"=="coroq" if /i not "%%~nxD"=="" set "KS_QD=%%~fD" & call :coroq_portable "%%KS_QD%%"
+if not "%CQA%"=="coroq" set "ANYC=%CQA%" & exit /b 0
 if /i "%~nx1"=="Coroq.exe" exit /b 0
 if /i "%~nx1"=="coroq-desktop.exe" exit /b 0
 if exist "%~f1\Coroq.exe" if exist "%~f1\native\coroq-engine*.exe" exit /b 0
@@ -1808,8 +1902,15 @@ set "ANYC="
 exit /b 1
 rem Coroq used on this PC? It makes its settings file when it first starts.
 :coroq_found
+rem The portable ones Kerosene was installed into before, and one that is open now.
+if exist "%LOCALAPPDATA%\Kerosene\installs.txt" for /f "usebackq tokens=1,3 delims=|" %%A in ("%LOCALAPPDATA%\Kerosene\installs.txt") do if "%%A"=="Coroq" if /i not "%%B"=="coroq" set "KS_L=%%B" & call :coroq_one
+if not defined KEROSENE_LARP_SEARCH for /f "delims=" %%P in ('powershell -NoProfile -NonInteractive -Command "(Get-Process -Name 'Coroq' -ErrorAction SilentlyContinue).Path | Split-Path | Sort-Object -Unique" 2^>nul') do set "KS_L=%%P" & call :coroq_one
+call :coroq_home
 if exist "%CQR%\settings" call :add_cand "%%CQK%%" & exit /b 0
 if exist "%CQK%\Kerosene.asi" call :add_cand "%%CQK%%"
+exit /b 0
+:coroq_one
+call :coroq_portable "%%KS_L%%" && call :add_cand "%%CQA%%"
 exit /b 0
 
 rem ---- Suspect --------------------------------------------------------------------------------------
@@ -1819,9 +1920,9 @@ rem files beside it to that one): no loader, no setting. Its updates leave that 
 rem Native, F4 with Classic. Read in the 3.2.0 launcher's and engines' source, 2026-12-29.
 rem Its data folder, as its launcher finds it (SUH): SUSPECT_HOME (before 3.0.0 VICTORY_SUSPECT_HOME), the folder named in
 rem %LOCALAPPDATA%\Suspect\home.txt, else %LOCALAPPDATA%\Suspect; %LOCALAPPDATA%\VIctorySuspect is what it was called before
-rem 3.0.0, and counts while there is an engine or a save in it and none in the new one. SUBAD: home.txt can't be followed.
+rem 3.0.0, and counts while there is an engine or a save in it and none in the new one. SU_BAD: home.txt can't be followed.
 :suspect_home
-set "SUBAD="
+set "SU_BAD="
 set "SUH=%LOCALAPPDATA%\Suspect"
 if defined VICTORY_SUSPECT_HOME set "SUH=%VICTORY_SUSPECT_HOME:"=%"
 if defined SUSPECT_HOME set "SUH=%SUSPECT_HOME:"=%"
@@ -1840,7 +1941,7 @@ exit /b 0
 set "KS_SN=%SUH%\home.txt"
 set "KS_SO="
 for /f "delims=" %%P in ('powershell -NoProfile -NonInteractive -Command "try { $d=[IO.File]::ReadAllText($env:KS_SN).Trim(); if ([IO.Path]::IsPathRooted($d) -and [IO.Directory]::Exists($d)) { $e=[Console]::OutputEncoding; if ($e.GetString($e.GetBytes($d)) -ceq $d) { $d } } } catch { }" 2^>nul') do set "KS_SO=%%P"
-if not defined KS_SO set "SUBAD=1" & exit /b 0
+if not defined KS_SO set "SU_BAD=1" & exit /b 0
 set "SUH=%KS_SO%"
 :suspect_home_end
 for %%I in ("%SUH%") do set "SUH=%%~fI"
@@ -1848,7 +1949,7 @@ if "%SUH:~-1%"=="\" set "SUH=%SUH:~0,-1%"
 exit /b 0
 :install_suspect
 set "REC=Suspect|any|suspect"
-if defined SUBAD goto suspect_bad
+if defined SU_BAD goto suspect_bad
 call :wait_closed suspect-classic.exe suspect-classic-znver5.exe victory-suspect.exe victory-suspect-znver5.exe suspect-native.exe victory-suspect-native.exe
 if "%RC%"=="1" exit /b 1
 call :install_mods "%%SUH%%\mods" "Suspect" "%%SUH%%" "F6 with Suspect Native, F4 with Suspect Classic (the other F keys are its own)"
@@ -1892,11 +1993,11 @@ set "ANYC="
 exit /b 1
 rem Another emulator's program in folder %1 as well: that one is meant (a folder full of downloads, say).
 :other_in
-for %%X in (darner.exe victory.exe foxhound.exe OceanDrive.exe vodka.exe vodka-continued.exe tequila.exe victory-amd.exe larp.exe larp-launcher.exe MiniXS.exe bandaid.exe Shadder.exe Nerr.exe "Nerr Launcher.exe" "DarlingLucia Launcher.exe" bin\larp.exe) do if exist "%~1\%%~X" exit /b 0
+for %%X in (darner.exe victory.exe foxhound.exe OceanDrive.exe vodka.exe vodka-continued.exe tequila.exe victory-amd.exe larp.exe larp-launcher.exe MiniXS.exe bandaid.exe Shadder.exe Nerr.exe "Nerr Launcher.exe" "DarlingLucia Launcher.exe" enginehook.exe cnf.exe bin\larp.exe bin\cnf.exe) do if exist "%~1\%%~X" exit /b 0
 exit /b 1
 rem Suspect used on this PC?
 :suspect_found
-if defined SUBAD exit /b 0
+if defined SU_BAD exit /b 0
 for %%X in (launcher versions data native) do if exist "%SUH%\%%X\" call :add_cand "%%SUH%%\mods" & exit /b 0
 if exist "%SUH%\mods\Kerosene.asi" call :add_cand "%%SUH%%\mods"
 exit /b 0
@@ -1959,17 +2060,54 @@ rem clancy-larp, Mandy, vcrr, Kestrel Next and ReVIve load the .dll and .asi fil
 rem mods in the folder above their program, mods beside it, and %LOCALAPPDATA%\<theirs>\mods, a file name only once. No loader,
 rem no setting. Kerosene goes in the last one, which none of their updates touches; a copy in one of the first two is the one
 rem that runs, so it's updated where it is (:own_seen). Read in their source, 2026-12-29 (mods.rs of each).
-rem OW: the word for install.bat, ON: its name, OF: its folder, OP: its programs, OY: Kerosene's menu key there.
+rem Changed since, read again 2027-01-01 (0.15.7): vcrr 0.7 has a second engine, Native, that only reads mods in vcrr's own
+rem folder, so Kerosene goes there when that folder is known (:vcrr_pkg); both engines read it. ReVIve reads %LOCALAPPDATA%\ReVIve\mods
+rem since its build of 2026-12-31, and no longer VictoryX\mods. Kestrel Next 0.40 starts its Native engine, which keeps every mod off.
+rem OW: the word for install.bat, ON: its name, OF: its folder, OP: its programs, OY: Kerosene's menu key there, OA: what to
+rem pass to install.bat, O2: another mods folder it has or had, or nothing.
 :own_row
 set "OW=%~1"
 if "%OW%"=="clancy" set "ON=clancy-larp" & set "OF=clancy" & set "OP=clancy.exe clancy-native.exe clancy-game.exe" & set "OY=F4, or F6 in its native version (the other F keys are its own)"
 if "%OW%"=="mandy" set "ON=Mandy" & set "OF=leonida" & set "OP=leonida.exe leonida-native.exe leonida-native-game.exe" & set "OY=F2 (Mandy keeps F1 and F3 to F8 for its own keys)"
-if "%OW%"=="vcrr" set "ON=vcrr" & set "OF=vcrr" & set "OP=vcrr.exe" & set "OY=F4 (vcrr keeps F5 to F10 for its own keys)"
-if "%OW%"=="kestrel" set "ON=Kestrel Next" & set "OF=kestrel-next" & set "OP=kestrel-next.exe" & set "OY=F4 (Kestrel Next keeps F5 to F10 for its own keys)"
-if "%OW%"=="revive" set "ON=ReVIve" & set "OF=VictoryX" & set "OP=revive-runtime.exe" & set "OY=F4 (ReVIve keeps F5 to F10 for its own keys)"
+if "%OW%"=="vcrr" set "ON=vcrr" & set "OF=vcrr" & set "OP=vcrr.exe vcrr-game.exe" & set "OY=F4 (vcrr keeps F5 to F10 for its own keys)"
+if "%OW%"=="kestrel" set "ON=Kestrel Next" & set "OF=kestrel-next" & set "OP=kestrel-next.exe Kestrel-Native.exe" & set "OY=F4 (Kestrel Next keeps F5 to F10 for its own keys)"
+if "%OW%"=="revive" set "ON=ReVIve" & set "OF=ReVIve" & set "OP=revive-runtime.exe" & set "OY=F4 (ReVIve keeps F5 to F10 for its own keys)"
 set "ANYC=%LOCALAPPDATA%\%OF%\mods"
+set "OA=%OW%"
+set "O2="
+if "%OW%"=="revive" set "O2=%LOCALAPPDATA%\VictoryX\mods"
+exit /b 0
+rem vcrr with its folder known, %1.
+:vcrr_row
+call :own_row vcrr
+set "O2=%ANYC%"
+set "OA=%~f1"
+set "ANYC=%~f1\mods"
+exit /b 0
+rem ---- vcrr's folder (VP) for %KS_OP%: that folder, bin or mods in it, or a program in one of those. ---------------------
+:vcrr_pkg
+set "VP="
+set "KS_VD=%KS_OP%"
+if not exist "%KS_VD%\" for %%I in ("%KS_VD%") do set "KS_VD=%%~dpI."
+for %%I in ("%KS_VD%") do set "KS_VD=%%~fI"
+for %%I in ("%KS_VD%") do if /i "%%~nxI"=="bin" set "KS_VD=%%~dpI."
+for %%I in ("%KS_VD%") do if /i "%%~nxI"=="mods" set "KS_VD=%%~dpI."
+for %%I in ("%KS_VD%") do set "KS_VD=%%~fI"
+if "%KS_VD:~-1%"=="\" set "KS_VD=%KS_VD:~0,-1%"
+if not exist "%KS_VD%\vcrr-launcher.exe" if not exist "%KS_VD%\bin\vcrr.exe" exit /b 1
+call :other_in "%%KS_VD%%" && exit /b 1
+set "VP=%KS_VD%"
+exit /b 0
+rem Where Kerosene is now (OM), for update.bat: the other folder while there's none in the right one.
+:own_mods
+set "OM=%ANYC%"
+if exist "%ANYC%\Kerosene.asi" exit /b 0
+if defined O2 if exist "%O2%\Kerosene.asi" set "OM=%O2%"
 exit /b 0
 :own_kind
+if /i "%KS_OP%"=="%LOCALAPPDATA%\VictoryX\mods" call :own_row revive & set "KIND=ReVIve" & exit /b 0
+rem (Its mods folder may not be there yet.)
+call :vcrr_pkg && call :vcrr_row "%%VP%%" && set "KIND=vcrr" && exit /b 0
 for %%W in (clancy mandy vcrr kestrel revive) do call :own_row %%W & call :own_same && exit /b 0
 set "OW="
 exit /b 1
@@ -1978,13 +2116,38 @@ if /i not "%KS_OP%"=="%ANYC%" exit /b 1
 set "KIND=%ON%"
 exit /b 0
 :install_own
-set "REC=%ON%|any|%OW%"
+set "REC=%ON%|any|%OA%"
 call :wait_closed %OP%
 if "%RC%"=="1" exit /b 1
+rem The settings come along from the other folder, when there are none here yet. Half copied: out again.
+if not defined O2 goto install_own_here
+if exist "%ANYC%\Kerosene\" goto install_own_here
+if not exist "%O2%\Kerosene\" goto install_own_here
+xcopy /e /i /q /y "%O2%\Kerosene" "%ANYC%\Kerosene" >nul 2>&1 || goto own_half
+if exist "%O2%\ViceHook.ini" if not exist "%ANYC%\ViceHook.ini" copy /y "%O2%\ViceHook.ini" "%ANYC%\ViceHook.ini" >nul 2>&1
+echo.
+echo    Your settings from "%O2%" are kept.
+:install_own_here
 call :install_mods "%%ANYC%%" "%%ON%%" "%%ANYC%%\.." "%%OY%%"
 if "%RC%"=="1" exit /b 1
 call :switched_off "%%ANYC%%"
 if "%RC%"=="1" exit /b 1
+if "%OW%"=="kestrel" echo    Kestrel Next's Native version keeps all mods off. For Kerosene, start the game with start-kestrel-classic.cmd. That
+if "%OW%"=="kestrel" echo    version has its own saves.
+if "%OA%"=="vcrr" echo    Playing vcrr's Native version? It only loads mods from its own folder: run install.bat again and drag in
+if "%OA%"=="vcrr" echo    vcrr-launcher.exe.
+if not defined O2 goto install_own_rest
+rem The other folder: the copy there stays as new as this one. A ReVIve from before 2026-12-31 only reads that one, and no sign
+rem of a newer one being there means it may be one of those.
+set "KS_O2="
+if exist "%O2%\Kerosene.asi" set "KS_O2=1"
+if "%OW%"=="revive" if exist "%LOCALAPPDATA%\VictoryX\" if not exist "%LOCALAPPDATA%\ReVIve\launcher.toml" if not exist "%LOCALAPPDATA%\ReVIve\state.json" set "KS_O2=1"
+if not defined KS_O2 goto install_own_rest
+set "REC="
+if "%OW%"=="revive" call :install_mods "%%O2%%" "ReVIve, the folder that versions before 2026-12-31 use" "%%O2%%\.." ""
+if "%OW%"=="vcrr" call :install_mods "%%O2%%" "vcrr, the copy in AppData" "%%O2%%\.." ""
+if "%RC%"=="1" exit /b 1
+:install_own_rest
 set /a KS_J=0
 :install_own_next
 set /a KS_J+=1
@@ -1993,9 +2156,14 @@ call set "KS_F=%%SH%KS_J%%%"
 call set "KS_SW=%%SHW%KS_J%%%"
 if not "%KS_SW%"=="%OW%" goto install_own_next
 set "REC="
-call :install_mods "%%KS_F%%" "%%ON%%, the copy that was there (%%ON%% loads this one first)" "%%KS_F%%\.." ""
+set "KS_SX= (%ON% loads this one first)"
+if "%OW%"=="vcrr" set "KS_SX="
+call :install_mods "%%KS_F%%" "%%ON%%, the copy that was there%%KS_SX%%" "%%KS_F%%\.." ""
 if "%RC%"=="1" exit /b 1
 goto install_own_next
+:own_half
+rd /s /q "%ANYC%\Kerosene" 2>nul
+goto im_copy_failed
 rem ---- Is %1 one of them? (its word, a program of its, the folder with one, or its mods folder) ---------------------------
 :is_own
 if "%~1"=="" exit /b 1
@@ -2003,6 +2171,7 @@ for %%W in (clancy mandy vcrr kestrel revive) do if /i "%~1"=="%%W" call :own_ro
 set "DP=%~f1"
 if "%DP:~-1%"=="\" set "DP=%DP:~0,-1%"
 set "KS_OP=%DP%"
+if exist "%DP%" call :vcrr_pkg && goto is_own_vcrr
 call :own_kind && exit /b 0
 set "KS_OP=%DP%\mods"
 call :own_kind && exit /b 0
@@ -2018,16 +2187,29 @@ if /i "%DN:~0,5%"=="mandy" call :own_row mandy & goto is_own_yes
 if /i "%DN:~0,7%"=="leonida" call :own_row mandy & goto is_own_yes
 if /i "%DN:~0,4%"=="vcrr" call :own_row vcrr & goto is_own_yes
 if /i "%DN:~0,7%"=="kestrel" call :own_row kestrel & goto is_own_yes
-if /i "%DN%"=="start-kestrel-next" call :own_row kestrel & goto is_own_yes
+if /i "%DN:~0,14%"=="start-kestrel-" call :own_row kestrel & goto is_own_yes
+rem Another launcher is called ReVIve too (by Jrjy3, ReVIve-Launcher.exe): it reads other folders, and isn't supported.
+if /i "%DN%"=="ReVIve-Launcher" goto is_own_other
+if /i "%DN:~0,6%"=="revive" if exist "%DP%\ReVIve-Launcher.exe" goto is_own_other
 if /i "%DN:~0,6%"=="revive" call :own_row revive & goto is_own_yes
 :is_own_no
 set "ANYC="
 set "OW="
 exit /b 1
+:is_own_other
+if not defined OWN_SAID if not defined LIST_MODE echo  This ReVIve is another launcher with the same name, by Jrjy3. Kerosene doesn't support it yet.
+set "OWN_SAID=1"
+goto is_own_no
+:is_own_vcrr
+set "KS_OW=%VP%"
+call :vcrr_row "%%KS_OW%%"
+call :own_copies "%%KS_OW%%\bin"
+call :vcrr_row "%%KS_OW%%"
+exit /b 0
 :is_own_dir
 call :other_in "%%DP%%" && goto is_own_no
 set "DN="
-for %%X in ("%DP%\clancy*.exe" "%DP%\bin\clancy*.exe" "%DP%\mandy*.exe" "%DP%\leonida*.exe" "%DP%\vcrr*.exe" "%DP%\bin\vcrr*.exe" "%DP%\kestrel*.exe" "%DP%\start-kestrel-next.cmd" "%DP%\revive*.exe") do if exist "%%~X" set "DN=%%~nX"
+for %%X in ("%DP%\clancy*.exe" "%DP%\bin\clancy*.exe" "%DP%\mandy*.exe" "%DP%\leonida*.exe" "%DP%\vcrr*.exe" "%DP%\bin\vcrr*.exe" "%DP%\kestrel*.exe" "%DP%\start-kestrel-next.cmd" "%DP%\start-kestrel-classic.cmd" "%DP%\revive*.exe") do if exist "%%~X" set "DN=%%~nX"
 if not defined DN goto is_own_no
 goto is_own_name
 :is_own_yes
@@ -2057,20 +2239,47 @@ set "SHW%NSH%=%OW%"
 exit /b 0
 rem Found on this PC: by its folder in %LOCALAPPDATA%, or (:own_seen, from :scan) by its program in %1.
 :own_found
-for %%W in (clancy mandy vcrr kestrel revive) do call :own_row %%W & call :own_found_one
+for %%W in (clancy mandy kestrel) do call :own_row %%W & call :own_found_one
+rem Jrjy3's ReVIve has a folder ReVIve there as well: these are only in the one meant here.
+call :own_row revive
+set "KS_O2="
+for %%X in (ReVIve\launcher.toml ReVIve\state.json ReVIve\mods VictoryX) do if exist "%LOCALAPPDATA%\%%X" set "KS_O2=1"
+if defined KS_O2 call :add_cand "%%ANYC%%"
+rem vcrr: the folders Kerosene was installed into before. Its place in AppData counts when no folder of it is found (:vcrr_last).
+if exist "%LOCALAPPDATA%\Kerosene\installs.txt" for /f "usebackq tokens=1,3 delims=|" %%A in ("%LOCALAPPDATA%\Kerosene\installs.txt") do if "%%A"=="vcrr" if /i not "%%B"=="vcrr" set "KS_OP=%%B" & call :vcrr_one
 set "OW="
 exit /b 0
 :own_found_one
 if exist "%LOCALAPPDATA%\%OF%\" call :add_cand "%%ANYC%%"
 exit /b 0
+:vcrr_one
+call :vcrr_pkg || exit /b 0
+set "VCRR_IN=1"
+call :add_cand "%%VP%%"
+exit /b 0
+:vcrr_last
+if defined VCRR_IN exit /b 0
+if exist "%LOCALAPPDATA%\vcrr\" call :add_cand "%%LOCALAPPDATA%%\vcrr\mods"
+exit /b 0
 :own_seen
 set "KS_OS=%~1"
 if exist "%~1\clancy.exe" call :own_seen_one clancy
 if exist "%~1\leonida.exe" call :own_seen_one mandy
-if exist "%~1\vcrr.exe" call :own_seen_one vcrr
+if exist "%~1\vcrr.exe" call :own_seen_vcrr
 if exist "%~1\kestrel-next.exe" call :own_seen_one kestrel
 if exist "%~1\revive-runtime.exe" call :own_seen_one revive
 set "OW="
+exit /b 0
+:own_seen_vcrr
+set "KS_OP=%KS_OS%"
+call :vcrr_pkg || goto own_seen_flat
+set "VCRR_IN=1"
+call :vcrr_row "%%VP%%"
+call :own_copies "%%KS_OS%%"
+call :add_cand "%%VP%%"
+exit /b 0
+:own_seen_flat
+call :own_seen_one vcrr
 exit /b 0
 rem (Not in a FOR: a %%A there would take the A of "%%ANYC%%".)
 :own_seen_one
@@ -2150,14 +2359,14 @@ call :wait_closed "DarlingLucia Launcher.exe" DarlingLucia.exe victory.exe
 if "%RC%"=="1" exit /b 1
 call :lucia_paths "%%R%%"
 if defined LBAD goto il_bad_path
-call :install_mods "%%LMODS%%" "DarlingLucia" "%%LDATA%%" "F9 (DarlingLucia keeps F1, F3 to F8, F10, F12 and Insert for its own keys)"
+call :install_mods "%%L_MODS%%" "DarlingLucia" "%%L_DATA%%" "F9 (DarlingLucia keeps F1, F3 to F8, F10, F12 and Insert for its own keys)"
 if "%RC%"=="1" exit /b 1
 if exist "%R%\bin\xinput1_4.dll" if exist "%SRC%\bin\xinput1_4.dll" fc /b "%SRC%\bin\xinput1_4.dll" "%R%\bin\xinput1_4.dll" >nul 2>&1 && echo    Note: there's a copy of the larp loader (bin\xinput1_4.dll) in DarlingLucia's folder. It doesn't need it: you can delete it.
 rem Switched off on its Add-ons page: the file is there as <name>.disabled. This install switches it on again.
-for %%F in ("%LMODS%\Kerosene.asi.disabled" "%LMODS%\ViceHook.dll.disabled") do if exist "%%~F" set "KS_F=%%~F" & call :to_backup "%%KS_F%%" "a switched-off copy"
+for %%F in ("%L_MODS%\Kerosene.asi.disabled" "%L_MODS%\ViceHook.dll.disabled") do if exist "%%~F" set "KS_F=%%~F" & call :to_backup "%%KS_F%%" "a switched-off copy"
 if "%RC%"=="1" exit /b 1
 rem 0 on already, 10 switched on, 2 no settings file yet, 3 the file isn't one it would take, 5 a change of its own is waiting.
-set "KS_LSET=%LDATA%\launcher-settings.json"
+set "KS_LSET=%L_DATA%\launcher-settings.json"
 set "KS_LBK=%BK%\launcher-settings.json"
 powershell -NoProfile -NonInteractive -Command "try { $f=$env:KS_LSET; if (-not (Test-Path -LiteralPath $f)) { exit 2 }; if (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $f) 'launcher-settings.pending')) { exit 5 }; Add-Type -AssemblyName System.Web.Extensions; $s=New-Object System.Web.Script.Serialization.JavaScriptSerializer; $s.MaxJsonLength=[int]::MaxValue; $t=[IO.File]::ReadAllText($f); try { $j=$s.DeserializeObject($t) } catch { exit 3 }; if ($j -isnot [Collections.IDictionary] -or $j['allowNativeMods'] -isnot [bool]) { exit 3 }; if ($j['allowNativeMods']) { exit 0 }; $r=New-Object Text.RegularExpressions.Regex '(\x22allowNativeMods\x22\s*:\s*)false'; if ($r.Matches($t).Count -ne 1) { exit 3 }; $n=$r.Replace($t,'${1}true'); $k=$s.DeserializeObject($n); if ($k['allowNativeMods'] -ne $true) { exit 3 }; New-Item -ItemType Directory -Force -Path (Split-Path -Parent $env:KS_LBK) | Out-Null; [IO.File]::Copy($f,$env:KS_LBK,$true); [IO.File]::WriteAllText($f,$n,(New-Object Text.UTF8Encoding($false))); exit 10 } catch { exit 1 }"
 set "LRC=%ERRORLEVEL%"
@@ -2181,7 +2390,7 @@ exit /b 0
 echo.
 echo  DarlingLucia's data folder has letters in its name that this window can't pass on, so nothing was installed. Copy
 echo  everything in this zip's mods folder into the Mods folder there yourself, then set "allowNativeMods" to true in
-echo    "%LDATA%\launcher-settings.json"
+echo    "%L_DATA%\launcher-settings.json"
 set "RC=1"
 exit /b 1
 
@@ -2218,10 +2427,230 @@ if "%RC%"=="1" exit /b 1
 if exist "%R%\mods\BogdyMenu.asi" echo    Note: in Bogdy's launcher set its menu to Off. Bogdy Menu and Kerosene shouldn't both be on.
 exit /b 0
 
+rem ---- EngineHook -------------------------------------------------------------------------------------
+rem EngineHook (SavageCore/EngineHook, 0.15.7) is one program, enginehook.exe: its launcher, and the game too ("enginehook.exe
+rem play", started by the launcher). It loads the .dll and .asi files in mods beside it itself, by name (Kerosene.asi first, which
+rem can't start yet and says error 126 in its log; ViceHook.dll starts it then): no loader, no setting. The release doesn't
+rem bring that folder. data\mods is for its own kind of mods: Kerosene isn't loaded from there. Its Mods page switches a file
+rem off by naming it <name>.disabled. After a game that ended badly it keeps every mod off until they are turned on again
+rem there (data\mods\.enginehook\held-off). Kerosene's menu is F4; its own keys are F6 to F12, [ and ], which its launcher can
+rem change. Read in its source and 3.5.1's settings, and played in 3.5.1, 2027-01-01.
+rem It needs a ViceHook.dll with EngineHook support: without that the game closes while it starts.
+rem ---- Is %1 EngineHook? Its program, its folder, or mods, data or data\mods in that. Sets ANYC and EH_DIR to its folder. A
+rem      folder with another emulator's program too is that one's: drag enginehook.exe in to mean this one. -----------------
+:is_enginehook
+if "%~1"=="" exit /b 1
+if not exist "%~1" exit /b 1
+set "DP=%~f1"
+if "%DP:~-1%"=="\" set "DP=%DP:~0,-1%"
+if exist "%DP%\" goto is_eh_dir
+if /i not "%~nx1"=="enginehook.exe" exit /b 1
+for %%I in ("%DP%") do set "DP=%%~dpI."
+for %%I in ("%DP%") do set "DP=%%~fI"
+goto is_eh_yes
+:is_eh_dir
+if exist "%DP%\enginehook.exe" goto is_eh_found
+for %%I in ("%DP%") do set "DN=%%~nxI"
+if /i not "%DN%"=="mods" if /i not "%DN%"=="data" exit /b 1
+for %%I in ("%DP%\..") do set "DP=%%~fI"
+if exist "%DP%\enginehook.exe" goto is_eh_mine
+for %%I in ("%DP%") do if /i not "%DN%%%~nxI"=="modsdata" exit /b 1
+for %%I in ("%DP%\..") do set "DP=%%~fI"
+if not exist "%DP%\enginehook.exe" exit /b 1
+goto is_eh_mine
+:is_eh_found
+for %%X in (darner.exe victory.exe foxhound.exe OceanDrive.exe MiniXS.exe) do if exist "%DP%\%%X" exit /b 1
+:is_eh_mine
+call :eh_alone "%%DP%%" || exit /b 1
+:is_eh_yes
+if "%DP:~-1%"=="\" set "DP=%DP:~0,-1%"
+set "ANYC=%DP%"
+set "EH_DIR=%DP%"
+exit /b 0
+rem No program in %1 that uses the mods folder beside it too (errorlevel 0)?
+:eh_alone
+for %%X in (vodka.exe vodka-continued.exe tequila.exe victory-amd.exe larp.exe larp-launcher.exe bandaid.exe Shadder.exe Nerr.exe "Nerr Launcher.exe" "DarlingLucia Launcher.exe" cnf.exe bin\larp.exe bin\cnf.exe) do if exist "%~1\%%~X" exit /b 1
+exit /b 0
+rem EngineHook on this PC? The folders Kerosene was installed into before, and one that is open now.
+:enginehook_found
+if exist "%LOCALAPPDATA%\Kerosene\installs.txt" for /f "usebackq tokens=1,3 delims=|" %%A in ("%LOCALAPPDATA%\Kerosene\installs.txt") do if "%%A"=="EngineHook" set "KS_L=%%B" & call :enginehook_one
+if defined KEROSENE_LARP_SEARCH exit /b 0
+for /f "delims=" %%P in ('powershell -NoProfile -NonInteractive -Command "(Get-Process -Name 'enginehook' -ErrorAction SilentlyContinue).Path | Split-Path | Sort-Object -Unique" 2^>nul') do set "KS_L=%%P" & call :enginehook_one
+exit /b 0
+:enginehook_one
+if not exist "%KS_L%\enginehook.exe" exit /b 0
+call :eh_alone "%%KS_L%%" && call :add_cand "%%KS_L%%"
+exit /b 0
+:install_enginehook
+if "%~1"=="" set "RC=1" & exit /b 1
+set "R=%~f1"
+if "%R:~-1%"=="\" set "R=%R:~0,-1%"
+call :eh_closed
+if "%RC%"=="1" exit /b 1
+call :in_use "%%R%%\xinput1_4.dll" && goto im_in_use
+set "EH_LD="
+call :our_loader "%%R%%\xinput1_4.dll" "" && set "EH_LD=1"
+set "REC=EngineHook|any|%R%"
+call :install_mods "%%R%%\mods" "EngineHook" "%%R%%" "F4 (EngineHook keeps F6 to F12, [ and ] for its own keys)"
+if "%RC%"=="1" exit /b 1
+call :switched_off "%%R%%\mods"
+if "%RC%"=="1" exit /b 1
+if defined EH_LD call :to_backup "%%R%%\xinput1_4.dll" "the larp loader beside enginehook.exe (EngineHook loads mods\ itself)"
+if "%RC%"=="1" exit /b 1
+for %%F in ("%R%\data\mods\Kerosene.asi" "%R%\data\mods\ViceHook.dll") do if exist "%%~F" set "KS_F=%%~F" & call :to_backup "%%KS_F%%" "a copy in data\mods, where EngineHook doesn't load it,"
+if "%RC%"=="1" exit /b 1
+set "EH_DATA=%R%\data"
+if defined ENGINEHOOK_HOME set "EH_DATA=%ENGINEHOOK_HOME:"=%"
+if exist "%EH_DATA%\mods\.enginehook\held-off" goto eh_held
+echo    After a game that crashed or was force-closed, EngineHook keeps all mods off, Kerosene too. Its Mods page turns
+echo    them on again.
+exit /b 0
+:eh_held
+set "MORE=1"
+echo.
+echo    ONE MORE STEP: EngineHook keeps all mods off now, because the last game crashed or was force-closed. Open
+echo    EngineHook, go to its Mods page and turn mods on again.
+exit /b 0
+rem ---- Wait until EngineHook's game in %R% is closed. Its launcher is the same program and may stay open: only "enginehook.exe
+rem      play" is the game. One whose command line can't be read isn't counted: :in_use tells then. -------------------------
+:eh_closed
+if defined KEROSENE_TEST_CLOSED exit /b 0
+set "EH_RUNS="
+tasklist /nh /fi "imagename eq enginehook.exe" 2>nul | find /i "enginehook.exe" >nul || exit /b 0
+set "KS_EH=%R%\enginehook.exe"
+for /f "delims=" %%P in ('powershell -NoProfile -NonInteractive -Command "foreach ($p in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq 'enginehook.exe' })) { if ($p.ExecutablePath -and $p.ExecutablePath -ine $env:KS_EH) { continue }; if ([string]$p.CommandLine -match 'enginehook(\.exe)?\x22?\s+play(\s|$)') { 'game' } }" 2^>nul') do set "EH_RUNS=1"
+if not defined EH_RUNS exit /b 0
+echo.
+echo  EngineHook's game is running. Close the game first: its files can't be replaced while it runs. EngineHook's own
+echo  window can stay open.
+if defined YES set "RC=1" & exit /b 1
+echo  Close the game, then press a key here to go on (or close this window to stop).
+pause >nul
+goto eh_closed
+
+rem ---- CNF 2.0 ----------------------------------------------------------------------------------------
+rem CNF 2.0 (0.15.7) is a new program, not the larp.exe that CNF made before: a folder with launch.cmd, configure.cmd and
+rem bin\cnf.exe. It has no mods folder and loads no mods itself. cnf.exe does load xinput1_4.dll, so it's installed like larp:
+rem the zip's loader in bin, and mods\ in its folder. Its own SDL3.dll in bin stays. Its keys are F10 (its panel) and F11
+rem (its settings): Kerosene's menu is F7 there. Read in the build of 2027-01-01 (ee424ca0e9), and played with Kerosene that day.
+rem ---- Is %1 CNF? cnf.exe, its folder or its bin, a file in one of those (launch.cmd), or the mods folder there. Sets CNF_DIR
+rem      to the folder Kerosene is noted under: the one above bin, or cnf.exe's own when that isn't called bin. A folder with
+rem      another emulator's program too is that one's: drag cnf.exe in to mean this one. ---------------------------------
+:is_cnf
+if "%~1"=="" exit /b 1
+if not exist "%~1" exit /b 1
+set "KS_CX="
+if /i "%~nx1"=="cnf.exe" if not exist "%~1\" set "KS_CX=1"
+if not defined KS_CX call :other_exe "%%~1" && exit /b 1
+set "DP=%~f1"
+if "%DP:~-1%"=="\" set "DP=%DP:~0,-1%"
+if "%DP:~-1%"==":" exit /b 1
+if not exist "%DP%\" for %%I in ("%DP%") do set "DP=%%~dpI."
+for %%I in ("%DP%") do set "DP=%%~fI"
+if "%DP:~-1%"=="\" set "DP=%DP:~0,-1%"
+if "%DP:~-1%"==":" exit /b 1
+if not defined KS_CX for %%I in ("%DP%") do if /i "%%~nxI"=="mods" set "DP=%%~dpI."
+for %%I in ("%DP%") do set "DP=%%~fI"
+if "%DP:~-1%"=="\" set "DP=%DP:~0,-1%"
+if "%DP:~-1%"==":" exit /b 1
+for %%I in ("%DP%") do if /i "%%~nxI"=="bin" if exist "%DP%\cnf.exe" set "DP=%%~dpI."
+for %%I in ("%DP%") do set "DP=%%~fI"
+if "%DP:~-1%"=="\" set "DP=%DP:~0,-1%"
+if "%DP:~-1%"==":" exit /b 1
+rem An older launcher (Oryx89/cnf) has bin\cnf.exe too, with series-x.cmd beside bin: it loads mods by itself.
+if exist "%DP%\series-x.cmd" exit /b 1
+if defined KS_CX goto is_cnf_yes
+call :cnf_here "%%DP%%" || exit /b 1
+:is_cnf_yes
+set "CNF_DIR=%DP%"
+exit /b 0
+rem CNF in folder %1, and no other emulator's program (errorlevel 0)?
+:cnf_here
+if not exist "%~1\bin\cnf.exe" if not exist "%~1\cnf.exe" exit /b 1
+if exist "%~1\bin\larp*.exe" exit /b 1
+if exist "%~1\series-x.cmd" exit /b 1
+for %%X in (darner.exe victory.exe foxhound.exe OceanDrive.exe vodka.exe vodka-continued.exe tequila.exe victory-amd.exe larp.exe larp-launcher.exe MiniXS.exe bandaid.exe Shadder.exe Nerr.exe "Nerr Launcher.exe" "DarlingLucia Launcher.exe") do if exist "%~1\%%~X" exit /b 1
+exit /b 0
+rem ---- Where CNF %1 (as :is_cnf set it) has its program (CNF_BIN) and its mods (CNF_MODS). The loader takes the mods folder
+rem      above its own folder when ViceHook.dll is in it, else the one beside it. --------------------------------------
+:cnf_paths
+set "CNF_BIN=%~f1"
+if exist "%~1\bin\cnf.exe" set "CNF_BIN=%~f1\bin"
+set "CNF_MODS=%~f1\mods"
+if /i "%CNF_BIN%"=="%~f1" goto cnf_paths_flat
+if exist "%CNF_MODS%\ViceHook.dll" exit /b 0
+if exist "%CNF_BIN%\mods\ViceHook.dll" set "CNF_MODS=%CNF_BIN%\mods" & exit /b 0
+if not exist "%CNF_MODS%\" if exist "%CNF_BIN%\mods\" set "CNF_MODS=%CNF_BIN%\mods"
+exit /b 0
+:cnf_paths_flat
+if exist "%~f1\..\mods\ViceHook.dll" for %%I in ("%~f1\..\mods") do set "CNF_MODS=%%~fI"
+exit /b 0
+rem CNF on this PC? Where Americas Launcher puts it (CNF's settings and saves are in that folder too, so its program must be
+rem there), and the folders Kerosene was installed into before (0.15.5 and 0.15.6 noted it as cnf, with its bin folder).
+:cnf_found
+if exist "%LOCALAPPDATA%\cnf\bin\cnf.exe" call :cnf_one "%%LOCALAPPDATA%%\cnf"
+if exist "%LOCALAPPDATA%\Kerosene\installs.txt" for /f "usebackq tokens=1,3 delims=|" %%A in ("%LOCALAPPDATA%\Kerosene\installs.txt") do if /i "%%A"=="CNF" set "KS_L=%%B" & call :cnf_one "%%KS_L%%"
+exit /b 0
+:cnf_one
+call :is_cnf "%%~1" && call :cnf_add
+exit /b 0
+:cnf_add
+call :add_cand "%%CNF_DIR%%"
+exit /b 0
+:install_cnf
+if "%~1"=="" set "RC=1" & exit /b 1
+set "R=%~f1"
+if "%R:~-1%"=="\" set "R=%R:~0,-1%"
+call :cnf_paths "%%R%%"
+set "LD=%CNF_BIN%\xinput1_4.dll"
+set "LD_SAME="
+set "CNF_B="
+if /i not "%CNF_BIN%"=="%R%" set "CNF_B=bin\"
+set "REC=CNF|larp|%R%"
+call :wait_closed cnf.exe
+if "%RC%"=="1" exit /b 1
+call :in_use "%%LD%%" && goto ic_in_use
+rem xinput1_4.dll there: Kerosene's loader, an older one, or another mod's file of that name?
+if not exist "%LD%" goto ic_mods
+fc /b "%SRC%\bin\xinput1_4.dll" "%LD%" >nul 2>&1 && set "LD_SAME=1"
+if defined LD_SAME goto ic_mods
+if exist "%CNF_MODS%\ViceHookLoader.log" goto ic_mods
+if exist "%CNF_MODS%\ViceHook.dll" goto ic_mods
+echo.
+echo  "%R%"
+echo    %CNF_B%xinput1_4.dll is already there and it isn't ViceHook's loader (another mod's?).
+echo    Kerosene needs that file. If you go on, the old one is saved in the Kerosene-backup folder.
+if exist "%CNF_BIN%\vise_core.dll" echo    It's probably VISE's: VISE's mods don't work while Kerosene's is there.
+if defined YES goto ic_mods
+choice /c YN /n /m "    Replace it? (Y/N) "
+if errorlevel 2 goto il_skipped
+:ic_mods
+call :install_mods "%%CNF_MODS%%" "CNF 2.0" "%%R%%" "F7 (CNF keeps F10 and F11 for its own keys)"
+if "%RC%"=="1" exit /b 1
+if defined LD_SAME goto ic_loader_ok
+call :save_file "%%LD%%" "%%SRC%%\bin\xinput1_4.dll"
+if "%RC%"=="1" exit /b 1
+copy /y "%SRC%\bin\xinput1_4.dll" "%LD%" >nul 2>&1 || goto im_copy_failed
+:ic_loader_ok
+fc /b "%SRC%\bin\xinput1_4.dll" "%LD%" >nul 2>&1 || goto im_copy_failed
+echo    Installed: %CNF_B%xinput1_4.dll (the loader that starts ViceHook when CNF starts).
+call :sdl3_into "%%CNF_BIN%%" "%%CNF_B%%"
+rem Kerosene or ViceHook put where nothing loads them (bin\, or CNF's folder itself).
+for %%F in ("%R%\bin\Kerosene.asi" "%R%\Kerosene.asi") do if exist "%%~F" set "KS_F=%%~F" & call :to_backup "%%KS_F%%" "a Kerosene.asi in the wrong folder"
+for %%F in ("%R%\bin\ViceHook.dll" "%R%\ViceHook.dll") do if exist "%%~F" set "KS_F=%%~F" & call :to_backup "%%KS_F%%" "a ViceHook.dll in the wrong folder"
+if "%RC%"=="1" exit /b 1
+exit /b 0
+:ic_in_use
+echo.
+echo  "%R%"
+echo    %CNF_B%xinput1_4.dll is in use: close CNF, then run install.bat again.
+set "RC=1"
+exit /b 1
+
 rem ---- Is %1 another emulator's .exe? Dragged in, that one is meant, even with this one in the same folder. ------------
 :other_exe
 if exist "%~1\" exit /b 1
-for %%X in (darner.exe foxhound.exe OceanDrive.exe vodka.exe vodka-launcher.exe vodka-continued.exe tequila.exe larp.exe larp-launcher.exe MiniXS.exe bandaid.exe Shadder.exe Nerr.exe "Nerr Launcher.exe" Coroq.exe Suspect-Launcher.exe leila.exe clancy.exe "Clancy Launcher.exe" Mandy.exe mandy-launcher.exe leonida.exe vcrr.exe kestrel-next.exe revive.exe) do if /i "%~nx1"=="%%~X" exit /b 0
+for %%X in (darner.exe foxhound.exe OceanDrive.exe vodka.exe vodka-launcher.exe vodka-continued.exe tequila.exe larp.exe larp-launcher.exe MiniXS.exe bandaid.exe Shadder.exe Nerr.exe "Nerr Launcher.exe" Coroq.exe Suspect-Launcher.exe leila.exe clancy.exe "Clancy Launcher.exe" Mandy.exe mandy-launcher.exe leonida.exe vcrr.exe kestrel-next.exe revive.exe enginehook.exe cnf.exe) do if /i "%~nx1"=="%%~X" exit /b 0
 exit /b 1
 
 rem ---- Is %1 DarlingLucia? Its folder, a file in it, its bin, Data or Data\Mods, or %LOCALAPPDATA%\DarlingLucia. Sets ANYC:
@@ -2256,18 +2685,18 @@ exit /b 0
 call :add_cand "%%ANYC%%"
 exit /b 0
 
-rem ---- Where DarlingLucia %1 (as :is_lucia set it) keeps its settings (LDATA) and its mods (LMODS) ---------------------
+rem ---- Where DarlingLucia %1 (as :is_lucia set it) keeps its settings (L_DATA) and its mods (L_MODS) ---------------------
 :lucia_paths
-set "LDATA=%~f1"
-if exist "%~1\portable.txt" set "LDATA=%~f1\Data"
-set "LMODS=%LDATA%\Mods"
+set "L_DATA=%~f1"
+if exist "%~1\portable.txt" set "L_DATA=%~f1\Data"
+set "L_MODS=%L_DATA%\Mods"
 set "LBAD="
-if not exist "%LDATA%\launcher-settings.json" exit /b 0
-set "KS_LSET=%LDATA%\launcher-settings.json"
+if not exist "%L_DATA%\launcher-settings.json" exit /b 0
+set "KS_LSET=%L_DATA%\launcher-settings.json"
 set "KS_LROOT=%~f1"
-for /f "delims=" %%P in ('powershell -NoProfile -NonInteractive -Command "try { Add-Type -AssemblyName System.Web.Extensions; $s=New-Object System.Web.Script.Serialization.JavaScriptSerializer; $s.MaxJsonLength=[int]::MaxValue; $d=[string]$s.DeserializeObject([IO.File]::ReadAllText($env:KS_LSET))['dataDir']; if ($d) { if (-not [IO.Path]::IsPathRooted($d)) { $d=Join-Path $env:KS_LROOT $d }; $d=[IO.Path]::GetFullPath($d).TrimEnd('\'); $e=[Console]::OutputEncoding; if ($e.GetString($e.GetBytes($d)) -cne $d) { '?' } else { $d } } } catch { }" 2^>nul') do set "LMODS=%%P\Mods"
+for /f "delims=" %%P in ('powershell -NoProfile -NonInteractive -Command "try { Add-Type -AssemblyName System.Web.Extensions; $s=New-Object System.Web.Script.Serialization.JavaScriptSerializer; $s.MaxJsonLength=[int]::MaxValue; $d=[string]$s.DeserializeObject([IO.File]::ReadAllText($env:KS_LSET))['dataDir']; if ($d) { if (-not [IO.Path]::IsPathRooted($d)) { $d=Join-Path $env:KS_LROOT $d }; $d=[IO.Path]::GetFullPath($d).TrimEnd('\'); $e=[Console]::OutputEncoding; if ($e.GetString($e.GetBytes($d)) -cne $d) { '?' } else { $d } } } catch { }" 2^>nul') do set "L_MODS=%%P\Mods"
 rem Letters this window's code page doesn't have: the path can't be passed on.
-if "%LMODS%"=="?\Mods" set "LBAD=1"
+if "%L_MODS%"=="?\Mods" set "LBAD=1"
 exit /b 0
 
 rem ---- DarlingLucia on this PC? An installed one's folder, and one running now. ------------------------------------------
@@ -2280,7 +2709,7 @@ exit /b 0
 :lucia_one
 call :is_lucia "%%KS_L%%" && call :add_any
 exit /b 0
-rem In the VIctory / darner zip: a portable DarlingLucia on the Desktop, in Downloads, Documents or Games (two folders down).
+rem In the VIctory / darner zip: a portable DarlingLucia or an EngineHook on the Desktop, in Downloads, Documents or Games (two folders down).
 :lucia_scan
 set "ONLY_LUCIA=1"
 for %%R in ("%USERPROFILE%\Desktop" "%USERPROFILE%\Downloads" "%USERPROFILE%\Documents" "%USERPROFILE%\Games") do if exist "%%~R\" set "KS_R=%%~R" & call :scan "%%KS_R%%" 2
@@ -2324,7 +2753,7 @@ if defined KEROSENE_LARP_SEARCH exit /b 0
 tasklist /nh /fi "imagename eq MiniXS.exe" 2>nul | find /i "MiniXS.exe" >nul && call :add_cand "%%LOCALAPPDATA%%\larp\mods"
 exit /b 0
 
-rem ---- Is %1 Vodka's folder (or vodka.exe, or a folder with bin\vodka.exe)? Sets VODKA to the folder
+rem ---- Is %1 Vodka's folder (or vodka.exe, or a folder with bin\vodka.exe)? Sets VODKA_DIR to the folder
 rem      with vodka.exe in it. An older Vodka runs as larp.exe beside vodka-launcher.exe. -------------
 :is_vodka
 if "%~1"=="" exit /b 1
@@ -2349,12 +2778,12 @@ if exist "%VP%\larp.exe" if exist "%VP%\vodka-launcher.exe" goto is_vodka_yes
 if not exist "%VP%\bin\vodka.exe" exit /b 1
 set "VP=%VP%\bin"
 :is_vodka_yes
-set "VODKA=%VP%"
+set "VODKA_DIR=%VP%"
 exit /b 0
 
 rem ---- Add the Vodka folder :is_vodka just found to the list ----------------------------------------
 :add_vodka
-call :add_cand "%%VODKA%%"
+call :add_cand "%%VODKA_DIR%%"
 exit /b 0
 
 rem ---- The folder Vodka's launcher plays from (launcher-config.json: paths.larpExe) ------------------
@@ -2384,7 +2813,7 @@ call :vodka_remembered_in "%%LOCALAPPDATA%%\Kerosene\installer-vodka-rdna-folder
 call :vodka_remembered_in "%%LOCALAPPDATA%%\Kerosene\installer-vodka-continued-folder.txt"
 call :vodka_remembered_in "%%LOCALAPPDATA%%\Kerosene\installer-tequila-folder.txt"
 rem Where the Americas Launcher installs Vodka and Vodka Continued (its notes, 3.5.12).
-for %%V in (vodka vodka-continued tequila) do if exist "%LOCALAPPDATA%\%%V\" set "KS_DIR=%LOCALAPPDATA%\%%V" & call :vodka_from_dir "%%KS_DIR%%"
+for %%V in (vodka vodka-continued tequila tequila-n) do if exist "%LOCALAPPDATA%\%%V\" set "KS_DIR=%LOCALAPPDATA%\%%V" & call :vodka_from_dir "%%KS_DIR%%"
 exit /b 0
 :vodka_remembered_in
 set "MEMO=%~1"
@@ -2397,9 +2826,9 @@ if not defined M exit /b 0
 call :is_vodka "%%M%%" && call :add_vodka
 exit /b 0
 
-rem ---- Add the folder :is_bandaid just found (BANDAID is read here, after :is_bandaid set it) -----------
+rem ---- Add the folder :is_bandaid just found (BANDAID_DIR is read here, after :is_bandaid set it) -----------
 :add_bandaid
-call :add_cand "%%BANDAID%%"
+call :add_cand "%%BANDAID_DIR%%"
 exit /b 0
 
 rem ---- Add the larp folder :is_larp just found to the list (LARP is read here, after :is_larp set it) --
@@ -2440,14 +2869,15 @@ rem ---- larp, a larp launcher (larp-dilih's larp-launcher.exe) or Nerr's launch
 rem      folder. ---------------------------------------------------------------------------------------------------
 :larp_running
 if defined KEROSENE_LARP_SEARCH exit /b 0
-for /f "delims=" %%P in ('powershell -NoProfile -NonInteractive -Command "(Get-Process -Name 'larp*','bandaid*','Nerr*','Shadder*' -ErrorAction SilentlyContinue).Path" 2^>nul') do set "KS_EXE=%%P" & call :larp_running_one "%%KS_EXE%%"
+for /f "delims=" %%P in ('powershell -NoProfile -NonInteractive -Command "(Get-Process -Name 'larp*','cnf','bandaid*','Nerr*','Shadder*' -ErrorAction SilentlyContinue).Path" 2^>nul') do set "KS_EXE=%%P" & call :larp_running_one "%%KS_EXE%%"
 exit /b 0
 :larp_running_one
 set "KS_DIR=%~dp1."
 set "KS_X=%~1"
 call :is_larp "%%KS_DIR%%" && call :add_larp && exit /b 0
 call :is_shadder "%%KS_X%%" && call :add_shadder && exit /b 0
-call :is_bandaid "%%KS_X%%" && call :add_bandaid
+call :is_bandaid "%%KS_X%%" && call :add_bandaid && exit /b 0
+call :cnf_one "%%KS_DIR%%"
 exit /b 0
 
 rem ---- GIMZZY's build since V6 has a setup, which notes where it put it (read in V6, 2026-12-29; its folder before that name
@@ -2475,16 +2905,16 @@ call :is_shadder "%%M%%" && call :add_shadder && exit /b 0
 call :is_bandaid "%%M%%" && call :add_bandaid
 exit /b 0
 
-rem ---- Look for bin\larp.exe, larp-more-better 0.9's larp-launcher.exe, Nerr's runtime\bin\larp.exe, Vodka's vodka.exe, bandaid's target\release\bandaid.exe and SHADDER's engine: Desktop, Downloads, Documents, Games, your user folder, and the top
+rem ---- Look for bin\larp.exe, CNF's bin\cnf.exe, larp-more-better 0.9's larp-launcher.exe, Nerr's runtime\bin\larp.exe, Vodka's vodka.exe, bandaid's target\release\bandaid.exe and SHADDER's engine: Desktop, Downloads, Documents, Games, your user folder, and the top
 rem      three folder levels of every fixed drive (not Windows, Program Files, ProgramData or Users). ----
 :larp_scan
 if defined KEROSENE_LARP_SEARCH goto larp_scan_custom
 for %%R in ("%USERPROFILE%\Desktop" "%USERPROFILE%\Downloads" "%USERPROFILE%\Documents" "%USERPROFILE%\Games") do if exist "%%~R\" set "KS_R=%%~R" & call :scan "%%KS_R%%" 3
 if defined OneDrive for %%R in ("%OneDrive%\Desktop" "%OneDrive%\Documents") do if exist "%%~R\" set "KS_R=%%~R" & call :scan "%%KS_R%%" 3
 if exist "%USERPROFILE%\" call :scan "%%USERPROFILE%%" 1
-set "DRIVES="
-for /f "delims=" %%D in ('powershell -NoProfile -NonInteractive -Command "foreach ($d in [IO.DriveInfo]::GetDrives()) { if ($d.DriveType -eq 'Fixed' -and $d.IsReady) { $d.Name } }" 2^>nul') do set "DRIVES=1" & call :scan "%%D" 3
-if not defined DRIVES if exist "%SystemDrive%\" call :scan "%%SystemDrive%%\" 3
+set "ANY_DRIVE="
+for /f "delims=" %%D in ('powershell -NoProfile -NonInteractive -Command "foreach ($d in [IO.DriveInfo]::GetDrives()) { if ($d.DriveType -eq 'Fixed' -and $d.IsReady) { $d.Name } }" 2^>nul') do set "ANY_DRIVE=1" & call :scan "%%D" 3
+if not defined ANY_DRIVE if exist "%SystemDrive%\" call :scan "%%SystemDrive%%\" 3
 exit /b 0
 :larp_scan_custom
 for %%R in ("%KEROSENE_LARP_SEARCH:;=" "%") do if exist "%%~R\" set "KS_R=%%~R" & call :scan "%%KS_R%%" 3
@@ -2502,9 +2932,12 @@ if exist "%~1\runtime\bin\larp*.exe" call :add_cand "%%KS_S%%\runtime"
 if exist "%~1\runtime\bin\hustler_game.dll" if exist "%~1\Nerr.exe" call :add_cand "%%KS_S%%\runtime"
 call :is_vodka "%%KS_S%%" && call :add_vodka
 if exist "%~1\engine\shadder*.exe" call :add_cand "%%KS_S%%"
+if exist "%~1\bin\cnf.exe" call :cnf_one "%%KS_S%%"
+if exist "%~1\cnf.exe" call :cnf_one "%%KS_S%%"
 :scan_lucia
 if exist "%~1\DarlingLucia Launcher.exe" call :is_lucia "%%KS_S%%" && call :add_any
 if exist "%~1\victory-amd.exe" call :add_cand "%%KS_S%%"
+if exist "%~1\enginehook.exe" call :eh_alone "%%KS_S%%" && call :add_cand "%%KS_S%%"
 for %%X in (clancy leonida vcrr kestrel-next revive-runtime) do if exist "%~1\%%X.exe" call :own_seen "%%KS_S%%"
 if "%~2"=="0" exit /b 0
 set /a SD=%~2-1
@@ -2586,8 +3019,8 @@ exit /b 1
 
 rem ---- Keep the newest 3 backups (only folders this installer named) --------------------------------
 :prune
-if not exist "%BKROOT%\" exit /b 0
-for /f "skip=3 delims=" %%D in ('dir /b /ad /o-n "%BKROOT%\20??-??-??_*" 2^>nul') do rd /s /q "%BKROOT%\%%D" 2>nul
+if not exist "%BK_ROOT%\" exit /b 0
+for /f "skip=3 delims=" %%D in ('dir /b /ad /o-n "%BK_ROOT%\20??-??-??_*" 2^>nul') do rd /s /q "%BK_ROOT%\%%D" 2>nul
 exit /b 0
 
 rem ---- Is a file in use? (errorlevel 0: yes) ------------------------------------------------------
@@ -2598,12 +3031,12 @@ exit /b 0
 
 rem ---- Wait until none of these programs runs -------------------------------------------------------
 :wait_closed
-set "RUNNING="
+set "IS_RUNNING="
 if defined KEROSENE_TEST_CLOSED exit /b 0
-for %%E in (%*) do tasklist /nh /fi "imagename eq %%~E" 2>nul | find /i "%%~E" >nul && set "RUNNING=%%~E"
-if not defined RUNNING exit /b 0
+for %%E in (%*) do tasklist /nh /fi "imagename eq %%~E" 2>nul | find /i "%%~E" >nul && set "IS_RUNNING=%%~E"
+if not defined IS_RUNNING exit /b 0
 echo.
-echo  %RUNNING% is running. Close the game first: its files can't be replaced while it runs.
+echo  %IS_RUNNING% is running. Close the game first: its files can't be replaced while it runs.
 if defined YES set "RC=1" & exit /b 1
 echo  Close it, then press a key here to go on (or close this window to stop).
 pause >nul

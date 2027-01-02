@@ -109,7 +109,7 @@ bool hereTakeOver(double now) {  // the menu a reload left open is this copy's f
     camStart();
     if (hereTattoo()) g_parlour.on(script.shared);
     else goodsOn(script.shared);
-    wardrobeLoadOn(script.shared, 2.0);
+    wardrobeLoadOn(script.shared, 2.0, shopName());
     const auto image = reinterpret_cast<uintptr_t>(getGameBase());
     if (barberSync::install(image)) barberSync::arm(playerEntity(image));
     herePrices::free();
@@ -211,6 +211,7 @@ void hereTick(double now) {  // every frame (wardrobe::tick)
     clothesLeft(now);
     modShopTick(now);
     loadLimitTick(now);
+    paceTick(now, modShopOpen() ? modShopShown() : g_here.ctl ? (hereFlags() & kVisible) != 0 : wardrobeThere(), !menuOpen());
     standTick(now);
     wardCam(now);
     hereCamBack(now);
@@ -284,6 +285,7 @@ void hereCamEnd() {
     g_camUntil = 0;
 }
 void hereOpen(uint64_t kind) {  // from the menu's rows: the kind only changes when nothing is open, the running menu goes by it
+    if (g_again > 0 || (g_here.ctl && !g_here.shown)) return say("still opening, one moment");
     if (menuOpen()) return util::notify("%s", "A menu is already open");
     g_here.kind = kind;
     g_try = 0;
@@ -348,7 +350,7 @@ void hereStart() {
     if (!barberSync::install(image)) util::log("%s", "Here: the exit hook could not be placed (you'll be put back instead)");
     goodsOn(script.shared);
     if (hereNails()) nailsLoad();
-    wardrobeLoadOn(script.shared, 62.0);  // its lists too: a few pieces a frame otherwise
+    wardrobeLoadOn(script.shared, 62.0, shopName());  // its lists too: a few pieces a frame otherwise
     const uint64_t kind = hereTattoo() ? kBarber : g_here.kind;
     write64(ctl + 0x170, 0);
     write64(ctl + 0x178, kind);

@@ -131,7 +131,7 @@ static void dropCombat(uint64_t p) { g_target.erase(p); g_shooting.erase(p);  //
 static float g_camYaw = 30.f, g_camPitch = -8.f;  // gameplay cam, degrees
 static std::map<int, uint32_t> g_cams; static int g_nextCam = 3, g_activeCam = -1; static bool g_renderScript = false;
 static float g_camPos[3] = {0, 0, 0};
-static float g_camRot[3] = {0, 0, 0};  // 0.12.0: the script camera's pitch and heading (SET_CAM_ROT)
+static float g_camRot[3] = {0, 0, 0};  // 0.12.0: the script camera's pitch and heading (SET_CAM_ROT), degrees
 static int g_groundCalls = 0;
 static float g_simGround = NAN;  // a run's own ground height (the Super Jump run's Explosive Landing); NAN: as before
 static std::map<uint64_t, uint32_t> g_applied;  // vehicle -> the preset applied to it
@@ -465,7 +465,7 @@ namespace wardrobe { bool dressFromWardrobe(bool keepStory); }
 static float g_timeScale = 1.f; static int g_timeScaleCalls = 0;
 static double g_simClock = -1; static int g_simDay = 0; static bool g_simClockStops = false; static int g_simPace = 5000;  // 0.15.5: the game's clock in seconds since midnight (-1: 9:00, still), the days gone by, PAUSE_CLOCK, ms to a minute
 // Weather (0.9.2): the game's previous / next weather and its freeze flag, as SET_WEATHER_TYPE's handler sets them.
-static uint32_t g_wPrev = 0x12345678, g_wNext = 0x12345678; static bool g_wFrozen = false; static float g_wRain = -0.01f;
+static uint32_t g_wPrev = 0x12345678, g_wNext = 0x12345678; static bool g_wFrozen = false; static uint32_t g_wForced = 0; static float g_wRain = -0.01f;
 static uint32_t g_tcMod = 0; static int g_tcIdx = -1;  // the script timecycle modifier
 // Fix Game Weather (0.13.0, KEROSENE_SIM_WFIX): a stand-in for the game's image with 1.0.2.1's weather state at its
 // addresses (weatherfix.cpp), the seasons' tables and the story condition set. The natives below change it as the game
@@ -1047,14 +1047,14 @@ uint64_t* nativeCall() {
             const int hp = g_hp.count(id) ? g_hp[id] : 200; g_hp[id] = std::max(0, hp - int(c[4])); break; } }
     else if (n == "GET_ENTITY_PLAYER_IS_FREE_AIMING_AT" && g_simAimPed) { uint64_t* o = (uint64_t*)E(1); o[0] = g_simAimPed; o[1] = 0xBEEF; g_ret[0] = 1; }
     else if (n == "GET_ENTITY_PLAYER_IS_FREE_AIMING_AT") { uint64_t* o = (uint64_t*)E(1); for (auto& [id, e] : W) if (e.kind == 0 && id != PLAYER && !e.deleted) { o[0] = id; o[1] = 0xBEEF; g_ret[0] = 1; break; } }
-    else if (n == "GET_GAMEPLAY_CAM_ROT") retVec(g_camPitch, 0, g_camYaw);
+    else if (n == "GET_GAMEPLAY_CAM_ROT") retVec(g_camPitch * 0.0174533f, 0, g_camYaw * 0.0174533f);  // radians, as the game
     else if (n == "GET_GAMEPLAY_CAM_COORD") { Ent& p = W[PLAYER]; float k = 0.0174533f; float fx = -std::sin(g_camYaw * k) * std::cos(g_camPitch * k), fy = std::cos(g_camYaw * k) * std::cos(g_camPitch * k), fz = std::sin(g_camPitch * k);
         retVec(p.x + 0.4f * 0 - fx * 4.f, p.y - fy * 4.f, p.z + 0.4f - fz * 4.f); }
     else if (n == "IS_GAMEPLAY_CAM_RENDERING") g_ret[0] = !g_renderScript;
     else if (n == "CREATE_CAMERA") { ++g_camsMade; int h = g_nextCam++; g_cams[h] = uint32_t(E(0)); g_ret[0] = uint64_t(h); }
     else if (n == "SET_CAM_ACTIVE") { if (E(1)) g_activeCam = int(E(0)); }
     else if (n == "SET_CAM_COORD") { g_camPos[0] = fcell(c[1]); g_camPos[1] = fcell(c[1], 1); g_camPos[2] = fcell(c[2]); }
-    else if (n == "SET_CAM_ROT") { g_camRot[0] = fcell(c[1]); g_camRot[2] = fcell(c[2]); }
+    else if (n == "SET_CAM_ROT") { g_camRot[0] = fcell(c[1]) * 57.29578f; g_camRot[2] = fcell(c[2]) * 57.29578f; }
     else if (n == "RENDER_SCRIPT_CAMS") g_renderScript = E(0) && g_activeCam >= 0 && g_cams[g_activeCam] == joaat("DEFAULT_SCRIPTED_FLY_CAMERA");
     else if (n == "IS_CAM_RENDERING") g_ret[0] = g_renderScript && int(E(0)) == g_activeCam;
     else if (n == "DESTROY_CAM") { if (int(E(0)) == g_activeCam) { g_activeCam = -1; } g_cams.erase(int(E(0))); }
@@ -1071,9 +1071,11 @@ uint64_t* nativeCall() {
     else if (n == "SET_TIME_SCALE") { g_timeScale = fcell(E(0)); ++g_timeScaleCalls; }
     else if (n == "SET_WEATHER_TYPE") {
         if (uint32_t(c[1]) && uint32_t(c[2])) g_wPrev = g_wNext = uint32_t(c[0]);
+        if (uint32_t(c[1])) g_wForced = uint32_t(c[2]) ? uint32_t(c[0]) : 0;
         if (g_wfImg && uint32_t(c[1])) wfSetI(0x0AB461CC, uint32_t(c[2]) ? 7 : -1);  // now + kept: forced; now: the cycle's way
     }
-    else if (n == "CLEAR_WEATHER_TYPE_PERSIST" && g_wfImg) wfSetI(0x0AB461CC, -1);
+    else if (n == "CLEAR_WEATHER_TYPE_PERSIST") { g_wForced = 0; if (g_wfImg) wfSetI(0x0AB461CC, -1); }
+    else if (n == "_GET_FORCED_WEATHER") memcpy(reinterpret_cast<void*>(c[0]), &g_wForced, 4);
     else if (n == "CLEAR_OVERRIDE_WEATHER" && g_wfImg) wfSetI(0x0AB46418, -1);
     else if (n == "VI_GET_CLOCK_EPOCH_SECONDS") g_ret[0] = uint64_t(int64_t(wfEpoch()));
     else if (n == "_0xA1AFF1EBFAAD1345" && g_wfImg) {  // the season native: by the season's and the part's name hashes
@@ -1822,6 +1824,7 @@ static int ejectionRun(int phase) {
 // 1.0.2.1's Windows code (here) it says it isn't available and stays off.
 static std::vector<void (*)()> g_simUnloadHandlers;  // ViceHook runs every one, in the order registered
 static void simUnloadRegister(HMODULE, void (*h)()) { if (h) g_simUnloadHandlers.push_back(h); }
+static std::vector<std::string> simTexts();
 static int indoorRun() {
     printf("== 0.14.0 Sprint Indoors (#296) and No Restricted Areas (#290)\n");
     W[PLAYER].model = PLAYER_KEY;
@@ -1833,6 +1836,21 @@ static int indoorRun() {
     auto press = [](const char* label) { const bool ok = selectRow(label, 120); tap(VK_RETURN); frames(3); return ok; };
     auto back = [] { tap(VK_BACK); frames(3); };
     CHECK(g_simUnloadHandlers.size() >= 2, "unload handlers registered: Sprint Indoors and the drivetrain (%d)", int(g_simUnloadHandlers.size()));
+    tap(VK_F7); frames(10);
+    // 0.15.1: Vehicle Pictures' thread holds Kerosene.asi, so a reload ends it through the unload handlers too. Without the
+    // picture file the thread says so on every card it's asked for, and a card nobody works on goes on loading.
+    unsetenv("KEROSENE_SIM_TTPF");
+    auto answered = [](const char* row) {
+        bool said = false;
+        for (int i = selectRow(row, 60) ? 0 : 200; i < 200 && !said; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            for (const std::string& t : simTexts()) said |= t.rfind("The game's picture", 0) == 0;
+        }
+        return said;
+    };
+    CHECK(open("Spawner") && open("Vehicle Spawner") && open("Super") && answered("Emerus") && answered("Furia"),
+          "Vehicle Pictures: its thread answers the cards");
+    for (int i = 0; i < 4; ++i) back();
     tap(VK_F7); frames(10);
     CHECK(open("Player") && open("Movement") && selectRow("Sprint Indoors", 60), "Player > Movement > Sprint Indoors");
     g_simInterior = 7; frames(30);
@@ -1888,6 +1906,10 @@ static int indoorRun() {
           "outside the 1.0.2.1 Windows code: says it isn't available");
     CHECK(!simRemembered().count("remember.world.No Restricted Areas") || simRemembered()["remember.world.No Restricted Areas"] != "1",
           "and stays off (not saved on)");
+    for (int i = 0; i < 4; ++i) back();
+    tap(VK_F7); frames(10);
+    CHECK(open("Spawner") && open("Vehicle Spawner") && open("Super") && selectRow("Thrax", 60) && !answered("Thrax"),
+          "Vehicle Pictures: the unload handler above ended its thread");
     CHECK(g_argMismatch.empty(), "native cell counts match NativeDB");
     printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
@@ -4753,7 +4775,7 @@ static int drivetrainRun(int phase) {
 // the three bytes go in with the fix and come out with it.
 namespace weatherfix { void testUseImage(void* base); }
 namespace ui { std::vector<std::string> testRowLabels(); }
-namespace weather { void testFallen(void* items); void testSnowImage(void* image); int testGroundState(); float testSnowLevelNow(); }
+namespace weather { void testFallen(void* items); void testSnowImage(void* image); int testGroundState(); float testSnowLevelNow(); void settle(); }
 static uint8_t* wfMakeImage() {
     void* m = mmap(nullptr, 0x0AC00000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
     if (m == MAP_FAILED) return nullptr;
@@ -6913,6 +6935,15 @@ static int workshopRun(int phase) {
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
+// 0.15.7: known bad files (KEROSENE_SIM_BLOCKLIST=1 to 4): blocklist_test.cpp
+bool blocklistTest(int phase, WsHarness& h);
+static int blocklistRun(int phase) {
+    WsHarness h;
+    fillHarness(h);
+    if (!blocklistTest(phase, h)) printf("known bad files: no fixture (KEROSENE_SIM_WORKSHOP_FIXTURE): skipped\n");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
 // 0.13.5: the API Test addon (KEROSENE_SIM_APITEST=1): apitest_test.cpp
 bool apitestTest(WsHarness& h);
 static int apitestRun() {
@@ -6983,6 +7014,7 @@ static int themeRun() {
     return g_fail ? 1 : 0;
 }
 static void fillHarness(WsHarness& h) {
+    h.image = [] { return wfMakeImage(); };
     h.root = g_root;
     h.frames = [](int n) { frames(n); };
     h.tap = [](int vk) { tap(vk); };
@@ -7187,7 +7219,8 @@ static int clockRun() {
           good += i > 0 && g_wNext != w && !wild() && std::fabs(g_simTime - from - 60) < 3; }
       CHECK(good == 10, "New Weather Every 1 min: ten times in a row another one after a minute (%d)", good); }
     { auto kept = simRemembered(); CHECK(kept["remember.time_weather.Random Weather"] == "1" && kept["remember.time_weather.New Weather Every"] == "1", "both rows kept for the next session"); }
-    { press("Keep This Weather"); const uint32_t w = g_wNext; minutes(5); CHECK(g_wNext == w && g_wFrozen, "Keep This Weather goes first: 5 minutes later still the same");
+    { press("Keep This Weather"); const uint32_t w = g_wNext; minutes(5); for (int i = 0; i < 12 && !g_wFrozen; ++i) frame();  // 0.15.6: the flag may be in a flip just now
+      CHECK(g_wNext == w && g_wFrozen, "Keep This Weather goes first: 5 minutes later still the same");
       press("Keep This Weather"); minutes(0.9); const bool stayed = g_wNext == w; minutes(0.15); CHECK(stayed && g_wNext != w, "off: a minute more, then the next one"); }
     { const uint32_t w = g_wNext; turn("Snow", 2); minutes(3); const bool snow = g_wNext == joaat("am_drizzle") && g_tcMod == joaat("w_mod_misc_hail"); turn("Snow", -2);
       CHECK(snow && g_wNext == w, "Snow goes first too, and Off brings back the weather from before it"); }
@@ -7573,6 +7606,7 @@ int main() {
     if (getenv("KEROSENE_SIM_LOCKER")) return lockerRun();  // 0.15.5: #432
     if (getenv("KEROSENE_SIM_VPIC")) return vpicRun();
     if (const char* ws = getenv("KEROSENE_SIM_WORKSHOP")) return workshopRun(atoi(ws));
+    if (const char* bl = getenv("KEROSENE_SIM_BLOCKLIST")) return blocklistRun(atoi(bl));
     if (getenv("KEROSENE_SIM_HUD")) return hudRun();
     if (getenv("KEROSENE_SIM_THEME")) return themeRun();
     if (getenv("KEROSENE_SIM_INPUT")) return inputRun();
@@ -7973,6 +8007,21 @@ int main() {
     CHECK(g_wFrozen, "Keep: the game's weather update stopped");
     g_wNext = joaat("am_rain"); frames(45);
     CHECK(g_wPrev == joaat("am_highpressure_cool") && g_wNext == g_wPrev, "a script's change put back within a second");
+    frames(30); g_wNext = joaat("am_rain"); frames(2);
+    CHECK(g_wNext == joaat("am_highpressure_cool"), "and one that comes later at once (0.15.6)");
+    // 0.15.6 (#644): the frozen flag flips for a moment every 4 s, so a launcher's weather fix doesn't let go of the weather
+    { auto flips = [](bool rest) { int n = 0, off = 0; for (int i = 0; i < 1200; ++i) { const bool was = g_wFrozen; frame(); n += was == rest && g_wFrozen != rest; off += g_wFrozen != rest; }
+          for (int i = 0; i < 12 && g_wFrozen != rest; ++i) frame();
+          return n >= 4 && n <= 5 && off <= n * 9 && g_wFrozen == rest; };
+      frames(1); double t = g_simTime; CHECK(flips(true) && countCalls("SET_WEATHER_TYPE", t) == 0, "Keep: off for a moment 4 or 5 times in 20 s, on again each time, and no weather is set for it");
+      CHECK(selectRow("Keep This Weather"), "found Keep This Weather"); tap(VK_RETURN); frames(3);
+      CHECK(!g_wFrozen && flips(false), "without Keep the other way round");
+      const uint32_t ours = g_wForced; g_wForced = joaat("am_rain"); frames(12); t = g_simTime; frames(600);
+      CHECK(!g_wFrozen && countCalls("_SET_WEATHER_TYPE_FROZEN", t) == 0, "a script's own weather is forced: the flag is left alone"); g_wForced = ours;
+      for (int i = 0; i < 400 && !g_wFrozen; ++i) frame();
+      const bool flipped = g_wFrozen; weather::settle();
+      CHECK(flipped && !g_wFrozen, "a plugin reload or another copy of Kerosene in the middle of it: the flag as it was");
+      tap(VK_RETURN); frames(3); CHECK(g_wFrozen, "Keep This Weather on again"); }
     CHECK(selectRow("Rain"), "found Rain"); tap(VK_RIGHT); tap(VK_RIGHT); frames(2);
     CHECK(g_tcMod == joaat("w_mod_precip_100_drizzle"), "Rain Drizzle: the game's drizzle module as the timecycle modifier");
     g_tcIdx = 7; frames(150);
