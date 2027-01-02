@@ -612,6 +612,8 @@ int missionNow() {
     return rd<uint8_t>(kMission) || rd<uint8_t>(kActivity) ? 1 : 0;
 }
 
+int activityNow() { return ready() ? rd<uint8_t>(kActivity) != 0 : -1; }
+
 bool missionOn() { return ready() && rd<uint8_t>(kMission) != 0; }
 
 // DllMain detach: the three bytes back (no natives).

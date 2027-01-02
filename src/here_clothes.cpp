@@ -11,13 +11,17 @@ namespace nativeWardrobe {
 namespace {
 // The wardrobe. The game gives an interaction 7 s to load (5A872 returns 7000), then drops the session. The loop that makes the list (6B1B9B,
 // and its sister 5E9D90) hands over to the next frame once it has 400 points of work (5 and more a piece), 1 to 2 ms of a 32 ms frame: a full
-// wardrobe took about 7 s, one with every piece 18 s.
+// wardrobe took about 7 s, one with every piece 18 s. Ours follow the frames (here_loading.cpp).
 CodeSet g_wardrobeLoad{"the lists' load limits", {{0x5A877, 7000, uint32_t(kWardrobeLoad * 1000), false}, {0x6B1BE9, 400, 4000, false}, {0x5E9E75, 400, 4000, false}}};
+constexpr loadPace::Limits kListPace{400, 4000, 100.0, 60.0};  // (a point here is far less work than one of the mod shop's)
 double g_limitUntil = 0;
 }  // namespace
 void wardrobeLoadOff() { g_wardrobeLoad.off(); }
-void wardrobeLoadOn(uintptr_t shared, double more) {  // shared 0: only longer
-    if (shared) g_wardrobeLoad.on(shared);
+void wardrobeLoadOn(uintptr_t shared, double more, const char* what) {  // shared 0: only longer
+    if (shared) {
+        paceStart(g_wardrobeLoad, what, kListPace, false);
+        g_wardrobeLoad.on(shared);
+    }
     if (g_wardrobeLoad.code) g_limitUntil = util::now() + more;
 }
 bool wardrobeOn(uintptr_t ctl) {
@@ -50,6 +54,7 @@ void clothesOpened(uintptr_t controller) {
     g_shopSeen = false;
     g_openAt = util::now();
 }
+bool wardrobeThere() { return g_shopCtl && read<uintptr_t>(g_shopCtl + 0x68) != 0; }
 bool wardrobeShown() { return (g_openCtl && util::now() - g_openAt < 10.0) || (g_shopCtl && wardrobeOn(g_shopCtl)); }
 void loadLimitTick(double now) {
     shopTick(now);
@@ -137,11 +142,10 @@ void wardCam(double now) {
     room = (std::max)(room, 0.8f);
     g_wCam = CAM::CREATE_CAMERA(util::joaat("DEFAULT_SCRIPTED_CAMERA"), FALSE);
     if (g_wCam < 0) return;
-    const float u = camRad() ? 0.01745329252f : 1.f;
     s_ours = game::vec(at.x - f.x * room, at.y - f.y * room, at.z - f.z * room);
     s_shown = 0;
     CAM::SET_CAM_COORD(g_wCam, s_ours, FALSE);
-    CAM::SET_CAM_ROT(g_wCam, game::vec(view.pitch * u, 0.f, view.yaw * u), 2, FALSE);
+    CAM::SET_CAM_ROT(g_wCam, game::vec(view.pitch * kToRad, 0.f, view.yaw * kToRad), 2, FALSE);
     CAM::SET_CAM_FOV(g_wCam, roomFov(view.fov, whole, room));
     CAM::SET_CAM_ACTIVE(g_wCam, TRUE);
     CAM::RENDER_SCRIPT_CAMS(TRUE, FALSE, 0, TRUE, FALSE, 0);
@@ -150,7 +154,7 @@ void wardCam(double now) {
 // The wardrobe's camera stands 3.2 m before you: you turn to where it has room, and in a narrow place step back for the rest
 void wardSpot(Ped me) {
     constexpr float need = 3.4f;
-    const float unit = camRad() ? 57.2957795f : 1.f, was = game::heading(me) * unit;
+    const float was = game::heading(me) * kToDeg;
     float best = 0.f, bestRoom = -1.f, bestStep = 0.f;
     for (const float turn : {0.f, 30.f, -30.f, 60.f, -60.f, 90.f, -90.f, 120.f, -120.f, 150.f, -150.f, 180.f}) {
         const float front = roomBefore(me, was + turn, need);
@@ -163,7 +167,7 @@ void wardSpot(Ped me) {
     if (best == 0.f && bestStep == 0.f) return;
     const float a = (was + best) * 0.01745329252f;
     const Vector3 c = game::coords(me), to = game::vec(c.x + std::sin(a) * bestStep, c.y - std::cos(a) * bestStep, c.z);
-    ENTITY::SET_ENTITY_HEADING(me, (was + best) / unit);
+    ENTITY::SET_ENTITY_HEADING(me, (was + best) * kToRad);
     if (bestStep > 0.f) {  // only onto the same floor
         const float down = floorUnder(to, me);
         if (down >= 0.f && std::fabs(down - floorBelow(me)) < 0.12f) ENTITY::SET_ENTITY_COORDS_NO_OFFSET(me, to, FALSE, FALSE, FALSE, -1.0f);

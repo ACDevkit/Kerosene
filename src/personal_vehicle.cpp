@@ -1,8 +1,10 @@
 // Kerosene - Make It My Personal Vehicle (EXP; fraustiz's #419). Vehicle > Make It My Personal Vehicle hands the vehicle you're driving to the
-// story's vehicle manager, as the lead you play, so the game itself makes it the personal vehicle: no garage value is written here, two of
-// the game's own functions are called (register, follow). The manager is a field of the story services object (the one Wardrobe Anywhere finds).
+// story's vehicle manager, as the lead you play, so the game itself makes it the personal vehicle: no garage value is written here, and only
+// one function that changes something is called, once (register, 0x3B079C). The manager is a field of the story services object (the one
+// Wardrobe Anywhere finds).
 // The game keeps two records: the vehicle equipped in the lead's garage and the one the story follows. Registering sets both, but the
-// second can be left behind, so the garage is read again until both name this vehicle, and the second is asked for once if needed.
+// second can be left behind, so the garage is read again until both name this vehicle: Kerosene only waits for it. Never call the game's own
+// function that sets the second one (0x3A1A82) again: in fraustiz's four tests in game the vehicle was gone right after it, until a save was loaded.
 // A lead who has a personal vehicle is only given another after a second press, and whether the garage still lists the first is looked at after.
 // The functions and layouts were found by the scripthook-vi project; this code is Kerosene's own.
 // Xbox Series 1.0.2.1 only (here_script.cpp).
@@ -19,7 +21,7 @@ constexpr uint32_t kVehicles = 0x0E8E47D1;  // the story's vehicle program
 constexpr uint32_t kLists = 0xB6CB0CEB, kItems = 0x48391B87;
 constexpr int kSerialDecor = 0x45EEBD7D;
 constexpr uint32_t kReason = 0x8DDD3E99;
-constexpr DWORD kPollMs = 500, kTimeoutMs = 10000;
+constexpr DWORD kPollMs = 500;
 constexpr double kConfirmFor = 15.0;
 
 bool g_running = false;
@@ -58,7 +60,6 @@ struct ItemId {
 };
 struct Garage {
     bool readable = false;
-    ItemId item;                  // the equipped one's
     uint32_t equipped = 0, tracked = 0;
     std::vector<uint32_t> all;    // every vehicle of the lead's
 };
@@ -135,7 +136,7 @@ struct Session {
             if (vmUncertain) return g;
             if (!serial) continue;
             g.all.push_back(serial);
-            if (on) g.item = id, g.equipped = serial, ++equipped;
+            if (on) g.equipped = serial, ++equipped;
         }
         g.readable = equipped < 2;  // two at once isn't what this knows
         return g;
@@ -146,15 +147,17 @@ struct Session {
 std::string registerVehicle(Session s, Vehicle v, bool confirmed) {
     const DWORD start = GetTickCount();
     DWORD askedAt = 0;
+    uint32_t answers = 0;  // rounds since it was asked that could read the garage
     State at;
     at.confirmed = confirmed;
     std::vector<uint32_t> before;
     uint32_t had = 0;
-    const char* waiting = "Personal Vehicle: the game's vehicle manager is not ready";  // said if nothing was asked of the game
-    for (; GetTickCount() - start < kTimeoutMs; WAIT(kPollMs)) {
-        const bool started = at.asked || at.finished;
-        const bool here = !blocked() && playing() == s.key && game::exists(v);
-        if (!started && (!here || !driving(v))) return "Personal Vehicle: stay at the wheel until it's done";
+    const char* const unconfirmed = "Personal Vehicle: the game didn't confirm it";
+    const char* waiting = "Personal Vehicle: the game's vehicle manager is not ready";  // said when the time is over
+    for (; goesOn(at.asked, GetTickCount() - start, GetTickCount() - askedAt, answers); WAIT(kPollMs)) {
+        const bool same = !blocked() && playing() == s.key, here = same && game::exists(v);
+        if (!at.asked && (!here || !driving(v))) return "Personal Vehicle: stay at the wheel until it's done";
+        if (same && !here) return "Personal Vehicle: the vehicle is gone; loading your save may bring it back";
         if (!here) continue;
         // The script machine moves its objects: everything is found again at each round, and before a call that changes something.
         s.script = currentStoryScript();
@@ -162,19 +165,21 @@ std::string registerVehicle(Session s, Vehicle v, bool confirmed) {
         const Garage g = s.garage();
         if (vmUncertain) return "Personal Vehicle: the script call failed; restart the game";
         if (!g.readable) {
-            waiting = "Personal Vehicle: the garage can't be read";
+            if (!at.asked) waiting = "Personal Vehicle: the garage can't be read";
             continue;
         }
-        if (!started) at.trackedBefore = g.tracked, before = g.all, had = g.equipped ? g.equipped : g.tracked;
+        if (at.asked) ++answers;
+        else at.trackedBefore = g.tracked, before = g.all, had = g.equipped ? g.equipped : g.tracked;
         at.serial = serialOf(v);
         at.equipped = g.equipped;
         at.tracked = g.tracked;
         at.sinceAskedMs = at.asked ? GetTickCount() - askedAt : 0;
         const Step step = next(at);
         util::log("Personal Vehicle: this one %08X, equipped %08X, followed %08X, %zu in the garage: step %d", at.serial, g.equipped, g.tracked, g.all.size(), int(step));
-        const char* const failed = "Personal Vehicle: the script call failed; restart the game";
         switch (step) {
-        case Step::Wait: continue;
+        case Step::Wait:
+            waiting = at.serial && at.serial == at.equipped ? "Personal Vehicle: registered, but the game hasn't caught up; load your save" : unconfirmed;
+            continue;
         case Step::Already: return "Personal Vehicle: it's already yours";
         case Step::Another: return "Personal Vehicle: the game chose another vehicle meanwhile";
         case Step::Confirm:
@@ -187,22 +192,17 @@ std::string registerVehicle(Session s, Vehicle v, bool confirmed) {
                 return "Personal Vehicle: this vehicle is now yours, but the one before is no longer in the garage. Load your save if you want it back";
             }
             return "Personal Vehicle: this vehicle is now yours";
-        case Step::Register:
-        case Step::Follow: break;
+        case Step::Register: break;
         }
         const auto now = s.manager();
         if (!now) continue;
         vehicles::letGo(v);  // the spawner never deletes it for room from here on
-        if (step == Step::Follow) {
-            at.finished = true;
-            if (!s.call(kVehicles, 0x3A1A82, {now, v.a, v.b, 1, at.serial, g.item.a, g.item.b, g.tracked, g.tracked ? 1u : 0u})) return failed;
-        } else {
-            at.asked = true;
-            askedAt = GetTickCount();
-            if (!s.call(kVehicles, 0x3B079C, {now, v.a, v.b, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, kReason})) return failed;
-        }
+        at.asked = true;
+        askedAt = GetTickCount();
+        waiting = unconfirmed;
+        if (!s.call(kVehicles, 0x3B079C, {now, v.a, v.b, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, kReason})) return "Personal Vehicle: the script call failed; restart the game";
     }
-    return at.asked || at.finished ? "Personal Vehicle: the game didn't confirm it" : waiting;
+    return at.asked && !answers ? "Personal Vehicle: couldn't check it; retry as the same character, in the same vehicle" : waiting;
 }
 }  // namespace
 

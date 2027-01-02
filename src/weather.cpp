@@ -26,6 +26,7 @@
 #include "kerosene.h"
 #include "undo.h"
 #include "version.h"
+#include "weather_hold.h"
 #include <algorithm>
 
 namespace weather {
@@ -97,6 +98,7 @@ uint32_t g_seen = 0;      // the type the game reports for it
 uint32_t g_gameHash = 0;  // the game's own weather when Kerosene first took over (it's in the cycle)
 double g_check = 0;
 int g_reapplied = 0;
+weatherhold::State g_hold;  // the frozen flag's flips, which keep a launcher's weather fix from letting go of it (0.15.6)
 
 // Our script timecycle modifier: its hash, strength and the index the game gave it. The slot itself is undo.cpp's
 // (0.15.0): an addon's picture preset can be over ours, and then ours waits below it.
@@ -122,8 +124,44 @@ void force(bool clouds) {
     vh::invoke<void>(kSetWeather, g_hash, 1, 1, 0, 0.0f, clouds ? 2 : 0, 0);  // now, persistent; 2: clouds too
 }
 
-void setFrozen(bool on) {
+void putFrozen(bool on) {
     if (game::nativeOk(kFrozen)) vh::invoke<void>(kFrozen, on ? 1 : 0);
+}
+
+// For good: a flip under way (holdTick) is over.
+void setFrozen(bool on) {
+    putFrozen(on);
+    weatherhold::start(g_hold, util::now());
+}
+
+// 0.15.6 (#644): may the frozen flag flip now? Not in an activity, the one flag that has the launchers' weather fixes wait (they
+// count on through SET_MISSION_FLAG's), not over a weather that a script or a mission put in place of ours, and not while an
+// addon's weather.frozen is still in the game: undo.cpp takes that out within a moment of a pick, and leaves the flag alone for as
+// long as the weather is ours (hasFrozen). The log says when that changes: a player's log then shows who took a weather away.
+bool mayFlip() {
+    if (!game::nativeOk(kFrozen)) return false;
+    enum { None, Holding, Activity, Gone };
+    static int s_was = None, s_lines = 0;
+    const uint32_t is = forcedPersist();
+    const bool ours = is && (is == g_hash || is == g_seen);
+    const int state = !ours ? Gone : weatherfix::activityNow() > 0 ? Activity : Holding;
+    if (state != s_was && s_lines < 40) {
+        ++s_lines;
+        if (state == Holding)
+            util::log("weather: holding %s: the frozen flag flips for a moment every %.0f s, so a launcher's weather fix doesn't let go of it",
+                      kTypes[g_cur].label, weatherhold::kEvery);
+        else
+            util::log("weather: %s %s: forced 0x%08X, the game shows 0x%08X -> 0x%08X (mission or activity %d, activity %d)", kTypes[g_cur].label,
+                      state == Gone ? "was taken away by the game, a script or a launcher" : "is in, no flips during an activity", is,
+                      MISC::GET_PREV_WEATHER_TYPE_HASH_NAME(), MISC::GET_NEXT_WEATHER_TYPE_HASH_NAME(), weatherfix::missionNow(), weatherfix::activityNow());
+    }
+    s_was = state;
+    float own = 0;
+    return state == Holding && !undo::own(undo::gameValue(util::joaat("weather.frozen"), {}), &own);
+}
+
+void holdTick(double now) {
+    if (g_cur >= 0 && weatherhold::due(g_hold, now) && weatherhold::step(g_hold, now, mayFlip())) putFrozen(weatherhold::flag(g_hold, g_keep));
 }
 
 // ---- the script timecycle modifier (Rain, Snow) ----
@@ -476,7 +514,8 @@ void apply(int i) {
     g_seen = 0;
     g_reapplied = 0;
     force(true);
-    if (g_keep) setFrozen(true);
+    if (g_keep || g_hold.flipped) setFrozen(g_keep);
+    weatherhold::start(g_hold, util::now());
     const uint32_t prev = MISC::GET_PREV_WEATHER_TYPE_HASH_NAME(), next = MISC::GET_NEXT_WEATHER_TYPE_HASH_NAME();
     if (prev == next && next) g_seen = next;
     const bool refused = next != g_hash && next == before && prev == before;
@@ -534,7 +573,8 @@ void dropDrawn() {
     else if (g_cur == g_drawn && !g_keep) releaseWeather();
     g_drawn = -1;
 }
-void unloadNow() { dropDrawn(); }  // before a plugin reload (world.cpp)
+void settle() { if (g_hold.flipped) setFrozen(g_keep); }
+void unloadNow() { dropDrawn(); settle(); }  // before a plugin reload (world.cpp)
 
 // Snow on the Ground: what Snow and the list ask for, the snow level eased to it (tick), the look of the game's own
 // fallen snow, and winter held where the look can't be set.
@@ -894,8 +934,8 @@ void addItems(int menu) {
         });
 }
 
-// World tick, every frame. Twice a second while Keep This Weather is on (two native reads), and every 2 s while a
-// Rain or Snow module is ours (one read): each puts back what the game or a script took away.
+// World tick, every frame. While Keep This Weather is on (two native reads), and every 2 s while a Rain or Snow module is ours
+// (one read): each puts back what the game or a script took away.
 void tick(double now) {
     // Snow on the Ground: the search's result, the snow level eased to its target (it builds up), the look kept.
     static double s_last = now;
@@ -924,14 +964,17 @@ void tick(double now) {
         }
     }
     if (g_random) drawWeather(now);
+    holdTick(now);
     if (g_cur < 0 || !g_keep || now < g_check) return;
-    g_check = now + 0.5;
     const uint32_t prev = MISC::GET_PREV_WEATHER_TYPE_HASH_NAME(), next = MISC::GET_NEXT_WEATHER_TYPE_HASH_NAME();
     if (!g_seen && prev == next && next) g_seen = next;
     const uint32_t want = g_seen ? g_seen : g_hash;
     if (prev == want && next == want) return;
+    // At once, then not again for half a second: a script that sets its own every frame isn't fought every frame. Without the
+    // clouds: another weather that was there for a tick hasn't moved them, and switching them at once would show.
+    g_check = now + 0.5;
     force(false);
-    setFrozen(true);
+    if (!g_hold.flipped) putFrozen(true);
     if (++g_reapplied <= 20 || g_reapplied % 100 == 0)
         util::log("weather: kept %s: the game had 0x%08X -> 0x%08X, put back (%d)", kTypes[g_cur].label, prev, next, g_reapplied);
 }

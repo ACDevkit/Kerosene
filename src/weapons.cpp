@@ -36,6 +36,7 @@
 #include "kerosene.h"
 #include "gun_locker.h"
 #include "saved_lines.h"
+#include "search_text.h"
 #include "undo.h"
 
 #include "weapons_catalog.inc"
@@ -1523,18 +1524,18 @@ int buildMenu() {
     // Search All (0.13.0): weapons by name, given as from Give Weapons (the category pages are shared, so not indexed).
     search::addSource("Weapons", [](ui::Menu& m, const std::string& q) {
         validate();
-        const std::string l = util::lower(util::trim(q));
+        const std::string l = searchtext::fold(util::trim(q));
         if (l.empty()) return;
         for (const Weapon& w : g_all) {
             const std::string nm = shownName(w.hash);
-            if (util::lower(nm).find(l) == std::string::npos && util::lower(w.name).find(l) == std::string::npos) continue;
+            if (searchtext::fold(nm).find(l) == std::string::npos && searchtext::fold(w.name).find(l) == std::string::npos) continue;
             giveRow(m, w);
             m.items.back().label = nm;
         }
         // The unique variants (their pages are shared, one per weapon, so Search All doesn't index them)
         for (const CatVariant* v : g_variants) {
             const std::string nm = i18n::nameHash("weapon", v->mod, v->name);
-            if (util::lower(nm).find(l) == std::string::npos && util::lower(v->name).find(l) == std::string::npos) continue;
+            if (searchtext::fold(nm).find(l) == std::string::npos && searchtext::fold(v->name).find(l) == std::string::npos) continue;
             variantRow(m, *v);
             m.items.back().label = nm;
         }
@@ -1755,11 +1756,10 @@ int variantsOf(uint32_t gun, int* count) {
 std::vector<std::pair<uint32_t, std::string>> findWeapons(const std::string& text, size_t most) {
     validate();
     std::vector<std::pair<uint32_t, std::string>> out;
-    std::vector<std::string> words;
-    for (const std::string& t : util::split(util::lower(util::trim(text)), ' ')) if (!t.empty()) words.push_back(t);
+    const std::vector<std::string> words = searchtext::terms(searchtext::fold(util::trim(text)));
     if (words.empty()) return out;
     for (const Weapon& w : g_all) {
-        const std::string n = shownName(w.hash), l = util::lower(n), e = util::lower(w.name);
+        const std::string n = shownName(w.hash), l = searchtext::fold(n), e = searchtext::fold(w.name);
         bool all = true;
         for (const std::string& t : words) if (l.find(t) == std::string::npos && e.find(t) == std::string::npos) { all = false; break; }
         if (all) out.emplace_back(w.hash, n);
