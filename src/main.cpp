@@ -315,6 +315,7 @@ void uiMain() {
             PERF("world::tick", world::tick(now));
             PERF("restricted::tick", restricted::tick(now));  // No Restricted Areas
             PERF("sandbox::tick", sandbox::tick(now));  // Sandbox (0.12.0, Gamen0ut's #174)
+            PERF("loot::tick", loot::tick(now));  // World > Loot (0.15.6)
             PERF("noclip::tick", noclip::tick(now, dt));
             PERF("animals::tick", animals::tick(now));
             PERF("freecam::tick", freecam::tick(now, dt));
@@ -338,6 +339,7 @@ void uiMain() {
 #endif
             PERF("spooner::drawHud", spooner::drawHud());
             PERF("visuals::draw", visuals::draw());
+            PERF("loot::draw", loot::draw());
             PERF("aimassist::draw", aimassist::draw());
             bool tachometer = false;  // #211: Drivetrain & Sound's tachometer takes the speedometer's place while it shows
             PERF("drive::draw", tachometer = drive::draw());

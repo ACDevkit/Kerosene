@@ -387,6 +387,12 @@ std::vector<uint32_t> partsOf(uint32_t slot);
 enum class Goal { Both, Road, Dirt };  // rate best on asphalt and off it together, or on one of them
 std::map<uint32_t, uint32_t> allround(const std::vector<Choice>& choices, Goal goal);
 }  // namespace vperf
+namespace loot {  // World > Loot (loot.cpp, 0.15.6)
+void tick(double now);
+void draw();
+void reset();
+int buildMenu();
+}  // namespace loot
 // Saved Vehicles (vehsaved.cpp, 0.11.1): the vehicle you're in, 1:1 (model, kit, every slot's part, every part fitted),
 // in Kerosene\vehicles_saved.ini; 10 slots, 10 more at a time up to 200.
 namespace vsaved {

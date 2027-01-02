@@ -817,6 +817,7 @@ int buildMenu() {
             world::reset();
             mtimers::off(true);  // 0.15.5: at once, nothing ticks after this
             sandbox::reset();
+            loot::reset();
             visuals::reset();
             npc::reset();
             drive::off();
@@ -883,6 +884,7 @@ int buildMenu() {
             world::reset();
             mtimers::off();
             sandbox::reset();
+            loot::reset();
             visuals::reset();
             npc::reset();
             drive::off();
