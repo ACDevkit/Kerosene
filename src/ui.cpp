@@ -3518,7 +3518,6 @@ namespace {
 // ViceHook calls the keyboard handler once per key transition (never for Windows' auto-repeat), so a held key repeats
 // here: after kRepeatDelay, every kRepeatRate (Windows' defaults are about 0.5 s and 30 a second).
 constexpr double kRepeatDelayText = 0.42, kRepeatRateText = 0.033;
-constexpr size_t kTextMax = 40;  // characters (not bytes) a text box takes, typed or pasted
 
 struct TextEntry {
     bool active = false, live = false;
@@ -3664,26 +3663,10 @@ std::string clipboardLine() {
 #endif
     return util::trim(out);
 }
-void clipboardSet(const std::string& text) {
-#ifdef _WIN32
-    if (text.empty() || !OpenClipboard(nullptr)) return;
-    EmptyClipboard();
-    const std::wstring w = util::toWide(text);
-    if (HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, (w.size() + 1) * sizeof(wchar_t))) {
-        if (void* p = GlobalLock(g)) {
-            memcpy(p, w.c_str(), (w.size() + 1) * sizeof(wchar_t));
-            GlobalUnlock(g);
-            if (!SetClipboardData(CF_UNICODETEXT, g)) GlobalFree(g);
-        } else {
-            GlobalFree(g);
-        }
-    }
-    CloseClipboard();
-#endif
-}
 
 // Puts text in at the caret (in place of everything after Ctrl+A), as much as fits in kTextMax characters.
 bool insertText(std::string t, bool sayCut) {
+    if (t.empty()) return false;  // a failed paste leaves the selection alone
     if (g_text.all) {
         g_text.value.clear();
         g_text.caret = 0;
@@ -3769,8 +3752,8 @@ KeyResult textKey(int vk, bool repeat, bool shift, bool ctrl, bool alt) {
     if (ctrl && !alt) {  // shortcuts (Ctrl+Alt is AltGr: a character on many layouts)
         switch (vk) {
         case 'A': g_text.all = !v.empty(); return KeyResult::None;
-        case 'C': clipboardSet(v); return KeyResult::None;
-        case 'X': clipboardSet(v); return clearAll() ? KeyResult::Changed : KeyResult::None;
+        case 'C': copyText(v); return KeyResult::None;
+        case 'X': return copyText(v) && clearAll() ? KeyResult::Changed : KeyResult::None;
         case 'V': return insertText(clipboardLine(), true) ? KeyResult::Changed : KeyResult::None;
         default: return KeyResult::None;  // other Ctrl+letters type nothing (Ctrl+A isn't an "a")
         }
@@ -4131,6 +4114,33 @@ float SnapY(float y) { return std::round(y * g_winH) / g_winH; }
 float PX(float px) { return px / g_winW; }
 float PY(float py) { return py / g_winH; }
 float winAspect() { return g_winW / g_winH; }
+
+bool copyText(const std::string& text) {
+#ifdef _WIN32
+    const std::wstring w = util::toWide(text);
+    if (w.empty()) return false;
+    HWND owner = gameWindow();
+    if (!owner) return false;
+    const size_t bytes = (w.size() + 1) * sizeof(wchar_t);
+    HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if (!g) return false;
+    void* p = GlobalLock(g);
+    if (!p) { GlobalFree(g); return false; }
+    memcpy(p, w.c_str(), bytes);
+    GlobalUnlock(g);
+    // Prepare the text before clearing the clipboard. Windows takes ownership only on success.
+    bool copied = false;
+    if (OpenClipboard(owner)) {
+        copied = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, g) != nullptr;
+        CloseClipboard();
+    }
+    if (!copied) GlobalFree(g);
+    return copied;
+#else
+    (void)text;
+    return false;
+#endif
+}
 
 namespace {
 bool g_drew = false;  // rect or text drew this frame (wine::frame: Gamescope, #38)
@@ -5273,6 +5283,28 @@ int linkByKey(const std::vector<Item>& items, const std::string& key) {
         if (items[i].type == Type::Link && sameKey(items[i].key, key)) return int(i);
     return -1;
 }
+// A selection-dependent action must reach exactly one target, even after its keys go through settings.ini.
+// Check both when adding a favorite and when using one saved before a duplicate appeared.
+bool canRestoreSelection(const RowRef& r, int target) {
+    if (!r.chainKnown || r.chain.empty()) return false;
+    // The final key ends the INI value. A trailing separator becomes a space and is trimmed on load.
+    if (r.chain.back().empty() || r.chain.back().find_last_not_of(" |=\t\r\n") != r.chain.back().size() - 1) return false;
+    int page = 0;
+    const Item* link = nullptr;
+    for (std::string key : r.chain) {
+        for (char& c : key)
+            if (c == '|' || c == '=' || c == '\n' || c == '\r') c = ' ';
+        link = nullptr;
+        for (const Item& it : get(page).items) {
+            if (it.type != Type::Link || !sameKey(it.key, key)) continue;
+            if (link) return false;
+            link = &it;
+        }
+        if (!link || link->target < 0 || link->target >= menuCount()) return false;
+        page = link->target;
+    }
+    return page == target && link && link->fn;
+}
 int rowByKey(const std::vector<Item>& items, const std::string& key) {
     for (size_t i = 0; i < items.size(); ++i)
         if (sameKey(items[i].key, key)) return int(i);
@@ -5355,6 +5387,8 @@ bool currentRef(RowRef* out) {
     r.key = it.key;
     if (f.chain) r.chain = *f.chain;
     else r.chainKnown = false;
+    // Rename changes the bookmark page's title while its incoming link still has the old name.
+    if (it.needsSelection && (!canRestoreSelection(r, f.menu) || r.chain.back() != m.title)) return false;
     *out = std::move(r);
     return true;
 }
@@ -5362,7 +5396,7 @@ int findRef(const RowRef& r, int* index, bool* live, bool* setupOut) {
     if (index) *index = -1;
     if (live) *live = false;
     if (setupOut) *setupOut = false;
-    if (r.key.empty()) return -1;
+    if (r.key.empty() || r.invalidated()) return -1;
     int page = -1;
     bool setup = false;  // a link on the way sets something up first (a category): the rows behind it need it
     if (r.chainKnown) {
@@ -5384,12 +5418,14 @@ int findRef(const RowRef& r, int* index, bool* live, bool* setupOut) {
         setup = true;  // opened by an action: what it set up isn't known
     }
     const int i = rowByKey(get(page).items, r.key);
+    if (i >= 0 && get(page).items[size_t(i)].needsSelection && !canRestoreSelection(r, page)) return -1;
     if (index) *index = i;
     if (live) *live = i >= 0 && !setup;
     if (setupOut) *setupOut = setup;
     return page;
 }
 bool goToRef(const RowRef& r, bool run) {
+    if (r.invalidated()) return false;
     if (!g_open) open();
     textInputStop();
     g_nav.clear();
@@ -5426,6 +5462,8 @@ bool goToRef(const RowRef& r, bool run) {
     std::vector<Item>& items = get(f.menu).items;
     const int i = rowByKey(items, r.key);
     if (i < 0) return lost("no row", r.key);
+    if (items[size_t(i)].needsSelection && !canRestoreSelection(r, f.menu))
+        return lost("missing or ambiguous selection", r.key);
     f.sel = i;
     clampScroll(f, int(items.size()));
     g_snap = true;

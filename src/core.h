@@ -264,6 +264,8 @@ struct RowRef {
     std::vector<std::string> chain;
     std::string page, key;
     bool chainKnown = true;
+    // An unknown path is empty. An invalidated favorite keeps its old path for identification only.
+    bool invalidated() const { return !chainKnown && !chain.empty(); }
     bool operator==(const RowRef& o) const { return chainKnown == o.chainKnown && chain == o.chain && page == o.page && key == o.key; }
 };
 
@@ -304,6 +306,7 @@ struct Item {
     std::shared_ptr<const RowRef> ref;
     std::shared_ptr<const Thing> thing;  // 0.13.0: the thing this row stands for (Menu::thing), if any
     int hotkeyRow = -1;                  // 0.15.0 (#411): the Hotkey this row picks a key for (setsHotkey()), or -1
+    bool needsSelection = false;         // Key Bindings don't replay the links that select a row's target. Favorites do.
     std::function<uint32_t()> swatch;    // 0.13.5: a colour drawn as a small chip before its value (the Theme Studio)
     std::string offWhy;                  // 0.15.0: why the row can't be used (offIf()), shown with its N/A badge; "" when it can
     bool adjustable() const { return type == Type::Toggle || type == Type::Int || type == Type::Float || type == Type::List; }
@@ -374,6 +377,8 @@ void markAllNewSeen();
 int unseenNewCount();     // rows and pages of this version not seen yet (pages built so far)
 void rebuildMenu(int id); // run a dynamic page's rebuild() now, so its rows exist (remember.cpp restores into them)
 int currentMenu();
+bool copyText(const std::string& text);  // UTF-8 to the system clipboard, false if unavailable
+constexpr size_t kTextMax = 40;  // characters (not bytes) a text box takes, typed or pasted
 // A text box (a name, a search). 0.13.0: a caret you move (Left / Right, Ctrl for a word, Home / End), Delete,
 // Ctrl+Backspace / Ctrl+Delete for a word, Ctrl+A / C / X / V, and a held key repeats as in any text box. Characters
 // come from your keyboard layout (ViceHook's keyToText: Shift, AltGr), else the plain US keys. While it's open no key
@@ -644,6 +649,8 @@ int thingTotal();                      // things of every kind
 // the row for an id again (false: not found). Modules register theirs when they build their menus.
 void addKind(const char* kind, const char* title, const char* desc, std::function<bool(ui::Menu&, const std::string&)> row);
 bool has(const ui::RowRef& r);
+void bookmarkChanged(const std::string& name, bool overwritten = false);
+void bookmarksReloaded();
 bool marked(int menu, const ui::Item& it);  // the menu marks a row that's a favorite
 void toggleSelected();                 // = on a row: adds it (a link: its page), or takes it off
 void toggleCurrentPage();              // Shift+= : the page you're on, added or taken off

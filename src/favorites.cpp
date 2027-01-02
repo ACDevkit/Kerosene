@@ -33,6 +33,7 @@ constexpr const char* kPrefix = "favorite.";
 struct Fav {
     ui::RowRef ref;
     std::string name;   // your own name for it (Rename), "" for the row's own
+    std::string xyz;    // bookmark copy only: what this name meant when the favorite was added
     std::string label;  // the row's name when it was added: shown when it can't be found now
 };
 std::vector<Fav> g_favs;
@@ -81,13 +82,30 @@ ui::RowRef kept(ui::RowRef r) {
 std::string markOf(const std::string& page, const std::string& key) { return page + "|" + key; }
 void remark() {
     g_marks.clear();
-    for (const Fav& f : g_favs) g_marks.insert(markOf(f.ref.page, f.ref.key));
+    for (const Fav& f : g_favs)
+        if (!f.ref.invalidated()) g_marks.insert(markOf(f.ref.page, f.ref.key));
 }
 int indexOf(const ui::RowRef& r) {
     const ui::RowRef k = kept(r);
     for (size_t i = 0; i < g_favs.size(); ++i)
         if (g_favs[i].ref == k) return int(i);
     return -1;
+}
+
+// Editing bookmarks.txt can give another spot the same name. Match the exact text the action
+// would copy, including its rounding. A missing or ambiguous name has no usable position.
+bool copiesBookmark(const ui::RowRef& r) {
+    return r.page == "bookmark" && r.key == "Coordinates" && r.chainKnown && !r.chain.empty();
+}
+std::string bookmarkXYZ(const ui::RowRef& r) {
+    std::string xyz;
+    for (const auto& spot : bookmarks::list()) {
+        if (clean(spot.name) != r.chain.back()) continue;
+        if (!xyz.empty()) return {};
+        xyz = bookmarks::coordinateText(spot.pos);
+        if (xyz.empty()) return {};
+    }
+    return xyz;
 }
 
 void save() {
@@ -99,7 +117,9 @@ void save() {
     ini.kv = std::move(others);
     for (size_t i = 0; i < g_favs.size(); ++i) {
         const Fav& f = g_favs[i];
-        std::string v = f.ref.page + "|" + f.ref.key + "|" + (f.ref.chainKnown ? "1" : "0") + "|" + clean(f.name) + "|" + clean(f.label);
+        // Only this action has a qualified key. Older builds won't run it by name alone.
+        const std::string key = copiesBookmark(f.ref) ? "Coordinates@" + f.xyz : f.ref.key;
+        std::string v = f.ref.page + "|" + key + "|" + (f.ref.chainKnown ? "1" : "0") + "|" + clean(f.name) + "|" + clean(f.label);
         for (const std::string& k : f.ref.chain) v += "|" + k;
         ini.set(kPrefix + std::to_string(i + 1), v);
     }
@@ -131,6 +151,12 @@ void load() {
         f.name = util::trim(p[3]);
         f.label = p[4];
         for (size_t i = 5; i < p.size(); ++i) f.ref.chain.push_back(p[i]);
+        if (f.ref.page == "bookmark" && f.ref.key.rfind("Coordinates@", 0) == 0) {
+            f.xyz = f.ref.key.substr(strlen("Coordinates@"));
+            f.ref.key = "Coordinates";
+        }
+        // Legacy favorites have no recorded position. Leave them removable, never guess a target.
+        if (copiesBookmark(f.ref) && (f.xyz.empty() || f.xyz != bookmarkXYZ(f.ref))) f.ref.chainKnown = false;
         found.push_back({n, std::move(f)});
     }
     std::stable_sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -140,7 +166,8 @@ void load() {
             util::log("favorites: more than %d in settings.ini: the rest are left out", kMax);
             break;
         }
-        if (indexOf(kv.second.ref) < 0) g_favs.push_back(std::move(kv.second));
+        // Different saved bookmarks can lose the same name. Keep each unavailable row until its owner removes it.
+        if (kv.second.ref.invalidated() || indexOf(kv.second.ref) < 0) g_favs.push_back(std::move(kv.second));
     }
     std::vector<std::pair<int, ThingFav>> things;
     for (const auto& kv : ini.kv) {
@@ -194,6 +221,10 @@ void add(const ui::RowRef& r, const std::string& label, bool page) {
         return util::notify("Favorites is full (%d): take one off first (= on it)", kMax);
     Fav f;
     f.ref = kept(r);
+    if (copiesBookmark(f.ref)) {
+        f.xyz = bookmarkXYZ(f.ref);
+        if (f.xyz.empty()) return util::notify("Coordinates unavailable");
+    }
     f.label = label;
     g_favs.push_back(std::move(f));
     save();
@@ -511,6 +542,26 @@ void addKind(const char* kind, const char* title, const char* desc, std::functio
 }
 bool has(const ui::RowRef& r) { return indexOf(r) >= 0; }
 
+// An explicit overwrite follows the new position. A rename or deletion releases the name.
+void bookmarkChanged(const std::string& name, bool overwritten) {
+    const std::string link = clean(name);
+    bool changed = false;
+    for (Fav& f : g_favs) {
+        if (!copiesBookmark(f.ref) || f.ref.chain.back() != link) continue;
+        if (overwritten) f.xyz = bookmarkXYZ(f.ref);
+        if (!overwritten || f.xyz.empty()) f.ref.chainKnown = false;
+        changed = true;
+    }
+    if (changed) save();
+}
+
+// Reload Data Files reads bookmarks without reloading Favorites. Don't write settings on a read.
+void bookmarksReloaded() {
+    for (Fav& f : g_favs)
+        if (copiesBookmark(f.ref) && f.xyz != bookmarkXYZ(f.ref)) f.ref.chainKnown = false;
+    remark();
+}
+
 bool marked(int menu, const ui::Item& it) {
     if (menu == g_menu || menu == g_orgMenu || menu == g_itemMenu || menu == g_kindMenu) return false;  // Favorites: every row is one
     // 0.14.2 (#151): a kind Favorites doesn't keep (the Spooner's rows, which carry one only for their picture) is a row
@@ -536,7 +587,8 @@ void toggleSelected() {
     }
     ui::RowRef r;
     if (!ui::currentRef(&r)) return util::notify("This row can't be a favorite");
-    const int i = indexOf(r);
+    // buildFavorites lists g_favs in order. Two unavailable rows can have identical references.
+    const int i = cur == g_menu && r.invalidated() ? sel : indexOf(r);
     if (i >= 0) {
         remove(i);
         if (cur == g_menu) ui::refresh();

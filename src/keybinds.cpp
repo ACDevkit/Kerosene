@@ -122,7 +122,7 @@ std::pair<int, int> locate(const Binding& b) {
             if (bool(m.rebuild) != (pass == 1)) continue;
             if (pass == 1) ui::rebuildMenu(id);
             for (size_t i = 0; i < m.items.size(); ++i)
-                if (m.items[i].key == b.row) return {id, int(i)};
+                if (m.items[i].key == b.row && !m.items[i].needsSelection) return {id, int(i)};
         }
     }
     return {-1, -1};
@@ -226,6 +226,7 @@ void startAdd() {
         if (index < 0 || index >= int(m.items.size())) return;
         const ui::Item& it = m.items[size_t(index)];
         if (menu == g_menu || menu == g_editMenu) return util::notify("Key Bindings' own rows can't be bound");
+        if (it.needsSelection) return util::notify("This row needs a selection. Add it to Favorites instead of binding a key.");
         if (!ui::runnable(it) || it.key.empty())
             return util::notify("%s can't be bound: it only shows something", it.label.c_str());
         // 0.15.0 (#411): a key on such a row opened its page and waited for a key each time, instead of doing what it says.

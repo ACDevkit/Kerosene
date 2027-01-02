@@ -1,5 +1,6 @@
 // Kerosene - coordinate bookmarks: named X, Y, Z spots saved to Kerosene\bookmarks.txt.
 #include "kerosene.h"
+#include <cstdio>
 
 namespace bookmarks {
 namespace {
@@ -67,6 +68,16 @@ void waypoint() {
     teleport::go(r);
 }
 
+bool finitePosition(const Vector3& p) {
+    return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
+}
+
+void copyCoordinates(const Vector3& p) {
+    const std::string text = coordinateText(p);
+    if (text.empty()) return util::notify("Coordinates unavailable");
+    util::notify(ui::copyText(text) ? "Coordinates copied" : "Couldn't copy coordinates");
+}
+
 // "X Y Z" (or "X Y": find the ground). Returns 3 or 2 numbers read, 0 if neither.
 int parseXYZ(const std::string& s, Vector3* out) {
     std::string t = s;
@@ -78,6 +89,14 @@ int parseXYZ(const std::string& s, Vector3* out) {
     return n;
 }
 }  // namespace
+
+// Keep the precision of bookmarks.txt. A partial paste could turn X Y Z into a different destination.
+std::string coordinateText(const Vector3& p) {
+    if (!finitePosition(p)) return {};
+    char text[ui::kTextMax + 1];
+    const int n = std::snprintf(text, sizeof(text), "%.3f %.3f %.3f", p.x, p.y, p.z);
+    return n > 0 && size_t(n) < sizeof(text) ? std::string(text, size_t(n)) : std::string();
+}
 
 void rememberSpot() {
     Entity e = game::mover();
@@ -128,6 +147,7 @@ void load() {
         if (p.size() > 4 && !util::trim(p[4]).empty() && !readNumber(p[4], heading)) continue;
         g_marks.push_back({util::trim(p[0]), game::vec(x, y, z), heading});
     }
+    favorites::bookmarksReloaded();
     util::log("bookmarks: %zu loaded", g_marks.size());
 }
 
@@ -166,9 +186,17 @@ int buildMenu() {
                 teleport::go(r);
             });
         })
-        .info("Current Position", "Where you are now.", [] {
-            Vector3 p = game::coords(game::mover());
-            return util::fmt("%.1f  %.1f  %.1f", p.x, p.y, p.z);
+        .action("Copy Coordinates", "Copy your current X Y Z to the clipboard. Paste with Ctrl+V in Go to Coordinates.", [] {
+            const Entity e = game::mover();
+            if (!game::exists(e)) return util::notify("Coordinates unavailable");
+            copyCoordinates(game::coords(e));
+        })
+        .saveAs("Current Position")  // keep existing Favorites
+        .val([] {
+            const Entity e = game::mover();
+            if (!game::exists(e)) return std::string();
+            const Vector3 p = game::coords(e);
+            return finitePosition(p) ? util::fmt("%.1f  %.1f  %.1f", p.x, p.y, p.z) : std::string();
         });
     settingsm::hotkeyRow(ui::get(teleportM), ui::Hotkey::Waypoint, "Waypoint Hotkey");
     settingsm::hotkeyRow(ui::get(teleportM), ui::Hotkey::UndoTeleport, "Undo Teleport Hotkey");
@@ -217,7 +245,11 @@ int buildMenu() {
          })
             .action("Rename...", "Give it a new name.", [] {
                 ui::textInput("New name:", g_marks[size_t(g_sel)].name, [](const std::string& s) {
-                    g_marks[size_t(g_sel)].name = clean(s);
+                    Mark& mark = g_marks[size_t(g_sel)];
+                    const std::string name = clean(s);
+                    if (name == mark.name) return;
+                    favorites::bookmarkChanged(mark.name);
+                    mark.name = name;
                     save();
                     ui::refresh();
                 });
@@ -226,6 +258,7 @@ int buildMenu() {
                 Entity e = game::mover();
                 g_marks[size_t(g_sel)].pos = game::coords(e);
                 g_marks[size_t(g_sel)].heading = game::heading(e);
+                favorites::bookmarkChanged(g_marks[size_t(g_sel)].name, true);
                 save();
                 util::notify("Updated \"%s\"", g_marks[size_t(g_sel)].name.c_str());
             })
@@ -234,17 +267,24 @@ int buildMenu() {
                 if (t >= g_deleteArmed) { g_deleteArmed = t + 3.0; return util::notify("Press Delete again to confirm"); }
                 g_deleteArmed = 0;
                 std::string n = g_marks[size_t(g_sel)].name;
+                favorites::bookmarkChanged(n);
                 g_marks.erase(g_marks.begin() + g_sel);
                 g_sel = -1;
                 save();
                 util::notify("Deleted \"%s\"", n.c_str());
                 ui::pop();
             })
-            .info("Coordinates", "", [] {
-                if (g_marks.empty()) return std::string();
-                const Mark& mk = g_marks[size_t(std::max(0, std::min(g_sel, int(g_marks.size()) - 1)))];
-                return util::fmt("%.2f  %.2f  %.2f", mk.pos.x, mk.pos.y, mk.pos.z);
+            .action("Copy Coordinates", "Copy this bookmark's X Y Z without teleporting. Paste with Ctrl+V in Go to Coordinates.", [] {
+                if (g_sel < 0 || g_sel >= int(g_marks.size())) return util::notify("Coordinates unavailable");
+                copyCoordinates(g_marks[size_t(g_sel)].pos);
+            })
+            .saveAs("Coordinates")  // keep existing Favorites
+            .val([] {
+                if (g_sel < 0 || g_sel >= int(g_marks.size())) return std::string();
+                const Vector3& p = g_marks[size_t(g_sel)].pos;
+                return finitePosition(p) ? util::fmt("%.2f  %.2f  %.2f", p.x, p.y, p.z) : std::string();
             });
+        m.items.back().needsSelection = true;
     };
     return teleportM;
 }

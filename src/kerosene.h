@@ -744,6 +744,7 @@ struct Place { std::string name; Vector3 pos; };
 std::vector<Place> find(const std::string& query, const Vector3& from, size_t max);
 }  // namespace locations
 namespace bookmarks {
+std::string coordinateText(const Vector3& p);  // XYZ as copied and kept with a Favorite, empty if unavailable
 int buildMenu();
 void load();
 void rememberSpot();  // call right before a teleport of the player: Undo Last Teleport comes back here
