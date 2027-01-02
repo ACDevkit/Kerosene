@@ -187,6 +187,8 @@ int equip(int inv, const uint64_t guid[2], bool on, uint32_t reason) {
 // ============================================================================================
 namespace {
 constexpr uint32_t kJason = 0x072B3FF4u, kLucia = 0xD058819Fu;
+// The Character row can change while the restore worker waits. Only that worker uses this lead.
+int g_restoreLead = 0;
 int g_who = 0;                 // 0 automatic (the character you are), 1 Jason, 2 Lucia
 bool g_ownedOnly = false, g_allGenders = false;  // 0.10.0: the whole catalog by default (people only saw what they owned)
 // Clothes Only (Syarx): outfits saved while it's on hold clothing and accessories only, and while it's on, wearing any
@@ -419,6 +421,7 @@ std::string label(const CatItem& c) {
 
 // 1 Jason, 0 Lucia, for the character the menu works on.
 int whoMale() {
+    if (g_restoreLead && jobs::here()) return g_restoreLead == 1;
     if (g_who == 1) return 1;
     if (g_who == 2) return 0;
     // The story character whose ped you are (or were before a model change).
@@ -1867,8 +1870,23 @@ void takeAll() {
         ui::refresh();
     });
 }
+// The worker runs one job at a time. Allow OFF to queue behind Take Off Everything, but don't
+// queue another restore or start stripping again until that restore has finished.
+bool g_puttingBack = false;
+struct RestoreDone {
+    ~RestoreDone() { g_restoreLead = 0; g_puttingBack = false; }
+};
+bool restoring() {
+    if (!g_puttingBack) return false;
+    util::notify(i18n::tr("Putting clothes back").c_str());
+    return true;
+}
+bool wearingLook();
+void putBack();
+void livePutBack();
 // The Stay Undressed toggle: on strips now (the same job as Take Off Everything) and keeps checking from then on.
-void keepToggled() {
+void keepToggled(bool live = false) {
+    if (restoring()) { g_keep = false; return; }
     std::string why;
     if (g_keep && !metaped::supported(&why)) {
         g_keep = false;
@@ -1881,7 +1899,8 @@ void keepToggled() {
         util::notify(i18n::tr("Stay Undressed on: clothes that come back are taken off again").c_str());
         takeAll();
     } else {
-        util::notify(i18n::tr("Stay Undressed off: Put Clothes Back dresses you").c_str());
+        if (live) livePutBack();
+        else if (!wearingLook()) putBack();  // resetting a borrowed look discards edits; leave that to the manual action
     }
 }
 // Put Clothes Back: Jason or Lucia dressed in place in what the wardrobe says they wear (a respawn only when that fails).
@@ -1893,6 +1912,7 @@ bool wearingLook() {
     return true;
 }
 void putBack() {
+    if (restoring()) return;
     g_shoeless = false;
     // 0.13.1: in a look from Wear Their Look, the clothes to put back are the look's own: your changes to it dropped
     if (wearlook::active()) return wearlook::resetLook();
@@ -1903,13 +1923,18 @@ void putBack() {
     if (who != "Jason" && who != "Lucia")
         return util::notify(i18n::tr("%s isn't a story character: pick the model again in Model Changer to dress it").c_str(), i18n::tr(who).c_str());
     const int forWho = who == "Jason" ? 1 : 2;  // the wardrobe of the character you are, whatever the Character row says
-    jobs::post(i18n::tr("Putting clothes back").c_str(), [forWho, who] {
-        const int keepWho = g_who;
-        g_who = forWho;
+    g_puttingBack = jobs::post(i18n::tr("Putting clothes back").c_str(), [forWho, who, target] {
+        RestoreDone done;
+        if (target != game::me() || !alive(target) || controlledName(target) != who || wearlook::active())
+            return util::notify(i18n::tr("Character changed. Use Put Clothes Back on the original character.").c_str());
+        g_restoreLead = forWho;
         // 0.14.0 (#83): after Take Off Everything, exactly what they wore then (the outfit kept, worn 1:1). A piece the game
         // wouldn't put back keeps the set for another press.
         Dressing& d = dressing(forWho);
-        if (!d.undressed.empty() && alive(persPed())) {
+        if (persPed() != target) {
+            return util::notify(i18n::tr("Character changed. Use Put Clothes Back on the original character.").c_str());
+        }
+        if (!d.undressed.empty()) {
             const std::string list = d.undressed;
             wearOutfit(list, i18n::tr("the clothes from before Take Off Everything"), ++g_outfitPress, true);
             const Ped sp = persPed();
@@ -1939,13 +1964,15 @@ void putBack() {
             }
             d.off.clear();
             if (left.empty()) d.undressed.clear(), d.set.clear();
-            else util::log("wardrobe: %s: %zu kept piece%s not back on [%s]: kept for another Put Clothes Back", who.c_str(), left.size(),
-                           left.size() == 1 ? "" : "s", pieceList(left).c_str());
+            else {
+                util::notify(i18n::tr("Some pieces are still missing. Try Put Clothes Back again.").c_str());
+                util::log("wardrobe: %s: %zu kept piece%s not back on [%s]: kept for another Put Clothes Back", who.c_str(), left.size(),
+                          left.size() == 1 ? "" : "s", pieceList(left).c_str());
+            }
             saveDressing(forWho);
             g_ownStripped.erase(forWho);  // the kept outfit had the game's own pieces too
             if (g_keptBare[forWho] && alive(sp) && failsafe::health(sp, forWho == 1) != 0 && keepInSave(sp, forWho == 1 ? kJason : kLucia))
                 g_keptBare[forWho] = false;  // 0.13.1: dressed again in the outfit the game keeps, for the next save
-            g_who = keepWho;
             return ui::refresh();
         }
         // 0.12.0 (TheAngryPenguin's report): the game's own accessories stay on, and the ones Take Off Everything took off
@@ -1972,7 +1999,6 @@ void putBack() {
             if (keepInSave(persPed(), forWho == 1 ? kJason : kLucia)) g_keptBare[forWho] = false;
         }
         if (look != Look::Failed) forgetDressing(who);  // dressed again: Wearing Now's Off rows are cleared (#83)
-        g_who = keepWho;
         if (look == Look::Failed) util::notify(i18n::tr("%s: couldn't dress the character: %s").c_str(), i18n::tr(who).c_str(), i18n::tr(g_lookWhy).c_str());
         else util::notify(i18n::tr("%s is dressed again").c_str(), i18n::tr(who).c_str());
         ui::refresh();
@@ -4349,6 +4375,25 @@ bool liveReady(Ped* p, std::string* who, bool change = true) {
     *who = pedLabel(*p);
     return true;
 }
+void livePutBack() {
+    Ped q;
+    std::string who;
+    if (!liveReady(&q, &who)) return;
+    if (g_liveMode != Live::Self) {
+        stateOf(q).keep = g_liveKeep = false;
+        jobs::post(i18n::tr("Putting clothes back").c_str(), [q, who] { restorePed(q, who); });
+        return;
+    }
+    if (restoring()) return;
+    stayUndressedOff("you asked for the clothes back");
+    const auto model = game::modelOf(q);
+    g_puttingBack = jobs::post(i18n::tr("Putting clothes back").c_str(), [q, who, model] {
+        RestoreDone done;
+        if (game::me() != q || !alive(q) || game::modelOf(q) != model)
+            return util::notify(i18n::tr("Character changed. Use Put Clothes Back on the original character.").c_str());
+        restorePed(q, who);
+    });
+}
 void livePut(uint32_t id, std::string name) {
     if (isBody(id)) return util::notify(i18n::tr("That's the body: it stays").c_str());
     Ped p;
@@ -4641,8 +4686,8 @@ void liveRows(ui::Menu& m) {
              });
     if (g_liveMode == Live::Self) {
         m.toggle(i18n::tr("Stay Undressed"), &g_keep, i18n::tr("Keeps you undressed: clothes the game puts back come "
-                 "off again within half a second. Turns off when you put something on."),
-                 [] { if (g_keep && game::exists(game::me())) snapshot(game::me()); keepToggled(); }).exp()
+                 "off again within half a second. Switch off to put clothes back. Turns off when you put something on."),
+                 [] { if (g_keep && !g_puttingBack && game::exists(game::me())) snapshot(game::me()); keepToggled(true); }).exp()
             .noSave();  // never undresses anyone by itself at a game start (Remember Options)
         shoelessRow(m);
     } else if (ok) {
@@ -4662,14 +4707,7 @@ void liveRows(ui::Menu& m) {
     }
     m.action(i18n::tr("Put Clothes Back"), i18n::tr("Puts this ped back in the clothes they wore before Kerosene "
              "changed them."),
-             [] {
-                 Ped q;
-                 std::string who;
-                 if (!liveReady(&q, &who)) return;
-                 if (g_liveMode == Live::Self) stayUndressedOff("you asked for the clothes back");
-                 else stateOf(q).keep = g_liveKeep = false;
-                 jobs::post(i18n::tr("Putting clothes back").c_str(), [q, who] { restorePed(q, who); });
-             });
+             livePutBack);
     m.link("Character Looks", g_liveLooks, i18n::tr("The game's looks for this ped's model, each a whole outfit, "
            "including ones it never picks at random. Select one to put it on."))
         .val([] { const int n = liveLookCount(); return n < 0 ? std::string("-") : util::fmt("%d", n); })
@@ -7000,7 +7038,7 @@ int buildMenu() {
                      "character you control, underwear included. The wardrobe isn't changed: Put Clothes Back dresses "
                      "them again."), [] { takeAll(); });
             m.toggle(i18n::tr("Stay Undressed"), &g_keep, i18n::tr("Keeps whoever you control undressed: clothes the "
-                     "game puts back come off within half a second. Turns off when you put something on."), [] { keepToggled(); }).exp()
+                     "game puts back come off within half a second. Switch off to put clothes back. Turns off when you put something on."), [] { keepToggled(); }).exp()
                 .noSave();  // never undresses anyone by itself at a game start (Remember Options)
             shoelessRow(m);
         }
