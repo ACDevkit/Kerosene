@@ -213,6 +213,12 @@ stack_test=$(mktemp)
 trap 'rm -f -- "$stack_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../menu_stack_test.cpp -o "$stack_test" && "$stack_test"
 )
+# Category Customization (0.15.6): the rows' order, the icons' names, the typed characters that are kept.
+(
+layout_test=$(mktemp)
+trap 'rm -f -- "$layout_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../home_layout_test.cpp -o "$layout_test" && "$layout_test"
+)
 # A plane's boosts: off with the brake, back with the throttle (0.15.0, #404, #353).
 (
 plane_test=$(mktemp)

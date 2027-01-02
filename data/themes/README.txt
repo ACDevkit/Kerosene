@@ -71,6 +71,18 @@ IMAGES  (PNG, JPG or GIF; every part below takes a picture as <part>_image too)
   description_image           stretched over the description box
   footer_image                stretched over the footer
 
+ICONS (0.15.6)
+  A theme in its own folder can bring its own icons: PNG files in an icons folder beside its theme.ini. No key is needed.
+  They show when the player picks Theme in Settings > Appearance > Category Customization.
+    icons\player.png           before the category's name on the main menu (Category Icons on, Icon Type: Theme). The names:
+                               search_all, favorites, player, weapons, vehicle, teleport, spawner, world, npc_inspector,
+                               visuals, creator_freecam, spooner, sandbox, mission, workshop, addons, settings
+    icons\end.png              at the end of every row that opens a page, in place of the > (End Icon Type: Theme)
+  - A category the theme has no icon for shows Kerosene's, from themes\icons. Without an end.png the > stays.
+  - Square with see-through edges, 64 x 64 or so (end.png can be narrower). They're drawn in their own colours, dimmer on
+    the rows that aren't selected: white suits a dark theme.
+  - Theme Studio's Export doesn't take the icons folder yet: add it to the zip by hand.
+
 ON / OFF  (1 or 0)
   snow, candy_cane            the Christmas effects (Settings > Appearance > Snow switches the snow on and off);
                               the built-in Christmas theme also has its lights, holly and icicles (Kerosene\xmas)

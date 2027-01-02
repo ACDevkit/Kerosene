@@ -82,6 +82,8 @@ Then `keybinds.cpp` (Settings > Key Bindings: any key, combination or pad combo 
 closed, through `ui::pickRow` / `ui::runRow`; 0.11.0, from Gamen0ut's #109), `favorites.cpp` and `search.cpp` (0.13.0:
 Favorites and Search All, on the menu engine alone: rows named by `ui::RowRef`, found with `ui::findRef`, reached with
 `ui::goToRef`; a module offers its things by name to Search All with `search::addSource`, made by its own row code),
+`homemenu.cpp` (0.15.6: Category Customization; hidden rows stay on the page, last, and `ui::Menu::shown` leaves them out;
+its rules are in `home_layout.h`, its icons in `data/themes/icons`),
 `weapons.cpp` (0.13.0: the weapon catalog from `src/weapons_catalog.inc`, which `tools/re/gen_weapons.py` writes from the
 game's item catalog with the locale keys; `research/weapons/CATALOG.md`; simulator `KEROSENE_SIM_WEAPONS=1`),
 `items.cpp` (0.13.0: the Item Spawner, from `src/items_catalog.inc`, which `tools/re/gen_items.py` writes from the game's
