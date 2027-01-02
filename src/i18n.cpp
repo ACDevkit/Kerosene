@@ -133,20 +133,24 @@ bool setLanguage(const std::string& requested) {
     g_active.clear();
     if (selected != "en-US") {
         const std::map<std::string, std::string> english = readLocale("en-US.ini");
+        auto entries = readLocale(selected + ".ini");
         int dropped = 0;
-        for (const auto& p : readLocale(selected + ".ini")) {
-            // Any text can reach a printf (util::fmt / notify translate their format): check every one with a %.
-            if (p.second.find('%') != std::string::npos) {
-                const auto en = english.find(p.first);
-                const bool ok = !hasPercentN(p.second) &&
-                                (en == english.end() ? formatSpecs(p.second).empty() : formatSpecs(en->second) == formatSpecs(p.second));
+        for (auto it = entries.begin(); it != entries.end();) {
+            const auto& [key, value] = *it;
+            const auto en = english.find(key);
+            // Check both sides: a translation can drop every placeholder and have no '%' left.
+            if (value.find('%') != std::string::npos || (en != english.end() && en->second.find('%') != std::string::npos)) {
+                const bool ok = !hasPercentN(value) &&
+                                (en == english.end() ? formatSpecs(value).empty() : formatSpecs(en->second) == formatSpecs(value));
                 if (!ok) {
-                    if (++dropped <= 5) util::log("i18n: %s %s: its format doesn't match the English; English is shown", selected.c_str(), p.first.c_str());
+                    if (++dropped <= 5) util::log("i18n: %s %s: its format doesn't match the English; English is shown", selected.c_str(), key.c_str());
+                    it = entries.erase(it);
                     continue;
                 }
             }
-            g_active[p.first] = p.second;
+            ++it;
         }
+        g_active.swap(entries);
         util::log("i18n: %s loaded, %zu entries (%d dropped for a format mismatch)", selected.c_str(), g_active.size(), dropped);
     }
     g_language = selected;
