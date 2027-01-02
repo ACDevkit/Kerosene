@@ -123,6 +123,12 @@ axis_test=$(mktemp)
 trap 'rm -f -- "$axis_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../dpad_axis_test.cpp -o "$axis_test" && "$axis_test"
 )
+# Steal Cars runs on Windows. Exercise the entry logic with a fake scene on Linux too.
+(
+entry_test=$(mktemp)
+trap 'rm -f -- "$entry_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../steal_cars_test.cpp -o "$entry_test" && "$entry_test"
+)
 # Match PC Clock's and Faster Clock's rules (0.15.5).
 (
 pc_clock_test=$(mktemp)

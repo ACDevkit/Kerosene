@@ -10,7 +10,7 @@
 // IsFriendly calls, the per-ped unlock and muting; on its own it keeps only the melee inputs from the input disables),
 // Spare Story Characters (within Attack Anyone) and Steal Cars (the vehicle theft bans: area bits 0x12 and 0x13, the
 // only ones the vehicle check was asked about in the lab). The hooks go in with No Restricted Areas; the switches only
-// change which answers they change.
+// change which answers they change. Steal Cars also checks the vehicle itself on an entry attempt.
 //
 // How (game build 1.0.2.1 only; every routine's first bytes were checked against game_scarlett_master.exe 1.0.2.1, PE
 // timestamp 1794606036, and are checked again in the running game before anything is changed):
@@ -55,6 +55,7 @@
 #include <cstring>
 
 #if defined(_WIN32) && defined(_MSC_VER)
+#include "steal_cars.h"
 #include <intrin.h>
 #include <tlhelp32.h>
 #endif
@@ -1227,12 +1228,108 @@ void logReasons() {
     }
 }
 
+// An area check is only one possible refusal. A car parked by a script
+// may have its own driver lock, and may not occur in GET_CLOSEST_VEHICLE.
+// Interaction and short line-of-sight fallback inspired by Picerus' AVUR.
+struct EntryScene {
+    caraccess::EntryButton button;
+    bool press(double now) {
+        // Use the menu's existing samples as a fallback for vehicles for which
+        // GTA disables Enter altogether. No individual HID reads or pool walks.
+        static const Hash enter = util::joaat("INPUT_ENTER");
+        static const bool hasEnterInput = game::nativeOk(0xE224B6D0A7FBE8EFull);
+        const bool physical = ui::keyPressed('F') || (ui::padBitsNow() & ~ui::padBitsPrev() & 0x8000);
+        const bool mapped = hasEnterInput && PAD::IS_CONTROL_JUST_PRESSED(0, enter);
+        return button.press(physical, mapped, now);
+    }
+    Ped player() const {
+        if (ui::isOpen() || ui::textInputActive() || CAM::IS_SCREEN_FADED_OUT() ||
+            STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS())
+            return {};
+        const Ped p = game::me();
+        return game::exists(p) && !ENTITY::IS_ENTITY_DEAD(p) ? p : Ped{};
+    }
+    bool ready(Ped p) const {
+        return !PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(p, FALSE) && vnokey::supported() &&
+               game::nativeOk(0x88EA2F09E464074Eull) && game::nativeOk(0x36FC48F69C23E0DDull);
+    }
+    bool seated(Ped p) const { return PED::IS_PED_SITTING_IN_ANY_VEHICLE(p) != FALSE; }
+    bool driving(Ped p, Vehicle v) const {
+        return PED::GET_VEHICLE_PED_IS_USING(p, FALSE) == v && game::exists(v) &&
+               VEHICLE::GET_DRIVER_OF_VEHICLE(v) == p;
+    }
+    bool valid(Ped p, Vehicle v) const {
+        return game::exists(v) && ENTITY::IS_ENTITY_A_VEHICLE(v) && !ENTITY::IS_ENTITY_DEAD(v) &&
+               game::dist(game::coords(p), game::coords(v)) <= 6.f;
+    }
+    Vehicle entering(Ped p) const {
+        Vehicle v = PED::GET_VEHICLE_PED_IS_ENTERING(p, FALSE);
+        if (!v.valid()) v = PED::GET_VEHICLE_PED_IS_ENTERING(p, TRUE);
+        return v;
+    }
+    Vehicle ray(Ped p, Vector3 a, Vector3 b) const {
+        const int h = SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE(a, b, -1, p, 7);
+        if (!h) return {};
+        alignas(16) uint64_t hit[2]{}, pos[2]{}, normal[2]{}, ent[2]{};
+        // Each out parameter needs space for a full native value, including the two-cell entity handle.
+        if (vh::invoke<uint32_t>(0xAEF704E212175383ull, h, hit, pos, normal, ent, FALSE) != 2 || !(hit[0] & 255))
+            return {};
+        const Vehicle v{ent[0], ent[1]};
+        return valid(p, v) ? v : Vehicle{};
+    }
+    Vehicle focus(Ped p) const {
+        if (!CAM::IS_GAMEPLAY_CAM_RENDERING() || !PED::IS_PED_ON_FOOT(p)) return {};
+        if (game::nativeOk(0x3CD0DB1EC11E0857ull)) {
+            alignas(16) uint64_t out[2]{};
+            if (PLAYER::GET_PLAYER_INTERACTION_TARGET_ENTITY(game::player(), reinterpret_cast<Any>(out), FALSE,
+                                                             FALSE)) {
+                const Vehicle v{out[0], out[1]};
+                if (valid(p, v)) return v;
+                if (game::exists(v)) return {}; // interacting with someone or something else
+            }
+        }
+        // Try the space in front of the player first, then the camera line of sight.
+        const Vector3 from = game::coords(p);
+        Vehicle v = ray(p, from, game::offset(p, 0.f, 3.8f, 0.f));
+        if (v.valid()) return v;
+        const Vector3 c = CAM::GET_GAMEPLAY_CAM_COORD(), d = game::rotToDir(CAM::GET_GAMEPLAY_CAM_ROT(2));
+        return ray(p, c, game::vec(c.x + 12 * d.x, c.y + 12 * d.y, c.z + 12 * d.z));
+    }
+    bool locked(Vehicle v) const {
+        const int state = VEHICLE::GET_VEHICLE_DOOR_LOCK_STATUS(v);
+        return state > 1 || (game::nativeOk(0x4ED3FB8C7EAA94AFull) && TASK::_0x4ED3FB8C7EAA94AF(v));
+    }
+    void unlock(Ped p, Vehicle v, bool again, bool direct) const {
+        const int state = VEHICLE::GET_VEHICLE_DOOR_LOCK_STATUS(v);
+        VEHICLE::_0x88EA2F09E464074E(v, p, FALSE);
+        VEHICLE::SET_DONT_ALLOW_PLAYER_TO_ENTER_VEHICLE_IF_LOCKED_FOR_PLAYER(v, FALSE);
+        if (again && !VEHICLE::GET_DRIVER_OF_VEHICLE(v).valid()) {
+            VEHICLE::SET_VEHICLE_EXCLUSIVE_DRIVER(v, Ped{}, 0);
+            for (int door = 0; door < 4; ++door) VEHICLE::SET_VEHICLE_INDIVIDUAL_DOORS_LOCKED(v, door, 1);
+        }
+        if (!VEHICLE::IS_VEHICLE_DRIVEABLE(v, FALSE, FALSE)) VEHICLE::SET_VEHICLE_UNDRIVEABLE(v, FALSE);
+        vnokey::unlock(v);
+        if (again || (state > 1 && !locked(v)))
+            util::log("steal cars: %s%s lock %d -> %d", direct ? "door" : "focus", again ? " retry" : "", state,
+                      VEHICLE::GET_VEHICLE_DOOR_LOCK_STATUS(v));
+    }
+    void start(Vehicle v) const {
+        if (locked(v)) vnokey::unlock(v);
+    }
+};
+EntryScene entryScene;
+caraccess::Attempt<Vehicle> entryAttempt;
+
 // The parts' own switches, for the hooks on the game's threads. Attack Anyone going off: muted peds may speak again.
 void sync() {
     const bool live = g_on && g_state > 0;
     g_spareLive = g_spare ? 1 : 0;
     _InterlockedExchange(&g_gunLive, live && g_weapons ? 1 : 0);
     _InterlockedExchange(&g_carLive, live && g_cars ? 1 : 0);
+    if (!live || !g_cars) {
+        entryAttempt.clear();
+        entryScene.button = {};
+    }
     const long hurt = live && g_attack ? 1 : 0;
     if (_InterlockedExchange(&g_hurtLive, hurt) && !hurt) unmuteAll();
 }
@@ -1272,6 +1369,7 @@ void tick(double now) {
     if (!g_on || g_state <= 0) return;
     logReasons();
     sync();
+    if (g_cars) entryAttempt.tick(entryScene, now, true);
     look(now);
     inputIds();
     if (g_weapons) clearStored();
@@ -1349,7 +1447,7 @@ void addItems(int worldMenu) {
                 "Jason or Lucia (whoever you aren't) and your group keep their protection, so the story can't end in "
                 "Wasted. Off: anyone can be shot and killed.",
                 [] { apply(); })
-        .toggle("Steal Cars", &g_cars, "Take cars near the neighbourhood, where the game says you're too close to it.",
+        .toggle("Steal Cars", &g_cars, "Lift area theft bans and unlock the car you try to enter, including display cars. Try again if its doors stay locked.",
                 [] { apply(); })
         .info("Status", "Whether the game's checks are lifted, and how often they've been since the game started.",
               [] { return status(); });
