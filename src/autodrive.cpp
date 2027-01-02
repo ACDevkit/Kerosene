@@ -8,14 +8,14 @@
 //
 // The player ped gets the game's own drive task (TASK_VEHICLE_DRIVE_TO_COORD, the call Menyoo's Auto Drive uses in GTA V)
 // with a cruise speed and a driving style: the game's own driver AI does the driving. The natives are in this build's
-// table, but their arguments are GTA V's. Everything it starts it also stops: on arrival, when you press a driving key,
+// table, but their arguments are GTA V's. Everything it starts it also stops: on arrival, when you take over,
 // leave the vehicle, change vehicles, die, or press the hotkey / Stop again.
 //
 // A car goes to the road node nearest the target (a point off the road left the task circling), slows down on the last
 // stretch and rolls to a stop. Standing still behind another vehicle (a red light, a queue) is waiting, not stuck; stuck
-// with nothing behind, it backs up a little before it tries again. Speed and style apply at once while driving and are
-// kept in settings.ini (auto_drive_speed, auto_drive_style). Targets: the map waypoint (followed when you move it), a
-// saved location, or any of the named places; or none (Cruise Around: TASK_VEHICLE_DRIVE_WANDER). Boats
+// with nothing behind, it backs up a little before it tries again. Speed, style and takeover controls apply at once and
+// are kept in settings.ini (auto_drive_speed, auto_drive_style, auto_drive_takeover). Targets: the map waypoint (followed
+// when you move it), a saved location, any of the named places, or none (Cruise Around: TASK_VEHICLE_DRIVE_WANDER). Boats
 // (TASK_BOAT_MISSION), helicopters (TASK_HELI_MISSION, lands at the end) and planes (TASK_PLANE_MISSION) get the game's
 // own pilot tasks with GTA V's arguments: not yet checked in game (the menu says so).
 //
@@ -130,6 +130,7 @@ constexpr int kMissionGoto = 4, kMissionLand = 20;  // GTA V's eVehicleMission
 enum class Kind { Car, Boat, Heli, Plane };
 enum class Target { Waypoint, Fixed, Wander };
 enum class Phase { Off, Driving, Reversing, Stopping, Landing };
+enum Takeover { DrivingInputs, IgnoreTriggers, HotkeyOrMenu };  // list order and auto_drive_takeover in settings.ini
 
 Phase g_phase = Phase::Off;
 Kind g_kind = Kind::Car;
@@ -137,7 +138,8 @@ Target g_target = Target::Waypoint;
 std::string g_label;                       // the place's name (Fixed)
 int g_speedKmh = 90;
 int g_style = 0;
-int g_savedSpeed = -1, g_savedStyle = -1;  // what settings.ini has
+int g_takeover = DrivingInputs;
+int g_savedSpeed = -1, g_savedStyle = -1, g_savedTakeover = -1;  // what settings.ini has
 bool g_loaded = false;
 bool g_slow = false;                       // on the last stretch (cruise speed lowered)
 Vehicle g_car;
@@ -181,20 +183,27 @@ void loadSettings() {
     if (ini.load(iniPath())) {
         g_speedKmh = std::max(30, std::min(200, ini.geti("auto_drive_speed", g_speedKmh)));
         g_style = std::max(0, std::min(kStyleCount - 1, ini.geti("auto_drive_style", g_style)));
+        // Only an exact choice disables any controls. A missing or malformed value keeps the usual takeover.
+        const std::string mode = ini.get("auto_drive_takeover");
+        g_takeover = mode == "1" ? IgnoreTriggers : mode == "2" ? HotkeyOrMenu : DrivingInputs;
     }
     g_savedSpeed = g_speedKmh;
     g_savedStyle = g_style;
+    g_savedTakeover = g_takeover;
 }
 
 void saveSettings() {
-    if (g_speedKmh == g_savedSpeed && g_style == g_savedStyle) return;
+    if (g_speedKmh == g_savedSpeed && g_style == g_savedStyle && g_takeover == g_savedTakeover) return;
     util::Ini ini;
     ini.load(iniPath());  // keep everything else
+    if (ini.unread) return;
     ini.seti("auto_drive_speed", g_speedKmh);
     ini.seti("auto_drive_style", g_style);
+    ini.seti("auto_drive_takeover", g_takeover);
     if (ini.save(iniPath(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n")) {
         g_savedSpeed = g_speedKmh;
         g_savedStyle = g_style;
+        g_savedTakeover = g_takeover;
         settingsm::save();  // puts settings.ini's own header back (it keeps the auto_drive_* keys)
     }
 }
@@ -408,15 +417,16 @@ bool vehicleNear(const Vector3& p) {
     return false;
 }
 
-// You're driving: a driving key, or on a pad the left stick or either trigger.
+// Only driving input is optional (#464). The hotkey and Stop Auto Drive work in every mode.
 bool driveKeyDown() {
+    if (g_takeover == HotkeyOrMenu) return false;
     static const int keys[] = {'W', 'A', 'S', 'D', VK_SPACE, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT};
     for (int k : keys) if (ui::keyDown(k)) return true;
     util::Pad pad{};
     if (util::padFollow(&pad)) {  // 0.14.5 (#341): with pad_input=0 too, the pad still takes the wheel back
         constexpr int kStick = 16000, kTrigger = 60;  // well past the dead zone: a resting stick or finger isn't driving
-        if (std::abs(int(pad.lx)) > kStick || std::abs(int(pad.ly)) > kStick || pad.leftTrigger > kTrigger || pad.rightTrigger > kTrigger)
-            return true;
+        if (std::abs(int(pad.lx)) > kStick || std::abs(int(pad.ly)) > kStick) return true;
+        return g_takeover != IgnoreTriggers && (pad.leftTrigger > kTrigger || pad.rightTrigger > kTrigger);
     }
     return false;
 }
@@ -544,12 +554,16 @@ void begin(Target t, const Vector3& to, const std::string& label) {
     g_speedWas = 0, g_easyUntil = 0, g_hitAt = -100, g_lastN = 0, g_logged = 0, g_logAt = g_since + 2.0, g_why = "";
     giveTask(me, v);
     std::string key = ui::keyName(ui::hotkey(ui::Hotkey::AutoDrive));
+    if (key.empty() && pads::enabled()) key = ui::padComboName(ui::padCombo(ui::Hotkey::AutoDrive));
     if (key.empty()) key = i18n::tr("Stop Auto Drive");  // no hotkey picked
+    const bool manual = g_takeover == HotkeyOrMenu;
     if (t == Target::Wander)
-        util::notify("Cruise Around: on (%d km/h). A driving key or %s takes over", g_speedKmh, key.c_str());
+        util::notify(manual ? "Cruise Around: on (%d km/h). Take over with %s"
+                            : "Cruise Around: on (%d km/h). A driving key or %s takes over", g_speedKmh, key.c_str());
     else
-        util::notify("Auto Drive: on the way (%d km/h, %.1f km). A driving key or %s takes over", int(cruise() * 3.6f + 0.5f),
-                     flatDist(at, g_dest) / 1000.f, key.c_str());
+        util::notify(manual ? "Auto Drive: on the way (%d km/h, %.1f km). Take over with %s"
+                            : "Auto Drive: on the way (%d km/h, %.1f km). A driving key or %s takes over",
+                     int(cruise() * 3.6f + 0.5f), flatDist(at, g_dest) / 1000.f, key.c_str());
 }
 
 // Where you are: the vehicle you're in, else you.
@@ -594,7 +608,7 @@ void tick(double now) {
     loadSettings();
     if (ui::hotkeyPressed(ui::Hotkey::AutoDrive)) toggle();
     if (g_phase == Phase::Off) return;
-    // Your own keys take over at once (every frame, not only on the checks below), unless the menu has them.
+    // Check the selected takeover controls every frame, unless the menu has them.
     if (now - g_since > kGrace && !ui::isOpen() && driveKeyDown()) return end("Auto Drive off: you're driving");
     if (now < g_next) return;
     g_next = now + (g_phase == Phase::Driving || g_phase == Phase::Landing ? kCheckEvery : 0.1);
@@ -758,7 +772,7 @@ int buildMenu() {
 
     ui::get(id)
         .action("Drive to Waypoint", "Your vehicle drives itself to the map waypoint and stops there; a car follows the "
-                "GPS route, the line on the map. Set a waypoint, sit in the driver's seat, then press. Steer or brake to take over.",
+                "GPS route, the line on the map. Set a waypoint, sit in the driver's seat, then press.",
                 [] { start(); })
         .val([] {
             if (!active()) return i18n::tr("Off");
@@ -776,6 +790,10 @@ int buildMenu() {
                  "corners and the end). Changes at once and is remembered.", [] { applyChange(); })
         .list("Driving Style", &g_style, styles, "Calm obeys traffic rules, Fast weaves and runs red lights, "
               "Aggressive goes flat out, Off-Road cuts across fields. Changes at once.", [] { applyChange(true); })
+        .list("Takeover Controls", &g_takeover, {"Driving Inputs", "Ignore RT/LT", "Hotkey or Menu"},
+              "Driving keys, the left stick and RT/LT stop Auto Drive by default. Ignore just RT/LT or all driving inputs. "
+              "You can still use Stop Auto Drive or a bound hotkey.", saveSettings)
+        .noSave()  // saved above, so Remember Options won't restore a second copy
         .info("Vehicle Type", "What Auto Drive treats your vehicle as: Car, Boat, Helicopter (lands at the end) or "
               "Plane (hands you control at the end).", [] {
             const Vehicle v = game::vehicle();

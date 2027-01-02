@@ -4286,8 +4286,36 @@ static int driveRun() {
     CHECK(gpsTasks(t) == 1 && notedSince("Auto Drive: on the way", n0), "K starts Auto Drive");
     n0 = g_notes.size(); tap('K'); frames(5);
     CHECK(notedSince("Auto Drive stopped", n0), "K again stops it");
+    // #464: change takeover controls mid-trip. The hotkey and Stop work in every mode.
+    tap('K'); frames(80); tap(VK_F7); frames(10);
+    CHECK(selectRow("Takeover Controls", 40), "Auto Drive > Takeover Controls");
+    tap(VK_RIGHT); frames(3);
+    CHECK(vautodrive::active(), "the menu has the arrow key");
+    tap(VK_F7); frames(5);
+    g_simPadRT = g_simPadLT = 255; frames(5);
+    CHECK(vautodrive::active(), "Ignore RT/LT: both triggers held");
+    g_simPadLX = -16001; frames(3); g_simPadLX = g_simPadRT = g_simPadLT = 0;
+    CHECK(!vautodrive::active(), "Ignore RT/LT: steering still takes over");
+    tap(VK_F7); frames(10);
+    CHECK(selectRow("Takeover Controls", 40), "takeover row again");
+    tap(VK_RIGHT); frames(3); tap(VK_F7); frames(5);
+    tap('K'); frames(80);
+    g_simPadLY = 20000; g_simPadLT = 200; tap('W'); g_simPadLY = g_simPadLT = 0;
+    CHECK(vautodrive::active(), "Hotkey or Menu: driving inputs leave the task running");
+    tap('K'); frames(5);
+    CHECK(!vautodrive::active(), "Hotkey or Menu: K stops it");
+    tap(VK_F7); frames(10);
+    CHECK(press("Cruise Around") && vautodrive::active() && press("Stop Auto Drive") && !vautodrive::active(),
+          "Hotkey or Menu: Stop Auto Drive works too");
+    CHECK(selectRow("Takeover Controls", 40), "restore driving inputs");
+    tap(VK_RIGHT); frames(3); tap(VK_F7); frames(5);
+    tap('K'); frames(80); g_simPadLT = 60; frames(3);
+    CHECK(vautodrive::active(), "back to default: LT at the threshold");
+    g_simPadLT = 61; frames(3); g_simPadLT = 0;
+    CHECK(!vautodrive::active(), "back to default: LT past the threshold takes over");
     { FILE* f = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "r"); char line[256]; std::string all, first;
       while (f && fgets(line, sizeof line, f)) { if (first.empty()) first = line; all += line; } if (f) fclose(f);
+      CHECK(all.find("auto_drive_takeover=0") != std::string::npos, "settings.ini: back to driving inputs");
       CHECK(all.find("waypoint_key=J") != std::string::npos && all.find("auto_drive_key=K") != std::string::npos && all.find("undo_teleport_key=auto") != std::string::npos,
             "settings.ini: waypoint_key=J, auto_drive_key=K, undo_teleport_key=auto");
       CHECK(first.rfind("# Kerosene settings", 0) == 0 && all.find("# Hotkeys (menu_key") != std::string::npos, "settings.ini keeps its header and the hotkey help"); }
