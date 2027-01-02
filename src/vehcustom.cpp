@@ -209,14 +209,7 @@ void tickNitro(double now) {
 }
 }  // namespace
 
-// Built once, linked from Vehicle.
-int buildMenu(const std::function<void(ui::Menu&)>& afterPaint) {
-    static int s_id = -1;
-    if (s_id >= 0) return s_id;
-    // 0.11.0: Vehicle > Vehicle Modifications, everything a mod shop changes: the paint on a page of its own (its rows
-    // keep their remembered values under vehicle_mods), the game's presets and the tracker (afterPaint: vehicles.cpp),
-    // nitrous and parts.
-    const int id = s_id = ui::create("Vehicle Modifications", "vehicle_mods");
+int buildPaint() {
     const int paintM = ui::create("Paint", "vehicle_paint");
     ui::get(paintM).rememberAs = "vehicle_mods";
     std::vector<std::string> presets;
@@ -269,10 +262,11 @@ int buildMenu(const std::function<void(ui::Menu&)>& afterPaint) {
             const size_t n = vmods::paints().size();
             return n ? util::fmt(i18n::tr("%zu paints").c_str(), n) : i18n::tr("not readable");
         });
-    ui::get(id).link("Paint", paintM, "Custom primary and secondary paint in any color, live as you change it. 13 "
-                     "presets and Restore Original Paint.");
-    if (afterPaint) afterPaint(ui::get(id));
-    ui::get(id)
+    return paintM;
+}
+
+void addNitrous(ui::Menu& m) {
+    m
         .action("Nitrous", "Fits or removes basic nitrous on your vehicle. Fire it while accelerating: L3 on a pad, "
                 "the horn key on keyboard.", [] {
             const Vehicle v = inVehicle();
@@ -297,7 +291,7 @@ int buildMenu(const std::function<void(ui::Menu&)>& afterPaint) {
                 util::notify("Unlimited Nitrous needs natives this game build doesn't have");
             }
         })
-        .exp()
+        .exp().rememberUnder("vehicle_mods")
         .action("Refill Nitrous", "Fills the nitrous of the vehicle you're in once.", [] {
             const Vehicle v = game::vehicle();
             if (!game::exists(v)) return util::notify("Get in a vehicle first");
@@ -307,7 +301,6 @@ int buildMenu(const std::function<void(ui::Menu&)>& afterPaint) {
             util::notify("Nitrous refilled");
         })
         .exp();
-    return id;
 }
 
 void tick(double now) {

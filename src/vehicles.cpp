@@ -1229,15 +1229,10 @@ void reset() {
 int buildOptions() {
     static const bool s_unloadHandler = util::onPluginUnload(&unloadNow);  // 0.14.1: see unguard (#275)
     (void)s_unloadHandler;
-    // 0.11.0: Vehicle (was Vehicle Options). The two things reached for in a hurry on top, then a page per kind of
-    // thing: Auto Drive, what a mod shop changes (Vehicle Modifications: paint, presets, the tracker, nitrous), how it
-    // drives (Performance), Vehicle Jump, keeping it in one piece, fuel and keys, the Speedometer. The pages split off
-    // keep their rows' remembered values under vehicle_options.
+    // Keep the two quick actions first. Split pages keep their previous Remember Options keys.
     int id = ui::create("Vehicle", "vehicle_options");
     const int drivetrain = drive::buildMenu();
     const int speedo = speedometer::buildMenu();
-    const int shop = vshop::buildMenu();
-    const int wheels = vshop::wheelsMenu();
     const int saved = vsaved::buildMenu();
     const int autoDrive = vautodrive::buildMenu();
     const int perfM = ui::create("Performance", "vehicle_performance");
@@ -1245,13 +1240,19 @@ int buildOptions() {
     const int protM = ui::create("Protection & Repair", "vehicle_protection");
     const int fuelM = ui::create("Fuel & Keys", "vehicle_fuel");
     for (int sub : {perfM, jumpM, protM, fuelM}) ui::get(sub).rememberAs = "vehicle_options";
-    const int mods = vcustom::buildMenu([](ui::Menu& m) {
+    const int paint = vcustom::buildPaint();
+    const int shop = vshop::buildMenu([paint](ui::Menu& m) {
         m
-        .action(i18n::tr("Next Preset"), i18n::tr("Puts the game's next preset on your car: paint and trim, or "
+        .action("Mod Shop Anywhere", "As Jason or Lucia: the game's own mod shop menu on the vehicle you sit in, where you stand, with the parts and "
+                "exclusive builds of every mod shop, free of charge. Stop first. Hold the back key to leave.",
+                [] { nativeWardrobe::modShopHere(); ui::close(); }).exp().markNew("0.15.5")
+        .link("Paint", paint, "Custom primary and secondary paint in any color, live as you change it. 13 "
+              "presets and Restore Original Paint.")
+        .action("Next Preset", i18n::tr("Puts the game's next preset on your car: paint and trim, or "
                 "department and livery on police cars. Add Current Vehicle to List keeps the one you like."), [] { cycleVersion(+1); })
         .val([] { return g_versionText; })
-        .action(i18n::tr("Previous Preset"), i18n::tr("The one before."), [] { cycleVersion(-1); })
-        .action(i18n::tr("Remove Tracker"), i18n::tr("Takes the tracker off the car you're in (spawned, stolen or "
+        .action("Previous Preset", i18n::tr("The one before."), [] { cycleVersion(-1); })
+        .action("Remove Tracker", i18n::tr("Takes the tracker off the car you're in (spawned, stolen or "
                 "owned) and checks it. Its look doesn't change."), [] {
             Vehicle v = needVehicle();
             if (v.valid()) vtrackers::watch(v, true, std::string(), true);
@@ -1293,12 +1294,17 @@ int buildOptions() {
         .link("Mod Shop", shop, "Every slot and part the game lists for the vehicle you're in: engine, brakes, body "
               "kit, rims, liveries, lights... Full Upgrade, Random Look and Back to Stock too.")
         .markNew("0.11.1")
-        .action("Mod Shop Anywhere", "As Jason or Lucia: the game's own mod shop menu on the vehicle you sit in, where you stand, with the parts and "
-                "exclusive builds of every mod shop, free of charge. Stop first. Hold the back key to leave.",
-                [] { nativeWardrobe::modShopHere(); ui::close(); }).exp().markNew("0.15.5")
-        .link("Wheels & Tires", wheels, "Rims, tires, wheel size, width, camber, ride height, tire grip and more; "
-              "Bulletproof Tires.")
-        .markNew("0.11.1")
+        .link("Performance", perfM, "The Handling Tuner, engine power, top speed, Max Performance, a speed boost and a dead stop.")
+        .link("Drivetrain & Sound", drivetrain, "Transmission, launch control, exhaust, controller bindings and tachometer.")
+        .val([] { return i18n::tr(!drive::settings.enabled ? "Off" : drive::settings.mode ? "Automatic" : "Manual"); })
+        .markNew("0.14.0")  // Daniel210191's #211
+        .link("Protection & Repair", protM, "Indestructible, kept repaired, and fixed tyres.")
+        .val([] { return g_god ? i18n::tr("Indestructible") : std::string(); })
+        .link("Vehicle Jump", jumpM, "The vehicle you drive hops 1-10 m on a key you pick, the same height on a bike or a truck.")
+        .link("Fuel & Keys", fuelM, "Refuel, Infinite Fuel, and starting any car without the Key Cloner.")
+        .link("Speedometer", speedo, "Your vehicle's speed on screen: units, position, peak speed and an accuracy check. Drivetrain & "
+              "Sound's tachometer takes its place while it shows.")
+        .val([] { return i18n::tr(speedometer::enabled() ? "On" : "Off"); })
         .link("Saved Vehicles", saved, "Save the vehicle you're in exactly as it is (paint, parts, wheels...) and "
               "spawn it again any time. 10 slots, up to 200.")
         .val([] { return vsaved::usedText(); })
@@ -1311,21 +1317,8 @@ int buildOptions() {
         .link("Auto Drive", autoDrive, "Your vehicle drives itself to the waypoint, a saved spot or a named place, "
               "or cruises around.")
         .val([] { return vautodrive::active() ? i18n::tr("Driving") : std::string(); })
-        .link("Vehicle Modifications", mods, "Custom paint in any color, the game's presets (police and taxi "
-              "versions too), the tracker, a police siren and nitrous.")
-        .link("Drivetrain & Sound", drivetrain, "Transmission, launch control, exhaust, controller bindings and tachometer.")
-        .val([] { return i18n::tr(!drive::settings.enabled ? "Off" : drive::settings.mode ? "Automatic" : "Manual"); })
-        .markNew("0.14.0")  // Daniel210191's #211
         .link("KERO Radio", keroradio::buildMenu(), "Your own songs as a station on the car radio.")
         .markNew("0.15.0")
-        .link("Performance", perfM, "The Handling Tuner, engine power, top speed, Max Performance, a speed boost and a dead stop.")
-        .link("Vehicle Jump", jumpM, "The vehicle you drive hops 1-10 m on a key you pick, the same height on a bike or a truck.")
-        .link("Protection & Repair", protM, "Indestructible, kept repaired, and fixed tyres.")
-        .val([] { return g_god ? i18n::tr("Indestructible") : std::string(); })
-        .link("Fuel & Keys", fuelM, "Refuel, Infinite Fuel, and starting any car without the Key Cloner.")
-        .link("Speedometer", speedo, "Your vehicle's speed on screen: units, position, peak speed and an accuracy check. Drivetrain & "
-              "Sound's tachometer takes its place while it shows.")
-        .val([] { return i18n::tr(speedometer::enabled() ? "On" : "Off"); })
         .action("Delete Current Vehicle", "Removes the vehicle you're in (you're put on foot first).", [] {
             Vehicle v = needVehicle();
             if (!v.valid()) return;
@@ -1368,6 +1361,7 @@ int buildOptions() {
             Vehicle v = needVehicle();
             if (v.valid()) VEHICLE::SET_VEHICLE_FORWARD_SPEED(v, 0.f, FALSE);
         });
+    vcustom::addNitrous(ui::get(perfM));
     ui::get(jumpM)
         .action("Vehicle Jump", "The vehicle you drive hops up to Vehicle Jump Height, keeping its speed. Once a "
                 "second, from the ground. Set Vehicle Jump Key to use it while driving.", [] {

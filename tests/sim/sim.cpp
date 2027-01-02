@@ -2780,13 +2780,15 @@ static int shopRun() {
         back(); back();
         CHECK(open("Vehicle Armour") && press("Remove Armour") && !g_simFrozen, "Vehicle Armour > Remove Armour: nothing taken off");
         back(); back();
-        CHECK(open("Vehicle Modifications") && press("Nitrous"), "Vehicle Modifications > Nitrous");
+        CHECK(open("Performance") && press("Nitrous"), "Performance > Nitrous");
         frames(60);
         CHECK(!g_simFrozen && notedSince("The game didn't take the nitrous on this vehicle", n0), "nitrous isn't fitted, and it says so");
-        CHECK(press("Remove Tracker"), "Remove Tracker");
+        back();
+        CHECK(open("Mod Shop") && press("Remove Tracker"), "Mod Shop > Remove Tracker");
         frames(60);
         CHECK(!g_simFrozen && notedSince(" has no tracker", n0), "it has none: nothing taken off");
-        CHECK(press("Unlimited Nitrous"), "Unlimited Nitrous");
+        back();
+        CHECK(open("Performance") && press("Unlimited Nitrous"), "Performance > Unlimited Nitrous");
         frames(60);
         CHECK(!g_simFrozen && countCalls("_0x20040CD6E8318D64") == 1, "no part: the vehicle gets a capacity of its own");
         CHECK(!vpresets::apply(Vehicle{bare, 0}, 0x06540D01) && !g_simFrozen, "a preset isn't put on");
@@ -5501,7 +5503,7 @@ static int gripRun() {
     g_playerVeh = 0; frames(5);
     { Push p = oneSecond("foot"); CHECK(p.n == 0, "on foot: nothing"); }
     printf("   grip log: %s\n", [] { for (auto& l : g_logs) if (l.find("vehicle lazer") != std::string::npos) return l.c_str(); return "(none)"; }());
-    // Police Siren (0.11.0, #70): on Vehicle > Vehicle Modifications, NEW (not EXP: works in game), and here (no game
+    // Police Siren (0.11.0, #70): on Vehicle > Mod Shop, NEW (not EXP: works in game), and here (no game
     // memory) it says why.
     printf("== 0.11.0 Police Siren (the menu row; the parts need the game)\n");
     g_playerVeh = newEnt(1, mkey("banshee"), 100.f, 200.f, 30.f, 0.f); g_simSeat = true; frames(5);
@@ -5509,7 +5511,7 @@ static int gripRun() {
     if (!menuShown()) { tap(VK_F7); frames(5); }
     for (int i = 0; i < 8 && menuShown(); ++i) { tap(VK_BACK); frames(2); }  // closes it at the main menu
     tap(VK_F7); frames(5);
-    CHECK(open("Vehicle") && open("Vehicle Modifications") && selectRow("Police Siren", 40), "Vehicle > Vehicle Modifications > Police Siren");
+    CHECK(open("Vehicle") && open("Mod Shop") && selectRow("Police Siren", 40), "Vehicle > Mod Shop > Police Siren");
     { auto t = simTexts(); CHECK(KEROSENE_VERSION_MINOR != 11 || simCount(t, "NEW") >= 1, "NEW (in 0.11.x, the release series it's new in)"); }
     { size_t n0 = g_notes.size(); tap(VK_RETURN); frames(5);
       CHECK(notedSince("Police Siren: needs game build 1.0.2.1", n0), "without the game's memory it says so (no crash, no job)"); }
@@ -7825,9 +7827,9 @@ int main() {
     { const int calls = g_removeCalls; tap(VK_RETURN); frames(60); const uint64_t car = g_playerVeh;
       CHECK(g_tracker.count(car) && g_removeCalls == calls, "No Trackers off: the Emerus keeps its tracker, no remove call"); 
       size_t notes = g_notes.size(); Vehicle v; v.a = car; v.b = 0xBEEF;
-      vtrackers::watch(v, true, std::string(), true); frames(40);  // Vehicle > Vehicle Modifications > Remove Tracker
+      vtrackers::watch(v, true, std::string(), true); frames(40);  // Vehicle > Mod Shop > Remove Tracker
       CHECK(!g_tracker.count(car) && notedSince("Tracker removed from Emerus", notes) && !g_applied.count(car),
-            "Vehicle Modifications > Remove Tracker: taken off, said, its look kept"); }
+            "Mod Shop > Remove Tracker: taken off, said, its look kept"); }
     printf("== presets drawn without a body so far: the tracker fallback never picks one for a plain car (0.10.0)\n");
     CHECK(vpresets::bodyless(0x526BC3A0u) && vpresets::bodyless(0x6459677Bu) && vpresets::bodyless(0x691E2C3Bu) && !vpresets::bodyless(0x06540D01u),
           "the Stockade's and Tempesta's police presets are listed as body-less, a plain preset isn't");

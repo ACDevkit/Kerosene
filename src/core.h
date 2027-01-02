@@ -456,6 +456,7 @@ float menuX();
 float menuY();
 float menuWidth();
 std::vector<std::string> testSounds();  // the simulator: the theme sounds played since the last call (sound_nav...)
+bool hudPolygon(const float* xy, int count, uint32_t rgba);
 void rect(float x, float y, float w, float h, uint32_t rgba);
 bool takeDrew();  // whether rect or text drew anything since the last call (wine::frame)
 void noteDrew();  // 0.13.5: something else drew this frame (HUD widgets), for wine::frame

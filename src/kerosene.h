@@ -317,7 +317,8 @@ bool itemColour(uint32_t item, uint8_t* r, uint8_t* g, uint8_t* b);
 }  // namespace vmods
 // Vehicle Mods (vehcustom.cpp, 0.10.2): live custom paint and nitrous through the game's own mod items.
 namespace vcustom {
-int buildMenu(const std::function<void(ui::Menu&)>& afterPaint = {});  // Vehicle Modifications; afterPaint adds rows after Paint
+int buildPaint();
+void addNitrous(ui::Menu& m);
 void tick(double now);
 }  // namespace vcustom
 // Mod Shop and Wheels & Tires (vehshop.cpp, 0.11.1, from Gamen0ut's #133): every slot of the vehicle you're in, every part
@@ -331,8 +332,7 @@ void close();
 void tick();
 }  // namespace modshopExtras
 namespace vshop {
-int buildMenu();   // Vehicle > Mod Shop
-int wheelsMenu();  // Vehicle > Wheels & Tires
+int buildMenu(const std::function<void(ui::Menu&)>& first);  // Vehicle > Mod Shop
 void tick(double now);
 std::string slotName(uint32_t slot);
 std::string partName(uint32_t item);

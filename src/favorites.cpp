@@ -23,6 +23,7 @@
 // Up to kThingMax of each kind, kept as favthing.N=<kind>|<id>|<its name when added>. All Switches On / Off turns every
 // favorite switch on or off at once (the idea of lemonteaau's pull request #103).
 #include "kerosene.h"
+#include "vehicle_routes.h"
 
 #include <set>
 
@@ -131,6 +132,8 @@ void load() {
         f.name = util::trim(p[3]);
         f.label = p[4];
         for (size_t i = 5; i < p.size(); ++i) f.ref.chain.push_back(p[i]);
+        vehicleRoutes::migrate(f.ref.page, f.ref.key, &f.ref.chain);
+        if (f.label == "Vehicle Modifications" && f.ref.key == "Mod Shop") f.label = "Mod Shop";
         found.push_back({n, std::move(f)});
     }
     std::stable_sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });

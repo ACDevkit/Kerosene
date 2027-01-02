@@ -1537,6 +1537,8 @@ void buildRoot(ui::Menu& m) {
     load();
     const Car& c = car(true);
     if (!game::exists(c.v)) {
+        m.link("Wheels & Tires", g_wheels, "Rims, tires, wheel size, width, camber, ride height, tire grip and more; "
+               "Bulletproof Tires.");
         m.info("Get in a vehicle", "The Mod Shop changes the vehicle you're in: get in one to see its slots and "
                "parts.");
         return;
@@ -1559,7 +1561,7 @@ void buildRoot(ui::Menu& m) {
         size_t n = 0;
         bool any = false;
         for (uint32_t s : c.slots) any = any || groupOf(s) == g, n += groupOf(s) == g && !tires::neverOffered(s) ? 1 : 0;
-        if (!any && !g_everything) continue;
+        if (!any && !g_everything && g != kWheels) continue;
         if (g == kWheels) {
             m.link(kGroups[g], g_wheels, "Rims, tires, wheel size, width, camber, ride height, tire grip, brakes and "
                    "more; Bulletproof Tires.")
@@ -1769,7 +1771,7 @@ int putParts(const Vehicle& v, const std::map<uint32_t, uint32_t>& parts, std::v
     return n;
 }
 
-int buildMenu() {
+int buildMenu(const std::function<void(ui::Menu&)>& first) {
     if (g_root >= 0) return g_root;
     g_root = ui::create("Mod Shop", "vehicle_shop");
     g_groupPage = ui::create("Mod Shop", "vehicle_shop");
@@ -1782,18 +1784,17 @@ int buildMenu() {
     ui::get(g_armour).rebuild = buildArmour;
     for (int id : {g_root, g_groupPage, g_slotPage, g_moreParts, g_everyPart}) ui::get(id).remember = false;
     ui::get(g_wheels).rememberAs = "vehicle_shop";
-    ui::get(g_root).rebuild = buildRoot;
+    // Recreate the fixed controls before the current vehicle's slots, even on foot.
+    ui::get(g_root).rebuild = [first](ui::Menu& m) {
+        first(m);
+        buildRoot(m);
+    };
     ui::get(g_groupPage).rebuild = buildGroup;
     ui::get(g_slotPage).rebuild = buildSlot;
     ui::get(g_moreParts).rebuild = buildMoreParts;
     ui::get(g_everyPart).rebuild = buildEveryPart;
     ui::get(g_wheels).rebuild = buildWheels;
     return g_root;
-}
-
-int wheelsMenu() {
-    buildMenu();
-    return g_wheels;
 }
 
 void tick(double now) {

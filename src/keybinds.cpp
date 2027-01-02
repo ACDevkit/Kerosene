@@ -18,6 +18,7 @@
 // keybind.N=<[Ctrl+][Alt+][Shift+]key or none>|<pad combo or none>|<when>|<keep>|<page>|<row>|<page title>
 // (settings.cpp keeps keys it doesn't own; #109's keybind.N=<key>|<when>|<keep>|<page title>|<row> is read too). UI fiber.
 #include "kerosene.h"
+#include "vehicle_routes.h"
 
 namespace keybinds {
 namespace {
@@ -298,6 +299,9 @@ void load() {
         b.when = std::max(0, std::min(int(WhenCount) - 1, atoi(f[at].c_str())));
         b.keep = util::trim(f[at + 1]) != "0";
         b.row = util::trim(f[f.size() == 5 ? 4 : 5]);
+        const auto oldPage = b.page;
+        vehicleRoutes::migrate(b.page, b.row);
+        if (oldPage != b.page) b.title = b.page == "vehicle_shop" ? "Mod Shop" : "Performance";
         if (b.page.empty() || b.row.empty()) continue;
         if (int(g_binds.size()) >= kMax) {
             util::log("keybinds: more than %d bindings in settings.ini; the rest are skipped", kMax);

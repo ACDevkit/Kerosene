@@ -18,10 +18,10 @@ namespace speedometer {
 namespace {
 namespace ent = engine::entity;
 
-enum Units { MPH, KMH, MPS, UNIT_COUNT };
-const char* const kUnitNames[] = {"mph", "km/h", "m/s"};
-const char* const kUnitLabels[] = {"MPH", "KM/H", "M/S"};
-const float kPerMps[] = {2.2369363f, 3.6f, 1.0f};  // display units per m/s (exact: 1 mph = 0.44704 m/s)
+enum Units { MPH, KMH, UNIT_COUNT };
+const char* const kUnitNames[] = {"mph", "km/h"};
+const char* const kUnitLabels[] = {"MPH", "KM/H"};
+const float kPerMps[] = {2.2369363f, 3.6f};  // display units per m/s (exact: 1 mph = 0.44704 m/s)
 
 enum Place { BOTTOM_RIGHT, BOTTOM_CENTRE, TOP_RIGHT, PLACE_COUNT };
 const char* const kPlaceNames[] = {"Bottom Right", "Bottom Centre", "Top Right"};
@@ -30,6 +30,8 @@ const char* const kPlaceNames[] = {"Bottom Right", "Bottom Centre", "Top Right"}
 bool g_on = false;
 int g_units = MPH;
 int g_place = BOTTOM_RIGHT;
+enum Style { CLASSIC, AERO, TRACK, STYLE_COUNT };
+int g_style = CLASSIC;
 
 // ---- per frame ----
 constexpr float kSmooth = 0.12f;      // display time constant, seconds
@@ -59,6 +61,7 @@ void save() {
     ini.seti("speedo_on", g_on);
     ini.set("speedo_units", kUnitNames[g_units]);
     ini.seti("speedo_pos", g_place);
+    ini.seti("speedo_style", g_style);
     ini.save(iniPath(), nullptr);
 }
 
@@ -108,7 +111,99 @@ void sample(double now, const engine::Vec3& p, float s) {
     g_gameAvg = n ? float(sum / n) : -1;
 }
 
-std::string inUnits(float mps) { return util::fmt(g_units == MPS ? "%.1f" : "%.0f", mps * kPerMps[g_units]); }
+std::string inUnits(float mps) { return util::fmt("%.0f", mps * kPerMps[g_units]); }
+
+// Heights are fractions of the screen height. Local coordinates use the same scale on both axes.
+bool drawInstrument(float aspect) {
+    const bool dial = g_style == AERO;
+    const float w = dial ? .232f : .2584f, h = dial ? w : .1343f;
+    const float x = g_place == BOTTOM_CENTRE ? .5f : 1.f - (.030f + w / 2) / aspect;
+    const float y = g_place == TOP_RIGHT ? .050f : (g_place == BOTTOM_CENTRE ? .940f : .925f) - h;
+    constexpr uint32_t face = 0x101923FF, edge = 0x526173FF, rail = 0x303E50FF;
+    constexpr uint32_t white = 0xF6FAFFFF, grey = 0xBCCAD8FF, teal = 0x69E5E1FF, amber = 0xFFB746FF;
+    constexpr float rad = 0.01745329252f;
+    float xy[128];
+    auto point = [&](int i, float dx, float dy) {
+        xy[2*i] = x + dx / aspect;
+        xy[2*i+1] = y + dy;
+    };
+    auto panel = [&](float inset, uint32_t color) {
+        const float r = dial ? h / 2 : .016f;
+        for (int i = 0; i < 64; ++i) {
+            const float a = rad * (dial ? i * 5.625f : (i / 16) * 90.f + (i % 16) * 6.f);
+            const float dx = (i < 16 || i >= 48 ? 1 : -1) * (w / 2 - r);
+            const float dy = i < 32 ? h - r : r;
+            point(i, dx + (r-inset)*std::cos(a), dy + (r-inset)*std::sin(a));
+        }
+        return ui::hudPolygon(xy, 64, color);
+    };
+    if (!panel(0, edge)) return false;  // Older overlays without drawPoly keep Classic.
+    panel(.0012f, face);
+    int scale = g_units == MPH ? 160 : 240;
+    const float factor = kPerMps[g_units];
+    while (scale < std::max(g_peak, g_shown) * factor) scale *= 2;
+    const float fill = g_shown * factor / scale;
+    const auto number = inUnits(g_shown);
+    const auto unit = i18n::tr(kUnitLabels[g_units]);
+    const auto peak = i18n::tr("PEAK") + " " + inUnits(g_peak);
+    auto label = [&](const std::string& s, float dx, float dy, float size, uint32_t c, float limit, int align = 1) {
+        const float width = ui::textWidth(s, size) * aspect;
+        ui::text(s, x + dx/aspect, y + dy, width > limit ? size * limit/width : size, c, align);
+    };
+    if (dial) {
+        // Convex sectors stay within the overlay's 64-point limit. Cover their centres to leave a ring.
+        auto sector = [&](float start, float sweep, float radius, uint32_t color) {
+            if (sweep <= 0) return;
+            const int steps = int(std::ceil(sweep / 4.f));
+            point(0, 0, h / 2);
+            for (int i = 0; i <= steps; ++i) {
+                const float a = rad * (start + sweep * i / steps);
+                point(i+1, radius*std::cos(a), h/2 + radius*std::sin(a));
+            }
+            ui::hudPolygon(xy, steps+2, color);
+        };
+        for (int half = 0; half < 2; ++half) {
+            const float start = 140.f + 130.f * half;
+            sector(start, 130.f, .106f, rail);
+            sector(start, std::min(130.f, fill*260.f - half*130.f), .106f, teal);
+        }
+        panel(.020f, face);
+        const float tip = rad * (140 + 260*fill);
+        for (int i = 0; i < 16; ++i)
+            point(i, .101f*std::cos(tip) + .004f*std::cos(rad*22.5f*i),
+                  h/2 + .101f*std::sin(tip) + .004f*std::sin(rad*22.5f*i));
+        ui::hudPolygon(xy, 16, white);
+        for (int i = 0; i <= 24; ++i) {
+            const float a = rad * (140 + 260.f*i/24), u = std::cos(a), v = std::sin(a);
+            const bool major = i % 6 == 0;
+            const float inner = major ? .081f : .087f;
+            for (int j = 0; j < 4; ++j) {
+                const float r = j < 2 ? inner : .092f, t = j == 1 || j == 2 ? -.0009f : .0009f;
+                point(j, r*u - t*v, h/2 + r*v + t*u);
+            }
+            ui::hudPolygon(xy, 4, major ? white : grey);
+            if (major) label(std::to_string(scale*i/24), .069f*u, h/2 + .069f*v, .011f, grey, .032f);
+        }
+        label(number, 0, .110f, .053f, white, .116f);
+        label(unit, 0, .146f, .014f, teal, .064f);
+        label(peak, 0, .192f, .013f, grey, .109f);
+    } else {
+        // One row for the reading and a right-aligned unit/peak column.
+        label(number, .009f, .042f, .054f, white, .121f, 2);
+        label(unit, .112f, .030f, .018f, amber, .095f, 2);
+        label(peak, .112f, .055f, .013f, grey, .095f, 2);
+        constexpr float pitch = .224f / 24;
+        for (int i = 0; i < 24; ++i) {
+            const float left = x + (-.112f + pitch*i)/aspect;
+            ui::rect(left, y+.081f, .0076f/aspect, .014f, rail);
+            const float part = std::min(1.f, fill*24-i);
+            if (part > 0) ui::rect(left, y+.081f, .0076f*part/aspect, .014f, amber);
+        }
+        for (int i = 0; i <= 2; ++i)
+            label(std::to_string(scale*i/2), (i-1)*.112f, .111f, .012f, grey, .060f, i);
+    }
+    return true;
+}
 
 std::string checkText() {
     if (!g_on) return "speedometer off";
@@ -127,8 +222,11 @@ void load() {
     if (!ini.load(iniPath())) return;
     g_on = ini.geti("speedo_on", g_on) != 0;
     const std::string u = util::lower(util::trim(ini.get("speedo_units", kUnitNames[g_units])));
+    if (u == "m/s") g_units = KMH;  // Legacy display unit. The next settings save writes km/h.
     for (int i = 0; i < UNIT_COUNT; ++i)
         if (u == kUnitNames[i]) g_units = i;
+    const int style = ini.geti("speedo_style", CLASSIC);
+    g_style = style >= 0 && style < STYLE_COUNT ? style : CLASSIC;
     g_place = std::max(0, std::min(PLACE_COUNT - 1, ini.geti("speedo_pos", g_place)));
 }
 
@@ -140,9 +238,11 @@ int buildMenu() {
             save();
         })
         .list("Units", &g_units, std::vector<std::string>(kUnitNames, kUnitNames + UNIT_COUNT),
-              "Miles per hour, kilometres per hour or metres per second.", [] { save(); })
+              "Miles per hour or kilometres per hour.", [] { save(); })
         .list("Position", &g_place, std::vector<std::string>(kPlaceNames, kPlaceNames + PLACE_COUNT),
               "Where the speedometer sits on screen.", [] { save(); })
+        .list("Style", &g_style, {"Classic", "Aero Dial", "Track Strip"},
+              "Choose the speedometer display.", [] { save(); })
         .info("Peak Speed", "The highest speed in the vehicle you're in. Starts again when you change vehicles.",
               [] { return g_have ? inUnits(g_peak) + " " + i18n::tr(kUnitNames[g_units]) : std::string("-"); })
         .action("Reset Peak Speed", "Start the peak again, e.g. before testing a top speed change.", [] {
@@ -210,6 +310,7 @@ void draw() {
     // Everything in fractions of the window height (W() turns a height fraction into a width), so the panel
     // keeps its shape and scale at any resolution.
     const float aspect = ui::winAspect();
+    if (g_style != CLASSIC && drawInstrument(aspect)) return;
     auto W = [aspect](float f) { return f / aspect; };
     const float h = 0.074f, w = W(0.170f);
     float x = 1.f - w - W(0.030f), y = 0.925f - h;
