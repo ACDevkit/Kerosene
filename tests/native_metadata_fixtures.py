@@ -96,3 +96,5 @@ root.mkdir(parents=True, exist_ok=True)
 (root/'01.mp3').write_bytes(mp3_tags({'TIT2':'MP3 title \u0416','TPE1':'MP3 artist'}))
 (root/'Fallback Artist - Filename.flac').write_bytes(flac_tags({}))
 (root/'Fallback Artist - Partial.flac').write_bytes(flac_tags({'TITLE':'Tagged title'}))
+
+(root/'CJK song.flac').write_bytes(flac_tags({'TITLE':'\u82b1\u6708\u613f','ARTIST':'\u80e1\u590f'}))

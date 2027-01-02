@@ -4,6 +4,7 @@
 #define KERO_NATIVE_RADIO
 #include "../src/kerosene.h"
 #include "../src/radio_songs.h"
+#include "../src/kero_display_text.h"
 #include <iostream>
 static std::wstring testPath;
 static kair::TrackTags testTags;
@@ -23,7 +24,12 @@ static void check(bool condition, const char* msg) {
 namespace songs {
 const std::wstring* playingKero(double& s, kair::TrackTags* tags) {
     s = testSince;
-    if (tags) *tags = testTags;
+    if (tags) {
+        *tags = testTags;
+        // Mirror the workers prepared metadata contract, not a UI transform.
+        static kero_display::Romanizer romanizer;
+        if (!testPath.empty()) kero_display::prepare(*tags, testPath, romanizer);
+    }
     return testPath.empty() ? nullptr : &testPath;
 }
 } // namespace songs
@@ -51,7 +57,8 @@ extern "C" int kr_pump() {
 #include "../src/kero_track.h"
 int main() {
     native_track::State state;
-    auto frame = [&](double now) { state.tick(now); };
+    uint32_t language = kero_display::languageHash("ru");
+    auto frame = [&](double now) { state.tick(now, [&] { return language; }); };
     frame(0);
     check(!numChanges, "inactive");
     testPath = L"C:\\test\\Test Artist - Вторая дорожка.flac";
@@ -105,8 +112,38 @@ int main() {
     testSince = 40.4;
     frame(40.4);
     check(fakeTitle == "Untagged" && fakeArtist.empty(), "no stale tag for untagged file");
+    testPath = L"C:\\test\\CJK.flac";
+    testTags = {L"\u82b1\u6708\u613f", L"\u80e1\u590f"};
+    testSince = 40.45;
+    frame(40.45);
+    check(fakeTitle == "hua yue yuan" && fakeArtist == "hu xia", "unrenderable Chinese names use readable romanization in Russian UI");
+    check(testTags.title == L"\u82b1\u6708\u613f" && testTags.artist == L"\u80e1\u590f", "raw metadata remains untouched");
+    testSince = 40.46;
+    testTags = {L"\u30ab\u30bf\u30ab\u30ca", L"\ud55c\uad6d\uc5b4"};
+    frame(40.46);
+    check(fakeTitle == "katakana" && fakeArtist == "hangug-eo", "Kana and Hangul romanization");
+    testSince = 40.47;
+    testTags = {L"\u041f\u0440\u0438\u0432\u0435\u0442 \u82b1", L"A \u80e1\u590f B"};
+    frame(40.47);
+    check(fakeTitle == util::toUtf8(L"\u041f\u0440\u0438\u0432\u0435\u0442 hua") && fakeArtist == "A hu xia B", "mixed Cyrillic and Latin are not romanized");
+    testSince = 40.48;
+    testPath = L"C:\\test\\\u80e1\u590f - \u82b1\u6708\u613f.flac";
+    testTags = {};
+    frame(40.48);
+    check(fakeTitle == "hua yue yuan" && fakeArtist == "hu xia", "filename fallback follows the same display rules");
+    language = kero_display::languageHash("zh-cn");
+    frame(43);
+    check(fakeTitle == util::toUtf8(L"\u82b1\u6708\u613f") && fakeArtist == util::toUtf8(L"\u80e1\u590f"), "preserve native CJK font and refresh current song on language change");
+    language = kero_display::languageHash("unknown");
+    frame(46);
+    check(fakeTitle == util::toUtf8(L"\u82b1\u6708\u613f"), "unknown locale preserves originals");
+    auto absent = [](std::wstring_view) { return std::wstring{}; };
+    check(kero_display::fallback(L"\u82b1", kero_display::languageHash("ru"), absent) == L"U+82B1", "missing ICU cannot silently blank a label");
+    check(kero_display::fallback(L"\U00020000", kero_display::languageHash("ru"), absent) == L"U+20000", "supplementary Han uses one Unicode scalar");
+    check(kero_display::display(L"\u300c\u82b1\u300d", kero_display::languageHash("en")) == L"\"hua\"", "CJK punctuation gets renderable equivalents");
+    check(kero_display::display(L"\u041f\u0440\u0438\u0432\u0435\u0442 \u00e9", kero_display::languageHash("ru")) == L"\u041f\u0440\u0438\u0432\u0435\u0442 \u00e9", "unrelated text unchanged");
     testPath.clear();
-    frame(40.5);
+    frame(46.1);
     check(fakeTitle.empty() && fakeArtist.empty(), "stop clears fields");
     std::cout << passes << " passed, " << fails << " failed\n";
     return fails ? 1 : 0;

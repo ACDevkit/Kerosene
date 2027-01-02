@@ -119,7 +119,10 @@ inline void stop() {
 inline void update(double now) {
     if (!started) return;
     if (active)
-        state.tick(now);
+        state.tick(now, [] {
+            return nativeExists(0x397CA033246E825Aull)
+                ? static_cast<uint32_t>(LOCALIZATION::GET_CURRENT_LANGUAGE()) : 0u;
+        });
     else if (now >= state.refresh) {
         kr_pump(); // take the listing off the wheel once the listener has left
         state.refresh = now + 1.0;

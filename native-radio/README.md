@@ -82,6 +82,16 @@ dependencies and normal SafetyHook archive first.
   property handlers (including MP3 and FLAC). Tags are read on the programme
   worker, even when nobody is listening, and accompany the exact track slot.
   Files without tags or a separator have a title only. No overlay is involved.
+  The game's Latin/Cyrillic font library lacks CJK glyphs. On known EFIGS
+  game locales only, Chinese, Japanese and Korean characters in the displayed
+  title or artist use the operating system's ICU romanization (`Any-Latin;
+  Latin-ASCII`), loaded from System32 on the programme worker when needed.
+  The UI only selects the prepared field, so it never waits on ICU. Mixed Latin and Cyrillic
+  text stays intact. A reading can be approximate (especially Han characters
+  in Japanese); unmapped glyphs are shown as Unicode codepoints instead of
+  blank text. Native CJK and unknown locales retain the original fields.
+  This is a display fallback, not a translation or a change to any audio file,
+  game font, playlist, or file metadata.
 * Only the built-in KERO station uses the native transport. Other stations
   keep their existing ViceHook path. Native selection checks the game build,
   signatures (including tuning and logo), and the loader capabilities before

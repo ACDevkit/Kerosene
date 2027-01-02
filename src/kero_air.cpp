@@ -7,6 +7,7 @@
 #include <windows.h>
 #include "kero_air.h"
 #include "kero_codec.h"
+#include "kero_display_text.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -33,6 +34,7 @@ struct Programme {
     size_t index = 0;
     bool randomize = false;
     std::mt19937 gen{std::random_device{}()};
+    kero_display::Romanizer romanizer;
     void replace(std::vector<std::wstring> files, bool shuffle, Slot& current) {
         order = std::move(files);
         randomize = shuffle;
@@ -64,6 +66,7 @@ struct Programme {
             if (n >= rate / 20 && n < 86400LL * rate) {
                 ++index;
                 auto tags = readTags(file);
+                kero_display::prepare(tags, file, romanizer);
                 if (!when) when = clockNow();
                 return {file, when, when + n, std::move(tags)};
             }

@@ -33,6 +33,14 @@ int wmain(int argc, wchar_t** argv) {
     check(path && *path == mp3 && serial != prior && tags.title == m.title && tags.artist == m.artist, "slot metadata changes with identity");
     stop(); path = current(serial, &tags);
     check(!path && tags.title.empty() && tags.artist.empty(), "stop clears stale tags");
+    auto chinese = (dir / L"CJK song.flac").wstring();
+    program({chinese}, false);
+    check(wait([&]{return inspect().path == chinese;}, 1500), "worker prepares CJK track while receiver is off");
+    path = current(serial, &tags);
+    check(path && *path == chinese && tags.title == L"\u82b1\u6708\u613f" && tags.artist == L"\u80e1\u590f", "worker preserves original CJK metadata");
+    check(tags.efigsTitle == L"hua yue yuan" && tags.efigsArtist == L"hu xia" && inspect().opens == 0, "worker attaches romanized fields without opening decoder");
+    stop(); path = current(serial, &tags);
+    check(!path && tags.efigsTitle.empty() && tags.efigsArtist.empty(), "stop clears stale romanization");
     shutdown(); check(wait([]{return shutdownComplete();}, 1500), "worker shutdown");
     std::cout << count-failures << " metadata checks passed, " << failures << " failed\n";
     return failures ? 1 : 0;
