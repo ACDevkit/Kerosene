@@ -412,6 +412,11 @@ KEROSENE_SIM_ROOT="$PWD/run_grip/" KEROSENE_SIM_GRIP=1 ./sim
 rm -rf run_startup && mkdir -p run_startup/mods/Kerosene && cp -r ../../data/* run_startup/mods/Kerosene/
 for n in 1 2 3; do KEROSENE_SIM_ROOT="$PWD/run_startup/" KEROSENE_SIM_STARTUP=$n ./sim; done
 rm -rf run_startup
+# Cruise Control and Speed Limiter (0.15.6): then a game build without the limit native.
+rm -rf run_cruise && mkdir -p run_cruise/mods/Kerosene && cp -r ../../data/* run_cruise/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_cruise/" KEROSENE_SIM_CRUISE=1 ./sim
+KEROSENE_SIM_ROOT="$PWD/run_cruise/" KEROSENE_SIM_CRUISE=2 ./sim
+rm -rf run_cruise
 # Vehicle Jump (0.10.3).
 rm -rf run_vjump && mkdir -p run_vjump/mods/Kerosene && cp -r ../../data/* run_vjump/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_vjump/" KEROSENE_SIM_VJUMP=1 ./sim

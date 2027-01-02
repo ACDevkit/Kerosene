@@ -121,6 +121,7 @@ std::string checkText() {
 }  // namespace
 
 bool enabled() { return g_on; }
+std::string withUnit(float mps) { return inUnits(mps) + " " + i18n::tr(kUnitNames[g_units]); }
 
 void load() {
     util::Ini ini;
