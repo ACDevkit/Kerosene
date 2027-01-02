@@ -297,6 +297,7 @@ void uiMain() {
             PERF("blocklist::tick", blocklist::tick(now));  // 0.15.7: known bad files (its work is on threads of its own)
             PERF("workshop::tick", workshop::tick(now));  // the Workshop (0.13.5): its downloads' results, its start check
             PERF("weapons::tick", weapons::tick(now));
+            PERF("hostile::tick", hostile::tick(now));      // who is hostile (0.15.6): before Aim Assist, Visuals and Bodyguards ask
             PERF("aimassist::tick", aimassist::tick(now));  // Aim Assist (0.12.1, selebate's #29): after the menu read this frame's keys
             PERF("vehicles::tick", vehicles::tick(now));
             PERF("shots::tick", shots::tick(now));  // Take Screenshot (0.15.0)
@@ -310,6 +311,7 @@ void uiMain() {
             PERF("failsafe::tick", failsafe::tick(now));  // Restore Character (Failsafe): each lead's restore point, once a session (0.12.0)
             PERF("game::transformTick", game::transformTick(now));
             PERF("npc::tick", npc::tick(now));
+            PERF("enemies::tick", enemies::tick(now));  // Enemy Health, Enemies Can't Aim (0.15.6)
             PERF("bodyguards::tick", bodyguards::tick(now));
             PERF("mtimers::tick", mtimers::tick(now));  // Pause Mission Timers (0.15.5, #387)
             PERF("world::tick", world::tick(now));

@@ -159,6 +159,8 @@ int buildMenu() {
               "Put any wardrobe piece on the selected ped (tops, pants, shoes, hats, hair...), take pieces off, or "
               "strip everything.",
               [] { if (game::exists(g_sel)) wardrobe::pedClothingFor(g_sel, ""); })
+        .link("Enemies", enemies::buildMenu(), "The people hostile to you: how much health they have, whether they can aim, "
+              "and an end to the fight.")
         ;
     ui::get(actionsM)
         .info("Selected", "The ped your commands go to.", [] { return selName(); })
