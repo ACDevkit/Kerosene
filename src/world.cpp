@@ -264,7 +264,53 @@ constexpr double kFrameBudget = 0.004, kConfirmWithin = 4.0;
 bool g_revealing = false;
 double g_revealAsked = -100;
 
+// Ruslik31's MapBrush VI idea (#674). One stamp at the waypoint, reveal only. Resetting the fog to
+// erase a stroke would also lose the player's own exploration. Never share a confirmation with Reveal Map.
+int g_brushRadius = 25;
+struct BrushRequest {
+    double at = -100;
+    float x = 0, y = 0;
+    int radius = 0;
+} g_brushAsked;
+
+void cancelFogConfirmation() {
+    g_revealAsked = -100;
+    g_brushAsked = {};
+}
+
+bool onMap(float x, float y) {
+    return x >= kMapX0 && x <= kMapX1 && y >= kMapY0 && y <= kMapY1;
+}
+
+void revealAtWaypoint() {
+    const auto last = g_brushAsked;
+    cancelFogConfirmation();
+    if (g_revealing) return util::notify("Already revealing the map: give it a few seconds");
+    if (!game::nativeOk(0x3954A11BDFD4E440ull) || !game::nativeOk(0x3C0878C4D64CF2F8ull) ||
+        !game::nativeOk(0xA99134918CCB7BFDull) || !game::nativeOk(0x0815AC2C9CD55EF4ull))
+        return util::notify("Map Fog Brush is unavailable on this game build");
+    engine::Vec3 pin;
+    if (!engine::world::waypoint(&pin)) return util::notify("No waypoint set");
+    if (!onMap(pin.x, pin.y) || (pin.x == 0 && pin.y == 0)) return util::notify("Choose a waypoint within the map");
+    const int r = g_brushRadius;
+    const double now = util::now();
+    if (now - last.at > kConfirmWithin || last.x != pin.x || last.y != pin.y || last.radius != r) {
+        g_brushAsked = {now, pin.x, pin.y, r};
+        return util::notify("Press again to clear fog within %d m of the waypoint. This can't be undone.", r);
+    }
+
+    // At most 49 samples, below Reveal Map's 64-call batch. The game decides the actual fog edges.
+    for (float dy = -float(r); dy <= r; dy += kFowStep)
+        for (float dx = -float(r); dx <= r; dx += kFowStep) {
+            if (dx * dx + dy * dy > r * r || !onMap(pin.x + dx, pin.y + dy)) continue;
+            HUD::SET_MINIMAP_FOW_REVEAL_COORDINATE(game::vec(pin.x + dx, pin.y + dy, 0.f), kFogMap);
+        }
+    MAP::_SET_MINIMAP_FOW_SHOULD_UPDATE(TRUE, kFogMap);
+    util::notify("Map Fog Brush applied. Check the pause map.");
+}
+
 void revealMap() {
+    g_brushAsked = {};
     if (!game::nativeOk(0xA99134918CCB7BFDull)) return util::notify("Reveal Map: this game build doesn't have the native it needs");
     if (g_revealing) return util::notify("Already revealing the map: give it a few seconds");
     const double t = util::now();
@@ -470,6 +516,7 @@ bool pedsFlee() { return g_flee; }  // Peds Flee From You
 void clockOff() { clockBack(); }  // another copy of Kerosene has the game now (main.cpp)
 
 void reset() {
+    cancelFogConfirmation();
     skipsOff();
     unfreezeAll();
     stopRiot();
@@ -543,6 +590,12 @@ int buildWorld(int timeM) {
                 "Clears the fog from the whole pause map. Press twice: it's saved with your game and can't be "
                 "undone.",
                 [] { revealMap(); })
+        .integer("Map Fog Brush", &g_brushRadius, 25, 100, 25, "%d m",
+                 "Set a waypoint and choose a radius. Press twice to reveal the area. The game saves the change and "
+                 "it can't be undone.", cancelFogConfirmation)
+        .onEnter(revealAtWaypoint)
+        .noSave()
+        .exp()
         .action("Open Nearest Vault",
                 "Opens the nearest bank vault door within 10 m of you, through the game's own door code: it swings "
                 "open as if unlocked. Stand by the vault door first. Game build 1.0.2.1 only.",
