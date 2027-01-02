@@ -288,6 +288,7 @@ void uiMain() {
             PERF("models::validateSome", models::validateSome(40));
             PERF("game::trackAim", game::trackAim(now));
             PERF("player::tick", player::tick(now));
+            PERF("damage::tick", damage::tick(now));
             PERF("trainingMenu::tick", trainingMenu::tick(now));
             PERF("criminal::tick", criminal::tick(now));
             PERF("relation::tick", relation::tick(now));
