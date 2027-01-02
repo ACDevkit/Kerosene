@@ -89,7 +89,8 @@ Key prompt(uint32_t action);  // the control's hash
 
 struct Value {
     float f[6] = {};     // handling, picture value: f[0]. Turn: x, y, z degrees. Move: x, y, z metres, then the scales (1: as it is).
-                         // Preset: f[0] strength, f[1] the seconds it fades in over. Body part: f[0], below 0 is less
+                         // Preset: f[0] strength, f[1] the seconds it fades in over. Body part: f[0], below 0 is less.
+                         // RadioTune: f[0] = 1 for the one-shot KERO Play power request, consumed by tuneOn.
     uint64_t u = 0;      // preset: its joaat. Tune: the station. Station: its icon (0: the game's Symphony FM's). Tile: its icon.
                          // Body part: its control for less (0: none; always the same for one key)
     std::string id, name;  // station. Label: name is its text, up to 511 bytes. Owned: id is whose, 1 to 64 bytes

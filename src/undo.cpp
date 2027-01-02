@@ -13,6 +13,8 @@
 #include "undo.h"
 #include "look_dress.h"
 #include "vhx.h"
+#include "kero_station.h"
+#include "kero_play.h"
 
 #include <atomic>
 #include <initializer_list>
@@ -114,6 +116,7 @@ struct Station {
     std::string name;
     std::wstring path;
     uint64_t icon;
+    bool native = false;
 };
 // With VISE: a station's place on the radio wheel. It's there until the game is closed, also while nobody wants the station.
 struct Place {
@@ -555,7 +558,7 @@ void addOurs(uint32_t hash) {
 void notGone(uint32_t hash) { g_radio.gone.erase(std::remove(g_radio.gone.begin(), g_radio.gone.end(), hash), g_radio.gone.end()); }
 // Before each change of ours.
 void seeRadio() {
-    const uint32_t now = vhx::calls().radioStationNow();
+    const uint32_t now = native_station::current(vhx::calls().radioStationNow());
     if (!now || now == g_radio.before || isOurs(now) || stationOf(now) != g_stations.end()) return;
     g_radio.before = now;
     if (!g_radio.ours.empty()) markRadio();
@@ -563,11 +566,19 @@ void seeRadio() {
 void lookAtRadio() { g_radio.look = true, g_radio.from = util::now() + kTuneShows, g_radio.tries = kTuneTries; }
 bool tuneOn(Entry& e) {
     const uint32_t hash = uint32_t(e.value.u);
+    // Only the explicit Play action may power the radio. Consume the intent
+    // before any game call, so undo, deferred retunes and addons preserve power.
+    const bool powerOn = e.owner == kKerosene && e.value.f[0] != 0;
+    e.value.f[0] = 0;
     if (placeOf(hash) != g_places.end() && stationOf(hash) == g_stations.end()) return false;  // VISE would tune to it, but nobody has it on
     seeRadio();
     const bool was = isOurs(hash);
     addOurs(hash);
-    if (!vhx::calls().radioStationTune(hash)) {
+    const auto station = stationOf(hash);
+    const bool native = station != g_stations.end() && station->native;
+    if (!kero_play::tune(native, hash,
+            [](uint32_t h) { return vhx::calls().radioStationTune(h) != FALSE; },
+            [powerOn](uint32_t h) { return native_station::tune(h, powerOn); })) {
         if (!was) g_radio.ours.pop_back(), markRadio();  // the radio never was on it
         return false;
     }
@@ -582,7 +593,7 @@ void tuneOff(const Key&, int) {
 // Some time after an undo, once the player is in a car with a radio: is it still on a station of ours?
 void radioBack() {
     if (!PED::IS_PED_IN_ANY_VEHICLE(game::me(), FALSE, FALSE, FALSE)) return;
-    const uint32_t now = vhx::calls().radioStationNow();
+    const uint32_t now = native_station::current(vhx::calls().radioStationNow());
     if (!now) return;
     if (!isOurs(now)) {  // back by itself, or the player picked another
         g_radio = {};
@@ -607,6 +618,22 @@ void retune(uint32_t hash) {
     const int top = topOf(radioTune());
     if (top >= 0 && uint32_t(g_list[top].value.u) == hash) later(radioTune());
 }
+void stationRemoved(const Key& k) {
+    if (!isOurs(uint32_t(k.a))) {
+        if (g_radio.gone.size() >= kOurs) g_radio.gone.erase(g_radio.gone.begin());
+        g_radio.gone.push_back(uint32_t(k.a));
+    }
+    addOurs(uint32_t(k.a)), lookAtRadio();
+    retune(uint32_t(k.a));
+}
+bool stationReady(uint32_t hash) {
+    if (std::find(g_radio.gone.begin(), g_radio.gone.end(), hash) != g_radio.gone.end()) {  // it's there again: a player who picked it stays on it
+        notGone(hash);
+        g_radio.ours.erase(std::remove(g_radio.ours.begin(), g_radio.ours.end(), hash), g_radio.ours.end());
+        markRadio();
+    }
+    return true;
+}
 bool stationOn(Entry& e) {
     const vhx::Calls& vh = vhx::calls();
     const uint32_t hash = uint32_t(e.key.a);
@@ -615,6 +642,13 @@ bool stationOn(Entry& e) {
     if (at != g_stations.end()) {
         const bool same = at->sure && at->name == v.name && at->path == v.path;
         if (same && at->icon == v.u) return true;
+        if (at->native && at->sure && at->name == v.name) {
+            // The optional native wheel owns its name/icon; only re-read its
+            // playlist when the folder changes, never ask VISE for a second tile.
+            if (at->path != v.path) songs::reread(hash, v.path);
+            at->path = v.path, at->icon = v.u;
+            return true;
+        }
         const auto place = placeOf(hash);
         if (vhx::viseBridge() && (same || (place != g_places.end() && at->name == v.name))) {  // never made anew for its folder or icon
             if (!same) songs::add(hash, v.path);
@@ -635,7 +669,9 @@ bool stationOn(Entry& e) {
         at->sure = false;
         seeRadio();
         songs::remove(hash);
-        if (!vh.radioStationRemove(hash) && was) {
+        if (at->native) {
+            native_station::stop();
+        } else if (!vh.radioStationRemove(hash) && was) {
             at->sure = true;
             return false;
         }
@@ -651,6 +687,17 @@ bool stationOn(Entry& e) {
     }
     room(g_stations), room(g_places);
     g_stations.push_back({hash, false, v.name, v.path, 0});
+    if (e.owner == kKerosene && v.id == "radio_kerosene" && native_station::selected()) {
+        // This backend owns both registration and playback. Do not publish a second tile.
+        if (!songs::can() || !native_station::start(hash)) {
+            g_stations.pop_back();
+            return false;
+        }
+        g_stations.back().native = true;
+        songs::add(hash, v.path);
+        g_stations.back().sure = true;
+        return stationReady(hash);
+    }
     // Kerosene plays the songs itself (radio_songs.h), so ViceHook gets a folder that isn't there: a station without songs. A ViceHook that
     // refuses that gets the real one, and plays them.
     const bool plays = back || (songs::can() && vh.radioStationAdd(v.id.c_str(), v.name.c_str(), (v.path + L"\\(Kerosene plays these)").c_str()));
@@ -667,25 +714,20 @@ bool stationOn(Entry& e) {
     if (vhx::viseBridge()) util::log("undo: radio station 0x%08X %s (VISE)", hash, back ? "is used again, in the place it had on the wheel" : "takes the place of one of the game's on the wheel until the game is closed");
     if (plays) songs::add(hash, v.path);
     g_stations.back().sure = true, g_stations.back().icon = v.u;
-    if (std::find(g_radio.gone.begin(), g_radio.gone.end(), hash) != g_radio.gone.end()) {  // it's there again: a player who picked it stays on it
-        notGone(hash);
-        g_radio.ours.erase(std::remove(g_radio.ours.begin(), g_radio.ours.end(), hash), g_radio.ours.end());
-        markRadio();
-    }
-    return true;
+    return stationReady(hash);
 }
 void stationOff(const Key& k, int) {
     songs::remove(uint32_t(k.a));
     const auto at = stationOf(uint32_t(k.a));
+    if (!g_down && at != g_stations.end() && at->native) {
+        native_station::stop();
+        g_stations.erase(at);
+        return stationRemoved(k);
+    }
     if (g_down || at == g_stations.end()) return;  // ViceHook drops them itself when it unloads Kerosene
     if (placeOf(uint32_t(k.a)) == g_places.end() && !vhx::calls().radioStationRemove(uint32_t(k.a)) && at->sure) util::log("undo: ViceHook didn't remove radio station 0x%08X", uint32_t(k.a));
     g_stations.erase(at);
-    if (!isOurs(uint32_t(k.a))) {
-        if (g_radio.gone.size() >= kOurs) g_radio.gone.erase(g_radio.gone.begin());
-        g_radio.gone.push_back(uint32_t(k.a));
-    }
-    addOurs(uint32_t(k.a)), lookAtRadio();
-    retune(uint32_t(k.a));
+    stationRemoved(k);
 }
 
 // ---- the phone and the game's texts
@@ -1052,6 +1094,7 @@ void dropGone(Which which) {
 // no addon is called.
 void unload() {
     g_down = true;
+    native_station::prepareUnload();
     takeOut([](const Entry&) { return true; });
     // One that waits goes off now: left on, traffic would stop for that car for good. ViceHook does the same in an Insert reload.
     // Its own siren is heard again once the player switches it off and on.
@@ -1500,7 +1543,7 @@ void tuneOver(Owner o) {
     const int i = entryOf(o, radioTune());
     if (i < 0) return;
     g_list.erase(g_list.begin() + i);
-    if (topOf(radioTune()) >= 0 || isOurs(vhx::calls().radioStationNow())) return;
+    if (topOf(radioTune()) >= 0 || isOurs(native_station::current(vhx::calls().radioStationNow()))) return;
     g_radio = {};
     markRadio();
 }

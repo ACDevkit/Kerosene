@@ -11,6 +11,7 @@
 #include "bodyshape.h"
 #include "entities.h"
 #include "radio_songs.h"
+#include "kero_station.h"
 #include "game_values.h"
 #include "undo.h"
 #include "vhx.h"
@@ -2990,7 +2991,7 @@ int32_t KEROSENE_CALL api_radio_station_tune(void* ctx, KeroStation station) {
     if (!a) return KEROSENE_NOT_ACTIVE;
     if (!station) return undo::unset(a, undo::radioTune()), KEROSENE_OK;
     if (!vhx::ready(VF::Radio)) return KEROSENE_ERROR;
-    const uint32_t now = vhx::calls().radioStationNow();
+    const uint32_t now = native_station::current_for_car(vhx::calls().radioStationNow());
     if (!now) return KEROSENE_ERROR;  // no car with a radio: ViceHook would log each refusal
     if (now == station && undo::onTop(a, undo::radioTune())) return KEROSENE_OK;
     if (station == a->tuneRefused && util::now() < a->tuneAgain) return KEROSENE_ERROR;
@@ -3001,7 +3002,7 @@ int32_t KEROSENE_CALL api_radio_station_tune(void* ctx, KeroStation station) {
     return is;
 }
 KeroStation KEROSENE_CALL api_radio_station_now(void* ctx) {
-    return byContext(ctx) && vhx::ready(VF::Radio) ? vhx::calls().radioStationNow() : 0;
+    return byContext(ctx) && vhx::ready(VF::Radio) ? native_station::current_for_car(vhx::calls().radioStationNow()) : 0;
 }
 int32_t KEROSENE_CALL api_radio_station_remove(void* ctx, KeroStation station) {
     Addon* a = byContext(ctx);

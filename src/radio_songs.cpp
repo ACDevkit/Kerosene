@@ -1,7 +1,12 @@
 // Kerosene - the songs of addons' radio stations: see radio_songs.h.
 #include "kerosene.h"
 #include "radio_songs.h"
+#include "kero_gain.h"
 #include "vhx.h"
+#ifdef KERO_NATIVE_RADIO
+#include "kero_station.h"
+#include "kero_air.h"
+#endif
 
 #include <algorithm>
 #include <random>
@@ -40,6 +45,68 @@ struct Own {
     bool shuffle = false;
     std::wstring next;  // it goes on with this song. Empty: from the start
 } g_own;  // KERO Radio's
+
+#ifdef KERO_NATIVE_RADIO
+// Only native KERO has a continuous programme. Other add-ons keep their transport.
+uint32_t g_airHash = 0;
+bool g_tuned = false;
+float g_gain = -1;
+uint64_t g_reported = 0;
+double g_audioCheck = 0;
+bool g_waiting = false;
+void schedule(const Station& station, bool shuffle) {
+    std::vector<std::wstring> files;
+    files.reserve(station.songs.size());
+    for (const auto& song : station.songs) files.push_back(song.path);
+    std::sort(files.begin(), files.end(), [](const auto& a, const auto& b){ return _wcsicmp(a.c_str(), b.c_str()) < 0; });
+    kair::program(std::move(files), shuffle);
+    g_airHash = station.hash;
+}
+void reception(double now, bool picked) {
+    const bool opened = picked && g_own.level > 0;
+    const bool changed = opened != g_tuned;
+    if (changed || g_gain != g_own.level) {
+        g_tuned = opened;
+        const auto gain = kero_gain::native(g_own.level);
+        // If the native gain command could not be accepted, mute briefly and
+        // retry next script tick instead of pairing PCM with an old boost.
+        if (native_station::set_gain(gain.mixerDb)) {
+            if (g_gain != g_own.level) util::log("kero radio: volume %.0f%%, PCM scale %.3f, requested mixer boost %.2f dB",
+                g_own.level * 100.0f, gain.pcm, gain.mixerDb);
+            g_gain = g_own.level;
+            kair::listen(picked, gain.pcm);
+        } else {
+            g_gain = -1; // retry even when only the receiver state changed
+            kair::listen(false, 0);
+        }
+        if (!opened && changed) {
+            auto info = kair::inspect();
+            util::log("kero radio: receiver off at %.2fs, programme keeps running, mode=%s opens=%llu decoded=%llu sent=%llu frames",
+                info.position, info.fast ? "fast" : "economy", (unsigned long long)info.opens,
+                (unsigned long long)info.decoded, (unsigned long long)info.served);
+            g_waiting = false;
+        }
+    }
+    if (!opened) return;
+    double serial = 0;
+    const auto* path = kair::current(serial);
+    if (path && (changed || g_reported != uint64_t(serial))) {
+        g_reported = uint64_t(serial);
+        auto info = kair::inspect();
+        util::log("radio: station 0x%08X (live #%llu at %.2fs, mode=%s opens=%llu decoded=%llu)",
+            g_airHash, (unsigned long long)info.serial, info.position, info.fast ? "fast" : "economy",
+            (unsigned long long)info.opens, (unsigned long long)info.decoded);
+        g_waiting = true;
+        g_audioCheck = now + 1.5;
+    }
+    if (g_waiting && now >= g_audioCheck) {
+        auto info = kair::inspect();
+        util::log("kero radio: live #%llu at %.2fs, native PCM totals: decoded=%llu sent=%llu empty=%llu",
+            (unsigned long long)info.serial,info.position,(unsigned long long)info.decoded,(unsigned long long)info.served,(unsigned long long)info.missing);
+        g_waiting = false;
+    }
+}
+#endif
 
 bool radioOn() {
     __try {
@@ -81,7 +148,7 @@ double least(const wchar_t* file, uint64_t size) {
     const bool packed = dot && (!_wcsicmp(dot, L".mp3") || !_wcsicmp(dot, L".aac"));
     return std::clamp(double(size) / (packed ? 45e3 : 600e3), 0.5, 10.0);
 }
-float loudOf(uint32_t station) { return station == g_own.station ? g_own.level : g_loud; }
+float loudOf(uint32_t station) { return station == g_own.station ? kero_gain::legacy(g_own.level) : g_loud; }
 template <class F> void eachSong(const std::wstring& folder, F fn) {
     WIN32_FIND_DATAW f;
     const HANDLE h = FindFirstFileW((folder + L"\\*").c_str(), &f);
@@ -113,7 +180,7 @@ bool arrange(Station& s, const std::wstring& plays = {}) {
 size_t placeOf(const Station& s, const std::wstring& path) {
     return size_t(std::find_if(s.songs.begin(), s.songs.end(), [&](const Song& x) { return x.path == path; }) - s.songs.begin());
 }
-// The radio goes off this station. KERO Radio goes on with its next song the next time.
+// Legacy playback only. On VISE KERO never sets g_hearing, g_at or g_sound.
 void leave() {
     for (const Station& s : g_stations)
         if (s.hash == g_hearing && s.hash == g_own.station && g_sound) g_own.next = g_at + 1 < s.songs.size() ? s.songs[g_at + 1].path : std::wstring();
@@ -124,6 +191,23 @@ void stopSong() {
     if (id) vhx::calls().audioStop(id);  // one that's over too: until then it stays in memory
 }
 }  // namespace
+
+#ifdef KERO_NATIVE_RADIO
+bool radioIsOn() { return g_manager && g_players && radioOn(); }
+uint64_t radioSelection() {
+    // The verified player-radio helper is also used by ViceHook's
+    // radioStationNow: +0x1c0 holds the selection even with power off.
+    // Do not infer this from the manager's currently audible station.
+    if (!g_manager || !g_players) return 0;
+    __try {
+        uint8_t* const manager = *g_manager;
+        const uint8_t* const radio = manager ? g_players(manager) : nullptr;
+        return radio ? *reinterpret_cast<const uint64_t*>(radio + 0x1c0) : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+#endif
 
 bool can() {
     if (!vhx::ready(vhx::Feature::Radio) || !vhx::ready(vhx::Feature::WorldSounds)) return false;
@@ -156,12 +240,25 @@ void reread(uint32_t station, const std::wstring& folder) {
     const bool hears = g_hearing == station && g_sound && g_at < s->songs.size();
     const std::wstring plays = hears ? s->songs[g_at].path : std::wstring();
     s->songs = songsIn(folder);
+#ifdef KERO_NATIVE_RADIO
+    if (station == g_airHash) { schedule(*s, g_own.shuffle); return; }
+#endif
     if (!arrange(*s, plays) && g_hearing == station) stopSong(), g_at = 0;
 }
 void own(uint32_t station, float level, bool shuffle) {
     const bool order = g_own.station != station || g_own.shuffle != shuffle;
     g_own = {station, level, shuffle, g_own.station == station ? g_own.next : std::wstring()};
-    if (g_sound && g_hearing == station) vhx::calls().audioVolume(g_sound, level);
+#ifdef KERO_NATIVE_RADIO
+    if (native_station::active && station) {
+        if (order || g_airHash != station) {
+            for (const Station& s : g_stations) {
+                if (s.hash == station) { schedule(s,shuffle); break; }
+            }
+        }
+        return;
+    }
+#endif
+    if (g_sound && g_hearing == station) vhx::calls().audioVolume(g_sound, kero_gain::legacy(level));
     if (!order) return;
     for (Station& s : g_stations)
         if (s.hash == station) arrange(s, g_hearing == station && g_sound && g_at < s.songs.size() ? std::wstring(s.songs[g_at].path) : std::wstring());
@@ -170,6 +267,20 @@ int count(uint32_t station) {
     for (const Station& s : g_stations)
         if (s.hash == station) return int(s.songs.size());
     return 0;
+}
+const std::wstring* playingKero(double& since, kair::TrackTags* tags) {
+#ifdef KERO_NATIVE_RADIO
+    if (g_airHash) return kair::current(since, tags);
+#endif
+    if (tags) *tags = {};
+    if (g_sound <= 0 || !g_hearing || g_hearing != g_own.station) return nullptr;
+    for (const Station& s : g_stations) {
+        if (s.hash == g_hearing && g_at < s.songs.size()) {
+            since = g_since;
+            return &s.songs[g_at].path;
+        }
+    }
+    return nullptr;
 }
 uint64_t look(const std::wstring& folder) {
     uint64_t is = 0;
@@ -183,6 +294,12 @@ uint64_t look(const std::wstring& folder) {
     return is;
 }
 void remove(uint32_t station) {
+#ifdef KERO_NATIVE_RADIO
+    if (g_airHash && g_airHash == station) {
+        g_airHash = 0; g_reported = 0; g_gain = -1; g_tuned = false; g_waiting = false;
+        kair::stop();
+    }
+#endif
     if (g_hearing == station) stopSong(), g_hearing = 0;
     g_stations.erase(std::remove_if(g_stations.begin(), g_stations.end(), [&](const Station& s) { return s.hash == station; }), g_stations.end());
 }
@@ -194,7 +311,15 @@ void loudness(float level) {
 
 void tick(double now) {
     if (g_stations.empty()) return;
-    const uint32_t on = radioOn() ? vhx::calls().radioStationNow() : 0;
+    const bool receiving = radioOn();
+    uint32_t on = receiving ? vhx::calls().radioStationNow() : 0;
+#ifdef KERO_NATIVE_RADIO
+    if (g_airHash) {
+        if (receiving) on = native_station::current(on);
+        reception(now, on == g_airHash);
+        if (on == g_airHash) on = 0; // the native mixer is the only output for KERO
+    }
+#endif
     const auto s = std::find_if(g_stations.begin(), g_stations.end(), [&](const Station& x) { return x.hash == on; });
     if (s == g_stations.end()) {
         if (g_hearing) util::log("radio: station 0x%08X stops (%s)", g_hearing, on ? "another one is on" : "the radio is off");

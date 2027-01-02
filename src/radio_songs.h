@@ -8,13 +8,20 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include "kero_tags.h"
 
 namespace songs {
+#ifdef KERO_NATIVE_RADIO
+bool radioIsOn(); // verified player radio on the script thread
+uint64_t radioSelection(); // selected player station pointer, including with power off
+#endif
 bool can();                                              // can it be done here? Else ViceHook has to play them
 void add(uint32_t station, const std::wstring& folder);  // reads which songs are there. The same station again: anew
 void reread(uint32_t station, const std::wstring& folder);  // the songs there now. The one that plays goes on, if it's still there
 void own(uint32_t station, float level, bool shuffle);     // for this one station: its own loudness instead of everybody's, and its order
 int count(uint32_t station);
+// The on-air entry, including while another station is selected. Script thread only.
+const std::wstring* playingKero(double& since, kair::TrackTags* tags = nullptr);
 uint64_t look(const std::wstring& folder);                 // another number when a song in it is another. 0: none
 void remove(uint32_t station);                           // one that plays stops
 bool any();

@@ -610,7 +610,8 @@ uint64_t* nativeCall() {
     }
     return g_ret;
 }
-uint32_t getGameVersion() { return 0; }
+static uint32_t g_gameVersion = 0;
+uint32_t getGameVersion() { return g_gameVersion; }
 uint32_t getHookVersion() { return 0x001D02; }
 void scriptWait(DWORD) { ++g.waits; }  // nothing in the undo may wait: isBack checks
 

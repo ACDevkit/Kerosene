@@ -7,6 +7,7 @@
 #include "drivetrain.h"
 #include "undo.h"
 #include "vhx.h"
+#include "kero_station.h"
 #include "fulltest.h"
 
 #include <chrono>
@@ -329,6 +330,7 @@ void uiMain() {
             PERF("bodyshape::tick", bodyshape::tick(now));
             PERF("keroradio::tick", keroradio::tick(now));  // KERO Radio (0.15.0)
             PERF("undo::tick", undo::tick(now));  // 0.15.0: before the addons, so they find what's gone already dropped
+            native_station::update(now);
             PERF("addons::tick", addons::tick(now, dt));
             PERF("npc::drawHud", npc::drawHud());
             PERF("freecam::drawHud", freecam::drawHud());
@@ -348,6 +350,7 @@ void uiMain() {
         } else {
             metaped::askedTick(now);  // 0.15.5 (#551): the last pieces asked for are given back
             undo::tick(now);  // 0.15.0: what the unloading couldn't undo at once (a marker the game kept); then it's one check
+            native_station::update(now); // remove a deferred, now-unused native radio slot
         }
         WAIT(0);
     }

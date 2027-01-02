@@ -8,6 +8,7 @@ rem "Desktop development with C++" workload. The first build fetches pinned Safe
 rem For offline builds see docs/DEVELOPING.md. To build against a different ViceHook SDK, set VICEHOOK_SDK to the
 rem folder that contains inc\natives.h (and optionally ViceHook.lib).
 rem
+rem   build.bat radio   optional native KERO Radio. See native-radio\README.md for dependencies and licensing.
 rem   build.bat lab   a developer build with the lab in it (src\lab.cpp: lab.run commands, screenshots, key presses).
 rem                   Never ship it: release.bat always builds without the lab and refuses a Kerosene.asi that has it.
 rem                   build_lab.cmd does the same with a double-click. Only this argument turns it on, never a variable.
@@ -124,7 +125,15 @@ cl /nologo /std:c++latest /O2 /EHsc /MT /Brepro /utf-8 /c /D_CRT_SECURE_NO_WARNI
 if errorlevel 1 goto fail
 cl /nologo /std:c++latest /O2 /EHsc /MT /Brepro /utf-8 /c /D_CRT_SECURE_NO_WARNINGS /I"%SH%" /Isrc /Fobuild\hand_mix.obj src\nails\hand_mix.cpp
 if errorlevel 1 goto fail
-cl /nologo /std:c++17 /O2 /EHsc /MT /LD /utf-8 /W3 /Brepro /D_CRT_SECURE_NO_WARNINGS %LAB_FLAG% /I"%VICEHOOK_SDK%\inc" /Isrc /Fobuild\ src\*.cpp "%SH%\safetyhook.obj" "%SH%\Zydis.obj" build\vehicle_audio.obj build\barber_sync.obj build\npc_kit.obj build\hand_mix.obj %RES% /link /Brepro /LIBPATH:"%VHLIBDIR%" ViceHook.lib user32.lib gdi32.lib /OUT:build\Kerosene.asi > build\cl.log 2>&1
+set "RADIO_FLAGS="
+set "RADIO_LIBS="
+if /i "%~1"=="radio" (
+  call native-radio\prepare.cmd
+  if errorlevel 1 goto fail
+  set "RADIO_FLAGS=/DKERO_NATIVE_RADIO /Ibuild"
+  set "RADIO_LIBS=build\kero_radio.lib kernel32.lib ntdll.lib userenv.lib ws2_32.lib dbghelp.lib /OPT:REF"
+)
+cl /nologo /std:c++17 /O2 /EHsc /MT /LD /utf-8 /W3 /Brepro /D_CRT_SECURE_NO_WARNINGS %LAB_FLAG% %RADIO_FLAGS% /I"%VICEHOOK_SDK%\inc" /Isrc /Fobuild\ src\*.cpp "%SH%\safetyhook.obj" "%SH%\Zydis.obj" build\vehicle_audio.obj build\barber_sync.obj build\npc_kit.obj build\hand_mix.obj %RES% /link /Brepro /LIBPATH:"%VHLIBDIR%" ViceHook.lib user32.lib gdi32.lib %RADIO_LIBS% /OUT:build\Kerosene.asi > build\cl.log 2>&1
 set "CL_ERR=%errorlevel%"
 rem The compiler's output is kept in build\cl.log (what failed, for a report), and shown here as before.
 type build\cl.log
@@ -136,6 +145,7 @@ if defined LAB_FLAG (
   echo release.bat builds the release without it.
 ) else (
   echo Built build\Kerosene.asi
+  if defined RADIO_FLAGS echo Also copy build\kero_radio_r3.ttpf into the Kerosene data folder. See native-radio\README.md.
 )
 echo.
 echo To play it: copy build\Kerosene.asi, and the contents of data\ as a folder named Kerosene,
