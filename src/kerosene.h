@@ -15,6 +15,7 @@
 //   npc.cpp        NPC inspector (director mode)
 //   mtimers.cpp    Pause Mission Timers (build 1.0.2.1)
 //   world.cpp      World, Time & Weather, Mission
+//   missionev.cpp  Mission: skip a stage, restart or quit the mission, skip a line of dialogue (0.15.6, build 1.0.2.1)
 //   freecam.cpp    Detached freecam, Ghost observer
 //   noclip.cpp     Noclip (on foot and in vehicles)
 //   firstperson.cpp First Person: the game's own first-person view (build 1.0.2.1)
@@ -752,6 +753,8 @@ void forgetLastSpot();  // the teleport didn't happen after all (you were put ba
 std::vector<locations::Place> list();  // your saved spots, in order (Auto Drive)
 void tickHotkeys();   // UI fiber, every frame: the Teleport to Waypoint and Undo Last Teleport hotkeys
 }  // namespace bookmarks
+// Mission: the pause menu's own choices sent to the mission that runs, and Skip Dialogue Line (missionev.cpp, 0.15.6)
+namespace missionev { void addItems(int missionMenu); }
 // Teleports that land you safely (teleport.cpp): you're held still while the spot's collision streams in, put on the
 // ground (or the water surface), and watched for a moment in case you sink through. Everything that crosses the map
 // goes through here: Locations, Teleport to Waypoint, bookmarks, Go to Coordinates, Undo Last Teleport.
