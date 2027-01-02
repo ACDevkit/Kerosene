@@ -704,6 +704,12 @@ bool ownsKey(int vk);             // 0.15.5: Spooner Mode is on and deletes with
 bool mouseTurn(bool on, bool sticksKept, float gameTurned, float fov, float* yaw, float* pitch);
 const char* mouseSource();        // for the log
 }  // namespace spooner
+// Cinematic Bars, No Camera Shake, Clear Screen Effects and the three picture switches (cinema.cpp, 0.15.1): rows on Creator &
+// Freecam. off() gives the game its own picture back.
+namespace cinema { void addItems(int creatorMenu); void tick(double now); void draw(); void off(); }
+// Night Vision and Heat Vision (visions.cpp, 0.15.1): two rows after cinema's, ticked and switched off with them. Game build
+// 1.0.2.1 only: on another one the rows say so and stay off.
+namespace visions { void rows(ui::Menu& m); void tick(double now); void off(); }
 // Noclip: fly you (or the vehicle you're in) through everything; really moves you (noclip.cpp).
 namespace noclip {
 void toggleRow(ui::Menu& m);  // Noclip, Noclip Speed, Noclip Transparency rows (Player menu)
