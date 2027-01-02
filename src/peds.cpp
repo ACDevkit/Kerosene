@@ -23,6 +23,7 @@
 // docs/KNOWN-LIMITS.md has the details.
 #include "kerosene.h"
 #include "search_text.h"
+#include "animal_companion.h"
 
 #include <algorithm>
 
@@ -45,6 +46,7 @@ bool g_showRejected = false, g_spawnHere = false, g_despawnPrev = false;
 std::vector<Ped> g_spawned;
 Ped g_last;
 std::string g_lastName;
+companion::Pet g_pet;
 
 struct Character { uint32_t hash; const char* name; };
 // joaat hashes the shipped scripts pass to the persistent-character natives (ScriptHook VI's
@@ -326,7 +328,7 @@ void spawnBeside(uint64_t key, const std::string& label, std::function<void(cons
         if (!ok || !game::exists(p)) return util::notify("Couldn't spawn %s (ViceHook.log)", label.c_str());
         ENTITY::SET_ENTITY_AS_MISSION_ENTITY(p, TRUE, TRUE);
         ENTITY::SET_ENTITY_HEADING(p, heading);
-        if (dropPrev && game::exists(old) && old != p && old != game::me() && !bodyguards::isBodyguard(old)) {
+        if (dropPrev && old == g_last && game::exists(old) && old != p && old != game::me() && !bodyguards::isBodyguard(old)) {
             game::deleteEntity(old);
             g_spawned.erase(std::remove(g_spawned.begin(), g_spawned.end(), old), g_spawned.end());
         }
@@ -571,6 +573,75 @@ std::string label(const models::Model& m) {
     }
     return models::prettyName(m.name);
 }
+// Only take ownership of the spawner's last animal, never a nearby mission or ambient ped.
+void takeLastAnimal(bool keep) {
+    const Ped p = g_last;
+    const auto h = toHandle(p);
+    if (!game::isPed(p) || p == game::me() || p == game::basePed() || bodyguards::isBodyguard(p) ||
+        engine::ped::isPlayer(h) || engine::ped::isHuman(h) || engine::ped::isKilled(h) ||
+        std::find(g_spawned.begin(), g_spawned.end(), p) == g_spawned.end())
+        return util::notify("Spawn a living animal first");
+    const auto* m = models::find(models::PEDS, game::modelOf(p));
+    if (!m || !isAnimalCategory(m->category)) return util::notify("Spawn a living animal first");
+    if (keep && g_pet.animal.valid()) return util::notify("Release your current companion first");
+    if (keep && !companion::canFollow(m->category, m->name))
+        return util::notify("Choose a land mammal, land reptile, alligator, crocodile or caiman");
+
+    // Neither Despawn Previous nor Delete All Spawned owns it from now on.
+    g_spawned.erase(std::remove(g_spawned.begin(), g_spawned.end(), p), g_spawned.end());
+    g_last = {};
+    if (npc::selected() == p) npc::select(Ped{});
+    const std::string name = i18n::name("ped", m->name, label(*m));
+    if (!keep) {
+        game::releaseSpawnedPed(p);
+        return util::notify("Released %s", name.c_str());
+    }
+    g_pet.animal = h;
+    g_pet.model = m->key;
+    g_pet.originalSide = engine::ped::side(h);
+    PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, TRUE);
+    g_pet.order(companion::Mode::Follow);
+    util::notify("%s is now your companion", name.c_str());
+}
+
+void petOrder(companion::Mode mode) {
+    if (!g_pet.present()) return util::notify("No animal companion");
+    g_pet.order(mode);
+}
+
+int buildCompanionMenu() {
+    const int id = ui::create("Animal Companion", "animal_companion");
+    auto quickSpawn = [](const char* model) {
+        const auto* m = models::find(models::PEDS, util::modelKey(model));
+        if (!m || m->state < 0) return util::notify("Animal model unavailable");
+        spawnBeside(m->key, i18n::name("ped", m->name, label(*m)));
+    };
+    ui::get(id)
+        .action("Spawn Alligator", "Spawn an American alligator in front of you. Give it room near the water.",
+                [quickSpawn] { quickSpawn("crr_alligator_american_m_00"); })
+        .action("Spawn Boxer Dog", "Spawn a dog in front of you.", [quickSpawn] { quickSpawn("crm_dog_boxer_m_00"); })
+        .action("Adopt Last Animal", "Keep your last spawned animal as a companion on foot. You can have one at a time.",
+                [] { takeLastAnimal(true); })
+        .action("Release Last Animal", "Let your last spawned animal go wild. It can wander off or attack.",
+                [] { takeLastAnimal(false); })
+        .info("Animal Companion", "Your companion waits while you are in a vehicle.", [] {
+            if (!g_pet.animal.valid()) return i18n::tr("No animal companion");
+            const char* mode = g_pet.mode == companion::Mode::Stay ? "Stay Here" :
+                               g_pet.mode == companion::Mode::Guard ? "Guard Me" : "Follow Me";
+            return nameOf(g_pet.model) + " / " + i18n::tr(mode);
+        })
+        .action("Follow Me", "Follow on foot and stop guarding.", [] { petOrder(companion::Mode::Follow); })
+        .action("Stay Here", "Wait here until you give another order.", [] { petOrder(companion::Mode::Stay); })
+        .action("Guard Me", "Follow and defend against nearby attackers. Some species will not fight.",
+                [] { petOrder(companion::Mode::Guard); })
+        .action("Release Companion", "End all orders and restore wild behavior. Predators may attack.", [] {
+            if (!g_pet.present()) return util::notify("No animal companion");
+            releaseCompanion();
+            util::notify("Companion released");
+        });
+    return id;
+}
+
 void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::string& filter) {
     auto& all = models::list(models::PEDS);
     std::string f = searchtext::fold(filter);
@@ -604,6 +675,8 @@ void search(int menuId) {
 }
 
 }  // namespace
+
+int companionMenu() { return buildCompanionMenu(); }
 
 bool isLookSaved(uint64_t model, int index) {
     readSavedLooks();
@@ -1018,6 +1091,21 @@ int buildMenu() {
     return id;
 }
 
+bool isCompanion(const engine::Handle& e) { return e.valid() && e == g_pet.animal; }
+void releaseCompanion() {
+    if (g_pet.present()) {
+        const auto h = g_pet.animal;
+        const Ped p = toEntity(h);
+        if (!engine::ped::isKilled(h)) {
+            engine::ped::clearTasks(h, false);
+            engine::ped::setSide(h, g_pet.originalSide);
+            PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, FALSE);
+        }
+        game::releaseSpawnedPed(p);
+    }
+    g_pet = {};
+}
+
 // UI fiber, every frame: the Restore Original Character hotkey, and four times a second the limits notice and Phone
 // Guard (four natives while you're a model, none while you're yourself), skipped while a job runs.
 void tick(double now) {
@@ -1025,6 +1113,7 @@ void tick(double now) {
     static double next = 0;
     if (now < next || jobs::busy()) return;
     next = now + 0.25;
+    if (g_pet.animal.valid() && !g_pet.tick(now)) releaseCompanion();
     const bool model = game::transformed();
     limitsNotice(model);
     phoneGuardPoll(model);

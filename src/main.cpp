@@ -91,6 +91,7 @@ void buildMenus() {
     const int wardrobeM = wardrobe::buildMenu();
     const int animsM = anims::buildMenu();
     const int modelChangerM = peds::buildMenu();
+    const int animalCompanionM = peds::companionMenu();
     const int playerM = player::buildMenu(wardrobeM, modelChangerM, animsM);
     const int weaponsM = weapons::buildMenu();
     const int vehicleM = vehicles::buildOptions();
@@ -122,6 +123,7 @@ void buildMenus() {
               "versions. Spawn inside, no trackers, despawn the previous one.")
         .link("Ped Spawner", peds::spawnerMenu(), "Any ped in front of you: story characters, police, gangs, animals, by "
               "category or by name, and dressed as you like.")
+        .link("Animal Companion", animalCompanionM, "Spawn, release or adopt an animal and give it orders.")
         .link("Bodyguards", guardsM, "Armed guards that follow you, ride with you and fight anyone who comes for you.")
         .link("Spawn by Hash", hashspawn::buildMenu(), "Spawn anything by hash or name: vehicles, peds, objects, "
               "clothing, vehicle parts, weapons and presets. Ctrl+V pastes.",

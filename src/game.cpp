@@ -1291,6 +1291,13 @@ static void remember(const Entity& e) {
     if (g_ours.size() < 512) g_ours.push_back(e);
     entities::mark(e, "kerosene");  // for other mods. An addon's gets the addon's id (addons.cpp)
 }
+void releaseSpawnedPed(const Ped& p) {
+    if (!isPed(p) || p == me() || p == basePed()) return;
+    g_ours.erase(std::remove(g_ours.begin(), g_ours.end(), p), g_ours.end());
+    entities::mark(p, "");
+    Entity ref = p;
+    ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&ref));
+}
 bool spawnedByKerosene(const Entity& e) {
     for (const Entity& o : g_ours)
         if (o == e) return true;

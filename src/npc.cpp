@@ -105,6 +105,7 @@ void swapAppearance(int dir) {
 }  // namespace
 
 void reset() {
+    peds::releaseCompanion();  // Turn Everything Off, Reset and Unload
     g_sel = Ped{};
     g_list.clear();
 }

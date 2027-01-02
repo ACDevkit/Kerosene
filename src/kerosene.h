@@ -118,6 +118,7 @@ uint32_t originalCharacter();                 // its persistent-character hash w
 void transformTick(double now);               // UI fiber, every frame: visibility, hidden original, death
 
 bool deleteEntity(Entity& e);                 // mission entity + DELETE_*; true if it is gone
+void releaseSpawnedPed(const Ped& p);         // return a spawner animal to the world
 bool spawnedByKerosene(const Entity& e);      // made by createPed / createVehicle this session (World's Clear Area clears these)
 bool streetEntity(const Entity& e);           // the street's own (population types 1-5) or Kerosene's: not a mission's or a scene's
 bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // worker fiber only (waits)
@@ -541,6 +542,7 @@ namespace shots { void rows(ui::Menu& m); void tick(double now); void stop(); }
 namespace peds {
 int buildMenu();      // Player > Model Changer (0.11.0; the Peds page before)
 int spawnerMenu();    // Spawner > Ped Spawner (after buildMenu)
+int companionMenu();  // Spawner > Animal Companion (after buildMenu)
 void tick(double now);  // UI fiber: the Restore Original Character hotkey, Phone Guard and the model notice (#41)
 void spawnNamed(const std::string& nameOrKey);  // the Ped Spawner path: model name or 0x key
 void spawnKey(uint64_t key, const std::string& label);   // Spawn by Hash (0.12.0): in front of you, as the Ped Spawner does

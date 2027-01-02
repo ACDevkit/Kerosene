@@ -688,6 +688,8 @@ void labClimb(const std::string& mode, int drop);  // lab bg climb on|off|drop N
   // lab: each guard's group, relationship, distance, combat state
 }  // namespace bodyguards
 namespace peds {
+bool isCompanion(const engine::Handle& e);
+void releaseCompanion();
 std::string nameOf(uint64_t key);  // model name if it's in the lists, else "0x..."
 }  // namespace peds
 // Weapons > Aim Assist (aimassist.cpp, 0.12.1, from selebate's pull request #29): shots go to the person nearest the

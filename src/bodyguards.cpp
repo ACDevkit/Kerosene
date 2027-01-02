@@ -382,6 +382,7 @@ void save() {
 }
 
 bool isGuard(const Handle& e) {
+    if (peds::isCompanion(e)) return true;  // protected, without a human squad slot or weapon loadout
     for (const Guard& g : g_guards) if (g.ped == e) return true;
     return false;
 }
