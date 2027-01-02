@@ -255,6 +255,8 @@ std::string vehicleName(uint64_t key);  // the model with this key, or "" when i
 // ============================================================================================
 namespace ui {
 enum class Type : uint8_t { Action, Toggle, Int, Float, List, Link, Info };
+// Read-only feedback for actions whose result belongs to the current entity, never a saved option.
+enum class Indicator : uint8_t { None, On, Off, NA, Working, Unknown, Partial };
 enum class Badge : uint8_t { None, Exp, NA };
 
 // A row of the menu by where it is (0.13.0: Favorites, Search All): the rows to press from the Main Menu to reach its
@@ -304,6 +306,7 @@ struct Item {
     std::shared_ptr<const RowRef> ref;
     std::shared_ptr<const Thing> thing;  // 0.13.0: the thing this row stands for (Menu::thing), if any
     int hotkeyRow = -1;                  // 0.15.0 (#411): the Hotkey this row picks a key for (setsHotkey()), or -1
+    std::function<Indicator()> indicator;
     std::function<uint32_t()> swatch;    // 0.13.5: a colour drawn as a small chip before its value (the Theme Studio)
     std::string offWhy;                  // 0.15.0: why the row can't be used (offIf()), shown with its N/A badge; "" when it can
     bool adjustable() const { return type == Type::Toggle || type == Type::Int || type == Type::Float || type == Type::List; }
@@ -355,6 +358,7 @@ struct Menu {
     Menu& markNew(const char* version);          // the last item is new in `version` ("0.11.0"): a NEW tag until it's seen
     Menu& rememberUnder(const char* page);       // the last item is remembered under that page's name (it moved off it)
     Menu& thing(const char* kind, std::string id);  // 0.13.0: the last item stands for this thing (favorites::addKind)
+    Menu& indicator(std::function<Indicator()> state);
     Menu& swatch(std::function<uint32_t()> colour);  // 0.13.5: a chip of this colour before the last item's value
 };
 
@@ -525,7 +529,7 @@ extern Settings settings;
 // Search and Favorites (0.13.0): open the menu on Search All (typing) and on Favorites; no automatic key.
 enum class Hotkey : uint8_t { Menu, CleanMode, Ghost, Noclip, FirstPerson, Waypoint, UndoTeleport, AutoDrive, VehicleJump,
                               RestoreCharacter, Spooner, ReloadPlugins, Search, Favorites, FavoriteRow,
-                              NoclipFaster, NoclipSlower, Screenshot, Count };
+                              NoclipFaster, NoclipSlower, Screenshot, SpeedBoost, Count };
 // NoclipFaster / NoclipSlower (0.15.0): . and , unless changed, only while flying (noclip::ownsKey): the rest of the time the
 // keys are the game's, a key binding's or an addon's. When another hotkey has the key they have none (Num + / - still work).
 inline bool noclipSpeedKey(Hotkey h) { return h == Hotkey::NoclipFaster || h == Hotkey::NoclipSlower; }

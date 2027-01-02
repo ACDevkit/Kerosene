@@ -483,9 +483,10 @@ void tick(double now);
 // police car. Build 1.0.2.1 only.
 namespace siren {
 bool supported();
-void add(const Vehicle& v);     // posts a worker job: finds the parts once a session, adds the missing ones, tells you
-void remove(const Vehicle& v);  // the same: takes them off, and puts back what they had replaced
+ui::Indicator equipment();
+void toggle(const Vehicle& v);
 void tick(double now, const Vehicle& v);  // traffic stops for the car you drive while its siren is on
+void clearDriverless();  // release the per-car permission on unload
 void trafficOff();  // and for the car you're in not again before its siren has been off
 }  // namespace siren
 // KERO Radio (keroradio.cpp, 0.15.0): the songs in mods\Kerosene\radio as a station of the car's radio.
@@ -510,6 +511,7 @@ void tick(double now);  // UI fiber, every frame: the hotkey, and stops it on ar
 }  // namespace vautodrive
 namespace vehicles {
 void letGo(const Vehicle& v);  // 0.15.5: the spawner forgets this one: it's never deleted to make room again
+extern bool boostHotkeyEnabled;  // leave the pad buttons to the game while disabled
 int buildSpawner();
 int buildOptions();
 void tick(double now);
@@ -847,6 +849,7 @@ void snapshotDefaults();  // after the menus are built: every static row's value
 void changed();           // a row changed in the menu (ui.cpp): write soon
 void eachKey(const std::function<void(const std::string&)>& fn);  // every saveable row's key (built pages): for checks
 void pageBuilt(int id);   // a dynamic page built its rows (ui.cpp): the first build gives their defaults
+void resetToggle(bool& value);  // switch off and cancel its saved value, even before the startup restore
 void forget();            // Settings > Forget Remembered Options
 void beforeOff();         // before Turn Everything Off / Reset Kerosene: options still waiting to come back do so now
 int count();              // remembered options in settings.ini

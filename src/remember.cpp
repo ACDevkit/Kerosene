@@ -366,6 +366,21 @@ void beforeOff() {
     g_nextPoll = 0;  // written on the next tick, without what was switched off
 }
 
+void resetToggle(bool& value) {
+    value = false;
+    // Setting an already-off switch to false looks untouched to setBack(). Drop only this row,
+    // using its actual Remember Options key. A full flush here would lose other pending rows.
+    if (g_values.empty()) return;
+    bool removed = false;
+    for (int id = 0; id < ui::menuCount(); ++id)
+        forRows(id, [&](ui::Item& it, const std::string& k) {
+            if (it.type != ui::Type::Toggle || it.b != &value) return;
+            g_waiting.erase({id, k});
+            if (g_values.erase(k)) removed = true;
+        });
+    if (removed) write();
+}
+
 void forget() {
     g_values.clear();
     g_waiting.clear();

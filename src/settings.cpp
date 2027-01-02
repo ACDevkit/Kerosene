@@ -526,9 +526,16 @@ bool hotkeyUsesPad(int combo, std::string* who) {
     return false;
 }
 
+// Zero means explicitly unbound. Seed LS only on first setup or a deliberate hotkey reset.
+static void defaultBoostPad() {
+    const int ls = ui::padComboFromName("LS");
+    if (!hotkeyUsesPad(ls, nullptr) && !keybinds::padUsed(ls, nullptr) && !input::padUsed(ls, nullptr))
+        ui::settings.pads[int(ui::Hotkey::SpeedBoost)] = ls;
+}
+
 void load() {
     util::Ini ini;
-    ini.load(path());
+    const bool fresh = !ini.load(path());
     i18n::setLanguage(ini.get("language", "en-US"));
     ui::Settings& s = ui::settings;
     s.language = i18n::language();
@@ -591,6 +598,7 @@ void load() {
                           ui::padComboName(s.pads[i], true).c_str(), ui::hotkeyLabel(ui::Hotkey(j)));
                 s.pads[i] = 0;
             }
+    if (fresh) defaultBoostPad();
     // A key the emulator uses would do both (F7 is larp's first-person view since larp 4.3: issue #5): back to
     // automatic, said once. After every key is read, so the key named is the one in effect.
     for (int i = 0; i < int(ui::Hotkey::Count); ++i) {
@@ -930,6 +938,7 @@ int buildMenu() {
             {H::UndoTeleport, "Takes you back to where you were before the last teleport."},
             {H::AutoDrive, "Auto Drive to the waypoint, on and off."},
             {H::VehicleJump, "Your vehicle hops."},
+            {H::SpeedBoost, "Adds the speed set under Vehicle > Performance > Speed Boost Strength."},
             {H::RestoreCharacter, "Back to Jason or Lucia as they were (Restore Original Character)."},
             {H::Screenshot, "Saves the game's picture as a PNG, without the menu. A key works in Photo Mode too, a pad combo doesn't."},
             {H::ReloadPlugins, ""},
@@ -971,11 +980,12 @@ int buildMenu() {
                   "game, so RB + Left won't take cover. 0: the game gets every button at once.", [] { save(); })
             .noSave()
             .markNew("0.13.0");
-        m.action("Reset Hotkeys", "Back to the automatic keys for your emulator (menu, clean recording, Ghost "
-                 "Observer, Noclip, First Person, Spooner). Other hotkeys and pad combos are cleared, except the "
-                 "menu's.", [] {
+        m.action("Reset Hotkeys", "Reset automatic keys and clear other bindings. Keep the menu combo automatic and "
+                 "restore Speed Boost to L3 (LS) if free, with the shortcut off.", [] {
                 for (int& k : ui::settings.keys) k = 0;
                 for (int& k : ui::settings.pads) k = 0;
+                remember::resetToggle(vehicles::boostHotkeyEnabled);
+                defaultBoostPad();
                 save();
                 util::notify("Hotkeys reset: %s / %s / %s / %s / %s / %s", ui::keyName(ui::hotkey(ui::Hotkey::Menu)).c_str(),
                              ui::keyName(ui::hotkey(ui::Hotkey::CleanMode)).c_str(), ui::keyName(ui::hotkey(ui::Hotkey::Ghost)).c_str(),

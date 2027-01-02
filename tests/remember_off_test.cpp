@@ -74,7 +74,41 @@ static ui::Item& row(int id, bool* b, const char* why, std::function<void()> fn 
     return g_menus[size_t(id)].items.back();
 }
 
+static void resetBoost(double delay) {
+    bool boost = false, other = false;
+    const char* key = "vehicle_options.Speed Boost Hotkey";
+    auto setup = [&] {
+        start();
+        boost = other = false;
+        const int id = page("Performance");
+        g_menus[id].rememberAs = "vehicle_options";
+        row(id, &boost, "").key = "Speed Boost Hotkey";
+        row(id, &other, "").key = "Other";
+        remember::load();
+        remember::snapshotDefaults();
+    };
+    store(key, "1");
+    store("vehicle_options.Other", "1");
+    setup();
+    run(delay);
+    check(boost == (delay > remember::kSettle), "boost restores only after the startup delay");
+    remember::resetToggle(boost);
+    check(stored(key) == "-" && stored("vehicle_options.Other") == "1", "reset only drops the saved boost toggle");
+    run(9);
+    check(!boost && other, "reset wins without skipping other pending options");
+    setup();
+    run(9);
+    check(!boost && other, "boost stays off across restart");
+    boost = true;
+    run(4);
+    setup();
+    run(9);
+    check(boost && other, "a later explicit enable is still remembered");
+}
+
 int main() {
+    for (double delay : {0., 2., 9.}) resetBoost(delay);
+    g_disk.clear();
     bool a = false, b = false;
     int ran = 0;
     const char* const kOld = "Needs a newer ViceHook";
