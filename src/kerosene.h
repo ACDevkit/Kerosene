@@ -508,6 +508,12 @@ void toggle();
 bool active();
 void tick(double now);  // UI fiber, every frame: the hotkey, and stops it on arrival or when you take over
 }  // namespace vautodrive
+// Horn Boost (hornboost.cpp, 0.15.1): the horn, R3 or a key of your own speeds the vehicle you drive up. UI fiber only.
+namespace hornboost {
+int buildMenu();  // Vehicle > Performance > Horn Boost
+void tick();
+void reset();     // Turn Everything Off, Reset Kerosene, Unload Kerosene: off, the vehicle's own limit back
+}  // namespace hornboost
 namespace vehicles {
 void letGo(const Vehicle& v);  // 0.15.5: the spawner forgets this one: it's never deleted to make room again
 int buildSpawner();
