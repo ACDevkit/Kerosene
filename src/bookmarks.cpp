@@ -67,6 +67,35 @@ void waypoint() {
     teleport::go(r);
 }
 
+// Auto Teleport to Waypoint (0.15.1): a waypoint you place or move takes you there, as Teleport to Waypoint does. Looked at
+// four times a second, with the two calls that row makes. The one on the map when the switch goes on isn't new. That covers
+// Remember Options too: it puts the switch back once you've been in control for 5 s, and what your save had on the map is
+// there by then.
+bool g_auto = false, g_firstLook = true, g_known = false;
+Vector3 g_knownAt{};
+double g_nextLook = 0;
+
+void autoTeleport(double now) {
+    if (now < g_nextLook || teleport::busy()) return;  // placed during a teleport: that one next
+    g_nextLook = now + 0.25;
+    const bool first = g_firstLook;
+    g_firstLook = false;
+    if (!HUD::IS_WAYPOINT_ACTIVE()) { g_known = false; return; }
+    const Vector3 at = MAP::_GET_WAYPOINT_COORDS();
+    const bool placed = !g_known || std::hypot(at.x - g_knownAt.x, at.y - g_knownAt.y) > 2.f;
+    g_known = true;
+    g_knownAt = at;
+    if (placed && !first) waypoint();
+}
+
+void clearWaypoint() {
+    if (!game::nativeOk(0xFDF2CBC60573BE17ull))  // SET_WAYPOINT_OFF()
+        return util::notify("Clear GPS Waypoint: this game build doesn't have the native it needs");
+    if (!HUD::IS_WAYPOINT_ACTIVE()) return util::notify("No waypoint set");
+    HUD::SET_WAYPOINT_OFF();
+    util::notify("Waypoint cleared");
+}
+
 // "X Y Z" (or "X Y": find the ground). Returns 3 or 2 numbers read, 0 if neither.
 int parseXYZ(const std::string& s, Vector3* out) {
     std::string t = s;
@@ -94,6 +123,9 @@ void tickHotkeys() {
     if (ui::hotkeyPressed(ui::Hotkey::Waypoint)) waypoint();
     else if (ui::hotkeyPressed(ui::Hotkey::UndoTeleport)) undo();
 }
+
+void tick(double now) { if (g_auto) autoTeleport(now); }
+void off() { g_auto = false; }
 
 std::vector<locations::Place> list() {
     std::vector<locations::Place> out;
@@ -140,6 +172,14 @@ int buildMenu() {
 
     ui::get(teleportM)
         .action("Teleport to Waypoint", "Puts you on the ground at the waypoint (or on the water) once it has loaded.", [] { waypoint(); })
+        .toggle("Auto Teleport to Waypoint", &g_auto,
+                "Takes you to a waypoint as soon as you place it. One that's already on the map stays. Undo Last Teleport "
+                "brings you back.",
+                [] { g_firstLook = true; g_nextLook = 0; })
+        .markNew("0.15.1")
+        .action("Clear GPS Waypoint", "Removes your waypoint and its route from the map.", [] { clearWaypoint(); })
+        .exp()
+        .markNew("0.15.1")
         .action("Undo Last Teleport", "Go back to where you were before your last teleport. Press again to keep "
                 "going back, up to 10 jumps.",
                 [] { undoTeleport(); })

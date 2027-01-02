@@ -285,6 +285,7 @@ void uiMain() {
             PERF("search::tick", search::tick(now));        // Search All and Favorites' hotkeys (0.13.0)
             PERF("favorites::tick", favorites::tick(now));
             PERF("bookmarks::tickHotkeys", bookmarks::tickHotkeys());
+            PERF("bookmarks::tick", bookmarks::tick(now));  // Auto Teleport to Waypoint (0.15.1)
             PERF("models::validateSome", models::validateSome(40));
             PERF("game::trackAim", game::trackAim(now));
             PERF("player::tick", player::tick(now));
