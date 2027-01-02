@@ -910,6 +910,7 @@ std::vector<std::pair<uint32_t, std::string>> findItems(const std::string& text,
 std::string scanLab();                              // lab items: the collection's answer for every item, your records
 std::string giveLab(uint32_t item, bool mark);      // lab igive HASH [mark]: worker fiber
 extern std::function<bool(uint32_t item, int count, std::string* why)> simGive;  // the simulator's give (no game task there)
+extern std::vector<uint32_t> simIds;                // the simulator's collection: its ids (no game memory there)
 const int& testAmount();                            // the simulator: the Amount row's value
 }
 constexpr uint32_t kMostOwned = 32768;  // pieces of one wardrobe looked through at most; the game holds more than 8,192 now
