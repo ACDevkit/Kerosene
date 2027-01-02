@@ -57,6 +57,7 @@ struct Settings {
     bool ped = false;
     bool pedCat[PEDCAT_COUNT] = {true, true, true, false, true, true, true};
     bool pedHostileOnly = false, pedDead = false, pedInVehicles = false, pedArrows = true;
+    bool pedSkeleton = false;  // 0.15.1
     int pedDist = 100, pedMax = 15;
     int pedBox = 2;  // 0 off, 1 full, 2 corners
     bool pedType = true, pedName = false, pedDistance = true, pedHealth = true, pedTracer = false, pedHead = false;
@@ -187,6 +188,7 @@ std::vector<BoolKey> boolKeys() {
         {"vis_outline", &S.outline}, {"vis_fade", &S.fade},
         {"vis_hide_capture", &S.hideCapture}, {"vis_show_in_clean", &S.showInClean},
     };
+    k.push_back({"vis_ped_skeleton", &S.pedSkeleton});
     static const char* const pc[PEDCAT_COUNT] = {"vis_ped_police", "vis_ped_gangs", "vis_ped_civilians", "vis_ped_animals",
                                                   "vis_ped_story", "vis_ped_other", "vis_ped_bodyguards"};
     for (int i = 0; i < PEDCAT_COUNT; ++i) k.push_back({pc[i], &S.pedCat[i]});
@@ -532,8 +534,42 @@ void edgeArrow(Vec3 p, uint32_t c, float a, const std::string& text) {
 
 std::string metres(float d) { return d >= 1000.f ? util::fmt("%.1f km", d / 1000.f) : util::fmt("%.0f m", d); }
 
+// ---- skeletons (0.15.1) -----------------------------------------------------------------------
+// Lines along a body's bones, asked for by name (the names the game's own code uses). A bone somebody doesn't have
+// (animals have others) is left out, and the line goes on to the next. A bone costs three calls in every frame, so only
+// the nearest few get one, and only while they're big enough on screen to make anything out.
+constexpr int kSkeletons = 5;
+constexpr float kSkeletonMin = 40.f;  // pixels a standing person has there
+const char* const kBones[] = {"skel_head", "skel_neck1", "skel_spine2", "skel_pelvis",
+                              "skel_l_upperarm", "skel_l_forearm", "skel_l_hand", "skel_r_upperarm", "skel_r_forearm", "skel_r_hand",
+                              "skel_l_thigh", "skel_l_calf", "skel_l_foot", "skel_r_thigh", "skel_r_calf", "skel_r_foot"};
+constexpr int kBoneCount = int(sizeof(kBones) / sizeof(kBones[0]));
+const int kLimbs[][4] = {{0, 1, 2, 3}, {1, 4, 5, 6}, {1, 7, 8, 9}, {3, 10, 11, 12}, {3, 13, 14, 15}};  // back, arms, legs
+
+void skeleton(const Handle& h, uint32_t c, float a) {
+    enum : uint8_t { NONE, HIDDEN, SHOWN } is[kBoneCount];
+    float x[kBoneCount], y[kBoneCount];
+    for (int i = 0; i < kBoneCount; ++i) {
+        Vec3 at;
+        is[i] = !ent::bone(h, kBones[i], &at) ? NONE : engine::screen::project(at, &x[i], &y[i]) ? SHOWN : HIDDEN;
+    }
+    auto lines = [&](int px, uint32_t col, float al) {
+        for (const auto& limb : kLimbs)
+            for (int i = 1, from = limb[0]; i < 4; ++i) {
+                const int to = limb[i];
+                if (is[to] == NONE) continue;
+                if (is[from] == SHOWN && is[to] == SHOWN && !ui::line(x[from], y[from], x[to], y[to], float(px), alpha(col, al)))
+                    dotted(x[from], y[from], x[to], y[to], col, al);
+                from = to;
+            }
+    };
+    if (S.outline) lines(S.thick + 3, 0x000000FF, 0.6f * a);
+    lines(S.thick + 1, c, a);
+}
+
 // ---- the parts ----------------------------------------------------------------------------------
 void drawPeds(Vec3 me) {
+    int skeletons = 0;
     int drawn = 0;
     float ox, oy;
     tracerOrigin(&ox, &oy);
@@ -554,6 +590,7 @@ void drawPeds(Vec3 me) {
             continue;
         }
         const float h = std::max(ui::PY(6), fy - hy), w = h * 0.42f / ui::winAspect();
+        if (S.pedSkeleton && skeletons < kSkeletons && h >= ui::PY(kSkeletonMin)) skeleton(e.h, c, a), ++skeletons;
         const float x = (hx + fx) * 0.5f - w * 0.5f, y = hy;
         if (S.pedBox) boxShape(x, y, w, h, c, a, S.pedBox == 2);
         if (S.pedHealth) healthBar(x, y, h, ent::health(e.h), ent::maxHealth(e.h), a);
@@ -1208,6 +1245,13 @@ int buildMenu() {
         .toggle("Health Bar", &S.pedHealth, "Green to red, left of the box.", sv)
         .toggle("Tracer", &S.pedTracer, "A dotted line from the screen edge to the ped (origin in Colours & Style).", sv)
         .toggle("Head Dot", &S.pedHead, "A dot at the head.", sv)
+        .toggle("Skeleton", &S.pedSkeleton, "Lines along the bones of the nearest five on screen: how they stand, crouch or lie.", [] {
+            if (S.pedSkeleton && !ent::canReadBones()) {
+                S.pedSkeleton = false;
+                util::notify("Skeleton needs natives this game build doesn't have");
+            }
+            save();
+        }).exp().markNew("0.15.1")
         .toggle("Off-Screen Threat Arrows", &S.pedArrows, "Hostile peds you can't see show as a marker at the screen edge, toward them.", sv);
 
     const int vehM = ui::create("Vehicle ESP");
