@@ -105,30 +105,48 @@ inline Ahead look(std::vector<Pt> route, Pt car, Pt heading, float speed, Grip g
     return out;
 }
 
-// The vehicles ahead (0.15.5, second drive): with "stop for vehicles" the game's driver keeps far behind everyone and waits with
-// them at lights (90 km/h set, 50 to 60 driven on an empty straight road); without it, it only steers. So it only steers, and this
-// brakes for it: late, and to a little more than the other one's speed, so that it still has a reason to go past.
-struct Other { Pt at, vel; };
-struct Push { float brake = 6.f, closing = 4.f; };  // m/s2, and how much faster than the one ahead it stays, m/s
-struct Traffic { float limit = kNoLimit, gap = 0, theirs = 0; };
+// Fast and Aggressive steer round traffic themselves. While still in line, match the car ahead (#686, #572).
+struct Other { Pt at, vel; float bodies = 5.5f; };  // origin to origin when the bumpers meet
+struct Push { float brake = 6.f, seconds = 1.f; };  // m/s2, and how far behind a moving car to stay
+struct Traffic { float limit = kNoLimit, gap = 0, theirs = 0; bool waiting = false; };
+constexpr float kReaction = 0.5f;  // two checks: one to see it, one for the driver to respond
 
-inline Traffic traffic(Pt car, Pt heading, float speed, const std::vector<Other>& others, Push how) {
+// A stop from this speed, plus room for both vehicles. Only vehicles the game has loaded can be seen.
+inline float trafficReach(float speed, Push how) {
+    if (how.brake <= 0) return 0;
+    return std::clamp(speed * speed / (2 * how.brake) + kReaction * speed + 20.f, 70.f, 450.f);
+}
+
+inline Traffic traffic(Pt car, Pt heading, float speed, const std::vector<Other>& others, Push how, bool passing = false) {
     Traffic out;
     const float h = len(heading);
     if (h < 0.01f) return out;
     const Pt f{heading.x / h, heading.y / h};
+    const float reach = trafficReach(speed, how);
     for (const Other& o : others) {
         const Pt d = o.at - car;
         const float ahead = d.x * f.x + d.y * f.y, side = d.x * f.y - d.y * f.x;
         const float along = o.vel.x * f.x + o.vel.y * f.y, across = o.vel.x * f.y - o.vel.y * f.x;
-        if (ahead < 3.f || ahead > 90.f) continue;
-        const float gap = std::max(0.f, ahead - 5.5f), closing = speed - along;  // middle to middle: two half cars between them
-        if (closing <= 0.f && gap > 3.f) continue;
+        if (ahead < 3.f || ahead > reach) continue;
+        const float gap = std::max(0.f, ahead - o.bodies), closing = speed - along;
         // where it is when the car gets there: one that crosses may be gone by then, one from the side may not be there yet
-        const float there = side + across * std::min(2.5f, gap / std::max(closing, 1.f));
+        const float time = gap / std::max(closing, 1.f);
+        // Don't freeze crossing traffic at 2.5 s on a longer approach. Limit extrapolation of small lane drift.
+        const bool crossing = std::fabs(across) > std::max(1.f, std::fabs(along));
+        const float there = side + across * (crossing ? time : std::min(2.5f, time));
         if (std::fabs(there) > (along < -2.f ? 1.3f : 2.0f)) continue;  // an oncoming one is only close when it's in this lane
-        const float theirs = std::max(0.f, along), room = std::max(0.f, gap - 2.f - 0.3f * std::max(0.f, speed - theirs));
-        const float v = std::sqrt(theirs * theirs + 2 * how.brake * room) + (gap < 2.5f ? 1.f : 1.f + (how.closing - 1.f) * std::min(1.f, theirs / 8.f));  // up to one that stands: gently
+        // Brake in time to reach their speed. Close half the excess gap per second, or ease back if already too close.
+        const float theirs = std::max(0.f, along), spare = gap - 3.f;
+        const float room = std::max(0.f, spare - kReaction * std::max(0.f, speed - theirs));
+        // Opening the gap alone shouldn't ask for more than 2 m/s below the car we're following.
+        const float adjust = std::max(-2.f, (spare - how.seconds * theirs) * 0.5f);
+        const float follow = std::max(0.f, theirs + adjust);
+        float v = std::min(follow, std::sqrt(theirs * theirs + 2 * how.brake * room));
+        if (std::fabs(along) < 0.5f && std::fabs(across) < 0.5f) {
+            if (gap < 5.f) out.waiting = true;
+            // Leave room to pull out, but don't keep asking for 3 m/s if the driver hasn't steered clear.
+            if (passing) v = std::max(v, std::min(3.f, gap - 1.f));
+        }
         if (v < out.limit) out.limit = v, out.gap = gap, out.theirs = along;
     }
     return out;

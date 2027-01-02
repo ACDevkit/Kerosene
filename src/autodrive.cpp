@@ -42,7 +42,7 @@
 //    Without 1 and 2 the driver never brakes for cars or people; 0x100 turns its road-edge checks off; 8 skips slowing down for
 //    its own swerves (0x30EFB60, 0x51ABE7). Off-Road keeps the old ones.
 //  - Second drive: with 1 it kept far behind everyone and waited with them at lights (90 km/h set, 50 to 60 driven; #351). So Fast and
-//    Aggressive are without 1, and Kerosene slows down for the vehicles ahead itself, late and only when it would hit them
+//    Aggressive are without 1, and Kerosene slows down for the vehicles ahead itself, leaving a gap until it can pass
 //    (driverules::traffic). After a moment behind something that stands they may use the other side of the road (0x200) to get round it.
 //  - The cruise speed is lowered in time for the bends of the GPS route (autodrive_rules.h; the route is read from the game's
 //    memory, read only: chendaleiQ's #181, engine::world::waypointRoute), and below 10 m/s away from the route: over that the
@@ -77,8 +77,8 @@ constexpr int kQuick = kStopPeople | kSwerve | kRoundPeople | kObjects | kOverta
 struct Style { const char* name; int flags; float aggression; bool road; driverules::Grip grip; float corner; double patience; driverules::Push push; float rise; };
 const Style kStyles[] = {
     {"Calm (obeys traffic)", kEvery | kStopBehind | kStopPeople | kLights, 0.0f, true, {4.0f, 2.5f}, 0.8f, 0, {0, 0}, 0.75f},  // stops at lights, keeps to its lane
-    {"Fast (avoids traffic)", kQuick, 0.5f, true, {5.0f, 3.5f}, 0.8f, 2.0, {4.0f, 2.5f}, 1.0f},  // overtakes and goes round traffic, ignores lights
-    {"Aggressive (rushed)", kQuick, 1.0f, true, {7.5f, 5.5f}, 0.9f, 0.75, {6.5f, 4.0f}, 1.5f},  // the same, faster round bends and past whoever stands
+    {"Fast (avoids traffic)", kQuick, 0.5f, true, {5.0f, 3.5f}, 0.8f, 2.0, {4.0f, 1.0f}, 1.0f},  // overtakes and goes round traffic, ignores lights
+    {"Aggressive (rushed)", kQuick, 1.0f, true, {7.5f, 5.5f}, 0.9f, 0.75, {6.5f, 0.8f}, 1.5f},  // the same, faster round bends and past whoever stands
     {"Off-Road (shortest way)", kEvery | kSwerve | kOffRoad | kOncoming | kAnyRoad | kNavmesh, 1.0f, false, {7.5f, 4.5f}, 1.0f, 0, {0, 0}, 1.5f},  // straight at it, across fields
 };
 static_assert((kEvery | kStopBehind | kStopPeople | kLights) == 786603 && ((kQuick & ~kObjects) | kStopBehind) == 0x180017, "GTA V's own number, and GTA VI's scripts'");
@@ -105,8 +105,6 @@ constexpr int kMaxRetries = 5;
 constexpr float kOffRoute = 20.f;    // metres from the route's line (a wide road has lanes 15 m from it): lost it
 constexpr float kSlowly = 30 / 3.6f; // away from the route and after a hit; under 10 m/s the game plans turning round too
 constexpr float kPassing = 45 / 3.6f;
-constexpr float kPullOut = 3.f;       // going round: enough to steer out from behind it
-constexpr float kLook = 70.f;        // vehicles this near are looked at
 constexpr int kLogLines = 200;       // a trip
 constexpr double kLandFor = 40.0;    // a helicopter gets this long to land
 // Following the GPS route (0.14.0): moving this long without getting kProgressStep closer means no route to follow; on the
@@ -468,16 +466,27 @@ void govern(const Ped& me, const Vehicle& v, const Vector3& at, float speed, dou
     if (now < g_easyUntil) cap(kSlowly, "after a hit");
     if (g_pushing) cap(kPassing, "going round");
     g_traffic = {};
-    if (s.push.brake > 0 && speed > 0.5f) {
+    if (s.push.brake > 0) {  // keep the limit at a standstill too, or each stop starts it off again
+        const float reach = driverules::trafficReach(speed, s.push);
+        Vector3 lo{}, hi{};
+        vehicles::bodyBounds(v, lo, hi);
+        const float nose = hi.y;
         std::vector<driverules::Other> others;
-        for (const Vehicle& o : game::nearbyVehicles(kLook, 24)) {
+        // Nearest first, including those behind us. Allow more candidates on a long approach.
+        for (const Vehicle& o : game::nearbyVehicles(reach, reach > 70.f ? 64 : 24)) {
             const Vector3 p = game::coords(o);
             if (std::fabs(p.z - at.z) > 5.f) continue;  // on a bridge over it
+            if ((p.x - at.x) * fwd.x + (p.y - at.y) * fwd.y <= 0) continue;
+            // Project its model box towards us. Keep the old allowance at least, including on missing dimensions.
+            vehicles::bodyBounds(o, lo, hi);
+            const Vector3 dir = ENTITY::GET_ENTITY_FORWARD_VECTOR(o);
+            const float along = fwd.x * dir.x + fwd.y * dir.y, across = fwd.x * dir.y - fwd.y * dir.x;
+            const float back = std::max(-lo.y * along, -hi.y * along) + std::max(-lo.x * across, -hi.x * across);
             const Vector3 m = vh::invoke<Vector3>(0x95BE623A0D24F67Eull, o, FALSE);  // GET_ENTITY_SPEED_VECTOR
-            others.push_back({{p.x, p.y}, {m.x, m.y}});
+            others.push_back({{p.x, p.y}, {m.x, m.y}, std::max(5.5f, nose + back)});
         }
-        g_traffic = driverules::traffic({at.x, at.y}, {fwd.x, fwd.y}, speed, others, s.push);
-        cap(g_pushing ? std::max(g_traffic.limit, kPullOut) : g_traffic.limit, "a car ahead");
+        g_traffic = driverules::traffic({at.x, at.y}, {fwd.x, fwd.y}, speed, others, s.push, g_pushing);
+        cap(g_traffic.limit, "a car ahead");
     }
     // sliding: no faster until the car goes where it points again
     const Vector3 vel = vh::invoke<Vector3>(0x95BE623A0D24F67Eull, v, FALSE);  // GET_ENTITY_SPEED_VECTOR
@@ -488,7 +497,8 @@ void govern(const Ped& me, const Vehicle& v, const Vector3& at, float speed, dou
     else if (g_given >= wanted()) g_why = "";
 
     const float next = driverules::nextSpeed(g_given, limit, wanted(), g_given < 14.f ? s.rise : 2 * s.rise);
-    if (next != g_given && (std::fabs(next - g_given) >= 0.5f || next >= wanted())) TASK::SET_DRIVE_TASK_CRUISE_SPEED(me, g_given = next);
+    if (next != g_given && (std::fabs(next - g_given) >= 0.5f || next >= wanted() || next == g_traffic.limit))
+        TASK::SET_DRIVE_TASK_CRUISE_SPEED(me, g_given = next);
     tune(v, 0.8f, s.corner);  // again: the game sets its own at times
     g_speedWas = speed, g_checkWas = now;
     if (now >= g_logAt) {
@@ -682,13 +692,14 @@ void tick(double now) {
         return giveTask(me, v);
     }
     if (g_kind == Kind::Car) govern(me, v, at, speed, now);
-    // passing whoever stands (0.15.5); the vehicles around are only asked for when it's slow
-    if (g_kind == Kind::Car) passStanding(me, speed, speed < 2.f && vehicleNear(game::offset(v, 0.f, 6.5f, 0.f)), now);
+    // A bus can be right in front with its origin well beyond the old 6.5 m probe.
+    const bool following = g_kind == Kind::Car && driveStyle().push.brake > 0;
+    if (g_kind == Kind::Car) passStanding(me, speed, following && g_traffic.waiting, now);
     // Standing still. Waiting behind another vehicle (a red light, a queue) isn't stuck: the timer only runs with nothing
     // just ahead, and then it backs up only when nothing is just behind (it backed into the car behind at red lights in
     // testing); otherwise it only gives the task again. After kMaxRetries in a row, give up. Aircraft: the task again.
     if (speed < 0.5f) {
-        const bool ahead = !air() && vehicleNear(game::offset(v, 0.f, 6.5f, 0.f));
+        const bool ahead = following ? g_traffic.waiting : !air() && vehicleNear(game::offset(v, 0.f, 6.5f, 0.f));
         const bool car = g_kind == Kind::Car;
         const double queue = car && driveStyle().patience > 0 ? kQueueQuick : kQueueMax;
         if (g_wasAhead && !ahead) g_stillSince = now;  // the one ahead has just gone: time to go too, not stuck

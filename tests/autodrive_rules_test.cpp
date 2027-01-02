@@ -1,4 +1,4 @@
-// Auto Drive's speed for the bends ahead (0.15.5), on made-up routes.
+// Auto Drive's speed on made-up routes and in traffic.
 #include "../src/autodrive_rules.h"
 
 #include <cstdio>
@@ -74,32 +74,52 @@ int main() {
     check(!crashed(60, 49, 0.45) && crashed(87 / 3.6f, 28 / 3.6f, 0.26), "nor in a check that came late; its real hits are");
     check(!crashed(20, 17, 0.01), "two checks close together");
     {
-        const Push how{6.5f, 4.f};
+        const Push how{6.5f, 0.8f};
         auto one = [&](Pt at, Pt vel, float speed) { return traffic({0, 0}, north, speed, {{at, vel}}, how).limit; };
         check(one({0, 80}, {0, 14}, 25) > 25, "a slower car 80 m ahead: full speed", one({0, 80}, {0, 14}, 25));
-        check(one({0, 14}, {0, 14}, 25) < 22 && one({0, 14}, {0, 14}, 25) > 16, "close behind it: slower, still faster than it", one({0, 14}, {0, 14}, 25));
+        check(one({0, 14}, {0, 14}, 25) < 14, "too close: let the gap open", one({0, 14}, {0, 14}, 25));
+        const float close = one({0, 6.5f}, {0, 57 / 3.6f}, 60 / 3.6f);
+        check(close < 57 / 3.6f && close >= 57 / 3.6f - 2, "#686: 1 m behind at 60 km/h, ease back from 57 km/h", close);
         check(one({3.5f, 14}, {0, 14}, 25) >= kNoLimit, "in the next lane: past it");
         check(one({0, 30}, {}, 25) < 20 && one({0, 30}, {}, 25) > 10, "one that stands 30 m ahead: braking", one({0, 30}, {}, 25));
         check(one({0, 8}, {}, 6) < 6, "right behind it: slow", one({0, 8}, {}, 6));
         check(one({-3.5f, 40}, {0, -15}, 25) >= kNoLimit && one({0, 40}, {0, -15}, 25) < 25, "an oncoming one only counts in this lane");
         check(one({-20, 30}, {15, 0}, 20) < 20 && one({20, 30}, {15, 0}, 20) >= kNoLimit && one({0, -10}, {0, 30}, 20) >= kNoLimit,
               "one that crosses: braked for when it would be there, not when it's gone; never for one behind", one({-20, 30}, {15, 0}, 20));
-        // driven up behind one at 50 km/h that never makes room: no hard hit
-        float me = 0, v = 25, it = 60, bump = 0;
-        for (int i = 0; i < 80; ++i) {
-            const float want = std::min(25.f, traffic({0, me}, north, v, {{{0, it}, {0, 14}}}, how).limit);
-            v = std::max(std::min(v + 1, want), v - 7 * 0.25f), me += v * 0.25f, it += 14 * 0.25f;
-            if (it - me < 4.8f) { bump = std::max(bump, v - 14), me = it - 4.8f; }
+        const Traffic bus = traffic({}, north, 0, {{{0, 13}, {}, 10}}, how);
+        check(bus.waiting && bus.gap == 3 && bus.limit == 0, "a long vehicle: wait even with its origin 13 m away");
+        check(traffic({}, north, 0, {{{0, 13}, {}, 10}}, how, true).limit > 0 &&
+              traffic({}, north, 1, {{{0, 11}, {}, 10}}, how, true).limit == 0, "room to pull out, never push through it");
+        check(!traffic({}, north, 0, {{{3.5f, 8}, {}}}, how).waiting && one({0, 10}, {0, 10}, 0) > 0, "next lane or moving off: free to go");
+        const Traffic both = traffic({}, north, 30, {{{0, 18}, {0, 24}}, {{0, 30}, {}}}, how);
+        check(both.limit < 20 && both.theirs == 0, "the tighter limit wins", both.limit);
+        check(trafficReach(20, {0, 0}) == 0 && trafficReach(100, how) == 450, "no scan for Calm, bounded at speed");
+    }
+    for (Push how : {Push{4, 1}, Push{6.5f, 0.8f}}) {
+        const float top = 200 / 3.6f;
+        check(trafficReach(10, how) == 70 && trafficReach(top, how) > top * top / (2 * how.brake) + 30,
+              "at 200 km/h: ask for at least a stop's worth of road", trafficReach(top, how));
+        check(traffic({}, north, top, {{{0, 180}, {}}}, how).limit < top &&
+              traffic({}, north, top, {{{3.5f, 180}, {}}}, how).limit == kNoLimit, "brake beyond 90 m only in our lane");
+        check(traffic({}, north, top, {{{-37.5f, 180}, {15, 0}}}, how).limit == kNoLimit &&
+              traffic({}, north, top, {{{-47, 180}, {15, 0}}}, how).limit < top, "a crossing beyond 2.5 s: brake only if still in the way");
+        // 1/4 s checks, constant acceleration between them, no position correction on contact.
+        for (int trip = 0; trip < 3; ++trip) {
+            const float user = trip == 0 ? top : 25.f;
+            float v = user, given = v, lead = trip == 0 ? 0.f : 14.f;
+            float gap = trip == 0 ? 480.f : 75.f, closest = gap;
+            for (int i = 0; i < 140; ++i) {
+                const Traffic t = traffic({}, north, v, {{{0, gap + 5.5f}, {0, lead}}}, how);
+                given = nextSpeed(given, t.limit, user, 1);
+                const float next = std::max(given, v - how.brake * 0.25f);
+                const float other = trip == 2 && i >= 48 ? std::max(0.f, lead - 6 * 0.25f) : lead;
+                gap += (lead + other - v - next) * 0.125f;
+                closest = std::min(closest, gap);
+                v = next, lead = other;
+            }
+            check(closest > 1 && std::fabs(v - lead) < 0.1f && std::fabs(gap - (3 + how.seconds * lead)) < 0.2f,
+                  trip == 0 ? "from 200 km/h to a stop" : trip == 1 ? "match a steady car" : "the car we follow brakes to a stop", closest);
         }
-        check(bump < 2.f, "one that never makes room: at most a touch", bump);
-        // and up to one that stands
-        me = 0, v = 25, bump = 0;
-        for (int i = 0; i < 120; ++i) {
-            const float want = std::min(25.f, traffic({0, me}, north, v, {{{0, 100}, {}}}, how).limit);
-            v = std::max(std::min(v + 1, want), v - 7 * 0.25f), me += v * 0.25f;
-            if (100 - me < 4.8f) { bump = std::max(bump, v), me = 95.2f; }
-        }
-        check(bump < 2.f, "up to one that stands: at most a touch", bump);
     }
     {
         Patience p;
